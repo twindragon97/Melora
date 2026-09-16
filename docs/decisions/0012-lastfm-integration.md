@@ -338,7 +338,7 @@ Por tanto, y de forma explícita:
 **Presupuesto (D-64): objetivo interno conservador de 50 MB por instancia**, frente al tope externo de **100 MB** de ToS 4.3.4 [VERIFICADO-DOC]. Lectura conservadora, y la que se implementa: **el cap es por instancia**, agregando a todos sus usuarios, porque el licenciatario es el admin que registra la cuenta de API [SUPOSICIÓN sobre texto verificado; el ToS no lo dice explícitamente].
 
 - **40 MB**: aviso al admin y purga LRU.
-- **50 MB (objetivo interno)**: purga agresiva; el fondo (P4/P5) deja de generar caché nueva de baja prioridad.
+- **50 MB (tope interno duro, D-64; precisado el 2026-09-16)**: limpieza, desalojo y **se rechaza el crecimiento de la caché**; purga agresiva; el fondo (P4/P5) deja de generar caché nueva de baja prioridad.
 - **100 MB (techo externo, nunca alcanzado por diseño)**: se deja de persistir **nada** nuevo de categoría A; se sigue sirviendo desde memoria o red sin guardar.
 - **Contador de bytes real, no estimado**, etiquetado por categoría y por `user_id`, con métrica visible en Administración.
 - **Cuota derivada por usuario** para la parte personal (`presupuesto_perfil / n_usuarios_vinculados`), recalculada al alta y a la baja.

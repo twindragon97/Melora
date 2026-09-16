@@ -108,7 +108,7 @@ Cuatro almacenes con ciclo de vida, clase de privacidad y contabilidad de presup
 
 #### 3.1 Reparto concreto de los 50 MB (D-64)
 
-El adaptador contabiliza **bytes serializados reales, no estimados**, etiquetados por categoría y por `user_id`, y aplica dos umbrales: **aviso 40 MB** (purga LRU) y **objetivo interno 50 MB** (purga agresiva; el techo externo del ToS son 100 MB y nunca se alcanza) (se deja de persistir nada nuevo; se sigue sirviendo sin guardar). El margen del 20 % absorbe la imprecisión de medida, igual que el esquema 80/100 que proponía `lastfm.md` §11.2.D, ahora **reescalado al presupuesto más estricto que fija D-64**.
+El adaptador contabiliza **bytes serializados reales, no estimados**, etiquetados por categoría y por `user_id`, y aplica dos umbrales: **aviso 40 MB** (purga LRU) y **tope interno duro de 50 MB** (limpieza, desalojo y rechazo del crecimiento de la caché; el techo externo del ToS son 100 MB y nunca se alcanza) (se deja de persistir nada nuevo; se sigue sirviendo sin guardar). El margen del 20 % absorbe la imprecisión de medida, igual que el esquema 80/100 que proponía `lastfm.md` §11.2.D, ahora **reescalado al presupuesto más estricto que fija D-64**.
 
 | Categoría | Cuota | Prioridad de conservación | Comprobación de capacidad |
 |---|---|---|---|
