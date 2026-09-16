@@ -1,0 +1,1052 @@
+# Open questions — Discovery Gate (propietario único)
+
+Fecha: 2026-09-11 · Estado: **sin preguntas bloqueantes abiertas** · Discovery Gate **cerrado el 2026-09-12**, a la espera de la aprobación del owner para activar `system-architect` (ver §0 y §0.1). Las 48 preguntas bloqueantes están resueltas en §0, así que el gate de `.claude/rules/discovery-first.md` ya no bloquea; la implementación sigue pendiente de la aprobación explícita del owner y de los ADR correspondientes. · **Architecture Gate cerrado el 2026-09-16** (D-95): ADR-0001 a ADR-0012 y ADR-0014 en `Accepted`, ADR-0013 en `Proposed`. Implementación bloqueada hasta que el owner apruebe `docs/implementation-plan.md`.
+Criterio: una pregunta es **[bloqueante]** si la respuesta cambia la navegación, los datos, los permisos o el comportamiento visible, y no hay un valor por defecto seguro.
+Evidencia: `M:Lx` = móvil, `D:Lx` = desktop. CAP-### remite a `feature-matrix.md`.
+Los IDs UI-Q# son estables; no se renumeran.
+Los IDs DT-Q# vienen de `downtify-reuse-matrix.md` (evidencia en `downtify-map.md`). Consolidado por la sesión principal (2026-09-11): las duplicadas se fusionan y conservan los dos IDs; los datos de Downtify aparecen como **Cruce Downtify**.
+
+---
+
+## 0. Decisiones resueltas
+
+> Las toma el owner del producto y son vinculantes para la arquitectura y la implementación. Los detalles técnicos se fijarán en ADR durante la fase de arquitectura **sin contradecir estas decisiones**: nombres de variables, algoritmo de hash, formato de tokens y catálogo exacto de permisos.
+
+### D-01 · DT-Q1: licencia y relación con Downtify (resuelta el 2026-09-11)
+- `MeloraServer` se reescribe desde cero, con código propio.
+- Downtify es solo una referencia técnica y funcional. **No se copia ni se traduce código GPL de Downtify** dentro de MeloraServer.
+- Se pueden reutilizar conceptos, flujos, ideas de arquitectura y librerías externas con licencia compatible.
+- Impacto:
+  - En `downtify-reuse-matrix.md`, la columna "Adapt" pasa a significar "reimplementar a partir de la especificación, sin copiar".
+  - Las librerías GPL (p. ej. mutagen, GPL-2.0+) necesitan una evaluación de compatibilidad en el ADR de stack antes de usarse.
+  - yt-dlp (Unlicense) y ytmusicapi (MIT) son candidatas compatibles.
+- Residuo, no bloqueante: la licencia concreta de Melora sigue sin fijar. No copiar código GPL ya evita que Melora sea obra derivada de Downtify.
+
+### D-02 · DT-Q4: descargas desde YouTube Music (resuelta el 2026-09-11)
+- Descargar es una función principal y obligatoria de MeloraServer. No es opcional ni se puede desactivar por configuración.
+- En v1 la única fuente es YouTube Music. Buscar, identificar y descargar desde YouTube Music es parte central del servidor.
+- La arquitectura de proveedores queda desacoplada desde el principio:
+  - Contrato común `DownloadProvider`.
+  - En v1 solo existe `YouTubeMusicDownloadProvider`.
+  - Las fuentes futuras se añaden como proveedores nuevos, sin rehacer el motor de adquisición.
+- El resto de Melora (búsqueda, matching, descarga, validación, almacenamiento) depende del contrato común, **nunca directamente de YouTube Music**.
+- **Antes de cualquier descarga** se comprueba la pool global compartida, para no volver a descargar una canción que ya exista.
+- Impacto:
+  - Resuelve UI-Q42 para v1: hay una sola fuente, y la pantalla "Download sources" solo mostrará ese proveedor. Cómo se presenta es un detalle de UI.
+  - Contexto para UI-Q52: con YouTube Music como única fuente, FLAC y 24/96 no se pueden conseguir en v1.
+  - La comprobación previa en la pool convierte DT-Q7 (identidad canónica) en un requisito.
+- Residuo abierto: quién puede pedir descargas, si todos los usuarios o solo los que tengan un permiso concreto. Se decide en el bloque de Descargas (UI-Q49, UI-Q50).
+
+### D-03 · UI-Q2: biblioteca privada frente a pool global (resuelta el 2026-09-11)
+- "Your Library" es **exclusivamente** la biblioteca privada del usuario.
+- La **Global Music Pool**, compartida en la instancia, contiene canciones, álbumes, artistas y archivos de audio.
+- **Cada usuario** tiene aparte sus datos privados: likes, playlists, historial, artistas seguidos, preferencias y datos de Last.fm.
+- Que una canción esté en la pool global no la añade a la biblioteca de ningún usuario.
+- Impacto:
+  - Los contadores de "Your library" son del usuario; el "Albums 186" del prototipo no aplica.
+  - Aporta contexto a UI-Q60 y UI-Q63.
+
+### D-04 · UI-Q48: reproducción offline (resuelta el 2026-09-11)
+- La reproducción offline en el dispositivo queda **fuera de v1**. En v1 se reproduce por streaming desde MeloraServer.
+- Cliente y servidor deben quedar preparados para añadir más adelante la reproducción offline y el almacenamiento local, sin rehacer el sistema principal.
+- No hay que confundir dos cosas distintas:
+  - El servidor **sí** guarda el audio descargado de YouTube Music.
+  - Lo que queda fuera de v1 es la copia local en el móvil o el escritorio.
+- Impacto (inferido):
+  - En v1 se ocultan o se marcan como futuras las filas "Keep offline copies" y "Offline copies 38" (M:L1258-1260).
+  - "Saved to your server, not your phone" sigue siendo correcto.
+
+### D-05 · UI-Q16 y UI-Q65: administración dentro de MeloraClient (resuelta el 2026-09-11)
+- **No habrá** interfaz web de administración ni panel aparte. Toda la administración vive en MeloraClient, tanto en móvil como en escritorio.
+- La sección de administración se muestra según los permisos efectivos que devuelve el servidor. Los diseños de móvil y de desktop deben incluirla.
+- Ocultar opciones en el cliente **no es una medida de seguridad**.
+- MeloraServer comprueba los permisos en **cada** petición administrativa:
+  1. Valida el access token.
+  2. Identifica al usuario.
+  3. Obtiene sus permisos efectivos de sus propios datos persistidos.
+  4. Comprueba el permiso requerido y permite la operación o responde `403 Forbidden`.
+- Nunca se autoriza a partir de datos enviados por el cliente, como un campo `role` en el cuerpo de la petición.
+- La autorización se basa en **permisos o capacidades explícitos**. Los roles externos (Owner, Admin, Listener) son conjuntos de permisos.
+- Ejemplo indicativo (el catálogo definitivo irá en un ADR):
+
+| Rol | Permisos |
+|---|---|
+| Owner | `*`, incluidas las operaciones reservadas al propietario |
+| Admin | `users.read`, `users.invite`, `users.disable`, `downloads.manage`, `server.settings.read`, `server.settings.write` |
+| Listener | `library.read`, `playlist.manage-own`, `playback.use`, `profile.manage-own` |
+
+- Alcance funcional por rol:
+
+| Rol | Qué puede hacer |
+|---|---|
+| Listener | Biblioteca, búsqueda, reproducción, playlists, likes, historial y ajustes personales |
+| Admin | Lo del Listener, más usuarios, invitaciones, configuración del servidor, descargas, almacenamiento, proveedores y algunas funciones de mantenimiento |
+| Owner | Lo del Admin, más las operaciones reservadas al propietario |
+
+- Impacto:
+  - Resuelve en parte UI-Q31. Falta la matriz exacta, por ejemplo si un Admin puede gestionar a otros Admins.
+  - Contexto para UI-Q34: como no existe un "Melora dashboard", el QR de emparejamiento tendría que generarse dentro de MeloraClient.
+  - Añade al desktop una sección de administración que no está diseñada (relacionado con UI-Q19).
+
+### D-06 · UI-Q30: Owner inicial e invitaciones (resuelta el 2026-09-11)
+- **Bootstrap:** en el primer arranque, si no hay ningún Owner en la BD, MeloraServer lee la configuración del `.env`, la valida y crea el Owner. Los nombres de variable son conceptuales (`MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL`, `MELORA_OWNER_PASSWORD`); los definitivos se fijan en arquitectura.
+- La contraseña se guarda **solo como hash**, con el algoritmo que se defina para el proyecto (ADR).
+- Las variables del Owner **solo sirven para el bootstrap**. Después, la BD es la fuente de verdad: cambiar el `.env` y reiniciar **no** modifica el Owner ni restablece su contraseña.
+- El Owner gestiona su cuenta desde MeloraClient.
+- El registro público está **deshabilitado por defecto**.
+- Las altas son por invitación: el Owner, o un usuario con permiso, crea una invitación, se genera un token y el nuevo usuario se registra con él.
+- Las invitaciones:
+  - se pueden revocar;
+  - caducan;
+  - son de un solo uso por defecto;
+  - pueden fijar el rol inicial si quien las crea tiene permiso para asignarlo.
+- El `.env` real nunca se versiona. El proyecto solo incluye un `.env.example` sin credenciales reales.
+- Residuos abiertos, para el bloque de Autenticación:
+  - Cómo se entrega el token: enlace para compartir, código o email (este último exige SMTP).
+  - La recuperación de contraseña (UI-Q37).
+  - Si existe un ajuste para activar el registro público. Es inferido: "deshabilitado por defecto" sugiere que se puede activar.
+
+### D-07 · UI-Q1: plataformas de v1 (resuelta el 2026-09-12)
+- **Soporte oficial en v1:** Android y Windows.
+- La arquitectura sigue siendo multiplataforma, para añadir más adelante Linux, macOS e iOS.
+- El cliente de TV queda fuera de v1, pero nada debe impedir una versión específica para TV en el futuro. Por ejemplo, el modelo de sesión y de dispositivo debe ser genérico.
+
+### D-08 · UI-Q3: páginas de artista y álbum (resuelta el 2026-09-12)
+- Muestran la **discografía completa** que da la fuente de metadatos o de búsqueda correspondiente.
+- Distinguen con claridad qué pistas ya están en la pool global y cuáles necesitan descarga.
+- Las disponibles se reproducen al momento; las que faltan muestran la acción de descarga.
+- Impacto:
+  - El catálogo debe distinguir entre "metadatos conocidos" y "audio disponible en la pool".
+  - La fuente de metadatos y de búsqueda sigue abierta en UI-Q40 / DT-Q3.
+
+### D-09 · UI-Q4: tocar una pista que no está disponible (resuelta el 2026-09-12)
+- Si ya está en la pool global, se reproduce directamente.
+- Si no está, se muestra una **confirmación** para descargarla.
+- Si ya se está descargando, se muestra el estado y el progreso de esa descarga, **sin crear otra**.
+- El comportamiento es **idéntico en móvil y en escritorio**.
+- Impacto:
+  - Las peticiones de descarga deben ser idempotentes y deduplicadas contra la pool y contra los jobs en curso.
+  - Sigue abierto quién puede pedir descargas (residuo de D-02).
+
+### D-10 · UI-Q5: gestión de playlists en v1 (resuelta el 2026-09-12)
+- Incluye: crear con nombre, renombrar, borrar, añadir y quitar canciones, reordenar a mano y añadir una descripción.
+- La portada es automática: un mosaico generado con las portadas de las canciones o los álbumes.
+- Las portadas personalizadas y las playlists colaborativas quedan **fuera de v1**.
+- Impacto: faltan los diseños de crear y editar playlist en móvil y en desktop.
+
+### D-11 · UI-Q6: acciones por pista (resuelta el 2026-09-12)
+- Conjunto estándar:
+  - Play next
+  - Add to queue
+  - Add to playlist
+  - Like / Unlike
+  - Go to album
+  - Go to artist
+  - Estado o acción de descarga
+- En móvil se accede con `⋯` y con pulsación larga; en escritorio, con clic derecho y con `⋯`.
+- Las acciones administrativas solo aparecen si el usuario tiene los permisos correspondientes. El servidor valida el permiso en **cada** petición; lo que se ve en la UI nunca es una medida de seguridad (coherente con D-05).
+- Impacto: faltan los diseños del panel del móvil y del menú contextual del desktop.
+
+### D-12 · UI-Q7: seguir artistas (resuelta el 2026-09-12)
+- Entra en v1: Follow / Unfollow, una sección de artistas seguidos y su uso como señal para las recomendaciones.
+- Es un dato **privado por usuario**.
+- La detección automática de lanzamientos nuevos y sus notificaciones quedan para una fase posterior.
+- Impacto: en v1 desaparece el aviso "New release from artists you follow" (M:L944).
+
+### D-13 · UI-Q8: mixes personalizados (resuelta el 2026-09-12)
+- Los mixes son playlists autogeneradas por usuario, basadas **principalmente en Last.fm**. El objetivo es emular, a grandes rasgos, los mixes personalizados de Spotify.
+- Señales principales de Last.fm: artistas favoritos, loved tracks, historial o scrobbles, artistas similares, tags o géneros y afinidades.
+- Señales complementarias de Melora: likes, historial local, artistas seguidos y comportamiento dentro de la app.
+- Propiedades de un mix:
+  - es **privado por usuario**;
+  - se genera automáticamente;
+  - es **de solo lectura** mientras sea un mix del sistema;
+  - se regenera periódicamente;
+  - ofrece "Guardar como playlist", que crea una copia normal y editable.
+- Deben poder existir varios tipos o estrategias de mix, por ejemplo Daily Mix, Discovery Mix, Deep Cuts, Artist Mix, Genre Mix y Melora Radio. Los nombres y algoritmos concretos se decidirán más adelante.
+- Flujo conceptual:
+  1. Last.fm y las señales locales forman el perfil musical del usuario.
+  2. El Recommendation Engine selecciona artistas y canciones, evita la repetición excesiva, mezcla lo conocido con descubrimiento y aplica la estrategia del mix.
+  3. Sale el mix generado.
+- El motor **no se acopla directamente a Last.fm**. Consume la abstracción `RecommendationProvider`, cuyo proveedor de v1 es `LastFmProvider`, y admite proveedores futuros.
+- Si un mix incluye una canción que no está en la pool global, se marca como no disponible y se puede descargar por el flujo normal de YouTube Music (D-09). **Generar un mix nunca provoca descargas automáticas.**
+- Los tiles de Browse pueden seguir representando géneros o categorías, **independientes** de los mixes personalizados.
+- Residuos abiertos:
+  - La fuente de metadatos de género para los tiles de Browse (arquitectura).
+  - "Just Landed" y la privacidad, que sigue en UI-Q60.
+
+### D-14 · UI-Q9: las recomendaciones exigen un proveedor externo (resuelta el 2026-09-12)
+- Las recomendaciones personalizadas y los mixes **requieren** que el usuario tenga vinculado un proveedor externo de recomendaciones. En v1, ese proveedor es Last.fm.
+- Sin Last.fm vinculado, Melora **no** genera recomendaciones ni mixes solo con datos locales. Para ese usuario, el sistema de recomendaciones se considera no disponible.
+- Las señales locales (likes, historial, artistas seguidos, comportamiento) solo enriquecen el perfil cuando ya hay un proveedor externo vinculado.
+- En Home y en cualquier pantalla que dependa de Last.fm se muestra un estado claro de "requiere vincular una cuenta". Por ejemplo, "Personaliza tus recomendaciones", con la lista de funciones que se habilitan y el botón `[ Vincular Last.fm ]`.
+- El botón lleva a Ajustes → Cuentas vinculadas → Last.fm, o inicia directamente la vinculación si la UX final lo considera mejor.
+- El motor no se acopla a Last.fm (ver D-13).
+- Impacto:
+  - Queda pendiente definir qué más muestra Home a un usuario sin Last.fm, aparte del aviso: por ejemplo, reproducido recientemente o sus playlists.
+  - El flujo real de vinculación sigue en UI-Q43.
+
+### D-15 · Refresco reactivo de las cuentas vinculadas (resuelta el 2026-09-12, junto con UI-Q9)
+- **Al vincular:** cuando MeloraServer confirma la vinculación de Last.fm, MeloraClient actualiza el estado de la cuenta, invalida las cachés y consultas que dependen de Last.fm, vuelve a pedir los datos y refresca las pantallas afectadas. Todo **sin reiniciar la app**.
+- Pantallas que como mínimo se refrescan:
+  - Home: recomendaciones, mixes, descubrimiento personalizado y los avisos de vinculación.
+  - Perfil y Ajustes: el estado de Last.fm.
+  - Browse o Discover: el contenido personalizado, cuando lo haya.
+  - Las pantallas de mixes, radio y recomendaciones.
+- Una pantalla que mostraba "Vincula Last.fm…" pasa a mostrar su contenido automáticamente.
+- El refresco se hace con **gestión reactiva del estado e invalidación selectiva**, no reiniciando toda la app.
+- **Al desvincular:** se invalida el estado dependiente, se limpian los datos y cachés propios de Last.fm, se refrescan las pantallas y se vuelve al estado "Vincular Last.fm".
+- El patrón debe ser **reutilizable para cualquier integración externa futura**: cualquier cambio de estado de una cuenta vinculada se propaga automáticamente por MeloraClient.
+- Impacto: resuelve en parte UI-Q47, porque al desvincular se limpian los datos y cachés propios de Last.fm. Queda por concretar qué datos derivados se conservan en el servidor.
+
+### D-16 · UI-Q10: música ya existente en el disco del servidor (resuelta el 2026-09-12)
+- Importar o escanear archivos que ya estén en el disco del servidor queda **fuera de v1**.
+- En v1, la única fuente de adquisición de audio es YouTube Music.
+- Desde el principio hay una abstracción de origen de audio: `AudioSource`, con `YouTubeMusicDownloadProvider` en v1 y `LocalLibrarySource` en el futuro. Así se podrá añadir una fuente local sin rehacer el catálogo ni la identidad de las pistas.
+- Impacto:
+  - Cada asset guarda su origen.
+  - La identidad canónica (DT-Q7) debe admitir fuentes que no sean YouTube Music.
+  - La relación de nombres entre `AudioSource` y `DownloadProvider` (D-02) se precisará en arquitectura.
+  - En v1 se ocultan o se marcan como futuras las filas "Music folder", "Scan automatically" y "Watch for file changes" (M:L1309-1311). Esto es inferido.
+
+### D-17 · UI-Q13: navegación (resuelta el 2026-09-12)
+- **Móvil:** una pila de navegación independiente por pestaña. Cada pestaña recuerda su estado y su posición al cambiar entre ellas. El botón atrás de Android retrocede dentro de la pila actual, siguiendo las convenciones de Android.
+- **Desktop:** historial global tipo navegador, compatible con el botón atrás, el botón adelante, los botones laterales del ratón y Alt+← / Alt+→.
+- La navegación admite **deep links desde el principio**: invitaciones, enlaces internos y retorno de integraciones externas como Last.fm.
+- Cambiar de ruta **no** debe reiniciar innecesariamente el reproductor, la cola ni el estado global de reproducción.
+
+### D-18 · UI-Q14: índices de biblioteca y álbumes guardados (resuelta el 2026-09-12)
+- El hub de biblioteca del móvil abre pantallas índice independientes para Playlists, Álbumes y Artistas.
+- Cada índice admite al menos ordenar por recientes, alfabético y por artista cuando tenga sentido.
+- Los álbumes se añaden **explícitamente** con una acción "Guardar álbum" o "Quitar de biblioteca" en la página del álbum.
+- Un álbum guardado es **información privada por usuario**, igual que los likes, las playlists y los artistas seguidos. Amplía la lista de D-03.
+- Un álbum **no** se considera guardado solo porque al usuario le guste una canción suya.
+- "Recently added" son los elementos que ese usuario ha añadido hace poco a su biblioteca privada.
+- Impacto: resuelve la parte de "Recently added" de UI-Q60. Siguen abiertos "Just Landed" y "Added 3 days ago".
+
+### D-19 · UI-Q18: conexión y login en desktop (resuelta el 2026-09-12)
+- El desktop usa el mismo flujo conceptual que el móvil: introducir la URL del servidor → validar que es un MeloraServer → mostrar el login → autenticarse.
+- La interfaz es **específica de desktop**, no una copia de la pantalla móvil.
+- En v1, cada instalación de MeloraClient tiene **un único servidor activo**. "Change server" cierra la sesión actual y permite conectar con otra instancia.
+- En desktop, la URL se escribe a mano.
+- El sistema queda preparado para métodos de conexión más cómodos en el futuro, **no obligatorios en v1**: emparejamiento por QR, descubrimiento automático en la red local y varios servidores guardados.
+- Un dispositivo ya autenticado podrá tener más adelante una opción "Conectar otro dispositivo". El contenido exacto del QR y su seguridad se deciden en UI-Q34.
+
+### D-20 · UI-Q19: Settings y Administración (resuelta el 2026-09-12)
+- En desktop hay **dos áreas separadas**:
+  - **Settings personales:** Cuenta, Seguridad, Privacidad, Notificaciones, Cuentas vinculadas (con Last.fm), Reproducción, Apariencia y Ayuda.
+  - **Administración:** una entrada propia en el sidebar, visible **solo** si el usuario autenticado tiene permisos administrativos.
+- Administración puede contener, entre otras cosas: gestión de usuarios, invitaciones, cola de descargas, almacenamiento, configuración del servidor, estado del sistema, gestión de fuentes y proveedores y funciones de mantenimiento.
+- Mostrar u ocultar secciones según los permisos es **solo una decisión de UX**. MeloraServer valida los permisos de cada petición administrativa por su cuenta (D-05).
+- En móvil se mantiene la misma separación conceptual, adaptada a su diseño.
+- Last.fm queda organizado en Ajustes → Cuentas vinculadas → Last.fm, en las dos plataformas.
+- Impacto: cierra el hueco de diseño que señalaba D-05, es decir, que el desktop no tenía administración.
+
+### D-21 · UI-Q20: playlists en el desktop (resuelta el 2026-09-12)
+- Se elimina la entrada fija "Playlist" del sidebar.
+- Se mantiene la lista rápida de playlists del sidebar y se añade una pestaña **Playlists** dentro de "Your Library".
+- La vista completa permite al menos buscar, ordenar y navegar, y sirve para bibliotecas grandes.
+- El sidebar sigue siendo un acceso rápido a playlists relevantes, recientes o seleccionadas.
+- Los dos accesos muestran **exactamente los mismos datos privados** del usuario; no son dos sistemas de playlists distintos.
+
+### D-22 · UI-Q21: selección de shell y adaptación al ancho (resuelta el 2026-09-12)
+- En v1, el shell se elige **por plataforma**: Android usa el diseño móvil y Windows el de desktop.
+- Dentro del desktop hay adaptación al ancho de ventana. Cifras de referencia iniciales:
+  - A partir de unos 1280 px, desktop completo.
+  - Por debajo de unos 1280 px, el panel secundario puede pasar a overlay o drawer.
+  - Por debajo de unos 1100 px, el sidebar puede compactarse a iconos.
+  - Tamaño mínimo aproximado: 960 × 600.
+- Las cifras definitivas se ajustarán en la implementación visual, comparando con el diseño original.
+- La elección de shell debe estar **centralizada en un único punto** (`LayoutResolver` → `MobileShell` / `DesktopShell`), nunca repartida en comprobaciones de plataforma por toda la app.
+- La arquitectura debe permitir añadir en el futuro otros shells (`TabletShell`, `TVShell`, `DesktopTouchShell`) o pasar a una estrategia híbrida de plataforma y tamaño, sin rehacer la lógica de negocio.
+- El estado de sesión, reproducción, cola, usuario y biblioteca debe estar **desacoplado del shell visual**, para que cambiar de layout no pierda ni duplique ese estado.
+
+### D-23 · UI-Q26: información pública del servidor (resuelta el 2026-09-12)
+- Sin autenticación, MeloraServer expone **solo** lo mínimo para comprobar que es una instancia compatible: `product_id`, `api_version`, `minimum_client_version`, `server_name` (opcional) y `authentication_required = true`.
+- **No** devuelve estadísticas de biblioteca, número de canciones, usuarios, almacenamiento ni ninguna otra información interna.
+- Este endpoint público y el de login llevan **rate limiting**, por ser de los pocos accesibles sin sesión.
+
+### D-24 · UI-Q31: roles, permisos y baja de usuarios (resuelta el 2026-09-12)
+- Tres roles iniciales: Owner, Admin y Listener, implementados **internamente sobre un catálogo de permisos**. La autorización real nunca depende solo de comparar nombres de roles.
+- Un **Admin**: gestiona usuarios Listener; **no** puede modificar, degradar, desactivar ni eliminar a otros Admin; **no** puede modificar al Owner; **no** puede concederse permisos superiores; **no** puede transferirse el rol Owner.
+- Solo el **Owner** concede o retira el rol Admin.
+- La **transferencia de Owner** está permitida, es exclusiva del Owner actual y exige una reautenticación reciente.
+- La instancia tiene **siempre exactamente un Owner activo**.
+- Existen dos operaciones distintas:
+  - **Desactivar usuario:** reversible. No puede iniciar sesiones nuevas ni usar las existentes mientras esté desactivado, pero sus datos se conservan.
+  - **Eliminar usuario:** explícita, destructiva, solo con el permiso correspondiente y con confirmación.
+- Al eliminar un usuario se borran sus datos privados: playlists, likes, historial, álbumes guardados, artistas seguidos, preferencias, vinculaciones personales, datos de Last.fm, mixes, sesiones y refresh tokens.
+- **El audio de la pool global compartida no se elimina automáticamente**, porque otros usuarios pueden estar usándolo.
+- La eliminación mantiene la integridad referencial y no deja sesiones ni tokens válidos del usuario eliminado.
+
+### D-25 · UI-Q32: autenticación siempre obligatoria (resuelta el 2026-09-12)
+- La autenticación es **siempre obligatoria**. No hay modo anónimo en v1.
+- Únicos endpoints accesibles sin sesión: discovery o handshake del servidor, login, refresh de sesión cuando corresponda, registro por invitación y los callbacks públicos estrictamente necesarios.
+- Todo lo demás exige identidad autenticada: biblioteca, búsquedas, reproducción, streaming, playlists, likes, recomendaciones, descargas, administración, configuración y datos de usuario.
+- El estado "Authentication required" del cliente significa solo que el servidor se ha encontrado y falta iniciar sesión.
+
+### D-26 · UI-Q33: sesiones y tokens (resuelta el 2026-09-12)
+- Access tokens de corta duración y refresh tokens **rotatorios**. Referencias iniciales:
+  - Access token: unos 15 minutos.
+  - Con "Remember this device": el refresh token va al almacenamiento seguro y dura unos 90 días, renovándose con el uso.
+  - Sin "Remember this device": el refresh token vive **solo en memoria** y la sesión termina al cerrar la app por completo.
+- Las duraciones definitivas serán **configurables desde el servidor** y se documentarán en la fase de arquitectura.
+- En cada uso correcto de un refresh token: se valida, se emiten un access token y un refresh token nuevos, y se **invalida el anterior**.
+- El servidor debe detectar, cuando sea técnicamente viable, la reutilización de un refresh token ya rotado y **revocar la sesión afectada**.
+- Cerrar sesión **revoca la sesión en el servidor**; no basta con borrar los tokens del cliente.
+- "Remember this device" solo determina si el refresh token puede persistir en el almacenamiento seguro del dispositivo.
+
+### D-27 · UI-Q34: contenido del QR (resuelta el 2026-09-12)
+- En v1, el QR contiene **únicamente la URL de MeloraServer**.
+- **Nunca** incluye contraseña, access token, refresh token, credenciales ni ningún token permanente.
+- Su propósito en v1 es evitar escribir la dirección a mano: un dispositivo autenticado muestra el QR, el nuevo lo escanea, obtiene la dirección y hace un login normal.
+- La arquitectura queda preparada para un emparejamiento seguro futuro (token de un solo uso, caducidad muy corta, confirmación en un dispositivo ya autenticado y registro de auditoría), pero ese flujo **queda fuera de v1**.
+
+### D-28 · UI-Q35: sesiones activas (resuelta el 2026-09-12)
+- Cada sesión guarda y muestra solo lo necesario para reconocer el dispositivo: nombre del dispositivo, plataforma, fecha de creación y última actividad.
+- **No** se usan ciudad, geolocalización ni GeoIP.
+- La IP **no** se persiste como metadato visible de sesión, salvo que en el futuro lo justifique una necesidad concreta de seguridad o auditoría.
+- Desde MeloraClient el usuario puede cerrar una sesión concreta, todas las demás o todas.
+- Al cerrar una sesión, MeloraServer **revoca inmediatamente** sus refresh tokens.
+- Si el usuario cambia la contraseña o hace una operación de seguridad sensible, la arquitectura debe permitir revocar otras sesiones cuando corresponda.
+
+### D-29 · DT-Q6: credenciales de YouTube a nivel de instancia (resuelta el 2026-09-12)
+- Las credenciales, cookies, PO tokens y demás secretos que necesite YouTube Music son **configuración de la instancia**, no credenciales de cada usuario. Es coherente con que la descarga alimente la pool global compartida.
+- Melora intenta primero usar YouTube Music **sin credenciales**, mientras sea técnicamente posible.
+- Si luego hacen falta, las configura un usuario con permisos administrativos desde la sección de Administración de MeloraClient.
+- Los secretos deben: guardarse cifrados en MeloraServer; no aparecer nunca en logs; no devolverse completos al cliente después de guardarlos; poder actualizarse; poder eliminarse; y mantenerse separados de credenciales personales como las de Last.fm.
+- La interfaz solo muestra estados (Configurado, No configurado, Requiere actualización, Error de autenticación), **nunca el secreto**.
+- La arquitectura decidirá después cómo se guarda y se gestiona la clave con la que se cifran los secretos persistentes.
+
+### D-30 · UI-Q38: importar playlists de Spotify (resuelta el 2026-09-12)
+- Dos vías de entrada: pegar una URL de Spotify en la búsqueda global, y un botón "Importar playlist" en la sección de playlists.
+- Si la búsqueda detecta una URL compatible de Spotify, abre el flujo de importación **en lugar de** buscar.
+- Antes de importar se muestra una vista previa: portada, nombre, autor o propietario cuando esté disponible, número de canciones e información básica.
+- Flujo: URL → obtener metadatos → vista previa → confirmar → resolver canciones contra YouTube Music → importar la playlist → descargas, "Needs your pick" y errores → resumen final.
+- El resumen final indica: encontradas, descargadas, ya existentes, pendientes, "Needs your pick" y fallidas.
+
+### D-31 · UI-Q39: copia frente a sincronización (resuelta el 2026-09-12)
+- En v1, una playlist importada es una **copia** dentro de Melora, no una sincronización continua en segundo plano.
+- La playlist conserva su origen de Spotify para permitir un **"Volver a sincronizar" manual**. La sincronización periódica automática podrá añadirse más adelante.
+- Durante la importación hay una opción **"Descargar las canciones que falten", activada por defecto**.
+- Comportamiento: importar → resolver canciones → comprobar la pool global → reutilizar las que ya existen → descargar automáticamente las que faltan.
+- El usuario puede desmarcarla si solo quiere la estructura de la playlist, sin descargar el audio ahora.
+- Una resincronización manual detecta canciones nuevas, canciones eliminadas y cambios de orden, y muestra los cambios antes de aplicar operaciones destructivas cuando corresponda.
+
+### D-32 · UI-Q40 y DT-Q3: fuente de búsqueda y metadatos (resuelta el 2026-09-12)
+- En v1, **YouTube Music** es la fuente principal de búsqueda y de metadatos musicales.
+- **Spotify se usa solo para importar playlists por URL**, nunca como motor general de búsqueda.
+- Estructura conceptual:
+  - Search, Artist y Album → `MetadataProvider` → `YouTubeMusicMetadataProvider`.
+  - URL de playlist de Spotify → `PlaylistImportProvider` → `SpotifyScraperImportProvider`.
+- El sistema de metadatos queda abstraído (`MetadataProvider`, con `YouTubeMusicMetadataProvider` en v1), para admitir fuentes futuras.
+- Si el prototipo muestra información que YouTube Music no da de forma fiable, como ciertas estadísticas sociales, esa información **se elimina o se sustituye por datos reales**. No se inventan valores.
+
+### D-33 · UI-Q41 y DT-Q8: matching y "Needs your pick" (resuelta el 2026-09-12)
+- El matching contra los candidatos de YouTube Music es **automático cuando la confianza es alta**.
+- Si no es fiable, la pista pasa a **"Needs your pick"**, donde el usuario elige entre candidatos **sin bloquear el resto de la cola**.
+- **Downtify se usa como referencia funcional y técnica**, no como código. Hay que estudiar: cómo construye las búsquedas, cómo normaliza títulos y artistas, qué candidatos obtiene, con qué criterios los compara, cómo trata la duración, cómo distingue versiones, cómo detecta remix, live, remaster, explicit y clean, cómo decide la mejor coincidencia, qué hace cuando hay varias opciones válidas y qué hace cuando no encuentra ninguna fiable.
+- La intención es **reproducir o mejorar su comportamiento**, no copiar su implementación: referencia de comportamiento → análisis del algoritmo → especificación propia de Melora → implementación nueva. No se copia código GPL (D-01). Las heurísticas útiles se reimplementan y se documentan como parte del algoritmo de Melora.
+- Melora puede mejorar el enfoque usando, cuando estén disponibles: título normalizado, artista o artistas, álbum, duración, versión, explicit o clean, live, remix, remaster, identificadores externos y metadatos adicionales de YouTube Music.
+- Internamente hay un **score**, pero **no se muestra como una probabilidad exacta**. En la interfaz se muestra Alta, Media o Baja, no "87,4 %".
+- El umbral de selección automática se define en arquitectura y pruebas, y podrá ajustarse después.
+- Como la pool de audio es global, **ante una duda razonable Melora prefiere preguntar** antes que meter una versión incorrecta que afectaría a todos.
+- Los administradores podrán **corregir después** una asociación incorrecta entre la identidad de una canción y su asset.
+
+### D-34 · UI-Q49: visibilidad de las descargas (resuelta el 2026-09-12)
+- Cada usuario ve **solo sus propias solicitudes**. La cola real del servidor es global, pero eso es un detalle interno.
+- Si dos usuarios piden la misma canción, **no se crean dos descargas**: la segunda petición se asocia al trabajo existente.
+- El segundo usuario ve el progreso como parte de sus solicitudes, pero **no sabe quién más la pidió** ni cuántos la esperan.
+- Los administradores pueden tener una vista global de la cola cuando tengan el permiso correspondiente.
+
+### D-35 · UI-Q50: control de la cola (resuelta el 2026-09-12)
+- Un usuario normal gestiona **solo sus propias solicitudes**.
+- `Listener` tiene por defecto el permiso **`downloads.request`**, que un usuario autorizado puede retirar.
+- Un Listener puede: solicitar una descarga, cancelar su solicitud y repriorizar sus propias solicitudes cuando sea técnicamente posible.
+- Al cancelar, solo se elimina **su** asociación con el trabajo: si quedan otros solicitantes, la descarga continúa; si no queda ninguno, el trabajo puede cancelarse.
+- Son operaciones administrativas: pausar toda la cola, reordenar la cola global, cancelar trabajos globalmente y cambiar la concurrencia.
+
+### D-36 · UI-Q51: calidad y concurrencia (resuelta el 2026-09-12)
+- **Configuración del servidor:** número máximo de descargas simultáneas, formato y calidad almacenados, configuración del `DownloadProvider`, límites y comportamiento de los workers.
+- **Preferencias del usuario:** calidad de streaming y comportamiento en wifi o datos móviles cuando corresponda.
+- Como la pool es global, **no se guardan calidades distintas** solo porque los usuarios tengan preferencias distintas.
+- Guardar varias variantes podrá evaluarse en el futuro si aparece una necesidad real; queda fuera de v1.
+
+### D-37 · UI-Q52: información de calidad honesta (resuelta el 2026-09-12)
+- La interfaz **no afirma** que algo es FLAC, lossless o 24/96 cuando la fuente real no lo ofrece. Se eliminan del prototipo los textos y las opciones que prometan formatos inalcanzables.
+- El reproductor puede mostrar **dinámicamente los datos técnicos reales** del asset: codec, bitrate, sample rate, canales y formato o contenedor.
+- Si en el futuro se añade una fuente lossless, la misma interfaz mostrará FLAC, 24 bits o 96 kHz **solo cuando sea cierto**.
+
+### D-38 · UI-Q53: like sin audio descargado (resuelta el 2026-09-12)
+- Se puede dar Like a una canción aunque **no** esté descargada.
+- El Like es **una propiedad privada del usuario** y **no provoca** una descarga automática.
+- Un estado válido es: metadatos sí, artwork sí, audio no, liked true.
+- En "Liked Songs", las canciones sin audio se marcan claramente como pendientes de descargar.
+- Podrá existir más adelante una preferencia "Auto-download liked songs", **desactivada por defecto** y no necesaria para v1.
+
+### D-39 · UI-Q54 y DT-Q5: formato almacenado y transcodificación (resuelta el 2026-09-12)
+- Melora guarda el audio **en el formato original** de la fuente siempre que sea posible (opus, m4a o el que entregue YouTube Music). **No** se convierte todo a MP3, para no añadir una segunda pérdida de calidad.
+- Se transcodifica **solo** cuando el cliente no es compatible con el formato, o cuando el usuario pide una calidad de streaming inferior.
+- Modelo: asset original → si es compatible, stream directo; si no lo es o se pide otro bitrate, pasa por el transcodificador.
+- Se podrá usar caché de transcodificación si resulta beneficioso.
+- La arquitectura debe **comprobar la compatibilidad real** de los formatos en Android y Windows antes de decidir cuándo hace falta transcodificar.
+
+### D-40 · DT-Q2: importación de Spotify sin credenciales (resuelta el 2026-09-12)
+- En v1, Melora importa playlists de Spotify con un enfoque **funcionalmente similar al de Downtify**: recibe una URL pública, obtiene los datos por scraping o por los endpoints internos de Spotify, **sin exigir** que el admin cree una aplicación oficial de Spotify, y después resuelve cada pista contra YouTube Music.
+- Downtify es referencia para entender el flujo, los endpoints, los parámetros y los mecanismos. **No se copia su código GPL**; la implementación es propia (D-01).
+- Todo queda tras la interfaz `PlaylistImportProvider`, con `SpotifyScraperImportProvider` en v1. **La lógica específica de Spotify no debe filtrarse al resto de MeloraServer.**
+- El proveedor devuelve un modelo interno normalizado: `playlist_id`, título, descripción, propietario, artwork y `tracks[]`; cada track con título, artistas, álbum, duración, artwork, identificadores de Spotify y posición.
+- Se asume explícitamente que **este método puede romperse** cuando Spotify cambie su web o sus endpoints. Por eso:
+  - toda la lógica del scraper y de la API privada vive en **un único módulo o proveedor**;
+  - los cambios de Spotify deben resolverse tocando solo ese proveedor, siempre que sea posible;
+  - su fallo **no debe afectar** al catálogo, la reproducción, Last.fm ni las descargas de YouTube Music;
+  - debe haber errores claros y observables cuando el formato cambie o deje de funcionar;
+  - **nunca** debe fallar en silencio ni crear playlists incompletas como si la importación hubiera ido bien.
+- Si deja de funcionar, MeloraClient informa claramente: "La importación desde Spotify está temporalmente no disponible".
+- Queda abierta la posibilidad de añadir después otros proveedores, incluido uno basado en la API oficial de Spotify. **La API oficial no es un requisito para usar la importación en v1.**
+- Riesgo aceptado: este mecanismo usa superficies no documentadas de Spotify, con el consiguiente riesgo respecto a sus términos de servicio y de roturas frecuentes. Enlaza con DT-Q10.
+
+### D-41 · Sistema de artwork y portadas (decisión nueva, 2026-09-12)
+> Decisión transversal: afecta a búsqueda, catálogo, almacenamiento, API, playlists, recomendaciones y UI. Amplía y sustituye lo que UI-Q57 había respondido solo por evidencia.
+
+- **El artwork es parte de los metadatos de una canción y no depende de que el audio esté descargado.** Un estado válido es: metadatos sí, artwork sí, audio no. Es intencionado.
+- Al resolver una canción en YouTube Music, Melora puede **obtener y cachear su artwork** aunque nadie haya pedido aún el audio. El audio solo se descarga cuando se solicita.
+- Así tienen portada: búsqueda, artista, álbum, playlist, mix, recomendaciones y biblioteca, aunque las canciones todavía no se puedan reproducir.
+- **Las imágenes las sirve MeloraServer.** Una vez cacheada o almacenada, MeloraClient la pide **a MeloraServer**, no a YouTube Music. Los clientes no deben pedir repetidamente las mismas imágenes a la fuente original. Así, según Melora conoce más contenido, bajan las peticiones repetidas a YouTube Music.
+- Las respuestas JSON llevan **una URL o referencia** al artwork servido por Melora, **nunca los bytes** de la imagen.
+- **Deduplicación:** no se guarda una copia por canción. Muchas pistas de un álbum comparten portada, así que `Artwork` es un recurso reutilizable al que apuntan varias pistas y el álbum. Campos conceptuales: `id`, `source`, `source_url`, `local_storage_reference`, `hash`, `mime_type`, `width`, `height`. La deduplicación puede usar identificadores conocidos o hashes del contenido.
+- **Política de caché**, dirección inicial:
+  - Artwork de resultados de búsqueda: caché temporal con TTL.
+  - Artwork del catálogo: persistente.
+  - Artwork de pistas descargadas: persistente.
+  - Artwork de playlists y mixes: cacheado y regenerable.
+  - Los TTL definitivos, los límites de almacenamiento, la limpieza y la promoción de caché temporal a persistente se deciden en arquitectura.
+- **Aclaración sobre los prototipos:** las filas de canciones muestran hoy un bloque con dos iniciales. **No es una decisión de diseño**, sino una limitación de la herramienta con la que se hicieron. La implementación real muestra la portada en búsqueda, álbum, artista, playlists, mixes, historial, cola, biblioteca, recomendaciones y reproductor. Las iniciales quedan **solo como fallback** cuando no haya artwork, esté cargando, falle la descarga o la imagen guardada sea inválida.
+- **Artwork de playlists y mixes:** si no hay portada personalizada, se genera automáticamente un mosaico con las cuatro primeras canciones con artwork válido. Es el comportamiento por defecto de todos los mixes generados (Daily Mix, Discovery Mix, Deep Cuts, Artist Mix, Genre Mix y Melora Radio).
+  - 4 portadas → mosaico 2×2; 3 o 2 → composición adaptada; 1 → portada única; 0 → artwork genérico de Melora.
+  - El mosaico es **determinista** para la misma composición.
+  - Lo genera, cachea, invalida y sirve **MeloraServer**; los clientes no reconstruyen las mismas imágenes una y otra vez.
+  - Si cambian las primeras canciones relevantes, el artwork se invalida y se regenera cuando corresponda.
+- Esta lógica forma parte del **sistema general de artwork**; no se implementa por separado en cada pantalla.
+
+### D-42 · UI-Q43: vinculación de Last.fm (resuelta el 2026-09-12)
+- La vinculación se gestiona **principalmente desde MeloraServer**.
+- Las **credenciales de aplicación** de Last.fm son configuración de instancia, guardadas de forma segura en el servidor. **El secreto nunca se envía a MeloraClient.**
+- La **sesión o token personal** de Last.fm es de cada usuario y se guarda **cifrada** en MeloraServer.
+- Flujo: el cliente pulsa "Vincular Last.fm" → el servidor inicia la autorización → el cliente abre el navegador del sistema → el usuario autoriza en Last.fm → callback en MeloraServer → el servidor completa la vinculación → el cliente recibe o consulta el nuevo estado → invalida el estado dependiente → refresca automáticamente las pantallas afectadas (D-15).
+- Después del gate, **`integration-researcher` debe verificar el protocolo real** de autenticación de Last.fm con documentación oficial antes de implementar nada. **No se asume OAuth 2.0.**
+- El usuario nunca debe tener que cerrar y reabrir MeloraClient.
+
+### D-43 · UI-Q44: scrobbling desde el servidor (resuelta el 2026-09-12)
+- **MeloraServer** envía los scrobbles y el estado "Now Playing". Los clientes **no** envían eventos directamente a Last.fm.
+- MeloraClient manda a MeloraServer los eventos de reproducción suficientes para mantener el historial privado, el progreso, el "Now Playing" y los scrobbles.
+- La sesión o credencial personal de Last.fm **nunca sale del servidor**.
+- **El servidor decide** cuándo una reproducción cumple las reglas para contar como scrobble.
+- Si Last.fm falla o no responde, hay una **cola de reintentos con backoff**.
+- El sistema debe ser **idempotente** cuando corresponda, para no duplicar scrobbles por reintentos o eventos repetidos.
+
+### D-44 · UI-Q45: loved tracks bidireccionales (resuelta el 2026-09-12)
+- Los likes de Melora y los loved tracks de Last.fm se sincronizan **en ambos sentidos**. Al vincular la cuenta, Melora puede **importar los loved existentes** y convertirlos en likes de la biblioteca privada.
+- Like en Melora → Love en Last.fm; Unlike → Unlove. Los cambios detectados en Last.fm se reflejan en Melora.
+- La sincronización es **completamente privada por usuario**.
+- Para un loved track que no esté en el catálogo: resolver identidad → buscar candidatos en YouTube Music → matching → guardar metadatos y artwork → `liked = true`, **sin descargar el audio**. Estado resultante: metadatos sí, artwork sí, audio no, liked true (coherente con D-38 y D-41).
+- Si el matching no tiene confianza suficiente, se usa el mismo pipeline **"Needs your pick"** (D-33). **Nunca** se asocia en silencio un loved track a una canción dudosa.
+- **Anti-bucles:** la arquitectura debe registrar identidad canónica, estado sincronizado, origen del cambio, timestamp o versión y último estado conocido, para no propagar indefinidamente el mismo cambio.
+- La primera importación masiva es un **trabajo en segundo plano con progreso**. Los errores individuales no bloquean el resto: lo que falle o necesite selección manual se aparta y la sincronización continúa.
+
+### D-45 · UI-Q58: atribución de descargas (resuelta el 2026-09-12)
+- Los administradores pueden ver **quién ha solicitado cada descarga**, pero solo en las vistas administrativas y con el permiso correspondiente.
+- Los usuarios normales **nunca** ven quién solicita descargas ni qué descargan otros (coherente con D-34).
+- En la sección de **Privacidad** se indica claramente que los administradores de una instancia self-hosted pueden consultar esa atribución por motivos operativos.
+- Hay que distinguir con claridad: **atribución de un DownloadJob ≠ historial de reproducción**. Ver la atribución no da acceso al historial privado de escucha.
+- El tiempo de conservación de la atribución se decide en arquitectura.
+
+### D-46 · UI-Q59: nada social en v1 (resuelta el 2026-09-12)
+- En v1 **no hay funciones sociales ni visibilidad entre cuentas**.
+- Se eliminan del prototipo los ajustes "Visible to other accounts" y "Share what I play", porque no tendrían ninguna función real.
+- Un usuario **no puede** consultar de otro: historial, qué está escuchando, likes, playlists privadas, artistas seguidos ni actividad.
+- La arquitectura deja abierta la puerta a funciones sociales futuras, que deberían ser opt-in, explícitas, privadas por defecto y revocables.
+- **No deben existir ajustes ni pantallas sociales sin funcionalidad real en v1.**
+
+### D-47 · UI-Q60: novedades siempre personales (resuelta el 2026-09-12)
+- "Recently added", "Just Landed" y bloques equivalentes son **personales por usuario** en v1.
+- **No existe** ninguna sección que muestre lo último descargado por todos los usuarios del servidor.
+- "Recently added" son los elementos que ese usuario ha añadido hace poco a su biblioteca privada.
+- "Added 3 days ago" se refiere a **cuándo lo añadió ese usuario a su biblioteca**, no a cuándo entró el audio en la pool global.
+- "Just Landed", si se mantiene, se reinterpreta como contenido nuevo o relevante **para ese usuario**: recomendaciones nuevas, contenido descubierto, elementos añadidos hace poco a su biblioteca o contenido afín a sus gustos. **Nunca** como las últimas descargas globales de otros.
+- En una instancia pequeña no debe poder deducirse qué música descarga cada persona. La pool sigue siendo compartida internamente, pero **su actividad no se convierte en una función social**.
+
+### D-48 · UI-Q64: TLS y red local (resuelta el 2026-09-12)
+- En v1: **HTTPS obligatorio** para conexiones remotas o no locales; **HTTP permitido solo** para direcciones privadas o locales.
+- MeloraClient distingue entre conexiones locales y remotas. Si se usa HTTP en red local, **la interfaz avisa** de que la conexión no está cifrada.
+- **Nunca** se desactiva la validación TLS para que algo funcione. No debe existir ninguna opción equivalente a "ignorar errores de certificado", "desactivar verificación TLS" o "aceptar todos los certificados".
+- Para una conexión remota: HTTP se rechaza; HTTPS válido se permite.
+- La arquitectura queda preparada para admitir después certificados propios o una CA privada, importados de forma explícita y controlada, para usar certificados autofirmados sin rebajar la seguridad global.
+
+---
+
+### D-49 · Estado "Personalization warming up" (resuelta el 2026-09-12)
+- Con Last.fm vinculado pero **señales insuficientes**, Melora entra en un estado explícito de calentamiento: Last.fm conectado → señales insuficientes → `Personalization warming up`.
+- La UI explica que todavía no hay datos suficientes para generar recomendaciones personalizadas fiables.
+- Mientras tanto, Home puede mostrar contenido **que no se presente como personalizado**: biblioteca reciente, álbumes guardados, artistas seguidos, historial propio y accesos a búsqueda y biblioteca.
+- **Prohibido generar falsos `Daily Mix`** ni recomendaciones de baja calidad solo para rellenar la interfaz.
+- Cuando haya señales suficientes, Melora genera automáticamente los mixes y recomendaciones y **refresca la UI sin reiniciar la app** (D-15).
+- **No se fija un número rígido de señales.** La arquitectura define una métrica de cobertura o confianza **configurable**.
+- Cierra el residuo de D-14 sobre qué ve un usuario sin personalización disponible.
+
+### D-50 · Atribución obligatoria de Last.fm (resuelta el 2026-09-12)
+- Se incluye. Como mínimo en Ajustes → Cuentas vinculadas → Last.fm, y también en las pantallas de mixes y recomendaciones cuando los términos de Last.fm lo exijan.
+- `integration-researcher` debe documentar el **texto, marca o logo exactos** que Last.fm exige oficialmente. **No se inventa** ninguna frase legal ni de atribución.
+
+### D-51 · Uso no comercial (resuelta el 2026-09-12)
+- Melora v1 es **self-hosted, personal y no comercial**. La restricción se documenta expresamente.
+- Si en el futuro hubiera uso comercial, monetización o distribución comercial, **habrá que revisar antes** los términos y la integración de Last.fm.
+
+### D-52 · monthlyListeners (resuelta el 2026-09-12)
+- Se muestra el número de oyentes mensuales **cuando `ytmusicapi` lo proporcione**; si no está disponible, simplemente no se muestra. Es metadata **opcional y nullable**.
+- **Ninguna funcionalidad depende de él.** No se usa para matching, identidad de pistas, recomendaciones, descargas ni likes.
+- Es solo información visual que enriquece la ficha del artista. **Nunca se inventa ni se estima.**
+- Se documenta que procede del **comportamiento observado de `ytmusicapi`**, no de una API pública oficial de Google.
+- Matiza D-32: lo que YouTube Music sí entrega de forma observable puede mostrarse.
+
+### D-53 · Importación parcial de Spotify (resuelta el 2026-09-12)
+- La importación **continúa aunque falten campos secundarios**. `owner`, `description` y `artwork` **no** son obligatorios.
+- Mínimos conceptuales para considerar una playlist importable: playlist identificable, título utilizable, tracks y orden de tracks.
+- La UI puede informar de que parte de la metadata no estaba disponible.
+- Una playlist de 100 canciones **no debe fallar entera** solo porque Spotify deje de devolver la descripción o el propietario.
+- Matiza D-30 y D-40.
+
+### D-54 · Runtime del servidor (resuelta el 2026-09-12)
+- **Python 3.12+** aprobado para la API y los workers de MeloraServer, por el ecosistema que se va a usar: yt-dlp, ytmusicapi, matching, workers, scraper de Spotify y Last.fm.
+- Se evita introducir otro lenguaje entre API y worker si no hay una ventaja técnica clara.
+- **El framework web concreto sigue sin decidir** y se decide en ADR-0010. **No se asume FastAPI** solo porque lo use Downtify: hay que comparar alternativas razonables y justificar la recomendación.
+
+### D-55 · PostgreSQL obligatorio (resuelta el 2026-09-12)
+- PostgreSQL es **dependencia obligatoria** de Melora v1. **SQLite queda fuera de v1.**
+- No se degrada la arquitectura para mantener compatibilidad con SQLite. Se conservan: API separada del worker, jobs persistentes, concurrencia correcta, `SKIP LOCKED`, integridad transaccional e indexación adecuada para matching.
+- Arquitectura objetivo: MeloraServer = API + Worker + PostgreSQL.
+
+### D-56 · Prioridad entre solicitantes: fair scheduling (resuelta el 2026-09-12)
+- **Rechazadas** las dos opciones extremas: la prioridad global **no** es el máximo pedido por cualquier usuario, porque permitiría monopolizar la cola; y la repriorización **no** puede ser solo visual y sin efecto real.
+- Modelo elegido: **fair scheduling por usuario**. Cada usuario prioriza dentro de sus propias solicitudes, y un scheduler global mantiene la equidad entre usuarios.
+- Un usuario **no puede monopolizar indefinidamente** la cola.
+- Si varios usuarios piden el mismo track sigue existiendo **un único `DownloadJob`** (D-34).
+- Los administradores sí pueden aplicar una **prioridad global explícita** cuando haga falta.
+- **ADR-0005 debe documentar el algoritmo concreto de fairness antes de implementar.**
+
+### D-57 · Límite de solicitudes activas y pausa propia (resuelta el 2026-09-12)
+- Hay un **límite de solicitudes activas por usuario**, **configurable a nivel de servidor**. No se fija un valor rígido en código.
+- Se diferencian: solicitudes activas, en cola, y completadas o históricas.
+- Objetivo: que un solo usuario no pueda importar miles de canciones y monopolizar la cola.
+- Existe una acción **"Pause my downloads"** que afecta **solo** a las solicitudes de ese usuario. Si un `DownloadJob` lo siguen requiriendo otros usuarios, **el job no se detiene**.
+- La **pausa global** sigue siendo una operación administrativa (D-35).
+
+### D-58 · Retención de la atribución de descargas (resuelta el 2026-09-12)
+- **30 días por defecto**, configurable por el Owner. Sustituye a los 90 días que proponía la arquitectura.
+- Pasado ese periodo, la asociación usuario → job se **elimina o se anonimiza**.
+- Se distingue con claridad: **estado técnico del `DownloadJob` ≠ identidad de quien lo solicitó**. El sistema puede conservar la información técnica del job sin conservar indefinidamente quién lo pidió.
+- Concreta el residuo de D-45.
+
+### D-59 · TTL y presupuesto de artwork (resuelta el 2026-09-12)
+- Valores iniciales: artwork de búsqueda con **TTL de 7 días** y **periodo de gracia de 30 días**. El artwork **persistente no tiene TTL** mientras tenga referencias persistentes.
+- **El presupuesto máximo de caché temporal no es un valor universal fijo**: es configurable por el administrador. Sustituye a los 5 GB que proponía la arquitectura.
+- La limpieza es **reference-aware más LRU o last-accessed**.
+- **Nunca** se elimina una imagen que siga referenciada como artwork persistente de un Track, Album, Playlist o Mix.
+- El sistema debe distinguir correctamente artwork temporal o de caché frente a artwork persistente o referenciado.
+- Concreta el residuo de D-41.
+
+### D-60 · Matching: Downtify como baseline inicial (resuelta el 2026-09-12)
+- **No se crea todavía un corpus propio de Melora.** El matching inicial usa **Downtify como referencia principal de comportamiento**.
+- Hay que analizar y documentar cómo resuelve hoy: construcción de la búsqueda, normalización de títulos y de artistas, selección de candidatos, comparación de duración, remix, live, remaster, explicit y clean, varios artistas, elección de la mejor coincidencia, varias opciones posibles y ausencia de coincidencia clara.
+- Camino obligatorio: estudiar comportamiento → documentar algoritmo y heurísticas → **reimplementar comportamiento equivalente en Melora**. **Prohibido copiar código GPL** dentro de MeloraServer (D-01).
+- Sobre esa base se aplica la protección ya decidida en D-33: confianza alta lleva a selección automática; confianza insuficiente lleva a "Needs your pick".
+- Si Downtify no usa un score explícito, se documenta la heurística exacta y se diseña un equivalente propio.
+- **No se cambia arbitrariamente el comportamiento** antes de tener datos que lo justifiquen.
+- Hay que documentar también: casos que Downtify resuelve bien, casos ambiguos, limitaciones, y falsos positivos y negativos probables.
+- El corpus propio de evaluación **queda aplazado** hasta tener implementación y casos reales. **Nunca se usarán datos privados de usuarios como dataset.**
+
+### D-61 · Licencia del proyecto (resuelta el 2026-09-12)
+- **La licencia definitiva no se fija todavía.** Se crea un ADR específico (**ADR-0013**) antes de publicar o distribuir Melora.
+- Mientras tanto: no copiar código GPL de Downtify, mantener trazabilidad de dependencias, registrar sus licencias y mantener MeloraServer como implementación propia.
+- El ADR debe comparar al menos **MIT, Apache-2.0, GPL-3.0 y AGPL-3.0** y explicar las consecuencias concretas de cada una para un proyecto self-hosted.
+- **No se selecciona la licencia final sin presentar antes las alternativas al owner.** Cierra el residuo de D-01.
+
+### D-62 · Numeración de ADR (resuelta el 2026-09-12)
+- Se mantiene intacta la numeración de ADR-0001 a ADR-0007, y continúa así:
+  - **ADR-0008** — Streaming and Audio
+  - **ADR-0009** — Realtime and Client Synchronization
+  - **ADR-0010** — Server Runtime and Web Framework
+  - **ADR-0011** — API Contract and Versioning
+  - **ADR-0012** — Last.fm Integration
+  - **ADR-0013** — Project Licensing
+- Si aparece otro tema que necesite ADR propio, **no se reutiliza ningún número anterior**: se propone el siguiente.
+
+### D-63 · HTTPS de Last.fm: obligatorio y fallo cerrado (resuelta el 2026-09-12)
+- La integración usa **exclusivamente `https://ws.audioscrobbler.com/`**.
+- Melora **nunca** debe: degradar automáticamente a HTTP, desactivar la validación TLS, aceptar certificados inválidos ni enviar `session keys` por HTTP.
+- Si HTTPS deja de funcionar, **la integración de Last.fm queda no disponible** y el resto de Melora sigue funcionando con normalidad. Se prefiere perder Last.fm temporalmente antes que enviar una `session key` sin cifrar.
+- Se documenta que HTTPS **funciona de forma observada** (2026-09-12) y que **no existe compromiso explícito** en la documentación encontrada. Hay que intentar obtener confirmación oficial, y el riesgo se conserva dentro de ADR-0012.
+- **ADR-0012 deja de estar bloqueado**: puede escribirse reflejando esta limitación, siempre que la arquitectura imponga HTTPS estricto con fallo cerrado y sin ningún camino de vuelta a HTTP.
+
+### D-64 · Presupuesto de caché de datos de Last.fm (resuelta el 2026-09-12)
+- Objetivo interno **conservador: 50 MB por instancia**, con margen frente al tope externo de 100 MB de sus términos.
+- El presupuesto cubre **solo datos persistidos o cacheados procedentes de Last.fm**, no los datos propios de Melora.
+- Se distinguen tres cosas, siempre que los términos permitan diferenciarlas: **datos recibidos de Last.fm ≠ estado interno de Melora ≠ resultados derivados por nuestro motor**.
+- La arquitectura **minimiza la persistencia** de artistas similares, tags, top artists, loved tracks y scrobbles obtenidos remotamente, usando TTL y recuperación bajo demanda cuando sea posible. No se guarda indefinidamente todo lo que Last.fm devuelva.
+- Si más adelante la interpretación oficial del tope resulta distinta, **se adapta el presupuesto sin cambiar el dominio** de Melora.
+
+### D-65 · Atribución provisional de Last.fm (resuelta el 2026-09-12)
+- El recurso oficial que citan sus términos ya no está disponible (404). Solución **provisional aprobada**: enlaces de retorno a Last.fm usando las URLs que entrega su propia API, más un **crédito textual visible**.
+- **No se inventa ni se recrea** un logo oficial.
+- Atribución textual clara en Ajustes → Cuentas vinculadas → Last.fm, y donde haga falta en las experiencias de personalización.
+- Si Last.fm proporciona después un activo o texto oficial distinto, **se sustituye**. La situación se documenta expresamente en ADR-0012.
+
+### D-66 · Desvinculación de Last.fm (resuelta el 2026-09-12)
+- Melora **no debe afirmar que revoca algo que no puede revocar**. La interfaz distingue **"Desvincular Last.fm de Melora"** de **"Revocar acceso en Last.fm"**.
+- Al desvincular: eliminar la `session key` almacenada, eliminar los datos de Last.fm que deban borrarse, desactivar el scrobbling, desactivar la sincronización de loved tracks, invalidar recomendaciones y mixes dependientes, y refrescar MeloraClient (D-15).
+- Después puede mostrarse un enlace para **gestionar o revocar aplicaciones en Last.fm**, para que el usuario revoque también desde su cuenta.
+- **Nunca** mostrar "Access revoked" si Melora solo ha borrado su copia local de la credencial.
+
+### D-67 · Presupuesto de API de Last.fm (resuelta el 2026-09-12)
+- Modelo **centralizado por instancia** (API Budget Manager): **20 % reservado a acciones interactivas** y **80 % para sincronización y trabajo de fondo**.
+- El tráfico de fondo se reparte **de forma justa entre usuarios**; ningún usuario puede consumir indefinidamente todo el presupuesto.
+- Ante señales de rate limiting o error 29: **detener o reducir el trabajo de fondo**, preservar las acciones interactivas cuando sea posible, y aplicar **backoff exponencial con jitter**.
+- **No se inventan cifras de peticiones por minuto** que Last.fm no documente: la implementación se adapta dinámicamente a los límites observados.
+
+### D-68 · FastAPI confirmado (resuelta el 2026-09-12)
+- Stack aprobado: **Python 3.12+, FastAPI, Uvicorn y PostgreSQL 16+**. La justificación de ADR-0010 se acepta.
+- FastAPI queda **confinado a `interfaces/http/`**, para no contaminar el dominio con dependencias del framework.
+
+### D-69 · Asset canónico: esencia original (resuelta el 2026-09-12)
+- Se distingue el **asset canónico almacenado** de lo que se entrega al cliente.
+- El asset canónico **conserva el stream original obtenido, sin transcodificación con pérdida**. No se convierte automáticamente solo para normalizar formatos.
+- **Remux sin recodificar audio: permitido** cuando haga falta para compatibilidad de reproducción.
+- **Transcodificación: solo cuando sea realmente necesaria**, o para servir una calidad inferior solicitada.
+
+### D-70 · Formato de origen preferido: sin fijar (resuelta el 2026-09-12)
+- **No se fija todavía** Opus ni AAC como preferencia absoluta. Por ahora se descarga y conserva **el mejor stream nativo disponible**, sin conversión con pérdida.
+- Fijar la preferencia exige **pruebas reales en Android y Windows**, en especial **Windows sin "Web Media Extensions"**.
+- Si ambos funcionan bien, se favorecerá el de mejor calidad y eficiencia. Si hay una diferencia clara de compatibilidad, **manda la compatibilidad**.
+
+### D-71 · YouTube Music Premium: opcional (resuelta el 2026-09-12)
+- Premium **nunca es obligatorio**. Melora debe funcionar con acceso anónimo o normal como **baseline obligatorio**.
+- Unas credenciales Premium son una **capacidad opcional** configurable a nivel de instancia desde Administración. Deben guardarse cifradas, no aparecer en logs, no enviarse a clientes y poder eliminarse o reemplazarse (coherente con D-29).
+- Melora **nunca promete 256 kbps** si la sesión configurada no permite obtenerlos (coherente con D-37).
+
+### D-72 · Calidad de streaming en datos móviles (resuelta el 2026-09-12)
+- Se mantiene la preferencia por usuario: en wifi, original o la mejor disponible; en datos móviles, **configurable por el usuario**.
+- En Android el usuario puede elegir menor calidad para reducir consumo. En Windows la opción puede no mostrarse, porque el concepto no aplica.
+- La calidad reducida usa transcodificación y caché cuando corresponda, **sin crear otra copia canónica permanente** de la canción (coherente con D-36 y D-69).
+
+### D-73 · Handshake ampliable (resuelta el 2026-09-12)
+- El handshake queda **preparado para evolucionar** sin implementar varias APIs mayores simultáneas si aún no existen.
+- Campos conceptuales: `api_version`, `minimum_client_version`, `capabilities[]` y, si resulta útil, `supported_api_versions[]`.
+- **No se complica v1 innecesariamente**, pero se evita un handshake imposible de ampliar después. Amplía D-23.
+
+### D-74 · `personalizationReadiness` (resuelta el 2026-09-12)
+- **Nada de números mágicos** tipo "20 scrobbles = listo". Se usa una **métrica compuesta de cobertura de señales**, que puede considerar: top artists disponibles, loved tracks, historial y scrobbles, variedad de artistas, artistas similares resolubles y tags o géneros disponibles.
+- El motor produce un estado: **`insufficient` · `warming` · `ready`**.
+- Los umbrales concretos se definen en **ADR-0014** y se ajustan después.
+- **No se generan mixes personalizados mientras el estado sea `insufficient`** (coherente con D-49).
+
+### D-75 · Notificaciones fuera de la app: fuera de v1 (resuelta el 2026-09-12)
+- En v1 solo hay **notificaciones y eventos dentro de MeloraClient, servidos por SSE**.
+- **No** se implementan push, email ni ningún sistema externo de notificaciones, salvo que aparezca después una necesidad concreta. Cierra UI-Q28 para v1.
+
+### D-76 · Control remoto entre dispositivos: fuera de v1 (resuelta el 2026-09-12)
+- Un dispositivo **no controla la reproducción de otro** en v1.
+- Por tanto **SSE sigue siendo suficiente y WebSocket no es necesario** (confirma ADR-0009).
+- La arquitectura queda abierta para añadirlo más adelante.
+
+### D-77 · Capabilities y versionado (resuelta el 2026-09-12)
+- Nombres de capability **estables y semánticos**, por ejemplo `downloads.request`, `downloads.manage`, `users.manage`, `invitations.manage`, `server.settings.manage`, `server.status.read`.
+- **Evitar nombres ligados a elementos visuales** de la UI. **El servidor es la fuente de verdad.**
+- Versionado de cliente y API: **SemVer** es suficiente. El contrato HTTP sigue bajo **`/api/v1`**.
+
+### D-78 · Tamaño canónico de artwork: sin fijar (resuelta el 2026-09-12)
+- **No se fija todavía** un tamaño canónico basándose solo en una suposición.
+- El modelo define un **asset original o de referencia más derivados normalizados**, cacheables, para la UI.
+- Antes de fijarlo hay que revisar las necesidades reales de móvil, escritorio, reproductor grande, página de álbum y mosaico de playlist.
+- **Evitar almacenar imágenes absurdamente grandes** del proveedor si no aportan nada. La cifra exacta queda como parámetro de implementación tras estudiar los diseños.
+
+### D-79 · Artwork y copias de seguridad (resuelta el 2026-09-12)
+- **Artwork persistente: sí entra en los backups.**
+- **Caché temporal o de búsqueda: no.** **Derivados redimensionables: no.**
+- Los **mosaicos regenerables tampoco** necesitan backup si pueden reconstruirse a partir del contenido persistente.
+
+### D-80 · Licencia: sigue pendiente (resuelta el 2026-09-12)
+- ADR-0013 se mantiene en **`Proposed`**, sin licencia definitiva. La propuesta de AGPL para el servidor más permisiva para el cliente resulta interesante pero **no está aprobada**.
+- La licencia se decide **antes de publicar o distribuir**, no ahora.
+- Consecuencia: **la implementación puede continuar** con la licencia pendiente, pero **la publicación y la distribución quedan bloqueadas** hasta decidirla.
+
+### D-81 · ADR-0014, Personalization and Mix Generation (resuelta el 2026-09-12)
+- Se crea, porque es un hueco arquitectónico real. Debe formalizar como mínimo: Last.fm **como proveedor de señales, no de mixes**; `RecommendationProvider`; ingestión y normalización de señales; `personalization readiness` y warming up; generación de candidatos a partir de artistas similares, tags o géneros, top artists, loved tracks e historial o scrobbles; señales locales complementarias; ranking, diversidad y deduplicación; matching canónico contra YouTube Music con "Needs your pick" cuando corresponda; estrategias de mix; regeneración, caché e invalidación; y "Save as playlist".
+- Recordatorio vinculante: **generar un mix no es descargar sus canciones**. Una canción recomendada puede existir con metadatos sí, artwork sí y audio no, y solo se descarga por el flujo normal cuando el usuario lo pida (D-13, D-38).
+
+### D-82 · Modelo común de TrackList, estado por pista y descarga masiva (resuelta el 2026-09-12)
+
+> Decisión transversal derivada de la UI real. Una lista puede **mezclar simultáneamente canciones en estados distintos**, y la cabecera solo muestra un **resumen agregado**. Aplica a playlists, mixes, álbumes, liked songs, listas de pistas de artista, resultados de búsqueda y **cualquier TrackList compatible**.
+
+**Principio central, vinculante:**
+`TrackList → BulkDownloadRequest → relaciones de request por pista → DownloadJobs compartidos`.
+**Prohibido** crear motores separados por pantalla (`PlaylistDownloadEngine`, `AlbumDownloadEngine`, `MixDownloadEngine`…). Un **único mecanismo reutilizable** sirve para cualquier lista compatible.
+
+**1. Estado individual por pista.** Cada canción conserva su propio estado de disponibilidad. Semánticas obligatorias (nombres ajustables): `NOT_AVAILABLE`/`REMOTE`, `MATCHING`, `NEEDS_PICK`, `QUEUED`, `DOWNLOADING`, `AVAILABLE`, `FAILED`.
+- **`FAILED` ≠ `NEEDS_PICK`. No deben mezclarse.**
+- `FAILED`: se intentó el proceso y falló (error de proveedor, de red, de yt-dlp, de validación…). Acción: **Try again**.
+- `NEEDS_PICK`: Melora no puede determinar con confianza suficiente qué versión es la correcta. Acción: **Choose version**.
+
+**2. `PlaybackState` separado de `DownloadState`.** Estados de reproducción: `IDLE`, `LOADING`, `PLAYING`, `PAUSED`, `ERROR`. Una canción puede ser `AVAILABLE` y `PLAYING` a la vez. **`PLAYING` no se modela como estado de descarga.**
+
+**3. `AVAILABLE` no significa "en la biblioteca del usuario".** Significa **solo** que el audio existe en la pool global y puede reproducirse. **No** implica guardado en la biblioteca privada, liked, álbum guardado ni añadido a playlist. **Disponibilidad global ≠ pertenencia a la biblioteca privada** (D-03).
+
+**4. Modelo común para cualquier TrackList.** Semántica compartida de fila, equivalente a `TrackListItem`: `track`, `artwork`, `availability`, `downloadProgress?`, `playbackState`, `duration`, `availableActions[]`. No obliga a que todas las pantallas tengan la misma UI, **sí** a compartir la misma semántica de estado. Evita lógica duplicada por pantalla.
+
+**5. Resumen agregado.** El backend debe poder producir un `TrackListDownloadSummary` derivado de los estados individuales: `total`, `available`, `downloading`, `queued`, `needs_pick`, `failed`, `cancelled`. La UI puede mostrar solo una parte (por ejemplo "4 On your server · 1 Downloading · 1 Queued").
+
+**6. `Download all` sobre listas.** Disponible en cualquier TrackList compatible. **No crea un job monolítico**: crea un `BulkDownloadRequest` que se traduce en N solicitudes individuales sobre **jobs compartidos**, manteniendo el estado individual de cada pista.
+
+**7. Semántica exacta de `Download all`:**
+- `available` → no hacer nada.
+- `downloading` → reutilizar o adjuntarse a los jobs existentes.
+- `queued` → mantener o reutilizar las solicitudes y jobs.
+- `needs_pick` → mantener pendientes de selección.
+- **`failed` → NO reintentar automáticamente por defecto.** Permanece visible y exige **Try again**, salvo que se defina explícitamente otra política.
+- `not_available` → crear solicitudes nuevas.
+- **Todo idempotente:** pulsar `Download all` varias veces **no** debe crear solicitudes, `NeedsYourPick` ni `DownloadJobs` duplicados.
+
+**8. Orden visible y repriorización.** "Tracks download in the order you see them. Drag to reprioritise." El **orden visible define inicialmente el orden relativo de ese bulk** (A→1, B→2, C→3…), y reordenar cambia ese orden relativo. **Orden relativo del bulk ≠ cola global del servidor.** No se asume que una pista tenga una única prioridad absoluta si pertenece a varios bulks.
+
+**9. Bulks solapados.** El mismo usuario puede tener la pista X en la playlist A y en la B con posiciones distintas. Debe existir **un solo `DownloadJob` compartido** y **varias relaciones de request o bulk**. La arquitectura **debe documentar cómo se consolidan esas prioridades relativas sin duplicar el job**. **Prohibida una regla simplista que sobrescriba una prioridad con la otra.** El scheduler puede usar una prioridad efectiva derivada de las solicitudes activas, pero **esa derivación debe estar documentada**.
+
+**10. Lista grande ≠ concurrencia grande.** Hay que distinguir tamaño del bulk, solicitudes en cola, solicitudes activas y jobs concurrentes. Un bulk de 500 con 2 activas y 498 en cola es válido. **Prohibidos los límites artificiales del tipo "máximo 50 canciones por Download all"** justificados solo por concurrencia.
+
+**11. Fairness global.** Un `Download all` de 500 canciones **no puede monopolizar la cola global**: sigue aplicando el fair scheduling de ADR-0005. No vale servir A1…A500 y luego B1.
+
+**12. Progreso individual.** El backend produce, cuando estén disponibles: `progress_percent`, `downloaded_bytes`, `total_bytes`, `speed_bytes_per_second`, `eta_seconds`. **Flutter no los inventa.** SSE transporta los cambios (ADR-0009).
+
+**13. Progreso agregado del bulk.** Además del individual: `total`, `completed`, `available`, `downloading`, `queued`, `needs_pick`, `failed`, `cancelled`. **Una pista en `NEEDS_PICK` o `FAILED` no bloquea el resto.** Estados terminales conceptuales del bulk (nombres decidibles en arquitectura): `completed`, `completed_with_errors`, `waiting_for_choices`, `partially_completed`, `cancelled`.
+
+**14. `Cancel Download All`.** Cancela **las relaciones o requesters del usuario asociadas a ese bulk**. **No destruye automáticamente jobs compartidos**: si otro usuario espera la pista, el job continúa. Y si **ese mismo usuario** sigue necesitando la pista desde **otro bulk activo**, **no se cancela su interés global**: solo se elimina la relación del bulk cancelado.
+
+**15. Acciones derivadas del estado.** `NOT_AVAILABLE` → Download · `DOWNLOADING` → progreso y cancelar la solicitud propia · `QUEUED` → en cola y repriorizar · `FAILED` → Try again · `NEEDS_PICK` → Choose version · `AVAILABLE` → Play, Add to queue, etc. **Se derivan de estado más permisos**, no se codifican por separado en cada pantalla.
+
+**16. Artwork.** Los cuadrados con iniciales del prototipo siguen siendo **placeholder y fallback**. La app real muestra la carátula de la pista, y usa iniciales **solo** si no hay artwork, está cargando o falló la carga. Reafirma D-41.
+
+**17. Revisión cruzada obligatoria** contra ADR-0003, ADR-0005, ADR-0007, ADR-0009 y ADR-0011, marcando cada punto como **Already covered** o **Corrected**.
+
+### D-83 · Proyección por usuario del estado de descarga, defaults del scheduler y contrato del bulk (resuelta el 2026-09-12)
+
+**1. Privacidad de `DOWNLOADING`: se enmascara.** Hay que distinguir **estado global de adquisición ≠ estado de descarga visible para el usuario**. Un usuario normal **no debe poder deducir qué canciones están descargando otros**.
+- Si la pista X está `DOWNLOADING` globalmente pero sus únicos solicitantes son otros usuarios, el usuario A ve **`NOT_AVAILABLE`** con acción **Download**. **No** ve "Downloading 63 %", porque eso revelaría actividad ajena.
+- Si A pulsa Download: **no se crea un job nuevo**; se **añade A como solicitante del job global existente** y, a partir de ese momento, A **sí** ve el progreso.
+- Proyección resultante: estado global `DOWNLOADING` → proyección de A **antes** de pedirla `NOT_AVAILABLE`; **después** de pedirla, `DOWNLOADING`.
+- Al terminar el job, **`AVAILABLE` es visible para todos**: que el audio exista en la pool global no revela quién lo descargó.
+- **Excepción:** los administradores con permiso de gestión de descargas sí ven el estado global y la atribución (D-45).
+- La separación debe quedar **explícita** en ADR-0005, en ADR-0011 y en la proyección de TrackList: **el mismo estado interno se proyecta distinto según el usuario autenticado**.
+
+**2. Defaults del scheduler: aprobados como valores iniciales configurables, no como invariantes.** `per_user_slot_share = 50 %`, `claim_scan_limit = 16`, `lock_timeout = 5 s`.
+- Se aprueban también los `classid` actuales de `docs/specifications/advisory-lock-keys.md`, **siempre que** exista una única fuente canónica, no haya colisiones y el orden de adquisición esté documentado.
+- Pueden cambiar **antes de estabilizar la persistencia** si las pruebas reales descubren un problema.
+- Deben validarse en el **Scheduler Concurrency Gate**, contra **PostgreSQL real**.
+
+**3. Contrato HTTP y de eventos del bulk: dirección arquitectónica aprobada.** Antes de congelar `/api/v1` hay que hacer una **comprobación mecánica de consistencia** entre ADR-0005, ADR-0009 y ADR-0011 sobre: creación idempotente del `BulkDownloadRequest`, estado agregado, estado individual por pista, cancelación por bulk, bulks solapados, "Needs your pick", `failed`, reintento explícito, progreso individual, progreso agregado, SSE y proyección visible por usuario.
+- **No se toma ninguna decisión de producto nueva** en esa comprobación, salvo que aparezca una contradicción real.
+- Si los tres ADR cuentan la misma historia, el contrato queda **aprobado** y podrá congelarse dentro de `/api/v1`.
+
+**4. Aclaración de límites (confirma D-82 punto 10).** `BulkDownloadRequest size ≠ active request quota ≠ concurrent downloads`. Es **válido**: `Download all` de 500, 2 activas, 498 diferidas o en cola. **El bulk completo se acepta.** La cuota de solicitudes activas controla **cuántas entran a la vez al pipeline activo**, no cuántas canciones puede contener la colección pedida. **No debe existir un límite accidental** del tipo "máximo 50 canciones en Download all" derivado de la cuota.
+
+**5. Aclaración de `AVAILABLE` (confirma D-82 punto 3).** `AVAILABLE` significa **audio presente en la pool global**, y **no** pertenencia a la biblioteca privada. Una canción puede estar **globalmente disponible y no guardada** en la biblioteca del usuario. **Disponibilidad del audio y pertenencia a Library son ejes independientes.**
+
+### D-84 · Directivas de la revisión final de consistencia (resuelta el 2026-09-15)
+
+> Directivas del owner para cerrar el Architecture Gate. Son vinculantes y se aplican como correcciones de documentación; ninguna introduce una decisión de producto nueva salvo el nombre de campo del punto 1.
+
+1. **`server_features` ≠ capabilities de usuario.** El handshake público anuncia **`server_features[]`**: lo que la instancia soporta. El término **`capabilities`** queda reservado a los **permisos del usuario autenticado** (D-77). **Sustituye el nombre de campo `capabilities[]` del handshake de D-73**; el resto de D-73 no cambia. Debe cerrarse **antes de congelar `/api/v1`**, porque después sería incompatible.
+2. **Clasificación de datos de primer nivel:** `ExternalProviderData` (lo recibido de un proveedor externo) · `DerivedMeloraData` (lo calculado por Melora) · `UserPrivateState` (lo privado de cada usuario). Gobierna qué se cachea, qué caduca, qué entra en backups (D-79), qué consume presupuesto (D-64), qué se borra al eliminar un usuario (D-24) y al desvincular una cuenta (D-66). **Generaliza** lo que ADR-0012 hacía solo para Last.fm.
+3. **`CandidateMatch` ≠ `ConfirmedCanonicalMapping`.** Un candidato con su score y su banda no es un mapeo confirmado. La transición es explícita: automática en banda Alta, manual vía "Needs your pick" y corregible por un administrador (D-33).
+4. **Fan-out de personalización limitado antes de resolver contra YouTube Music**, con **tope global por instancia** además del tope por usuario y por ejecución.
+5. **Remux y `content_sha256`:** el hash se calcula sobre el fichero publicado, **no es identidad de pista**, y la deduplicación funcional es `track_id + variant_key`. ADR-0001, ADR-0004 y ADR-0008 deben contar la misma historia.
+6. **Outbox de scrobbles con política de retención propia**, independiente de la retención de atribución de descargas de D-58.
+7. **Invalidación de mosaicos** cubierta en los cinco casos auditados (ADR-0007 §6.1).
+8. **Pipeline único e idempotente `EnsureAvailability`**, que unifica resolución de identidad, `ensurePlayable`, solicitud de descarga y "Needs your pick" bajo un solo punto de entrada.
+9. **Borrado de usuario:** los jobs compartidos continúan para los demás; se borran las solicitudes, los lotes, el estado de scheduler y los outboxes de ese usuario, **sin referencias colgantes ni jobs huérfanos**.
+10. **Registro global obligatorio de advisory locks** en `docs/specifications/advisory-lock-keys.md`, única fuente canónica del espacio de claves.
+11. **Scheduler Concurrency Gate con PostgreSQL real:** nombre formal del §15 de ADR-0005. Bloquea dar por buena la equidad del planificador, **no** el resto del servidor.
+12. **Códecs:** no se asume compatibilidad hasta pruebas reales (confirma D-70).
+13. **Last.fm:** 40 MB de aviso y 50 MB de objetivo interno (confirma D-64).
+
+### D-85 · `InstanceState` y seudonimización de la auditoría (resuelta el 2026-09-15)
+
+**1. Cuarta categoría de datos: `InstanceState`.** La clasificación de D-84 queda así:
+- **`ExternalProviderData`:** datos recibidos de Last.fm y de otros proveedores externos.
+- **`DerivedMeloraData`:** rankings, readiness, scores, mixes y demás resultados derivados.
+- **`UserPrivateState`:** likes, historial, playlists, álbumes guardados, artistas seguidos y preferencias.
+- **`InstanceState`:** configuración del servidor, invitaciones, credenciales y secretos de instancia, configuración de proveedores, administración y auditoría.
+- Los **datos administrativos de toda la instancia no van en `UserPrivateState`**. Resuelve el hueco F9 detectado en ADR-0004.
+
+**2. Auditoría al eliminar un usuario: se seudonimiza, no se borra.**
+- Ejemplo conceptual. Antes: `actor_user_id = user_123`, `actor_display_name = Joel`. Después de borrar la cuenta: `actor_user_id = null`, `actor_pseudonym = deleted-user:<stable-random-id>`.
+- **No** se conservan email, username, identidad de Last.fm ni otros datos personales innecesarios.
+- **Sí** se conserva el hecho de que **una cuenta que existía realizó una acción administrativa determinada**.
+- Especialmente importante para acciones sensibles: crear o borrar usuarios, cambiar permisos, modificar configuración, administrar descargas, cambiar secretos o proveedores, y cualquier acción de Owner o Admin.
+- **Un administrador no puede borrar su cuenta para eliminar el rastro de sus acciones anteriores.**
+- La auditoría tiene **su propia política de retención**, que **no depende** de `UserPrivateState`.
+
+### D-86 · Tombstones de borrado y restauración de backups (resuelta el 2026-09-15)
+
+**Problema a evitar:** día 1, el backup contiene al usuario A; día 5, A se elimina; día 10, se restaura el backup del día 1. **Resultado incorrecto: A vuelve a existir.**
+
+**1. Mecanismo de `deletion tombstones`** que impide que una restauración resucite identidades eliminadas después del backup. Contenido conceptual de `DeletedIdentityTombstone`: identificador estable de la identidad, `deleted_at`, generación o versión de borrado, y el **mínimo metadato necesario**.
+
+**2. Secuencia tras restaurar:** restaurar el backup → aplicar los tombstones posteriores → purgar o desactivar las identidades resucitadas → revocar sesiones y tokens → limpiar su estado privado → **solo entonces servir tráfico**.
+
+**3. API y worker no empiezan a servir tráfico antes de completar la reconciliación.**
+
+**4. Sin magia imposible.** Los tombstones solo protegen contra restauraciones antiguas **si sobreviven con independencia del backup que se está restaurando**. La arquitectura debe definir **dónde vive** el registro necesario para reaplicarlos. **No se puede asumir** que un tombstone guardado solo dentro del backup antiguo conoce borrados posteriores a su creación. Hay que evaluar y documentar una estrategia segura, por ejemplo backup más un diario de tombstones, o equivalente.
+
+**5. Restauración histórica deliberada.** Restaurar una snapshot histórica completa **ignorando** los tombstones solo puede ser una **acción administrativa explícita, peligrosa y separada**, nunca el comportamiento normal. **El restore normal favorece no resucitar cuentas eliminadas.**
+
+### D-87 · `server_features[]` ≠ `permissions[]` (resuelta el 2026-09-15)
+
+- La lista `features[]` de `/me/bootstrap` **se fusiona** con `server_features[]`. Existe **una única fuente semántica**, `server_features[]`, que describe **qué funciones o protocolos soporta esta instancia o API**.
+- **`permissions[]`** describe **qué puede hacer el usuario autenticado**. Sus entradas son los identificadores estables y semánticos de D-77 (`downloads.request`, `users.manage`…).
+- **`server_features[]` ≠ `permissions[]`.**
+- `/me/bootstrap` puede reutilizar o incluir `server_features[]` para evitar otra llamada, pero **no puede crear una segunda taxonomía `features[]` paralela**.
+- **Precisa D-84.1:** el campo de la API para los permisos del usuario se llama `permissions[]`.
+- Antes de congelar `/api/v1`, barrido final de nomenclatura en: handshake, `/me/bootstrap`, ADR-0006, ADR-0009, ADR-0011 y documentación de la API.
+
+### D-88 · Security Reconciliation Journal (resuelta el 2026-09-15)
+
+> Opción C aprobada: un journal **acotado a cambios críticos de seguridad** posteriores al backup, que se reaplica tras cualquier restauración normal. Amplía D-86, que solo cubría borrados de identidad.
+
+- **Cubre como mínimo:** eliminación de usuario, desactivación y reactivación, cambios de rol, transferencia de Owner, cambios de contraseña o credencial, y desvinculación de cuentas externas.
+- **Nunca contiene** contraseñas, hashes de contraseña, session keys ni secretos externos.
+- **Cambio de contraseña:** el journal registra solo `credential_changed(user_id, security_sequence)`. Si se restaura un backup anterior a ese cambio, **la contraseña antigua restaurada no vuelve a ser utilizable**: la cuenta queda en un estado equivalente a **`CREDENTIAL_RESET_REQUIRED`** y el **login por contraseña permanece bloqueado** hasta completar un reset seguro. No basta con avisar, porque el backup contiene precisamente el hash de la contraseña antigua.
+- **Recuperación de acceso:** Melora v1 puede no tener email ni recuperación externa. La arquitectura define un flujo **autorizado por Owner o Admin**, sin inventar recuperación insegura.
+- **Prevalece el estado de seguridad más reciente.** Si en el backup el usuario A era Admin y después pasó a Listener, la restauración **no** puede devolverlo a Admin. Igual para cuentas desactivadas y transferencias de Owner.
+- **Invariante: exactamente un Owner** durante toda la reconciliación. API y workers no abren tráfico normal mientras no se cumpla.
+- **Cuentas externas desvinculadas después del backup:** una restauración antigua no puede volver a hacer válida la credencial o `session key` anterior; la reconciliación la elimina de nuevo. **Fail safe:** el usuario vuelve a enlazar Last.fm, en lugar de intentar reconstruir secretos que no existen en el backup restaurado.
+- **Orden monotónico inequívoco** (`security_sequence` o equivalente). La reaplicación es **determinista, idempotente y reproducible**: ejecutarla dos veces da el mismo resultado que una. Especialmente para borrado, desactivación, cambio de rol, transferencia de Owner, desvinculación y seudonimización.
+
+### D-89 · Revocación de todas las sesiones tras restaurar (resuelta el 2026-09-15)
+
+- Secuencia: **restaurar → revocar TODAS las sesiones → reconciliación de seguridad → solo entonces tráfico normal**.
+- Incluye sesiones de acceso, familias de refresh tokens y sesiones de "Remember this device".
+- **Ninguna sesión emitida antes de la restauración sobrevive.**
+
+### D-90 · Hash chain y checkpoint de confianza (resuelta el 2026-09-15)
+
+- El journal se **encadena criptográficamente**: `sequence`, `previous_hash`, `entry_hash`.
+- **Precisión obligatoria:** una hash chain **por sí sola no detecta el truncamiento del final**. Quien borre las últimas N entradas deja una cadena perfectamente válida.
+- Para detectarlo hace falta un **checkpoint de confianza externo** con `last_sequence`, `last_hash` y un MAC o firma, que **sobreviva con independencia** del backup restaurado.
+- Si el final del journal no coincide con el checkpoint, **la restauración falla cerrada**.
+- La arquitectura **no puede afirmar** que una simple cadena de hashes detecta por sí sola la eliminación de las últimas entradas.
+
+### D-91 · Keyring: formulación correcta (resuelta el 2026-09-15)
+
+- **Aprobado:** los backups contienen secretos cifrados; el keyring **no se incluye** en los backups gestionados por Melora; la restauración **no reemplaza** el keyring; keyring ausente ⇒ **fallo cerrado**.
+- **No se escribe** "keyring fuera de todos los volúmenes" como requisito literal. En una instalación Docker o self-hosted el keyring debe sobrevivir a reinicios, a la recreación del contenedor y a actualizaciones del servidor.
+- **Formulación correcta:** almacenamiento **persistente + gestionado por el operador + excluido de los backups y restauraciones de Melora**. Ejemplos conceptuales: un montaje dedicado de secretos, el almacenamiento de secretos del host o una ruta persistente dedicada.
+- El operador debe **conservar una copia segura separada**. Si se pierde: no se pueden descifrar los secretos de instancia, no se puede validar ni reaplicar el estado protegido de reconciliación, y cualquier restauración que lo necesite **falla cerrada**.
+
+### D-92 · Retención de invitaciones (resuelta el 2026-09-15)
+
+- **Invitaciones terminales** (usadas, caducadas, revocadas): retención de **30 días**.
+- Al eliminar un usuario se **eliminan las invitaciones asociadas** a él.
+- La información administrativa necesaria permanece en la **auditoría seudonimizada**. Las filas de invitación **no son** el registro de auditoría.
+
+### D-93 · Restauración normal frente a restauración histórica peligrosa (resuelta el 2026-09-15)
+
+- Son operaciones **separadas**. La restauración normal **siempre** aplica el Security Reconciliation Journal.
+- La restauración histórica que ignora a propósito el estado posterior exige: **acción explícita del operador, modo mantenimiento, advertencia prominente e imposibilidad de invocarla por accidente**.
+- **Tras una restauración histórica no se abre tráfico con cuentas antiguas o reactivadas.** Las identidades potencialmente afectadas quedan **deshabilitadas o pendientes de revisión** hasta que el operador confirme explícitamente su reactivación.
+- **Nunca debe ocurrir** que una restauración histórica devuelva acceso automáticamente a un antiguo Admin u Owner.
+
+### D-94 · Propiedad y fases de la reconciliación tras restaurar (resuelta el 2026-09-15)
+
+- ADR-0003 debe asignar **explícitamente** el módulo responsable de **Restore Reconciliation**. **No depende del worker normal**: tiene que poder ejecutarse durante el arranque o el mantenimiento.
+- Fases: base de datos restaurada → validación de migraciones y esquema → **validación del Security Reconciliation Journal** → reconciliación → **seudonimización y purgas** → **validación de invariantes** → arranque normal de API y worker.
+- **Si cualquier fase falla: fallo cerrado.**
+- La reconciliación **vuelve a aplicar de forma idempotente la seudonimización de la auditoría** antes de servir tráfico, porque una restauración puede traer de vuelta filas antiguas de auditoría con la identidad original.
+
+### D-95 · Architecture Gate cerrado (resuelta el 2026-09-16)
+
+**Barrido final sin bloqueos estructurales nuevos.** Resultados verificados en disco:
+
+1. **Sin contradicciones conocidas.** Se unificó la última: el diario de seguridad se llamaba `deletion-journal` en ADR-0004 y ADR-0010 y `security-journal` en la sección nueva. Ahora es **`/data/instance/security-journal/`** en todas partes.
+2. **Decisiones completas:** D-01 a D-94, sin huecos ni duplicados.
+3. **Advisory locks sin colisiones:** 5 claves distintas, registro citado por 5 ADR. La reconciliación no necesita clave nueva: usa una fila con lease.
+4. **`server_features[]` y `permissions[]` separados** en todos los ADR y en la documentación; las menciones a `capabilities[]` que quedan son historial de revisiones.
+5. **Borrado de usuario y restauración coherentes** a través del Security Reconciliation Journal, con fases de arranque y fallo cerrado.
+6. **Seudonimización de auditoría definida**, idempotente y reaplicable desde el tombstone.
+7. **Los 14 puntos del Final Consistency Check siguen válidos.**
+
+**Estados de los ADR:** ADR-0001 a ADR-0012 y ADR-0014 pasan a **`Accepted`**. **ADR-0013 permanece en `Proposed`**, porque la licencia sigue deliberadamente pendiente (D-61, D-80) y solo bloquea la publicación y la distribución, no el desarrollo.
+
+**Pendiente de confirmación del owner, sin bloquear el gate:**
+- El **procedimiento de emergencia (*break-glass*) del Owner** de ADR-0006.
+- Si al **desactivar** un usuario se cancelan además sus solicitudes de descarga, o basta con excluirlas del planificador (ADR-0005).
+- Los **valores de arranque propuestos**: retención de auditoría (730 días con mínimo de 180), outbox de scrobbles (14 días y 10 intentos), `per_user_slot_share` (50 %), `claim_scan_limit` (16), `lock_timeout` (5 s) y los `classid` del registro de locks.
+
+**La implementación sigue bloqueada** hasta que el owner apruebe el Implementation Plan.
+
+## 0.1 Revisión de coherencia (2026-09-12)
+
+Repaso de D-01 a D-48 al cerrar el gate. **No se ha encontrado ninguna contradicción dura.** Sí hay cuatro tensiones de redacción o de alcance que la arquitectura debe resolver explícitamente, y varios residuos abiertos.
+
+### Tensiones a resolver en arquitectura
+1. **D-36 frente a D-39 — "formato y calidad almacenados".** D-36 los lista como configuración del servidor y D-39 dice que se guarda el original sin convertir. Se resuelven juntos si ese ajuste significa **qué stream de origen se pide** (selección de calidad al descargar), **no** una transcodificación posterior al guardar. Hay que redactarlo así en el ADR.
+2. **D-33 frente a D-44 — alcance de "Needs your pick".** D-33 lo definió dentro de un trabajo de descarga; D-44 lo usa para resolver identidades de loved tracks **sin descargar audio**. El pipeline debe separar **resolver identidad** de **descargar**, y "Needs your pick" debe poder existir sin ningún job de descarga asociado.
+3. **D-09 y D-13 frente a D-31 — descargas automáticas.** La norma general es no descargar por sorpresa, pero la importación descarga lo que falta con la casilla marcada por defecto. No es contradictorio, porque es un consentimiento visible en la pantalla de importación, pero el ADR debe dejar escrito que **esa casilla es la única vía de descarga masiva automática** en v1.
+4. **D-41 frente a D-25 — artwork autenticado.** Todo endpoint que no sea el handshake exige sesión, así que las URLs de artwork también. Hay que decidir cómo lo consume el cliente (cabecera de autenticación o URL firmada de corta duración) sin dejar las imágenes accesibles sin sesión, porque revelarían el catálogo.
+
+### Puntos que exigen cuidado de seguridad
+- **Callback de Last.fm (D-42).** Es uno de los pocos endpoints públicos que permite D-25. Debe atarse al usuario que inició el flujo mediante un parámetro de estado firmado y de un solo uso; nunca debe aceptar una vinculación arbitraria.
+- **Proveedor de importación de Spotify (D-40).** Superficie no documentada y con riesgo respecto a los términos de servicio; aislado en un módulo y con fallo visible, nunca silencioso.
+
+### Residuos abiertos que han dejado las decisiones
+- **D-14:** qué muestra Home a un usuario sin Last.fm, además del aviso de vinculación.
+- **D-13:** de dónde salen los géneros de los tiles de Browse.
+- **D-02 y D-16:** cómo se llaman y cómo se relacionan `AudioSource`, `DownloadProvider`, `MetadataProvider` y `PlaylistImportProvider`.
+- **D-06:** cómo se entrega el token de invitación, la recuperación de contraseña (UI-Q37) y si existe un ajuste para abrir el registro público.
+- **D-31:** qué ocurre al resincronizar una playlist importada que el usuario ha reordenado o editado (choca con el reordenado manual de D-10).
+- **D-33:** valor del umbral de confianza; se fija en arquitectura y pruebas.
+- **D-41:** TTL, límites de almacenamiento, limpieza y promoción de caché temporal a persistente.
+- **D-45:** cuánto tiempo se conserva la atribución de descargas.
+- **DT-Q7:** identidad canónica de pista. Sigue siendo no bloqueante como pregunta, pero **D-31, D-34, D-44 y D-45 dependen de ella**, así que es la primera decisión de arquitectura.
+
+---
+
+## 1. Product behavior
+
+- **UI-Q1** [✅ resuelta · D-07] ¿Para qué plataformas es el cliente en v1: Android, iOS, macOS, Windows, Linux? La lista de sesiones muestra "This phone · Android", "MacBook Pro" y "Living room TV" (M:L1223-1225). ¿Hay un cliente de TV previsto o esa fila es solo decorativa?
+- **UI-Q2** [✅ resuelta · D-03] "Your library" lleva la etiqueta "Only yours" (M:L400, D:L549), pero "Albums 186" coincide con el total del servidor (M:L1461 frente a L1465). ¿La biblioteca es lo que el usuario ha guardado o reproducido (privado) o el catálogo completo del servidor? Esto define el modelo de datos de biblioteca frente a catálogo.
+- **UI-Q3** [✅ resuelta · D-08] En las páginas de álbum y artista, la meta dice "10 songs", pero la lista muestra 3 o 4 pistas, entre ellas una no disponible (M:L1166, D:L1071). ¿Deben mostrar la discografía completa de una fuente externa, con "Download" en las que falten, o solo lo que ya hay en el servidor? (CAP-054, CAP-055)
+- **UI-Q4** [✅ resuelta · D-09] Tocar una pista que no está disponible: en el móvil sale un toast con el estado (M:L1115) y en el desktop empieza la descarga (D:L1011). ¿Cuál es el comportamiento correcto? ¿Se puede lanzar una adquisición sin pulsar "Download" explícitamente? (CAP-043)
+- **UI-Q5** [✅ resuelta · D-10] ¿Qué gestión de playlists entra en v1? En el desktop, "+" crea una playlist sin pedir nombre (D:L1155). El móvil no tiene forma de crear, y su sheet "Add to playlist" no ofrece "Nueva playlist" (M:L1354-1362). No hay diseño para renombrar, borrar, quitar pistas, reordenar ni poner portada (CAP-069…071).
+- **UI-Q6** [✅ resuelta · D-11] Ningún prototipo tiene acciones por pista más allá de like, descargar o reintentar y cancelar. No hay menú contextual, "Add to queue", "Play next", "Go to album" ni "Add to playlist" en el desktop (CAP-091, CAP-119). ¿Qué acciones hay en v1 y dónde van: pulsación larga o "⋯" en móvil, clic derecho en desktop?
+- **UI-Q7** [✅ resuelta · D-12] ¿Existe "seguir artista" en v1? La única pista es la notificación "New release from artists you follow" (M:L944); no hay ningún control para seguir (CAP-118). Si existe, ¿dónde va y alimenta los mixes y las recomendaciones?
+- **UI-Q8** [✅ resuelta · D-13] Los mixes ("Daily mix 1", "Melora radio", "Deep Cuts", "Just Landed") y los tiles de Browse (Rock, Metal…) abren la pantalla genérica de playlist (M:L1393-1394, L1450; D:L1158-1163). ¿Un mix es una playlist generada, de solo lectura, con regeneración periódica? ¿Cada cuánto? ¿Los tiles son géneros, que exigen metadatos de género, u otra cosa?
+- **UI-Q9** [✅ resuelta · D-14, D-15] "Because you played AC/DC" aparece tras la primera reproducción o tras conectar Last.fm (M:L1116, L1505). Sin Last.fm, ¿se generan recomendaciones solo con el historial local? ¿Qué debe ver en Home un usuario sin historial?
+- **UI-Q10** [✅ resuelta · D-16] En administración aparecen "Music folder /srv/music", escaneo automático y "Watch for file changes" (M:L1309-1311). ¿Entra en v1 importar música que ya esté en el disco del servidor, además de lo que se descargue? Esto afecta a la identidad canónica de las pistas y a la deduplicación.
+- **UI-Q11** [no bloqueante] ¿Repeat debe tener tres estados (off/all/one)? Hoy es de dos (CAP-079). Y "Melora will keep playing from Rock Classics" (M:L921): cuando se acaba el contexto, ¿se para o sigue con autoplay o radio?
+- **UI-Q12** [no bloqueante] ¿Entran en v1 el ecualizador, la reproducción sin pausas, un tema claro y la densidad de portadas (CAP-096, CAP-101)? Por defecto propongo: solo tema oscuro, y el ecualizador fuera de v1.
+
+## 2. Mobile UX
+
+- **UI-Q13** [✅ resuelta · D-17] La navegación de "atrás" siempre lleva a Home (M:L1455; D:L1126). ¿Implementamos una pila de navegación real (valor por defecto propuesto), con el "Adelante" del desktop funcionando?
+- **UI-Q14** [✅ resuelta · D-18] En el móvil, las filas "Your playlists", "Albums" y "Artists" de la biblioteca abren directamente una playlist, un álbum o un artista (M:L1460-1462). ¿Hacen falta pantallas índice (lista de playlists, de álbumes, de artistas) con ordenación? ¿Cuál es su diseño?
+- **UI-Q15** [no bloqueante] ¿Queremos gestos que el prototipo no define: deslizar hacia abajo para cerrar el reproductor, deslizar el mini-player para saltar de pista, pulsación larga para el menú?
+- **UI-Q16** [✅ resuelta · D-05] La administración del servidor solo existe en el móvil, dentro del perfil y según el rol (M:L485-507, L1466). ¿Tiene que haber administración en los clientes? Opciones: solo móvil, móvil y desktop, o una web aparte del servidor (ver UI-Q65).
+- **UI-Q17** [no bloqueante] Los iconos son glifos Unicode y formas CSS (no hay ningún set de iconos). ¿Hay un set preferido (Material Symbols, Phosphor, Lucide, propio) o se decide en la fase de design system?
+
+## 3. Desktop UX
+
+- **UI-Q18** [✅ resuelta · D-19] El desktop no tiene splash, conexión al servidor ni login (CAP-010), y "Change server" es solo un toast (D:L1188). ¿Usamos el mismo flujo del móvil adaptado a ventana? ¿Qué sustituye al QR en desktop?
+- **UI-Q19** [✅ resuelta · D-20] El desktop no tiene Profile, Account & security (sesiones, contraseña, 2FA), Privacy, Notifications, Help ni pantalla de Last.fm. Last.fm es solo una fila en Settings (D:L1188). ¿Esas funciones van en un Settings ampliado del desktop, en pantallas equivalentes a las del móvil, o se quedan solo en el móvil?
+- **UI-Q20** [✅ resuelta · D-21] La entrada "Playlist" del sidebar abre siempre la misma playlist (D:L1143), y la biblioteca no tiene pestaña Playlists. ¿Se sustituye por un índice de playlists, se quita (porque ya está la lista del sidebar) o se añade una pestaña Playlists?
+- **UI-Q21** [✅ resuelta · D-22] ¿Con qué criterio se elige el shell: por plataforma o por ancho de ventana? ¿Qué shell usa una tablet? ¿Cuál es el ancho mínimo de la ventana desktop y qué se oculta por debajo, el panel derecho o el sidebar? El prototipo solo escala un stage de 1440 px (D:L931-937).
+- **UI-Q22** [no bloqueante] ¿La barra de título es personalizada, con semáforos de macOS y ‹ › dentro de la app (D:L31-38), o se usa la ventana nativa de cada sistema? ¿Cómo se traducen los atajos "Space · ⌘K · ⌘⇧D" (D:L1187) a Windows y Linux, y cuál es la lista completa?
+- **UI-Q23** [no bloqueante] ¿La ventana de mini-player "always-on-top" (D:L1187) entra en v1? En Flutter implica varias ventanas y no tiene diseño.
+- **UI-Q24** [no bloqueante] Los chips EN/ES de la barra de título (D:L50-52), ¿son parte del producto o solo del prototipo? El móvil solo cambia de idioma desde Appearance y Settings.
+- **UI-Q25** [no bloqueante] El panel derecho, ¿empieza abierto? ¿Cómo se vuelve a abrir en "Now playing"? Hoy el botón ≡ solo lo abre en Queue (D:L1194). ¿Se recuerda el estado entre sesiones?
+
+## 4. Backend/API
+
+- **UI-Q26** [✅ resuelta · D-23] Antes de iniciar sesión, la pantalla de conexión muestra "Server found · 12,480 tracks · version 1.6" y valida "version 1.4 or newer" (M:L917-919). ¿Qué puede exponer el servidor sin autenticación? Propuesta: solo nombre y versión, sin el tamaño de la biblioteca.
+- **UI-Q27** [no bloqueante] El progreso de las descargas (%, MB/s, ETA) y los avisos de finalización aparecen en tiempo real (CAP-051, CAP-052). ¿Es un requisito verlos en vivo en todos los dispositivos, o basta con refrescar periódicamente? La tecnología se decidirá en un ADR.
+- **UI-Q28** [no bloqueante] Las notificaciones ("Download finished", "New release…", "Server problems", M:L1239-1246; "Download notifications", D:L1187), ¿son push del sistema (en Android/iOS requieren FCM/APNs) o solo avisos locales y dentro de la app en v1?
+- **UI-Q29** [no bloqueante] ¿Qué política de compatibilidad entre versiones de cliente y servidor queremos? ("expects … version 1.4 or newer", M:L917)
+- **DT-Q11** [✅ cerrada en `docs/decisions/0003-meloraserver-architecture.md`] ¿El pipeline de adquisición será un worker separado (proceso o contenedor con yt-dlp, ffmpeg y deno) unido a MeloraServer por una cola persistente, o irá en el mismo proceso del API? Si el backend no es Python, el worker separado es casi obligatorio (yt-dlp y ytmusicapi son Python). Lo decidirá un ADR tras el gate.
+
+## 5. Authentication
+
+- **UI-Q30** [✅ resuelta · D-06] ¿Cómo se crean las cuentas? No hay registro ni recuperación de contraseña (CAP-121). Administración tiene "Invite a user" con roles y emails (M:L1269-1278). ¿El alta es solo por invitación? ¿Cómo llega la invitación: enlace, código o email (este último exige SMTP)? ¿Cómo se crea el primer Owner?
+- **UI-Q31** [✅ resuelta · D-05 y D-24] ¿Qué puede hacer cada rol (Owner, Admin, Listener)? ¿Un Admin puede gestionar a otros Admins? ¿Se puede transferir el rol de Owner? `product.md` deja abiertos los roles distintos del usuario normal.
+- **UI-Q32** [✅ resuelta · D-25] El estado "Authentication required — This server asks every device to sign in" (M:L918) da a entender que podría haber servidores sin autenticación. ¿Confirmamos que en Melora siempre hay autenticación, y que ese estado solo significa "servidor alcanzable, falta iniciar sesión"?
+- **UI-Q33** [✅ resuelta · D-26] ¿Qué significa "Remember this device" (M:L117-120)? Desmarcado, ¿la sesión dura solo lo que dure la app abierta (sin guardar el refresh token)? Marcado, ¿cuánto dura la sesión?
+- **UI-Q34** [✅ resuelta · D-27] ¿Qué contiene el QR ("Point the camera at the QR in your Melora dashboard", M:L1383)? ¿Solo la URL del servidor, o también un token de emparejamiento de un solo uso para entrar sin contraseña? ¿Dónde se genera ese QR?
+- **UI-Q35** [✅ resuelta · D-28] Las sesiones activas muestran dispositivo, ciudad ("Madrid") y última actividad, además de "Sign out everywhere" (M:L1222-1228). ¿Hay que guardar la IP o la ubicación? ¿Se puede cerrar una sesión concreta?
+- **DT-Q6** [✅ resuelta · D-29] (también privacy) Las cookies o PO tokens de YouTube y cualquier credencial de Spotify, ¿serán credenciales de la instancia (las configura el admin y se guardan cifradas en el servidor) o cada usuario puede aportar las suyas? La segunda opción añade secretos por usuario al modelo de amenazas. Downtify las lee de variables de entorno en texto plano (`downtify-map.md:138`).
+- **UI-Q36** [no bloqueante] ¿Entra la verificación en dos pasos en v1 ("Two-factor authentication · Off", M:L1221)? ¿Con qué método (TOTP)? Por defecto propongo dejarla fuera de v1 y mostrar la fila deshabilitada.
+- **UI-Q37** [no bloqueante] El cambio de contraseña está en la UI (M:L1221). ¿Cómo se recupera una contraseña olvidada: la reinicia un admin, o por email?
+
+## 6. Spotify/Downtify
+
+> **Qué establece la auditoría de Downtify** (evidencia en `downtify-map.md` y `downtify-reuse-matrix.md`):
+> - Licencia GPL-3.0. Copiar código obliga a licenciar como GPL la parte de Melora que lo incluya.
+> - Importa playlists de Spotify **sin credenciales**: scraping del embed, token anónimo y API GraphQL privada con un hash fijo en el código.
+> - **No busca en Spotify.** Toda la búsqueda es contra YouTube Music (ytmusicapi, sin auth).
+> - La única fuente de audio es YouTube Music vía yt-dlp. Por defecto transcodifica a mp3 320.
+> - El matching es heurístico, sin umbral de duración ni % de confianza. Si no hay match, la pista falla.
+> - Es monousuario: sin auth, cola en memoria y deduplicación por nombre de archivo (desactivada por defecto).
+
+- **DT-Q1** [✅ resuelta · D-01] ¿Qué licencia tendrá MeloraServer? (a) Permisiva o propietaria: Downtify queda solo como referencia, con reimplementación limpia, sin copiar código y sin mutagen (GPL-2.0+). (b) GPL-3.0: se puede copiar y adaptar código de Downtify y usar mutagen, pero todo MeloraServer queda bajo GPL. yt-dlp (Unlicense) y ytmusicapi (MIT) valen en ambos casos.
+- **DT-Q2** [✅ resuelta · D-40] Para importar playlists de Spotify por URL, ¿se acepta el mecanismo sin credenciales de Downtify (riesgo de ToS y roturas frecuentes)? ¿Se exige la Web API oficial con credenciales del admin (según la auditoría, restringe el acceso a algunas playlists editoriales y algorítmicas)? ¿O ambos, con el oficial como principal?
+
+- **UI-Q38** [✅ resuelta · D-30] Importar una playlist de Spotify por URL es un requisito confirmado, pero **ningún prototipo tiene un punto de entrada** (CAP-117). ¿Dónde va: pegar la URL en la búsqueda, un botón "Import" en la biblioteca o las playlists, el "+" del sidebar, o una pantalla propia? ¿Qué pasos ve el usuario (vista previa, progreso, resumen de coincidencias)?
+- **UI-Q39** [✅ resuelta · D-31] Una playlist importada, ¿es una copia única o se vuelve a sincronizar con Spotify? Las pistas que falten, ¿se encolan automáticamente (el detalle muestra "4 on server · 1 downloading · 1 queued", M:L1183) o esperan a "Download all"? **Cruce Downtify:** tiene un monitor que resincroniza playlists de forma incremental y periódica (`monitor.py:check_playlist`, `monitor_loop`), pero es monousuario. Se puede adaptar como concepto. Relacionada con DT-Q9.
+- **UI-Q40** [✅ resuelta · D-32] ¿Con qué proveedor se busca en "Not on your server yet" (M:L924)? ¿De dónde salen los metadatos de artista y álbum ("1.4M monthly listeners", similares, años; CAP-055)? **Fusionada con DT-Q3.** **Cruce Downtify:** Downtify no busca en Spotify. La búsqueda de lo que no está en el servidor y los datos de artista (top songs, similares) salen de YouTube Music vía ytmusicapi (`providers.py:search_*`, `artist_*_from_channel_id`). Decisión: ¿basta con YouTube Music más el catálogo local, o hay que consultar el catálogo de Spotify (implementación nueva, con credenciales oficiales)?
+- **UI-Q41** [✅ resuelta · D-33] Selector de versiones con % de confianza (98 % Official Audio, 74 % Live, 81 % Remastered; M:L1349-1351). ¿Cuándo debe aparecer: siempre, o solo cuando la confianza baja de un umbral? El estado "Needs your pick" (AWAITING, M:L913) sugiere una espera asíncrona en lugar de un diálogo que bloquea. **Fusionada con DT-Q8.** **Cruce Downtify:** no calcula ningún % de confianza. Elige el candidato con la puntuación más baja (Δduración y álbum), sin umbral, y si no hay match la pista falla (`providers.py:_pick_best`; `downloader.py:438-441`). El % habría que definirlo desde cero. Decisión: cuando no hay match fiable, ¿la pista falla, queda "pendiente" visible, o el usuario elige entre candidatos de YouTube Music (lo que dibuja la UI)?
+- **UI-Q42** [✅ resuelta para v1 · D-02] "Download sources" enseña varios proveedores configurables ("Primary provider", "Secondary provider", "Archive mirror", "Add source"; M:L1329-1340). ¿Queremos varias fuentes intercambiables en v1, o una sola cadena de adquisición inspirada en Downtify? **Cruce Downtify:** tiene una sola cadena (YouTube Music + yt-dlp). Sus únicas fuentes adicionales son de metadatos: iTunes (género) y lrclib (letras). No existe "archive mirror" ni fuentes intercambiables.
+- **DT-Q9** [no bloqueante] ¿Entran en alcance las capacidades extra de Downtify: monitor de playlists y artistas con sync periódico (ver UI-Q39), import CSV (Soundiiz/Exportify), export M3U, letras (lrclib) y género (iTunes)? ¿Cuáles, y en qué fase?
+
+## 7. Last.fm
+
+- **UI-Q43** [✅ resuelta · D-42] En la UI, conectar Last.fm es un toggle instantáneo (M:L1505; D:L1188), sin ningún paso de autorización. El flujo real hay que verificarlo contra el protocolo oficial de Last.fm (**no se asume OAuth 2.0**) y probablemente implica abrir el navegador y volver a la app. ¿Aceptáis una pantalla intermedia con "Abrir Last.fm → autorizar → volver"? ¿La vinculación la inicia el cliente, el servidor o ambos? En el desktop, ¿dónde vive?
+- **UI-Q44** [✅ resuelta · D-43] ¿Quién hace el scrobbling, el servidor (a partir de los eventos de reproducción) o cada cliente? ¿Qué pasa con lo escuchado sin conexión? ¿Se envía "now playing"? ("Automatic scrobbling", "Melora sends every play to your profile", M:L1495-1497)
+- **UI-Q45** [✅ resuelta · D-44] "Your loved tracks in sync" (M:L1499): ¿en un solo sentido (un like en Melora marca "love" en Last.fm) o en ambos (los "loved" de Last.fm entran en Liked songs, incluso pistas que no están en el servidor)?
+- **UI-Q46** [no bloqueante] "Recently scrobbled" (M:L673-680), ¿sale de la API de Last.fm o del historial local?
+- **UI-Q47** [no bloqueante · resuelta en parte por D-15] Al pulsar "Disconnect", ¿se borran también los datos derivados de Last.fm (recomendaciones, loved importados) o solo la sesión?
+
+## 8. Downloads/media
+
+- **DT-Q4** [✅ resuelta · D-02] (legal) ¿Aceptas que Melora descargue audio de YouTube con yt-dlp para varios usuarios en una instancia self-hosted, asumiendo el riesgo de ToS y copyright? ¿Limitamos la descarga a admins o la hacemos opt-in por instancia? (Relacionada con UI-Q50.)
+
+- **UI-Q48** [✅ resuelta · D-04] Hay una contradicción sobre las copias sin conexión. Por un lado: "Saved to your server, not your phone" y "No re-downloading, no local copies to manage" (M:L925; D:L872). Por otro: "Keep offline copies — Keep liked songs on the phone" y "Offline copies 38" (M:L1258-1260). ¿Hay reproducción sin conexión en el cliente en v1?
+- **UI-Q49** [✅ resuelta · D-34] ¿Qué descargas ve cada usuario en su pantalla Descargas y en el badge: solo las que ha pedido él, o todas las del servidor? Si el usuario B pide una pista que ya se está descargando para A, ¿qué ve B? **Cruce Downtify:** no sirve de referencia. Deduplica por nombre de archivo (desactivado por defecto) y difunde el progreso a todos los clientes sin auth (`api.py:ConnectionManager`), lo que filtraría actividad entre usuarios. Hay que diseñarlo desde cero; depende de DT-Q7.
+- **UI-Q50** [✅ resuelta · D-35] ¿Sobre qué actúan los controles de cola de un usuario normal: "Pause all" (D:L353), "Drag to reprioritise the server queue" (D:L886) y cancelar (D:L407)? ¿Solo sobre sus peticiones o sobre la cola global? En administración existe "Pause the whole queue — Affects every account" (M:L1299). Si varios usuarios comparten un job, ¿cancelar solo retira la petición de quien cancela?
+- **UI-Q51** [✅ resuelta · D-36] "Simultaneous downloads 2" y "Download quality FLAC / 320" están en los ajustes del usuario (M:L1488), mientras que administración tiene "Maximum parallel jobs 2" y "Minimum quality 320 kbps" (M:L1300, L1337). ¿Cuáles son del usuario y cuáles del servidor? Si dos usuarios piden calidades distintas de la misma pista, ¿se guardan varias versiones? **Cruce Downtify:** el formato y el bitrate son un ajuste global único (`api.py:DEFAULT_SETTINGS`). Inferido: con un solo asset global por pista (DT-Q5), la calidad sería del servidor, no del usuario.
+- **UI-Q52** [✅ resuelta · D-37] La UI promete "FLAC and 320 kbps" en las fuentes y "FLAC 24/96" en la barra (M:L1333; D:L1120). ¿Aceptas cambiar esos textos a lo que las fuentes reales puedan dar? **Cruce Downtify:** la única fuente es YouTube Music (`bestaudio`, con pérdida), así que con esa cadena FLAC y 24/96 no se pueden conseguir. Guardarlo en FLAC solo cambiaría el contenedor, sin ganancia real. Decisión: ¿se cambian los textos, o hace falta una fuente sin pérdida (UI-Q42, UI-Q10)?
+- **UI-Q53** [✅ resuelta · D-38] "Auto-download liked songs — Saved to your server" (M:L1488): ¿se puede dar like a una pista que aún no está en el servidor? Si se puede, ¿el like la encola automáticamente?
+- **UI-Q54** [✅ resuelta · D-39] "Streaming quality FLAC/320" (M:L1261) y "Store a transcoded copy — MP3 320 next to the original" (M:L1312): ¿se transcodifica al vuelo al hacer streaming, se guardan copias transcodificadas, o las dos cosas? **Fusionada con DT-Q5:** ¿el asset global guarda el stream original (opus/m4a) o se normaliza a un formato fijo? Downtify transcodifica a mp3 320, de un formato con pérdida a otro, y pierde calidad. Afecta a la deduplicación, al almacenamiento y al reproductor Flutter.
+- **UI-Q55** [no bloqueante] ¿Cuánto tiempo se guardan los jobs terminados o fallidos ("Clear finished", D:L354)? ¿Qué política de reintentos hay ("Retry failed jobs", M:L1301)?
+- **UI-Q56** [no bloqueante] ¿Quién puede borrar pistas o assets del servidor (CAP-122)? Por defecto propongo: solo administradores, y fuera de v1.
+- ~~**UI-Q57**~~ **Respondida por la auditoría y ampliada por D-41 (sistema de artwork).** Las portadas salen de los metadatos de Spotify y del enriquecimiento con YouTube Music (`providers.py:enrich_from_match`; `downloader.py:_download_cover`), y se guardan como `cover.jpg` por álbum. Aviso: `_download_cover` hace un GET a una URL enviada por el cliente, con riesgo de SSRF; Melora debe resolver las portadas en el servidor.
+- **DT-Q7** [✅ cerrada en `docs/decisions/0001-canonical-music-identity.md`] ¿Qué identidad canónica decide que dos pistas son "la misma" en el pool global: Spotify track id, YouTube videoId, ISRC (Downtify no lo obtiene) o fingerprint de audio (p. ej. Chromaprint)? ¿Hace falta revisión manual cuando el match es dudoso? Afecta a UI-Q10, UI-Q49 y UI-Q51. Lo resolverá un ADR tras el gate.
+
+## 9. Data ownership/privacy
+
+- **UI-Q58** [✅ resuelta · D-45] La cola de administración muestra "Jobs by account", es decir, qué usuario pidió qué descarga (M:L1284-1296). ¿Es aceptable que los admins vean esa atribución? El invariante dice que el catálogo compartido no debe exponer la actividad privada.
+- **UI-Q59** [✅ resuelta · D-46] "Visible to other accounts" (M:L1215) y "Share what I play — Other accounts see your activity" (M:L1250) introducen visibilidad entre cuentas, pero no hay ninguna pantalla para ver a otros usuarios. ¿Entra en v1? Si entra, ¿qué datos exactos se exponen y dónde se ven? Si no, ¿quitamos esos toggles?
+- **UI-Q60** [✅ resuelta · D-18 y D-47] "Recently added" (M:L414), el mix "Just Landed — Downloaded this week" (D:L1162) y el dato "Added 3 days ago" (D:L1200), ¿se refieren a lo que ha añadido el usuario o a todo el servidor? A nivel de servidor revelarían indirectamente lo que descargan otros.
+- **UI-Q61** [no bloqueante] ¿Cuánto tiempo se guarda el historial ("Last 30 days", M:L1459)? ¿"Clear my history" lo borra de verdad? No puede borrar scrobbles ya enviados a Last.fm; ¿hay que avisarlo?
+- **UI-Q62** [no bloqueante] "Send diagnostics" (M:L1267), ¿adónde se envía? Por defecto propongo: solo al propio servidor y siempre opcional; nunca a terceros.
+- **UI-Q63** [no bloqueante] Las stats del servidor (pistas, álbumes, disco) aparecen en el perfil y los ajustes de todos los usuarios (M:L1465; D:L1183). ¿Las pueden ver quienes no son admin?
+
+## 10. Deployment/self-hosting
+
+- **UI-Q64** [✅ resuelta · D-48] El ejemplo es `https://music.melora.io` y "Checking melora.io over your network" (M:L915). ¿Se asume un servidor accesible desde internet con TLS, se permite HTTP en red local, o ambas cosas? Afecta a cómo el cliente valida la URL y el certificado.
+- **UI-Q65** [✅ resuelta · D-05] "The QR in your Melora dashboard" (M:L1383) da a entender que existe una web del servidor. ¿Existe (para emparejar dispositivos o administrar), o todo se hace desde los clientes?
+- **UI-Q66** [no bloqueante] Las copias de seguridad nocturnas a un disco externo y "Back up now" (M:L1324-1327), ¿son una función del servidor Melora o se dejan al sistema del anfitrión?
+- **UI-Q67** [no bloqueante] La carpeta de música ("/srv/music", M:L1309), ¿se configura desde la UI de administración o solo en la configuración del despliegue? **Cruce Downtify:** su plantilla (`{artists} - {title}`) no vale para assets globales deduplicados; la ruta debe derivarse de un ID canónico (DT-Q7). Solo queda abierto dónde se configura la carpeta raíz.
+- **DT-Q10** [no bloqueante] ¿Qué política de actualización tendrán yt-dlp y ytmusicapi, que se rompen con frecuencia: versión fijada con parches manuales, o actualización automática o en caliente dentro del contenedor? ¿Se acepta que yt-dlp descargue su solver EJS de GitHub en runtime?
+
+---
+
+## Resumen
+
+- **Resueltas por el owner (§0):**
+  - Estructurales (2026-09-11): DT-Q1 (D-01), DT-Q4 (D-02), UI-Q42 para v1 (D-02), UI-Q2 (D-03), UI-Q48 (D-04), UI-Q16 y UI-Q65 (D-05), UI-Q30 (D-06).
+  - Producto (2026-09-12): UI-Q1 (D-07), UI-Q3 (D-08), UI-Q4 (D-09), UI-Q5 (D-10), UI-Q6 (D-11), UI-Q7 (D-12), UI-Q8 (D-13), UI-Q9 (D-14, D-15), UI-Q10 (D-16).
+  - UX móvil y desktop (2026-09-12): UI-Q13 (D-17), UI-Q14 (D-18), UI-Q18 (D-19), UI-Q19 (D-20), UI-Q20 (D-21), UI-Q21 (D-22).
+  - Backend y autenticación (2026-09-12): UI-Q26 (D-23), UI-Q31 (D-24), UI-Q32 (D-25), UI-Q33 (D-26), UI-Q34 (D-27), UI-Q35 (D-28), DT-Q6 (D-29).
+  - Spotify, importación y descargas (2026-09-12): UI-Q38 (D-30), UI-Q39 (D-31), UI-Q40 y DT-Q3 (D-32), UI-Q41 y DT-Q8 (D-33), UI-Q49 (D-34), UI-Q50 (D-35), UI-Q51 (D-36), UI-Q52 (D-37), UI-Q53 (D-38), UI-Q54 y DT-Q5 (D-39), DT-Q2 (D-40).
+  - Decisión transversal nueva: sistema de artwork y portadas (D-41).
+  - Last.fm, privacidad y despliegue (2026-09-12): UI-Q43 (D-42), UI-Q44 (D-43), UI-Q45 (D-44), UI-Q58 (D-45), UI-Q59 (D-46), UI-Q60 (D-18 y D-47), UI-Q64 (D-48).
+- **Decisiones de la fase de arquitectura (2026-09-12):** D-49 a D-62 en §0, tomadas por el owner tras el primer Architecture Phase Review. **D-63 a D-81** las tomó tras el Architecture Phase Final Review: desbloquean ADR-0012 con HTTPS estricto y fallo cerrado, fijan los presupuestos de caché y de API de Last.fm, confirman FastAPI, dejan sin fijar el formato de origen y el tamaño canónico de artwork a la espera de pruebas reales, y crean ADR-0014. **D-82 a D-95** cierran el modelo común de TrackList y descarga en lote, la proyección por usuario del estado de adquisición, el Security Reconciliation Journal con su checkpoint, la seudonimización de auditoría y el propio cierre del Architecture Gate. Cierran los residuos de D-01 (licencia, a ADR-0013), D-14 (Home sin personalizacion, a D-49), D-41 (TTL y presupuesto, a D-59) y D-45 (retencion, a D-58).
+- **Bloqueantes abiertas: ninguna.** Las 48 preguntas bloqueantes originales están resueltas y no queda ninguna DT-Q bloqueante. Ver §0.1 para las tensiones y los residuos que pasan a arquitectura.
+- **No bloqueantes:** UI-Q11, Q12, Q15, Q17, Q22–Q25, Q27–Q29, Q36, Q37, Q46, Q47 (parcial · D-15), Q55, Q56, Q61–Q63, Q66, Q67; DT-Q9 y DT-Q10. DT-Q7 quedó cerrada por ADR-0001 y DT-Q11 por ADR-0003 (fase de arquitectura, 2026-09-12). DT-Q8 está fusionada con UI-Q41 (bloqueante).
+- **Respondidas por evidencia:** UI-Q57.
+- **Cruce con Downtify:** completado (UI-Q39–Q42, Q49, Q51, Q52, Q54, Q57, Q67).

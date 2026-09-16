@@ -1,0 +1,83 @@
+# === Secretos y material sensible ===
+# Ninguna variante de .env entra en el repositorio.
+# `.env.example` queda excluido de momento porque no se ha podido verificar su
+# contenido (regla de permisos del entorno). Se añadirá cuando el owner confirme
+# que es una plantilla sin valores reales (D-06 exige publicarla).
+.env
+.env.*
+.envrc
+secrets/
+keyring/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*cookies*.txt
+*credentials*.json
+service-account*.json
+
+# === Estado de ejecución del servidor ===
+# Audio descargado, artwork cacheado, transcodificaciones, journal y base de datos.
+/data/
+data/
+downloads/
+media/
+artwork/
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
+backups/
+journal.jsonl
+
+# === Directorios temporales y de runtime ===
+tmp/
+temp/
+run/
+*.pid
+*.sock
+*.log
+*.tmp
+
+# === Python ===
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# === Flutter / Dart ===
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+*.iml
+
+# === Node (solo si aparece tooling auxiliar) ===
+node_modules/
+dist/
+coverage/
+
+# === Estado privado de máquina, IDE y herramientas ===
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+CLAUDE.local.md
+.claude/settings.local.json
+
+# === Referencia externa de terceros ===
+# `downtify/` es un proyecto GPL-3.0 ajeno que Melora usa SOLO como referencia
+# de comportamiento (D-01, D-60). No se versiona dentro de este repositorio:
+# empotrarlo mezclaría código GPL de terceros en el historial de un proyecto
+# cuya licencia sigue sin decidir (ADR-0013, D-61/D-80). Se mantiene en disco.
+downtify/

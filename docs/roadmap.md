@@ -1,0 +1,65 @@
+# Melora Roadmap and Gates
+
+## Phase 0 — Discovery [BLOCKING]
+
+Deliver:
+
+- repository map;
+- Downtify reuse matrix;
+- mobile screen/interaction inventory;
+- desktop screen/interaction inventory;
+- cross-platform capability matrix;
+- open questions;
+- initial API/domain capability list.
+
+**Gate:** user reviews questions/assumptions. No coding before approval.
+
+## Phase 1 — Flutter prop/mock client
+
+Deliver a navigable visual client based on the two approved designs.
+
+**Gate:** visual/navigation acceptance. No real backend required.
+
+## Phase 2 — Search foundation
+
+Design search domain based on what was verified in Downtify. Use adapters and mock API first, then server contract.
+
+**Gate:** deterministic search behavior and tests.
+
+## Phase 3 — Server foundation + authentication
+
+Create `MeloraServer` implementation, persistence, account model, access/refresh lifecycle and authorization boundaries.
+
+**Gate:** security review + auth integration tests.
+
+## Phase 4 — Shared music catalog / private libraries
+
+Canonical tracks and globally shared media identities; private user favorites/playlists/follows/history.
+
+**Gate:** isolation tests proving user A cannot access user B private state.
+
+## Phase 5 — Spotify import
+
+Import playlist via URL with idempotent behavior and per-user playlist ownership while reusing global tracks/assets.
+
+**Gate:** repeated import does not duplicate shared canonical media incorrectly.
+
+## Phase 6 — Last.fm linking + personalization
+
+Account linking/authentication, data synchronization, recommendation inputs, mixes/generated playlists.
+
+**Gate:** credentials/session data protected; per-user personalization isolated.
+
+## Phase 7 — Acquisition/download engine
+
+Provider adapter based on verified Downtify mechanisms. Add queue, retries, deduplication, validation and storage.
+
+**Gate:** duplicate concurrent acquisition requests converge safely; failures recover cleanly.
+
+## Phase 8 — Playback / streaming / remaining UI capabilities
+
+Wire media playback, queue and other approved capabilities from discovery.
+
+## Phase 9 — Production hardening
+
+Observability, backup/migrations, deployment, reverse proxy docs, security, rate limits, recovery, performance and end-to-end tests.
