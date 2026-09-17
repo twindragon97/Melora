@@ -1,0 +1,208 @@
+/// Router móvil: `StatefulShellRoute.indexedStack` con cinco ramas (Home,
+/// Search, Library, Downloads, Profile), cada una con su propia pila y
+/// posición de scroll (`D-17`). `splash`, `connect` y `login` viven fuera
+/// del shell, a pantalla completa. `/player` y `/queue` son pantallas
+/// completas por encima del shell (`m0-client-architecture.md` §10).
+library;
+
+import 'package:go_router/go_router.dart';
+
+import '../../features/onboarding/connect_screen.dart';
+import '../../features/onboarding/login_screen.dart';
+import '../../features/detail/album_screen.dart';
+import '../../features/detail/artist_screen.dart';
+import '../../features/detail/playlist_screen.dart';
+import '../../features/downloads/downloads_screen.dart';
+import '../../features/downloads/needs_pick_screen.dart';
+import '../../features/home/home_screen.dart';
+import '../../features/player/player_screen.dart';
+import '../../features/admin/admin_screen.dart';
+import '../../features/lastfm/lastfm_screen.dart';
+import '../../features/playlists/playlist_editor_screen.dart';
+import '../../features/profile/profile_screen.dart';
+import '../../features/settings/settings_screen.dart';
+import '../../features/spotify_import/spotify_import_screen.dart';
+import '../../features/player/queue_screen.dart';
+import '../../features/library/library_hub_screen.dart';
+import '../../features/library/library_index_screens.dart';
+import '../../features/onboarding/splash_screen.dart';
+import '../../features/search/search_screen.dart';
+import '../../features/shell/mobile_shell.dart';
+import 'routes.dart';
+
+/// Construye las cuatro rutas de detalle (`album/:id`, `artist/:id`,
+/// `playlist/:id`, `mix/:id`) que cada rama con navegación profunda
+/// necesita para conservar su propia pila (`D-17`): duplicarlas por rama
+/// es la forma estándar de dar a cada pestaña un historial independiente
+/// con `StatefulShellRoute.indexedStack`.
+List<RouteBase> _detailRoutes() => <RouteBase>[
+  GoRoute(
+    path: Routes.albumPattern,
+    builder: (_, GoRouterState state) =>
+        AlbumScreen(albumId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.artistPattern,
+    builder: (_, GoRouterState state) =>
+        ArtistScreen(artistId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.playlistPattern,
+    builder: (_, GoRouterState state) =>
+        PlaylistScreen(playlistId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.mixPattern,
+    builder: (_, GoRouterState state) =>
+        MixScreen(mixId: state.pathParameters['id']!),
+  ),
+];
+
+/// Rutas de ajustes + administración + importación de Spotify, alcanzables
+/// desde Profile en móvil.
+List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
+  GoRoute(
+    path: Routes.settings,
+    builder: (_, _) => const SettingsScreen(),
+  ),
+  GoRoute(
+    path: Routes.settingsLinkedAccountsLastFm,
+    builder: (_, _) => const LastFmScreen(),
+  ),
+  GoRoute(
+    path: Routes.settingsSectionPattern,
+    builder: (_, GoRouterState state) =>
+        SettingsSectionScreen(section: state.pathParameters['section']!),
+  ),
+  GoRoute(
+    path: Routes.admin,
+    builder: (_, _) => const AdminScreen(section: 'index'),
+  ),
+  GoRoute(
+    path: Routes.adminSectionPattern,
+    builder: (_, GoRouterState state) =>
+        AdminScreen(section: state.pathParameters['section']!),
+  ),
+  GoRoute(
+    path: Routes.importSpotify,
+    builder: (_, _) => const SpotifyImportScreen(),
+  ),
+];
+
+GoRouter buildMobileRouter() {
+  return GoRouter(
+    initialLocation: Routes.splash,
+    routes: <RouteBase>[
+      GoRoute(
+        path: Routes.splash,
+        builder: (_, _) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: Routes.connect,
+        builder: (_, _) => const ConnectScreen(),
+      ),
+      GoRoute(
+        path: Routes.login,
+        builder: (_, _) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: Routes.player,
+        builder: (_, _) => const PlayerScreen(),
+      ),
+      GoRoute(
+        path: Routes.queue,
+        builder: (_, _) => const QueueScreen(),
+      ),
+      StatefulShellRoute.indexedStack(
+        builder: (_, _, StatefulNavigationShell shell) =>
+            MobileShell(navigationShell: shell),
+        branches: <StatefulShellBranch>[
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: Routes.home,
+                builder: (_, _) => const HomeScreen(),
+              ),
+              ..._detailRoutes(),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: Routes.search,
+                builder: (_, _) => const SearchScreen(),
+              ),
+              ..._detailRoutes(),
+              GoRoute(
+                path: Routes.importSpotify,
+                builder: (_, _) => const SpotifyImportScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: Routes.library,
+                builder: (_, _) => const LibraryHubScreen(),
+              ),
+              GoRoute(
+                path: Routes.libraryPlaylists,
+                builder: (_, _) => const LibraryPlaylistsScreen(),
+              ),
+              GoRoute(
+                path: Routes.libraryAlbums,
+                builder: (_, _) => const LibraryAlbumsScreen(),
+              ),
+              GoRoute(
+                path: Routes.libraryArtists,
+                builder: (_, _) => const LibraryArtistsScreen(),
+              ),
+              GoRoute(
+                path: Routes.libraryLiked,
+                builder: (_, _) => const LikedSongsScreen(),
+              ),
+              GoRoute(
+                path: Routes.libraryHistory,
+                builder: (_, _) => const HistoryScreen(),
+              ),
+              GoRoute(
+                path: Routes.playlistNew,
+                builder: (_, _) => const PlaylistCreateScreen(),
+              ),
+              GoRoute(
+                path: Routes.playlistEditPattern,
+                builder: (_, GoRouterState state) => PlaylistEditScreen(
+                  playlistId: state.pathParameters['id']!,
+                ),
+              ),
+              ..._detailRoutes(),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: Routes.downloads,
+                builder: (_, _) => const DownloadsScreen(),
+              ),
+              GoRoute(
+                path: Routes.downloadsPickPattern,
+                builder: (_, GoRouterState state) => NeedsPickScreen(
+                  trackId: state.pathParameters['requestId']!,
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: Routes.profile,
+                builder: (_, _) => const ProfileScreen(),
+              ),
+              ..._settingsAndAdminRoutes(),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+}

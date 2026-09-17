@@ -1,0 +1,76 @@
+/// Nombres estables de ruta de toda la app (`m0-client-architecture.md`
+/// §10). Nadie escribe una ruta a mano en un widget: siempre una constante
+/// de aquí, o uno de los helpers para las rutas con parámetro.
+library;
+
+abstract final class Routes {
+  Routes._();
+
+  // Fuera del shell, a pantalla completa, en ambas plataformas.
+  static const String splash = '/splash';
+  static const String connect = '/connect';
+  static const String login = '/login';
+
+  // Pestañas móvil / entradas de sidebar de escritorio.
+  static const String home = '/home';
+  static const String search = '/search';
+  static const String library = '/library';
+  static const String downloads = '/downloads';
+
+  /// Solo existe en móvil (`D-20`): en escritorio el avatar lleva a
+  /// [settings] directamente y esta ruta no se registra en
+  /// `desktop_router.dart`.
+  static const String profile = '/profile';
+
+  static const String albumPattern = '/album/:id';
+  static String album(String id) => '/album/$id';
+
+  static const String artistPattern = '/artist/:id';
+  static String artist(String id) => '/artist/$id';
+
+  static const String playlistPattern = '/playlist/:id';
+  static String playlist(String id) => '/playlist/$id';
+
+  static const String mixPattern = '/mix/:id';
+  static String mix(String id) => '/mix/$id';
+
+  static const String libraryPlaylists = '/library/playlists';
+  static const String libraryAlbums = '/library/albums';
+  static const String libraryArtists = '/library/artists';
+  static const String libraryLiked = '/library/liked';
+  static const String libraryHistory = '/library/history';
+
+  static const String playlistNew = '/playlist/new';
+
+  static const String playlistEditPattern = '/playlist/:id/edit';
+  static String playlistEdit(String id) => '/playlist/$id/edit';
+
+  static const String downloadsPickPattern = '/downloads/pick/:requestId';
+  static String downloadsPick(String requestId) =>
+      '/downloads/pick/$requestId';
+
+  /// Pantalla completa en móvil. **No es una ruta en escritorio**: allí es
+  /// el panel derecho (`desktop_shell.dart`).
+  static const String player = '/player';
+
+  /// Pantalla completa en móvil. **No es una ruta en escritorio**: allí es
+  /// el panel derecho (`desktop_shell.dart`).
+  static const String queue = '/queue';
+
+  static const String settings = '/settings';
+
+  static const String settingsSectionPattern = '/settings/:section';
+  static String settingsSection(String section) => '/settings/$section';
+
+  static const String settingsLinkedAccountsLastFm =
+      '/settings/linked-accounts/lastfm';
+
+  static const String importSpotify = '/import/spotify';
+
+  /// Solo visible con permisos. En escritorio es una entrada propia del
+  /// sidebar (`D-19`); en móvil se llega desde Profile.
+  static const String admin = '/admin';
+
+  static const String adminSectionPattern = '/admin/:section';
+  static String adminSection(String section) => '/admin/$section';
+}

@@ -1,0 +1,24 @@
+include: package:flutter_lints/flutter.yaml
+
+# Durante M0, un warning del analizador es un fallo de entrega.
+# Ver docs/specifications/m0-client-architecture.md §1.7 y §11.
+analyzer:
+  errors:
+    unused_import: error
+    unused_local_variable: error
+    unused_field: error
+    dead_code: error
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_print
+    - prefer_const_constructors
+    - prefer_const_constructors_in_immutables
+    - prefer_const_declarations
+    - prefer_final_locals
+    - prefer_single_quotes
+    - require_trailing_commas
+    - sort_child_properties_last
+    - unnecessary_parenthesis
+    - use_super_parameters

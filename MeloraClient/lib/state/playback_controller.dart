@@ -1,0 +1,415 @@
+/// Controlador de reproducción: pista actual, estado de reproducción,
+/// posición simulada, shuffle, repeat, volumen y mute
+/// (`m0-client-architecture.md` §6, bloque B3b).
+///
+/// **Nada de audio real.** Este controlador nunca importa `audioplayers`,
+/// `just_audio` ni `media_kit`: solo mantiene estado y avanza la posición
+/// con un planificador determinista inyectable, igual que
+/// `toast_controller.dart`.
+///
+/// Coordinación con la cola (sin ciclos): [QueueController] es la dueña del
+/// orden de pistas y del índice actual; este controlador es el dueño de la
+/// posición y del estado de reproducción. `next()`/`previous()` piden a la
+/// cola que cambie de índice (`jumpTo`) y luego reproducen la pista que
+/// queda como "now playing"; la cola nunca conoce ni llama a este
+/// controlador, así que la dependencia va en un solo sentido.
+///
+/// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../domain/track.dart';
+import 'catalog_controller.dart';
+import 'queue_controller.dart';
+
+/// Modo de repetición del reproductor.
+enum RepeatMode { off, all, one }
+
+/// Resultado de [PlaybackController.requestPlay] (`D-09`).
+enum PlayRequestOutcome {
+  /// La pista estaba disponible: se ha empezado a reproducir.
+  playing,
+
+  /// La pista no está disponible: la UI debe pedir confirmación antes de
+  /// crear una solicitud de descarga.
+  confirmDownload,
+
+  /// Ya existe una solicitud de descarga en curso para esta pista y este
+  /// usuario: no se crea una segunda, la UI debe llevar al usuario a ver
+  /// el progreso existente.
+  showDownloadProgress,
+}
+
+/// Intervalo del avance simulado de la posición: 1 segundo simulado por
+/// cada tick, nunca ligado al reloj real (`DateTime.now()` está prohibido
+/// aquí).
+const Duration playbackTickInterval = Duration(seconds: 1);
+
+/// Planifica el próximo avance de posición. Mismo patrón que
+/// `toast_controller.dart#ToastScheduler`: en producción es un `Timer`
+/// real; en tests se sustituye por un planificador manual que el test
+/// dispara a voluntad, para no depender del reloj real.
+typedef PlaybackScheduler =
+    void Function(Duration delay, void Function() onElapsed);
+
+void realPlaybackScheduler(Duration delay, void Function() onElapsed) {
+  Timer(delay, onElapsed);
+}
+
+final Provider<PlaybackScheduler> playbackSchedulerProvider =
+    Provider<PlaybackScheduler>((Ref ref) => realPlaybackScheduler);
+
+/// Estado inmutable de la sesión de reproducción.
+class PlaybackSessionState {
+  const PlaybackSessionState({
+    this.currentTrackId,
+    required this.playbackState,
+    required this.position,
+    required this.duration,
+    required this.shuffle,
+    required this.repeat,
+    required this.volume,
+    required this.muted,
+    this.playingFromLabel,
+    this.playingFromRouteTarget,
+  });
+
+  /// Estado inicial: nada reproduciéndose.
+  const PlaybackSessionState.initial()
+    : currentTrackId = null,
+      playbackState = PlaybackState.idle,
+      position = Duration.zero,
+      duration = Duration.zero,
+      shuffle = false,
+      repeat = RepeatMode.off,
+      volume = 1.0,
+      muted = false,
+      playingFromLabel = null,
+      playingFromRouteTarget = null;
+
+  final String? currentTrackId;
+  final PlaybackState playbackState;
+  final Duration position;
+  final Duration duration;
+  final bool shuffle;
+  final RepeatMode repeat;
+  final double volume;
+  final bool muted;
+
+  /// Contexto de "Playing from" (por ejemplo, "Playlist · Rock Classics").
+  /// Se fija al reproducir explícitamente con contexto y se conserva al
+  /// avanzar dentro de la misma cola.
+  final String? playingFromLabel;
+  final String? playingFromRouteTarget;
+
+  /// Copia con reemplazo parcial de los campos que cambian en su sitio
+  /// (posición, estado, shuffle, repeat, volumen, mute). `currentTrackId`,
+  /// `playingFromLabel` y `playingFromRouteTarget` solo cambian
+  /// construyendo un [PlaybackSessionState] nuevo directamente (mismo
+  /// convenio que `SessionState` en `session_controller.dart`), porque son
+  /// nulos y `copyWith` con `??` no puede limpiarlos.
+  PlaybackSessionState copyWith({
+    PlaybackState? playbackState,
+    Duration? position,
+    Duration? duration,
+    bool? shuffle,
+    RepeatMode? repeat,
+    double? volume,
+    bool? muted,
+  }) {
+    return PlaybackSessionState(
+      currentTrackId: currentTrackId,
+      playbackState: playbackState ?? this.playbackState,
+      position: position ?? this.position,
+      duration: duration ?? this.duration,
+      shuffle: shuffle ?? this.shuffle,
+      repeat: repeat ?? this.repeat,
+      volume: volume ?? this.volume,
+      muted: muted ?? this.muted,
+      playingFromLabel: playingFromLabel,
+      playingFromRouteTarget: playingFromRouteTarget,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is PlaybackSessionState &&
+        other.currentTrackId == currentTrackId &&
+        other.playbackState == playbackState &&
+        other.position == position &&
+        other.duration == duration &&
+        other.shuffle == shuffle &&
+        other.repeat == repeat &&
+        other.volume == volume &&
+        other.muted == muted &&
+        other.playingFromLabel == playingFromLabel &&
+        other.playingFromRouteTarget == playingFromRouteTarget;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    currentTrackId,
+    playbackState,
+    position,
+    duration,
+    shuffle,
+    repeat,
+    volume,
+    muted,
+    playingFromLabel,
+    playingFromRouteTarget,
+  );
+
+  @override
+  String toString() =>
+      'PlaybackSessionState(currentTrackId: '
+      '$currentTrackId, playbackState: $playbackState, position: $position)';
+}
+
+class PlaybackController extends Notifier<PlaybackSessionState> {
+  /// Generación del avance de posición. Se incrementa cada vez que se
+  /// arranca un nuevo tramo de reproducción (nueva pista, reanudar tras
+  /// pausa) para invalidar cualquier tick todavía pendiente del tramo
+  /// anterior. Un tick que se reprograma a sí mismo (mismo tramo, sigue
+  /// sonando lo mismo) **no** incrementa la generación: por eso el avance
+  /// de posición es continuo en vez de cortarse cada segundo.
+  int _generation = 0;
+
+  @override
+  PlaybackSessionState build() => const PlaybackSessionState.initial();
+
+  /// Reproduce [trackId] directamente. No toca la cola en absoluto: si
+  /// [trackId] no pertenece a la cola actual, la cola no se reinicia ni se
+  /// reordena, solo cambia lo que suena.
+  void playTrack(String trackId, {String? fromLabel, String? fromRouteTarget}) {
+    final Track? track = ref
+        .read(catalogControllerProvider.notifier)
+        .trackById(trackId);
+    final Duration duration = track?.duration ?? Duration.zero;
+
+    state = PlaybackSessionState(
+      currentTrackId: trackId,
+      playbackState: PlaybackState.playing,
+      position: Duration.zero,
+      duration: duration,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+      volume: state.volume,
+      muted: state.muted,
+      // Si no se da contexto nuevo, se conserva el que ya hubiera (por
+      // ejemplo, al avanzar dentro de la misma cola con `next()`).
+      playingFromLabel: fromLabel ?? state.playingFromLabel,
+      playingFromRouteTarget: fromRouteTarget ?? state.playingFromRouteTarget,
+    );
+
+    _generation++;
+    _scheduleTick();
+  }
+
+  /// `D-09`: decide si se puede reproducir directamente, si hace falta
+  /// pedir confirmación de descarga, o si ya hay una descarga en curso
+  /// para este usuario.
+  ///
+  /// [projectedAvailability] ya viene proyectada por usuario (ver
+  /// `domain/track_list.dart#projectAvailabilityForUser`): si el valor no
+  /// es `notAvailable` ni `available`, solo puede ser porque el visor ya es
+  /// el solicitante (o puede ver la cola global), así que cualquier estado
+  /// intermedio (`matching`, `queued`, `downloading`, `needsPick`,
+  /// `failed`) implica que ya existe una solicitud y hay que llevar al
+  /// usuario a verla, nunca crear una segunda.
+  PlayRequestOutcome requestPlay(
+    String trackId,
+    Availability projectedAvailability,
+  ) {
+    switch (projectedAvailability) {
+      case Availability.available:
+        playTrack(trackId);
+        return PlayRequestOutcome.playing;
+      case Availability.notAvailable:
+        return PlayRequestOutcome.confirmDownload;
+      case Availability.matching:
+      case Availability.needsPick:
+      case Availability.queued:
+      case Availability.downloading:
+      case Availability.failed:
+        return PlayRequestOutcome.showDownloadProgress;
+    }
+  }
+
+  void togglePlayPause() {
+    if (state.currentTrackId == null) {
+      // Nada que reproducir ni pausar todavía.
+      return;
+    }
+    if (state.playbackState == PlaybackState.playing) {
+      _generation++;
+      state = state.copyWith(playbackState: PlaybackState.paused);
+      return;
+    }
+    state = state.copyWith(playbackState: PlaybackState.playing);
+    _generation++;
+    _scheduleTick();
+  }
+
+  /// Pide a la cola que avance de índice y reproduce lo que quede como
+  /// "now playing". Si no hay siguiente y `repeat` no es `all`, se detiene.
+  void next() => _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
+
+  /// Simétrico de [next] hacia atrás.
+  void previous() => _retreatQueue(wrapAtEnd: state.repeat == RepeatMode.all);
+
+  void _advanceQueue({required bool wrapAtEnd}) {
+    final QueueController queue = ref.read(queueControllerProvider.notifier);
+    final QueueState queueState = ref.read(queueControllerProvider);
+    if (queueState.trackIds.isEmpty) {
+      stop();
+      return;
+    }
+    int newIndex = queueState.currentIndex + 1;
+    if (newIndex >= queueState.trackIds.length) {
+      if (!wrapAtEnd) {
+        stop();
+        return;
+      }
+      newIndex = 0;
+    }
+    queue.jumpTo(newIndex);
+    final String? nextId = queue.nowPlayingTrackId;
+    if (nextId == null) {
+      stop();
+      return;
+    }
+    playTrack(nextId);
+  }
+
+  void _retreatQueue({required bool wrapAtEnd}) {
+    final QueueController queue = ref.read(queueControllerProvider.notifier);
+    final QueueState queueState = ref.read(queueControllerProvider);
+    if (queueState.trackIds.isEmpty) {
+      stop();
+      return;
+    }
+    int newIndex = queueState.currentIndex - 1;
+    if (newIndex < 0) {
+      newIndex = wrapAtEnd ? queueState.trackIds.length - 1 : 0;
+    }
+    queue.jumpTo(newIndex);
+    final String? previousId = queue.nowPlayingTrackId;
+    if (previousId == null) {
+      stop();
+      return;
+    }
+    playTrack(previousId);
+  }
+
+  /// Reposiciona dentro de la pista actual. No reinicia el avance de
+  /// posición: el próximo tick, si sigue reproduciendo, sencillamente suma
+  /// un segundo a la posición ya reposicionada.
+  void seek(Duration position) {
+    state = state.copyWith(position: _clampToDuration(position));
+  }
+
+  /// Activa o desactiva el orden aleatorio.
+  ///
+  /// El reproductor solo guarda el interruptor; quien reordena es
+  /// [QueueController], que es el dueño del orden. La dependencia sigue yendo
+  /// en un solo sentido y el barajado es determinista (ver
+  /// `QueueController.setShuffle`).
+  void toggleShuffle() {
+    final bool enabled = !state.shuffle;
+    ref.read(queueControllerProvider.notifier).setShuffle(enabled);
+    state = state.copyWith(shuffle: enabled);
+  }
+
+  void cycleRepeat() {
+    final RepeatMode next = switch (state.repeat) {
+      RepeatMode.off => RepeatMode.all,
+      RepeatMode.all => RepeatMode.one,
+      RepeatMode.one => RepeatMode.off,
+    };
+    state = state.copyWith(repeat: next);
+  }
+
+  void setVolume(double volume) {
+    state = state.copyWith(volume: volume.clamp(0.0, 1.0));
+  }
+
+  void toggleMute() {
+    state = state.copyWith(muted: !state.muted);
+  }
+
+  void stop() {
+    _generation++;
+    state = PlaybackSessionState(
+      currentTrackId: null,
+      playbackState: PlaybackState.idle,
+      position: Duration.zero,
+      duration: Duration.zero,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+      volume: state.volume,
+      muted: state.muted,
+      playingFromLabel: state.playingFromLabel,
+      playingFromRouteTarget: state.playingFromRouteTarget,
+    );
+  }
+
+  Duration _clampToDuration(Duration position) {
+    if (position < Duration.zero) {
+      return Duration.zero;
+    }
+    if (position > state.duration) {
+      return state.duration;
+    }
+    return position;
+  }
+
+  void _scheduleTick() {
+    final int tickGeneration = _generation;
+    final PlaybackScheduler schedule = ref.read(playbackSchedulerProvider);
+    schedule(playbackTickInterval, () => _onTick(tickGeneration));
+  }
+
+  void _onTick(int tickGeneration) {
+    if (tickGeneration != _generation) {
+      // Tramo de reproducción obsoleto (se pausó, se detuvo o se cambió de
+      // pista mientras este tick esperaba su turno): se ignora.
+      return;
+    }
+    if (state.playbackState != PlaybackState.playing) {
+      return;
+    }
+
+    final Duration newPosition = state.position + playbackTickInterval;
+    if (newPosition >= state.duration) {
+      _handleTrackEnded();
+      return;
+    }
+    state = state.copyWith(position: newPosition);
+    _scheduleTick();
+  }
+
+  void _handleTrackEnded() {
+    if (state.repeat == RepeatMode.one) {
+      state = state.copyWith(position: Duration.zero);
+      _scheduleTick();
+      return;
+    }
+    // `off` se comporta como "para al final" en el último tramo de la cola
+    // (`_advanceQueue` llama a `stop()` si no hay siguiente); `all` da la
+    // vuelta a la cola.
+    _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
+  }
+}
+
+final NotifierProvider<PlaybackController, PlaybackSessionState>
+playbackControllerProvider =
+    NotifierProvider<PlaybackController, PlaybackSessionState>(
+      PlaybackController.new,
+    );

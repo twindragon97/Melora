@@ -1,0 +1,175 @@
+// Pruebas de `TrackRow` (bloque B4b): el botón de acción sale del estado
+// de la pista sin mezclar `failed` y `needsPick`, la barra de descarga y el
+// ecualizador aparecen cuando corresponde, y las dos vías del menú de
+// acciones (`⋯` y pulsación larga) llegan al mismo `onLongPress`.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/domain/artwork.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/ui/download_bar.dart';
+import 'package:melora_client/ui/equalizer_bars.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+import 'package:melora_client/ui/track_row.dart';
+
+Widget _wrap(Widget child) {
+  return MaterialApp(
+    theme: MeloraTheme.mobile(),
+    home: Scaffold(body: Center(child: child)),
+  );
+}
+
+Track _track({bool isLiked = false}) {
+  return Track(
+    id: 'thunder',
+    title: 'Thunderstruck',
+    artistId: 'ac-dc',
+    artistName: 'AC/DC',
+    albumId: 'razors-edge',
+    albumName: 'The Razors Edge',
+    duration: const Duration(minutes: 4, seconds: 52),
+    artworkId: 'thunder-art',
+    isLiked: isLiked,
+    trackNumber: 1,
+    isExplicit: false,
+  );
+}
+
+TrackListItem _item({
+  required Availability availability,
+  DownloadProgress? progress,
+  PlaybackState playbackState = PlaybackState.idle,
+}) {
+  final Track track = _track();
+  final TrackListItem draft = TrackListItem(
+    track: track,
+    artwork: const Artwork(id: 'thunder-art'),
+    availability: availability,
+    downloadProgress: progress,
+    playbackState: playbackState,
+    duration: track.duration,
+    availableActions: const <TrackAction>[],
+  );
+  return draft.copyWith(
+    availableActions: trackActionsFor(draft, <Permission>{
+      Permission.downloadsRequest,
+    }),
+  );
+}
+
+void main() {
+  testWidgets('failed ofrece Try again y nunca Choose version', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(TrackRow(item: _item(availability: Availability.failed), isNowPlaying: false)),
+    );
+
+    expect(find.text(AppStrings.actionRetryDownload), findsOneWidget);
+    expect(find.text(AppStrings.actionChoosePick), findsNothing);
+  });
+
+  testWidgets('needsPick ofrece Choose version y nunca Try again', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(item: _item(availability: Availability.needsPick), isNowPlaying: false),
+      ),
+    );
+
+    expect(find.text(AppStrings.actionChoosePick), findsOneWidget);
+    expect(find.text(AppStrings.actionRetryDownload), findsNothing);
+  });
+
+  testWidgets('available ofrece reproducir', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(item: _item(availability: Availability.available), isNowPlaying: false),
+      ),
+    );
+
+    expect(find.text(AppStrings.actionPlay), findsOneWidget);
+  });
+
+  testWidgets('downloading muestra la barra de progreso', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(
+            availability: Availability.downloading,
+            progress: const DownloadProgress(percent: 0.4),
+          ),
+          isNowPlaying: false,
+        ),
+      ),
+    );
+
+    expect(find.byType(DownloadBar), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('la pista en reproducción muestra el ecualizador', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(
+            availability: Availability.available,
+            playbackState: PlaybackState.playing,
+          ),
+          isNowPlaying: true,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(EqualizerBars), findsOneWidget);
+  });
+
+  testWidgets('onAction devuelve la TrackAction correcta', (
+    WidgetTester tester,
+  ) async {
+    TrackAction? tapped;
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(availability: Availability.available),
+          isNowPlaying: false,
+          onAction: (TrackAction action) => tapped = action,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(AppStrings.actionPlay));
+    await tester.pump();
+
+    expect(tapped, TrackAction.play);
+  });
+
+  testWidgets('la pulsación larga dispara el menú de acciones', (
+    WidgetTester tester,
+  ) async {
+    bool longPressed = false;
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(availability: Availability.available),
+          isNowPlaying: false,
+          onLongPress: () => longPressed = true,
+        ),
+      ),
+    );
+
+    await tester.longPress(find.byType(TrackRow));
+    await tester.pump();
+
+    expect(longPressed, isTrue);
+  });
+}

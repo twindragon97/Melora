@@ -1,0 +1,179 @@
+/// Modelos de sesión y conexión al servidor. Dart puro: prohibido importar
+/// Flutter en `domain/`.
+library;
+
+import 'user.dart';
+
+/// Fase del flujo de conexión + autenticación con el servidor.
+enum ConnectionPhase {
+  disconnected,
+  checking,
+  serverOk,
+  authRequired,
+  serverError,
+  incompatible,
+  authenticated,
+}
+
+/// Seguridad de la conexión con el servidor (`D-48`).
+enum ConnectionSecurity {
+  httpsRemote,
+  httpLocalUnencrypted,
+  httpRemoteRejected,
+}
+
+/// Información que el servidor anuncia sobre sí mismo al conectar.
+class ServerInfo {
+  const ServerInfo({
+    required this.productId,
+    required this.apiVersion,
+    required this.minimumClientVersion,
+    required this.serverName,
+    required this.authenticationRequired,
+    this.serverVersion,
+    required this.url,
+  });
+
+  final String productId;
+  final String apiVersion;
+  final String minimumClientVersion;
+  final String serverName;
+  final bool authenticationRequired;
+  final String url;
+
+  /// Versión de producto del servidor (por ejemplo `1.6.2`). **No forma parte
+  /// del handshake público** (`D-23`: sin sesión solo se exponen `productId`,
+  /// `apiVersion`, `minimumClientVersion`, `serverName` y
+  /// `authenticationRequired`). Solo se conoce ya autenticado, y por eso es
+  /// nulo mientras la sesión no exista.
+  final String? serverVersion;
+
+  ServerInfo copyWith({
+    String? productId,
+    String? apiVersion,
+    String? minimumClientVersion,
+    String? serverName,
+    bool? authenticationRequired,
+    String? serverVersion,
+    String? url,
+  }) {
+    return ServerInfo(
+      productId: productId ?? this.productId,
+      apiVersion: apiVersion ?? this.apiVersion,
+      minimumClientVersion: minimumClientVersion ?? this.minimumClientVersion,
+      serverName: serverName ?? this.serverName,
+      authenticationRequired:
+          authenticationRequired ?? this.authenticationRequired,
+      serverVersion: serverVersion ?? this.serverVersion,
+      url: url ?? this.url,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is ServerInfo &&
+        other.productId == productId &&
+        other.apiVersion == apiVersion &&
+        other.minimumClientVersion == minimumClientVersion &&
+        other.serverName == serverName &&
+        other.authenticationRequired == authenticationRequired &&
+        other.url == url &&
+        other.serverVersion == serverVersion;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        productId,
+        apiVersion,
+        minimumClientVersion,
+        serverName,
+        authenticationRequired,
+        url,
+        serverVersion,
+      );
+
+  @override
+  String toString() => 'ServerInfo(serverName: $serverName, url: $url)';
+}
+
+/// Una sesión de dispositivo autenticada (`D-28`: gestión de dispositivos).
+class Session {
+  const Session({
+    required this.id,
+    required this.user,
+    required this.deviceName,
+    required this.platform,
+    required this.createdAt,
+    required this.lastSeenAt,
+    required this.isCurrent,
+    required this.rememberDevice,
+  });
+
+  /// Identificador estable de la sesión. Es lo que se revoca; el nombre del
+  /// dispositivo es una etiqueta que el usuario puede repetir entre equipos.
+  final String id;
+  final User user;
+  final String deviceName;
+  final String platform;
+  final DateTime createdAt;
+  final DateTime lastSeenAt;
+  final bool isCurrent;
+  final bool rememberDevice;
+
+  Session copyWith({
+    String? id,
+    User? user,
+    String? deviceName,
+    String? platform,
+    DateTime? createdAt,
+    DateTime? lastSeenAt,
+    bool? isCurrent,
+    bool? rememberDevice,
+  }) {
+    return Session(
+      id: id ?? this.id,
+      user: user ?? this.user,
+      deviceName: deviceName ?? this.deviceName,
+      platform: platform ?? this.platform,
+      createdAt: createdAt ?? this.createdAt,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      isCurrent: isCurrent ?? this.isCurrent,
+      rememberDevice: rememberDevice ?? this.rememberDevice,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is Session &&
+        other.id == id &&
+        other.user == user &&
+        other.deviceName == deviceName &&
+        other.platform == platform &&
+        other.createdAt == createdAt &&
+        other.lastSeenAt == lastSeenAt &&
+        other.isCurrent == isCurrent &&
+        other.rememberDevice == rememberDevice;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        user,
+        deviceName,
+        platform,
+        createdAt,
+        lastSeenAt,
+        isCurrent,
+        rememberDevice,
+      );
+
+  @override
+  String toString() =>
+      'Session(deviceName: $deviceName, isCurrent: $isCurrent)';
+}

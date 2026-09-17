@@ -1,0 +1,256 @@
+/// Modelos de pista. Dart puro: prohibido importar Flutter en `domain/`.
+library;
+
+/// Estado de disponibilidad **global** de una pista en la pool de audio
+/// compartida. Es un eje independiente de la biblioteca privada del usuario
+/// (likes, guardados, seguidos) y del estado de reproducción.
+enum Availability {
+  notAvailable,
+  matching,
+  needsPick,
+  queued,
+  downloading,
+  available,
+  failed,
+}
+
+/// Estado de reproducción de una pista. Eje independiente de [Availability].
+enum PlaybackState {
+  idle,
+  loading,
+  playing,
+  paused,
+  error,
+}
+
+/// Progreso de una descarga en curso. Todos los campos son opcionales:
+/// el cliente nunca inventa un dato que el mock (o, más adelante, el
+/// servidor) no proporcione.
+class DownloadProgress {
+  const DownloadProgress({
+    this.percent,
+    this.downloadedBytes,
+    this.totalBytes,
+    this.bytesPerSecond,
+    this.etaSeconds,
+  });
+
+  final double? percent;
+  final int? downloadedBytes;
+  final int? totalBytes;
+  final double? bytesPerSecond;
+  final int? etaSeconds;
+
+  DownloadProgress copyWith({
+    double? percent,
+    int? downloadedBytes,
+    int? totalBytes,
+    double? bytesPerSecond,
+    int? etaSeconds,
+  }) {
+    return DownloadProgress(
+      percent: percent ?? this.percent,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
+      etaSeconds: etaSeconds ?? this.etaSeconds,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is DownloadProgress &&
+        other.percent == percent &&
+        other.downloadedBytes == downloadedBytes &&
+        other.totalBytes == totalBytes &&
+        other.bytesPerSecond == bytesPerSecond &&
+        other.etaSeconds == etaSeconds;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        percent,
+        downloadedBytes,
+        totalBytes,
+        bytesPerSecond,
+        etaSeconds,
+      );
+
+  @override
+  String toString() =>
+      'DownloadProgress(percent: $percent, downloadedBytes: $downloadedBytes, '
+      'totalBytes: $totalBytes, bytesPerSecond: $bytesPerSecond, '
+      'etaSeconds: $etaSeconds)';
+}
+
+/// Ficha técnica honesta de un archivo de audio: solo lo que la fuente
+/// realmente da, nunca una promesa de calidad que no se puede cumplir
+/// (`D-37`).
+class AudioFormatInfo {
+  const AudioFormatInfo({
+    required this.codec,
+    required this.bitrateKbps,
+    required this.sampleRateHz,
+    required this.channels,
+    required this.container,
+    required this.fileSizeBytes,
+  });
+
+  final String codec;
+  final int bitrateKbps;
+  final int sampleRateHz;
+  final int channels;
+  final String container;
+  final int fileSizeBytes;
+
+  AudioFormatInfo copyWith({
+    String? codec,
+    int? bitrateKbps,
+    int? sampleRateHz,
+    int? channels,
+    String? container,
+    int? fileSizeBytes,
+  }) {
+    return AudioFormatInfo(
+      codec: codec ?? this.codec,
+      bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+      sampleRateHz: sampleRateHz ?? this.sampleRateHz,
+      channels: channels ?? this.channels,
+      container: container ?? this.container,
+      fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is AudioFormatInfo &&
+        other.codec == codec &&
+        other.bitrateKbps == bitrateKbps &&
+        other.sampleRateHz == sampleRateHz &&
+        other.channels == channels &&
+        other.container == container &&
+        other.fileSizeBytes == fileSizeBytes;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        codec,
+        bitrateKbps,
+        sampleRateHz,
+        channels,
+        container,
+        fileSizeBytes,
+      );
+
+  @override
+  String toString() =>
+      'AudioFormatInfo(codec: $codec, bitrateKbps: $bitrateKbps, '
+      'sampleRateHz: $sampleRateHz, channels: $channels, '
+      'container: $container, fileSizeBytes: $fileSizeBytes)';
+}
+
+/// Una pista del catálogo global.
+class Track {
+  const Track({
+    required this.id,
+    required this.title,
+    required this.artistId,
+    required this.artistName,
+    required this.albumId,
+    required this.albumName,
+    required this.duration,
+    required this.artworkId,
+    required this.isLiked,
+    required this.trackNumber,
+    required this.isExplicit,
+    this.format,
+  });
+
+  final String id;
+  final String title;
+  final String artistId;
+  final String artistName;
+  final String albumId;
+  final String albumName;
+  final Duration duration;
+  final String artworkId;
+  final bool isLiked;
+  final int trackNumber;
+  final bool isExplicit;
+  final AudioFormatInfo? format;
+
+  Track copyWith({
+    String? id,
+    String? title,
+    String? artistId,
+    String? artistName,
+    String? albumId,
+    String? albumName,
+    Duration? duration,
+    String? artworkId,
+    bool? isLiked,
+    int? trackNumber,
+    bool? isExplicit,
+    AudioFormatInfo? format,
+  }) {
+    return Track(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      artistId: artistId ?? this.artistId,
+      artistName: artistName ?? this.artistName,
+      albumId: albumId ?? this.albumId,
+      albumName: albumName ?? this.albumName,
+      duration: duration ?? this.duration,
+      artworkId: artworkId ?? this.artworkId,
+      isLiked: isLiked ?? this.isLiked,
+      trackNumber: trackNumber ?? this.trackNumber,
+      isExplicit: isExplicit ?? this.isExplicit,
+      format: format ?? this.format,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is Track &&
+        other.id == id &&
+        other.title == title &&
+        other.artistId == artistId &&
+        other.artistName == artistName &&
+        other.albumId == albumId &&
+        other.albumName == albumName &&
+        other.duration == duration &&
+        other.artworkId == artworkId &&
+        other.isLiked == isLiked &&
+        other.trackNumber == trackNumber &&
+        other.isExplicit == isExplicit &&
+        other.format == format;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        title,
+        artistId,
+        artistName,
+        albumId,
+        albumName,
+        duration,
+        artworkId,
+        isLiked,
+        trackNumber,
+        isExplicit,
+        format,
+      );
+
+  @override
+  String toString() => 'Track(id: $id, title: $title)';
+}
