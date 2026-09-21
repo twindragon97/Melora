@@ -1,11 +1,19 @@
-/// Pantalla "Connect to your server" (`m0-client-architecture.md` §9.1 #2,
-/// bloque B6a). Campo de URL, mensaje de estado según `SessionController` y
-/// un único botón de avance cuyo texto y acción dependen de la fase.
+/// "Connect to your server", copiada del prototipo (M:L58-92).
 ///
-/// Seguridad de la conexión (`D-48`): si `detectSecurity` resuelve HTTP en
-/// una dirección remota, `SessionController.connect` ya rechaza la conexión
-/// y no hay forma de continuar de todos modos — esta pantalla solo muestra
-/// el motivo. HTTP local se acepta, pero con un aviso visible.
+/// Anatomía: logo, título y explicación; etiqueta y caja de la URL; banner de
+/// estado; botón de avance cuyo texto cambia con la fase; separador "or" y
+/// "Scan QR code".
+///
+/// Diferencias deliberadas con el prototipo, todas por decisión aprobada:
+/// - Los chips "Try a connection state" del prototipo **no se implementan**:
+///   eran un atajo de la maqueta (§9.4). Las fases se fuerzan desde Ajustes →
+///   M0 demo states.
+/// - "Scan QR code" está **visible pero deshabilitado**, con su motivo (§9.3):
+///   el QR solo contendrá la URL del servidor, nunca credenciales (`D-27`).
+/// - Seguridad de la conexión (`D-48`): HTTP hacia una dirección remota se
+///   rechaza y no hay forma de continuar; HTTP en red local se admite, con un
+///   aviso visible. El rechazo lo decide `SessionController.connect`; esta
+///   pantalla solo lo enseña.
 library;
 
 import 'package:flutter/material.dart';
@@ -15,16 +23,17 @@ import 'package:go_router/go_router.dart';
 import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
+import '../../mock/mock_users.dart' as mock_users;
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
+import '../../ui/button_size.dart';
 import '../../ui/ghost_button.dart';
-import '../../ui/melora_text_field.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
+import 'onboarding_widgets.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
   const ConnectScreen({super.key});
@@ -34,7 +43,11 @@ class ConnectScreen extends ConsumerStatefulWidget {
 }
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
-  final TextEditingController _urlController = TextEditingController();
+  /// El prototipo enseña la dirección ya escrita (M:L68), así que se
+  /// rellena con la del servidor de demostración y se puede editar.
+  final TextEditingController _urlController = TextEditingController(
+    text: mock_users.currentServerInfo.url,
+  );
 
   @override
   void dispose() {
@@ -42,17 +55,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     super.dispose();
   }
 
-  /// Fase que se muestra: la real de `SessionController`, salvo que el panel
-  /// `M0 demo states` la fuerce (única forma de ver `serverOk`, que no tiene
-  /// URL de demo propia — ver la cabecera de `session_controller.dart`).
-  ConnectionPhase _displayedPhase(ConnectionPhase realPhase) {
-    return ref.watch(uiFlagsControllerProvider).forcedConnectionPhase ??
-        realPhase;
-  }
+  /// Fase que se muestra: la real, salvo que el panel `M0 demo states` la
+  /// fuerce (única forma de ver `serverOk`, que no tiene URL de demostración).
+  ConnectionPhase _displayedPhase(ConnectionPhase realPhase) =>
+      ref.watch(uiFlagsControllerProvider).forcedConnectionPhase ?? realPhase;
 
-  /// El botón de avance se deshabilita mientras se comprueba la conexión, y
-  /// exige una URL no vacía salvo cuando su acción ya no depende de
-  /// escribirla (continuar hacia el login).
   bool _canSubmit(ConnectionPhase phase) {
     if (phase == ConnectionPhase.checking) {
       return false;
@@ -64,7 +71,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     return _urlController.text.trim().isNotEmpty;
   }
 
-  void _onPrimaryButtonPressed(ConnectionPhase phase) {
+  void _onPrimaryPressed(ConnectionPhase phase) {
     switch (phase) {
       case ConnectionPhase.disconnected:
       case ConnectionPhase.incompatible:
@@ -73,7 +80,6 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             .read(sessionControllerProvider.notifier)
             .connect(_urlController.text.trim());
       case ConnectionPhase.serverOk:
-        context.go(Routes.home);
       case ConnectionPhase.authRequired:
         context.go(Routes.login);
       case ConnectionPhase.checking:
@@ -82,50 +88,54 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     }
   }
 
-  String _buttonLabel(ConnectionPhase phase) {
-    switch (phase) {
-      case ConnectionPhase.disconnected:
-        return AppStrings.connectConnectButton;
-      case ConnectionPhase.checking:
-        return AppStrings.connectConnectingButton;
-      case ConnectionPhase.serverOk:
-      case ConnectionPhase.authRequired:
-      case ConnectionPhase.authenticated:
-        return AppStrings.connectContinueButton;
-      case ConnectionPhase.incompatible:
-      case ConnectionPhase.serverError:
-        return AppStrings.connectTryAgainButton;
-    }
-  }
+  String _buttonLabel(ConnectionPhase phase) => switch (phase) {
+    ConnectionPhase.disconnected => AppStrings.connectConnectButton,
+    ConnectionPhase.checking => AppStrings.connectConnectingButton,
+    ConnectionPhase.serverOk ||
+    ConnectionPhase.authRequired ||
+    ConnectionPhase.authenticated => AppStrings.connectContinueButton,
+    ConnectionPhase.incompatible ||
+    ConnectionPhase.serverError => AppStrings.connectTryAgainButton,
+  };
 
-  /// `null` en reposo sin ningún intento previo: no hay nada que anunciar
-  /// todavía.
-  ({String text, Color color})? _statusMessage(SessionState state, ConnectionPhase phase) {
+  /// Banner de estado, con los colores del prototipo (M:L1152). `null` en
+  /// reposo: todavía no hay nada que decir.
+  StatusBanner? _banner(SessionState state, ConnectionPhase phase) {
     if (state.security == ConnectionSecurity.httpRemoteRejected) {
-      return (
-        text: state.errorMessage ?? AppStrings.connectNetworkError,
+      return const StatusBanner(
         color: AppColors.error,
+        title: AppStrings.connectRemoteHttpRejected,
+        message: AppStrings.connectRemoteHttpRejectedSub,
       );
     }
-    switch (phase) {
-      case ConnectionPhase.disconnected:
-        return null;
-      case ConnectionPhase.checking:
-        return (text: AppStrings.connectCheckingConnection, color: AppColors.textSecondary);
-      case ConnectionPhase.serverOk:
-        return (text: AppStrings.connectServerOk, color: AppColors.success);
-      case ConnectionPhase.authRequired:
-        return (text: AppStrings.connectAuthRequired, color: AppColors.textSecondary);
-      case ConnectionPhase.incompatible:
-        return (text: AppStrings.connectIncompatibleServer, color: AppColors.error);
-      case ConnectionPhase.serverError:
-        return (
-          text: state.errorMessage ?? AppStrings.connectNetworkError,
-          color: AppColors.error,
-        );
-      case ConnectionPhase.authenticated:
-        return null;
-    }
+    return switch (phase) {
+      ConnectionPhase.disconnected || ConnectionPhase.authenticated => null,
+      ConnectionPhase.checking => const StatusBanner(
+        color: AppColors.blueLight,
+        title: AppStrings.connectCheckingConnection,
+        message: AppStrings.connectCheckingConnectionSub,
+      ),
+      ConnectionPhase.serverOk => const StatusBanner(
+        color: AppColors.success,
+        title: AppStrings.connectServerOk,
+        message: AppStrings.connectServerOkSub,
+      ),
+      ConnectionPhase.authRequired => const StatusBanner(
+        color: AppColors.violetLight,
+        title: AppStrings.connectAuthRequired,
+        message: AppStrings.connectAuthRequiredSub,
+      ),
+      ConnectionPhase.incompatible => const StatusBanner(
+        color: AppColors.warning,
+        title: AppStrings.connectIncompatibleServer,
+        message: AppStrings.connectIncompatibleServerSub,
+      ),
+      ConnectionPhase.serverError => const StatusBanner(
+        color: AppColors.error,
+        title: AppStrings.connectNetworkError,
+        message: AppStrings.connectNetworkErrorSub,
+      ),
+    };
   }
 
   @override
@@ -133,58 +143,80 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final SessionState state = ref.watch(sessionControllerProvider);
     final ConnectionPhase phase = _displayedPhase(state.phase);
-    final ({String text, Color color})? status = _statusMessage(state, phase);
+    final StatusBanner? banner = _banner(state, phase);
+    final bool fieldHasError =
+        phase == ConnectionPhase.serverError ||
+        phase == ConnectionPhase.incompatible ||
+        state.security == ConnectionSecurity.httpRemoteRejected;
 
     return Scaffold(
       backgroundColor: AppColors.app,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const SizedBox(height: AppSpacing.xxl),
-              Text(AppStrings.connectTitle, style: AppTypography.screenTitle(shell)),
-              const SizedBox(height: AppSpacing.xl),
-              MeloraTextField(
-                label: AppStrings.connectServerUrlLabel,
-                controller: _urlController,
-                keyboardType: TextInputType.url,
-                autofocus: true,
-              ),
-              if (status != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  status.text,
-                  style: AppTypography.body.copyWith(color: status.color),
+      body: OnboardingBackground(
+        glow: const Color(0x332E7BFF),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(26, 62, 26, 40),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Image.asset(meloraLogoAsset, width: 52, height: 52),
+                ),
+                const SizedBox(height: 26),
+                const Text(AppStrings.connectTitle, style: AppTypography.display),
+                const SizedBox(height: 11),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  child: const Text(
+                    AppStrings.connectSubtitle,
+                    style: AppTypography.lead,
+                  ),
+                ),
+                const SizedBox(height: 26),
+                const FieldLabel(AppStrings.connectServerUrlLabel),
+                const SizedBox(height: 9),
+                FieldBox(
+                  controller: _urlController,
+                  hint: AppStrings.connectServerUrlHint,
+                  keyboardType: TextInputType.url,
+                  hasError: fieldHasError,
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (banner != null) ...<Widget>[
+                  const SizedBox(height: 9),
+                  banner,
+                ],
+                if (state.security ==
+                    ConnectionSecurity.httpLocalUnencrypted) ...<Widget>[
+                  const SizedBox(height: 9),
+                  const StatusBanner(
+                    color: AppColors.warning,
+                    title: AppStrings.connectInsecureLocalNetworkWarning,
+                    message: AppStrings.connectInsecureLocalNetworkWarningSub,
+                  ),
+                ],
+                const SizedBox(height: 26),
+                PrimaryButton(
+                  label: _buttonLabel(phase),
+                  size: ButtonSize.large,
+                  shell: shell,
+                  onPressed: _canSubmit(phase)
+                      ? () => _onPrimaryPressed(phase)
+                      : null,
+                ),
+                const SizedBox(height: 26),
+                const _OrDivider(),
+                const SizedBox(height: 26),
+                GhostButton(
+                  label: AppStrings.connectScanQrCode,
+                  size: ButtonSize.large,
+                  shell: shell,
+                  onPressed: null,
+                  disabledReason: AppStrings.connectScanQrCodeDisabledHint,
                 ),
               ],
-              if (state.security == ConnectionSecurity.httpLocalUnencrypted) ...<Widget>[
-                const SizedBox(height: AppSpacing.md),
-                const _InsecureConnectionWarning(),
-              ],
-              const SizedBox(height: AppSpacing.xxl),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _urlController,
-                builder: (BuildContext context, TextEditingValue value, _) {
-                  final bool canSubmit = _canSubmit(phase);
-                  return PrimaryButton(
-                    label: _buttonLabel(phase),
-                    onPressed: canSubmit
-                        ? () => _onPrimaryButtonPressed(phase)
-                        : null,
-                    shell: shell,
-                  );
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              GhostButton(
-                label: AppStrings.connectScanQrCode,
-                onPressed: null,
-                disabledReason: AppStrings.connectScanQrCodeDisabledHint,
-                shell: shell,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -192,30 +224,30 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 }
 
-class _InsecureConnectionWarning extends StatelessWidget {
-  const _InsecureConnectionWarning();
+/// Separador "— or —" (M:L81).
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: AppColors.chipBackgroundOpacity),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Icon(Icons.lock_open, color: AppColors.warning, size: AppSpacing.stateIconSize),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              AppStrings.connectInsecureLocalNetworkWarning,
-              style: AppTypography.body.copyWith(color: AppColors.warning),
-            ),
+    const Widget line = Expanded(
+      child: Divider(height: 1, thickness: 1, color: Color(0x17FFFFFF)),
+    );
+    return Row(
+      children: <Widget>[
+        line,
+        const SizedBox(width: 14),
+        Text(
+          AppStrings.connectOr.toUpperCase(),
+          style: AppTypography.fieldLabel.copyWith(
+            letterSpacing: 1.2,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textDisabled,
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 14),
+        line,
+      ],
     );
   }
 }

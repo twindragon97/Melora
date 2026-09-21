@@ -14,12 +14,12 @@ Widget _wrap(Widget child) {
   );
 }
 
+/// Degradado de fondo de la portada: la primera capa del `Stack`, antes del
+/// brillo.
 LinearGradient _fallbackGradient(WidgetTester tester) {
-  final Iterable<Container> containers = tester.widgetList<Container>(
-    find.byType(Container),
-  );
-  final BoxDecoration decoration = containers
-      .map((Container container) => container.decoration)
+  final BoxDecoration decoration = tester
+      .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+      .map((DecoratedBox box) => box.decoration)
       .whereType<BoxDecoration>()
       .firstWhere((BoxDecoration decoration) => decoration.gradient != null);
   return decoration.gradient! as LinearGradient;

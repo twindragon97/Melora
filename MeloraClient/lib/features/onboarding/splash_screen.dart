@@ -1,24 +1,22 @@
-/// Bandeja de arranque (`m0-client-architecture.md` §9.1 #1). Es la única
-/// pantalla de relleno del bloque B5 que se implementa de verdad: logo,
-/// nombre, tagline, barras animadas y paso automático a `connect` a los
-/// 2,2 s (`AppSpacing.splashDuration`).
+/// Splash, copiado del prototipo (M:L41-56): logo de 150 px con halo violeta,
+/// "Melora" y la tagline, sobre un fondo con resplandor; al pie, 26 barras con
+/// degradado que respiran. Pasa sola a "Connect to your server" a los 2,2 s
+/// (`AppSpacing.splashDuration`).
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
-import '../../app/theme/melora_shell.dart';
-import '../../ui/equalizer_bars.dart';
 import '../../ui/strings/app_strings.dart';
+import 'onboarding_widgets.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -27,8 +25,15 @@ class SplashScreen extends ConsumerStatefulWidget {
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends ConsumerState<SplashScreen> {
+class _SplashScreenState extends ConsumerState<SplashScreen>
+    with SingleTickerProviderStateMixin {
   Timer? _advanceTimer;
+
+  /// Animación `glow` del prototipo: opacidad 0,5 → 0,95 → 0,5 en 1,6 s.
+  late final AnimationController _glow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..repeat(reverse: true);
 
   @override
   void initState() {
@@ -43,37 +48,117 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void dispose() {
     _advanceTimer?.cancel();
+    _glow.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final MeloraShell shell = ref.watch(meloraShellProvider);
-
     return Scaffold(
       backgroundColor: AppColors.app,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[AppColors.app, Color(0xFF120A22), AppColors.app],
+            stops: <double>[0, 0.6, 1],
+          ),
+        ),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.24),
+              radius: 0.75,
+              colors: <Color>[Color(0x478B3DFF), Color(0x008B3DFF)],
+              stops: <double>[0, 0.7],
+            ),
+          ),
+          child: Stack(
+            children: <Widget>[
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: Color(0x5E8B3DFF),
+                            blurRadius: 40,
+                            offset: Offset(0, 18),
+                          ),
+                        ],
+                      ),
+                      child: Image.asset(
+                        meloraLogoAsset,
+                        width: 150,
+                        height: 150,
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    Text(
+                      'Melora',
+                      style: AppTypography.display.copyWith(
+                        fontSize: 40,
+                        height: 1,
+                        letterSpacing: -1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      AppStrings.splashTagline.toUpperCase(),
+                      style: AppTypography.tagline,
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 96,
+                child: FadeTransition(
+                  opacity: Tween<double>(begin: 0.5, end: 0.95).animate(_glow),
+                  child: const _Bars(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Las 26 barras del pie: alto `6 + 26·|sen(i·0,8)|` y degradado azul → rosa
+/// (M:L1367).
+class _Bars extends StatelessWidget {
+  const _Bars();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 34,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          for (int i = 0; i < 26; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: 3),
             Container(
-              width: AppSpacing.xxxl * 2,
-              height: AppSpacing.xxxl * 2,
+              width: 3,
+              height: 6 + (26 * math.sin(i * 0.8).abs()).roundToDouble(),
               decoration: BoxDecoration(
-                gradient: AppGradients.primary(shell),
-                borderRadius: BorderRadius.circular(
-                  AppSpacing.radiusCardMobileLarge,
+                borderRadius: BorderRadius.circular(2),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[AppColors.blue, AppColors.pink],
                 ),
               ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(AppStrings.appName, style: AppTypography.screenTitle(shell)),
-            const SizedBox(height: AppSpacing.xs),
-            const Text(AppStrings.splashTagline, style: AppTypography.body),
-            const SizedBox(height: AppSpacing.xl),
-            const EqualizerBars(isAnimating: true, color: AppColors.blueLight),
           ],
-        ),
+        ],
       ),
     );
   }

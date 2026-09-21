@@ -126,7 +126,6 @@ class _TrackTableRowState extends State<TrackTableRow> {
     if (widget.isNowPlaying) {
       return EqualizerBars(
         isAnimating: item.playbackState == PlaybackState.playing,
-        color: AppColors.blue,
       );
     }
     return Text('${widget.index}', style: AppTypography.rowSubtitle);

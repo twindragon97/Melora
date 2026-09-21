@@ -1,10 +1,12 @@
-/// Pantalla de inicio de sesión (`m0-client-architecture.md` §9.1 #3,
-/// bloque B6a). Chip con el servidor conectado, usuario, contraseña con
-/// mostrar/ocultar, interruptor "Remember this device" y botón Sign in.
+/// Inicio de sesión, copiado del prototipo (M:L94-127).
 ///
-/// `SessionController.signIn` es síncrono (mock, sin red real): el estado de
-/// carga es local a esta pantalla, con un retardo simulado
-/// (`AppSpacing.loginSubmitSimulatedDelay`) solo para que sea visible.
+/// Anatomía: chip verde con el servidor y "Online"; "Welcome back" y su
+/// explicación; usuario y contraseña con "Show"; casilla "Remember this
+/// device"; botón "Sign in"; y al pie, el servidor con el enlace "Change".
+///
+/// `D-26`: "Remember this device" solo decide si el refresh token puede
+/// guardarse en el almacenamiento seguro del dispositivo. En el prototipo es
+/// una **casilla**, no un interruptor.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,15 +16,16 @@ import 'package:go_router/go_router.dart';
 import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
 import '../../state/session_controller.dart';
-import '../../ui/melora_text_field.dart';
-import '../../ui/melora_toggle.dart';
+import '../../ui/button_size.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
+import 'onboarding_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -36,10 +39,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  bool _rememberDevice = false;
+
+  /// El prototipo arranca con la casilla marcada (M:L1039, `remember: true`).
+  bool _rememberDevice = true;
   bool _isSubmitting = false;
-  String? _usernameError;
-  String? _passwordError;
+  String? _validationError;
   ConnectionPhase _lastKnownPhase = ConnectionPhase.authRequired;
 
   @override
@@ -54,15 +58,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final String password = _passwordController.text;
 
     setState(() {
-      _usernameError = username.isEmpty
+      _validationError = username.isEmpty
           ? AppStrings.loginUsernameRequired
-          : null;
-      _passwordError = password.isEmpty
+          : password.isEmpty
           ? AppStrings.loginPasswordRequired
           : null;
     });
-
-    if (_usernameError != null || _passwordError != null) {
+    if (_validationError != null) {
       return;
     }
 
@@ -97,128 +99,234 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
     _lastKnownPhase = state.phase;
 
+    final String serverHost = _hostOf(state.server?.url);
+    final String? error = _validationError ?? state.errorMessage;
+
     return Scaffold(
       backgroundColor: AppColors.app,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const SizedBox(height: AppSpacing.xxl),
-              Text(
-                AppStrings.loginTitle,
-                style: AppTypography.screenTitle(shell),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _ConnectedServerChip(server: state.server),
-              const SizedBox(height: AppSpacing.xl),
-              MeloraTextField(
-                label: AppStrings.loginUsernameLabel,
-                controller: _usernameController,
-                errorText: _usernameError,
-                keyboardType: TextInputType.text,
-                autofocus: true,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              MeloraTextField(
-                label: AppStrings.loginPasswordLabel,
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                errorText: _passwordError,
-                suffix: TextButton(
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                  child: Text(
-                    _obscurePassword
-                        ? AppStrings.loginShowPassword
-                        : AppStrings.loginHidePassword,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.blueLight,
+      body: OnboardingBackground(
+        glow: const Color(0x24FF2D87),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(26, 62, 26, 40),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 102,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _OnlineChip(host: serverHost),
+                        ),
+                        const SizedBox(height: 24),
+                        const Text(
+                          AppStrings.loginTitle,
+                          style: AppTypography.display,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          AppStrings.loginSubtitle,
+                          style: AppTypography.lead.copyWith(height: 1.5),
+                        ),
+                        const SizedBox(height: 24),
+                        const FieldLabel(AppStrings.loginUsernameLabel),
+                        const SizedBox(height: 8),
+                        FieldBox(
+                          controller: _usernameController,
+                          autofocus: true,
+                          hasError: error != null,
+                        ),
+                        const SizedBox(height: 14),
+                        const FieldLabel(AppStrings.loginPasswordLabel),
+                        const SizedBox(height: 8),
+                        FieldBox(
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          hasError: error != null,
+                          onSubmitted: (_) => _onSignInPressed(),
+                          trailing: GestureDetector(
+                            onTap: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            child: Text(
+                              _obscurePassword
+                                  ? AppStrings.loginShowPassword
+                                  : AppStrings.loginHidePassword,
+                              style: AppTypography.listValue,
+                            ),
+                          ),
+                        ),
+                        if (error != null) ...<Widget>[
+                          const SizedBox(height: 12),
+                          Text(
+                            error,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.errorLight,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        _RememberCheckbox(
+                          value: _rememberDevice,
+                          onChanged: () => setState(
+                            () => _rememberDevice = !_rememberDevice,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        PrimaryButton(
+                          label: AppStrings.loginSubmit,
+                          size: ButtonSize.large,
+                          shell: shell,
+                          isLoading: _isSubmitting,
+                          onPressed: _onSignInPressed,
+                        ),
+                        const Spacer(),
+                        const SizedBox(height: 24),
+                        Text(
+                          AppStrings.loginServerLabel,
+                          style: AppTypography.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textFaint,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: GestureDetector(
+                            onTap: () {
+                              ref
+                                  .read(sessionControllerProvider.notifier)
+                                  .changeServer();
+                              context.go(Routes.connect);
+                            },
+                            child: Text(
+                              '$serverHost · ${AppStrings.loginChangeServer}',
+                              style: AppTypography.listValue.copyWith(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              if (state.errorMessage != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  state.errorMessage!,
-                  style: AppTypography.body.copyWith(color: AppColors.error),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: <Widget>[
-                  const Expanded(
-                    child: Text(
-                      AppStrings.loginRememberDevice,
-                      style: AppTypography.body,
-                    ),
-                  ),
-                  MeloraToggle(
-                    value: _rememberDevice,
-                    onChanged: (bool value) =>
-                        setState(() => _rememberDevice = value),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-              PrimaryButton(
-                label: AppStrings.loginSubmit,
-                isLoading: _isSubmitting,
-                onPressed: _isSubmitting ? null : _onSignInPressed,
-                shell: shell,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Center(
-                child: TextButton(
-                  onPressed: () {
-                    ref.read(sessionControllerProvider.notifier).changeServer();
-                    context.go(Routes.connect);
-                  },
-                  child: Text(
-                    AppStrings.loginChangeServer,
-                    style: AppTypography.body.copyWith(
-                      color: AppColors.blueLight,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
     );
   }
+
+  /// Host legible del servidor conectado: `music.melora.io` en vez de la URL
+  /// completa, como lo enseña el prototipo.
+  String _hostOf(String? url) {
+    if (url == null || url.isEmpty) {
+      return '';
+    }
+    return Uri.tryParse(url)?.host.isNotEmpty == true
+        ? Uri.parse(url).host
+        : url;
+  }
 }
 
-class _ConnectedServerChip extends StatelessWidget {
-  const _ConnectedServerChip({required this.server});
+/// Chip verde "music.melora.io · Online" (M:L96-99).
+class _OnlineChip extends StatelessWidget {
+  const _OnlineChip({required this.host});
 
-  final ServerInfo? server;
+  final String host;
 
   @override
   Widget build(BuildContext context) {
-    final String label =
-        '${AppStrings.loginConnectedToLabel}: '
-        '${server?.serverName ?? server?.url ?? ''}';
-
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       decoration: BoxDecoration(
-        color: AppColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        color: AppColors.success.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(99),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(Icons.dns, color: AppColors.textMuted, size: AppSpacing.stateDotSize * 3),
-          const SizedBox(width: AppSpacing.sm),
-          Text(label, style: AppTypography.caption),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: const BoxDecoration(
+              color: AppColors.success,
+              shape: BoxShape.circle,
+              boxShadow: <BoxShadow>[
+                BoxShadow(color: AppColors.success, blurRadius: 10),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '$host · ${AppStrings.loginOnline}',
+            style: AppTypography.chip.copyWith(color: AppColors.success),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Casilla "Remember this device" (M:L117-120): cuadrado de 22 px y radio 7,
+/// relleno con degradado y con ✓ cuando está marcada.
+class _RememberCheckbox extends StatelessWidget {
+  const _RememberCheckbox({required this.value, required this.onChanged});
+
+  final bool value;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: value,
+      label: AppStrings.loginRememberDevice,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: value ? AppGradients.playSmall : null,
+                  borderRadius: BorderRadius.circular(7),
+                  border: value
+                      ? null
+                      : Border.all(color: const Color(0x33FFFFFF)),
+                ),
+                child: value
+                    ? const Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: AppColors.textPrimary,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 11),
+              Text(
+                AppStrings.loginRememberDevice,
+                style: AppTypography.listTitle.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

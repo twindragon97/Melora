@@ -747,6 +747,8 @@ final Map<String, Artwork> artworkById = <String, Artwork>{
         mimeType: 'image/png',
         width: 640,
         height: 640,
+        placeholderGradient: _coverPalette[album.id]?.$1,
+        placeholderInitials: _coverPalette[album.id]?.$2,
       ),
   for (final Artist artist in catalogArtists)
     if (!intentionallyMissingArtworkIds.contains(artist.artworkId))
@@ -756,8 +758,53 @@ final Map<String, Artwork> artworkById = <String, Artwork>{
         mimeType: 'image/png',
         width: 640,
         height: 640,
+        placeholderGradient: _coverPalette[artist.id]?.$1,
+        placeholderInitials: _coverPalette[artist.id]?.$2,
       ),
 };
+
+/// Degradado e iniciales de cada portada, siguiendo el prototipo
+/// (`const G` y `CAT`, M:L880-901): cada artista tiene su degradado, y las
+/// iniciales de una pista son **las de su álbum**, no las de la canción.
+/// Thunderstruck enseña "RE" porque es de *The Razor's Edge*.
+///
+/// Las claves son las de `AppGradients.cover`. Los álbumes que no están en el
+/// prototipo siguen la regla del artista.
+const Map<String, (String, String)> _coverPalette = <String, (String, String)>{
+  'artist-acdc': ('thunder', 'AC'),
+  'album-acdc-back-in-black': ('black', 'BB'),
+  'album-acdc-razors-edge': ('thunder', 'RE'),
+  'artist-metallica': ('puppets', 'MT'),
+  'album-metallica-master-of-puppets': ('puppets', 'MP'),
+  'album-metallica-ride-the-lightning': ('puppets', 'RL'),
+  'artist-gnr': ('gnr', 'GR'),
+  'album-gnr-appetite-for-destruction': ('gnr', 'AD'),
+  'artist-ledzep': ('zep', 'LZ'),
+  'album-ledzep-iv': ('zep', 'IV'),
+  'album-ledzep-houses-of-the-holy': ('zep', 'HH'),
+  'artist-queen': ('queen', 'QU'),
+  'album-queen-a-night-at-the-opera': ('queen', 'NO'),
+  'album-queen-news-of-the-world': ('queen', 'NW'),
+  'album-queen-greatest-hits': ('queen', 'GH'),
+};
+
+/// Degradado de las playlists y mixes, igual que en el prototipo: Gym y los
+/// Daily Mix con el degradado de marca, Rock Classics con el de Metallica y
+/// Late Night con el nocturno.
+String coverGradientForList(String listId) {
+  if (listId.contains('rock-classics')) {
+    return 'puppets';
+  }
+  if (listId.contains('late-night') ||
+      listId.contains('radio') ||
+      listId.contains('deep')) {
+    return 'night';
+  }
+  if (listId.contains('discovery')) {
+    return 'zep';
+  }
+  return 'mix';
+}
 
 // ---------------------------------------------------------------------
 // Tiles de Browse (generos/categorias) y busquedas recientes, para la

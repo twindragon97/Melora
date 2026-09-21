@@ -258,6 +258,12 @@ class CatalogController extends Notifier<CatalogState> {
 
   Artist? artistById(String id) => _artistsById[id];
 
+  /// Artwork de un álbum, artista o pista, con el degradado y las iniciales
+  /// con que se dibuja la portada. `null` si no hay artwork para ese id, y
+  /// entonces la portada se deriva del texto.
+  Artwork? artworkOf(String? artworkId) =>
+      artworkId == null ? null : mock_catalog.artworkById[artworkId];
+
   List<Track> tracksOfAlbum(String albumId) {
     final Album? album = albumById(albumId);
     if (album == null) {

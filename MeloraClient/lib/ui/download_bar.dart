@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_spacing.dart';
+import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../domain/track.dart';
 import 'strings/app_strings.dart';
@@ -30,19 +30,35 @@ class DownloadBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        // Barra de 4 px con el degradado de progreso (`TrackRow.dc.html` L43).
         ClipRRect(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-          child: LinearProgressIndicator(
-            value: progress.percent,
-            backgroundColor: AppColors.surfaceRaised,
-            color: AppColors.colorForAvailability(Availability.downloading),
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox(
+            height: 4,
+            child: Stack(
+              children: <Widget>[
+                const Positioned.fill(
+                  child: ColoredBox(color: AppColors.progressTrack),
+                ),
+                FractionallySizedBox(
+                  widthFactor: (progress.percent ?? 0).clamp(0.0, 1.0),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.progress,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         if (segments.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: 5),
           Text(
             segments.join(AppStrings.downloadBarSegmentSeparator),
-            style: AppTypography.caption,
+            style: AppTypography.downloadMeta,
           ),
         ],
       ],

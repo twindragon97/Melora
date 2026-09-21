@@ -74,6 +74,8 @@ coverage/
 Thumbs.db
 CLAUDE.local.md
 .claude/settings.local.json
+# Lanzadores locales con rutas de esta máquina (servidor de los prototipos).
+.claude/launch.json
 
 # === Referencia externa de terceros ===
 # `downtify/` es un proyecto GPL-3.0 ajeno que Melora usa SOLO como referencia

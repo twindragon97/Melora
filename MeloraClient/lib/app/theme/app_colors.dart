@@ -59,23 +59,74 @@ abstract final class AppColors {
   static const double skeletonPulseMaxOpacity = 0.9;
 
   /// Color asociado a cada estado de disponibilidad de una pista, único
-  /// para toda la app (tabla de `m0-client-architecture.md` §4).
+  /// para toda la app.
+  ///
+  /// Copiado de `stateColor` del prototipo (M:L1123). `matching` no existe en
+  /// el prototipo; comparte el azul de `downloading` porque también es una
+  /// fase activa de la solicitud.
   static Color colorForAvailability(Availability availability) {
     switch (availability) {
       case Availability.available:
         return success;
       case Availability.downloading:
-        return cyan;
+      case Availability.matching:
+        return blueLight;
       case Availability.queued:
         return warning;
-      case Availability.matching:
-        return violet;
       case Availability.needsPick:
-        return warning;
+        return violetLight;
       case Availability.failed:
         return error;
       case Availability.notAvailable:
-        return textMuted;
+        return textFaint;
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Superficies translúcidas del prototipo. Se usan sobre fondo oscuro, así que
+  // se expresan como blanco o color con opacidad, igual que en el HTML.
+  // -------------------------------------------------------------------------
+
+  /// Borde de tarjeta: `rgba(255,255,255,.07)`.
+  static const Color cardBorder = Color(0x12FFFFFF);
+
+  /// Separador entre filas de una tarjeta: `rgba(255,255,255,.05)`.
+  static const Color rowDivider = Color(0x0DFFFFFF);
+
+  /// Relleno de botón fantasma y de botón circular: `rgba(255,255,255,.06)`.
+  static const Color ghostFill = Color(0x0FFFFFFF);
+
+  /// Relleno un punto más visible: `rgba(255,255,255,.07)`.
+  static const Color ghostFillStrong = Color(0x12FFFFFF);
+
+  /// Borde de botón fantasma: `rgba(255,255,255,.1)`.
+  static const Color ghostBorder = Color(0x1AFFFFFF);
+
+  /// Pista vacía de una barra de progreso: `rgba(255,255,255,.09)`.
+  static const Color progressTrack = Color(0x17FFFFFF);
+
+  /// Interruptor apagado: `rgba(255,255,255,.14)`.
+  static const Color toggleOff = Color(0x24FFFFFF);
+
+  /// Velo sobre una portada apagada (no disponible o fallida).
+  static const Color coverDim = Color(0x9E0A0B14);
+
+  /// Velo sobre la portada que está sonando, bajo el ecualizador.
+  static const Color coverNowPlaying = Color(0x8C0A0B14);
+
+  /// Fondo del botón "Try again": `rgba(255,77,94,.9)`.
+  static const Color retryFill = Color(0xE6FF4D5E);
+
+  /// Fondo de la píldora destructiva de Ajustes: `rgba(255,77,94,.1)`.
+  static const Color destructiveFill = Color(0x1AFF4D5E);
+
+  /// Borde de la píldora destructiva de Ajustes: `rgba(255,77,94,.25)`.
+  static const Color destructiveBorder = Color(0x40FF4D5E);
+
+  /// Fondo del overlay de una hoja inferior: `rgba(4,5,10,.68)`.
+  static const Color sheetScrim = Color(0xAD04050A);
+
+  /// Fondo translúcido de un chip de estado, a partir de su color.
+  static Color tint(Color color, double opacity) =>
+      color.withValues(alpha: opacity);
 }

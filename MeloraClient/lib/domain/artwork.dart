@@ -12,6 +12,8 @@ class Artwork {
     this.mimeType,
     this.width,
     this.height,
+    this.placeholderGradient,
+    this.placeholderInitials,
   });
 
   final String id;
@@ -22,6 +24,14 @@ class Artwork {
   final int? width;
   final int? height;
 
+  /// Cómo dibujar la portada mientras no haya imagen: la clave del degradado
+  /// del artista o álbum y sus dos iniciales. El prototipo dibuja así todas
+  /// las portadas, y M0 lo reproduce tal cual por decisión del owner
+  /// (2026-09-21). Cuando MeloraServer sirva la imagen real (`D-41`), estos
+  /// dos campos pasan a ser solo el respaldo.
+  final String? placeholderGradient;
+  final String? placeholderInitials;
+
   Artwork copyWith({
     String? id,
     String? sourceUrl,
@@ -30,6 +40,8 @@ class Artwork {
     String? mimeType,
     int? width,
     int? height,
+    String? placeholderGradient,
+    String? placeholderInitials,
   }) {
     return Artwork(
       id: id ?? this.id,
@@ -39,6 +51,8 @@ class Artwork {
       mimeType: mimeType ?? this.mimeType,
       width: width ?? this.width,
       height: height ?? this.height,
+      placeholderGradient: placeholderGradient ?? this.placeholderGradient,
+      placeholderInitials: placeholderInitials ?? this.placeholderInitials,
     );
   }
 
@@ -54,7 +68,9 @@ class Artwork {
         other.hash == hash &&
         other.mimeType == mimeType &&
         other.width == width &&
-        other.height == height;
+        other.height == height &&
+        other.placeholderGradient == placeholderGradient &&
+        other.placeholderInitials == placeholderInitials;
   }
 
   @override
@@ -66,6 +82,8 @@ class Artwork {
         mimeType,
         width,
         height,
+        placeholderGradient,
+        placeholderInitials,
       );
 
   @override

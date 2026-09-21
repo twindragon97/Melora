@@ -238,7 +238,15 @@ void main() {
       await tester.tap(find.byType(PrimaryButton));
       await tester.pump();
 
+      // El diseño tiene una única línea de error bajo los campos: primero se
+      // pide el usuario y, cuando ya está, la contraseña.
       expect(find.text(AppStrings.loginUsernameRequired), findsOneWidget);
+      expect(container.read(sessionControllerProvider).errorMessage, isNull);
+
+      await tester.enterText(find.byType(TextField).at(0), 'joel');
+      await tester.tap(find.byType(PrimaryButton));
+      await tester.pump();
+
       expect(find.text(AppStrings.loginPasswordRequired), findsOneWidget);
       expect(container.read(sessionControllerProvider).errorMessage, isNull);
       expect(

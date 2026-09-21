@@ -1,23 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_spacing.dart';
+import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
 import 'artwork_image.dart';
 import 'download_bar.dart';
-import 'equalizer_bars.dart';
-import 'state_chip.dart';
 import 'strings/app_strings.dart';
 
 /// Acción protagonista de una fila, según la disponibilidad de la pista.
 ///
 /// Es una elección de presentación (cuál de las acciones ya calculadas por
-/// `trackActionsFor` se enseña como botón principal de la fila), no una
-/// nueva derivación de estado: `failed` y `needsPick` nunca se mezclan
-/// porque cada disponibilidad solo tiene una entrada aquí.
+/// `trackActionsFor` se enseña como botón principal), no una nueva derivación
+/// de estado: `failed` y `needsPick` nunca se mezclan porque cada
+/// disponibilidad solo tiene una entrada aquí.
 const Map<Availability, TrackAction> _primaryActionByAvailability =
     <Availability, TrackAction>{
       Availability.available: TrackAction.play,
@@ -29,7 +27,6 @@ const Map<Availability, TrackAction> _primaryActionByAvailability =
       Availability.notAvailable: TrackAction.download,
     };
 
-/// Textos de las acciones que [primaryTrackActionFor] puede devolver.
 const Map<TrackAction, String> _primaryActionLabels = <TrackAction, String>{
   TrackAction.play: AppStrings.actionPlay,
   TrackAction.retryDownload: AppStrings.actionRetryDownload,
@@ -38,11 +35,10 @@ const Map<TrackAction, String> _primaryActionLabels = <TrackAction, String>{
   TrackAction.download: AppStrings.actionDownload,
 };
 
-/// Acción principal a mostrar como botón de [item], compartida por
-/// [TrackRow] y `TrackTableRow` para que ambas presentaciones nunca
-/// diverjan. Se elige a partir de `item.availability` y se filtra por
-/// `item.availableActions`: si esa acción no está entre las calculadas por
-/// `trackActionsFor`, no hay botón que mostrar.
+/// Acción principal a mostrar como botón de [item]. La comparten [TrackRow] y
+/// `TrackTableRow`, para que las dos presentaciones nunca diverjan. Si la
+/// acción no está entre las calculadas por `trackActionsFor` —por ejemplo,
+/// porque al usuario le falta el permiso de descargar—, no hay botón.
 TrackAction? primaryTrackActionFor(TrackListItem item) {
   final TrackAction? candidate = _primaryActionByAvailability[item.availability];
   if (candidate == null || !item.availableActions.contains(candidate)) {
@@ -54,15 +50,35 @@ TrackAction? primaryTrackActionFor(TrackListItem item) {
 /// Texto visible de una acción devuelta por [primaryTrackActionFor].
 String trackActionLabel(TrackAction action) => _primaryActionLabels[action] ?? '';
 
-/// Fila de pista compacta: la presentación de móvil.
+/// Acciones que el prototipo enseña como **píldora** dentro de la fila.
 ///
-/// Carátula de 48 px (o `EqualizerBars` cuando [isNowPlaying]), título,
-/// artista con su `StateChip` de punto, barra de descarga cuando hay
-/// progreso, y un botón de acción derivado de [primaryTrackActionFor].
+/// El prototipo solo pone botón en dos casos: "Download" en una pista que no
+/// está en el servidor y "Try again" en una fallida. Se añade "Choose" para
+/// `needsPick`, que el prototipo no modela y `D-82` exige. Las demás acciones
+/// —cancelar, repriorizar, añadir a la cola…— están en el menú de la fila.
+const Set<TrackAction> _pillActions = <TrackAction>{
+  TrackAction.download,
+  TrackAction.retryDownload,
+  TrackAction.choosePick,
+};
+
+/// Fila de pista: la presentación móvil, copiada de `TrackRow.dc.html`.
 ///
-/// `onLongPress` y el botón `⋯` del menú de acciones (`D-11`) son dos vías
-/// de acceso al mismo menú: quien construye la pantalla decide dónde pinta
-/// el `⋯`, pero debe cablear ambos al mismo `onLongPress`.
+/// Anatomía, de izquierda a derecha:
+/// - portada de 48 px, apagada si la pista no está disponible o ha fallado, y
+///   con el ecualizador encima si es la que suena;
+/// - título (azul si suena, más apagado si no está en el servidor) con un
+///   punto rosa si le gusta al usuario;
+/// - artista y, salvo que la pista esté disponible, su estado con un punto
+///   del color del estado;
+/// - si se está descargando, barra de progreso y sus datos;
+/// - a la derecha, la duración, el porcentaje o la posición en cola, y la
+///   píldora de acción cuando corresponde.
+///
+/// `D-11`: el menú de acciones se abre con pulsación larga y con `⋯`. Por eso
+/// [onMore] pinta un `⋯` discreto al final cuando quien construye la fila lo
+/// pasa; es la única licencia respecto al prototipo, que es anterior a esa
+/// decisión.
 class TrackRow extends StatelessWidget {
   const TrackRow({
     required this.item,
@@ -70,6 +86,9 @@ class TrackRow extends StatelessWidget {
     this.onTap,
     this.onAction,
     this.onLongPress,
+    this.onMore,
+    this.subtitle,
+    this.queuePosition,
     super.key,
   });
 
@@ -78,130 +97,215 @@ class TrackRow extends StatelessWidget {
   final VoidCallback? onTap;
   final ValueChanged<TrackAction>? onAction;
   final VoidCallback? onLongPress;
+  final VoidCallback? onMore;
+
+  /// Segunda línea en lugar del artista. El prototipo enseña "artista · álbum"
+  /// en historial, favoritos y búsqueda.
+  final String? subtitle;
+
+  /// Posición en la cola de descargas, para enseñar "#2" en una pista en cola.
+  final int? queuePosition;
 
   @override
   Widget build(BuildContext context) {
-    final TrackAction? primaryAction = primaryTrackActionFor(item);
+    final Availability availability = item.availability;
+    final TrackAction? primary = primaryTrackActionFor(item);
+    final TrackAction? pill = primary != null && _pillActions.contains(primary)
+        ? primary
+        : null;
 
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        child: Row(
-          children: <Widget>[
-            _leading(),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(child: _titleAndState()),
-            if (primaryAction != null) ...<Widget>[
-              const SizedBox(width: AppSpacing.md),
-              _TrackRowActionButton(
-                action: primaryAction,
-                color: AppColors.colorForAvailability(item.availability),
-                onPressed: onAction == null
-                    ? null
-                    : () => onAction!(primaryAction),
-              ),
-            ],
-          ],
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: BorderRadius.circular(14),
+        hoverColor: const Color(0x0BFFFFFF),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 62),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+            child: Row(
+              children: <Widget>[
+                ArtworkImage(
+                  artwork: item.artwork,
+                  fallbackText: item.track.albumName,
+                  size: 48,
+                  radius: BorderRadius.circular(11),
+                  initialsFontSize: 15,
+                  gloss: CoverGloss.row,
+                  dimmed: availability == Availability.notAvailable ||
+                      availability == Availability.failed,
+                  nowPlaying: isNowPlaying,
+                ),
+                const SizedBox(width: 13),
+                Expanded(child: _texts()),
+                const SizedBox(width: 10),
+                ..._trailing(pill),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _leading() {
-    if (isNowPlaying) {
-      return SizedBox(
-        width: AppSpacing.trackRowArtworkSize,
-        height: AppSpacing.trackRowArtworkSize,
-        child: Center(
-          child: EqualizerBars(
-            isAnimating: item.playbackState == PlaybackState.playing,
-            color: AppColors.blue,
-          ),
-        ),
-      );
-    }
-    return ArtworkImage(
-      artworkId: item.artwork.id,
-      fallbackSeed: item.artwork.id,
-      fallbackText: item.track.title,
-      size: AppSpacing.trackRowArtworkSize,
-      radius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-    );
-  }
+  Widget _texts() {
+    final Availability availability = item.availability;
+    final Color titleColor = isNowPlaying
+        ? AppColors.blueLight
+        : availability == Availability.notAvailable
+        ? AppColors.textSecondary
+        : AppColors.textPrimary;
+    final Color stateColor = AppColors.colorForAvailability(availability);
 
-  Widget _titleAndState() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(
-          item.track.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.rowTitle.copyWith(
-            color: isNowPlaying ? AppColors.blue : null,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
         Row(
-          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Flexible(
               child: Text(
-                item.track.artistName,
+                item.track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.rowTitle.copyWith(color: titleColor),
+              ),
+            ),
+            if (item.track.isLiked) ...<Widget>[
+              const SizedBox(width: 7),
+              Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppGradients.likedDot,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: <Widget>[
+            Flexible(
+              child: Text(
+                subtitle ?? item.track.artistName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.rowSubtitle,
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            StateChip(availability: item.availability, shell: MeloraShell.mobile),
+            // Una pista disponible no lleva etiqueta: en el prototipo, estar
+            // en el servidor es lo normal y solo se señala lo demás.
+            if (availability != Availability.available) ...<Widget>[
+              const SizedBox(width: 7),
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: stateColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                AppStrings.availabilityLabel(availability, MeloraShell.mobile),
+                style: AppTypography.statusLabel.copyWith(color: stateColor),
+              ),
+            ],
           ],
         ),
-        if (item.downloadProgress != null) ...<Widget>[
-          const SizedBox(height: AppSpacing.xs),
+        if (availability == Availability.downloading &&
+            item.downloadProgress != null) ...<Widget>[
+          const SizedBox(height: 6),
           DownloadBar(progress: item.downloadProgress),
         ],
       ],
     );
   }
+
+  List<Widget> _trailing(TrackAction? pill) {
+    final String? value = _trailingValue();
+    return <Widget>[
+      if (value != null) Text(value, style: AppTypography.rowTrailing),
+      if (value != null && pill != null) const SizedBox(width: 10),
+      if (pill != null)
+        _ActionPill(
+          action: pill,
+          onPressed: onAction == null ? null : () => onAction!(pill),
+        ),
+      if (onMore != null)
+        IconButton(
+          onPressed: onMore,
+          icon: const Icon(Icons.more_horiz, color: AppColors.textDisabled),
+          visualDensity: VisualDensity.compact,
+          tooltip: AppStrings.trackActionsSheetTitle,
+        ),
+    ];
+  }
+
+  /// Duración si está disponible, porcentaje si se descarga, posición si está
+  /// en cola (M:L1136). En los demás estados, nada.
+  String? _trailingValue() {
+    switch (item.availability) {
+      case Availability.available:
+        return AppStrings.trackDurationLabel(item.duration);
+      case Availability.downloading:
+        final double? percent = item.downloadProgress?.percent;
+        return percent == null ? null : '${(percent * 100).round()}%';
+      case Availability.queued:
+        return queuePosition == null ? null : '#$queuePosition';
+      case Availability.matching:
+      case Availability.needsPick:
+      case Availability.failed:
+      case Availability.notAvailable:
+        return null;
+    }
+  }
 }
 
-/// Botón de acción compacto de [TrackRow]: una píldora con el texto de la
-/// acción, coloreada con el color de estado de la pista.
-class _TrackRowActionButton extends StatelessWidget {
-  const _TrackRowActionButton({
-    required this.action,
-    required this.color,
-    required this.onPressed,
-  });
+/// Píldora de acción de una fila (`TrackRow.dc.html` L55): 34 px de alto,
+/// texto de 12,5 px y fondo según la acción.
+class _ActionPill extends StatelessWidget {
+  const _ActionPill({required this.action, required this.onPressed});
 
   final TrackAction action;
-  final Color color;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          border: Border.all(color: color),
-          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-        ),
-        child: Text(
-          trackActionLabel(action),
-          style: AppTypography.caption.copyWith(color: color),
+    final Decoration decoration = switch (action) {
+      TrackAction.retryDownload => BoxDecoration(
+        color: AppColors.retryFill,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      TrackAction.choosePick => BoxDecoration(
+        color: AppColors.tint(AppColors.violet, 0.9),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      _ => BoxDecoration(
+        gradient: AppGradients.action,
+        borderRadius: BorderRadius.circular(99),
+      ),
+    };
+    final String label = switch (action) {
+      TrackAction.choosePick => AppStrings.rowActionChoose,
+      _ => trackActionLabel(action),
+    };
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onPressed,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          alignment: Alignment.center,
+          decoration: decoration,
+          child: Text(label, style: AppTypography.buttonSmall),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import '../app/theme/app_gradients.dart';
 import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
+import 'button_size.dart';
 
 /// Botón primario de Melora: degradado que depende del [shell] activo
 /// (`AppGradients.primary`).
@@ -21,6 +22,8 @@ class PrimaryButton extends StatefulWidget {
     required this.shell,
     this.isLoading = false,
     this.disabledReason,
+    this.size = ButtonSize.medium,
+    this.cyan = false,
     super.key,
   });
 
@@ -33,6 +36,12 @@ class PrimaryButton extends StatefulWidget {
 
   /// Texto de apoyo cuando el botón está deshabilitado.
   final String? disabledReason;
+
+  final ButtonSize size;
+
+  /// Usa el degradado que empieza en cian en lugar del azul. El prototipo lo
+  /// reserva para Play, "Find music", "Discover music" y "Connect Last.fm".
+  final bool cyan;
 
   @override
   State<PrimaryButton> createState() => _PrimaryButtonState();
@@ -63,13 +72,30 @@ class _PrimaryButtonState extends State<PrimaryButton> {
       child: Opacity(
         opacity: _isPressed ? AppColors.pressedOpacity : 1,
         child: Container(
-          height: AppSpacing.buttonHeight,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          height: widget.size.height,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.size.horizontalPadding,
+          ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            gradient: _isDisabled ? null : AppGradients.primary(widget.shell),
+            gradient: _isDisabled
+                ? null
+                : widget.cyan
+                ? AppGradients.ctaCyan
+                : AppGradients.primary(widget.shell),
             color: _isDisabled ? AppColors.surfaceSunken : null,
-            borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+            borderRadius: BorderRadius.circular(widget.size.radius),
+            // Sombra violeta de los botones primarios grandes (M:L80).
+            boxShadow: _isDisabled || widget.size == ButtonSize.pill
+                ? null
+                : const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0xE68B3DFF),
+                      blurRadius: 34,
+                      offset: Offset(0, 14),
+                      spreadRadius: -14,
+                    ),
+                  ],
           ),
           child: widget.isLoading
               ? const SizedBox(
@@ -82,7 +108,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                 )
               : Text(
                   widget.label,
-                  style: AppTypography.button.copyWith(
+                  style: widget.size.textStyle.copyWith(
                     color: _isDisabled
                         ? AppColors.textDisabled
                         : AppColors.textPrimary,

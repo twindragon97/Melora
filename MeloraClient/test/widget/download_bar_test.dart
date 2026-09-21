@@ -32,11 +32,11 @@ void main() {
       ),
     );
 
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(FractionallySizedBox), findsOneWidget);
     expect(find.textContaining('4.2 MB'), findsOneWidget);
     expect(find.textContaining('10.0 MB'), findsOneWidget);
     expect(find.textContaining('0.5 MB/s'), findsOneWidget);
-    expect(find.textContaining('0:11 left'), findsOneWidget);
+    expect(find.textContaining('ETA 11s'), findsOneWidget);
   });
 
   testWidgets('con bytesPerSecond y etaSeconds nulos esos textos no aparecen', (
@@ -54,10 +54,10 @@ void main() {
       ),
     );
 
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(FractionallySizedBox), findsOneWidget);
     expect(find.textContaining('1.9 MB'), findsOneWidget);
     expect(find.textContaining('MB/s'), findsNothing);
-    expect(find.textContaining('left'), findsNothing);
+    expect(find.textContaining('ETA'), findsNothing);
   });
 
   testWidgets('con progreso nulo el widget no dibuja nada', (
@@ -65,7 +65,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_wrap(const DownloadBar(progress: null)));
 
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(FractionallySizedBox), findsNothing);
     expect(find.byType(Text), findsNothing);
   });
 }

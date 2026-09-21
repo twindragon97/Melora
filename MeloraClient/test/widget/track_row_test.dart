@@ -81,18 +81,42 @@ void main() {
       ),
     );
 
-    expect(find.text(AppStrings.actionChoosePick), findsOneWidget);
+    // En la fila, la píldora dice "Choose" (como el prototipo); el texto
+    // largo "Choose version" queda para el menú. Lo que no cambia es la regla:
+    // una pista que espera selección nunca ofrece reintentar.
+    expect(find.text(AppStrings.rowActionChoose), findsOneWidget);
     expect(find.text(AppStrings.actionRetryDownload), findsNothing);
   });
 
-  testWidgets('available ofrece reproducir', (WidgetTester tester) async {
+  testWidgets('available no lleva píldora ni etiqueta: enseña la duración', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       _wrap(
         TrackRow(item: _item(availability: Availability.available), isNowPlaying: false),
       ),
     );
 
-    expect(find.text(AppStrings.actionPlay), findsOneWidget);
+    // En el prototipo, estar en el servidor es lo normal: la fila no lo
+    // señala, y se reproduce tocando la fila entera.
+    expect(find.text('4:52'), findsOneWidget);
+    expect(find.text(AppStrings.actionDownload), findsNothing);
+    expect(find.text(AppStrings.actionRetryDownload), findsNothing);
+    expect(find.text(AppStrings.rowActionChoose), findsNothing);
+    expect(find.text('On your server'), findsNothing);
+  });
+
+  testWidgets('notAvailable enseña su estado y la píldora Download', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(item: _item(availability: Availability.notAvailable), isNowPlaying: false),
+      ),
+    );
+
+    expect(find.text('Not on your server'), findsOneWidget);
+    expect(find.text(AppStrings.actionDownload), findsOneWidget);
   });
 
   testWidgets('downloading muestra la barra de progreso', (
@@ -111,7 +135,7 @@ void main() {
     );
 
     expect(find.byType(DownloadBar), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
   });
 
   testWidgets('la pista en reproducción muestra el ecualizador', (
@@ -140,17 +164,17 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         TrackRow(
-          item: _item(availability: Availability.available),
+          item: _item(availability: Availability.notAvailable),
           isNowPlaying: false,
           onAction: (TrackAction action) => tapped = action,
         ),
       ),
     );
 
-    await tester.tap(find.text(AppStrings.actionPlay));
+    await tester.tap(find.text(AppStrings.actionDownload));
     await tester.pump();
 
-    expect(tapped, TrackAction.play);
+    expect(tapped, TrackAction.download);
   });
 
   testWidgets('la pulsación larga dispara el menú de acciones', (

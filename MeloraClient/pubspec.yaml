@@ -21,6 +21,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  assets:
+    - assets/images/melora-logo.png
+
   # Plus Jakarta Sans, la fuente del diseño (SIL OFL 1.1, ver
   # assets/fonts/OFL.txt). Empaquetada para que la app no dependa de red.
   fonts:

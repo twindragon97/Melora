@@ -2,130 +2,157 @@ import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
-import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
 import '../domain/artwork.dart';
+import 'equalizer_bars.dart';
 
-/// Carátula de una pista, álbum, artista o playlist (`D-41`).
+/// Qué brillo lleva la portada encima. El prototipo usa dos intensidades: una
+/// para portadas sueltas y otra, algo más suave, para la miniatura de una fila.
+enum CoverGloss { none, cover, row }
+
+/// Portada de una pista, álbum, artista o playlist.
 ///
-/// La imagen real es el diseño normal: siempre que exista un artwork
-/// válido, es lo que se muestra. El respaldo de iniciales sobre un
-/// degradado determinista es exactamente eso, un **respaldo**, y nunca debe
-/// interpretarse como una decisión visual en sí misma; solo aparece cuando
-/// no hay artwork, la carga falla o la referencia es inválida.
+/// Reproduce el "cover tile" del prototipo: un degradado propio del artista o
+/// del álbum, un brillo diagonal encima y dos iniciales en blanco. El prototipo
+/// no contiene ninguna imagen, y por decisión del owner (2026-09-21) M0 dibuja
+/// las portadas exactamente así. Cuando MeloraServer sirva la carátula real
+/// (`D-41`), la imagen irá encima de esto y este dibujo quedará como respaldo
+/// para cuando falte o esté cargando.
 ///
-/// M0 no tiene red: la ruta "hay artwork" solo se resuelve si existe un
-/// asset local declarado para `artworkId`. Como M0 todavía no empaqueta
-/// artwork real, en la práctica esto cae siempre al respaldo, y ese es el
-/// comportamiento esperado, no un fallo.
+/// El degradado y las iniciales se resuelven en este orden:
+/// 1. [gradientKey] e [initials], si quien pinta los pasa (playlists, mixes);
+/// 2. los que trae [artwork] (`Artwork.placeholderGradient` e
+///    `Artwork.placeholderInitials`), que es lo normal para pistas, álbumes y
+///    artistas;
+/// 3. derivados de [fallbackText], para lo que no tenga nada de lo anterior.
 class ArtworkImage extends StatelessWidget {
   const ArtworkImage({
-    required this.artworkId,
-    required this.fallbackSeed,
     required this.fallbackText,
-    this.size = AppSpacing.xxxl,
+    this.artwork,
+    this.artworkId,
+    this.fallbackSeed,
+    this.gradientKey,
+    this.initials,
+    this.size = 48,
     this.radius,
+    this.initialsFontSize,
+    this.gloss = CoverGloss.cover,
+    this.dimmed = false,
+    this.nowPlaying = false,
+    this.circle = false,
     super.key,
   });
 
-  /// Identificador del asset local de la carátula. `null` o vacío se trata
-  /// como "no hay artwork" y va directo al respaldo.
-  final String? artworkId;
-
-  /// Id estable a partir del cual se elige el degradado de respaldo.
-  /// Normalmente el mismo id de dominio (pista, álbum, artista...) que
-  /// [artworkId].
-  final String fallbackSeed;
-
-  /// Texto legible del que se derivan las iniciales del respaldo.
+  /// Texto legible del que salen las iniciales si nadie las da.
   final String fallbackText;
 
+  final Artwork? artwork;
+
+  /// Id del artwork cuando quien pinta no tiene el [Artwork] completo. Solo se
+  /// usa como semilla estable del degradado de respaldo.
+  final String? artworkId;
+
+  /// Semilla estable del degradado de respaldo. Por defecto, el id del
+  /// artwork o el texto.
+  final String? fallbackSeed;
+
+  final String? gradientKey;
+  final String? initials;
   final double size;
 
-  /// Radio de las esquinas. Si es `null`, usa un radio de fila razonable;
-  /// quien pinta una tarjeta más grande debe pasar el radio de su propio
-  /// contexto (móvil o desktop) desde `app/theme/`.
+  /// Radio de las esquinas. Ignorado si [circle] es `true`.
   final BorderRadius? radius;
+
+  /// Tamaño de las iniciales. Por defecto, en la proporción que usa el
+  /// prototipo para cada tamaño de portada.
+  final double? initialsFontSize;
+
+  final CoverGloss gloss;
+
+  /// Pista no disponible o fallida: la portada se apaga (`TrackRow.dc.html`).
+  final bool dimmed;
+
+  /// Pista sonando: velo oscuro y ecualizador encima de la portada.
+  final bool nowPlaying;
+
+  /// Portada circular, como la de un artista.
+  final bool circle;
 
   @override
   Widget build(BuildContext context) {
-    final BorderRadius effectiveRadius =
-        radius ?? BorderRadius.circular(AppSpacing.radiusRowMobile);
-    final String? artworkId = this.artworkId;
-
-    if (artworkId == null || artworkId.isEmpty) {
-      return _fallback(effectiveRadius);
-    }
+    final BorderRadius borderRadius = circle
+        ? BorderRadius.circular(size / 2)
+        : radius ?? BorderRadius.circular(size * 0.23);
 
     return ClipRRect(
-      borderRadius: effectiveRadius,
-      child: Image.asset(
-        'assets/images/artwork/$artworkId.jpg',
+      borderRadius: borderRadius,
+      child: SizedBox(
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        frameBuilder:
-            (
-              BuildContext context,
-              Widget child,
-              int? frame,
-              bool wasSynchronouslyLoaded,
-            ) {
-              if (wasSynchronouslyLoaded || frame != null) {
-                return child;
-              }
-              return _loadingPlaceholder();
-            },
-        errorBuilder:
-            (BuildContext context, Object error, StackTrace? stackTrace) =>
-                _fallback(effectiveRadius),
-      ),
-    );
-  }
-
-  /// Indicador discreto mientras se decodifica la imagen: mantiene el
-  /// tamaño final para no dejar un hueco que salte cuando llegue el frame.
-  Widget _loadingPlaceholder() {
-    return Container(
-      width: size,
-      height: size,
-      color: AppColors.surfaceSunken,
-      alignment: Alignment.center,
-      child: SizedBox(
-        width: size * AppSpacing.artworkLoadingIndicatorSizeFactor,
-        height: size * AppSpacing.artworkLoadingIndicatorSizeFactor,
-        child: const CircularProgressIndicator(
-          strokeWidth: AppSpacing.loadingIndicatorStrokeWidth,
-          color: AppColors.textFaint,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            DecoratedBox(decoration: BoxDecoration(gradient: _gradient())),
+            if (gloss != CoverGloss.none)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: gloss == CoverGloss.row
+                      ? AppGradients.rowCoverGloss
+                      : AppGradients.coverGloss,
+                ),
+              ),
+            Center(
+              child: Text(
+                _initials(),
+                style: AppTypography.coverInitials.copyWith(
+                  fontSize: initialsFontSize ?? _defaultInitialsSize(),
+                  letterSpacing: -(initialsFontSize ?? _defaultInitialsSize()) *
+                      0.035,
+                ),
+              ),
+            ),
+            if (dimmed) const ColoredBox(color: AppColors.coverDim),
+            if (nowPlaying)
+              ColoredBox(
+                color: AppColors.coverNowPlaying,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: size * 0.3),
+                    child: const EqualizerBars(),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _fallback(BorderRadius effectiveRadius) {
+  LinearGradient _gradient() {
+    final String? key = gradientKey ?? artwork?.placeholderGradient;
+    if (key != null) {
+      return AppGradients.cover(key);
+    }
     final ArtworkFallback fallback = ArtworkFallback.derive(
-      sourceId: fallbackSeed,
+      sourceId: fallbackSeed ?? artwork?.id ?? artworkId ?? fallbackText,
       text: fallbackText,
     );
-    const List<LinearGradient> gradients = AppGradients.artworkFallbacks;
-    final LinearGradient gradient =
-        gradients[fallback.gradientIndex % gradients.length];
-
-    return ClipRRect(
-      borderRadius: effectiveRadius,
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(gradient: gradient),
-        child: Text(
-          fallback.initials,
-          style: AppTypography.rowTitle.copyWith(
-            color: AppColors.textPrimary,
-            fontSize: size * AppSpacing.artworkFallbackInitialsSizeFactor,
-          ),
-        ),
-      ),
-    );
+    final List<LinearGradient> palette = AppGradients.artworkFallbacks;
+    return palette[fallback.gradientIndex % palette.length];
   }
+
+  String _initials() {
+    final String? explicit = initials ?? artwork?.placeholderInitials;
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit;
+    }
+    return ArtworkFallback.derive(sourceId: fallbackText, text: fallbackText)
+        .initials;
+  }
+
+  /// Proporción que usa el prototipo: 15 px sobre 48, 30 sobre 132, 36 sobre
+  /// 128 en el hero, 76 en el reproductor. Queda alrededor de un cuarto del
+  /// lado.
+  double _defaultInitialsSize() => (size * 0.24).clamp(11, 80);
 }

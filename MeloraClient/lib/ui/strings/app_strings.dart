@@ -74,6 +74,10 @@ abstract final class AppStrings {
   static const String actionChoosePick = 'Choose version';
   static const String actionReprioritise = 'Move up in queue';
 
+  /// Píldora corta de `needsPick` dentro de una fila ("Choose" en el
+  /// prototipo). El menú y la hoja usan el texto largo, [actionChoosePick].
+  static const String rowActionChoose = 'Choose';
+
   // ---------------------------------------------------------------------
   // Confianza de coincidencia (`D-33`): nunca un porcentaje.
   // ---------------------------------------------------------------------
@@ -100,8 +104,7 @@ abstract final class AppStrings {
   // `DownloadProgress` realmente trae: el widget nunca inventa un dato.
   static const String downloadBarSizeUnit = 'MB';
   static const String downloadBarSpeedUnit = 'MB/s';
-  static const String downloadBarOf = 'of';
-  static const String downloadBarEtaLeftSuffix = 'left';
+  static const String downloadBarOf = '/';
   static const String downloadBarSegmentSeparator = ' · ';
 
   static String downloadBarSizeLabel({
@@ -119,11 +122,15 @@ abstract final class AppStrings {
     return '${megabytesPerSecond.toStringAsFixed(1)} $downloadBarSpeedUnit';
   }
 
+  /// "ETA 4s", como en el prototipo (M:L1135). Por encima del minuto,
+  /// "ETA 3m 05s".
   static String downloadBarEtaLabel(int etaSeconds) {
+    if (etaSeconds < 60) {
+      return 'ETA ${etaSeconds}s';
+    }
     final int minutes = etaSeconds ~/ 60;
-    final int seconds = etaSeconds % 60;
-    final String paddedSeconds = seconds.toString().padLeft(2, '0');
-    return '$minutes:$paddedSeconds $downloadBarEtaLeftSuffix';
+    final String seconds = (etaSeconds % 60).toString().padLeft(2, '0');
+    return 'ETA ${minutes}m ${seconds}s';
   }
 
   // ---------------------------------------------------------------------
@@ -169,34 +176,62 @@ abstract final class AppStrings {
   static const String navAdmin = 'Administration';
 
   // ---------------------------------------------------------------------
-  // 1. Splash.
+  // 1. Splash. Textos del prototipo (`STR.en`, M:L904).
   // ---------------------------------------------------------------------
 
-  static const String splashTagline = 'Your music, your server';
+  static const String splashTagline = 'Your music, your way';
 
   // ---------------------------------------------------------------------
   // 2. Connect to your server.
   // ---------------------------------------------------------------------
 
   static const String connectTitle = 'Connect to your server';
-  static const String connectServerUrlLabel = 'Server address';
-  static const String connectCheckingConnection = 'Checking connection…';
+  static const String connectSubtitle =
+      'Melora streams from the library on your own machine. Point it at your '
+      'server to begin.';
+  static const String connectServerUrlLabel = 'Server URL';
+  static const String connectServerUrlHint = 'https://music.melora.io';
+  static const String connectOr = 'or';
+
+  // Banner de estado: título y explicación de cada fase (M:L915-919).
+  static const String connectCheckingConnection = 'Reaching your server';
+  static const String connectCheckingConnectionSub =
+      'Checking the address over your network.';
   static const String connectServerOk = 'Server found';
-  static const String connectAuthRequired = 'Sign-in required';
+
+  /// `D-23`: sin sesión el servidor no expone estadísticas. El prototipo
+  /// enseñaba aquí "12,480 tracks · version 1.6"; se sustituye por algo que
+  /// el handshake público sí puede decir.
+  static const String connectServerOkSub = 'A Melora server is answering.';
+  static const String connectAuthRequired = 'Authentication required';
+  static const String connectAuthRequiredSub =
+      'This server asks every device to sign in.';
   static const String connectIncompatibleServer =
-      'This server version is not compatible with this app';
-  static const String connectNetworkError =
-      'Could not reach the server. Check the address and try again';
+      'That address is not a Melora server';
+  static const String connectIncompatibleServerSub =
+      'Melora expects a server running a compatible version.';
+  static const String connectNetworkError = "Couldn't connect to your server";
+  static const String connectNetworkErrorSub =
+      'Check your connection or try again.';
+
+  /// `D-48`: HTTP solo se admite en red local, y avisando.
   static const String connectInsecureLocalNetworkWarning =
-      'This connection is not encrypted. Only use it on a network you trust';
+      'This connection is not encrypted';
+  static const String connectInsecureLocalNetworkWarningSub =
+      'Plain HTTP is only allowed on your local network. Use it only on a '
+      'network you trust.';
+
+  /// `D-48`: HTTP hacia una dirección remota se rechaza, sin opción de
+  /// continuar igualmente.
+  static const String connectRemoteHttpRejected =
+      'Remote servers need HTTPS';
+  static const String connectRemoteHttpRejectedSub =
+      'Melora only allows plain HTTP on your local network.';
   static const String connectScanQrCode = 'Scan QR code';
   static const String connectScanQrCodeDisabledHint =
-      'Coming soon: scan a QR code from your server to connect instantly';
+      'Coming in a later milestone: scan a QR code from another signed-in '
+      'device to fill in the address.';
 
-  /// Bloque B6a: botón único de avance de `ConnectScreen`, con un texto
-  /// distinto por fase (`m0-client-architecture.md` §9.1 #2): reposo pide
-  /// conectar, comprobando lo dice, éxito invita a continuar hacia el login
-  /// y fallo invita a reintentar.
   static const String connectConnectButton = 'Connect';
   static const String connectConnectingButton = 'Connecting…';
   static const String connectContinueButton = 'Continue';
@@ -206,12 +241,15 @@ abstract final class AppStrings {
   // 3. Login.
   // ---------------------------------------------------------------------
 
-  static const String loginTitle = 'Log in';
+  static const String loginTitle = 'Welcome back';
+  static const String loginSubtitle = 'Sign in to your account on this server.';
+  static const String loginOnline = 'Online';
   static const String loginUsernameLabel = 'Username';
   static const String loginPasswordLabel = 'Password';
   static const String loginRememberDevice = 'Remember this device';
-  static const String loginChangeServer = 'Change server';
-  static const String loginSubmit = 'Log in';
+  static const String loginServerLabel = 'Server';
+  static const String loginChangeServer = 'Change';
+  static const String loginSubmit = 'Sign in';
   static const String loginInvalidCredentials =
       'Incorrect username or password';
   static const String loginUsernameRequired = 'Enter your username';
