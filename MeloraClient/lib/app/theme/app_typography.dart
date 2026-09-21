@@ -5,15 +5,14 @@ import 'melora_shell.dart';
 
 /// Catálogo tipográfico único de Melora.
 ///
-/// El diseño usa Plus Jakarta Sans (400-800), pero hasta que el owner
-/// apruebe empaquetar el fichero de fuente (SIL OFL) en el repositorio,
-/// [fontFamily] es `null` y la app usa la fuente del sistema con los mismos
-/// tamaños y pesos. Cambiarla por el nombre de la familia empaquetada es
-/// una sola línea. Ningún otro fichero de la app declara `fontFamily`.
+/// El diseño usa Plus Jakarta Sans en los pesos 400 a 800. Va empaquetada en
+/// `assets/fonts/` (SIL OFL 1.1, aprobado por el owner el 2026-09-21) para
+/// que la app no dependa de red. Ningún otro fichero de la app declara
+/// `fontFamily`.
 abstract final class AppTypography {
   AppTypography._();
 
-  static const String? fontFamily = null;
+  static const String fontFamily = 'PlusJakartaSans';
 
   // Títulos de pantalla: divergen entre móvil (23-25 px) y desktop
   // (28-30 px). Se resuelven con [screenTitle].

@@ -1,6 +1,6 @@
 # M0 — Repaso visual del móvil
 
-Fecha: 2026-09-17 · Estado: **pendiente, se retoma el lunes 2026-09-22**
+Fecha: 2026-09-17 · Estado: **en curso desde el 2026-09-21**
 `M0.status` = `REWORK_REQUIRED` · `UI_GATE` = `PENDING`
 
 El owner probó M0 en Android el 2026-09-17 y lo rechazó visualmente:
@@ -55,19 +55,16 @@ parezca al diseño; el resto son errores concretos.
 
 ### P1 — Transversales, afectan a todas las pantallas
 
-1. **No hay ninguna carátula: todo son iniciales.** El mock no trae imágenes, así
-   que `ArtworkImage` cae siempre al respaldo. El efecto es exactamente el que
-   `D-41` prohíbe: la app entera parece el *placeholder* del prototipo, que la
-   propia decisión dice que **no** es el diseño deseado.
-   → Añadir artwork real a `assets/images/` para el catálogo mock y servirlo
-   desde ahí. Las iniciales deben quedar en las tres o cuatro pistas marcadas a
-   propósito en `intentionallyMissingArtworkIds`, y en ningún sitio más.
-2. **Falta Plus Jakarta Sans.** `AppTypography.fontFamily` sigue en `null`, así
-   que se usa la fuente del sistema y todos los pesos y anchos bailan respecto
-   al diseño. Es además la causa del desbordamiento de la tarjeta de mix que ya
-   se parcheó en B4b.
-   → Empaquetar el fichero (SIL OFL, redistribuible) y cambiar la constante.
-   **Pendiente de tu visto bueno**, ya te lo pregunté y sigue sin respuesta.
+1. **Portadas.** *Corregido el 2026-09-21.* La versión del jueves de esta nota
+   pedía añadir carátulas reales, y era un error: **el prototipo no tiene ninguna
+   imagen**, dibuja todas las portadas como degradados con dos iniciales. Por
+   decisión del owner, M0 las muestra **exactamente como el prototipo**: mismos
+   tamaños, degradados, tipografía y radios. Las carátulas reales llegarán con el
+   servidor, porque `D-41` las hace servir desde MeloraServer.
+   → El problema no es que haya iniciales, es que las actuales no se parecen a
+   las del diseño.
+2. **Plus Jakarta Sans.** **Resuelto el 2026-09-21**: empaquetada en
+   `MeloraClient/assets/fonts/` con sus cinco pesos y la licencia OFL al lado.
 3. **Cromo genérico de Material.** `AppBar`, `ListTile`, `Slider`,
    `NavigationBar` y `BottomSheet` se usan tal cual. El diseño tiene sus propias
    cabeceras, filas y barra de navegación.
@@ -92,8 +89,8 @@ parezca al diseño; el resto son errores concretos.
 8. **Saludo de Home fijo.** Siempre dice "Good morning" porque no se resuelve
    contra la hora. Con el reloj del mock congelado a las 9:41 debe salir el
    saludo de mañana de forma **deliberada**, no por accidente.
-9. **Tarjetas de mix.** El mosaico 2×2 de iniciales resulta ilegible. Con
-   carátulas reales (punto 1) se arregla solo, pero hay que revisar tamaño
+9. **Tarjetas de mix.** El mosaico 2×2 de iniciales resulta ilegible. Hay que
+   reproducir cómo lo compone el prototipo, y revisar tamaño
    (212×238 en móvil) y la posición de la insignia.
 10. **Botón destructivo.** "Unlink" es un rectángulo rojo a todo el ancho; el
     diseño tiene un destructivo propio.
@@ -108,7 +105,7 @@ composición, espaciados, radios y tamaños. Es el grueso del trabajo.
 
 ## 4. Orden de ataque propuesto
 
-1. Artwork real y tipografía (P1.1 y P1.2) — cambian el aspecto de todo de golpe
+1. Portadas como el prototipo y tipografía (P1.1 y P1.2) — cambian el aspecto de todo
    y probablemente resuelvan varios P2 por el camino.
 2. Componentes de cromo propios (P1.3).
 3. Los P2 restantes.
@@ -120,8 +117,7 @@ error a doble escala.
 
 ---
 
-## 5. Decisión pendiente que bloquea el punto 1
+## 5. Decisiones del owner (2026-09-21)
 
-Empaquetar **Plus Jakarta Sans** en `assets/fonts/`. Licencia SIL OFL, se puede
-redistribuir. Sin ella no hay fidelidad tipográfica posible. Pendiente de
-respuesta del owner desde el 2026-09-16.
+- **Fuente:** empaquetar Plus Jakarta Sans. Hecho.
+- **Portadas:** iguales que el prototipo, no carátulas reales ni generadas.
