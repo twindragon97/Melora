@@ -11,6 +11,7 @@ import '../domain/album.dart';
 import '../domain/artist.dart';
 import '../domain/artwork.dart';
 import '../domain/download.dart';
+import '../domain/spotify_import.dart' as domain_spotify;
 import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../domain/user.dart';
@@ -394,16 +395,11 @@ class CatalogController extends Notifier<CatalogState> {
     ]);
   }
 
-  /// Detecta una URL de playlist de Spotify (`D-30`), tanto en formato web
-  /// (`https://open.spotify.com/playlist/<id>`) como URI (`spotify:playlist:<id>`).
-  bool isSpotifyPlaylistUrl(String query) {
-    final String trimmed = query.trim();
-    final RegExp webPattern = RegExp(
-      r'^https?:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]+',
-    );
-    final RegExp uriPattern = RegExp(r'^spotify:playlist:[A-Za-z0-9]+');
-    return webPattern.hasMatch(trimmed) || uriPattern.hasMatch(trimmed);
-  }
+  /// Detecta una URL de playlist de Spotify (`D-30`). La regla vive en
+  /// `domain/spotify_import.dart`: aquí solo se expone a las pantallas que
+  /// ya tienen el catálogo a mano.
+  bool isSpotifyPlaylistUrl(String query) =>
+      domain_spotify.isSpotifyPlaylistUrl(query);
 
   // ---------------------------------------------------------------------
   // Mutadores del trabajo global de adquisición (bloque B3c,

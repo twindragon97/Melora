@@ -18,6 +18,7 @@ import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'queue_controller.dart';
 import 'search_query_controller.dart';
+import 'ui_flags_controller.dart';
 
 /// Estado inmutable de la sesión. Ninguna pantalla lo muta directamente:
 /// solo [SessionController] reemplaza el estado entero.
@@ -150,9 +151,12 @@ class SessionController extends Notifier<SessionState> {
 
   /// Intenta conectar con [url]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
-  void connect(String url) {
+  void connect(String rawUrl) {
     state = state.copyWith(phase: ConnectionPhase.checking, errorMessage: null);
 
+    // Se guarda ya normalizada: a partir de aquí la dirección siempre lleva
+    // esquema explícito, y nadie más tiene que adivinarlo.
+    final String url = normalizeServerUrl(rawUrl);
     final ConnectionSecurity security = detectSecurity(url);
     if (security == ConnectionSecurity.httpRemoteRejected) {
       state = SessionState(
@@ -208,17 +212,29 @@ class SessionController extends Notifier<SessionState> {
     }
   }
 
+  /// Completa una dirección escrita a medias. Sin esquema explícito se
+  /// asume **https**, nunca http: si no, escribir solo el host acabaría en
+  /// una conexión en claro en cuanto exista capa de red, y `D-48` no se
+  /// habría aplicado a esa entrada.
+  String normalizeServerUrl(String url) {
+    final String trimmed = url.trim();
+    final String scheme = (Uri.tryParse(trimmed)?.scheme ?? '').toLowerCase();
+    if (scheme == 'http' || scheme == 'https') {
+      return trimmed;
+    }
+    return 'https://$trimmed';
+  }
+
   /// Seguridad de la conexión (`D-48`). HTTPS es válido en cualquier
   /// dirección. HTTP solo se permite en direcciones privadas o locales
-  /// (`localhost`, `127.0.0.1`, `10.x`, `192.168.x`, `172.16-31.x`,
+  /// (`localhost`, `::1`, `127.x`, `10.x`, `192.168.x`, `172.16-31.x`,
   /// `.local`); HTTP remoto se rechaza.
   ConnectionSecurity detectSecurity(String url) {
-    final Uri? parsed = Uri.tryParse(url);
+    final Uri? parsed = Uri.tryParse(normalizeServerUrl(url));
     final String scheme = (parsed?.scheme ?? '').toLowerCase();
     final String host = parsed?.host ?? '';
 
     if (scheme != 'http') {
-      // https, o sin esquema explícito: se trata como seguro por defecto.
       return ConnectionSecurity.httpsRemote;
     }
 
@@ -229,20 +245,46 @@ class SessionController extends Notifier<SessionState> {
 
   bool _isPrivateOrLocalHost(String host) {
     final String normalized = host.toLowerCase();
-    if (normalized == 'localhost' || normalized == '127.0.0.1') {
+    if (normalized == 'localhost' ||
+        normalized == '::1' ||
+        normalized.endsWith('.local')) {
       return true;
     }
-    if (normalized.endsWith('.local')) {
+
+    // Los rangos privados solo valen sobre una IP literal. Compararlos como
+    // prefijo de texto dejaba pasar `10.0.0.1.attacker.com` y
+    // `192.168.attacker.com`, que son dominios públicos cualesquiera: una
+    // etiqueta DNS puede empezar por dígito (RFC 1123).
+    final List<int>? octets = _ipv4Octets(normalized);
+    if (octets == null) {
+      return false;
+    }
+    final int first = octets[0];
+    final int second = octets[1];
+    if (first == 127 || first == 10) {
       return true;
     }
-    if (normalized.startsWith('10.')) {
+    if (first == 192 && second == 168) {
       return true;
     }
-    if (normalized.startsWith('192.168.')) {
-      return true;
+    return first == 172 && second >= 16 && second <= 31;
+  }
+
+  /// Los cuatro octetos de [host] si es una IPv4 literal; `null` si no lo es.
+  List<int>? _ipv4Octets(String host) {
+    final List<String> parts = host.split('.');
+    if (parts.length != 4) {
+      return null;
     }
-    final RegExp privateClassB = RegExp(r'^172\.(1[6-9]|2\d|3[01])\.');
-    return privateClassB.hasMatch(normalized);
+    final List<int> octets = <int>[];
+    for (final String part in parts) {
+      final int? value = int.tryParse(part);
+      if (value == null || value < 0 || value > 255) {
+        return null;
+      }
+      octets.add(value);
+    }
+    return octets;
   }
 
   /// Valida contra las constantes del mock (`mock_users.mockUsername`,
@@ -289,9 +331,18 @@ class SessionController extends Notifier<SessionState> {
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)
       ..invalidate(lastFmControllerProvider)
+      // Estos dos no se recalculan solos (leen con `ref.read` a propósito,
+      // ver `lastfm_controller.dart`), así que invalidar su fuente no basta:
+      // sin esto, la Home del siguiente usuario enseñaría los mixes y las
+      // recomendaciones del anterior.
+      ..invalidate(personalizedMixesProvider)
+      ..invalidate(recommendationsProvider)
       ..invalidate(preferencesControllerProvider)
       ..invalidate(searchQueryControllerProvider)
-      ..invalidate(importControllerProvider);
+      ..invalidate(importControllerProvider)
+      // El panel de estados de demostración también es de quien lo tocó: un
+      // rol forzado o una sección puesta en "error" no deben heredarse.
+      ..invalidate(uiFlagsControllerProvider);
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos.

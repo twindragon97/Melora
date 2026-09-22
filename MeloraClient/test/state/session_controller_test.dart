@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
+import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/ui_flags_controller.dart';
 
 void main() {
   late ProviderContainer container;
@@ -83,6 +85,52 @@ void main() {
       expect(
         notifier().detectSecurity('http://example.com'),
         ConnectionSecurity.httpRemoteRejected,
+      );
+    });
+
+    test('un dominio que empieza por un rango privado NO es privado', () {
+      // La comprobación por prefijo de texto dejaba pasar estos: son
+      // dominios públicos cualesquiera, no direcciones de red local.
+      for (final String url in <String>[
+        'http://10.0.0.1.attacker.com',
+        'http://192.168.attacker.com',
+        'http://172.16.attacker.com',
+        'http://127.0.0.1.attacker.com',
+        'http://192.168.1.5.example.com',
+      ]) {
+        expect(
+          notifier().detectSecurity(url),
+          ConnectionSecurity.httpRemoteRejected,
+          reason: url,
+        );
+      }
+    });
+
+    test('las IP privadas literales siguen valiendo', () {
+      for (final String url in <String>[
+        'http://10.1.2.3',
+        'http://172.20.0.9:8080',
+        'http://127.0.0.1:3000',
+        'http://melora.local',
+      ]) {
+        expect(
+          notifier().detectSecurity(url),
+          ConnectionSecurity.httpLocalUnencrypted,
+          reason: url,
+        );
+      }
+    });
+
+    test('sin esquema se asume https, nunca http', () {
+      expect(
+        notifier().detectSecurity('melora.example.com'),
+        ConnectionSecurity.httpsRemote,
+      );
+
+      notifier().connect('melora.example.com');
+      expect(
+        container.read(sessionControllerProvider).server?.url,
+        'https://melora.example.com',
       );
     });
 
@@ -257,8 +305,17 @@ void main() {
       container
           .read(playbackControllerProvider.notifier)
           .playTrack('track-back-in-black');
-      container.read(lastFmControllerProvider.notifier).completeLinking('joel');
+      container.read(lastFmControllerProvider.notifier)
+        ..completeLinking('joel')
+        ..setReadiness(PersonalizationReadiness.ready);
       container.read(searchQueryControllerProvider.notifier).set('metallica');
+      container
+          .read(uiFlagsControllerProvider.notifier)
+          .setHomeState(SectionLoadState.error);
+      // Leerlos aquí es parte de la huella: estos dos providers se quedan con
+      // lo calculado hasta que alguien los invalide a mano.
+      expect(container.read(personalizedMixesProvider), isNotEmpty);
+      expect(container.read(recommendationsProvider), isNotEmpty);
     }
 
     void expectNothingPrivateLeft() {
@@ -268,7 +325,16 @@ void main() {
       );
       expect(container.read(playbackControllerProvider).currentTrackId, isNull);
       expect(container.read(lastFmControllerProvider).username, isNull);
+      // Los mixes y las recomendaciones solo se recalculan cuando se
+      // invalidan a mano: si no se hace, la Home del siguiente usuario
+      // enseñaría los del anterior.
+      expect(container.read(personalizedMixesProvider), isEmpty);
+      expect(container.read(recommendationsProvider), isEmpty);
       expect(container.read(searchQueryControllerProvider), isEmpty);
+      expect(
+        container.read(uiFlagsControllerProvider).homeState,
+        SectionLoadState.normal,
+      );
       expect(container.read(sessionControllerProvider).user, isNull);
     }
 

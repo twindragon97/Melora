@@ -11,6 +11,7 @@ import 'package:melora_client/mock/mock_catalog.dart';
 import 'package:melora_client/mock/mock_clock.dart';
 import 'package:melora_client/mock/mock_lastfm.dart';
 import 'package:melora_client/mock/mock_library.dart';
+import 'package:melora_client/mock/mock_users.dart';
 
 void main() {
   test('el catálogo cubre los siete valores de Availability', () {
@@ -41,9 +42,24 @@ void main() {
     final Iterable<MapEntry<String, Set<String>>> othersOnly =
         requestersByTrackId.entries.where(
           (MapEntry<String, Set<String>> entry) =>
-              entry.value.isNotEmpty && !entry.value.contains('joel'),
+              entry.value.isNotEmpty && !entry.value.contains('user-joel'),
         );
     expect(othersOnly, isNotEmpty);
+  });
+
+  test('los solicitantes se identifican con el mismo id que usa la app', () {
+    // Las pantallas proyectan la privacidad con `session.user!.id`, así que
+    // si el mock guardara aquí el nombre de usuario ("joel" en vez de
+    // "user-joel"), nadie sería nunca solicitante de sus propias descargas y
+    // las vería como ajenas en cuanto perdiera el permiso de ver la cola
+    // global.
+    final Set<String> knownIds = <String>{joel.id, marta.id, luis.id};
+    final Set<String> requesters = <String>{
+      for (final Set<String> ids in requestersByTrackId.values) ...ids,
+    };
+
+    expect(requesters, isNotEmpty);
+    expect(requesters.difference(knownIds), isEmpty);
   });
 
   test('existen los cuatro valores de ProviderConfigState', () {

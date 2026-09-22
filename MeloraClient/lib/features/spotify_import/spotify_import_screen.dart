@@ -50,11 +50,24 @@ class SpotifyImportScreen extends ConsumerStatefulWidget {
 
 class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
   final TextEditingController _url = TextEditingController();
+  String? _urlError;
 
   @override
   void dispose() {
     _url.dispose();
     super.dispose();
+  }
+
+  /// Nada de arrancar el flujo con una cadena cualquiera: si no es un enlace
+  /// de playlist, se dice y se queda donde está.
+  void _submit(ImportController controller) {
+    final String url = _url.text.trim();
+    if (!isSpotifyPlaylistUrl(url)) {
+      setState(() => _urlError = AppStrings.spotifyImportUrlInvalid);
+      return;
+    }
+    setState(() => _urlError = null);
+    controller.submitUrl(url);
   }
 
   @override
@@ -73,7 +86,13 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         SpotifyImportPhase.idle => <Widget>[
           _UrlForm(
             controller: _url,
-            onSubmit: () => controller.submitUrl(_url.text.trim()),
+            error: _urlError,
+            onErrorCleared: () {
+              if (_urlError != null) {
+                setState(() => _urlError = null);
+              }
+            },
+            onSubmit: () => _submit(controller),
           ),
         ],
         SpotifyImportPhase.fetching => const <Widget>[
@@ -189,10 +208,19 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
 }
 
 class _UrlForm extends StatelessWidget {
-  const _UrlForm({required this.controller, required this.onSubmit});
+  const _UrlForm({
+    required this.controller,
+    required this.onSubmit,
+    required this.error,
+    required this.onErrorCleared,
+  });
 
   final TextEditingController controller;
   final VoidCallback onSubmit;
+
+  /// Mensaje bajo el campo cuando lo pegado no es un enlace de playlist.
+  final String? error;
+  final VoidCallback onErrorCleared;
 
   @override
   Widget build(BuildContext context) {
@@ -206,8 +234,17 @@ class _UrlForm extends StatelessWidget {
           hint: AppStrings.spotifyImportUrlHint,
           keyboardType: TextInputType.url,
           autofocus: true,
+          hasError: error != null,
+          onChanged: (_) => onErrorCleared(),
           onSubmitted: (_) => onSubmit(),
         ),
+        if (error != null) ...<Widget>[
+          const SizedBox(height: 7),
+          Text(
+            error!,
+            style: AppTypography.caption.copyWith(color: AppColors.errorLight),
+          ),
+        ],
         const SizedBox(height: 18),
         PrimaryButton(
           label: AppStrings.spotifyImportFetch,

@@ -127,4 +127,24 @@ void main() {
     expect(state().errorMessage, isNull);
     expect(state().url, isEmpty);
   });
+
+  test('una cadena que no es un enlace de playlist no arranca el flujo', () {
+    // La pantalla lo avisa bajo el campo; el controlador además no se mueve.
+    // El día que el servidor descargue esa URL, aceptar cualquier cosa aquí
+    // sería el vector.
+    for (final String notAPlaylist in <String>[
+      'melora',
+      'https://open.spotify.com/track/123',
+      'https://open.spotify.com/playlist/',
+      'https://evil.example.com/open.spotify.com/playlist/abc',
+      'file:///etc/passwd',
+    ]) {
+      controller().submitUrl(notAPlaylist);
+      expect(state().phase, SpotifyImportPhase.idle, reason: notAPlaylist);
+      expect(state().url, isEmpty, reason: notAPlaylist);
+    }
+
+    expect(isSpotifyPlaylistUrl(sampleUrl), isTrue);
+    expect(isSpotifyPlaylistUrl('spotify:playlist:abc123'), isTrue);
+  });
 }

@@ -25,7 +25,7 @@ void main() {
         'y SIN DownloadProgress desde joel', () {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-fade-to-black'],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
@@ -39,7 +39,7 @@ void main() {
         'downloadsManage', () {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-fade-to-black'],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.admin]!,
         likedTrackIds: const <String>{},
       );
@@ -53,7 +53,7 @@ void main() {
         'con progreso desde joel, sin permisos especiales', () {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-stairway-to-heaven'],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
@@ -73,7 +73,7 @@ void main() {
           'track-stairway-to-heaven', // downloading, visible para joel.
           'track-back-in-black', // available.
         ],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
@@ -94,7 +94,7 @@ void main() {
     test('los likes del usuario se reflejan en el Track proyectado', () {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-back-in-black'],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.listener]!,
         likedTrackIds: const <String>{'track-back-in-black'},
       );
@@ -108,7 +108,7 @@ void main() {
       () {
         final List<TrackListItem> items = controller().buildTrackListItems(
           trackIds: const <String>['track-back-in-black', 'track-hells-bells'],
-          viewerUserId: 'joel',
+          viewerUserId: 'user-joel',
           viewerPermissions: rolePermissions[Role.listener]!,
           likedTrackIds: const <String>{},
           nowPlayingTrackId: 'track-back-in-black',

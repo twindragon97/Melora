@@ -218,3 +218,41 @@ se encuentra"), `back_stack_test.dart` y `desktop_history_test.dart` (F6).
 
 Queda pendiente pasar `security-auditor` sobre el material de sesión y la
 proyección de privacidad de `D-83`, con foco en F2.
+
+---
+
+## 8. Auditoría de seguridad de M0 (2026-09-22)
+
+Con el agente `security-auditor`, sobre material de sesión, proyección de
+privacidad y límites de entrada.
+
+**Limpio:** ni red, ni disco, ni telemetría, ni SDK de terceros en `lib/`; el
+único `dart:io` es el de `layout_resolver.dart`. Nada con pinta de secreto real
+en `lib/mock/`; Last.fm no guarda token ni session key, solo el nombre de
+usuario. La proyección de `D-83` falla cerrada por las cinco vías revisadas
+(estado, progreso, resumen agregado, búsqueda y solicitantes). `D-28` se cumple:
+ninguna sesión guarda IP ni ciudad, tampoco en el mock.
+
+### Corregido
+
+| Sev | Qué era | Dónde |
+|---|---|---|
+| Alta | La limpieza de cierre de sesión no alcanzaba a los mixes y recomendaciones: `ref.read` no crea dependencia y esos providers no son auto-dispose, así que el siguiente usuario veía la personalización del anterior **junto a** la tarjeta "vincula Last.fm" | `state/session_controller.dart` |
+| Media | **Los solicitantes del mock usaban el nombre de usuario (`joel`) y las pantallas proyectan con `User.id` (`user-joel`)**: nadie era nunca solicitante de sus propias descargas. No se notaba porque el rol `owner` ve la cola global igualmente; con rol `listener` las descargas propias se veían como ajenas | `mock/mock_catalog.dart`, `state/downloads_controller.dart` |
+| Media | El rango privado de `D-48` se comprobaba con `startsWith` sobre el texto del host, así que `http://10.0.0.1.attacker.com` pasaba por red local y se aceptaba sin cifrar | `state/session_controller.dart` |
+| Media | Una dirección sin esquema se daba por segura por defecto; ahora se normaliza a **https** explícito antes de decidir nada | `state/session_controller.dart` |
+| Baja | El panel de estados de demostración (rol forzado, secciones en error) sobrevivía al cierre de sesión | `state/session_controller.dart` |
+| Baja | La URL de importación no se validaba: se aceptaba cualquier cadena. La regla pasó a `domain/spotify_import.dart` y ahora la usan la búsqueda, el controlador y la pantalla, que avisa bajo el campo | `domain/`, `state/import_controller.dart`, pantalla de importación |
+
+El identificador de solicitante ya no es una constante: sale de la sesión
+iniciada, que es lo que pedía "multiusuario desde el principio".
+
+### Revisado y descartado
+
+- **Rutas de administración sin guarda.** `admin_screen.dart` ya comprueba los
+  permisos y, sin ellos, enseña un aviso que **no revela** qué contiene la
+  sección. Añadir además un `redirect` en el router habría metido una
+  dependencia `app/ -> features/` a cambio de nada.
+
+Quedan como deuda las dos de calidad de §7 (literales de color y tamaño de
+`desktop_shell.dart`).

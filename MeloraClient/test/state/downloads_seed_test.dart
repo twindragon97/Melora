@@ -8,6 +8,7 @@ import 'package:melora_client/domain/download.dart';
 import 'package:melora_client/mock/mock_catalog.dart' as mock_catalog;
 import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
 
 void main() {
   test('las descargas del usuario coinciden con las que el catálogo le '
@@ -20,6 +21,13 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    container
+        .read(sessionControllerProvider.notifier)
+        .signIn(
+          username: mock_users.mockUsername,
+          password: mock_users.mockPassword,
+          rememberDevice: false,
+        );
 
     final Set<String> requested = <String>{
       for (final DownloadRequest request
@@ -29,10 +37,23 @@ void main() {
     final Set<String> attributed = <String>{
       for (final MapEntry<String, Set<String>> entry
           in mock_catalog.requestersByTrackId.entries)
-        if (entry.value.contains(mock_users.mockUsername)) entry.key,
+        if (entry.value.contains(mock_users.joel.id)) entry.key,
     };
 
     expect(requested, attributed);
     expect(requested, isNotEmpty);
+  });
+
+  test('sin sesión iniciada no hay ninguna descarga atribuida', () {
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        downloadTickSchedulerProvider.overrideWithValue(
+          (Duration interval, void Function() onTick) => () {},
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(downloadsControllerProvider).requests, isEmpty);
   });
 }

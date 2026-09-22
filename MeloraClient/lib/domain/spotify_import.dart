@@ -2,6 +2,22 @@
 /// puro: prohibido importar Flutter en `domain/`.
 library;
 
+/// Si [value] es un enlace de playlist de Spotify (`D-30`), en formato web
+/// (`https://open.spotify.com/playlist/<id>`) o URI (`spotify:playlist:<id>`).
+///
+/// Vive en `domain/` porque es la misma regla para todo el que la necesite:
+/// la búsqueda, que ofrece importar al detectar un enlace pegado, y el propio
+/// flujo de importación, que no debe aceptar cualquier cadena. El día que el
+/// servidor descargue esa URL, aceptar cualquier cosa aquí sería el vector.
+bool isSpotifyPlaylistUrl(String value) {
+  final String trimmed = value.trim();
+  final RegExp webPattern = RegExp(
+    r'^https?:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]+',
+  );
+  final RegExp uriPattern = RegExp(r'^spotify:playlist:[A-Za-z0-9]+');
+  return webPattern.hasMatch(trimmed) || uriPattern.hasMatch(trimmed);
+}
+
 /// Fase del flujo de importación desde una URL de Spotify.
 enum SpotifyImportPhase {
   idle,

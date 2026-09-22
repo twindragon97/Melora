@@ -142,6 +142,12 @@ class ImportController extends Notifier<SpotifyImportState> {
   /// `submitUrl` → `fetching` → `preview` (o `providerUnavailable` para la
   /// URL de demostración de `D-40`).
   void submitUrl(String url) {
+    if (!isSpotifyPlaylistUrl(url)) {
+      // La pantalla ya avisa antes de llegar aquí; esto solo impide que el
+      // flujo arranque con una cadena cualquiera. Cuando exista servidor,
+      // será él quien descargue esa URL.
+      return;
+    }
     _generation++;
     final int myGeneration = _generation;
 

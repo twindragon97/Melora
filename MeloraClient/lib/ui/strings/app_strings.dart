@@ -769,6 +769,8 @@ abstract final class AppStrings {
   static const String spotifyImportTitle = 'Import from Spotify';
   static const String spotifyImportUrlLabel = 'Playlist link';
   static const String spotifyImportUrlHint = 'open.spotify.com/playlist/…';
+  static const String spotifyImportUrlInvalid =
+      'That does not look like a Spotify playlist link';
   static const String spotifyImportLead =
       'Melora copies the playlist into your library and fetches any songs '
       'that are not on your server yet. It is a one-off copy, not a sync.';

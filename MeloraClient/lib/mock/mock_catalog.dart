@@ -598,16 +598,16 @@ final Map<String, Availability> initialGlobalAvailability =
 // ---------------------------------------------------------------------
 
 final Map<String, Set<String>> requestersByTrackId = <String, Set<String>>{
-  'track-welcome': <String>{'joel'},
-  'track-rhapsody': <String>{'joel'},
-  'track-master-of-puppets': <String>{'joel'},
+  'track-welcome': <String>{'user-joel'},
+  'track-rhapsody': <String>{'user-joel'},
+  'track-master-of-puppets': <String>{'user-joel'},
   // Pedida por joel: es la descarga con progreso vivo que ve el propio
   // usuario.
-  'track-stairway-to-heaven': <String>{'joel'},
+  'track-stairway-to-heaven': <String>{'user-joel'},
   // Pedida SOLO por marta: joel debe verla como `notAvailable` hasta que la
   // pida él mismo (proyección de privacidad de `D-83`).
-  'track-fade-to-black': <String>{'marta'},
-  'track-the-song-remains-the-same': <String>{'joel'},
+  'track-fade-to-black': <String>{'user-marta'},
+  'track-the-song-remains-the-same': <String>{'user-joel'},
 };
 
 /// Progreso de descarga inicial para las pistas en `downloading`. Los demás

@@ -7,10 +7,10 @@
 /// (`addJobRequester`, `removeJobRequester`, `setJobAvailability`,
 /// `setJobProgress`, `completeJob`).
 ///
-/// M0 tiene un único usuario por sesión de cliente (igual que
-/// `LibraryController`), así que este controlador no recibe `userId` en su
-/// API pública: usa siempre [_currentUserId], el mismo identificador que
-/// ya usan las fixtures de `mock_catalog.dart` (`'joel'`, no `'user-joel'`).
+/// Este controlador no recibe `userId` en su API pública: toma el de la
+/// sesión iniciada. Es el mismo `User.id` que las pantallas pasan como
+/// `viewerUserId` al proyectar la privacidad de `D-83`; si aquí se usara
+/// otro identificador, las descargas propias se proyectarían como ajenas.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
@@ -24,13 +24,8 @@ import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../mock/mock_catalog.dart' as mock_catalog;
 import '../mock/mock_clock.dart';
-import '../mock/mock_users.dart' as mock_users;
 import 'catalog_controller.dart';
-
-/// Usuario actual implícito de esta instancia de cliente. Coincide con el
-/// identificador que usa `mock_catalog.requestersByTrackId` (username
-/// plano), no con `User.id`.
-const String _currentUserId = mock_users.mockUsername;
+import 'session_controller.dart';
 
 /// Solicitudes con las que arranca el usuario.
 ///
@@ -39,19 +34,20 @@ const String _currentUserId = mock_users.mockUsername;
 /// en su pantalla de descargas. Antes la lista arrancaba vacía y las dos cosas
 /// se contradecían. Los tests de reglas la sustituyen por una lista vacía.
 final Provider<List<DownloadRequest>> initialDownloadRequestsProvider =
-    Provider<List<DownloadRequest>>(
-      (Ref ref) => <DownloadRequest>[
+    Provider<List<DownloadRequest>>((Ref ref) {
+      final String userId = ref.watch(sessionControllerProvider).user?.id ?? '';
+      return <DownloadRequest>[
         for (final MapEntry<String, Set<String>> entry
             in mock_catalog.requestersByTrackId.entries)
-          if (entry.value.contains(_currentUserId))
+          if (entry.value.contains(userId))
             DownloadRequest(
               id: 'request-seed-${entry.key}',
               trackId: entry.key,
-              requestedByUserId: _currentUserId,
+              requestedByUserId: userId,
               requestedAt: MockClock.hoursAgo(1),
             ),
-      ],
-    );
+      ];
+    });
 
 /// Cuántas descargas puede haber `downloading` **a la vez en toda la
 /// instancia**. Esto es una cuota de **solicitudes activas**, nunca del
@@ -194,6 +190,11 @@ class DownloadsState {
 class DownloadsController extends Notifier<DownloadsState> {
   int _requestSeq = 0;
   int _bulkSeq = 0;
+
+  /// Quien está dentro ahora mismo. Sin sesión no hay solicitante posible,
+  /// y la cadena vacía no pertenece a ningún conjunto de solicitantes.
+  String get _currentUserId =>
+      ref.read(sessionControllerProvider).user?.id ?? '';
 
   @override
   DownloadsState build() {

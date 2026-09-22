@@ -25,7 +25,7 @@ void main() {
   /// no ve la cola global.
   CatalogSearchResults searchAsJoel(String query) => controller().searchTracks(
     query,
-    viewerUserId: 'joel',
+    viewerUserId: 'user-joel',
     viewerPermissions: rolePermissions[Role.listener]!,
     likedTrackIds: const <String>{},
   );
@@ -97,7 +97,7 @@ void main() {
       () {
         final CatalogSearchResults results = controller().searchTracks(
           'fade to black',
-          viewerUserId: 'joel',
+          viewerUserId: 'user-joel',
           viewerPermissions: rolePermissions[Role.admin]!,
           likedTrackIds: const <String>{},
         );

@@ -69,6 +69,8 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | B-3 | Escribir `https://unreachable.melora.io` | Error de servidor inalcanzable, con opción de reintentar |
 | B-4 | Escribir `https://old.melora.io` | Servidor incompatible: pide un cliente más nuevo |
 | B-5 | Escribir `http://192.168.1.50:8080` | Se acepta: es una dirección privada |
+| B-5b | Escribir `http://10.0.0.1.example.com` | Se rechaza: parece una IP privada, pero es un dominio público cualquiera |
+| B-5c | Escribir `melora.example.com`, sin `https://` | Se acepta y se completa como `https://`, nunca como HTTP |
 | B-6 | Volver a `https://melora.example.com`, usuario `joel`, contraseña incorrecta | Error de credenciales, sin decir cuál de los dos campos falla |
 | B-7 | Entrar con `joel` / `melora` | Entra a Home. La versión del servidor solo se ve ya dentro (`D-23`) |
 | B-8 | Marcar "recordar dispositivo" antes de entrar | Se acepta; no cambia nada visible hasta Ajustes → Cuenta, donde aparece la sesión |
@@ -161,6 +163,7 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | G-9 | Importar con "descargar lo que falte" desactivado | No encola descargas: solo crea la playlist con lo que ya hay |
 | G-10 | Importar `https://open.spotify.com/playlist/PROVIDERDOWN000000000` | Estado de proveedor no disponible, explicado y con reintento (`D-40`) |
 | G-11 | Pegar un enlace que no sea de Spotify | Se trata como búsqueda normal, sin ofrecer importar |
+| G-12 | En la pantalla de importar, escribir cualquier cosa que no sea un enlace y pulsar "Look up playlist" | Avisa bajo el campo y no arranca nada |
 
 ---
 
@@ -206,10 +209,10 @@ Mientras no llegue un **APROBADO** explícito, M1 no empieza.
 En el commit de entrega:
 
 - `flutter analyze` — sin avisos.
-- `flutter test` — 403 pruebas en verde, incluidas las de navegación que
+- `flutter test` — 409 pruebas en verde, incluidas las de navegación que
   comprueban que **todas** las rutas de los dos shells abren su pantalla.
-- Revisión de código de M0 — hallazgos y qué se hizo con cada uno en
-  `m0-visual-rework.md` §7.
+- Revisión de código y auditoría de seguridad de M0 — hallazgos y qué se hizo
+  con cada uno en `m0-visual-rework.md` §7 y §8.
 
 Ninguna de esas pruebas sustituye a este guion: cubren lógica y estructura, no
 la sensación de usar la app.

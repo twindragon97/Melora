@@ -23,7 +23,7 @@ void main() {
         kind: TrackListKind.playlist,
         title: 'Demo',
         trackIds: trackIds,
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: rolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );

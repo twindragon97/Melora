@@ -13,7 +13,9 @@ import 'package:melora_client/domain/download.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/catalog_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 
 void main() {
@@ -33,6 +35,14 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    // El solicitante sale de la sesión iniciada, no de una constante.
+    container
+        .read(sessionControllerProvider.notifier)
+        .signIn(
+          username: mock_users.mockUsername,
+          password: mock_users.mockPassword,
+          rememberDevice: false,
+        );
   });
 
   DownloadsController controller() =>
@@ -75,7 +85,7 @@ void main() {
       controller().requestDownload('track-thunder');
 
       expect(controller().requestsForTrack('track-thunder'), hasLength(1));
-      expect(catalog().requestersOf('track-thunder'), <String>{'joel'});
+      expect(catalog().requestersOf('track-thunder'), <String>{'user-joel'});
     });
 
     test('pedir una pista que ya descarga otro usuario no crea un trabajo '
@@ -86,7 +96,9 @@ void main() {
         catalog().globalAvailabilityOf('track-fade-to-black'),
         Availability.downloading,
       );
-      expect(catalog().requestersOf('track-fade-to-black'), <String>{'marta'});
+      expect(catalog().requestersOf('track-fade-to-black'), <String>{
+        'user-marta',
+      });
 
       controller().requestDownload('track-fade-to-black');
 
@@ -97,13 +109,13 @@ void main() {
         Availability.downloading,
       );
       expect(catalog().requestersOf('track-fade-to-black'), <String>{
-        'marta',
-        'joel',
+        'user-marta',
+        'user-joel',
       });
 
       final List<TrackListItem> items = catalog().buildTrackListItems(
         trackIds: const <String>['track-fade-to-black'],
-        viewerUserId: 'joel',
+        viewerUserId: 'user-joel',
         viewerPermissions: const <Permission>{},
         likedTrackIds: const <String>{},
       );
@@ -222,7 +234,7 @@ void main() {
       );
 
       // Un solo trabajo global.
-      expect(catalog().requestersOf('shared-track'), <String>{'joel'});
+      expect(catalog().requestersOf('shared-track'), <String>{'user-joel'});
       // Dos relaciones (una por bulk).
       expect(controller().requestsForTrack('shared-track'), hasLength(2));
 
@@ -286,7 +298,7 @@ void main() {
       // ...pero la de album-a sigue viva, y el interés global del usuario
       // NO se cancela.
       expect(controller().requestsForTrack('shared-track'), hasLength(1));
-      expect(catalog().requestersOf('shared-track'), <String>{'joel'});
+      expect(catalog().requestersOf('shared-track'), <String>{'user-joel'});
       expect(
         catalog().globalAvailabilityOf('shared-track'),
         isNot(Availability.notAvailable),
@@ -318,14 +330,16 @@ void main() {
       // track-fade-to-black: global downloading, solicitada por marta.
       controller().requestDownload('track-fade-to-black');
       expect(catalog().requestersOf('track-fade-to-black'), <String>{
-        'marta',
-        'joel',
+        'user-marta',
+        'user-joel',
       });
 
       controller().cancelRequest('track-fade-to-black');
 
       expect(controller().requestsForTrack('track-fade-to-black'), isEmpty);
-      expect(catalog().requestersOf('track-fade-to-black'), <String>{'marta'});
+      expect(catalog().requestersOf('track-fade-to-black'), <String>{
+        'user-marta',
+      });
       expect(
         catalog().globalAvailabilityOf('track-fade-to-black'),
         Availability.downloading,
