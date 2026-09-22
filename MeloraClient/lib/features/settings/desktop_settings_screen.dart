@@ -1,0 +1,387 @@
+/// Ajustes de escritorio, copiados del prototipo (D:L613-660): tarjeta de
+/// perfil con las cifras del servidor, grupos de filas y "Sign out".
+///
+/// En escritorio **no hay pantalla de perfil** (`D-20`): el avatar de la barra
+/// de título trae aquí. Por eso esta pantalla reúne lo que en móvil está
+/// repartido entre Perfil y Ajustes: la cuenta y sus subvistas, Last.fm, el
+/// servidor, la administración (solo con permisos, `D-05`) y las
+/// preferencias. Las subvistas son las mismas del móvil.
+///
+/// Lo que no existe tampoco aquí (§9.4): FLAC, copias offline, perfil público,
+/// "Share what I play", avisos de lanzamientos. Cada ajuste vive en un solo
+/// sitio (el idioma, en Appearance).
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/routing/routes.dart';
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_typography.dart';
+import '../../app/theme/melora_shell.dart';
+import '../../domain/admin.dart';
+import '../../domain/lastfm.dart';
+import '../../domain/user.dart';
+import '../../mock/mock_clock.dart';
+import '../../state/admin_controller.dart';
+import '../../state/catalog_controller.dart';
+import '../../state/lastfm_controller.dart';
+import '../../state/library_controller.dart';
+import '../../state/preferences_controller.dart';
+import '../../state/session_controller.dart';
+import '../../ui/hoverable.dart';
+import '../../ui/settings_group.dart';
+import '../../ui/strings/app_strings.dart';
+import '../profile/profile_screen.dart'
+    show canAdministerInstance, countLiveJobs, serverHost, serverStats;
+
+class DesktopSettingsScreen extends ConsumerWidget {
+  const DesktopSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SessionState session = ref.watch(sessionControllerProvider);
+    final Map<Preference, bool> prefs = ref.watch(
+      preferencesControllerProvider,
+    );
+    final PreferencesController preferences = ref.read(
+      preferencesControllerProvider.notifier,
+    );
+    final bool isLastFmLinked =
+        ref.watch(lastFmControllerProvider).linkState == LastFmLinkState.linked;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(30, 26, 30, 40),
+      children: <Widget>[
+        Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  AppStrings.navSettings,
+                  style: AppTypography.desktopPageTitle.copyWith(
+                    fontSize: 28,
+                    letterSpacing: -1,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const _ProfileCard(),
+                const SizedBox(height: 24),
+                SettingsGroup(
+                  shell: MeloraShell.desktop,
+                  title: AppStrings.desktopSettingsAccount,
+                  rows: <SettingsRow>[
+                    SettingsRow.navigable(
+                      label: AppStrings.profileEditProfile,
+                      subtitle: AppStrings.editProfileLead,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('profile')),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.profileAccount,
+                      subtitle: AppStrings.accountLead,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('account')),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.profileAppearance,
+                      subtitle: AppStrings.appearanceLead,
+                      value: AppStrings.appearanceThemeDark,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('appearance')),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.profileNotifications,
+                      subtitle: AppStrings.notificationsLead,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('notifications')),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.profilePrivacy,
+                      subtitle: AppStrings.privacyLead,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('privacy')),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.lastFmTitle,
+                      value: isLastFmLinked
+                          ? AppStrings.profileLastFmConnected
+                          : AppStrings.profileLastFmNotConnected,
+                      onTap: () =>
+                          context.go(Routes.settingsLinkedAccountsLastFm),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.profileHelp,
+                      subtitle: AppStrings.helpLead,
+                      onTap: () => context.go(Routes.settingsSection('help')),
+                    ),
+                  ],
+                ),
+                if (canAdministerInstance(session.permissions)) ...<Widget>[
+                  const SizedBox(height: 24),
+                  const _AdminGroup(),
+                ],
+                const SizedBox(height: 24),
+                SettingsGroup(
+                  shell: MeloraShell.desktop,
+                  title: AppStrings.settingsPlayback,
+                  rows: <SettingsRow>[
+                    SettingsRow.toggle(
+                      label: AppStrings.settingsGaplessPlayback,
+                      toggleValue: prefs[Preference.gaplessPlayback]!,
+                      onToggleChanged: (_) =>
+                          preferences.toggle(Preference.gaplessPlayback),
+                    ),
+                    const SettingsRow.value(
+                      label: AppStrings.settingsStreamingQuality,
+                      value: AppStrings.settingsStreamingQualityAuto,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                SettingsGroup(
+                  shell: MeloraShell.desktop,
+                  title: AppStrings.settingsGeneral,
+                  rows: <SettingsRow>[
+                    SettingsRow.navigable(
+                      label: AppStrings.navDownloads,
+                      subtitle: AppStrings.savedToServerNotYourDevice(
+                        MeloraShell.desktop,
+                      ),
+                      onTap: () => context.go(Routes.downloads),
+                    ),
+                    SettingsRow.navigable(
+                      label: AppStrings.settingsDemoStates,
+                      subtitle: AppStrings.settingsDemoStatesHint,
+                      onTap: () =>
+                          context.go(Routes.settingsSection('demo-states')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _SignOutButton(
+                    onTap: () {
+                      ref.read(sessionControllerProvider.notifier).signOut();
+                      context.go(Routes.login);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Tarjeta de perfil (D:L617-630): avatar de 62 px, nombre, línea de
+/// antigüedad y las cifras del servidor.
+class _ProfileCard extends ConsumerWidget {
+  const _ProfileCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SessionState session = ref.watch(sessionControllerProvider);
+    final User? user = session.user;
+    final String name = user?.displayName ?? '';
+    ref.watch(libraryControllerProvider);
+    final int liked = ref
+        .read(libraryControllerProvider.notifier)
+        .likedTrackCount;
+    final List<(String, String)> stats = session.server == null
+        ? const <(String, String)>[]
+        : serverStats(
+            ref,
+            server: session.server!,
+            sessionCount: session.activeSessions.length,
+            showInstanceStats: session.permissions.contains(
+              Permission.serverSettingsRead,
+            ),
+          );
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Wrap(
+        spacing: 18,
+        runSpacing: 16,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Container(
+            width: 62,
+            height: 62,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: AppGradients.avatarProfile,
+            ),
+            child: Text(
+              name.isEmpty ? '' : name[0].toUpperCase(),
+              style: AppTypography.coverInitials.copyWith(fontSize: 23),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  name,
+                  style: AppTypography.subTitle.copyWith(
+                    fontSize: 20,
+                    letterSpacing: -0.6,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                if (user != null)
+                  Text(
+                    AppStrings.profileMeta(user.memberSince.year, liked),
+                    style: AppTypography.caption,
+                  ),
+                if (session.server != null) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Text(
+                    serverHost(session.server!.url),
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.success,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (int i = 0; i < stats.length; i++) ...<Widget>[
+                if (i != 0) const SizedBox(width: 22),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      stats[i].$1,
+                      style: AppTypography.sectionTitle.copyWith(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      stats[i].$2,
+                      style: AppTypography.caption.copyWith(fontSize: 11),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Administración del servidor, con los mismos datos que el bloque ámbar del
+/// perfil móvil.
+class _AdminGroup extends ConsumerWidget {
+  const _AdminGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AdminState admin = ref.watch(adminControllerProvider);
+    final int pendingInvites = admin.invitations
+        .where((Invitation i) => i.isPendingAt(MockClock.now))
+        .length;
+    final int liveJobs = countLiveJobs(
+      admin.globalDownloadQueue,
+      ref.watch(catalogControllerProvider).globalAvailability,
+    );
+    final int configured = admin.providers
+        .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
+        .length;
+
+    return SettingsGroup(
+      shell: MeloraShell.desktop,
+      title: AppStrings.profileAdminTitle,
+      rows: <SettingsRow>[
+        SettingsRow.navigable(
+          label: AppStrings.adminUsersTitle,
+          subtitle: AppStrings.adminUsersSub(
+            admin.managedUsers.length,
+            pendingInvites,
+          ),
+          onTap: () => context.go(Routes.adminSection('users')),
+        ),
+        SettingsRow.navigable(
+          label: AppStrings.adminQueueTitle,
+          subtitle: liveJobs == 0
+              ? AppStrings.adminQueueIdle
+              : AppStrings.adminQueueSub(liveJobs),
+          onTap: () => context.go(Routes.adminSection('queue')),
+        ),
+        SettingsRow.navigable(
+          label: AppStrings.adminStorageTitle,
+          subtitle: AppStrings.adminStorageSub(admin.storage),
+          onTap: () => context.go(Routes.adminSection('storage')),
+        ),
+        SettingsRow.navigable(
+          label: AppStrings.adminSourcesTitle,
+          subtitle: AppStrings.adminSourcesSub(
+            configured,
+            admin.providers.length,
+          ),
+          onTap: () => context.go(Routes.adminSection('providers')),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Sign out" (D:L658): rojo suave, alineado a la izquierda.
+class _SignOutButton extends StatelessWidget {
+  const _SignOutButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Hoverable(
+      onTap: onTap,
+      builder: (bool hovered) => Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        decoration: BoxDecoration(
+          color: AppColors.tint(AppColors.error, hovered ? 0.16 : 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.destructiveBorder),
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            AppStrings.settingsSignOut,
+            style: AppTypography.button.copyWith(
+              fontSize: 13.5,
+              color: AppColors.errorLight,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

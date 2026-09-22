@@ -271,32 +271,12 @@ class _ServerCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<(String, String)> stats;
-    if (showInstanceStats) {
-      final StorageStats storage = ref.watch(adminControllerProvider).storage;
-      stats = <(String, String)>[
-        (
-          AppStrings.compactCount(storage.trackCount),
-          AppStrings.profileStatTracks,
-        ),
-        (
-          AppStrings.compactCount(storage.albumCount),
-          AppStrings.profileStatAlbums,
-        ),
-        (
-          AppStrings.adminStorageBytes(
-            storage.audioBytes + storage.artworkBytes,
-          ),
-          AppStrings.profileStatOnDisk,
-        ),
-      ];
-    } else {
-      stats = <(String, String)>[
-        if (server.serverVersion != null)
-          (server.serverVersion!, AppStrings.profileStatVersion),
-        ('$sessionCount', AppStrings.profileStatDevices),
-      ];
-    }
+    final List<(String, String)> stats = serverStats(
+      ref,
+      server: server,
+      sessionCount: sessionCount,
+      showInstanceStats: showInstanceStats,
+    );
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -607,4 +587,40 @@ class _ProfileRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Cifras de la tarjeta del servidor, como pares (valor, rótulo).
+///
+/// Las de instancia ("12,480 tracks · 186 albums · 1.2 TB") solo las ve quien
+/// puede leer los ajustes del servidor (`D-03`, §9.2); el resto ve la versión
+/// y sus propias sesiones. La comparten el perfil móvil y los ajustes de
+/// escritorio.
+List<(String, String)> serverStats(
+  WidgetRef ref, {
+  required ServerInfo server,
+  required int sessionCount,
+  required bool showInstanceStats,
+}) {
+  if (showInstanceStats) {
+    final StorageStats storage = ref.watch(adminControllerProvider).storage;
+    return <(String, String)>[
+      (
+        AppStrings.compactCount(storage.trackCount),
+        AppStrings.profileStatTracks,
+      ),
+      (
+        AppStrings.compactCount(storage.albumCount),
+        AppStrings.profileStatAlbums,
+      ),
+      (
+        AppStrings.adminStorageBytes(storage.audioBytes + storage.artworkBytes),
+        AppStrings.profileStatOnDisk,
+      ),
+    ];
+  }
+  return <(String, String)>[
+    if (server.serverVersion != null)
+      (server.serverVersion!, AppStrings.profileStatVersion),
+    ('$sessionCount', AppStrings.profileStatDevices),
+  ];
 }

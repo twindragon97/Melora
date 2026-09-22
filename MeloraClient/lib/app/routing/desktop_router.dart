@@ -28,6 +28,7 @@ import '../../features/onboarding/desktop_onboarding_frame.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/onboarding/splash_screen.dart';
 import '../../features/playlists/playlist_editor_screen.dart';
+import '../../features/settings/desktop_settings_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/shell/desktop_shell.dart';
 import '../../features/spotify_import/spotify_import_screen.dart';
@@ -196,7 +197,7 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.settings,
-            builder: (_, _) => const SettingsScreen(),
+            builder: (_, _) => const DesktopSettingsScreen(),
           ),
           GoRoute(
             path: Routes.settingsLinkedAccountsLastFm,
@@ -210,7 +211,7 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.admin,
-            builder: (_, _) => const AdminScreen(section: 'index'),
+            builder: (_, _) => const DesktopSettingsScreen(),
           ),
           GoRoute(
             path: Routes.adminSectionPattern,

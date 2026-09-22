@@ -6,15 +6,19 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../app/theme/melora_shell.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/desktop_page.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 
-class SubPage extends StatelessWidget {
+class SubPage extends ConsumerWidget {
   const SubPage({
     required this.title,
     required this.children,
@@ -38,7 +42,45 @@ class SubPage extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Escritorio: márgenes de página del prototipo, ancho máximo de 860 px
+    // como sus Ajustes (D:L614) y título de 28 px sin botón atrás, que en
+    // escritorio vive en la barra de título.
+    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
+      final List<Widget> desktopBlocks = <Widget>[
+        Text(
+          title,
+          style: AppTypography.desktopPageTitle.copyWith(
+            fontSize: 28,
+            letterSpacing: -1,
+          ),
+        ),
+        if (isAdmin)
+          const Align(alignment: Alignment.centerLeft, child: AdminBadge()),
+        if (lead != null) Text(lead!, style: AppTypography.body),
+        ...children,
+      ];
+      return ListView(
+        padding: desktopPagePadding,
+        children: <Widget>[
+          Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (int i = 0; i < desktopBlocks.length; i++) ...<Widget>[
+                    if (i != 0) SizedBox(height: gap + 4),
+                    desktopBlocks[i],
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final List<Widget> blocks = <Widget>[
       PageHeader(title: title, small: !largeTitle),
       if (isAdmin)

@@ -993,6 +993,7 @@ abstract final class AppStrings {
   static const String desktopFactFormat = 'Format';
   static const String desktopFactQuality = 'Quality';
   static const String desktopMute = 'Mute';
+  static const String desktopSettingsAccount = 'Account';
 
   static const String desktopDownloadsSpeed = 'Speed';
   static String desktopQueuePosition(int position) => '#$position in queue';
