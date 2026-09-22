@@ -1,0 +1,165 @@
+// Cada ruta de los dos shells construye su pantalla, también entrando por
+// enlace directo con un id (`D-17`). Sin esto, una ruta rota solo se descubre
+// pulsando en la app.
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/routing/desktop_router.dart';
+import 'package:melora_client/app/routing/mobile_router.dart';
+import 'package:melora_client/app/routing/routes.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/mock/mock_users.dart' as mock_users;
+import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/import_controller.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+
+/// Rutas comunes a los dos shells, con ids reales del mock.
+const List<String> _sharedRoutes = <String>[
+  Routes.home,
+  Routes.search,
+  Routes.library,
+  Routes.libraryPlaylists,
+  Routes.libraryAlbums,
+  Routes.libraryArtists,
+  Routes.libraryLiked,
+  Routes.libraryHistory,
+  Routes.downloads,
+  Routes.settings,
+  Routes.settingsLinkedAccountsLastFm,
+  Routes.importSpotify,
+  Routes.playlistNew,
+  '/album/album-acdc-back-in-black',
+  '/artist/artist-acdc',
+  '/playlist/playlist-rock-classics',
+  '/playlist/playlist-rock-classics/edit',
+  '/mix/mix-daily-1',
+  '/downloads/pick/track-master-of-puppets',
+  '/settings/profile',
+  '/settings/account',
+  '/settings/appearance',
+  '/settings/notifications',
+  '/settings/privacy',
+  '/settings/help',
+  '/settings/demo-states',
+  '/admin/users',
+  '/admin/queue',
+  '/admin/storage',
+  '/admin/providers',
+];
+
+/// Solo en móvil: el perfil y las pantallas completas de reproducción
+/// (`D-20`: en escritorio el avatar lleva a Ajustes y el reproductor es el
+/// panel derecho).
+const List<String> _mobileOnlyRoutes = <String>[
+  Routes.profile,
+  Routes.player,
+  Routes.queue,
+];
+
+/// Sin esto, el motor de pruebas mide el texto con su fuente cuadrada, mucho
+/// más ancha que Plus Jakarta Sans, y las etiquetas parten en dos líneas.
+Future<void> _loadFonts() async {
+  final FontLoader jakarta = FontLoader('PlusJakartaSans');
+  for (final FileSystemEntity file in Directory('assets/fonts').listSync()) {
+    if (!file.path.endsWith('.ttf')) {
+      continue;
+    }
+    final Uint8List bytes = File(file.path).readAsBytesSync();
+    jakarta.addFont(Future<ByteData>.value(ByteData.view(bytes.buffer)));
+  }
+  await jakarta.load();
+}
+
+ProviderContainer _signedIn(MeloraShell shell) {
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      downloadTickSchedulerProvider.overrideWithValue((_, _) {}),
+      importSchedulerProvider.overrideWithValue((_, _) {}),
+    ],
+  );
+  container
+      .read(sessionControllerProvider.notifier)
+      .signIn(
+        username: mock_users.mockUsername,
+        password: mock_users.mockPassword,
+        rememberDevice: true,
+      );
+  return container;
+}
+
+Future<GoRouter> _pumpRoute(
+  WidgetTester tester,
+  MeloraShell shell,
+  String location,
+) async {
+  final bool desktop = shell == MeloraShell.desktop;
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = desktop
+      ? const Size(1440, 900)
+      : const Size(412, 915);
+  addTearDown(tester.view.reset);
+
+  final ProviderContainer container = _signedIn(shell);
+  addTearDown(container.dispose);
+  final GoRouter router = desktop ? buildDesktopRouter() : buildMobileRouter();
+  addTearDown(router.dispose);
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: desktop ? MeloraTheme.desktop() : MeloraTheme.mobile(),
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pump(const Duration(seconds: 3));
+  router.go(location);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  return router;
+}
+
+void main() {
+  setUpAll(_loadFonts);
+
+  for (final MeloraShell shell in MeloraShell.values) {
+    final List<String> routes = <String>[
+      ..._sharedRoutes,
+      if (shell == MeloraShell.mobile) ..._mobileOnlyRoutes,
+    ];
+    group('${shell.name}: todas las rutas construyen su pantalla', () {
+      for (final String location in routes) {
+        testWidgets(location, (WidgetTester tester) async {
+          final GoRouter router = await _pumpRoute(tester, shell, location);
+          expect(tester.takeException(), isNull);
+          // La sesión está iniciada, así que nada debe redirigir fuera.
+          expect(
+            router.routerDelegate.currentConfiguration.uri.toString(),
+            location,
+          );
+        });
+      }
+    });
+  }
+
+  testWidgets('escritorio: /profile no existe (D-20)', (
+    WidgetTester tester,
+  ) async {
+    await _pumpRoute(tester, MeloraShell.desktop, Routes.profile);
+    // go_router enseña su pantalla de error, no una pantalla de perfil.
+    expect(find.textContaining('no route', findRichText: true), findsWidgets);
+  });
+}
