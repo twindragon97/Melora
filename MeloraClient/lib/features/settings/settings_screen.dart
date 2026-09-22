@@ -81,28 +81,12 @@ class SettingsScreen extends ConsumerWidget {
               ),
               onTap: () => context.go(Routes.downloads),
             ),
-            SettingsRow.toggle(
-              label: AppStrings.notificationsDownloadFinished,
-              subtitle: AppStrings.notificationsDownloadFinishedSub,
-              toggleValue: prefs[Preference.notifyDownloadFinished]!,
-              onToggleChanged: (_) =>
-                  preferences.toggle(Preference.notifyDownloadFinished),
-            ),
           ],
         ),
         SettingsGroup(
           shell: MeloraShell.mobile,
           title: AppStrings.settingsGeneral,
           rows: <SettingsRow>[
-            // Visible pero deshabilitado: M0 entrega solo inglés y el
-            // catálogo de textos está preparado para añadir idiomas
-            // después (§9.3 y §13.2).
-            SettingsRow.navigable(
-              label: AppStrings.settingsLanguage,
-              value: AppStrings.settingsLanguageEnglish,
-              onTap: () {},
-              disabledReason: AppStrings.settingsLanguageDisabledHint,
-            ),
             SettingsRow.navigable(
               label: AppStrings.settingsDemoStates,
               subtitle: AppStrings.settingsDemoStatesHint,
@@ -350,6 +334,9 @@ class _AppearanceView extends ConsumerWidget {
               label: AppStrings.appearanceTheme,
               value: AppStrings.appearanceThemeDark,
             ),
+            // Único selector de idioma de la app, visible pero deshabilitado:
+            // M0 entrega solo inglés y el catálogo de textos está preparado
+            // para añadir idiomas después (§9.3 y §13.2).
             SettingsRow.navigable(
               label: AppStrings.settingsLanguage,
               value: AppStrings.settingsLanguageEnglish,

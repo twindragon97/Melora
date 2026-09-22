@@ -204,4 +204,32 @@ void main() {
     expect(find.textContaining('FLAC'), findsNothing);
     expect(find.text('Keep offline copies'), findsNothing);
   });
+
+  testWidgets('el selector de idioma solo está en Appearance', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = _signedIn();
+    await _pump(tester, container, const SettingsScreen());
+    expect(find.text(AppStrings.settingsLanguage), findsNothing);
+    await _pump(
+      tester,
+      container,
+      const SettingsSectionScreen(section: 'appearance'),
+    );
+    expect(find.text(AppStrings.settingsLanguage), findsOneWidget);
+  });
+
+  testWidgets('"Download finished" solo está en Notifications', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = _signedIn();
+    await _pump(tester, container, const SettingsScreen());
+    expect(find.text(AppStrings.notificationsDownloadFinished), findsNothing);
+    await _pump(
+      tester,
+      container,
+      const SettingsSectionScreen(section: 'notifications'),
+    );
+    expect(find.text(AppStrings.notificationsDownloadFinished), findsOneWidget);
+  });
 }
