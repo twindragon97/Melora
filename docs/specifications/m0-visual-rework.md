@@ -138,6 +138,9 @@ Diferencias con el prototipo que son **deliberadas**, por decisión ya tomada:
   (petición del owner, 2026-09-22): el idioma, visible pero deshabilitado,
   solo en Appearance, y "Download finished" solo en Notifications, aunque el
   prototipo repite ambos en Settings.
+- Mini-player: la barra de progreso se separa 12 px de los lados y 9 px del
+  borde inferior, con extremos redondeados; el prototipo la lleva de borde a
+  borde (petición del owner, 2026-09-22).
 - Administración: sin "Library and scanning" (`D-16`) ni copias de seguridad.
 - Last.fm: las ventajas son las de `D-14`; sin atribución hasta que se
   verifique el texto oficial (`D-50`).

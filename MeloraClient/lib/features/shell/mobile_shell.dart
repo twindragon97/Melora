@@ -380,7 +380,13 @@ class _MiniPlayer extends ConsumerWidget {
                 ],
               ),
             ),
-            ProgressStrip(fraction: progress),
+            // El prototipo la lleva de borde a borde; por petición del owner
+            // (2026-09-22) se separa de los lados con el mismo margen que el
+            // contenido y el mismo aire por debajo que por encima.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 9),
+              child: ProgressStrip(fraction: progress),
+            ),
           ],
         ),
       ),

@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../app/theme/app_gradients.dart';
 
 /// Barra fina de progreso del mini-player (M:L703): pista translúcida a todo
-/// el ancho y relleno con degradado que crece desde la izquierda.
+/// el ancho que se le dé y relleno con degradado que crece desde la izquierda,
+/// con los extremos redondeados.
 class ProgressStrip extends StatelessWidget {
   const ProgressStrip({required this.fraction, this.height = 3, super.key});
 
@@ -18,13 +19,16 @@ class ProgressStrip extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       height: height,
-      child: ColoredBox(
-        color: const Color(0x14FFFFFF),
-        child: FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: fraction.clamp(0.0, 1.0),
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: AppGradients.progress),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(height),
+        child: ColoredBox(
+          color: const Color(0x14FFFFFF),
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: fraction.clamp(0.0, 1.0),
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: AppGradients.progress),
+            ),
           ),
         ),
       ),
