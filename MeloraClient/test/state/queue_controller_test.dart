@@ -240,4 +240,23 @@ void main() {
       expect(state().trackIds, afterFirst);
     });
   });
+
+  // Regresión: con el aleatorio ya activo, "Play" en otra lista la cargaba en
+  // orden, porque `setShuffle(true)` no hacía nada con el interruptor ya
+  // encendido.
+  test('setQueue con el aleatorio activo baraja la cola nueva', () {
+    controller().setQueue(<String>['x', 'y']);
+    controller().setShuffle(true);
+
+    final List<String> ordered = <String>[for (int i = 0; i < 12; i++) 't$i'];
+    controller().setQueue(ordered);
+
+    expect(state().trackIds, isNot(ordered));
+    expect(state().trackIds.toSet(), ordered.toSet());
+    expect(state().currentIndex, 0);
+
+    // Al apagarlo vuelve el orden de la lista.
+    controller().setShuffle(false);
+    expect(state().trackIds, ordered);
+  });
 }

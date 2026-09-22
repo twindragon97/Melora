@@ -99,6 +99,18 @@ class QueueController extends Notifier<QueueState> {
       playingFromLabel: fromLabel,
       playingFromRouteTarget: fromRouteTarget,
     );
+    // Con el aleatorio ya activo, una cola nueva llega barajada entera (sin
+    // fijar la primera pista) y se guarda su orden para poder deshacerlo.
+    // Antes llegaba en orden y `setShuffle(true)` no hacía nada porque el
+    // interruptor ya estaba encendido.
+    if (_shuffleEnabled && copy.isNotEmpty) {
+      _orderBeforeShuffle = copy;
+      state = state.copyWith(currentIndex: -1);
+      state = state.copyWith(
+        trackIds: _shuffledKeepingCurrentInPlace(),
+        currentIndex: 0,
+      );
+    }
   }
 
   /// Inserta [trackId] justo detrás de la pista actual ("Play next"). Si la

@@ -149,6 +149,10 @@ Diferencias con el prototipo que son **deliberadas**, por decisión ya tomada:
   de los cuadrados y círculos del prototipo, con el mismo estado activo
   (contorno blanco de 2 px y relleno de degradado azul-rosa) (petición del
   owner, 2026-09-22).
+- Hero de listas: "Download all" desaparece si no tiene nada que pedir, y
+  "Shuffle" es un interruptor (el mismo aleatorio del reproductor) que decide
+  el orden de "Play", en lugar de una acción que reproduce barajado
+  (petición del owner, 2026-09-22).
 - Administración: sin "Library and scanning" (`D-16`) ni copias de seguridad.
 - Last.fm: las ventajas son las de `D-14`; sin atribución hasta que se
   verifique el texto oficial (`D-50`).

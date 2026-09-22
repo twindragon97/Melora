@@ -225,21 +225,26 @@ class DetailScaffold extends ConsumerWidget {
             buttons: <Widget>[
               Expanded(child: PlayButton(list: list)),
               const SizedBox(width: 10),
+              // Interruptor, no acción: es el mismo aleatorio del reproductor y
+              // decide en qué orden suena "Play".
               HeroSquareButton(
                 icon: Icons.shuffle_rounded,
                 tooltip: AppStrings.albumShuffle,
-                onPressed: list.items.isEmpty
-                    ? null
-                    : () => playList(ref, list, shuffle: true),
+                active: ref.watch(playbackControllerProvider).shuffle,
+                onPressed: () => ref
+                    .read(playbackControllerProvider.notifier)
+                    .toggleShuffle(),
               ),
-              const SizedBox(width: 10),
-              HeroSquareButton(
-                icon: Icons.download_rounded,
-                tooltip: AppStrings.albumDownloadAll,
-                onPressed: list.items.isEmpty
-                    ? null
-                    : () => downloadAll(ref, list),
-              ),
+              // Sin nada que pedir (todo en el servidor, o solo pistas que
+              // esperan elección o reintento) el botón no aparece.
+              if (hasSomethingToDownload(list)) ...<Widget>[
+                const SizedBox(width: 10),
+                HeroSquareButton(
+                  icon: Icons.download_rounded,
+                  tooltip: AppStrings.albumDownloadAll,
+                  onPressed: () => downloadAll(ref, list),
+                ),
+              ],
               for (final Widget button in extraButtons) ...<Widget>[
                 const SizedBox(width: 10),
                 button,
@@ -552,18 +557,18 @@ class PlayButton extends ConsumerWidget {
       size: ButtonSize.medium,
       cyan: true,
       shell: MeloraShell.mobile,
-      onPressed: list.items.isEmpty
-          ? null
-          : () => playList(ref, list, shuffle: false),
+      onPressed: list.items.isEmpty ? null : () => playList(ref, list),
     );
   }
 }
 
-/// Reproduce las pistas **disponibles** de una lista, en orden o barajadas.
+/// Reproduce las pistas **disponibles** de una lista, en orden o barajadas
+/// según el interruptor de aleatorio (el del hero y el del reproductor son el
+/// mismo). `QueueController.setQueue` baraja la cola nueva si está activo.
 ///
 /// Las que no están en el servidor se saltan: reproducir no descarga nada
 /// (`D-09`). Si no hay ninguna disponible, se dice.
-void playList(WidgetRef ref, TrackList list, {required bool shuffle}) {
+void playList(WidgetRef ref, TrackList list) {
   final List<String> playableIds = <String>[
     for (final TrackListItem item in list.items)
       if (item.availability == Availability.available) item.track.id,
@@ -584,9 +589,6 @@ void playList(WidgetRef ref, TrackList list, {required bool shuffle}) {
   final PlaybackController playback = ref.read(
     playbackControllerProvider.notifier,
   );
-  if (shuffle != ref.read(playbackControllerProvider).shuffle) {
-    playback.toggleShuffle();
-  }
   playback.playTrack(
     ref.read(queueControllerProvider.notifier).nowPlayingTrackId!,
     fromLabel: list.title,
@@ -817,3 +819,19 @@ void showAddToPlaylistSheet(
     ],
   );
 }
+
+/// Si "Download all" tiene algo que hacer en [list]: alguna pista que no está
+/// en el servidor o que ya viene de camino (a la que se adjuntaría). Las
+/// disponibles no necesitan nada y las que esperan elección o reintento exigen
+/// una acción propia (`D-82` §2), así que por sí solas no cuentan.
+bool hasSomethingToDownload(TrackList list) => list.items.any(
+  (TrackListItem item) => switch (item.availability) {
+    Availability.notAvailable ||
+    Availability.queued ||
+    Availability.downloading ||
+    Availability.matching => true,
+    Availability.available ||
+    Availability.needsPick ||
+    Availability.failed => false,
+  },
+);
