@@ -1,6 +1,6 @@
 # M0 — Repaso visual del móvil
 
-Fecha: 2026-09-17 · Estado: **en curso desde el 2026-09-21**
+Fecha: 2026-09-17 · Estado: **móvil rehecho el 2026-09-22, pendiente de revisión del owner**
 `M0.status` = `REWORK_REQUIRED` · `UI_GATE` = `PENDING`
 
 El owner probó M0 en Android el 2026-09-17 y lo rechazó visualmente:
@@ -121,3 +121,29 @@ error a doble escala.
 
 - **Fuente:** empaquetar Plus Jakarta Sans. Hecho.
 - **Portadas:** iguales que el prototipo, no carátulas reales ni generadas.
+
+## 6. Resultado (2026-09-22)
+
+Todas las pantallas móviles se rehicieron leyendo el HTML (commits `141015a` y
+`90a254e`) y se comprobaron en el emulador Android. `flutter analyze` sin
+avisos; 300 tests en verde, incluido un test de humo que construye cada
+pantalla rehecha en un móvil de 412×915 sin desbordamientos.
+
+Diferencias con el prototipo que son **deliberadas**, por decisión ya tomada:
+
+- Perfil: las cifras de instancia solo las ve quien puede leer ajustes del
+  servidor (`D-03`); no existe "This device" (`D-04`).
+- Ajustes y subvistas: sin FLAC, copias offline, avisos de lanzamientos, perfil
+  público ni "Share what I play" (§9.4). Idioma visible pero deshabilitado.
+- Administración: sin "Library and scanning" (`D-16`) ni copias de seguridad.
+- Last.fm: las ventajas son las de `D-14`; sin atribución hasta que se
+  verifique el texto oficial (`D-50`).
+- Importación de Spotify y editor de playlists no existen en el prototipo
+  móvil: se componen con sus piezas (cabecera, cajas de campo, grupos, filas).
+
+Errores encontrados y corregidos por el camino: cuatro textos con la variable
+perdida ("Listener since ", " match"…), invitaciones caducadas contadas como
+pendientes, e iniciales visibles detrás del ecualizador de la pista que suena.
+
+**Siguiente paso:** el owner revisa el móvil en Android. El escritorio no se
+empieza hasta que lo apruebe (§4).
