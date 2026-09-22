@@ -25,6 +25,7 @@ import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
 
@@ -379,25 +380,7 @@ class _MiniPlayer extends ConsumerWidget {
                 ],
               ),
             ),
-            SizedBox(
-              height: 3,
-              child: Stack(
-                children: <Widget>[
-                  const Positioned.fill(
-                    child: ColoredBox(color: Color(0x14FFFFFF)),
-                  ),
-                  FractionallySizedBox(
-                    widthFactor: progress.clamp(0.0, 1.0),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: AppGradients.progress,
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            ProgressStrip(fraction: progress),
           ],
         ),
       ),

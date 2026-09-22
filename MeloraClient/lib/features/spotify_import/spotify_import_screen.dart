@@ -305,6 +305,7 @@ class _Importing extends StatelessWidget {
               color: AppColors.progressTrack,
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
                 widthFactor: fraction.clamp(0.0, 1.0),
                 child: DecoratedBox(
                   decoration: BoxDecoration(gradient: AppGradients.progress),

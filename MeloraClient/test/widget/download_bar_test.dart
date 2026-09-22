@@ -68,4 +68,27 @@ void main() {
     expect(find.byType(FractionallySizedBox), findsNothing);
     expect(find.byType(Text), findsNothing);
   });
+
+  // Regresión: `FractionallySizedBox` centra por defecto y la barra crecía
+  // desde el centro hacia los dos lados.
+  testWidgets('el relleno crece desde el borde izquierdo', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const SizedBox(
+          width: 300,
+          child: DownloadBar(progress: DownloadProgress(percent: 0.25)),
+        ),
+      ),
+    );
+
+    final Finder bar = find.byType(FractionallySizedBox);
+    final Finder fill = find.descendant(
+      of: bar,
+      matching: find.byType(DecoratedBox),
+    );
+    expect(tester.getTopLeft(fill).dx, tester.getTopLeft(bar).dx);
+    expect(tester.getSize(fill).width, closeTo(75, 0.01));
+  });
 }

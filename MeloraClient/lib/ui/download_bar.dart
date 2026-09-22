@@ -41,6 +41,7 @@ class DownloadBar extends StatelessWidget {
                   child: ColoredBox(color: AppColors.progressTrack),
                 ),
                 FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
                   widthFactor: (progress.percent ?? 0).clamp(0.0, 1.0),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
