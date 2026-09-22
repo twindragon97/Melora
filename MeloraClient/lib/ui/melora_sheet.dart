@@ -17,6 +17,10 @@ Future<T?> showMeloraSheet<T>({
 }) {
   return showModalBottomSheet<T>(
     context: context,
+    // En el navegador raíz para que la hoja quede por encima de la barra de
+    // navegación y del mini-player, como en el prototipo. Si se abriera en
+    // el navegador de la pestaña, la barra taparía sus últimas filas.
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.sheetScrim,
@@ -69,6 +73,12 @@ Future<T?> showMeloraSheet<T>({
     },
   );
 }
+
+/// Cierra la hoja abierta con [showMeloraSheet]. Vive en el navegador raíz,
+/// así que un `Navigator.of(context).pop()` con el contexto de la página
+/// cerraría la página en vez de la hoja.
+void closeMeloraSheet(BuildContext context) =>
+    Navigator.of(context, rootNavigator: true).pop();
 
 /// Fila de una hoja (M:L834-841): tarjeta de radio 16 con una portada o icono
 /// a la izquierda, título y subtítulo, y una etiqueta a la derecha.

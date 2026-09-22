@@ -171,7 +171,7 @@ class ProfileScreen extends ConsumerWidget {
           subtitle: AppStrings.profileChangeServerSub,
           destructive: true,
           onTap: () {
-            Navigator.of(context).pop();
+            closeMeloraSheet(context);
             ref.read(sessionControllerProvider.notifier).changeServer();
             context.go(Routes.connect);
           },

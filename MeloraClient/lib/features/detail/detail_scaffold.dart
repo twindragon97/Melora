@@ -689,7 +689,7 @@ void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
         size: ButtonSize.medium,
         shell: MeloraShell.mobile,
         onPressed: () {
-          Navigator.of(context).pop();
+          closeMeloraSheet(context);
           ref
               .read(downloadsControllerProvider.notifier)
               .requestDownload(item.track.id);
@@ -703,7 +703,7 @@ void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
         label: AppStrings.cancel,
         size: ButtonSize.medium,
         shell: MeloraShell.mobile,
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: () => closeMeloraSheet(context),
       ),
     ],
   );
@@ -758,7 +758,7 @@ void showTrackActionSheet(
           title: trackActionLabel(action),
           destructive: action == TrackAction.cancelDownload,
           onTap: () {
-            Navigator.of(context).pop();
+            closeMeloraSheet(context);
             handleTrackAction(context, ref, item, action);
           },
         ),
@@ -797,7 +797,7 @@ void showAddToPlaylistSheet(
             gloss: CoverGloss.none,
           ),
           onTap: () {
-            Navigator.of(context).pop();
+            closeMeloraSheet(context);
             ref
                 .read(libraryControllerProvider.notifier)
                 .addTrackToPlaylist(playlist.id, trackId);
@@ -810,7 +810,7 @@ void showAddToPlaylistSheet(
         title: AppStrings.addToPlaylistCreateNew,
         tag: '+',
         onTap: () {
-          Navigator.of(context).pop();
+          closeMeloraSheet(context);
           context.go(Routes.playlistNew);
         },
       ),

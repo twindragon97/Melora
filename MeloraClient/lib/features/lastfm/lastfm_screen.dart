@@ -185,7 +185,7 @@ class _LinkCard extends ConsumerWidget {
           title: AppStrings.lastFmUnlink,
           destructive: true,
           onTap: () {
-            Navigator.of(context).pop();
+            closeMeloraSheet(context);
             ref.read(lastFmControllerProvider.notifier).unlink();
             ref
                 .read(toastControllerProvider.notifier)
@@ -194,7 +194,7 @@ class _LinkCard extends ConsumerWidget {
         ),
         SheetRow(
           title: AppStrings.cancel,
-          onTap: () => Navigator.of(context).pop(),
+          onTap: () => closeMeloraSheet(context),
         ),
       ],
     );

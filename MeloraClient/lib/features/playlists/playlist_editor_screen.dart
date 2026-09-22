@@ -299,7 +299,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
           title: AppStrings.playlistDelete,
           destructive: true,
           onTap: () {
-            Navigator.of(context).pop();
+            closeMeloraSheet(context);
             library.deletePlaylist(playlist.id);
             ref
                 .read(toastControllerProvider.notifier)
@@ -309,7 +309,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
         ),
         SheetRow(
           title: AppStrings.cancel,
-          onTap: () => Navigator.of(context).pop(),
+          onTap: () => closeMeloraSheet(context),
         ),
       ],
     );
