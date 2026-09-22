@@ -140,6 +140,7 @@ class TrackRow extends StatelessWidget {
                       availability == Availability.notAvailable ||
                       availability == Availability.failed,
                   nowPlaying: isNowPlaying,
+                  isPlaying: item.playbackState == PlaybackState.playing,
                 ),
                 const SizedBox(width: 13),
                 Expanded(child: _texts()),

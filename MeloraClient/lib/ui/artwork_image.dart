@@ -39,6 +39,7 @@ class ArtworkImage extends StatelessWidget {
     this.gloss = CoverGloss.cover,
     this.dimmed = false,
     this.nowPlaying = false,
+    this.isPlaying = true,
     this.circle = false,
     super.key,
   });
@@ -74,6 +75,10 @@ class ArtworkImage extends StatelessWidget {
 
   /// Pista sonando: velo oscuro y ecualizador encima de la portada.
   final bool nowPlaying;
+
+  /// Con [nowPlaying], si suena de verdad. En pausa el ecualizador se queda
+  /// quieto y vuelve a moverse al reanudar, igual que el prototipo.
+  final bool isPlaying;
 
   /// Portada circular, como la de un artista.
   final bool circle;
@@ -122,7 +127,7 @@ class ArtworkImage extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: EdgeInsets.only(bottom: size * 0.3),
-                    child: const EqualizerBars(),
+                    child: EqualizerBars(isAnimating: isPlaying),
                   ),
                 ),
               ),

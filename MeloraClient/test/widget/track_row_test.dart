@@ -210,4 +210,33 @@ void main() {
 
     expect(longPressed, isTrue);
   });
+
+  // Regresión: con la canción en pausa el ecualizador de la fila seguía
+  // moviéndose como si sonara.
+  group('ecualizador de la pista actual', () {
+    for (final (PlaybackState state, bool animating) in <(PlaybackState, bool)>[
+      (PlaybackState.playing, true),
+      (PlaybackState.paused, false),
+    ]) {
+      testWidgets('${state.name}: ${animating ? 'se mueve' : 'quieto'}', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(
+          _wrap(
+            TrackRow(
+              item: _item(
+                availability: Availability.available,
+                playbackState: state,
+              ),
+              isNowPlaying: true,
+            ),
+          ),
+        );
+        final EqualizerBars bars = tester.widget<EqualizerBars>(
+          find.byType(EqualizerBars),
+        );
+        expect(bars.isAnimating, animating);
+      });
+    }
+  });
 }

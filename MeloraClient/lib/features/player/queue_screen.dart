@@ -343,6 +343,7 @@ class _NowPlayingCard extends StatelessWidget {
                 radius: BorderRadius.circular(12),
                 gloss: CoverGloss.none,
                 nowPlaying: true,
+                isPlaying: playback.playbackState == PlaybackState.playing,
               ),
               const SizedBox(width: 13),
               Expanded(
