@@ -1,0 +1,207 @@
+// Humo de las pantallas móviles rehechas desde el prototipo: cada una se
+// construye con sesión iniciada en un móvil de 412×915 sin excepciones ni
+// desbordamientos, y enseña su título.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/features/lastfm/lastfm_screen.dart';
+import 'package:melora_client/features/player/player_screen.dart';
+import 'package:melora_client/features/player/queue_screen.dart';
+import 'package:melora_client/features/playlists/playlist_editor_screen.dart';
+import 'package:melora_client/features/profile/profile_screen.dart';
+import 'package:melora_client/features/settings/settings_screen.dart';
+import 'package:melora_client/features/spotify_import/spotify_import_screen.dart';
+import 'package:melora_client/mock/mock_users.dart' as mock_users;
+import 'package:melora_client/state/catalog_controller.dart';
+import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/queue_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+ProviderContainer _signedIn() {
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+      // Sin tiempo real: los temporizadores no deben quedar pendientes al
+      // terminar el test.
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      downloadTickSchedulerProvider.overrideWithValue((_, _) {}),
+    ],
+  );
+  container
+      .read(sessionControllerProvider.notifier)
+      .signIn(
+        username: mock_users.mockUsername,
+        password: mock_users.mockPassword,
+        rememberDevice: true,
+      );
+  return container;
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  ProviderContainer container,
+  Widget screen,
+) async {
+  tester.view.physicalSize = const Size(412, 915);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: MeloraTheme.mobile(), home: screen),
+    ),
+  );
+  await tester.pump();
+}
+
+void main() {
+  final Map<String, (Widget, String)> screens = <String, (Widget, String)>{
+    'Profile': (const ProfileScreen(), AppStrings.profileEditProfile),
+    'Settings': (const SettingsScreen(), AppStrings.navSettings),
+    'Edit profile': (
+      const SettingsSectionScreen(section: 'profile'),
+      AppStrings.profileEditProfile,
+    ),
+    'Account': (
+      const SettingsSectionScreen(section: 'account'),
+      AppStrings.accountSessions.toUpperCase(),
+    ),
+    'Appearance': (
+      const SettingsSectionScreen(section: 'appearance'),
+      AppStrings.appearanceReducedMotion,
+    ),
+    'Notifications': (
+      const SettingsSectionScreen(section: 'notifications'),
+      AppStrings.notificationsServerProblems,
+    ),
+    'Privacy': (
+      const SettingsSectionScreen(section: 'privacy'),
+      AppStrings.privacyClearHistory,
+    ),
+    'Help': (
+      const SettingsSectionScreen(section: 'help'),
+      AppStrings.helpLicenses,
+    ),
+    'Demo states': (
+      const SettingsSectionScreen(section: 'demo-states'),
+      AppStrings.settingsDemoStates,
+    ),
+    'Admin users': (
+      const AdminScreen(section: 'users'),
+      AppStrings.adminUsersTitle,
+    ),
+    'Admin queue': (
+      const AdminScreen(section: 'queue'),
+      AppStrings.adminQueueTitle,
+    ),
+    'Admin storage': (
+      const AdminScreen(section: 'storage'),
+      AppStrings.adminStorageDisk,
+    ),
+    'Admin sources': (
+      const AdminScreen(section: 'providers'),
+      AppStrings.adminSourcesTitle,
+    ),
+    'Last.fm': (const LastFmScreen(), AppStrings.lastFmConnectTitle),
+    'Spotify import': (
+      const SpotifyImportScreen(),
+      AppStrings.spotifyImportTitle,
+    ),
+    'Create playlist': (
+      const PlaylistCreateScreen(),
+      AppStrings.playlistNameLabel.toUpperCase(),
+    ),
+  };
+
+  for (final MapEntry<String, (Widget, String)> entry in screens.entries) {
+    testWidgets('${entry.key} se construye sin errores', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _signedIn(), entry.value.$1);
+      expect(tester.takeException(), isNull);
+      expect(find.text(entry.value.$2), findsWidgets);
+    });
+  }
+
+  group('reproductor y cola con una pista sonando', () {
+    ProviderContainer playing() {
+      final ProviderContainer container = _signedIn();
+      final List<String> available = container
+          .read(catalogControllerProvider)
+          .globalAvailability
+          .entries
+          .where(
+            (MapEntry<String, Availability> e) =>
+                e.value == Availability.available,
+          )
+          .map((MapEntry<String, Availability> e) => e.key)
+          .take(3)
+          .toList();
+      container
+          .read(queueControllerProvider.notifier)
+          .setQueue(available, fromLabel: 'Rock Classics');
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack(available[0]);
+      return container;
+    }
+
+    testWidgets('Player', (WidgetTester tester) async {
+      await _pump(tester, playing(), const PlayerScreen());
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(AppStrings.playerNowPlaying.toUpperCase()),
+        findsOneWidget,
+      );
+      expect(find.text(AppStrings.playerQueue), findsOneWidget);
+    });
+
+    testWidgets('Queue', (WidgetTester tester) async {
+      await _pump(tester, playing(), const QueueScreen());
+      expect(tester.takeException(), isNull);
+      expect(find.text(AppStrings.queueNextUp.toUpperCase()), findsOneWidget);
+      expect(find.text('Rock Classics'), findsOneWidget);
+    });
+  });
+
+  testWidgets('un oyente no ve el bloque de administración del perfil', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = _signedIn();
+    container
+        .read(sessionControllerProvider.notifier)
+        .overrideRole(Role.listener);
+    await _pump(tester, container, const ProfileScreen());
+    expect(find.text(AppStrings.profileAdminTitle), findsNothing);
+  });
+
+  testWidgets('los ajustes eliminados por decisión no existen (§9.4)', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = _signedIn();
+    for (final String section in <String>[
+      'profile',
+      'privacy',
+      'notifications',
+    ]) {
+      await _pump(tester, container, SettingsSectionScreen(section: section));
+      expect(find.text('Visible to other accounts'), findsNothing);
+      expect(find.text('Share what I play'), findsNothing);
+      expect(find.text('New release from artists you follow'), findsNothing);
+    }
+    await _pump(tester, container, const SettingsScreen());
+    expect(find.textContaining('FLAC'), findsNothing);
+    expect(find.text('Keep offline copies'), findsNothing);
+  });
+}

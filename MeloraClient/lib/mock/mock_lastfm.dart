@@ -5,15 +5,17 @@ import 'mock_clock.dart';
 
 import '../domain/lastfm.dart';
 
-/// TEXTO PROVISIONAL — NO USAR TAL CUAL EN PRODUCCIÓN NI EN M21.
-/// `integration-researcher` debe verificar contra la documentación oficial
-/// de Last.fm el texto exacto de atribución que exigen sus términos antes
-/// de M21 (`D-50`). Esto no es una frase legal inventada: es un marcador
-/// visible a propósito para que la UI de M0 tenga dónde maquetar el bloque
-/// de atribución sin fingir que ya está verificado.
-const String lastFmAttributionTextProvisional =
-    '[PLACEHOLDER] Last.fm attribution — pending verification by '
-    'integration-researcher before M21';
+/// Texto de atribución de Last.fm: **vacío a propósito**.
+///
+/// `D-50` exige la atribución, pero también prohíbe inventar la frase legal:
+/// `integration-researcher` tiene que verificar el texto exacto contra la
+/// documentación oficial de Last.fm antes de M21. Hasta entonces no hay texto
+/// que enseñar, y las pantallas que lo pintan simplemente no dibujan nada.
+///
+/// Antes esto era un marcador visible (`[PLACEHOLDER] …`), y acabó saliendo en
+/// pantalla; el owner lo detectó en su revisión del 2026-09-17. Una nota para
+/// el equipo nunca debe llegar a la interfaz.
+const String? lastFmAttributionTextProvisional = null;
 
 const LastFmStatus lastFmStatusNotLinked = LastFmStatus(
   linkState: LastFmLinkState.notLinked,
@@ -49,8 +51,7 @@ const LastFmStatus lastFmStatusLinkedInsufficient = LastFmStatus(
 const LastFmStatus lastFmStatusError = LastFmStatus(
   linkState: LastFmLinkState.error,
   readiness: PersonalizationReadiness.insufficient,
-  errorMessage:
-      'Could not verify your Last.fm session. Try linking again.',
+  errorMessage: 'Could not verify your Last.fm session. Try linking again.',
 );
 
 /// Todas las combinaciones que la UI debe poder mostrar.

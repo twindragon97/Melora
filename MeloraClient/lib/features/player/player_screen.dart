@@ -1,14 +1,16 @@
-/// Reproductor completo del móvil (`m0-client-architecture.md` §9.1 #19,
-/// bloque B7a).
+/// Reproductor completo del móvil, copiado del prototipo (M:L723-760).
 ///
-/// `D-37`: la ficha técnica es **honesta**. Se muestran los datos reales del
-/// asset —códec, bitrate, sample rate, canales— y si un dato no existe, no se
-/// enseña. Melora no afirma que algo es FLAC o 24/96 cuando la fuente no lo
-/// ofrece, y en v1 la fuente no lo ofrece.
+/// Anatomía: fondo teñido con el color de la portada; arriba, cerrar, "Now
+/// playing" y la cola; la portada a todo el ancho; título, artista y corazón;
+/// barra de progreso de 6 px con su punto brillante y los tiempos; los cinco
+/// controles con el play de 72 px; y al pie "Add to playlist" y "Queue".
 ///
-/// **En M0 no hay audio real**: la posición avanza con un planificador
-/// determinista. Eso permite ver el estado visual del reproductor sin fingir
-/// que reproduce.
+/// **En M0 no hay audio**: la posición avanza con un planificador
+/// determinista. Eso deja ver el estado visual sin fingir que suena algo.
+///
+/// `D-37` permite enseñar la ficha técnica real del asset; el prototipo móvil
+/// no la tiene en esta pantalla y se deja fuera para ser fiel al diseño. La
+/// ficha técnica está en el panel del escritorio.
 library;
 
 import 'package:flutter/material.dart';
@@ -17,17 +19,20 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart' as playback_state;
 import '../../state/playback_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
+import '../detail/detail_scaffold.dart';
 
 class PlayerScreen extends ConsumerWidget {
   const PlayerScreen({super.key});
@@ -38,114 +43,232 @@ class PlayerScreen extends ConsumerWidget {
     final PlaybackController controller = ref.read(
       playbackControllerProvider.notifier,
     );
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
     final String? trackId = playback.currentTrackId;
+    final Track? track = trackId == null ? null : catalog.trackById(trackId);
 
-    if (trackId == null) {
-      return Scaffold(
-        appBar: AppBar(leading: const _CloseButton()),
-        body: const SafeArea(
-          child: Center(
-            child: EmptyState(
-              icon: Icons.music_note_outlined,
-              title: AppStrings.playerNothingPlaying,
-              shell: MeloraShell.mobile,
-            ),
+    if (track == null) {
+      return const Scaffold(
+        backgroundColor: AppColors.app,
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.all(22),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _CircleButton(icon: Icons.keyboard_arrow_down_rounded),
+                ),
+              ),
+              Expanded(
+                child: EmptyState(
+                  icon: Icons.music_note_outlined,
+                  title: AppStrings.playerNothingPlaying,
+                  shell: MeloraShell.mobile,
+                ),
+              ),
+            ],
           ),
         ),
       );
     }
 
-    final Track? track = ref
-        .read(catalogControllerProvider.notifier)
-        .trackById(trackId);
-    if (track == null) {
-      return const Scaffold(body: SizedBox.shrink());
-    }
-
+    final Artwork? artwork = catalog.artworkOf(track.artworkId);
+    final Color tint = AppGradients.coverTint(artwork?.placeholderGradient);
     final bool isLiked = ref
         .watch(libraryControllerProvider)
         .likedTrackIds
-        .contains(trackId);
+        .contains(track.id);
 
     return Scaffold(
-      appBar: AppBar(
-        leading: const _CloseButton(),
-        title: const Text(AppStrings.playerNowPlaying),
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(Icons.queue_music),
-            tooltip: AppStrings.playerQueue,
-            onPressed: () => context.push(Routes.queue),
+      backgroundColor: AppColors.app,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[tint.withValues(alpha: 0.35), AppColors.app],
+            stops: const <double>[0, 0.58],
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          children: <Widget>[
-            Center(
-              child: ArtworkImage(
-                artworkId: track.artworkId,
-                fallbackSeed: track.id,
-                fallbackText: track.title,
-                size: AppSpacing.playerArtworkSize,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            Row(
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 10, 22, 26),
+            child: Column(
               children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        track.title,
-                        style: AppTypography.screenTitle(MeloraShell.mobile),
+                Row(
+                  children: <Widget>[
+                    const _CircleButton(
+                      icon: Icons.keyboard_arrow_down_rounded,
+                    ),
+                    Expanded(
+                      child: Text(
+                        AppStrings.playerNowPlaying.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: AppTypography.heroKicker.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        track.artistName,
-                        style: AppTypography.rowSubtitle,
-                      ),
-                    ],
-                  ),
+                    ),
+                    _CircleButton(
+                      icon: Icons.queue_music_rounded,
+                      onTap: () => context.push(Routes.queue),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  icon: Icon(
-                    isLiked ? Icons.favorite : Icons.favorite_border,
-                    color: isLiked ? AppColors.pink : AppColors.textSecondary,
-                  ),
-                  onPressed: () => ref
-                      .read(libraryControllerProvider.notifier)
-                      .toggleLike(trackId),
+                const SizedBox(height: 26),
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    return DecoratedBox(
+                      decoration: const BoxDecoration(
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: Color(0xF2000000),
+                            blurRadius: 70,
+                            offset: Offset(0, 40),
+                            spreadRadius: -30,
+                          ),
+                        ],
+                      ),
+                      child: ArtworkImage(
+                        artwork: artwork,
+                        fallbackText: track.albumName,
+                        size: constraints.maxWidth,
+                        radius: BorderRadius.circular(26),
+                        initialsFontSize: 76,
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 26),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.heroTitle.copyWith(
+                              height: 1.2,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            track.artistName,
+                            style: AppTypography.lead.copyWith(
+                              fontSize: 14.5,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    _CircleButton(
+                      size: 48,
+                      icon: isLiked
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      iconColor: isLiked
+                          ? AppColors.pink
+                          : AppColors.textSecondary,
+                      onTap: () {
+                        ref
+                            .read(libraryControllerProvider.notifier)
+                            .toggleLike(track.id);
+                        ref
+                            .read(toastControllerProvider.notifier)
+                            .show(
+                              isLiked
+                                  ? AppStrings.favRemoved
+                                  : AppStrings.favAdded,
+                            );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                _ProgressBar(playback: playback, controller: controller),
+                const SizedBox(height: 20),
+                _Transport(playback: playback, controller: controller),
+                const Spacer(),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _FooterButton(
+                        label: AppStrings.actionAddToPlaylist,
+                        onTap: () =>
+                            showAddToPlaylistSheet(context, ref, track.id),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _FooterButton(
+                        label: AppStrings.playerQueue,
+                        onTap: () => context.push(Routes.queue),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.lg),
-            _ProgressBar(playback: playback, controller: controller),
-            const SizedBox(height: AppSpacing.lg),
-            _TransportControls(playback: playback, controller: controller),
-            const SizedBox(height: AppSpacing.xl),
-            _FormatInfo(format: track.format),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _CloseButton extends StatelessWidget {
-  const _CloseButton();
+/// Botón circular translúcido (M:L726, L739).
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({
+    required this.icon,
+    this.onTap,
+    this.size = 44,
+    this.iconColor = AppColors.textPrimary,
+  });
+
+  final IconData icon;
+
+  /// Por defecto cierra el reproductor.
+  final VoidCallback? onTap;
+  final double size;
+  final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      icon: const Icon(Icons.keyboard_arrow_down),
-      onPressed: () => context.pop(),
+    return GestureDetector(
+      onTap:
+          onTap ??
+          () {
+            if (context.canPop()) {
+              context.pop();
+            }
+          },
+      child: Container(
+        width: size,
+        height: size,
+        decoration: const BoxDecoration(
+          color: AppColors.ghostFillStrong,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 22, color: iconColor),
+      ),
     );
   }
 }
 
+/// Barra de progreso (M:L741-747): pista de 6 px, relleno con degradado, punto
+/// blanco con brillo rosa y los tiempos debajo. Se puede tocar o arrastrar
+/// para ir a otro punto.
 class _ProgressBar extends StatelessWidget {
   const _ProgressBar({required this.playback, required this.controller});
 
@@ -154,31 +277,83 @@ class _ProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double maxSeconds = playback.duration.inSeconds
-        .toDouble()
-        .clamp(1, double.infinity);
-    final double value = playback.position.inSeconds
-        .toDouble()
-        .clamp(0, maxSeconds);
+    final int total = playback.duration.inMilliseconds;
+    final double fraction = total == 0
+        ? 0
+        : (playback.position.inMilliseconds / total).clamp(0.0, 1.0);
+
+    void seekTo(double dx, double width) {
+      if (total == 0 || width <= 0) {
+        return;
+      }
+      controller.seek(
+        Duration(milliseconds: (total * (dx / width).clamp(0.0, 1.0)).round()),
+      );
+    }
 
     return Column(
       children: <Widget>[
-        Slider(
-          value: value,
-          max: maxSeconds,
-          onChanged: (double seconds) =>
-              controller.seek(Duration(seconds: seconds.round())),
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double width = constraints.maxWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (TapDownDetails d) =>
+                  seekTo(d.localPosition.dx, width),
+              onHorizontalDragUpdate: (DragUpdateDetails d) =>
+                  seekTo(d.localPosition.dx, width),
+              child: SizedBox(
+                height: 22,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.centerLeft,
+                  children: <Widget>[
+                    Container(
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: const Color(0x1AFFFFFF),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    Container(
+                      width: width * fraction,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        gradient: AppGradients.progress,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    Positioned(
+                      left: width * fraction - 7,
+                      child: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(color: Color(0xCCFF2D87), blurRadius: 14),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
+        const SizedBox(height: 3),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
             Text(
               AppStrings.trackDurationLabel(playback.position),
-              style: AppTypography.caption,
+              style: AppTypography.timecode,
             ),
             Text(
               AppStrings.trackDurationLabel(playback.duration),
-              style: AppTypography.caption,
+              style: AppTypography.timecode,
             ),
           ],
         ),
@@ -187,96 +362,143 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-class _TransportControls extends StatelessWidget {
-  const _TransportControls({
-    required this.playback,
-    required this.controller,
-  });
+/// Controles (M:L748-754): shuffle y repeat en azul cuando están activos,
+/// anterior y siguiente en blanco, y el play grande con degradado.
+class _Transport extends StatelessWidget {
+  const _Transport({required this.playback, required this.controller});
 
   final PlaybackSessionState playback;
   final PlaybackController controller;
 
   @override
   Widget build(BuildContext context) {
+    final bool isPlaying = playback.playbackState == PlaybackState.playing;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: <Widget>[
-        IconButton(
-          icon: const Icon(Icons.shuffle),
-          color: playback.shuffle ? AppColors.blue : AppColors.textSecondary,
-          onPressed: controller.toggleShuffle,
+        _TransportIcon(
+          icon: Icons.shuffle_rounded,
+          size: 48,
+          color: playback.shuffle ? AppColors.blueLight : AppColors.textFaint,
+          label: AppStrings.albumShuffle,
+          onTap: controller.toggleShuffle,
         ),
-        IconButton(
-          icon: const Icon(Icons.skip_previous),
-          iconSize: AppSpacing.xxl,
-          onPressed: controller.previous,
+        _TransportIcon(
+          icon: Icons.skip_previous_rounded,
+          size: 52,
+          iconSize: 30,
+          color: AppColors.textPrimary,
+          label: AppStrings.playerPrevious,
+          onTap: controller.previous,
         ),
-        IconButton(
-          icon: Icon(
-            playback.playbackState == PlaybackState.playing
-                ? Icons.pause_circle_filled
-                : Icons.play_circle_filled,
+        Semantics(
+          button: true,
+          label: isPlaying ? AppStrings.playerPause : AppStrings.actionPlay,
+          child: GestureDetector(
+            onTap: controller.togglePlayPause,
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AppGradients.playLarge,
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0xD98B3DFF),
+                    blurRadius: 40,
+                    offset: Offset(0, 18),
+                    spreadRadius: -14,
+                  ),
+                ],
+              ),
+              child: Icon(
+                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                size: 36,
+                color: AppColors.textPrimary,
+              ),
+            ),
           ),
-          iconSize: AppSpacing.playerPlayButtonSize,
-          onPressed: controller.togglePlayPause,
         ),
-        IconButton(
-          icon: const Icon(Icons.skip_next),
-          iconSize: AppSpacing.xxl,
-          onPressed: controller.next,
+        _TransportIcon(
+          icon: Icons.skip_next_rounded,
+          size: 52,
+          iconSize: 30,
+          color: AppColors.textPrimary,
+          label: AppStrings.playerNext,
+          onTap: controller.next,
         ),
-        IconButton(
-          icon: Icon(
-            playback.repeat == playback_state.RepeatMode.one
-                ? Icons.repeat_one
-                : Icons.repeat,
-          ),
+        _TransportIcon(
+          icon: playback.repeat == playback_state.RepeatMode.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+          size: 48,
           color: playback.repeat == playback_state.RepeatMode.off
-              ? AppColors.textSecondary
-              : AppColors.blue,
-          onPressed: controller.cycleRepeat,
+              ? AppColors.textFaint
+              : AppColors.blueLight,
+          label: AppStrings.playerRepeat,
+          onTap: controller.cycleRepeat,
         ),
       ],
     );
   }
 }
 
-/// Ficha técnica real del asset (`D-37`).
-///
-/// Si `format` es nulo —porque la pista todavía no tiene audio— **no se
-/// inventa nada**: la sección simplemente no aparece. Y cada dato individual
-/// se pinta solo si existe.
-class _FormatInfo extends StatelessWidget {
-  const _FormatInfo({required this.format});
+class _TransportIcon extends StatelessWidget {
+  const _TransportIcon({
+    required this.icon,
+    required this.size,
+    required this.color,
+    required this.label,
+    required this.onTap,
+    this.iconSize = 22,
+  });
 
-  final AudioFormatInfo? format;
+  final IconData icon;
+  final double size;
+  final double iconSize;
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final AudioFormatInfo? info = format;
-    if (info == null) {
-      return const SizedBox.shrink();
-    }
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(icon, size: iconSize, color: color),
+        ),
+      ),
+    );
+  }
+}
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Text(
-          AppStrings.playerFormatInfoTitle,
-          style: AppTypography.sectionTitle,
+/// Botón del pie (M:L756-757): 46 px, radio 14, relleno y borde suaves.
+class _FooterButton extends StatelessWidget {
+  const _FooterButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 46,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.ghostFill,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0x17FFFFFF)),
         ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          AppStrings.playerFormatInfoLine(
-            codec: info.codec,
-            bitrateKbps: info.bitrateKbps,
-            sampleRateHz: info.sampleRateHz,
-            channels: info.channels,
-            container: info.container,
-          ),
-          style: AppTypography.caption,
-        ),
-      ],
+        child: Text(label, style: AppTypography.button.copyWith(fontSize: 13)),
+      ),
     );
   }
 }

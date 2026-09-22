@@ -1,168 +1,55 @@
 import 'package:flutter/material.dart';
 
-import '../app/theme/app_spacing.dart';
+import '../app/theme/app_colors.dart';
+import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import 'artwork_image.dart';
 
-/// Variante visual de [PlaylistCard]: tarjeta de rejilla o ítem de lista
-/// (sidebar de desktop).
-enum PlaylistCardVariant { grid, listItem }
+/// Presentaciones de una playlist.
+enum PlaylistCardVariant {
+  /// Tarjeta de 150 px con el título dentro de la portada: "Your playlists"
+  /// de Home (M:L207-213).
+  grid,
 
-/// Compone el mosaico de portada por defecto de playlists y mixes sin
-/// portada propia: 1 carátula ocupa el cuadro entero; 2, 3 o 4 se reparten
-/// en una rejilla 2×2, rellenando en orden y dejando en el resto de
-/// casillas un respaldo genérico (nunca un hueco vacío). 0 carátulas cae
-/// directamente en el respaldo genérico de una sola casilla.
-///
-/// Se expone como función de nivel superior (no un método privado de
-/// [PlaylistCard]) porque `MixCard` comparte exactamente el mismo
-/// comportamiento por defecto (`m0-client-architecture.md`, bloque B4b).
-Widget buildCoverMosaic({
-  required List<String> coverArtworkIds,
-  required double size,
-  required BorderRadius radius,
-  required String fallbackSeed,
-  required String fallbackText,
-}) {
-  final List<String> ids = coverArtworkIds.take(4).toList();
-
-  if (ids.length <= 1) {
-    final String? singleId = ids.isEmpty ? null : ids.first;
-    return ArtworkImage(
-      artworkId: singleId,
-      fallbackSeed: singleId ?? fallbackSeed,
-      fallbackText: fallbackText,
-      size: size,
-      radius: radius,
-    );
-  }
-
-  final double tileSize = size / 2;
-  Widget tile(int index) {
-    final String? id = index < ids.length ? ids[index] : null;
-    return ArtworkImage(
-      artworkId: id,
-      fallbackSeed: id ?? '$fallbackSeed-$index',
-      fallbackText: fallbackText,
-      size: tileSize,
-      radius: BorderRadius.zero,
-    );
-  }
-
-  return ClipRRect(
-    borderRadius: radius,
-    child: SizedBox(
-      width: size,
-      height: size,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(mainAxisSize: MainAxisSize.min, children: <Widget>[tile(0), tile(1)]),
-          Row(mainAxisSize: MainAxisSize.min, children: <Widget>[tile(2), tile(3)]),
-        ],
-      ),
-    ),
-  );
+  /// Fila con portada de 48 px, título, subtítulo y `›`: la misma anatomía
+  /// que las filas del hub de biblioteca (M:L404-411).
+  listItem,
 }
 
-/// Tarjeta de playlist.
+/// Playlist, con la portada que el prototipo le da: un degradado propio
+/// (Gym con el de marca, Rock Classics con el de Metallica, Late Night con el
+/// nocturno) y, en la tarjeta, el nombre escrito dentro.
 ///
-/// La variante [PlaylistCardVariant.grid] es la tarjeta cuadrada de rejilla
-/// (índice de playlists, home); [PlaylistCardVariant.listItem] es la fila
-/// horizontal de la lista rápida del sidebar de desktop.
+/// `D-10` y `D-41` hacen que la portada de una playlist sea un mosaico de sus
+/// primeras carátulas; como en M0 las carátulas son degradados del prototipo,
+/// la portada es el degradado de la playlist, que es lo que dibuja el diseño.
 class PlaylistCard extends StatelessWidget {
   const PlaylistCard({
     required this.title,
+    required this.gradientKey,
     this.subtitle,
-    this.coverArtworkIds = const <String>[],
     this.variant = PlaylistCardVariant.grid,
-    this.size = AppSpacing.albumCardSizeMobileDefault,
-    this.radius,
+    this.size = 150,
     this.onTap,
     super.key,
   });
 
   final String title;
+  final String gradientKey;
   final String? subtitle;
-
-  /// Carátulas de las que se compone el mosaico por defecto cuando la
-  /// playlist no tiene portada propia. Vacía si aún no hay pistas.
-  final List<String> coverArtworkIds;
   final PlaylistCardVariant variant;
-
-  /// Lado de la tarjeta en la variante [PlaylistCardVariant.grid].
   final double size;
-
-  /// Radio de la portada en la variante de rejilla. `null` usa el radio de
-  /// tarjeta de móvil.
-  final BorderRadius? radius;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    if (variant == PlaylistCardVariant.listItem) {
-      return _buildListItem();
-    }
-    return _buildGridCard();
+    return switch (variant) {
+      PlaylistCardVariant.grid => _grid(),
+      PlaylistCardVariant.listItem => _listItem(),
+    };
   }
 
-  Widget _buildListItem() {
-    final Widget cover = buildCoverMosaic(
-      coverArtworkIds: coverArtworkIds,
-      size: AppSpacing.playlistListItemArtworkSize,
-      radius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-      fallbackSeed: title,
-      fallbackText: title,
-    );
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-      child: SizedBox(
-        height: AppSpacing.playlistListItemHeight,
-        child: Row(
-          children: <Widget>[
-            cover,
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.rowTitle,
-                  ),
-                  if (subtitle != null)
-                    Text(
-                      subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.rowSubtitle,
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGridCard() {
-    final BorderRadius effectiveRadius =
-        radius ?? BorderRadius.circular(AppSpacing.radiusCardMobileLarge);
-    final Widget cover = buildCoverMosaic(
-      coverArtworkIds: coverArtworkIds,
-      size: size,
-      radius: effectiveRadius,
-      fallbackSeed: title,
-      fallbackText: title,
-    );
-
+  Widget _grid() {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -171,22 +58,110 @@ class PlaylistCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            cover,
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.rowTitle,
+            Container(
+              width: size,
+              height: size,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                gradient: AppGradients.cover(gradientKey),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0xE6000000),
+                    blurRadius: 34,
+                    offset: Offset(0, 18),
+                    spreadRadius: -20,
+                  ),
+                ],
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.playlistCardShade,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.mixTitle.copyWith(
+                          fontSize: 17,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            if (subtitle != null)
+            if (subtitle != null) ...<Widget>[
+              const SizedBox(height: 9),
               Text(
                 subtitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTypography.rowSubtitle,
+                style: AppTypography.cardSubtitle,
               ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _listItem() {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Row(
+              children: <Widget>[
+                ArtworkImage(
+                  gradientKey: gradientKey,
+                  fallbackText: title,
+                  size: 48,
+                  radius: BorderRadius.circular(14),
+                  initialsFontSize: 15,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.listTitle.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (subtitle != null) ...<Widget>[
+                        const SizedBox(height: 3),
+                        Text(subtitle!, style: AppTypography.rowSubtitle),
+                      ],
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textDisabled,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

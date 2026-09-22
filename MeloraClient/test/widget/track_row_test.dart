@@ -65,7 +65,12 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      _wrap(TrackRow(item: _item(availability: Availability.failed), isNowPlaying: false)),
+      _wrap(
+        TrackRow(
+          item: _item(availability: Availability.failed),
+          isNowPlaying: false,
+        ),
+      ),
     );
 
     expect(find.text(AppStrings.actionRetryDownload), findsOneWidget);
@@ -77,7 +82,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       _wrap(
-        TrackRow(item: _item(availability: Availability.needsPick), isNowPlaying: false),
+        TrackRow(
+          item: _item(availability: Availability.needsPick),
+          isNowPlaying: false,
+        ),
       ),
     );
 
@@ -93,7 +101,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       _wrap(
-        TrackRow(item: _item(availability: Availability.available), isNowPlaying: false),
+        TrackRow(
+          item: _item(availability: Availability.available),
+          isNowPlaying: false,
+        ),
       ),
     );
 
@@ -111,7 +122,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       _wrap(
-        TrackRow(item: _item(availability: Availability.notAvailable), isNowPlaying: false),
+        TrackRow(
+          item: _item(availability: Availability.notAvailable),
+          isNowPlaying: false,
+        ),
       ),
     );
 

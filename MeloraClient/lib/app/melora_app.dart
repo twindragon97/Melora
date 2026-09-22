@@ -18,7 +18,9 @@ import 'theme/melora_theme.dart';
 /// que en producción nunca ocurre en caliente.
 final Provider<GoRouter> _routerProvider = Provider<GoRouter>((Ref ref) {
   final MeloraShell shell = ref.watch(meloraShellProvider);
-  return shell == MeloraShell.mobile ? buildMobileRouter() : buildDesktopRouter();
+  return shell == MeloraShell.mobile
+      ? buildMobileRouter()
+      : buildDesktopRouter();
 });
 
 class MeloraApp extends ConsumerWidget {

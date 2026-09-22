@@ -29,8 +29,16 @@ import '../domain/user.dart';
 /// Los tres usuarios activos vistos desde Administración. `luis` está
 /// desactivado para poder ver ese estado.
 final List<ManagedUser> managedUsers = <ManagedUser>[
-  ManagedUser(user: joel, isDisabled: false, lastSeenAt: MockClock.minutesAgo(4)),
-  ManagedUser(user: marta, isDisabled: false, lastSeenAt: MockClock.hoursAgo(2)),
+  ManagedUser(
+    user: joel,
+    isDisabled: false,
+    lastSeenAt: MockClock.minutesAgo(4),
+  ),
+  ManagedUser(
+    user: marta,
+    isDisabled: false,
+    lastSeenAt: MockClock.hoursAgo(2),
+  ),
   ManagedUser(user: luis, isDisabled: true, lastSeenAt: MockClock.daysAgo(30)),
 ];
 

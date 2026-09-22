@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/artwork.dart';
 import 'package:melora_client/ui/artwork_image.dart';
+import 'package:melora_client/ui/equalizer_bars.dart';
 
 Widget _wrap(Widget child) {
   return MaterialApp(
@@ -106,5 +107,21 @@ void main() {
 
       expect(first, equals(second));
     });
+  });
+
+  testWidgets('sonando quita las iniciales y deja el ecualizador', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const ArtworkImage(
+          fallbackText: 'Back in Black',
+          initials: 'BB',
+          nowPlaying: true,
+        ),
+      ),
+    );
+    expect(find.text('BB'), findsNothing);
+    expect(find.byType(EqualizerBars), findsOneWidget);
   });
 }

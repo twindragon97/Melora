@@ -62,14 +62,14 @@ class Mix {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        description,
-        strategy,
-        Object.hashAll(trackIds),
-        generatedAt,
-        isReadOnly,
-      );
+    id,
+    name,
+    description,
+    strategy,
+    Object.hashAll(trackIds),
+    generatedAt,
+    isReadOnly,
+  );
 
   @override
   String toString() => 'Mix(id: $id, name: $name, strategy: $strategy)';

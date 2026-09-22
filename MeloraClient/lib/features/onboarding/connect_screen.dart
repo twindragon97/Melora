@@ -33,6 +33,7 @@ import '../../ui/button_size.dart';
 import '../../ui/ghost_button.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/field_box.dart';
 import 'onboarding_widgets.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
@@ -164,7 +165,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   child: Image.asset(meloraLogoAsset, width: 52, height: 52),
                 ),
                 const SizedBox(height: 26),
-                const Text(AppStrings.connectTitle, style: AppTypography.display),
+                const Text(
+                  AppStrings.connectTitle,
+                  style: AppTypography.display,
+                ),
                 const SizedBox(height: 11),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 300),

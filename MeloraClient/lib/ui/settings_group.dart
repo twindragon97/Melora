@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import 'melora_toggle.dart';
@@ -14,14 +13,23 @@ enum _SettingsRowKind { label, value, toggle, navigable }
 /// para dibujar cada fila (etiqueta + subtítulo, valor a la derecha,
 /// interruptor o acción navegable), incluido el caso de fila deshabilitada
 /// con motivo.
+///
+/// Las filas de personas y sesiones del prototipo (`tagRow`, M:L1208) llevan
+/// además un cuadrado con iniciales delante y una etiqueta de color detrás.
 class SettingsRow {
-  const SettingsRow.label({required this.label, this.subtitle})
-    : _kind = _SettingsRowKind.label,
-      value = null,
-      onTap = null,
-      toggleValue = null,
-      onToggleChanged = null,
-      disabledReason = null;
+  const SettingsRow.label({
+    required this.label,
+    this.subtitle,
+    this.leadingInitials,
+    this.leadingGradient,
+    this.tag,
+    this.tagColor,
+    this.onTap,
+  }) : _kind = _SettingsRowKind.label,
+       value = null,
+       toggleValue = null,
+       onToggleChanged = null,
+       disabledReason = null;
 
   const SettingsRow.value({
     required this.label,
@@ -31,7 +39,11 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.value,
        toggleValue = null,
        onToggleChanged = null,
-       disabledReason = null;
+       disabledReason = null,
+       leadingInitials = null,
+       leadingGradient = null,
+       tag = null,
+       tagColor = null;
 
   const SettingsRow.toggle({
     required this.label,
@@ -41,17 +53,25 @@ class SettingsRow {
     this.disabledReason,
   }) : _kind = _SettingsRowKind.toggle,
        value = null,
-       onTap = null;
+       onTap = null,
+       leadingInitials = null,
+       leadingGradient = null,
+       tag = null,
+       tagColor = null;
 
   const SettingsRow.navigable({
     required this.label,
     required this.onTap,
     this.subtitle,
+    this.value,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.navigable,
-       value = null,
        toggleValue = null,
-       onToggleChanged = null;
+       onToggleChanged = null,
+       leadingInitials = null,
+       leadingGradient = null,
+       tag = null,
+       tagColor = null;
 
   final _SettingsRowKind _kind;
   final String label;
@@ -60,9 +80,13 @@ class SettingsRow {
   final VoidCallback? onTap;
   final bool? toggleValue;
   final ValueChanged<bool>? onToggleChanged;
+  final String? leadingInitials;
+  final Gradient? leadingGradient;
+  final String? tag;
+  final Color? tagColor;
 
   /// Motivo mostrado cuando la fila está deshabilitada (interruptor sin
-  /// `onToggleChanged` o acción navegable sin `onTap`).
+  /// `onToggleChanged` o acción navegable con motivo).
   final String? disabledReason;
 
   bool get _isDisabled {
@@ -70,15 +94,26 @@ class SettingsRow {
       case _SettingsRowKind.toggle:
         return onToggleChanged == null;
       case _SettingsRowKind.navigable:
-        return onTap == null;
+        return onTap == null || disabledReason != null;
       case _SettingsRowKind.label:
       case _SettingsRowKind.value:
         return false;
     }
   }
+
+  VoidCallback? get _effectiveOnTap {
+    if (_isDisabled) {
+      return null;
+    }
+    if (_kind == _SettingsRowKind.toggle) {
+      return () => onToggleChanged!(!(toggleValue ?? false));
+    }
+    return onTap;
+  }
 }
 
-/// Tarjeta de un grupo de ajustes con sus filas.
+/// Grupo de ajustes del prototipo (M:L580-612, L626-650): rótulo en mayúsculas
+/// y una tarjeta de radio 18 con las filas separadas por una línea tenue.
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
     required this.rows,
@@ -93,36 +128,35 @@ class SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double radius = shell == MeloraShell.mobile
-        ? AppSpacing.radiusCardMobileSmall
-        : AppSpacing.radiusCardDesktopSmall;
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        if (title != null) ...<Widget>[
-          Text(title!, style: AppTypography.sectionTitle),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: AppColors.surfaceRaised,
-            borderRadius: BorderRadius.circular(radius),
+        if (title != null && title!.isNotEmpty) ...<Widget>[
+          Text(
+            title!.toUpperCase(),
+            style: AppTypography.overline.copyWith(color: AppColors.textFaint),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              for (int i = 0; i < rows.length; i++) ...<Widget>[
-                if (i != 0)
-                  const Divider(
-                    height: AppSpacing.dividerThickness,
-                    indent: AppSpacing.lg,
-                    endIndent: AppSpacing.lg,
+          const SizedBox(height: 9),
+        ],
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                for (int i = 0; i < rows.length; i++)
+                  _SettingsRowTile(
+                    row: rows[i],
+                    showDivider: i != rows.length - 1,
                   ),
-                _SettingsRowTile(row: rows[i]),
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -131,9 +165,10 @@ class SettingsGroup extends StatelessWidget {
 }
 
 class _SettingsRowTile extends StatelessWidget {
-  const _SettingsRowTile({required this.row});
+  const _SettingsRowTile({required this.row, required this.showDivider});
 
   final SettingsRow row;
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
@@ -141,14 +176,34 @@ class _SettingsRowTile extends StatelessWidget {
         ? AppColors.textDisabled
         : AppColors.textPrimary;
     final String? supportText = row.disabledReason ?? row.subtitle;
+    final Widget? trailing = _trailing();
 
-    final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
+    final Widget content = Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      decoration: showDivider
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
+            )
+          : null,
       child: Row(
         children: <Widget>[
+          if (row.leadingInitials != null) ...<Widget>[
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: row.leadingGradient,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Text(
+                row.leadingInitials!,
+                style: AppTypography.coverInitials.copyWith(fontSize: 12),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -156,39 +211,76 @@ class _SettingsRowTile extends StatelessWidget {
               children: <Widget>[
                 Text(
                   row.label,
-                  style: AppTypography.body.copyWith(color: labelColor),
+                  style: AppTypography.listTitle.copyWith(color: labelColor),
                 ),
-                if (supportText != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(supportText, style: AppTypography.caption),
+                if (supportText != null && supportText.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Text(
+                    supportText,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
                 ],
               ],
             ),
           ),
-          _trailing(),
+          if (trailing != null) ...<Widget>[
+            const SizedBox(width: 12),
+            trailing,
+          ],
         ],
       ),
     );
 
-    if (row.onTap == null) {
+    final VoidCallback? onTap = row._effectiveOnTap;
+    if (onTap == null) {
       return content;
     }
-    return InkWell(onTap: row.onTap, child: content);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(onTap: onTap, child: content),
+    );
   }
 
-  Widget _trailing() {
+  Widget? _trailing() {
+    if (row.tag != null) {
+      final Color color = row.tagColor ?? AppColors.textMuted;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppColors.tint(color, 0.16),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          row.tag!,
+          style: AppTypography.badge.copyWith(
+            fontSize: 10.5,
+            letterSpacing: 0,
+            color: color,
+          ),
+        ),
+      );
+    }
     switch (row._kind) {
-      case _SettingsRowKind.value:
-        return Text(row.value ?? '', style: AppTypography.rowSubtitle);
       case _SettingsRowKind.toggle:
         return MeloraToggle(
           value: row.toggleValue ?? false,
           onChanged: row.onToggleChanged,
         );
+      case _SettingsRowKind.value:
       case _SettingsRowKind.navigable:
-        return const Icon(Icons.chevron_right, color: AppColors.textFaint);
+        final String? value = row.value;
+        if (value == null || value.isEmpty) {
+          return null;
+        }
+        return Text(
+          value,
+          style: AppTypography.listValue.copyWith(fontSize: 12.5),
+        );
       case _SettingsRowKind.label:
-        return const SizedBox.shrink();
+        return null;
     }
   }
 }

@@ -24,10 +24,7 @@ class SpotifyImportTrackPreview {
   final String title;
   final String artistName;
 
-  SpotifyImportTrackPreview copyWith({
-    String? title,
-    String? artistName,
-  }) {
+  SpotifyImportTrackPreview copyWith({String? title, String? artistName}) {
     return SpotifyImportTrackPreview(
       title: title ?? this.title,
       artistName: artistName ?? this.artistName,
@@ -104,13 +101,13 @@ class SpotifyImportPreview {
 
   @override
   int get hashCode => Object.hash(
-        sourceUrl,
-        playlistName,
-        ownerName,
-        trackCount,
-        artworkId,
-        Object.hashAll(tracks),
-      );
+    sourceUrl,
+    playlistName,
+    ownerName,
+    trackCount,
+    artworkId,
+    Object.hashAll(tracks),
+  );
 
   @override
   String toString() =>
@@ -170,16 +167,17 @@ class SpotifyImportSummary {
 
   @override
   int get hashCode => Object.hash(
-        found,
-        downloaded,
-        alreadyPresent,
-        pending,
-        needsPick,
-        failed,
-      );
+    found,
+    downloaded,
+    alreadyPresent,
+    pending,
+    needsPick,
+    failed,
+  );
 
   @override
-  String toString() => 'SpotifyImportSummary(found: $found, '
+  String toString() =>
+      'SpotifyImportSummary(found: $found, '
       'downloaded: $downloaded, failed: $failed)';
 }
 

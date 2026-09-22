@@ -33,10 +33,7 @@ void main() {
 
   test('fijar y limpiar el rol forzado', () {
     controller().setForcedRole(Role.listener);
-    expect(
-      container.read(uiFlagsControllerProvider).forcedRole,
-      Role.listener,
-    );
+    expect(container.read(uiFlagsControllerProvider).forcedRole, Role.listener);
 
     controller().clearForcedRole();
     expect(container.read(uiFlagsControllerProvider).forcedRole, isNull);
@@ -50,10 +47,7 @@ void main() {
     );
 
     controller().clearForcedLastFmState();
-    expect(
-      container.read(uiFlagsControllerProvider).forcedLastFmState,
-      isNull,
-    );
+    expect(container.read(uiFlagsControllerProvider).forcedLastFmState, isNull);
   });
 
   test('fijar y limpiar la disponibilidad de personalización forzada', () {
@@ -64,10 +58,7 @@ void main() {
     );
 
     controller().clearForcedReadiness();
-    expect(
-      container.read(uiFlagsControllerProvider).forcedReadiness,
-      isNull,
-    );
+    expect(container.read(uiFlagsControllerProvider).forcedReadiness, isNull);
   });
 
   test('fijar y limpiar la fase de conexión forzada', () {

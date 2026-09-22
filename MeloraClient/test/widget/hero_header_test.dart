@@ -102,7 +102,11 @@ void main() {
           shell: MeloraShell.mobile,
           title: 'Back in Black',
           artwork: _artwork,
-          actions: <Widget>[Text('Play'), Text('Shuffle'), Text('Download all')],
+          actions: <Widget>[
+            Text('Play'),
+            Text('Shuffle'),
+            Text('Download all'),
+          ],
         ),
         MeloraShell.mobile,
       ),
@@ -136,14 +140,21 @@ void main() {
       ].join(AppStrings.downloadBarSegmentSeparator);
 
       expect(find.text(expectedLine), findsOneWidget);
-      expect(find.textContaining(AppStrings.availabilityLabel(
-        Availability.needsPick,
-        MeloraShell.mobile,
-      )), findsNothing);
-      expect(find.textContaining(AppStrings.availabilityLabel(
-        Availability.failed,
-        MeloraShell.mobile,
-      )), findsNothing);
+      expect(
+        find.textContaining(
+          AppStrings.availabilityLabel(
+            Availability.needsPick,
+            MeloraShell.mobile,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.textContaining(
+          AppStrings.availabilityLabel(Availability.failed, MeloraShell.mobile),
+        ),
+        findsNothing,
+      );
       expect(
         find.textContaining(AppStrings.downloadSummaryCancelledLabel),
         findsNothing,
@@ -167,7 +178,10 @@ void main() {
 
       expect(
         find.textContaining(
-          AppStrings.availabilityLabel(Availability.available, MeloraShell.mobile),
+          AppStrings.availabilityLabel(
+            Availability.available,
+            MeloraShell.mobile,
+          ),
         ),
         findsNothing,
       );

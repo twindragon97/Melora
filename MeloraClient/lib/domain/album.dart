@@ -74,16 +74,16 @@ class Album {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        title,
-        artistId,
-        artistName,
-        year,
-        artworkId,
-        Object.hashAll(trackIds),
-        isSavedByUser,
-        kind,
-      );
+    id,
+    title,
+    artistId,
+    artistName,
+    year,
+    artworkId,
+    Object.hashAll(trackIds),
+    isSavedByUser,
+    kind,
+  );
 
   @override
   String toString() => 'Album(id: $id, title: $title)';

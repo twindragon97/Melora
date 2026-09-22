@@ -60,18 +60,19 @@ class UiFlagsState {
 
   @override
   int get hashCode => Object.hash(
-        forcedRole,
-        forcedLastFmState,
-        forcedReadiness,
-        homeState,
-        searchState,
-        libraryState,
-        downloadsState,
-        forcedConnectionPhase,
-      );
+    forcedRole,
+    forcedLastFmState,
+    forcedReadiness,
+    homeState,
+    searchState,
+    libraryState,
+    downloadsState,
+    forcedConnectionPhase,
+  );
 
   @override
-  String toString() => 'UiFlagsState(forcedRole: $forcedRole, '
+  String toString() =>
+      'UiFlagsState(forcedRole: $forcedRole, '
       'forcedConnectionPhase: $forcedConnectionPhase)';
 }
 
@@ -148,5 +149,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
 }
 
 final NotifierProvider<UiFlagsController, UiFlagsState>
-    uiFlagsControllerProvider =
-    NotifierProvider<UiFlagsController, UiFlagsState>(UiFlagsController.new);
+uiFlagsControllerProvider = NotifierProvider<UiFlagsController, UiFlagsState>(
+  UiFlagsController.new,
+);

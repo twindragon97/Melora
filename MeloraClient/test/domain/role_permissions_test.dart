@@ -6,16 +6,23 @@ import 'package:melora_client/domain/user.dart';
 
 void main() {
   group('rolePermissions', () {
-    test('listener no tiene usersRead, downloadsManage ni serverSettingsWrite', () {
-      final Set<Permission> listenerPermissions = rolePermissions[Role.listener]!;
+    test(
+      'listener no tiene usersRead, downloadsManage ni serverSettingsWrite',
+      () {
+        final Set<Permission> listenerPermissions =
+            rolePermissions[Role.listener]!;
 
-      expect(listenerPermissions.contains(Permission.usersRead), isFalse);
-      expect(listenerPermissions.contains(Permission.downloadsManage), isFalse);
-      expect(
-        listenerPermissions.contains(Permission.serverSettingsWrite),
-        isFalse,
-      );
-    });
+        expect(listenerPermissions.contains(Permission.usersRead), isFalse);
+        expect(
+          listenerPermissions.contains(Permission.downloadsManage),
+          isFalse,
+        );
+        expect(
+          listenerPermissions.contains(Permission.serverSettingsWrite),
+          isFalse,
+        );
+      },
+    );
 
     test('admin no tiene ownerOnly', () {
       final Set<Permission> adminPermissions = rolePermissions[Role.admin]!;

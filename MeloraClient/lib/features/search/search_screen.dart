@@ -1,16 +1,16 @@
-/// Pantalla de búsqueda del móvil (`m0-client-architecture.md` §9.1 #5,
-/// bloque B6b).
+/// Búsqueda del móvil, copiada del prototipo (M:L220-284).
 ///
-/// Dos modos: en reposo enseña búsquedas recientes y la rejilla Browse; con
-/// texto, reparte los resultados entre "On your server" y "Not on your server
-/// yet".
+/// En reposo: título, caja de búsqueda con su anillo, chips, "Recent searches"
+/// con el icono circular y la rejilla "Browse" de tiles de degradado. Con
+/// texto: "On your server" en verde y "Not on your server yet" en gris con su
+/// explicación.
 ///
 /// El reparto y el estado de cada fila los calcula `CatalogController`, que ya
 /// proyecta la disponibilidad por usuario (`D-83`): una descarga ajena aparece
 /// como no disponible y sin progreso. **Esta pantalla no deriva estado.**
 ///
 /// `D-30`: si lo que se pega es una URL de playlist de Spotify, en vez de
-/// buscar se ofrece abrir el flujo de importación.
+/// buscar se ofrece importarla.
 library;
 
 import 'package:flutter/material.dart';
@@ -19,7 +19,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/library.dart';
@@ -31,23 +31,34 @@ import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
-import '../../ui/artwork_image.dart';
+import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
 import '../../ui/loading_state.dart';
-import '../../ui/melora_text_field.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
+import '../common/page_layout.dart';
+import '../detail/detail_scaffold.dart';
 
-/// Filtros de la fila de chips. El orden es el del diseño.
 const List<String> _filterLabels = <String>[
   AppStrings.searchFilterAll,
   AppStrings.searchFilterSongs,
   AppStrings.searchFilterArtists,
   AppStrings.searchFilterAlbums,
+];
+
+/// Degradado de cada tile de Browse, por orden, como en el prototipo
+/// (M:L1450: Rock, Metal, Classics, Live, Acoustic, Your mix).
+const List<String> _browseGradients = <String>[
+  'thunder',
+  'puppets',
+  'zep',
+  'night',
+  'gnr',
+  'mix',
 ];
 
 class SearchScreen extends ConsumerStatefulWidget {
@@ -58,23 +69,19 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  final TextEditingController _queryController = TextEditingController();
-  int _selectedFilter = 0;
-  String _query = '';
+  final TextEditingController _query = TextEditingController();
+  int _filter = 0;
 
   @override
   void dispose() {
-    _queryController.dispose();
+    _query.dispose();
     super.dispose();
   }
 
-  void _setQuery(String value) {
-    setState(() => _query = value);
-  }
-
-  void _runRecentSearch(String value) {
-    _queryController.text = value;
-    _setQuery(value);
+  void _search(String value) {
+    _query.text = value;
+    _query.selection = TextSelection.collapsed(offset: value.length);
+    setState(() {});
   }
 
   @override
@@ -82,29 +89,51 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final SectionLoadState loadState = ref
         .watch(uiFlagsControllerProvider)
         .searchState;
-    final CatalogController catalog = ref.watch(
-      catalogControllerProvider.notifier,
-    );
-    // Se observa el estado del catálogo, no solo el controlador: si cambia la
-    // disponibilidad de una pista mientras hay resultados en pantalla, la
-    // lista tiene que repintarse.
-    ref.watch(catalogControllerProvider);
-
+    final String query = _query.text.trim();
     final bool isSpotifyUrl =
-        _query.isNotEmpty && catalog.isSpotifyPlaylistUrl(_query);
+        query.isNotEmpty &&
+        ref
+            .read(catalogControllerProvider.notifier)
+            .isSpotifyPlaylistUrl(query);
+
+    final Widget body = switch (loadState) {
+      SectionLoadState.loading => const Padding(
+        padding: EdgeInsets.all(pageSideGap),
+        child: LoadingState(lineCount: 6),
+      ),
+      SectionLoadState.error => ErrorState(
+        icon: Icons.search_off_rounded,
+        title: AppStrings.searchError,
+        shell: MeloraShell.mobile,
+        onRetry: () => ref
+            .read(uiFlagsControllerProvider.notifier)
+            .setSearchState(SectionLoadState.normal),
+      ),
+      SectionLoadState.empty => const EmptyState(
+        icon: Icons.search_rounded,
+        title: AppStrings.searchNoResults,
+        shell: MeloraShell.mobile,
+      ),
+      SectionLoadState.normal =>
+        isSpotifyUrl
+            ? const _SpotifyUrlDetected()
+            : query.isEmpty
+            ? _Idle(onSearch: _search)
+            : _Results(query: query),
+    };
 
     return Scaffold(
+      backgroundColor: AppColors.app,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(
+            top: pageTopGap,
+            bottom: pageBottomGap,
+          ),
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.md,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -112,88 +141,24 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     AppStrings.searchTitle,
                     style: AppTypography.screenTitle(MeloraShell.mobile),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  MeloraTextField(
-                    label: AppStrings.searchHint,
-                    controller: _queryController,
-                    onChanged: _setQuery,
+                  const SizedBox(height: 14),
+                  _SearchBox(
+                    controller: _query,
+                    onChanged: (_) => setState(() {}),
+                    onClear: () => _search(''),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: 14),
                   FilterChips(
                     labels: _filterLabels,
-                    selectedIndex: _selectedFilter,
+                    selectedIndex: _filter,
                     shell: MeloraShell.mobile,
-                    onSelected: (int index) =>
-                        setState(() => _selectedFilter = index),
+                    onSelected: (int index) => setState(() => _filter = index),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: switch (loadState) {
-                SectionLoadState.loading => const Padding(
-                  padding: EdgeInsets.all(AppSpacing.lg),
-                  child: LoadingState(lineCount: 6),
-                ),
-                SectionLoadState.error => Center(
-                  child: ErrorState(
-                    icon: Icons.search_off,
-                    title: AppStrings.searchError,
-                    shell: MeloraShell.mobile,
-                    onRetry: () => _setQuery(_query),
-                  ),
-                ),
-                SectionLoadState.empty => const Center(
-                  child: EmptyState(
-                    icon: Icons.search,
-                    title: AppStrings.searchNoResults,
-                    shell: MeloraShell.mobile,
-                  ),
-                ),
-                SectionLoadState.normal => _buildBody(isSpotifyUrl: isSpotifyUrl),
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody({required bool isSpotifyUrl}) {
-    if (isSpotifyUrl) {
-      return const _SpotifyUrlDetected();
-    }
-    if (_query.trim().isEmpty) {
-      return _IdleContent(onRecentTap: _runRecentSearch);
-    }
-    return _SearchResults(query: _query);
-  }
-}
-
-/// `D-30`: pegar una URL de playlist de Spotify **no lanza una búsqueda**.
-/// Abre el flujo de importación, que es lo que el usuario quiere de verdad.
-class _SpotifyUrlDetected extends StatelessWidget {
-  const _SpotifyUrlDetected();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text(
-              AppStrings.searchSpotifyUrlDetected,
-              style: AppTypography.body,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            PrimaryButton(
-              label: AppStrings.importSpotifyAction,
-              shell: MeloraShell.mobile,
-              onPressed: () => context.go(Routes.importSpotify),
-            ),
+            const SizedBox(height: 22),
+            body,
           ],
         ),
       ),
@@ -201,98 +166,193 @@ class _SpotifyUrlDetected extends StatelessWidget {
   }
 }
 
-class _IdleContent extends StatelessWidget {
-  const _IdleContent({required this.onRecentTap});
+/// Caja de búsqueda (M:L224-230): 52 px, radio 16, borde azul, un anillo a la
+/// izquierda y un botón redondo para borrar cuando hay texto.
+class _SearchBox extends StatelessWidget {
+  const _SearchBox({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
 
-  final ValueChanged<String> onRecentTap;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.xxxl,
+    return Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.only(left: 16, right: 9),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.tint(AppColors.blue, 0.4)),
       ),
-      children: <Widget>[
-        const SectionHeader(title: AppStrings.searchRecent),
-        const SizedBox(height: AppSpacing.sm),
-        for (final String query in mock_catalog.recentSearchQueries)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.history, color: AppColors.textMuted),
-            title: Text(query, style: AppTypography.rowTitle),
-            onTap: () => onRecentTap(query),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.blueLight, width: 2),
+            ),
           ),
-        const SizedBox(height: AppSpacing.xl),
-        const SectionHeader(title: AppStrings.searchBrowse),
-        const SizedBox(height: AppSpacing.md),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: AppSpacing.md,
-          mainAxisSpacing: AppSpacing.md,
-          childAspectRatio: 1.6,
-          children: <Widget>[
-            for (final BrowseTile tile in mock_catalog.browseTiles)
-              _BrowseTileCard(tile: tile),
-          ],
-        ),
-      ],
+          const SizedBox(width: 11),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              cursorColor: AppColors.blue,
+              style: AppTypography.listTitle,
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: AppStrings.searchHint,
+                hintStyle: AppTypography.listTitle.copyWith(
+                  color: AppColors.textFaint,
+                ),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            GestureDetector(
+              onTap: onClear,
+              child: Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppColors.ghostFillStrong,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-class _BrowseTileCard extends StatelessWidget {
-  const _BrowseTileCard({required this.tile});
+/// Reposo (M:L238-258): búsquedas recientes y Browse.
+class _Idle extends StatelessWidget {
+  const _Idle({required this.onSearch});
+
+  final ValueChanged<String> onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const SectionHeader(title: AppStrings.searchRecent, small: true),
+          const SizedBox(height: 4),
+          for (final String query in mock_catalog.recentSearchQueries)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onSearch(query),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 46),
+                child: Row(
+                  children: <Widget>[
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: const BoxDecoration(
+                        color: AppColors.ghostFill,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.history_rounded,
+                        size: 15,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        query,
+                        style: AppTypography.listTitle.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 22),
+          const SectionHeader(title: AppStrings.searchBrowse, small: true),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 11,
+            crossAxisSpacing: 11,
+            childAspectRatio: 2.0,
+            children: <Widget>[
+              for (int i = 0; i < mock_catalog.browseTiles.length; i++)
+                _BrowseTile(
+                  tile: mock_catalog.browseTiles[i],
+                  gradientKey: _browseGradients[i % _browseGradients.length],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tile de Browse (M:L253): 86 px de alto, degradado, nombre abajo a la
+/// izquierda.
+class _BrowseTile extends StatelessWidget {
+  const _BrowseTile({required this.tile, required this.gradientKey});
 
   final BrowseTile tile;
+  final String gradientKey;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => context.go(Routes.playlist(tile.id)),
+      onTap: () => context.push(Routes.playlist(tile.id)),
       child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.all(13),
+        alignment: Alignment.bottomLeft,
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusCardMobileSmall),
+          gradient: AppGradients.cover(gradientKey),
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: Row(
-          children: <Widget>[
-            ArtworkImage(
-              artworkId: tile.artworkId,
-              fallbackSeed: tile.id,
-              fallbackText: tile.title,
-              size: AppSpacing.xxxl,
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                tile.title,
-                style: AppTypography.rowTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        child: Text(
+          tile.title,
+          style: AppTypography.mixTitle.copyWith(
+            fontSize: 15,
+            letterSpacing: -0.3,
+          ),
         ),
       ),
     );
   }
 }
 
-class _SearchResults extends ConsumerWidget {
-  const _SearchResults({required this.query});
+/// Resultados (M:L260-282).
+class _Results extends ConsumerWidget {
+  const _Results({required this.query});
 
   final String query;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
-    final LibraryState library = ref.watch(libraryControllerProvider);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     ref.watch(catalogControllerProvider);
 
@@ -304,59 +364,133 @@ class _SearchResults extends ConsumerWidget {
           viewerPermissions: session.permissions.isEmpty
               ? rolePermissions[Role.listener]!
               : session.permissions,
-          likedTrackIds: library.likedTrackIds,
+          likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
           nowPlayingTrackId: playback.currentTrackId,
           nowPlayingState: playback.playbackState,
         );
 
     if (results.onYourServer.isEmpty && results.notOnYourServerYet.isEmpty) {
-      return const Center(
-        child: EmptyState(
-          icon: Icons.search_off,
-          title: AppStrings.searchNoResults,
-          shell: MeloraShell.mobile,
-        ),
+      return const EmptyState(
+        icon: Icons.search_off_rounded,
+        title: AppStrings.searchNoResults,
+        shell: MeloraShell.mobile,
       );
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.xxxl,
+    Widget row(TrackListItem item) => TrackRow(
+      item: item,
+      isNowPlaying: item.track.id == playback.currentTrackId,
+      subtitle: '${item.track.artistName} · ${item.track.albumName}',
+      onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
+      onAction: (TrackAction action) =>
+          handleTrackAction(context, ref, item, action),
+      onLongPress: () => showTrackActionSheet(context, ref, item),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (results.onYourServer.isNotEmpty) ...<Widget>[
+            const _ResultHeader(
+              label: AppStrings.searchOnYourServer,
+              color: AppColors.success,
+            ),
+            const SizedBox(height: 4),
+            for (final TrackListItem item in results.onYourServer) row(item),
+            const SizedBox(height: 24),
+          ],
+          if (results.notOnYourServerYet.isNotEmpty) ...<Widget>[
+            const _ResultHeader(
+              label: AppStrings.searchNotOnYourServerYet,
+              color: AppColors.textMuted,
+              dotColor: AppColors.textFaint,
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              AppStrings.searchNotOnServerSub,
+              style: AppTypography.caption,
+            ),
+            const SizedBox(height: 6),
+            for (final TrackListItem item in results.notOnYourServerYet)
+              row(item),
+          ],
+        ],
       ),
+    );
+  }
+}
+
+/// Rótulo de una sección de resultados: punto y texto en mayúsculas del color
+/// de la sección (M:L263-266).
+class _ResultHeader extends StatelessWidget {
+  const _ResultHeader({
+    required this.label,
+    required this.color,
+    this.dotColor,
+  });
+
+  final String label;
+  final Color color;
+  final Color? dotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
       children: <Widget>[
-        if (results.onYourServer.isNotEmpty) ...<Widget>[
-          const SectionHeader(title: AppStrings.searchOnYourServer),
-          const SizedBox(height: AppSpacing.sm),
-          for (final TrackListItem item in results.onYourServer)
-            _ResultRow(item: item, nowPlayingId: playback.currentTrackId),
-          const SizedBox(height: AppSpacing.xl),
-        ],
-        if (results.notOnYourServerYet.isNotEmpty) ...<Widget>[
-          const SectionHeader(title: AppStrings.searchNotOnYourServerYet),
-          const SizedBox(height: AppSpacing.sm),
-          for (final TrackListItem item in results.notOnYourServerYet)
-            _ResultRow(item: item, nowPlayingId: playback.currentTrackId),
-        ],
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: dotColor ?? color,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label.toUpperCase(),
+          style: AppTypography.stateOverline.copyWith(color: color),
+        ),
       ],
     );
   }
 }
 
-class _ResultRow extends StatelessWidget {
-  const _ResultRow({required this.item, required this.nowPlayingId});
-
-  final TrackListItem item;
-  final String? nowPlayingId;
+/// `D-30`: pegar una URL de playlist de Spotify **no lanza una búsqueda**:
+/// ofrece importarla, que es lo que el usuario quiere de verdad.
+class _SpotifyUrlDetected extends StatelessWidget {
+  const _SpotifyUrlDetected();
 
   @override
   Widget build(BuildContext context) {
-    return TrackRow(
-      item: item,
-      isNowPlaying: item.track.id == nowPlayingId,
-      onTap: () => context.go(Routes.album(item.track.albumId)),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: AppGradients.lastFmCard,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0x14FFFFFF)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              AppStrings.searchSpotifyUrlDetected,
+              style: AppTypography.body,
+            ),
+            const SizedBox(height: 16),
+            PrimaryButton(
+              label: AppStrings.importSpotifyAction,
+              size: ButtonSize.medium,
+              cyan: true,
+              shell: MeloraShell.mobile,
+              onPressed: () => context.push(Routes.importSpotify),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

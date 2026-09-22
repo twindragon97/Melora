@@ -326,9 +326,7 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
     final LibraryState library = ref.watch(libraryControllerProvider);
-    final bool canSeeAdmin = session.permissions.contains(
-      Permission.usersRead,
-    );
+    final bool canSeeAdmin = session.permissions.contains(Permission.usersRead);
     final double width = compact
         ? AppSpacing.sidebarCompactWidth
         : AppSpacing.sidebarWidth;
@@ -382,9 +380,7 @@ class _Sidebar extends ConsumerWidget {
           if (!compact)
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 children: <Widget>[
                   for (final Playlist playlist in library.playlists)
                     ListTile(
@@ -614,9 +610,9 @@ class _PlaybackBar extends ConsumerWidget {
     );
     final Track? track = playback.currentTrackId == null
         ? null
-        : ref.read(catalogControllerProvider.notifier).trackById(
-            playback.currentTrackId!,
-          );
+        : ref
+              .read(catalogControllerProvider.notifier)
+              .trackById(playback.currentTrackId!);
     final bool isPlaying = playback.playbackState == PlaybackState.playing;
 
     return Container(
@@ -755,7 +751,9 @@ class _PlaybackBar extends ConsumerWidget {
                 ),
                 IconButton(
                   icon: Icon(
-                    rightPanelOpen ? Icons.menu_open_rounded : Icons.menu_rounded,
+                    rightPanelOpen
+                        ? Icons.menu_open_rounded
+                        : Icons.menu_rounded,
                     color: AppColors.textSecondary,
                   ),
                   onPressed: rightPanelOpen ? null : onToggleRightPanel,
@@ -794,8 +792,10 @@ class _SeekBar extends StatelessWidget {
           return;
         }
         final RenderBox box = context.findRenderObject()! as RenderBox;
-        final double ratio = (details.localPosition.dx / box.size.width)
-            .clamp(0, 1);
+        final double ratio = (details.localPosition.dx / box.size.width).clamp(
+          0,
+          1,
+        );
         onSeek(Duration(milliseconds: (totalMs * ratio).round()));
       },
       child: SizedBox(
@@ -805,8 +805,7 @@ class _SeekBar extends StatelessWidget {
           max: totalMs <= 0 ? 1 : totalMs,
           onChanged: totalMs <= 0
               ? null
-              : (double value) =>
-                  onSeek(Duration(milliseconds: value.round())),
+              : (double value) => onSeek(Duration(milliseconds: value.round())),
         ),
       ),
     );

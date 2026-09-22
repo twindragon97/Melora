@@ -16,7 +16,9 @@ import 'package:melora_client/ui/track_table_row.dart';
 Widget _wrap(Widget child) {
   return MaterialApp(
     theme: MeloraTheme.desktop(),
-    home: Scaffold(body: Center(child: SizedBox(width: 720, child: child))),
+    home: Scaffold(
+      body: Center(child: SizedBox(width: 720, child: child)),
+    ),
   );
 }
 
@@ -89,7 +91,9 @@ void main() {
     );
 
     expect(
-      find.text(AppStrings.availabilityLabel(Availability.failed, MeloraShell.desktop)),
+      find.text(
+        AppStrings.availabilityLabel(Availability.failed, MeloraShell.desktop),
+      ),
       findsOneWidget,
     );
     expect(find.byType(Container), findsWidgets);

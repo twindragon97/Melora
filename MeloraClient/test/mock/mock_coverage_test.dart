@@ -30,61 +30,57 @@ void main() {
     expect(
       unavailableStates,
       isNotEmpty,
-      reason: 'Debe existir al menos una pista en `likedTrackIds` cuyo '
+      reason:
+          'Debe existir al menos una pista en `likedTrackIds` cuyo '
           'estado global no sea `available`.',
     );
   });
 
-  test(
-    'existe al menos una pista cuyo único solicitante no es el usuario '
-    'actual (joel)',
-    () {
-      final Iterable<MapEntry<String, Set<String>>> othersOnly =
-          requestersByTrackId.entries.where(
-        (MapEntry<String, Set<String>> entry) =>
-            entry.value.isNotEmpty && !entry.value.contains('joel'),
-      );
-      expect(othersOnly, isNotEmpty);
-    },
-  );
+  test('existe al menos una pista cuyo único solicitante no es el usuario '
+      'actual (joel)', () {
+    final Iterable<MapEntry<String, Set<String>>> othersOnly =
+        requestersByTrackId.entries.where(
+          (MapEntry<String, Set<String>> entry) =>
+              entry.value.isNotEmpty && !entry.value.contains('joel'),
+        );
+    expect(othersOnly, isNotEmpty);
+  });
 
   test('existen los cuatro valores de ProviderConfigState', () {
-    final Set<ProviderConfigState> covered =
-        providerStatuses.map((ProviderStatus p) => p.state).toSet();
+    final Set<ProviderConfigState> covered = providerStatuses
+        .map((ProviderStatus p) => p.state)
+        .toSet();
     expect(covered, ProviderConfigState.values.toSet());
   });
 
-  test(
-    'existen los tres estados de invitación además de la válida '
-    '(expirada, revocada, usada)',
-    () {
-      // La invitación válida: ni revocada, ni usada, ni caducada.
-      expect(validInvitation.isRevoked, isFalse);
-      expect(validInvitation.isUsed, isFalse);
-      expect(validInvitation.expiresAt.isAfter(MockClock.now), isTrue);
+  test('existen los tres estados de invitación además de la válida '
+      '(expirada, revocada, usada)', () {
+    // La invitación válida: ni revocada, ni usada, ni caducada.
+    expect(validInvitation.isRevoked, isFalse);
+    expect(validInvitation.isUsed, isFalse);
+    expect(validInvitation.expiresAt.isAfter(MockClock.now), isTrue);
 
-      // Expirada: ni revocada ni usada, pero ya caducó.
-      expect(expiredInvitation.isRevoked, isFalse);
-      expect(expiredInvitation.isUsed, isFalse);
-      expect(expiredInvitation.expiresAt.isBefore(MockClock.now), isTrue);
+    // Expirada: ni revocada ni usada, pero ya caducó.
+    expect(expiredInvitation.isRevoked, isFalse);
+    expect(expiredInvitation.isUsed, isFalse);
+    expect(expiredInvitation.expiresAt.isBefore(MockClock.now), isTrue);
 
-      // Revocada.
-      expect(revokedInvitation.isRevoked, isTrue);
+    // Revocada.
+    expect(revokedInvitation.isRevoked, isTrue);
 
-      // Usada.
-      expect(usedInvitation.isUsed, isTrue);
+    // Usada.
+    expect(usedInvitation.isUsed, isTrue);
 
-      expect(
-        invitations,
-        containsAll(<Invitation>[
-          validInvitation,
-          expiredInvitation,
-          revokedInvitation,
-          usedInvitation,
-        ]),
-      );
-    },
-  );
+    expect(
+      invitations,
+      containsAll(<Invitation>[
+        validInvitation,
+        expiredInvitation,
+        revokedInvitation,
+        usedInvitation,
+      ]),
+    );
+  });
 
   test('existen los tres PersonalizationReadiness', () {
     final Set<PersonalizationReadiness> covered = lastFmStatusesByScenario

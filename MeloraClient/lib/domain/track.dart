@@ -15,13 +15,7 @@ enum Availability {
 }
 
 /// Estado de reproducción de una pista. Eje independiente de [Availability].
-enum PlaybackState {
-  idle,
-  loading,
-  playing,
-  paused,
-  error,
-}
+enum PlaybackState { idle, loading, playing, paused, error }
 
 /// Progreso de una descarga en curso. Todos los campos son opcionales:
 /// el cliente nunca inventa un dato que el mock (o, más adelante, el
@@ -72,12 +66,12 @@ class DownloadProgress {
 
   @override
   int get hashCode => Object.hash(
-        percent,
-        downloadedBytes,
-        totalBytes,
-        bytesPerSecond,
-        etaSeconds,
-      );
+    percent,
+    downloadedBytes,
+    totalBytes,
+    bytesPerSecond,
+    etaSeconds,
+  );
 
   @override
   String toString() =>
@@ -140,13 +134,13 @@ class AudioFormatInfo {
 
   @override
   int get hashCode => Object.hash(
-        codec,
-        bitrateKbps,
-        sampleRateHz,
-        channels,
-        container,
-        fileSizeBytes,
-      );
+    codec,
+    bitrateKbps,
+    sampleRateHz,
+    channels,
+    container,
+    fileSizeBytes,
+  );
 
   @override
   String toString() =>
@@ -237,19 +231,19 @@ class Track {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        title,
-        artistId,
-        artistName,
-        albumId,
-        albumName,
-        duration,
-        artworkId,
-        isLiked,
-        trackNumber,
-        isExplicit,
-        format,
-      );
+    id,
+    title,
+    artistId,
+    artistName,
+    albumId,
+    albumName,
+    duration,
+    artworkId,
+    isLiked,
+    trackNumber,
+    isExplicit,
+    format,
+  );
 
   @override
   String toString() => 'Track(id: $id, title: $title)';

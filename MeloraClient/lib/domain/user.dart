@@ -128,16 +128,16 @@ class User {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        username,
-        displayName,
-        email,
-        role,
-        Object.hashAllUnordered(permissions),
-        avatarArtworkId,
-        memberSince,
-        trackCount,
-      );
+    id,
+    username,
+    displayName,
+    email,
+    role,
+    Object.hashAllUnordered(permissions),
+    avatarArtworkId,
+    memberSince,
+    trackCount,
+  );
 
   @override
   String toString() => 'User(id: $id, username: $username, role: $role)';

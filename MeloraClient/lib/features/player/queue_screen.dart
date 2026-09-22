@@ -1,9 +1,11 @@
-/// Cola de reproducción del móvil (`m0-client-architecture.md` §9.1 #20,
-/// bloque B7a).
+/// Cola de reproducción del móvil, copiada del prototipo (M:L762-825): fondo
+/// teñido con la portada, cabecera con "‹", título y "Clear"; la pista que
+/// suena en una tarjeta azul; "Next up" con asas, filas y "✕"; y la tarjeta
+/// "Playing from" al pie.
 ///
-/// La cola se puede **reordenar arrastrando**. En el prototipo las asas eran
-/// decorativas y no tenían lógica; aquí funcionan de verdad, porque un asa que
-/// no arrastra es un control que aparenta hacer algo y no lo hace.
+/// La cola se puede **reordenar arrastrando el asa**. En el prototipo las asas
+/// eran decorativas; aquí funcionan, porque un asa que no arrastra es un
+/// control que aparenta hacer algo y no lo hace.
 ///
 /// "Clear" vacía **Next up** pero no detiene lo que está sonando: son dos
 /// cosas distintas y mezclarlas sorprendería al usuario.
@@ -14,18 +16,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../domain/artwork.dart';
 import '../../domain/track.dart';
+import '../../domain/track_list.dart';
+import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
+import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
+import '../../state/session_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/ghost_button.dart';
-import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/track_row.dart';
+import '../detail/detail_scaffold.dart';
 
 class QueueScreen extends ConsumerWidget {
   const QueueScreen({super.key});
@@ -36,162 +43,468 @@ class QueueScreen extends ConsumerWidget {
     final QueueController controller = ref.read(
       queueControllerProvider.notifier,
     );
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     final CatalogController catalog = ref.read(
       catalogControllerProvider.notifier,
     );
 
     final String? nowPlayingId = controller.nowPlayingTrackId;
-    final List<String> upNext = controller.upNextTrackIds;
+    final Track? nowPlaying = nowPlayingId == null
+        ? null
+        : catalog.trackById(nowPlayingId);
+    final Artwork? nowPlayingArtwork = catalog.artworkOf(nowPlaying?.artworkId);
+    final List<TrackListItem> upNext = _upNextItems(
+      ref,
+      controller.upNextTrackIds,
+    );
+    // Los índices de "Next up" están desplazados respecto a la cola completa:
+    // la posición 0 de Next up es la siguiente a la que suena.
+    final int offset = queue.currentIndex + 1;
+    final Color tint = AppGradients.coverTint(
+      nowPlayingArtwork?.placeholderGradient,
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppStrings.playerQueue),
-        actions: <Widget>[
-          if (upNext.isNotEmpty)
-            TextButton(
-              onPressed: controller.clear,
-              child: const Text(AppStrings.queueClear),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: nowPlayingId == null && upNext.isEmpty
-            ? const Center(
-                child: EmptyState(
-                  icon: Icons.queue_music_outlined,
-                  title: AppStrings.queueEmpty,
-                  shell: MeloraShell.mobile,
-                ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (nowPlayingId != null) ...<Widget>[
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        AppSpacing.lg,
-                        AppSpacing.lg,
-                        AppSpacing.sm,
-                      ),
-                      child: SectionHeader(title: AppStrings.queueNowPlaying),
-                    ),
-                    _QueueEntry(
-                      track: catalog.trackById(nowPlayingId),
-                      isNowPlaying: true,
-                    ),
-                  ],
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      AppSpacing.lg,
-                      AppSpacing.lg,
-                      AppSpacing.sm,
-                    ),
-                    child: SectionHeader(
-                      title: AppStrings.queueNextUp,
-                      subtitle: upNext.isEmpty
-                          ? AppStrings.queueNothingNext
-                          : null,
-                    ),
-                  ),
-                  Expanded(
-                    child: ReorderableListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      itemCount: upNext.length,
-                      onReorder: (int oldIndex, int newIndex) {
-                        // Los índices de "Next up" están desplazados respecto
-                        // a la cola completa: la posición 0 de Next up es la
-                        // siguiente a la que suena.
-                        final int offset = queue.currentIndex + 1;
-                        controller.reorder(
-                          oldIndex + offset,
-                          newIndex + offset,
-                        );
-                      },
-                      itemBuilder: (BuildContext context, int index) {
-                        final String trackId = upNext[index];
-                        return _QueueEntry(
-                          key: ValueKey<String>('$trackId-$index'),
-                          track: catalog.trackById(trackId),
-                          isNowPlaying: false,
-                          onRemove: () =>
-                              controller.removeAt(queue.currentIndex + 1 + index),
-                          onTap: () {
-                            controller.jumpTo(queue.currentIndex + 1 + index);
-                            final String? next = controller.nowPlayingTrackId;
-                            if (next != null) {
-                              ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .playTrack(next);
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  if (queue.playingFromLabel != null)
-                    _PlayingFromCard(
-                      label: queue.playingFromLabel!,
-                      routeTarget: queue.playingFromRouteTarget,
-                    ),
-                ],
+      backgroundColor: AppColors.app,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[tint.withValues(alpha: 0.35), AppColors.app],
+            stops: const <double>[0, 0.45],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: <Widget>[
+              _Header(
+                onClear: controller.upNextTrackIds.isEmpty
+                    ? null
+                    : controller.clear,
               ),
+              Expanded(
+                child: nowPlaying == null && upNext.isEmpty
+                    ? const EmptyState(
+                        icon: Icons.queue_music_outlined,
+                        title: AppStrings.queueEmpty,
+                        shell: MeloraShell.mobile,
+                      )
+                    : CustomScrollView(
+                        slivers: <Widget>[
+                          if (nowPlaying != null)
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+                              sliver: SliverToBoxAdapter(
+                                child: _NowPlayingCard(
+                                  track: nowPlaying,
+                                  artwork: nowPlayingArtwork,
+                                  playback: playback,
+                                ),
+                              ),
+                            ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                            sliver: SliverToBoxAdapter(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: <Widget>[
+                                  const Expanded(
+                                    child: _Overline(AppStrings.queueNextUp),
+                                  ),
+                                  Text(
+                                    AppStrings.queueMeta(
+                                      upNext.length,
+                                      queue.playingFromLabel,
+                                    ),
+                                    style: AppTypography.chip.copyWith(
+                                      fontSize: 12,
+                                      color: AppColors.textFaint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (upNext.isEmpty)
+                            const SliverPadding(
+                              padding: EdgeInsets.symmetric(horizontal: 20),
+                              sliver: SliverToBoxAdapter(child: _EmptyNext()),
+                            )
+                          else
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              sliver: SliverReorderableList(
+                                itemCount: upNext.length,
+                                onReorder: (int oldIndex, int newIndex) =>
+                                    controller.reorder(
+                                      oldIndex + offset,
+                                      newIndex + offset,
+                                    ),
+                                itemBuilder: (BuildContext context, int index) {
+                                  final TrackListItem item = upNext[index];
+                                  return _QueueEntry(
+                                    key: ValueKey<String>(
+                                      '${item.track.id}-$index',
+                                    ),
+                                    index: index,
+                                    item: item,
+                                    onRemove: () =>
+                                        controller.removeAt(offset + index),
+                                    onTap: () {
+                                      controller.jumpTo(offset + index);
+                                      final String? next =
+                                          controller.nowPlayingTrackId;
+                                      if (next != null) {
+                                        ref
+                                            .read(
+                                              playbackControllerProvider
+                                                  .notifier,
+                                            )
+                                            .playTrack(next);
+                                      }
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                          if (queue.playingFromLabel != null)
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                22,
+                                20,
+                                30,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: _PlayingFromCard(
+                                  label: queue.playingFromLabel!,
+                                  routeTarget: queue.playingFromRouteTarget,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
+
+  List<TrackListItem> _upNextItems(WidgetRef ref, List<String> trackIds) {
+    final SessionState session = ref.watch(sessionControllerProvider);
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+    ref.watch(catalogControllerProvider);
+    return ref
+        .read(catalogControllerProvider.notifier)
+        .buildTrackListItems(
+          trackIds: trackIds,
+          viewerUserId: session.user?.id ?? '',
+          viewerPermissions: session.permissions.isEmpty
+              ? rolePermissions[Role.listener]!
+              : session.permissions,
+          likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
+          nowPlayingTrackId: playback.currentTrackId,
+          nowPlayingState: playback.playbackState,
+        );
+  }
 }
 
-class _QueueEntry extends StatelessWidget {
-  const _QueueEntry({
-    required this.track,
-    required this.isNowPlaying,
-    this.onRemove,
-    this.onTap,
-    super.key,
-  });
+/// Cabecera (M:L764-768): "‹" de 40 px, título 20/800 y "Clear".
+class _Header extends StatelessWidget {
+  const _Header({required this.onClear});
 
-  final Track? track;
-  final bool isNowPlaying;
-  final VoidCallback? onRemove;
-  final VoidCallback? onTap;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
-    final Track? value = track;
-    if (value == null) {
-      return const SizedBox.shrink();
-    }
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      leading: ArtworkImage(
-        artworkId: value.artworkId,
-        fallbackSeed: value.id,
-        fallbackText: value.title,
-        size: AppSpacing.trackRowArtworkSize,
-      ),
-      title: Text(
-        value.title,
-        style: AppTypography.rowTitle.copyWith(
-          color: isNowPlaying ? AppColors.blueLight : AppColors.textPrimary,
-        ),
-      ),
-      subtitle: Text(value.artistName, style: AppTypography.rowSubtitle),
-      trailing: onRemove == null
-          ? null
-          : IconButton(
-              icon: const Icon(Icons.close, color: AppColors.textMuted),
-              onPressed: onRemove,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+      child: Row(
+        children: <Widget>[
+          Semantics(
+            button: true,
+            label: MaterialLocalizations.of(context).backButtonTooltip,
+            child: GestureDetector(
+              onTap: () => context.pop(),
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: AppColors.ghostFillStrong,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.chevron_left_rounded,
+                  color: AppColors.textPrimary,
+                ),
+              ),
             ),
-      onTap: onTap,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              AppStrings.playerQueue,
+              style: AppTypography.pageTitle.copyWith(
+                fontSize: 20,
+                letterSpacing: -0.7,
+              ),
+            ),
+          ),
+          if (onClear != null)
+            _SmallPill(label: AppStrings.queueClear, onTap: onClear!),
+        ],
+      ),
     );
   }
 }
 
-/// Tarjeta "Playing from": de dónde salió la cola actual, con acceso directo a
-/// esa lista.
+/// Píldora gris de 36 px ("Clear", "Open").
+class _SmallPill extends StatelessWidget {
+  const _SmallPill({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.ghostFill,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.buttonSmall.copyWith(
+            fontSize: 12,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Overline extends StatelessWidget {
+  const _Overline(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+    );
+  }
+}
+
+/// Tarjeta azul de lo que suena (M:L770-783).
+class _NowPlayingCard extends StatelessWidget {
+  const _NowPlayingCard({
+    required this.track,
+    required this.artwork,
+    required this.playback,
+  });
+
+  final Track track;
+  final Artwork? artwork;
+  final PlaybackSessionState playback;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _Overline(AppStrings.queueNowPlaying),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color: AppColors.tint(AppColors.blue, 0.1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.tint(AppColors.blue, 0.25)),
+          ),
+          child: Row(
+            children: <Widget>[
+              ArtworkImage(
+                artwork: artwork,
+                fallbackText: track.albumName,
+                radius: BorderRadius.circular(12),
+                gloss: CoverGloss.none,
+                nowPlaying: true,
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.listTitle.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.blueLight,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(track.artistName, style: AppTypography.rowSubtitle),
+                  ],
+                ),
+              ),
+              Text(
+                '${AppStrings.trackDurationLabel(playback.position)} / '
+                '${AppStrings.trackDurationLabel(track.duration)}',
+                style: AppTypography.rowTrailing,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Next up" vacío (M:L791-796): caja discontinua con título y explicación.
+class _EmptyNext extends StatelessWidget {
+  const _EmptyNext();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 26),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x1FFFFFFF)),
+      ),
+      child: Column(
+        children: <Widget>[
+          Text(
+            AppStrings.queueNothingNext,
+            style: AppTypography.listTitle.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 9),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 230),
+            child: const Text(
+              AppStrings.queueNothingNextSub,
+              textAlign: TextAlign.center,
+              style: AppTypography.caption,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fila de "Next up" (M:L797-808): asa de tres rayas, la fila de pista y "✕".
+class _QueueEntry extends ConsumerWidget {
+  const _QueueEntry({
+    required this.index,
+    required this.item,
+    required this.onRemove,
+    required this.onTap,
+    super.key,
+  });
+
+  final int index;
+  final TrackListItem item;
+  final VoidCallback onRemove;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Row(
+        children: <Widget>[
+          ReorderableDragStartListener(
+            index: index,
+            child: const SizedBox(
+              width: 20,
+              height: 48,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  _GripLine(),
+                  SizedBox(height: 3),
+                  _GripLine(),
+                  SizedBox(height: 3),
+                  _GripLine(),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: TrackRow(
+              item: item,
+              isNowPlaying: false,
+              onTap: onTap,
+              onAction: (TrackAction action) =>
+                  handleTrackAction(context, ref, item, action),
+              onLongPress: () => showTrackActionSheet(context, ref, item),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Semantics(
+            button: true,
+            label: AppStrings.queueRemove,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  color: AppColors.ghostFill,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 15,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GripLine extends StatelessWidget {
+  const _GripLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 12,
+      height: 2,
+      decoration: BoxDecoration(
+        color: const Color(0xFF4E5372),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+}
+
+/// Tarjeta "Playing from" (M:L811-822).
 class _PlayingFromCard extends StatelessWidget {
   const _PlayingFromCard({required this.label, required this.routeTarget});
 
@@ -200,35 +513,62 @@ class _PlayingFromCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.all(AppSpacing.lg),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusCardMobileSmall),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  AppStrings.queuePlayingFrom,
-                  style: AppTypography.caption,
-                ),
-                Text(label, style: AppTypography.rowTitle),
-              ],
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _Overline(AppStrings.queuePlayingFrom),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.cardBorder),
           ),
-          if (routeTarget != null)
-            GhostButton(
-              label: AppStrings.queueOpen,
-              shell: MeloraShell.mobile,
-              onPressed: () => context.go(routeTarget!),
-            ),
-        ],
-      ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.queueSource,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _initialsOf(label),
+                  style: AppTypography.coverInitials.copyWith(fontSize: 14),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.listTitle.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (routeTarget != null)
+                _SmallPill(
+                  label: AppStrings.queueOpen,
+                  onTap: () => context.go(routeTarget!),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
+  }
+
+  static String _initialsOf(String text) {
+    final List<String> words = text
+        .split(RegExp(r'\s+'))
+        .where((String w) => w.isNotEmpty)
+        .toList();
+    return words.take(2).map((String w) => w[0].toUpperCase()).join();
   }
 }

@@ -1,11 +1,10 @@
-/// Índices de biblioteca del móvil (`m0-client-architecture.md` §9.1 #10 a
-/// #14, bloque B6d): playlists, álbumes, artistas, liked songs e historial.
+/// Pantallas que se abren desde el hub de biblioteca.
 ///
-/// `D-18`: cada uno es una pantalla propia con **orden configurable**
-/// (recientes y alfabético como mínimo) y su estado vacío. El hub ya no lleva
-/// a un único elemento de ejemplo como hacía el prototipo.
-///
-/// Todos muestran datos **privados del usuario** (`D-03`).
+/// Liked songs e History copian la plantilla de lista del prototipo (`isList`,
+/// M:L429-458): botón atrás, título, insignia de privacidad, estado vacío y
+/// grupos con rótulo en mayúsculas. Los índices de playlists, álbumes y
+/// artistas no existían en el prototipo —`D-18` los añadió— y usan la misma
+/// cabecera y los mismos componentes para no parecer de otra app.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,31 +13,36 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
 import '../../domain/library.dart';
 import '../../domain/playlist.dart';
+import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
+import '../../mock/mock_catalog.dart' as mock_catalog;
+import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
+import '../../ui/button_size.dart';
+import '../../ui/empty_state.dart';
 import '../../ui/filter_chips.dart';
 import '../../ui/ghost_button.dart';
 import '../../ui/playlist_card.dart';
-import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
+import '../common/page_header.dart';
+import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
-import 'library_hub_screen.dart';
 
-/// Criterios de orden que comparten los índices.
+/// Criterios de orden de los índices (`D-18`: recientes y alfabético como
+/// mínimo).
 enum LibrarySort { recent, alphabetical }
 
 const List<String> _sortLabels = <String>[
@@ -46,57 +50,30 @@ const List<String> _sortLabels = <String>[
   AppStrings.sortAlphabetical,
 ];
 
-/// Andamiaje común: título, chips de orden y contenido.
-class _IndexScaffold extends StatefulWidget {
-  const _IndexScaffold({
-    required this.title,
-    required this.builder,
-    this.headerAction,
-  });
+/// Página de lista: fondo, márgenes y cabecera del prototipo.
+class _ListPage extends StatelessWidget {
+  const _ListPage({required this.title, required this.children});
 
   final String title;
-  final Widget Function(LibrarySort sort) builder;
-  final Widget? headerAction;
-
-  @override
-  State<_IndexScaffold> createState() => _IndexScaffoldState();
-}
-
-class _IndexScaffoldState extends State<_IndexScaffold> {
-  LibrarySort _sort = LibrarySort.recent;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      backgroundColor: AppColors.app,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            pageSideGap,
+            pageTopGap,
+            pageSideGap,
+            pageBottomGap,
+          ),
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.lg,
-                AppSpacing.md,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: FilterChips(
-                      labels: _sortLabels,
-                      selectedIndex: _sort.index,
-                      shell: MeloraShell.mobile,
-                      onSelected: (int index) => setState(
-                        () => _sort = LibrarySort.values[index],
-                      ),
-                    ),
-                  ),
-                  if (widget.headerAction != null) widget.headerAction!,
-                ],
-              ),
-            ),
-            Expanded(child: widget.builder(_sort)),
+            PageHeader(title: title),
+            const SizedBox(height: 20),
+            ...children,
           ],
         ),
       ),
@@ -104,9 +81,80 @@ class _IndexScaffoldState extends State<_IndexScaffold> {
   }
 }
 
-// ---------------------------------------------------------------------
-// Playlists.
-// ---------------------------------------------------------------------
+/// Estado vacío de un índice, con acceso a Search.
+class _IndexEmpty extends StatelessWidget {
+  const _IndexEmpty({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 36),
+      child: EmptyState(
+        icon: icon,
+        title: title,
+        shell: MeloraShell.mobile,
+        actionLabel: AppStrings.libraryDiscover,
+        onActionTap: () => context.go(Routes.search),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Índices (`D-18`).
+// ---------------------------------------------------------------------------
+
+/// Índice con chips de orden.
+class _SortedIndex extends StatefulWidget {
+  const _SortedIndex({
+    required this.title,
+    required this.builder,
+    this.actions = const <Widget>[],
+  });
+
+  final String title;
+  final List<Widget> Function(LibrarySort sort) builder;
+  final List<Widget> actions;
+
+  @override
+  State<_SortedIndex> createState() => _SortedIndexState();
+}
+
+class _SortedIndexState extends State<_SortedIndex> {
+  LibrarySort _sort = LibrarySort.recent;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ListPage(
+      title: widget.title,
+      children: <Widget>[
+        FilterChips(
+          labels: _sortLabels,
+          selectedIndex: _sort.index,
+          shell: MeloraShell.mobile,
+          onSelected: (int index) =>
+              setState(() => _sort = LibrarySort.values[index]),
+        ),
+        if (widget.actions.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 14),
+          Row(
+            children: <Widget>[
+              for (int i = 0; i < widget.actions.length; i++) ...<Widget>[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: widget.actions[i]),
+              ],
+            ],
+          ),
+        ],
+        const SizedBox(height: 18),
+        ...widget.builder(_sort),
+      ],
+    );
+  }
+}
 
 class LibraryPlaylistsScreen extends ConsumerWidget {
   const LibraryPlaylistsScreen({super.key});
@@ -117,67 +165,53 @@ class LibraryPlaylistsScreen extends ConsumerWidget {
         .watch(libraryControllerProvider)
         .playlists;
 
-    return _IndexScaffold(
+    return _SortedIndex(
       title: AppStrings.libraryPlaylists,
-      headerAction: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          GhostButton(
-            label: AppStrings.playlistCreate,
-            shell: MeloraShell.mobile,
-            onPressed: () => context.go(Routes.playlistNew),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          GhostButton(
-            label: AppStrings.importSpotifyAction,
-            shell: MeloraShell.mobile,
-            onPressed: () => context.go(Routes.importSpotify),
-          ),
-        ],
-      ),
+      actions: <Widget>[
+        GhostButton(
+          label: AppStrings.playlistCreate,
+          size: ButtonSize.medium,
+          shell: MeloraShell.mobile,
+          onPressed: () => context.push(Routes.playlistNew),
+        ),
+        GhostButton(
+          label: AppStrings.importSpotifyAction,
+          size: ButtonSize.medium,
+          shell: MeloraShell.mobile,
+          onPressed: () => context.push(Routes.importSpotify),
+        ),
+      ],
       builder: (LibrarySort sort) {
         if (playlists.isEmpty) {
-          return const LibraryEmptyState(
-            icon: Icons.queue_music_outlined,
-            title: AppStrings.playlistsEmpty,
-          );
+          return const <Widget>[
+            _IndexEmpty(
+              icon: Icons.queue_music_outlined,
+              title: AppStrings.playlistsEmpty,
+            ),
+          ];
         }
-        final List<Playlist> sorted = List<Playlist>.of(playlists);
-        if (sort == LibrarySort.alphabetical) {
-          sorted.sort((Playlist a, Playlist b) => a.name.compareTo(b.name));
-        } else {
-          sorted.sort(
-            (Playlist a, Playlist b) => b.updatedAt.compareTo(a.updatedAt),
+        final List<Playlist> sorted = List<Playlist>.of(playlists)
+          ..sort(
+            (Playlist a, Playlist b) => sort == LibrarySort.alphabetical
+                ? a.name.compareTo(b.name)
+                : b.updatedAt.compareTo(a.updatedAt),
           );
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.xxxl,
-          ),
-          itemCount: sorted.length,
-          itemBuilder: (BuildContext context, int index) {
-            final Playlist playlist = sorted[index];
-            return PlaylistCard(
+        return <Widget>[
+          for (final Playlist playlist in sorted)
+            PlaylistCard(
               title: playlist.name,
               subtitle: AppStrings.playlistTrackCountLabel(
                 playlist.trackIds.length,
               ),
+              gradientKey: mock_catalog.coverGradientForList(playlist.id),
               variant: PlaylistCardVariant.listItem,
-              onTap: () => context.go(Routes.playlist(playlist.id)),
-            );
-          },
-        );
+              onTap: () => context.push(Routes.playlist(playlist.id)),
+            ),
+        ];
       },
     );
   }
 }
-
-// ---------------------------------------------------------------------
-// Álbumes guardados.
-// ---------------------------------------------------------------------
 
 class LibraryAlbumsScreen extends ConsumerWidget {
   const LibraryAlbumsScreen({super.key});
@@ -191,7 +225,7 @@ class LibraryAlbumsScreen extends ConsumerWidget {
       catalogControllerProvider.notifier,
     );
 
-    return _IndexScaffold(
+    return _SortedIndex(
       title: AppStrings.libraryAlbums,
       builder: (LibrarySort sort) {
         final List<Album> albums = <Album>[
@@ -199,45 +233,44 @@ class LibraryAlbumsScreen extends ConsumerWidget {
             if (catalog.albumById(id) != null) catalog.albumById(id)!,
         ];
         if (albums.isEmpty) {
-          return const LibraryEmptyState(
-            icon: Icons.album_outlined,
-            title: AppStrings.albumsEmpty,
-          );
+          return const <Widget>[
+            _IndexEmpty(
+              icon: Icons.album_outlined,
+              title: AppStrings.albumsEmpty,
+            ),
+          ];
         }
-        if (sort == LibrarySort.alphabetical) {
-          albums.sort((Album a, Album b) => a.title.compareTo(b.title));
-        } else {
-          albums.sort((Album a, Album b) => b.year.compareTo(a.year));
-        }
-        return GridView.count(
-          crossAxisCount: 2,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.xxxl,
-          ),
-          crossAxisSpacing: AppSpacing.md,
-          mainAxisSpacing: AppSpacing.md,
-          childAspectRatio: 0.75,
-          children: <Widget>[
-            for (final Album album in albums)
-              AlbumCard(
-                title: album.title,
-                artistName: album.artistName,
-                artworkId: album.artworkId,
-                onTap: () => context.go(Routes.album(album.id)),
-              ),
-          ],
+        albums.sort(
+          (Album a, Album b) => sort == LibrarySort.alphabetical
+              ? a.title.compareTo(b.title)
+              : b.year.compareTo(a.year),
         );
+        return <Widget>[
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.78,
+            children: <Widget>[
+              for (final Album album in albums)
+                AlbumCard(
+                  title: album.title,
+                  subtitle: album.artistName,
+                  artwork: catalog.artworkOf(album.artworkId),
+                  size: null,
+                  initialsFontSize: 28,
+                  compactText: true,
+                  onTap: () => context.push(Routes.album(album.id)),
+                ),
+            ],
+          ),
+        ];
       },
     );
   }
 }
-
-// ---------------------------------------------------------------------
-// Artistas seguidos.
-// ---------------------------------------------------------------------
 
 class LibraryArtistsScreen extends ConsumerWidget {
   const LibraryArtistsScreen({super.key});
@@ -251,7 +284,7 @@ class LibraryArtistsScreen extends ConsumerWidget {
       catalogControllerProvider.notifier,
     );
 
-    return _IndexScaffold(
+    return _SortedIndex(
       title: AppStrings.libraryArtists,
       builder: (LibrarySort sort) {
         final List<Artist> artists = <Artist>[
@@ -259,136 +292,128 @@ class LibraryArtistsScreen extends ConsumerWidget {
             if (catalog.artistById(id) != null) catalog.artistById(id)!,
         ];
         if (artists.isEmpty) {
-          return const LibraryEmptyState(
-            icon: Icons.person_outline,
-            title: AppStrings.artistsEmpty,
-          );
+          return const <Widget>[
+            _IndexEmpty(
+              icon: Icons.person_outline,
+              title: AppStrings.artistsEmpty,
+            ),
+          ];
         }
         if (sort == LibrarySort.alphabetical) {
           artists.sort((Artist a, Artist b) => a.name.compareTo(b.name));
         }
-        return GridView.count(
-          crossAxisCount: 3,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.xxxl,
+        return <Widget>[
+          GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 14,
+            childAspectRatio: 0.74,
+            children: <Widget>[
+              for (final Artist artist in artists)
+                ArtistCard(
+                  name: artist.name,
+                  artwork: catalog.artworkOf(artist.artworkId),
+                  diameter: null,
+                  onTap: () => context.push(Routes.artist(artist.id)),
+                ),
+            ],
           ),
-          crossAxisSpacing: AppSpacing.md,
-          mainAxisSpacing: AppSpacing.md,
-          childAspectRatio: 0.7,
-          children: <Widget>[
-            for (final Artist artist in artists)
-              ArtistCard(
-                name: artist.name,
-                artworkId: artist.artworkId,
-                onTap: () => context.go(Routes.artist(artist.id)),
-              ),
-          ],
-        );
+        ];
       },
     );
   }
 }
 
-// ---------------------------------------------------------------------
-// Liked songs.
-// ---------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Liked songs e History (plantilla `isList` del prototipo).
+// ---------------------------------------------------------------------------
 
-/// `D-38`: se puede dar like a una canción **sin audio descargado**. Es un
-/// estado válido y frecuente, así que esas canciones se marcan claramente como
-/// pendientes de descargar en vez de esconderse o de parecer reproducibles.
+/// Filas de pista con el contexto del usuario ya aplicado.
+List<TrackListItem> _items(WidgetRef ref, List<String> trackIds) {
+  final SessionState session = ref.watch(sessionControllerProvider);
+  final LibraryState library = ref.watch(libraryControllerProvider);
+  final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+  ref.watch(catalogControllerProvider);
+  return ref
+      .read(catalogControllerProvider.notifier)
+      .buildTrackListItems(
+        trackIds: trackIds,
+        viewerUserId: session.user?.id ?? '',
+        viewerPermissions: session.permissions.isEmpty
+            ? rolePermissions[Role.listener]!
+            : session.permissions,
+        likedTrackIds: library.likedTrackIds,
+        nowPlayingTrackId: playback.currentTrackId,
+        nowPlayingState: playback.playbackState,
+      );
+}
+
+/// Fila de una lista: segunda línea "artista · álbum", como en el prototipo
+/// (`showAlbum: true`, M:L1130).
+Widget _row(BuildContext context, WidgetRef ref, TrackListItem item) {
+  final Track track = item.track;
+  return TrackRow(
+    item: item,
+    isNowPlaying:
+        ref.watch(playbackControllerProvider).currentTrackId == track.id,
+    subtitle: track.albumName == track.title
+        ? track.artistName
+        : '${track.artistName} · ${track.albumName}',
+    onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
+    onAction: (TrackAction action) =>
+        handleTrackAction(context, ref, item, action),
+    onLongPress: () => showTrackActionSheet(context, ref, item),
+  );
+}
+
+/// Liked songs (M:L1189-1193).
+///
+/// `D-38`: se puede dar like a una canción **sin audio descargado**. Esas
+/// filas no se esconden: salen con su estado y su botón de descarga, que es la
+/// forma de marcarlas como pendientes.
 class LikedSongsScreen extends ConsumerWidget {
   const LikedSongsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final LibraryState library = ref.watch(libraryControllerProvider);
-    final TrackList list = buildDetailTrackList(
+    final List<TrackListItem> items = _items(
       ref,
-      id: 'liked-songs',
-      kind: TrackListKind.liked,
+      ref.watch(libraryControllerProvider).likedTrackIds.toList(),
+    );
+
+    return _ListPage(
       title: AppStrings.libraryLikedSongs,
-      trackIds: library.likedTrackIds.toList(),
-    );
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.libraryLikedSongs)),
-      body: SafeArea(
-        child: list.items.isEmpty
-            ? const LibraryEmptyState(
-                icon: Icons.favorite_border,
-                title: AppStrings.likedSongsEmpty,
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.lg,
-                  AppSpacing.xxxl,
-                ),
-                children: <Widget>[
-                  const _PrivateBadge(),
-                  const SizedBox(height: AppSpacing.md),
-                  for (final TrackListItem item in list.items)
-                    TrackRow(
-                      item: item,
-                      isNowPlaying: item.track.id == playback.currentTrackId,
-                      onTap: () => handleTrackAction(
-                        context,
-                        ref,
-                        item,
-                        TrackAction.play,
-                      ),
-                      onAction: (TrackAction action) =>
-                          handleTrackAction(context, ref, item, action),
-                    ),
-                ],
-              ),
-      ),
+      children: <Widget>[
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: DotBadge(
+            label: AppStrings.likedSongsPrivateBadge,
+            color: AppColors.pinkLight,
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 36),
+            child: EmptyState(
+              icon: Icons.favorite_border_rounded,
+              title: AppStrings.likedSongsEmpty,
+              message: AppStrings.likedSongsEmptySub,
+              shell: MeloraShell.mobile,
+              actionLabel: AppStrings.libraryDiscover,
+              onActionTap: () => context.go(Routes.home),
+            ),
+          )
+        else
+          for (final TrackListItem item in items) _row(context, ref, item),
+      ],
     );
   }
 }
 
-class _PrivateBadge extends StatelessWidget {
-  const _PrivateBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(
-            Icons.lock_outline,
-            size: AppSpacing.lg,
-            color: AppColors.textMuted,
-          ),
-          SizedBox(width: AppSpacing.sm),
-          Text(
-            AppStrings.likedSongsPrivateBadge,
-            style: AppTypography.caption,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------
-// Historial.
-// ---------------------------------------------------------------------
-
+/// History (M:L1194-1201): agrupado en Today, Yesterday y Earlier this week.
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
@@ -398,73 +423,73 @@ class HistoryScreen extends ConsumerWidget {
     final List<HistoryDayGroup> groups = ref
         .read(libraryControllerProvider.notifier)
         .historyGroupedByDay();
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
-    final SessionState session = ref.watch(sessionControllerProvider);
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.libraryHistory)),
-      body: SafeArea(
-        child: groups.isEmpty
-            ? const LibraryEmptyState(
-                icon: Icons.history,
-                title: AppStrings.historyEmpty,
-              )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.lg,
-                  AppSpacing.xxxl,
-                ),
+    // Los días se agrupan en los tres bloques del prototipo.
+    final Map<String, List<String>> buckets = <String, List<String>>{};
+    for (final HistoryDayGroup group in groups) {
+      final String label = _bucketFor(group.day);
+      buckets.putIfAbsent(label, () => <String>[]).addAll(<String>[
+        for (final HistoryEntry entry in group.entries) entry.trackId,
+      ]);
+    }
+
+    return _ListPage(
+      title: AppStrings.libraryHistory,
+      children: <Widget>[
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: DotBadge(
+            label: AppStrings.likedSongsPrivateBadge,
+            color: AppColors.violetLight,
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (buckets.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 36),
+            child: EmptyState(
+              icon: Icons.history_rounded,
+              title: AppStrings.historyEmpty,
+              shell: MeloraShell.mobile,
+            ),
+          )
+        else
+          for (final MapEntry<String, List<String>> bucket in buckets.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const _PrivateBadge(),
-                  const SizedBox(height: AppSpacing.md),
-                  for (final HistoryDayGroup group in groups) ...<Widget>[
-                    SectionHeader(title: _dayLabel(group.day)),
-                    const SizedBox(height: AppSpacing.sm),
-                    for (final TrackListItem item
-                        in catalog.buildTrackListItems(
-                          trackIds: <String>[
-                            for (final HistoryEntry entry in group.entries)
-                              entry.trackId,
-                          ],
-                          viewerUserId: session.user?.id ?? '',
-                          viewerPermissions: session.permissions.isEmpty
-                              ? rolePermissions[Role.listener]!
-                              : session.permissions,
-                          likedTrackIds: ref
-                              .watch(libraryControllerProvider)
-                              .likedTrackIds,
-                          nowPlayingTrackId: playback.currentTrackId,
-                          nowPlayingState: playback.playbackState,
-                        ))
-                      TrackRow(
-                        item: item,
-                        isNowPlaying: item.track.id == playback.currentTrackId,
-                        onTap: () => handleTrackAction(
-                          context,
-                          ref,
-                          item,
-                          TrackAction.play,
-                        ),
-                        onAction: (TrackAction action) =>
-                            handleTrackAction(context, ref, item, action),
-                      ),
-                    const SizedBox(height: AppSpacing.lg),
-                  ],
+                  Text(
+                    bucket.key.toUpperCase(),
+                    style: AppTypography.stateOverline,
+                  ),
+                  const SizedBox(height: 6),
+                  for (final TrackListItem item in _items(ref, bucket.value))
+                    _row(context, ref, item),
                 ],
               ),
-      ),
+            ),
+      ],
     );
   }
 
-  /// Etiqueta del grupo de un día. Se calcula contra el reloj del mock, no
-  /// contra `DateTime.now()`, para que la pantalla sea determinista.
-  String _dayLabel(DateTime day) =>
-      '${day.year}-${_two(day.month)}-${_two(day.day)}';
-
-  String _two(int value) => value.toString().padLeft(2, '0');
+  /// Bloque de un día, contra el reloj del mock para que sea determinista.
+  String _bucketFor(DateTime day) {
+    final DateTime today = DateTime(
+      MockClock.now.year,
+      MockClock.now.month,
+      MockClock.now.day,
+    );
+    final int daysAgo = today
+        .difference(DateTime(day.year, day.month, day.day))
+        .inDays;
+    if (daysAgo <= 0) {
+      return AppStrings.historyToday;
+    }
+    if (daysAgo == 1) {
+      return AppStrings.historyYesterday;
+    }
+    return AppStrings.historyEarlier;
+  }
 }

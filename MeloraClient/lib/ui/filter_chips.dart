@@ -1,16 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_gradients.dart';
-import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 
-/// Fila de chips de filtro o pestaña con selección única.
-///
-/// Se usa tanto para los filtros All/Songs/Artists/Albums de búsqueda como
-/// para las pestañas de `Your Library` en desktop. Las etiquetas las decide
-/// quien la usa: este widget no conoce ningún texto de dominio.
+/// Fila de chips de selección única (M:L231-235 y `chip`, M:L1151): píldoras de
+/// 36 px; la activa se tiñe de azul con borde azul, las demás casi
+/// transparentes. Se desplaza en horizontal si no caben.
 class FilterChips extends StatelessWidget {
   const FilterChips({
     required this.labels,
@@ -29,14 +25,14 @@ class FilterChips extends StatelessWidget {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(bottom: 2),
       child: Row(
         children: <Widget>[
           for (int i = 0; i < labels.length; i++) ...<Widget>[
-            if (i != 0) const SizedBox(width: AppSpacing.sm),
-            _FilterChip(
+            if (i > 0) const SizedBox(width: 8),
+            _Chip(
               label: labels[i],
-              isSelected: i == selectedIndex,
-              shell: shell,
+              selected: i == selectedIndex,
               onTap: () => onSelected(i),
             ),
           ],
@@ -46,40 +42,45 @@ class FilterChips extends StatelessWidget {
   }
 }
 
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
+class _Chip extends StatelessWidget {
+  const _Chip({
     required this.label,
-    required this.isSelected,
-    required this.shell,
+    required this.selected,
     required this.onTap,
   });
 
   final String label;
-  final bool isSelected;
-  final MeloraShell shell;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final Color foreground = isSelected
-        ? AppColors.textPrimary
-        : AppColors.textSecondary;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          gradient: isSelected ? AppGradients.primary(shell) : null,
-          color: isSelected ? null : AppColors.surfaceRaised,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.button.copyWith(color: foreground),
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.tint(AppColors.blue, 0.16)
+                : const Color(0x08FFFFFF),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: selected
+                  ? AppColors.tint(AppColors.blue, 0.5)
+                  : AppColors.cardBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AppTypography.chip.copyWith(
+              color: selected ? AppColors.blueLight : AppColors.textSecondary,
+            ),
+          ),
         ),
       ),
     );

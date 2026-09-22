@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
+import '../app/theme/app_gradients.dart';
 import '../app/theme/app_spacing.dart';
 
-/// Interruptor 44×26 del diseño de Melora, con estado deshabilitado.
+/// Interruptor 44×26 del prototipo (M:L1206): pista con el degradado azul-violeta
+/// cuando está activo, gris translúcido cuando no, y el punto siempre blanco.
+/// Deshabilitado, se atenúa entero.
 class MeloraToggle extends StatelessWidget {
   const MeloraToggle({required this.value, required this.onChanged, super.key});
 
@@ -20,42 +23,32 @@ class MeloraToggle extends StatelessWidget {
 
     return GestureDetector(
       onTap: _isDisabled ? null : () => onChanged!(!value),
-      child: AnimatedContainer(
-        duration: AppSpacing.toggleAnimationDuration,
-        width: AppSpacing.toggleWidth,
-        height: AppSpacing.toggleHeight,
-        padding: const EdgeInsets.all(AppSpacing.togglePadding),
-        decoration: BoxDecoration(
-          color: _trackColor,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-        ),
-        child: AnimatedAlign(
+      child: Opacity(
+        opacity: _isDisabled ? 0.4 : 1,
+        child: AnimatedContainer(
           duration: AppSpacing.toggleAnimationDuration,
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: AppSpacing.toggleThumbSize,
-            height: AppSpacing.toggleThumbSize,
-            decoration: BoxDecoration(
-              color: _thumbColor,
-              shape: BoxShape.circle,
+          width: AppSpacing.toggleWidth,
+          height: AppSpacing.toggleHeight,
+          padding: const EdgeInsets.all(AppSpacing.togglePadding),
+          decoration: BoxDecoration(
+            color: value ? null : AppColors.toggleOff,
+            gradient: value ? AppGradients.action : null,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+          ),
+          child: AnimatedAlign(
+            duration: AppSpacing.toggleAnimationDuration,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: AppSpacing.toggleThumbSize,
+              height: AppSpacing.toggleThumbSize,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-
-  Color get _trackColor {
-    if (_isDisabled) {
-      return AppColors.surfaceSunken;
-    }
-    return value ? AppColors.blue : AppColors.surfaceRaised;
-  }
-
-  Color get _thumbColor {
-    if (_isDisabled) {
-      return AppColors.textDisabled;
-    }
-    return value ? AppColors.textPrimary : AppColors.textMuted;
   }
 }

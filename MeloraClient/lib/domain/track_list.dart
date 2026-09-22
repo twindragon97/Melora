@@ -86,14 +86,14 @@ class TrackListItem {
 
   @override
   int get hashCode => Object.hash(
-        track,
-        artwork,
-        availability,
-        downloadProgress,
-        playbackState,
-        duration,
-        Object.hashAll(availableActions),
-      );
+    track,
+    artwork,
+    availability,
+    downloadProgress,
+    playbackState,
+    duration,
+    Object.hashAll(availableActions),
+  );
 
   @override
   String toString() =>
@@ -197,14 +197,14 @@ class TrackListDownloadSummary {
 
   @override
   int get hashCode => Object.hash(
-        total,
-        available,
-        downloading,
-        queued,
-        needsPick,
-        failed,
-        cancelled,
-      );
+    total,
+    available,
+    downloading,
+    queued,
+    needsPick,
+    failed,
+    cancelled,
+  );
 
   @override
   String toString() =>
@@ -270,14 +270,14 @@ class TrackList {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        kind,
-        title,
-        subtitle,
-        artworkId,
-        Object.hashAll(items),
-        summary,
-      );
+    id,
+    kind,
+    title,
+    subtitle,
+    artworkId,
+    Object.hashAll(items),
+    summary,
+  );
 
   @override
   String toString() => 'TrackList(id: $id, kind: $kind, title: $title)';

@@ -369,7 +369,9 @@ class _MiniPlayer extends ConsumerWidget {
                         .togglePlayPause(),
                     semanticLabel: AppStrings.actionPlay,
                     child: Icon(
-                      isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
                       size: 22,
                       color: AppColors.textPrimary,
                     ),

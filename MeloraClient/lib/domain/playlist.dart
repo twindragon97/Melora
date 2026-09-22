@@ -6,18 +6,12 @@ enum PlaylistOrigin { user, importedFromSpotify }
 
 /// Datos de una playlist importada desde un proveedor externo (`D-30`).
 class ImportOrigin {
-  const ImportOrigin({
-    required this.sourceUrl,
-    this.lastSyncedAt,
-  });
+  const ImportOrigin({required this.sourceUrl, this.lastSyncedAt});
 
   final String sourceUrl;
   final DateTime? lastSyncedAt;
 
-  ImportOrigin copyWith({
-    String? sourceUrl,
-    DateTime? lastSyncedAt,
-  }) {
+  ImportOrigin copyWith({String? sourceUrl, DateTime? lastSyncedAt}) {
     return ImportOrigin(
       sourceUrl: sourceUrl ?? this.sourceUrl,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
@@ -112,17 +106,17 @@ class Playlist {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        description,
-        ownerId,
-        Object.hashAll(trackIds),
-        createdAt,
-        updatedAt,
-        origin,
-        customArtworkId,
-        importOrigin,
-      );
+    id,
+    name,
+    description,
+    ownerId,
+    Object.hashAll(trackIds),
+    createdAt,
+    updatedAt,
+    origin,
+    customArtworkId,
+    importOrigin,
+  );
 
   @override
   String toString() => 'Playlist(id: $id, name: $name, origin: $origin)';

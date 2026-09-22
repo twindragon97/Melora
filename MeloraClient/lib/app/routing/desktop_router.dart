@@ -132,9 +132,8 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.search,
-            builder: (_, _) => const PlaceholderScreen(
-              title: AppStrings.searchTitle,
-            ),
+            builder: (_, _) =>
+                const PlaceholderScreen(title: AppStrings.searchTitle),
           ),
           GoRoute(
             path: Routes.library,
@@ -150,8 +149,14 @@ GoRouter buildDesktopRouter() {
                   AppStrings.libraryArtists,
                   Routes.libraryArtists,
                 ),
-                PlaceholderLink(AppStrings.libraryLikedSongs, Routes.libraryLiked),
-                PlaceholderLink(AppStrings.libraryHistory, Routes.libraryHistory),
+                PlaceholderLink(
+                  AppStrings.libraryLikedSongs,
+                  Routes.libraryLiked,
+                ),
+                PlaceholderLink(
+                  AppStrings.libraryHistory,
+                  Routes.libraryHistory,
+                ),
               ],
             ),
           ),
@@ -218,7 +223,8 @@ GoRouter buildDesktopRouter() {
           GoRoute(
             path: Routes.mixPattern,
             builder: (_, GoRouterState state) => PlaceholderScreen(
-              title: '${AppStrings.screenTitleMix} ${state.pathParameters['id']}',
+              title:
+                  '${AppStrings.screenTitleMix} ${state.pathParameters['id']}',
             ),
           ),
           GoRoute(

@@ -27,14 +27,14 @@ class SessionState {
 
   /// Estado inicial: sin servidor, sin usuario, sin sesiones activas.
   const SessionState.initial()
-      : phase = ConnectionPhase.disconnected,
-        server = null,
-        user = null,
-        permissions = const <Permission>{},
-        security = null,
-        rememberDevice = false,
-        errorMessage = null,
-        activeSessions = const <Session>[];
+    : phase = ConnectionPhase.disconnected,
+      server = null,
+      user = null,
+      permissions = const <Permission>{},
+      security = null,
+      rememberDevice = false,
+      errorMessage = null,
+      activeSessions = const <Session>[];
 
   final ConnectionPhase phase;
   final ServerInfo? server;
@@ -90,15 +90,15 @@ class SessionState {
 
   @override
   int get hashCode => Object.hash(
-        phase,
-        server,
-        user,
-        Object.hashAllUnordered(permissions),
-        security,
-        rememberDevice,
-        errorMessage,
-        Object.hashAll(activeSessions),
-      );
+    phase,
+    server,
+    user,
+    Object.hashAllUnordered(permissions),
+    security,
+    rememberDevice,
+    errorMessage,
+    Object.hashAll(activeSessions),
+  );
 
   @override
   String toString() => 'SessionState(phase: $phase, user: ${user?.username})';
@@ -143,10 +143,7 @@ class SessionController extends Notifier<SessionState> {
   /// Intenta conectar con [url]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
   void connect(String url) {
-    state = state.copyWith(
-      phase: ConnectionPhase.checking,
-      errorMessage: null,
-    );
+    state = state.copyWith(phase: ConnectionPhase.checking, errorMessage: null);
 
     final ConnectionSecurity security = detectSecurity(url);
     if (security == ConnectionSecurity.httpRemoteRejected) {
@@ -250,17 +247,13 @@ class SessionController extends Notifier<SessionState> {
   }) {
     if (username != mock_users.mockUsername ||
         password != mock_users.mockPassword) {
-      state = state.copyWith(
-        errorMessage: 'Incorrect username or password',
-      );
+      state = state.copyWith(errorMessage: 'Incorrect username or password');
       return;
     }
 
     final User user = mock_users.joel;
-    final ServerInfo server =
-        (state.server ?? mock_users.currentServerInfo).copyWith(
-      serverVersion: _demoServerProductVersion,
-    );
+    final ServerInfo server = (state.server ?? mock_users.currentServerInfo)
+        .copyWith(serverVersion: _demoServerProductVersion);
 
     state = SessionState(
       phase: ConnectionPhase.authenticated,
@@ -345,8 +338,9 @@ class SessionController extends Notifier<SessionState> {
 }
 
 final NotifierProvider<SessionController, SessionState>
-    sessionControllerProvider =
-    NotifierProvider<SessionController, SessionState>(SessionController.new);
+sessionControllerProvider = NotifierProvider<SessionController, SessionState>(
+  SessionController.new,
+);
 
 bool _setEquals<T>(Set<T> a, Set<T> b) {
   if (a.length != b.length) {

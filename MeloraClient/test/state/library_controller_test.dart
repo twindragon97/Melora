@@ -117,30 +117,32 @@ void main() {
   });
 
   group('saveMixAsPlaylist (D-13)', () {
-    test('produce una playlist normal y editable, no una referencia al mix', () {
-      final Playlist saved = controller().saveMixAsPlaylist(dailyMix);
+    test(
+      'produce una playlist normal y editable, no una referencia al mix',
+      () {
+        final Playlist saved = controller().saveMixAsPlaylist(dailyMix);
 
-      expect(saved.origin, PlaylistOrigin.user);
-      expect(saved.trackIds, dailyMix.trackIds);
-      expect(saved.name, dailyMix.name);
+        expect(saved.origin, PlaylistOrigin.user);
+        expect(saved.trackIds, dailyMix.trackIds);
+        expect(saved.name, dailyMix.name);
 
-      final LibraryState state = container.read(libraryControllerProvider);
-      expect(state.playlists, contains(saved));
+        final LibraryState state = container.read(libraryControllerProvider);
+        expect(state.playlists, contains(saved));
 
-      // Es editable de verdad: añadir una pista funciona igual que en
-      // cualquier otra playlist propia.
-      controller().addTrackToPlaylist(saved.id, 'track-extra');
-      expect(
-        controller().playlistById(saved.id)!.trackIds,
-        contains('track-extra'),
-      );
-    });
+        // Es editable de verdad: añadir una pista funciona igual que en
+        // cualquier otra playlist propia.
+        controller().addTrackToPlaylist(saved.id, 'track-extra');
+        expect(
+          controller().playlistById(saved.id)!.trackIds,
+          contains('track-extra'),
+        );
+      },
+    );
   });
 
   group('historyGroupedByDay', () {
     test('agrupa por día en orden cronológico inverso', () {
-      final List<HistoryDayGroup> groups =
-          controller().historyGroupedByDay();
+      final List<HistoryDayGroup> groups = controller().historyGroupedByDay();
 
       // El mock tiene entradas en 4 días distintos (ver mock_library.dart):
       // hoy (4 entradas), ayer (2), hace 3 días (2) y hace 7 días (1).
@@ -150,8 +152,10 @@ void main() {
         expect(groups[i].day.isAfter(groups[i + 1].day), isTrue);
       }
 
-      final int totalEntries =
-          groups.fold(0, (int sum, HistoryDayGroup g) => sum + g.entries.length);
+      final int totalEntries = groups.fold(
+        0,
+        (int sum, HistoryDayGroup g) => sum + g.entries.length,
+      );
       expect(totalEntries, mock_library.playHistory.length);
     });
 
@@ -166,10 +170,7 @@ void main() {
     test('reflejan la biblioteca de joel, no cifras de la instancia', () {
       expect(controller().likedTrackCount, mock_library.likedTrackIds.length);
       expect(controller().playlistCount, mock_library.userPlaylists.length);
-      expect(
-        controller().savedAlbumCount,
-        mock_library.savedAlbumIds.length,
-      );
+      expect(controller().savedAlbumCount, mock_library.savedAlbumIds.length);
       expect(
         controller().followedArtistCount,
         mock_library.followedArtistIds.length,

@@ -86,14 +86,14 @@ class ServerInfo {
 
   @override
   int get hashCode => Object.hash(
-        productId,
-        apiVersion,
-        minimumClientVersion,
-        serverName,
-        authenticationRequired,
-        url,
-        serverVersion,
-      );
+    productId,
+    apiVersion,
+    minimumClientVersion,
+    serverName,
+    authenticationRequired,
+    url,
+    serverVersion,
+  );
 
   @override
   String toString() => 'ServerInfo(serverName: $serverName, url: $url)';
@@ -163,15 +163,15 @@ class Session {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        user,
-        deviceName,
-        platform,
-        createdAt,
-        lastSeenAt,
-        isCurrent,
-        rememberDevice,
-      );
+    id,
+    user,
+    deviceName,
+    platform,
+    createdAt,
+    lastSeenAt,
+    isCurrent,
+    rememberDevice,
+  );
 
   @override
   String toString() =>

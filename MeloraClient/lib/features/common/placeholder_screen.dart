@@ -17,7 +17,11 @@ import '../../ui/strings/app_strings.dart';
 /// poder probar la navegación de extremo a extremo. Los bloques siguientes
 /// sustituyen cada uso de este widget por la pantalla real.
 class PlaceholderScreen extends ConsumerWidget {
-  const PlaceholderScreen({required this.title, this.links = const [], super.key});
+  const PlaceholderScreen({
+    required this.title,
+    this.links = const [],
+    super.key,
+  });
 
   final String title;
   final List<PlaceholderLink> links;

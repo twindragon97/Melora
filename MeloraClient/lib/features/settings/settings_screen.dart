@@ -1,15 +1,15 @@
-/// Ajustes del móvil y sus subvistas (`m0-client-architecture.md` §9.1 #23,
-/// bloque B7c).
+/// Ajustes del móvil y las subvistas de perfil, copiados del prototipo
+/// (Ajustes M:L620-653; subvistas M:L522-618 y M:L1209-1260).
 ///
 /// Lo que **no** está aquí es tan importante como lo que está (§9.4):
 /// - Sin "Keep offline copies" ni contador de copias: la reproducción offline
-///   está fuera de v1 (`D-04`).
-/// - Sin "Music folder", "Scan automatically" ni "Watch for file changes": el
-///   escaneo de disco local está fuera de v1 (`D-16`).
+///   está fuera de v1 (`D-04`). Por eso tampoco existe "This device".
+/// - Sin "New release from artists you follow" (`D-12`).
 /// - Sin "Visible to other accounts" ni "Share what I play": no hay funciones
 ///   sociales, y un ajuste sin función real es peor que no tenerlo (`D-46`).
-/// - Sin opciones de FLAC, lossless ni 24/96: la fuente de v1 no puede
-///   entregarlo y Melora no promete lo que no puede dar (`D-37`).
+/// - Sin opciones de FLAC, lossless ni 24/96, ni "Auto-download liked songs":
+///   la fuente de v1 no puede entregarlo y Melora no promete lo que no puede
+///   dar (`D-37`).
 ///
 /// Ninguno de esos controles aparece tampoco deshabilitado: **no existen**.
 library;
@@ -19,97 +19,484 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
+import '../../mock/mock_clock.dart';
 import '../../state/lastfm_controller.dart';
+import '../../state/library_controller.dart';
+import '../../state/preferences_controller.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
-import '../../ui/destructive_button.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../profile/sub_page.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.navSettings)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: <Widget>[
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.settingsPlayback,
-              rows: <SettingsRow>[
-                const SettingsRow.value(
-                  label: AppStrings.settingsStreamingQuality,
-                  value: AppStrings.settingsStreamingQualityAuto,
-                ),
-                SettingsRow.toggle(
-                  label: AppStrings.settingsGaplessPlayback,
-                  toggleValue: true,
-                  onToggleChanged: (_) {},
-                ),
-              ],
+    final Map<Preference, bool> prefs = ref.watch(
+      preferencesControllerProvider,
+    );
+    final PreferencesController preferences = ref.read(
+      preferencesControllerProvider.notifier,
+    );
+
+    return SubPage(
+      title: AppStrings.navSettings,
+      largeTitle: true,
+      gap: 22,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.settingsPlayback,
+          rows: <SettingsRow>[
+            SettingsRow.toggle(
+              label: AppStrings.settingsGaplessPlayback,
+              toggleValue: prefs[Preference.gaplessPlayback]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.gaplessPlayback),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.settingsDownloads,
-              rows: <SettingsRow>[
-                SettingsRow.label(
-                  label: AppStrings.savedToServerNotYourDevice(
-                    MeloraShell.mobile,
-                  ),
-                ),
-                SettingsRow.navigable(
-                  label: AppStrings.navDownloads,
-                  onTap: () => context.go(Routes.downloads),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.settingsGeneral,
-              rows: <SettingsRow>[
-                SettingsRow.navigable(
-                  label: AppStrings.lastFmTitle,
-                  onTap: () =>
-                      context.go(Routes.settingsLinkedAccountsLastFm),
-                ),
-                // Visible pero deshabilitado: M0 entrega solo inglés y el
-                // catálogo de textos está preparado para añadir idiomas
-                // después (§9.3 y §13.2).
-                SettingsRow.navigable(
-                  label: AppStrings.settingsLanguage,
-                  onTap: () {},
-                  disabledReason: AppStrings.settingsLanguageDisabledHint,
-                ),
-                SettingsRow.navigable(
-                  label: AppStrings.settingsDemoStates,
-                  subtitle: AppStrings.settingsDemoStatesHint,
-                  onTap: () => context.go(Routes.settingsSection('demo-states')),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            DestructiveButton(
-              label: AppStrings.settingsSignOut,
-              shell: MeloraShell.mobile,
-              onPressed: () {
-                ref.read(sessionControllerProvider.notifier).signOut();
-                context.go(Routes.login);
-              },
+            const SettingsRow.value(
+              label: AppStrings.settingsStreamingQuality,
+              value: AppStrings.settingsStreamingQualityAuto,
             ),
           ],
         ),
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.settingsDownloads,
+          rows: <SettingsRow>[
+            SettingsRow.navigable(
+              label: AppStrings.navDownloads,
+              subtitle: AppStrings.savedToServerNotYourDevice(
+                MeloraShell.mobile,
+              ),
+              onTap: () => context.go(Routes.downloads),
+            ),
+            SettingsRow.toggle(
+              label: AppStrings.notificationsDownloadFinished,
+              subtitle: AppStrings.notificationsDownloadFinishedSub,
+              toggleValue: prefs[Preference.notifyDownloadFinished]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.notifyDownloadFinished),
+            ),
+          ],
+        ),
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.settingsGeneral,
+          rows: <SettingsRow>[
+            // Visible pero deshabilitado: M0 entrega solo inglés y el
+            // catálogo de textos está preparado para añadir idiomas
+            // después (§9.3 y §13.2).
+            SettingsRow.navigable(
+              label: AppStrings.settingsLanguage,
+              value: AppStrings.settingsLanguageEnglish,
+              onTap: () {},
+              disabledReason: AppStrings.settingsLanguageDisabledHint,
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.settingsDemoStates,
+              subtitle: AppStrings.settingsDemoStatesHint,
+              onTap: () => context.push(Routes.settingsSection('demo-states')),
+            ),
+          ],
+        ),
+        SubPageAction(
+          label: AppStrings.settingsSignOut,
+          style: SubPageActionStyle.destructiveSoft,
+          onPressed: () {
+            ref.read(sessionControllerProvider.notifier).signOut();
+            context.go(Routes.login);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Subvista de ajustes o de perfil, según la sección de la ruta.
+class SettingsSectionScreen extends StatelessWidget {
+  const SettingsSectionScreen({required this.section, super.key});
+
+  final String section;
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (section) {
+      'demo-states' => const DemoStatesScreen(),
+      'profile' => const _EditProfileView(),
+      // Las sesiones activas viven en "Account", como en el prototipo; la
+      // ruta antigua de dispositivos lleva al mismo sitio.
+      'account' || 'devices' => const _AccountView(),
+      'appearance' => const _AppearanceView(),
+      'notifications' => const _NotificationsView(),
+      'privacy' => const _PrivacyView(),
+      'help' => const _HelpView(),
+      _ => const SettingsScreen(),
+    };
+  }
+}
+
+void _showNotInPreview(WidgetRef ref) =>
+    ref.read(toastControllerProvider.notifier).show(AppStrings.notInPreview);
+
+/// Edit profile (M:L1210-1217) sin "Visible to other accounts" (`D-46`) ni
+/// biografía, que solo tenía sentido para un perfil público.
+class _EditProfileView extends ConsumerWidget {
+  const _EditProfileView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final User? user = ref.watch(sessionControllerProvider).user;
+    final String name = user?.displayName ?? '';
+
+    return SubPage(
+      title: AppStrings.profileEditProfile,
+      lead: AppStrings.editProfileLead,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppGradients.avatarProfile,
+                ),
+                child: Text(
+                  name.isEmpty ? '' : name[0].toUpperCase(),
+                  style: AppTypography.coverInitials.copyWith(fontSize: 24),
+                ),
+              ),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      name,
+                      style: AppTypography.sheetTitle.copyWith(
+                        fontSize: 18,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      AppStrings.editProfileAvatarHint,
+                      style: AppTypography.caption,
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                onTap: () => _showNotInPreview(ref),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 13),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.ghostFill,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    AppStrings.editProfileChange,
+                    style: AppTypography.buttonSmall.copyWith(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          rows: <SettingsRow>[
+            SettingsRow.value(
+              label: AppStrings.editProfileDisplayName,
+              value: name,
+              onTap: () => _showNotInPreview(ref),
+            ),
+            SettingsRow.value(
+              label: AppStrings.editProfileEmail,
+              value: user?.email ?? '',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Account and security (M:L1218-1229). Las sesiones son las reales del
+/// controlador (`D-28`): nombre, plataforma y última actividad, nunca ciudad
+/// ni IP. Tocar una sesión que no es la actual la cierra.
+class _AccountView extends ConsumerWidget {
+  const _AccountView();
+
+  static const List<String> _gradientKeys = <String>['thunder', 'zep', 'night'];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SessionState state = ref.watch(sessionControllerProvider);
+    final SessionController controller = ref.read(
+      sessionControllerProvider.notifier,
+    );
+
+    return SubPage(
+      title: AppStrings.profileAccount,
+      lead: AppStrings.accountLead,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.accountSignIn,
+          rows: <SettingsRow>[
+            SettingsRow.navigable(
+              label: AppStrings.accountChangePassword,
+              onTap: () => _showNotInPreview(ref),
+            ),
+          ],
+        ),
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.accountSessions,
+          rows: <SettingsRow>[
+            for (int i = 0; i < state.activeSessions.length; i++)
+              _sessionRow(ref, controller, state.activeSessions[i], i),
+          ],
+        ),
+        SubPageAction(
+          label: AppStrings.accountSignOutAll,
+          style: SubPageActionStyle.destructive,
+          onPressed: () {
+            controller.revokeAllSessions();
+            context.go(Routes.login);
+          },
+        ),
+      ],
+    );
+  }
+
+  SettingsRow _sessionRow(
+    WidgetRef ref,
+    SessionController controller,
+    Session session,
+    int index,
+  ) {
+    return SettingsRow.label(
+      label: session.deviceName,
+      subtitle: AppStrings.accountSessionSub(
+        session.platform,
+        MockClock.now.difference(session.lastSeenAt),
       ),
+      leadingInitials: _initialsOf(session.platform),
+      leadingGradient: AppGradients.cover(
+        _gradientKeys[index % _gradientKeys.length],
+      ),
+      tag: session.isCurrent ? AppStrings.accountCurrent : null,
+      tagColor: AppColors.success,
+      onTap: session.isCurrent
+          ? null
+          : () {
+              controller.revokeSession(session.id);
+              ref
+                  .read(toastControllerProvider.notifier)
+                  .show(AppStrings.accountSessionRevoked);
+            },
+    );
+  }
+
+  static String _initialsOf(String platform) =>
+      platform.length < 2 ? platform : platform.substring(0, 2).toUpperCase();
+}
+
+/// Appearance (M:L1230-1238). El tema oscuro es el único que existe y el
+/// idioma sigue deshabilitado (§9.3).
+class _AppearanceView extends ConsumerWidget {
+  const _AppearanceView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Map<Preference, bool> prefs = ref.watch(
+      preferencesControllerProvider,
+    );
+
+    return SubPage(
+      title: AppStrings.profileAppearance,
+      lead: AppStrings.appearanceLead,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          rows: <SettingsRow>[
+            const SettingsRow.value(
+              label: AppStrings.appearanceTheme,
+              value: AppStrings.appearanceThemeDark,
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.settingsLanguage,
+              value: AppStrings.settingsLanguageEnglish,
+              onTap: () {},
+              disabledReason: AppStrings.settingsLanguageDisabledHint,
+            ),
+            SettingsRow.toggle(
+              label: AppStrings.appearanceReducedMotion,
+              toggleValue: prefs[Preference.reducedMotion]!,
+              onToggleChanged: (_) => ref
+                  .read(preferencesControllerProvider.notifier)
+                  .toggle(Preference.reducedMotion),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Notifications (M:L1239-1246) sin avisos de lanzamientos (`D-12`).
+class _NotificationsView extends ConsumerWidget {
+  const _NotificationsView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Map<Preference, bool> prefs = ref.watch(
+      preferencesControllerProvider,
+    );
+    final PreferencesController preferences = ref.read(
+      preferencesControllerProvider.notifier,
+    );
+
+    return SubPage(
+      title: AppStrings.profileNotifications,
+      lead: AppStrings.notificationsLead,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          rows: <SettingsRow>[
+            SettingsRow.toggle(
+              label: AppStrings.notificationsDownloadFinished,
+              subtitle: AppStrings.notificationsDownloadFinishedSub,
+              toggleValue: prefs[Preference.notifyDownloadFinished]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.notifyDownloadFinished),
+            ),
+            SettingsRow.toggle(
+              label: AppStrings.notificationsServerProblems,
+              subtitle: AppStrings.notificationsServerProblemsSub,
+              toggleValue: prefs[Preference.notifyServerProblems]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.notifyServerProblems),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Privacy (M:L1247-1254) sin "Share what I play" (`D-46`), y con el aviso
+/// de `D-45`: en una instancia self-hosted, los administradores ven quién
+/// pidió cada descarga, y eso se dice claramente.
+class _PrivacyView extends ConsumerWidget {
+  const _PrivacyView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Map<Preference, bool> prefs = ref.watch(
+      preferencesControllerProvider,
+    );
+    final PreferencesController preferences = ref.read(
+      preferencesControllerProvider.notifier,
+    );
+
+    return SubPage(
+      title: AppStrings.profilePrivacy,
+      lead: AppStrings.privacyLead,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          rows: <SettingsRow>[
+            SettingsRow.toggle(
+              label: AppStrings.privacyKeepHistory,
+              toggleValue: prefs[Preference.keepListeningHistory]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.keepListeningHistory),
+            ),
+            SettingsRow.toggle(
+              label: AppStrings.privacyUseHistory,
+              toggleValue: prefs[Preference.useHistoryForRecommendations]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.useHistoryForRecommendations),
+            ),
+            const SettingsRow.label(
+              label: AppStrings.privacyAdminNotice,
+              subtitle: AppStrings.profilePrivacyAttributionNotice,
+            ),
+          ],
+        ),
+        SubPageAction(
+          label: AppStrings.privacyClearHistory,
+          style: SubPageActionStyle.destructive,
+          onPressed: () {
+            ref.read(libraryControllerProvider.notifier).clearHistory();
+            ref
+                .read(toastControllerProvider.notifier)
+                .show(AppStrings.privacyHistoryCleared);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Help and about (M:L1264-1267). Las licencias abren la página real de
+/// Flutter con las licencias de todas las dependencias.
+class _HelpView extends ConsumerWidget {
+  const _HelpView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ServerInfo? server = ref.watch(sessionControllerProvider).server;
+
+    return SubPage(
+      title: AppStrings.profileHelp,
+      lead: AppStrings.helpLead,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          rows: <SettingsRow>[
+            if (server?.serverVersion != null)
+              SettingsRow.value(
+                label: AppStrings.helpServerVersion,
+                value: server!.serverVersion,
+              ),
+            SettingsRow.navigable(
+              label: AppStrings.helpLicenses,
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: AppStrings.appName,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -130,247 +517,123 @@ class DemoStatesScreen extends ConsumerWidget {
       uiFlagsControllerProvider.notifier,
     );
 
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.settingsDemoStates)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: <Widget>[
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.demoRoleTitle,
-              rows: <SettingsRow>[
-                for (final Role role in Role.values)
-                  SettingsRow.navigable(
-                    label: role.name,
-                    subtitle: flags.forcedRole == role
-                        ? AppStrings.demoActive
-                        : null,
-                    onTap: () {
-                      controller.setForcedRole(role);
-                      ref
-                          .read(sessionControllerProvider.notifier)
-                          .overrideRole(role);
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.demoLastFmTitle,
-              rows: <SettingsRow>[
-                SettingsRow.navigable(
-                  label: AppStrings.lastFmNotLinked,
-                  onTap: () =>
-                      ref.read(lastFmControllerProvider.notifier).unlink(),
-                ),
-                SettingsRow.navigable(
-                  label: AppStrings.lastFmWarmingUp,
-                  onTap: () {
-                    final LastFmController lastFm = ref.read(
-                      lastFmControllerProvider.notifier,
-                    );
-                    lastFm
-                      ..completeLinking('joel')
-                      ..setReadiness(PersonalizationReadiness.warming);
-                  },
-                ),
-                SettingsRow.navigable(
-                  label: AppStrings.lastFmLinked,
-                  onTap: () {
-                    final LastFmController lastFm = ref.read(
-                      lastFmControllerProvider.notifier,
-                    );
-                    lastFm
-                      ..completeLinking('joel')
-                      ..setReadiness(PersonalizationReadiness.ready);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _SectionStateGroup(
-              title: AppStrings.demoHomeTitle,
-              current: flags.homeState,
-              onSelected: controller.setHomeState,
-            ),
-            _SectionStateGroup(
-              title: AppStrings.demoSearchTitle,
-              current: flags.searchState,
-              onSelected: controller.setSearchState,
-            ),
-            _SectionStateGroup(
-              title: AppStrings.demoLibraryTitle,
-              current: flags.libraryState,
-              onSelected: controller.setLibraryState,
-            ),
-            _SectionStateGroup(
-              title: AppStrings.demoDownloadsTitle,
-              current: flags.downloadsState,
-              onSelected: controller.setDownloadsState,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              title: AppStrings.demoConnectionTitle,
-              rows: <SettingsRow>[
-                for (final ConnectionPhase phase in ConnectionPhase.values)
-                  SettingsRow.navigable(
-                    label: phase.name,
-                    subtitle: flags.forcedConnectionPhase == phase
-                        ? AppStrings.demoActive
-                        : null,
-                    onTap: () => controller.setForcedConnectionPhase(phase),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            DestructiveButton(
-              label: AppStrings.demoReset,
-              shell: MeloraShell.mobile,
-              onPressed: controller.resetAll,
-            ),
+    return SubPage(
+      title: AppStrings.settingsDemoStates,
+      lead: AppStrings.settingsDemoStatesHint,
+      children: <Widget>[
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.demoRoleTitle,
+          rows: <SettingsRow>[
+            for (final Role role in Role.values)
+              _choice(
+                label: role.name,
+                isActive: flags.forcedRole == role,
+                onTap: () {
+                  controller.setForcedRole(role);
+                  ref
+                      .read(sessionControllerProvider.notifier)
+                      .overrideRole(role);
+                },
+              ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _SectionStateGroup extends StatelessWidget {
-  const _SectionStateGroup({
-    required this.title,
-    required this.current,
-    required this.onSelected,
-  });
-
-  final String title;
-  final SectionLoadState current;
-  final ValueChanged<SectionLoadState> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-      child: SettingsGroup(
-        shell: MeloraShell.mobile,
-        title: title,
-        rows: <SettingsRow>[
-          for (final SectionLoadState state in SectionLoadState.values)
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.demoLastFmTitle,
+          rows: <SettingsRow>[
             SettingsRow.navigable(
-              label: state.name,
-              subtitle: current == state ? AppStrings.demoActive : null,
-              onTap: () => onSelected(state),
+              label: AppStrings.lastFmNotLinked,
+              onTap: () => ref.read(lastFmControllerProvider.notifier).unlink(),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Subvista genérica de ajustes o de perfil. En M0 cada sección enseña su
-/// título y su contenido mínimo; las que tienen contenido real propio —Last.fm,
-/// dispositivos— viven en su propia pantalla.
-class SettingsSectionScreen extends ConsumerWidget {
-  const SettingsSectionScreen({required this.section, super.key});
-
-  final String section;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (section == 'demo-states') {
-      return const DemoStatesScreen();
-    }
-    if (section == 'devices') {
-      return const DevicesScreen();
-    }
-    return Scaffold(
-      appBar: AppBar(title: Text(_titleFor(section))),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: SettingsGroup(
-            shell: MeloraShell.mobile,
-            rows: <SettingsRow>[
-              SettingsRow.label(label: _bodyFor(section)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _titleFor(String section) => switch (section) {
-    'profile' => AppStrings.profileEditProfile,
-    'account' => AppStrings.profileAccount,
-    'appearance' => AppStrings.profileAppearance,
-    'notifications' => AppStrings.profileNotifications,
-    'privacy' => AppStrings.profilePrivacy,
-    'help' => AppStrings.profileHelp,
-    _ => AppStrings.navSettings,
-  };
-
-  String _bodyFor(String section) => switch (section) {
-    // `D-45`: la atribución de descargas es visible para administradores, y en
-    // una instancia self-hosted eso hay que decirlo claramente.
-    'privacy' => AppStrings.profilePrivacyAttributionNotice,
-    _ => AppStrings.settingsSectionPlaceholderBody,
-  };
-}
-
-/// Sesiones activas (`D-28`).
-///
-/// Solo se guarda lo necesario para reconocer el dispositivo: nombre,
-/// plataforma, creación y última actividad. **Ni IP, ni ciudad, ni
-/// geolocalización.**
-class DevicesScreen extends ConsumerWidget {
-  const DevicesScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final SessionState state = ref.watch(sessionControllerProvider);
-    final SessionController controller = ref.read(
-      sessionControllerProvider.notifier,
-    );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.profileDevices)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: <Widget>[
-            SettingsGroup(
-              shell: MeloraShell.mobile,
-              rows: <SettingsRow>[
-                for (final Session session in state.activeSessions)
-                  SettingsRow.navigable(
-                    label: session.deviceName,
-                    subtitle: session.isCurrent
-                        ? AppStrings.devicesCurrentDevice
-                        : session.platform,
-                    onTap: () => controller.revokeSession(session.id),
-                  ),
-              ],
+            SettingsRow.navigable(
+              label: AppStrings.lastFmWarmingUp,
+              onTap: () {
+                ref.read(lastFmControllerProvider.notifier)
+                  ..completeLinking(AppStrings.lastFmDemoUsername)
+                  ..setReadiness(PersonalizationReadiness.warming);
+              },
             ),
-            const SizedBox(height: AppSpacing.xl),
-            DestructiveButton(
-              label: AppStrings.profileDevicesSignOutOthers,
-              shell: MeloraShell.mobile,
-              onPressed: controller.revokeAllOtherSessions,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            DestructiveButton(
-              label: AppStrings.profileDevicesSignOutAll,
-              shell: MeloraShell.mobile,
-              onPressed: () {
-                controller.revokeAllSessions();
-                context.go(Routes.login);
+            SettingsRow.navigable(
+              label: AppStrings.lastFmLinked,
+              onTap: () {
+                ref.read(lastFmControllerProvider.notifier)
+                  ..completeLinking(AppStrings.lastFmDemoUsername)
+                  ..setReadiness(PersonalizationReadiness.ready);
               },
             ),
           ],
         ),
-      ),
+        _sectionStateGroup(
+          AppStrings.demoHomeTitle,
+          flags.homeState,
+          controller.setHomeState,
+        ),
+        _sectionStateGroup(
+          AppStrings.demoSearchTitle,
+          flags.searchState,
+          controller.setSearchState,
+        ),
+        _sectionStateGroup(
+          AppStrings.demoLibraryTitle,
+          flags.libraryState,
+          controller.setLibraryState,
+        ),
+        _sectionStateGroup(
+          AppStrings.demoDownloadsTitle,
+          flags.downloadsState,
+          controller.setDownloadsState,
+        ),
+        SettingsGroup(
+          shell: MeloraShell.mobile,
+          title: AppStrings.demoConnectionTitle,
+          rows: <SettingsRow>[
+            for (final ConnectionPhase phase in ConnectionPhase.values)
+              _choice(
+                label: phase.name,
+                isActive: flags.forcedConnectionPhase == phase,
+                onTap: () => controller.setForcedConnectionPhase(phase),
+              ),
+          ],
+        ),
+        SubPageAction(
+          label: AppStrings.demoReset,
+          style: SubPageActionStyle.destructiveSoft,
+          onPressed: controller.resetAll,
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionStateGroup(
+    String title,
+    SectionLoadState current,
+    ValueChanged<SectionLoadState> onSelected,
+  ) {
+    return SettingsGroup(
+      shell: MeloraShell.mobile,
+      title: title,
+      rows: <SettingsRow>[
+        for (final SectionLoadState state in SectionLoadState.values)
+          _choice(
+            label: state.name,
+            isActive: current == state,
+            onTap: () => onSelected(state),
+          ),
+      ],
+    );
+  }
+
+  SettingsRow _choice({
+    required String label,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
+    return SettingsRow.label(
+      label: label,
+      tag: isActive ? AppStrings.demoActive : null,
+      tagColor: AppColors.blueLight,
+      onTap: onTap,
     );
   }
 }

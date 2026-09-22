@@ -91,17 +91,33 @@ abstract final class AppGradients {
     _ => coverMix,
   };
 
+  /// Color dominante de cada portada. El prototipo lo usa para teñir el hero
+  /// de detalle (`detail.hero`, M:L1165) y el fondo del reproductor y la cola
+  /// (`np.tint`, M:L891-900).
+  static Color coverTint(String? key) => switch (key) {
+    'thunder' => AppColors.blue,
+    'black' => const Color(0xFF5B2E9E),
+    'puppets' => AppColors.violet,
+    'gnr' => AppColors.pink,
+    'zep' => const Color(0xFF0EA5E9),
+    'queen' => const Color(0xFF6E3BFF),
+    'night' => const Color(0xFF3A1C6B),
+    _ => AppColors.violet,
+  };
+
   /// Brillo que el prototipo pone encima de cada portada.
-  static final LinearGradient coverGloss = cssLinear(155, const <Color>[
-    Color(0x2EFFFFFF),
-    Color(0x00FFFFFF),
-  ], const <double>[0, 0.6]);
+  static final LinearGradient coverGloss = cssLinear(
+    155,
+    const <Color>[Color(0x2EFFFFFF), Color(0x00FFFFFF)],
+    const <double>[0, 0.6],
+  );
 
   /// Brillo de la fila de pista (`TrackRow.dc.html`, un poco más suave).
-  static final LinearGradient rowCoverGloss = cssLinear(160, const <Color>[
-    Color(0x29FFFFFF),
-    Color(0x00FFFFFF),
-  ], const <double>[0, 0.55]);
+  static final LinearGradient rowCoverGloss = cssLinear(
+    160,
+    const <Color>[Color(0x29FFFFFF), Color(0x00FFFFFF)],
+    const <double>[0, 0.55],
+  );
 
   /// Oscurecido inferior de las tarjetas de playlist de Home.
   static const LinearGradient playlistCardShade = LinearGradient(
@@ -134,6 +150,13 @@ abstract final class AppGradients {
   /// "Connect Last.fm" (M:L302, L340, L444, L1502).
   static final LinearGradient ctaCyan = cssLinear(
     100,
+    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
+    const <double>[0, 0.55, 1],
+  );
+
+  /// Icono de "Playing from" en la cola (M:L815).
+  static final LinearGradient queueSource = cssLinear(
+    150,
     const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
     const <double>[0, 0.55, 1],
   );

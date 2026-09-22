@@ -1,14 +1,14 @@
-/// Hub de biblioteca del móvil (`m0-client-architecture.md` §9.1 #9,
-/// bloque B6d).
+/// Hub de biblioteca del móvil, copiado del prototipo (M:L396-427): título con
+/// "Only yours", cinco filas con icono en degradado y la rejilla "Recently
+/// added".
 ///
-/// `D-03`: "Your library" es **exclusivamente** la biblioteca privada del
-/// usuario. Los contadores que se ven aquí son suyos: cuántas canciones le
-/// gustan, cuántas playlists tiene, cuántos álbumes ha guardado. **No** son los
-/// de la instancia — el "186 albums" del prototipo es una estadística de
-/// servidor y vive en Administración, no aquí.
-///
-/// `D-18`: cada fila abre un **índice propio** (playlists, álbumes, artistas),
-/// no un único elemento de ejemplo como hacía el prototipo.
+/// Diferencias deliberadas, por decisión aprobada:
+/// - `D-03`: los contadores son **del usuario**. El prototipo ponía "186
+///   albums", que es una estadística de la instancia y vive en Administración.
+/// - `D-18`: cada fila abre un **índice propio**, no un único elemento de
+///   ejemplo como en el prototipo.
+/// - `D-47`: "Recently added" es lo que **este usuario** añadió a **su**
+///   biblioteca, nunca lo último descargado en la instancia.
 library;
 
 import 'package:flutter/material.dart';
@@ -17,7 +17,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/album.dart';
@@ -31,8 +31,8 @@ import '../../ui/artist_card.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
-import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/page_layout.dart';
 
 class LibraryHubScreen extends ConsumerWidget {
   const LibraryHubScreen({super.key});
@@ -43,154 +43,239 @@ class LibraryHubScreen extends ConsumerWidget {
         .watch(uiFlagsControllerProvider)
         .libraryState;
 
-    if (loadState == SectionLoadState.loading) {
-      return const Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: SafeArea(
+        bottom: false,
+        child: switch (loadState) {
+          SectionLoadState.loading => const Padding(
+            padding: EdgeInsets.all(pageSideGap),
             child: LoadingState(lineCount: 7),
           ),
-        ),
-      );
-    }
-    if (loadState == SectionLoadState.error) {
-      return Scaffold(
-        body: SafeArea(
-          child: Center(
+          SectionLoadState.error => Center(
             child: ErrorState(
               icon: Icons.cloud_off,
               title: AppStrings.homeLoadError,
               shell: MeloraShell.mobile,
-              onRetry: () {},
+              onRetry: () => ref
+                  .read(uiFlagsControllerProvider.notifier)
+                  .setLibraryState(SectionLoadState.normal),
             ),
           ),
-        ),
-      );
-    }
+          SectionLoadState.empty || SectionLoadState.normal => _HubContent(
+            empty: loadState == SectionLoadState.empty,
+          ),
+        },
+      ),
+    );
+  }
+}
 
+class _HubContent extends ConsumerWidget {
+  const _HubContent({required this.empty});
+
+  /// Estado vacío forzado desde "M0 demo states": todos los contadores a cero
+  /// y sin "Recently added".
+  final bool empty;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final LibraryController library = ref.watch(
       libraryControllerProvider.notifier,
     );
     final LibraryState state = ref.watch(libraryControllerProvider);
-    final bool isEmpty = loadState == SectionLoadState.empty;
+    int count(int value) => empty ? 0 : value;
 
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.xxxl,
-          ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        pageSideGap,
+        pageTopGap,
+        pageSideGap,
+        pageBottomGap,
+      ),
+      children: <Widget>[
+        Row(
           children: <Widget>[
-            const SectionHeader(
-              title: AppStrings.libraryTitle,
-              isPrivateToUser: true,
+            Expanded(
+              child: Text(
+                AppStrings.libraryTitle,
+                style: AppTypography.screenTitle(MeloraShell.mobile),
+              ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            _LibraryRow(
-              icon: Icons.favorite,
-              label: AppStrings.libraryLikedSongs,
-              count: isEmpty ? 0 : library.likedTrackCount,
-              route: Routes.libraryLiked,
+            Text(
+              AppStrings.sectionOnlyYours,
+              style: AppTypography.chip.copyWith(
+                fontSize: 11.5,
+                color: AppColors.textFaint,
+              ),
             ),
-            _LibraryRow(
-              icon: Icons.history,
-              label: AppStrings.libraryHistory,
-              count: isEmpty ? 0 : state.history.length,
-              route: Routes.libraryHistory,
-            ),
-            _LibraryRow(
-              icon: Icons.queue_music,
-              label: AppStrings.libraryPlaylists,
-              count: isEmpty ? 0 : library.playlistCount,
-              route: Routes.libraryPlaylists,
-            ),
-            _LibraryRow(
-              icon: Icons.album,
-              label: AppStrings.libraryAlbums,
-              count: isEmpty ? 0 : library.savedAlbumCount,
-              route: Routes.libraryAlbums,
-            ),
-            _LibraryRow(
-              icon: Icons.person,
-              label: AppStrings.libraryArtists,
-              count: isEmpty ? 0 : library.followedArtistCount,
-              route: Routes.libraryArtists,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            if (!isEmpty) _RecentlyAddedGrid(entries: state.recentlyAdded),
           ],
+        ),
+        const SizedBox(height: 22),
+        _LibraryRow(
+          icon: Icons.favorite_rounded,
+          gradientKey: 'gnr',
+          label: AppStrings.libraryLikedSongs,
+          sub: AppStrings.playlistTrackCountLabel(
+            count(library.likedTrackCount),
+          ),
+          route: Routes.libraryLiked,
+        ),
+        const _LibraryRow(
+          icon: Icons.history_rounded,
+          gradientKey: 'mix',
+          label: AppStrings.libraryHistory,
+          sub: AppStrings.libraryHistorySub,
+          route: Routes.libraryHistory,
+        ),
+        _LibraryRow(
+          icon: Icons.queue_music_rounded,
+          gradientKey: 'puppets',
+          label: AppStrings.libraryPlaylists,
+          sub: AppStrings.libraryPlaylistCount(count(library.playlistCount)),
+          route: Routes.libraryPlaylists,
+        ),
+        _LibraryRow(
+          icon: Icons.album_rounded,
+          gradientKey: 'zep',
+          label: AppStrings.libraryAlbums,
+          sub: AppStrings.artistAlbumCount(count(library.savedAlbumCount)),
+          route: Routes.libraryAlbums,
+        ),
+        _LibraryRow(
+          icon: Icons.person_rounded,
+          gradientKey: 'night',
+          label: AppStrings.libraryArtists,
+          sub: AppStrings.libraryArtistCount(
+            count(library.followedArtistCount),
+          ),
+          route: Routes.libraryArtists,
+        ),
+        const SizedBox(height: 22),
+        if (empty || state.recentlyAdded.isEmpty)
+          const EmptyState(
+            icon: Icons.library_add_outlined,
+            title: AppStrings.libraryEmptyTitle,
+            message: AppStrings.libraryEmptySub,
+            shell: MeloraShell.mobile,
+          )
+        else
+          _RecentlyAdded(entries: state.recentlyAdded),
+      ],
+    );
+  }
+}
+
+/// Fila del hub (M:L404-411): icono de 48 px en un cuadrado con degradado,
+/// etiqueta, subtítulo y `›`.
+class _LibraryRow extends StatelessWidget {
+  const _LibraryRow({
+    required this.icon,
+    required this.gradientKey,
+    required this.label,
+    required this.sub,
+    required this.route,
+  });
+
+  final IconData icon;
+  final String gradientKey;
+  final String label;
+  final String sub;
+  final String route;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => context.push(route),
+          borderRadius: BorderRadius.circular(14),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.cover(gradientKey),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(icon, size: 20, color: AppColors.textPrimary),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          label,
+                          style: AppTypography.listTitle.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(sub, style: AppTypography.rowSubtitle),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textDisabled,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _LibraryRow extends StatelessWidget {
-  const _LibraryRow({
-    required this.icon,
-    required this.label,
-    required this.count,
-    required this.route,
-  });
-
-  final IconData icon;
-  final String label;
-  final int count;
-  final String route;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: AppColors.textSecondary),
-      title: Text(label, style: AppTypography.rowTitle),
-      trailing: Text('$count', style: AppTypography.rowSubtitle),
-      onTap: () => context.go(route),
-    );
-  }
-}
-
-/// `D-47`: "Recently added" son los elementos que **este usuario** añadió hace
-/// poco a **su** biblioteca. Nunca lo último descargado por otros en la
-/// instancia: esa sección no existe en Melora.
-class _RecentlyAddedGrid extends ConsumerWidget {
-  const _RecentlyAddedGrid({required this.entries});
+/// "Recently added" (M:L414-425): rejilla de dos columnas.
+class _RecentlyAdded extends ConsumerWidget {
+  const _RecentlyAdded({required this.entries});
 
   final List<RecentlyAddedEntry> entries;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (entries.isEmpty) {
-      return const SizedBox.shrink();
-    }
     final CatalogController catalog = ref.read(
       catalogControllerProvider.notifier,
     );
+    final List<Widget> cards = <Widget>[
+      for (final RecentlyAddedEntry entry in entries)
+        if (_card(context, catalog, entry) case final Widget card) card,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const SectionHeader(
-          title: AppStrings.libraryRecentlyAdded,
-          isPrivateToUser: true,
+        Text(
+          AppStrings.libraryRecentlyAdded,
+          style: AppTypography.sectionTitle.copyWith(fontSize: 16),
         ),
-        const SizedBox(height: AppSpacing.md),
-        Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.md,
-          children: <Widget>[
-            for (final RecentlyAddedEntry entry in entries)
-              _recentlyAddedCard(context, catalog, entry),
-          ],
+        const SizedBox(height: 12),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.78,
+          children: cards,
         ),
       ],
     );
   }
 
-  Widget _recentlyAddedCard(
+  Widget? _card(
     BuildContext context,
     CatalogController catalog,
     RecentlyAddedEntry entry,
@@ -201,53 +286,34 @@ class _RecentlyAddedGrid extends ConsumerWidget {
         final String? albumId = entry.item.kind == LibraryItemKind.album
             ? entry.item.id
             : catalog.trackById(entry.item.id)?.albumId;
-        final Album? album = albumId == null ? null : catalog.albumById(albumId);
+        final Album? album = albumId == null
+            ? null
+            : catalog.albumById(albumId);
         if (album == null) {
-          return const SizedBox.shrink();
+          return null;
         }
         return AlbumCard(
           title: album.title,
-          artistName: album.artistName,
-          artworkId: album.artworkId,
-          onTap: () => context.go(Routes.album(album.id)),
+          subtitle: album.artistName,
+          artwork: catalog.artworkOf(album.artworkId),
+          size: null,
+          initialsFontSize: 28,
+          compactText: true,
+          onTap: () => context.push(Routes.album(album.id)),
         );
       case LibraryItemKind.artist:
         final Artist? artist = catalog.artistById(entry.item.id);
         if (artist == null) {
-          return const SizedBox.shrink();
+          return null;
         }
         return ArtistCard(
           name: artist.name,
-          artworkId: artist.artworkId,
-          onTap: () => context.go(Routes.artist(artist.id)),
+          artwork: catalog.artworkOf(artist.artworkId),
+          diameter: null,
+          onTap: () => context.push(Routes.artist(artist.id)),
         );
       case LibraryItemKind.playlist:
-        return const SizedBox.shrink();
+        return null;
     }
-  }
-}
-
-/// Estado vacío compartido por los índices de biblioteca.
-class LibraryEmptyState extends StatelessWidget {
-  const LibraryEmptyState({
-    required this.icon,
-    required this.title,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: EmptyState(
-        icon: icon,
-        title: title,
-        shell: MeloraShell.mobile,
-        actionLabel: AppStrings.navSearch,
-        onActionTap: () => context.go(Routes.search),
-      ),
-    );
   }
 }

@@ -22,9 +22,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 ProviderContainer _buildContainer() {
   return ProviderContainer(
-    overrides: [
-      platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
-    ],
+    overrides: [platformOverrideProvider.overrideWithValue(MeloraShell.mobile)],
   );
 }
 
@@ -52,7 +50,10 @@ GoRouter _buildRouter() {
 Widget _wrapWithRouter(ProviderContainer container, GoRouter router) {
   return UncontrolledProviderScope(
     container: container,
-    child: MaterialApp.router(theme: MeloraTheme.mobile(), routerConfig: router),
+    child: MaterialApp.router(
+      theme: MeloraTheme.mobile(),
+      routerConfig: router,
+    ),
   );
 }
 
@@ -140,10 +141,7 @@ void main() {
     ) async {
       await tester.pumpWidget(_wrapPlain(container, const ConnectScreen()));
 
-      await tester.enterText(
-        find.byType(TextField),
-        'http://192.168.1.5:8080',
-      );
+      await tester.enterText(find.byType(TextField), 'http://192.168.1.5:8080');
       // El botón solo se habilita cuando la URL escrita llega al árbol
       // reconstruido: sin este `pump`, `tap` golpea el botón deshabilitado
       // de antes de escribir y `connect` nunca se invoca.

@@ -16,11 +16,7 @@ class ManagedUser {
   final bool isDisabled;
   final DateTime lastSeenAt;
 
-  ManagedUser copyWith({
-    User? user,
-    bool? isDisabled,
-    DateTime? lastSeenAt,
-  }) {
+  ManagedUser copyWith({User? user, bool? isDisabled, DateTime? lastSeenAt}) {
     return ManagedUser(
       user: user ?? this.user,
       isDisabled: isDisabled ?? this.isDisabled,
@@ -72,6 +68,10 @@ class Invitation {
   /// mostrar en Administración a un invitado que todavía no es usuario activo.
   final String? inviteeEmail;
 
+  /// Sigue pudiendo usarse: ni revocada, ni usada, ni caducada en [now].
+  bool isPendingAt(DateTime now) =>
+      !isRevoked && !isUsed && expiresAt.isAfter(now);
+
   Invitation copyWith({
     String? id,
     String? code,
@@ -112,15 +112,15 @@ class Invitation {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        code,
-        role,
-        createdAt,
-        expiresAt,
-        isRevoked,
-        isUsed,
-        inviteeEmail,
-      );
+    id,
+    code,
+    role,
+    createdAt,
+    expiresAt,
+    isRevoked,
+    isUsed,
+    inviteeEmail,
+  );
 
   @override
   String toString() => 'Invitation(id: $id, role: $role, isUsed: $isUsed)';
@@ -172,16 +172,12 @@ class StorageStats {
   }
 
   @override
-  int get hashCode => Object.hash(
-        totalBytes,
-        audioBytes,
-        artworkBytes,
-        trackCount,
-        albumCount,
-      );
+  int get hashCode =>
+      Object.hash(totalBytes, audioBytes, artworkBytes, trackCount, albumCount);
 
   @override
-  String toString() => 'StorageStats(totalBytes: $totalBytes, '
+  String toString() =>
+      'StorageStats(totalBytes: $totalBytes, '
       'trackCount: $trackCount)';
 }
 

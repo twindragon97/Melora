@@ -59,15 +59,16 @@ class LastFmStatus {
 
   @override
   int get hashCode => Object.hash(
-        linkState,
-        username,
-        readiness,
-        errorMessage,
-        attributionText,
-      );
+    linkState,
+    username,
+    readiness,
+    errorMessage,
+    attributionText,
+  );
 
   @override
-  String toString() => 'LastFmStatus(linkState: $linkState, '
+  String toString() =>
+      'LastFmStatus(linkState: $linkState, '
       'readiness: $readiness)';
 }
 
@@ -116,6 +117,7 @@ class Scrobble {
       Object.hash(trackTitle, artistName, artworkId, scrobbledAt);
 
   @override
-  String toString() => 'Scrobble(trackTitle: $trackTitle, '
+  String toString() =>
+      'Scrobble(trackTitle: $trackTitle, '
       'artistName: $artistName)';
 }

@@ -111,8 +111,9 @@ void main() {
 
     test('credenciales incorrectas deja errorMessage y no cambia de fase', () {
       notifier().connect(currentServerInfo.url);
-      final ConnectionPhase phaseBefore =
-          container.read(sessionControllerProvider).phase;
+      final ConnectionPhase phaseBefore = container
+          .read(sessionControllerProvider)
+          .phase;
 
       notifier().signIn(
         username: mockUsername,
@@ -167,8 +168,9 @@ void main() {
       final SessionState state = container.read(sessionControllerProvider);
       expect(state.phase, ConnectionPhase.authenticated);
       expect(
-        state.activeSessions
-            .any((Session session) => session.id == otherSessionId),
+        state.activeSessions.any(
+          (Session session) => session.id == otherSessionId,
+        ),
         isFalse,
       );
       expect(state.activeSessions.length, currentUserSessions.length - 1);

@@ -8,8 +8,8 @@ import '../domain/mix.dart';
 
 final Mix dailyMix = Mix(
   id: 'mix-daily-1',
-  name: 'Daily Mix 1',
-  description: 'Your daily rotation of arena rock staples.',
+  name: 'Riff Engine',
+  description: 'AC/DC, Metallica, Zeppelin — built from your week',
   strategy: MixStrategy.daily,
   trackIds: const <String>[
     'track-back-in-black',
@@ -87,8 +87,8 @@ final Mix classicRockGenreMix = Mix(
 
 final Mix thunderstruckRadioMix = Mix(
   id: 'mix-radio-thunderstruck',
-  name: 'Thunderstruck Radio',
-  description: 'More like Thunderstruck.',
+  name: 'Slow Burn',
+  description: 'Quieter picks for the evening',
   strategy: MixStrategy.radio,
   trackIds: const <String>[
     'track-thunder',

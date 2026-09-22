@@ -40,7 +40,8 @@ const Map<TrackAction, String> _primaryActionLabels = <TrackAction, String>{
 /// acción no está entre las calculadas por `trackActionsFor` —por ejemplo,
 /// porque al usuario le falta el permiso de descargar—, no hay botón.
 TrackAction? primaryTrackActionFor(TrackListItem item) {
-  final TrackAction? candidate = _primaryActionByAvailability[item.availability];
+  final TrackAction? candidate =
+      _primaryActionByAvailability[item.availability];
   if (candidate == null || !item.availableActions.contains(candidate)) {
     return null;
   }
@@ -48,7 +49,8 @@ TrackAction? primaryTrackActionFor(TrackListItem item) {
 }
 
 /// Texto visible de una acción devuelta por [primaryTrackActionFor].
-String trackActionLabel(TrackAction action) => _primaryActionLabels[action] ?? '';
+String trackActionLabel(TrackAction action) =>
+    _primaryActionLabels[action] ?? '';
 
 /// Acciones que el prototipo enseña como **píldora** dentro de la fila.
 ///
@@ -134,7 +136,8 @@ class TrackRow extends StatelessWidget {
                   radius: BorderRadius.circular(11),
                   initialsFontSize: 15,
                   gloss: CoverGloss.row,
-                  dimmed: availability == Availability.notAvailable ||
+                  dimmed:
+                      availability == Availability.notAvailable ||
                       availability == Availability.failed,
                   nowPlaying: isNowPlaying,
                 ),

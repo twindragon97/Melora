@@ -1,25 +1,27 @@
 import 'package:flutter/material.dart';
 
-import '../app/theme/app_spacing.dart';
+import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
+import '../domain/artwork.dart';
 import 'artwork_image.dart';
 
-/// Tarjeta circular de artista: carátula redonda y nombre.
-///
-/// [diameter] es 96 px en móvil (valor por defecto) y 108 px en desktop
-/// (`AppSpacing.artistCardDiameterDesktop`), según la especificación.
+/// Artista en círculo con su nombre debajo: "Similar artists" y el índice de
+/// artistas seguidos (M:L385-388).
 class ArtistCard extends StatelessWidget {
   const ArtistCard({
     required this.name,
-    required this.artworkId,
-    this.diameter = AppSpacing.artistCardDiameterMobile,
+    this.artwork,
+    this.diameter = 96,
     this.onTap,
     super.key,
   });
 
   final String name;
-  final String? artworkId;
-  final double diameter;
+  final Artwork? artwork;
+
+  /// Diámetro del círculo. `null` ocupa el ancho disponible.
+  final double? diameter;
+
   final VoidCallback? onTap;
 
   @override
@@ -31,20 +33,28 @@ class ArtistCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            ArtworkImage(
-              artworkId: artworkId,
-              fallbackSeed: artworkId ?? name,
-              fallbackText: name,
-              size: diameter,
-              radius: BorderRadius.circular(diameter / 2),
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double side = diameter ?? constraints.maxWidth;
+                return ArtworkImage(
+                  artwork: artwork,
+                  fallbackText: name,
+                  size: side,
+                  circle: true,
+                  gloss: CoverGloss.none,
+                  initialsFontSize: (side * 0.24).clamp(18, 30),
+                );
+              },
             ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: 9),
             Text(
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: AppTypography.rowTitle,
+              style: AppTypography.chip.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
           ],
         ),

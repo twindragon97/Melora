@@ -10,10 +10,12 @@ void main() {
   group('Determinismo del catálogo', () {
     test('buildCatalogTracks() da la misma lista, en el mismo orden, '
         'en cada llamada', () {
-      final List<String> idsA =
-          <String>[for (final track in buildCatalogTracks()) track.id];
-      final List<String> idsB =
-          <String>[for (final track in buildCatalogTracks()) track.id];
+      final List<String> idsA = <String>[
+        for (final track in buildCatalogTracks()) track.id,
+      ];
+      final List<String> idsB = <String>[
+        for (final track in buildCatalogTracks()) track.id,
+      ];
 
       expect(idsA, idsB);
       expect(idsA.length, greaterThanOrEqualTo(60));

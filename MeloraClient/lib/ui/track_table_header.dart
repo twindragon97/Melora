@@ -33,7 +33,10 @@ class TrackTableHeader extends StatelessWidget {
                 child: _label(AppStrings.trackTableColumnIndex),
               ),
               const SizedBox(width: AppSpacing.md),
-              Expanded(flex: 3, child: _label(AppStrings.trackTableColumnTitle)),
+              Expanded(
+                flex: 3,
+                child: _label(AppStrings.trackTableColumnTitle),
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(child: _label(AppStrings.trackTableColumnAlbum)),
               const SizedBox(width: AppSpacing.md),

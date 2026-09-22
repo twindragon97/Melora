@@ -21,10 +21,8 @@ const Duration toastDuration = Duration(milliseconds: 2600);
 /// para que los tests puedan sustituirlo por un planificador sin tiempo
 /// real (`ProviderContainer(overrides: [toastSchedulerProvider.overrideWithValue(...)])`)
 /// en vez de depender de un `Timer` real.
-typedef ToastScheduler = void Function(
-  Duration delay,
-  void Function() onElapsed,
-);
+typedef ToastScheduler =
+    void Function(Duration delay, void Function() onElapsed);
 
 void realToastScheduler(Duration delay, void Function() onElapsed) {
   Timer(delay, onElapsed);

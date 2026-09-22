@@ -134,12 +134,7 @@ const List<_AlbumSeed> _albumSeeds = <_AlbumSeed>[
         3,
         35,
       ),
-      _TrackSeed(
-        'track-given-the-dog-a-bone',
-        'Given the Dog a Bone',
-        3,
-        31,
-      ),
+      _TrackSeed('track-given-the-dog-a-bone', 'Given the Dog a Bone', 3, 31),
       _TrackSeed(
         'track-let-me-put-my-love-into-you',
         'Let Me Put My Love Into You',
@@ -177,12 +172,7 @@ const List<_AlbumSeed> _albumSeeds = <_AlbumSeed>[
       ),
       _TrackSeed('track-rock-your-heart-out', 'Rock Your Heart Out', 3, 22),
       _TrackSeed('track-are-you-ready', 'Are You Ready', 4, 36),
-      _TrackSeed(
-        'track-got-you-by-the-balls',
-        'Got You by the Balls',
-        4,
-        41,
-      ),
+      _TrackSeed('track-got-you-by-the-balls', 'Got You by the Balls', 4, 41),
     ],
   ),
   _AlbumSeed(
@@ -213,12 +203,7 @@ const List<_AlbumSeed> _albumSeeds = <_AlbumSeed>[
         3,
         40,
       ),
-      _TrackSeed(
-        'track-thunderstruck-live',
-        'Thunderstruck (Live)',
-        5,
-        2,
-      ),
+      _TrackSeed('track-thunderstruck-live', 'Thunderstruck (Live)', 5, 2),
     ],
   ),
   _AlbumSeed(
@@ -327,12 +312,7 @@ const List<_AlbumSeed> _albumSeeds = <_AlbumSeed>[
       _TrackSeed('track-misty-mountain-hop', 'Misty Mountain Hop', 4, 38),
       _TrackSeed('track-four-sticks', 'Four Sticks', 4, 44),
       _TrackSeed('track-going-to-california', 'Going to California', 3, 31),
-      _TrackSeed(
-        'track-when-the-levee-breaks',
-        'When the Levee Breaks',
-        7,
-        7,
-      ),
+      _TrackSeed('track-when-the-levee-breaks', 'When the Levee Breaks', 7, 7),
     ],
   ),
   _AlbumSeed(
@@ -386,12 +366,7 @@ const List<_AlbumSeed> _albumSeeds = <_AlbumSeed>[
         3,
         5,
       ),
-      _TrackSeed(
-        'track-youre-my-best-friend',
-        "You're My Best Friend",
-        2,
-        52,
-      ),
+      _TrackSeed('track-youre-my-best-friend', "You're My Best Friend", 2, 52),
       _TrackSeed('track-39', "'39", 3, 29),
       _TrackSeed('track-sweet-lady', 'Sweet Lady', 4, 0),
       _TrackSeed('track-seaside-rendezvous', 'Seaside Rendezvous', 2, 15),
@@ -444,8 +419,8 @@ List<Track> _tracksFor(_AlbumSeed album) {
         isLiked: false,
         trackNumber: i + 1,
         isExplicit: false,
-        format: _globalAvailabilityOf(album.tracks[i].id) ==
-                Availability.available
+        format:
+            _globalAvailabilityOf(album.tracks[i].id) == Availability.available
             ? _formatFor(album.tracks[i].duration)
             : null,
       ),
@@ -455,26 +430,24 @@ List<Track> _tracksFor(_AlbumSeed album) {
 /// Construye la lista de pistas del catálogo. Función pura: mismo resultado
 /// en cada llamada (`mock_determinism_test.dart` la invoca dos veces).
 List<Track> buildCatalogTracks() => <Track>[
-      for (final _AlbumSeed album in _albumSeeds) ..._tracksFor(album),
-    ];
+  for (final _AlbumSeed album in _albumSeeds) ..._tracksFor(album),
+];
 
 /// Construye la lista de álbumes del catálogo. Función pura.
 List<Album> buildCatalogAlbums() => <Album>[
-      for (final _AlbumSeed album in _albumSeeds)
-        Album(
-          id: album.id,
-          title: album.title,
-          artistId: album.artistId,
-          artistName: album.artistName,
-          year: album.year,
-          artworkId: album.artworkId,
-          trackIds: <String>[
-            for (final _TrackSeed track in album.tracks) track.id,
-          ],
-          isSavedByUser: false,
-          kind: album.kind,
-        ),
-    ];
+  for (final _AlbumSeed album in _albumSeeds)
+    Album(
+      id: album.id,
+      title: album.title,
+      artistId: album.artistId,
+      artistName: album.artistName,
+      year: album.year,
+      artworkId: album.artworkId,
+      trackIds: <String>[for (final _TrackSeed track in album.tracks) track.id],
+      isSavedByUser: false,
+      kind: album.kind,
+    ),
+];
 
 /// Construye la lista de artistas del catálogo. Función pura.
 ///
@@ -482,130 +455,127 @@ List<Album> buildCatalogAlbums() => <Album>[
 /// pide la especificación ("apuntando a los otros"). `monthlyListeners`
 /// queda siempre en `null`: el mock no puede darlo de forma fiable.
 List<Artist> buildCatalogArtists() => const <Artist>[
-      Artist(
-        id: 'artist-acdc',
-        name: 'AC/DC',
-        artworkId: 'art-artist-acdc',
-        isFollowedByUser: false,
-        albumIds: <String>[
-          'album-acdc-back-in-black',
-          'album-acdc-razors-edge',
-          'album-acdc-live-river-plate',
-        ],
-        topTrackIds: <String>[
-          'track-thunder',
-          'track-back-in-black',
-          'track-you-shook-me-all-night-long',
-          'track-hells-bells',
-          'track-shoot-to-thrill',
-        ],
-        similarArtistIds: <String>[
-          'artist-metallica',
-          'artist-gnr',
-          'artist-ledzep',
-          'artist-queen',
-        ],
-        monthlyListeners: null,
-      ),
-      Artist(
-        id: 'artist-metallica',
-        name: 'Metallica',
-        artworkId: 'art-artist-metallica',
-        isFollowedByUser: false,
-        albumIds: <String>[
-          'album-metallica-master-of-puppets',
-          'album-metallica-ride-the-lightning',
-        ],
-        topTrackIds: <String>[
-          'track-master-of-puppets',
-          'track-fade-to-black',
-          'track-battery',
-          'track-ride-the-lightning',
-          'track-creeping-death',
-        ],
-        similarArtistIds: <String>[
-          'artist-acdc',
-          'artist-gnr',
-          'artist-ledzep',
-          'artist-queen',
-        ],
-        monthlyListeners: null,
-      ),
-      Artist(
-        id: 'artist-gnr',
-        name: "Guns N' Roses",
-        artworkId: 'art-artist-gnr',
-        isFollowedByUser: false,
-        albumIds: <String>[
-          'album-gnr-appetite-for-destruction',
-          'single-gnr-november-rain',
-        ],
-        topTrackIds: <String>[
-          'track-welcome',
-          'track-sweet-child-o-mine',
-          'track-paradise-city',
-          'track-november-rain',
-          'track-nightrain',
-        ],
-        similarArtistIds: <String>[
-          'artist-acdc',
-          'artist-metallica',
-          'artist-ledzep',
-          'artist-queen',
-        ],
-        monthlyListeners: null,
-      ),
-      Artist(
-        id: 'artist-ledzep',
-        name: 'Led Zeppelin',
-        // Sin artwork a propósito: no hay foto de artista con licencia clara.
-        artworkId: 'art-artist-ledzep',
-        isFollowedByUser: false,
-        albumIds: <String>[
-          'album-ledzep-iv',
-          'album-ledzep-houses-of-the-holy',
-        ],
-        topTrackIds: <String>[
-          'track-stairway-to-heaven',
-          'track-black-dog',
-          'track-the-song-remains-the-same',
-          'track-going-to-california',
-          'track-when-the-levee-breaks',
-        ],
-        similarArtistIds: <String>[
-          'artist-acdc',
-          'artist-metallica',
-          'artist-gnr',
-          'artist-queen',
-        ],
-        monthlyListeners: null,
-      ),
-      Artist(
-        id: 'artist-queen',
-        name: 'Queen',
-        artworkId: 'art-artist-queen',
-        isFollowedByUser: false,
-        albumIds: <String>[
-          'album-queen-a-night-at-the-opera',
-          'album-queen-news-of-the-world',
-          'album-queen-greatest-hits',
-        ],
-        topTrackIds: <String>[
-          'track-rhapsody',
-          'track-we-will-rock-you',
-          'track-we-are-the-champions',
-          'track-somebody-to-love',
-          'track-killer-queen',
-        ],
-        similarArtistIds: <String>[
-          'artist-acdc',
-          'artist-metallica',
-          'artist-gnr',
-          'artist-ledzep',
-        ],
-        monthlyListeners: null,
-      ),
-    ];
+  Artist(
+    id: 'artist-acdc',
+    name: 'AC/DC',
+    artworkId: 'art-artist-acdc',
+    isFollowedByUser: false,
+    albumIds: <String>[
+      'album-acdc-back-in-black',
+      'album-acdc-razors-edge',
+      'album-acdc-live-river-plate',
+    ],
+    topTrackIds: <String>[
+      'track-thunder',
+      'track-back-in-black',
+      'track-you-shook-me-all-night-long',
+      'track-hells-bells',
+      'track-shoot-to-thrill',
+    ],
+    similarArtistIds: <String>[
+      'artist-metallica',
+      'artist-gnr',
+      'artist-ledzep',
+      'artist-queen',
+    ],
+    monthlyListeners: null,
+  ),
+  Artist(
+    id: 'artist-metallica',
+    name: 'Metallica',
+    artworkId: 'art-artist-metallica',
+    isFollowedByUser: false,
+    albumIds: <String>[
+      'album-metallica-master-of-puppets',
+      'album-metallica-ride-the-lightning',
+    ],
+    topTrackIds: <String>[
+      'track-master-of-puppets',
+      'track-fade-to-black',
+      'track-battery',
+      'track-ride-the-lightning',
+      'track-creeping-death',
+    ],
+    similarArtistIds: <String>[
+      'artist-acdc',
+      'artist-gnr',
+      'artist-ledzep',
+      'artist-queen',
+    ],
+    monthlyListeners: null,
+  ),
+  Artist(
+    id: 'artist-gnr',
+    name: "Guns N' Roses",
+    artworkId: 'art-artist-gnr',
+    isFollowedByUser: false,
+    albumIds: <String>[
+      'album-gnr-appetite-for-destruction',
+      'single-gnr-november-rain',
+    ],
+    topTrackIds: <String>[
+      'track-welcome',
+      'track-sweet-child-o-mine',
+      'track-paradise-city',
+      'track-november-rain',
+      'track-nightrain',
+    ],
+    similarArtistIds: <String>[
+      'artist-acdc',
+      'artist-metallica',
+      'artist-ledzep',
+      'artist-queen',
+    ],
+    monthlyListeners: null,
+  ),
+  Artist(
+    id: 'artist-ledzep',
+    name: 'Led Zeppelin',
+    // Sin artwork a propósito: no hay foto de artista con licencia clara.
+    artworkId: 'art-artist-ledzep',
+    isFollowedByUser: false,
+    albumIds: <String>['album-ledzep-iv', 'album-ledzep-houses-of-the-holy'],
+    topTrackIds: <String>[
+      'track-stairway-to-heaven',
+      'track-black-dog',
+      'track-the-song-remains-the-same',
+      'track-going-to-california',
+      'track-when-the-levee-breaks',
+    ],
+    similarArtistIds: <String>[
+      'artist-acdc',
+      'artist-metallica',
+      'artist-gnr',
+      'artist-queen',
+    ],
+    monthlyListeners: null,
+  ),
+  Artist(
+    id: 'artist-queen',
+    name: 'Queen',
+    artworkId: 'art-artist-queen',
+    isFollowedByUser: false,
+    albumIds: <String>[
+      'album-queen-a-night-at-the-opera',
+      'album-queen-news-of-the-world',
+      'album-queen-greatest-hits',
+    ],
+    topTrackIds: <String>[
+      'track-rhapsody',
+      'track-we-will-rock-you',
+      'track-we-are-the-champions',
+      'track-somebody-to-love',
+      'track-killer-queen',
+    ],
+    similarArtistIds: <String>[
+      'artist-acdc',
+      'artist-metallica',
+      'artist-gnr',
+      'artist-ledzep',
+    ],
+    monthlyListeners: null,
+  ),
+];
 
 /// Construye el mapa de disponibilidad **global** por pista. Función pura:
 /// el resto de pistas no listadas en `_specialAvailability` es `available`.
@@ -645,54 +615,54 @@ final Map<String, Set<String>> requestersByTrackId = <String, Set<String>>{
 /// da.
 final Map<String, DownloadProgress> initialDownloadProgressByTrackId =
     <String, DownloadProgress>{
-  'track-stairway-to-heaven': const DownloadProgress(
-    percent: 0.42,
-    downloadedBytes: 4200000,
-    totalBytes: 10000000,
-    bytesPerSecond: 512000,
-    etaSeconds: 11,
-  ),
-  'track-fade-to-black': const DownloadProgress(
-    percent: 0.18,
-    downloadedBytes: 1900000,
-    totalBytes: 10500000,
-    bytesPerSecond: 380000,
-    etaSeconds: 23,
-  ),
-};
+      'track-stairway-to-heaven': const DownloadProgress(
+        percent: 0.42,
+        downloadedBytes: 4200000,
+        totalBytes: 10000000,
+        bytesPerSecond: 512000,
+        etaSeconds: 11,
+      ),
+      'track-fade-to-black': const DownloadProgress(
+        percent: 0.18,
+        downloadedBytes: 1900000,
+        totalBytes: 10500000,
+        bytesPerSecond: 380000,
+        etaSeconds: 23,
+      ),
+    };
 
 /// Candidatos de coincidencia para la única pista en `needsPick`
 /// ("Master of Puppets", Metallica). Confianza alta/media/baja, nunca un
 /// porcentaje (`D-33`).
 final Map<String, List<MatchCandidate>> matchCandidatesByTrackId =
     <String, List<MatchCandidate>>{
-  'track-master-of-puppets': const <MatchCandidate>[
-    MatchCandidate(
-      id: 'candidate-mop-1',
-      title: 'Master of Puppets',
-      artist: 'Metallica',
-      album: 'Master of Puppets',
-      durationSeconds: 515,
-      confidence: MatchConfidence.high,
-    ),
-    MatchCandidate(
-      id: 'candidate-mop-2',
-      title: 'Master of Puppets (Remastered)',
-      artist: 'Metallica',
-      album: 'Master of Puppets (Remastered 2017)',
-      durationSeconds: 517,
-      confidence: MatchConfidence.medium,
-    ),
-    MatchCandidate(
-      id: 'candidate-mop-3',
-      title: 'Master of Puppets (Live)',
-      artist: 'Metallica',
-      album: 'S&M',
-      durationSeconds: 540,
-      confidence: MatchConfidence.low,
-    ),
-  ],
-};
+      'track-master-of-puppets': const <MatchCandidate>[
+        MatchCandidate(
+          id: 'candidate-mop-1',
+          title: 'Master of Puppets',
+          artist: 'Metallica',
+          album: 'Master of Puppets',
+          durationSeconds: 515,
+          confidence: MatchConfidence.high,
+        ),
+        MatchCandidate(
+          id: 'candidate-mop-2',
+          title: 'Master of Puppets (Remastered)',
+          artist: 'Metallica',
+          album: 'Master of Puppets (Remastered 2017)',
+          durationSeconds: 517,
+          confidence: MatchConfidence.medium,
+        ),
+        MatchCandidate(
+          id: 'candidate-mop-3',
+          title: 'Master of Puppets (Live)',
+          artist: 'Metallica',
+          album: 'S&M',
+          durationSeconds: 540,
+          confidence: MatchConfidence.low,
+        ),
+      ],
+    };
 
 // ---------------------------------------------------------------------
 // Lista de demostración que mezcla los siete estados de `Availability` a
@@ -814,17 +784,17 @@ String coverGradientForList(String listId) {
 const List<BrowseTile> browseTiles = <BrowseTile>[
   BrowseTile(id: 'genre-rock', title: 'Rock'),
   BrowseTile(id: 'genre-metal', title: 'Metal'),
-  BrowseTile(id: 'genre-classic-rock', title: 'Classic Rock'),
-  BrowseTile(id: 'genre-hard-rock', title: 'Hard Rock'),
-  BrowseTile(id: 'genre-live-albums', title: 'Live Albums'),
-  BrowseTile(id: 'genre-stadium-anthems', title: 'Stadium Anthems'),
+  BrowseTile(id: 'genre-classics', title: 'Classics'),
+  BrowseTile(id: 'genre-live', title: 'Live'),
+  BrowseTile(id: 'genre-acoustic', title: 'Acoustic'),
+  BrowseTile(id: 'genre-your-mix', title: 'Your mix'),
 ];
 
+/// Búsquedas recientes del prototipo (M:L1449).
 const List<String> recentSearchQueries = <String>[
   'thunderstruck',
-  'queen',
-  'welcome to the jungle',
-  'led zeppelin iv',
+  'metallica',
+  'appetite for destruction',
 ];
 
 /// Índice de pista por id, para consultas puntuales sin recorrer la lista.

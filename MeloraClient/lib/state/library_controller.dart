@@ -67,13 +67,13 @@ class LibraryState {
 
   @override
   int get hashCode => Object.hash(
-        Object.hashAllUnordered(likedTrackIds),
-        Object.hashAll(playlists),
-        Object.hashAllUnordered(savedAlbumIds),
-        Object.hashAllUnordered(followedArtistIds),
-        Object.hashAll(history),
-        Object.hashAll(recentlyAdded),
-      );
+    Object.hashAllUnordered(likedTrackIds),
+    Object.hashAll(playlists),
+    Object.hashAllUnordered(savedAlbumIds),
+    Object.hashAllUnordered(followedArtistIds),
+    Object.hashAll(history),
+    Object.hashAll(recentlyAdded),
+  );
 
   @override
   String toString() =>
@@ -143,20 +143,16 @@ class LibraryController extends Notifier<LibraryState> {
   void renamePlaylist(String playlistId, String newName) {
     _updatePlaylist(
       playlistId,
-      (Playlist playlist) => playlist.copyWith(
-        name: newName,
-        updatedAt: MockClock.now,
-      ),
+      (Playlist playlist) =>
+          playlist.copyWith(name: newName, updatedAt: MockClock.now),
     );
   }
 
   void updateDescription(String playlistId, String description) {
     _updatePlaylist(
       playlistId,
-      (Playlist playlist) => playlist.copyWith(
-        description: description,
-        updatedAt: MockClock.now,
-      ),
+      (Playlist playlist) =>
+          playlist.copyWith(description: description, updatedAt: MockClock.now),
     );
   }
 
@@ -296,8 +292,9 @@ class LibraryController extends Notifier<LibraryState> {
 }
 
 final NotifierProvider<LibraryController, LibraryState>
-    libraryControllerProvider =
-    NotifierProvider<LibraryController, LibraryState>(LibraryController.new);
+libraryControllerProvider = NotifierProvider<LibraryController, LibraryState>(
+  LibraryController.new,
+);
 
 bool _setEquals<T>(Set<T> a, Set<T> b) {
   if (a.length != b.length) {

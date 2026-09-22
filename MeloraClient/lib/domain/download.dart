@@ -109,15 +109,16 @@ class BulkDownloadRequest {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        sourceListId,
-        sourceListTitle,
-        Object.hashAll(orderedTrackIds),
-        createdAt,
-      );
+    id,
+    sourceListId,
+    sourceListTitle,
+    Object.hashAll(orderedTrackIds),
+    createdAt,
+  );
 
   @override
-  String toString() => 'BulkDownloadRequest(id: $id, '
+  String toString() =>
+      'BulkDownloadRequest(id: $id, '
       'sourceListTitle: $sourceListTitle)';
 }
 
@@ -176,14 +177,8 @@ class MatchCandidate {
   }
 
   @override
-  int get hashCode => Object.hash(
-        id,
-        title,
-        artist,
-        album,
-        durationSeconds,
-        confidence,
-      );
+  int get hashCode =>
+      Object.hash(id, title, artist, album, durationSeconds, confidence);
 
   @override
   String toString() =>

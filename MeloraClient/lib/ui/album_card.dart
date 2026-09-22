@@ -1,37 +1,83 @@
 import 'package:flutter/material.dart';
 
-import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
+import '../domain/artwork.dart';
 import 'artwork_image.dart';
 
-/// Tarjeta cuadrada de álbum: carátula, título y artista.
+/// Tarjeta de portada con título y subtítulo debajo: "Recently played",
+/// "Because you played…", los álbumes de un artista y la rejilla "Recently
+/// added" (M:L143-151, L189-197, L370-374, L418-422).
 ///
-/// [size] es parametrizable (126-150 px en móvil según la especificación;
-/// una rejilla de desktop pasa el ancho de su propia columna).
+/// El prototipo usa varios tamaños (126, 132 y el ancho de una rejilla) y dos
+/// intensidades de texto; todo llega por parámetro con los valores del HTML
+/// por defecto.
 class AlbumCard extends StatelessWidget {
   const AlbumCard({
     required this.title,
-    required this.artistName,
-    required this.artworkId,
-    this.size = AppSpacing.albumCardSizeMobileDefault,
-    this.radius,
+    required this.subtitle,
+    this.artwork,
+    this.gradientKey,
+    this.initials,
+    this.size = 132,
+    this.initialsFontSize,
+    this.ring = false,
+    this.compactText = false,
     this.onTap,
     super.key,
   });
 
   final String title;
-  final String artistName;
-  final String? artworkId;
-  final double size;
+  final String subtitle;
+  final Artwork? artwork;
+  final String? gradientKey;
+  final String? initials;
 
-  /// Radio de la carátula. `null` usa el radio de tarjeta de móvil.
-  final BorderRadius? radius;
+  /// Lado de la portada. `null` ocupa todo el ancho disponible, como en la
+  /// rejilla "Recently added".
+  final double? size;
+
+  final double? initialsFontSize;
+
+  /// Aro rosa de las recomendaciones de "Because you played…" (M:L190).
+  final bool ring;
+
+  /// Texto un punto más pequeño: los álbumes de un artista y la rejilla de
+  /// biblioteca usan 13 / 11,5 px en vez de 13,5 / 12.
+  final bool compactText;
+
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final BorderRadius effectiveRadius =
-        radius ?? BorderRadius.circular(AppSpacing.radiusCardMobileLarge);
+    final Widget cover = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double side = size ?? constraints.maxWidth;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: <BoxShadow>[
+              if (ring)
+                const BoxShadow(color: Color(0x59FF2D87), spreadRadius: 1),
+              const BoxShadow(
+                color: Color(0xE6000000),
+                blurRadius: 30,
+                offset: Offset(0, 16),
+                spreadRadius: -18,
+              ),
+            ],
+          ),
+          child: ArtworkImage(
+            artwork: artwork,
+            gradientKey: gradientKey,
+            initials: initials,
+            fallbackText: title,
+            size: side,
+            radius: BorderRadius.circular(16),
+            initialsFontSize: initialsFontSize ?? (side * 0.227).clamp(20, 32),
+          ),
+        );
+      },
+    );
 
     return GestureDetector(
       onTap: onTap,
@@ -41,25 +87,27 @@ class AlbumCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            ArtworkImage(
-              artworkId: artworkId,
-              fallbackSeed: artworkId ?? title,
-              fallbackText: title,
-              size: size,
-              radius: effectiveRadius,
-            ),
-            const SizedBox(height: AppSpacing.sm),
+            if (size != null)
+              SizedBox(width: size, height: size, child: cover)
+            else
+              AspectRatio(aspectRatio: 1, child: cover),
+            SizedBox(height: compactText ? 8 : 9),
             Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTypography.rowTitle,
+              style: compactText
+                  ? AppTypography.cardTitle.copyWith(fontSize: 13)
+                  : AppTypography.cardTitle,
             ),
+            const SizedBox(height: 2),
             Text(
-              artistName,
+              subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTypography.rowSubtitle,
+              style: compactText
+                  ? AppTypography.cardSubtitle.copyWith(fontSize: 11.5)
+                  : AppTypography.cardSubtitle,
             ),
           ],
         ),

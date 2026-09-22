@@ -68,15 +68,15 @@ class Artist {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        artworkId,
-        isFollowedByUser,
-        Object.hashAll(albumIds),
-        Object.hashAll(topTrackIds),
-        Object.hashAll(similarArtistIds),
-        monthlyListeners,
-      );
+    id,
+    name,
+    artworkId,
+    isFollowedByUser,
+    Object.hashAll(albumIds),
+    Object.hashAll(topTrackIds),
+    Object.hashAll(similarArtistIds),
+    monthlyListeners,
+  );
 
   @override
   String toString() => 'Artist(id: $id, name: $name)';

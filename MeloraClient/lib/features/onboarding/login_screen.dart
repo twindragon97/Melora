@@ -25,6 +25,7 @@ import '../../state/session_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/field_box.dart';
 import 'onboarding_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {

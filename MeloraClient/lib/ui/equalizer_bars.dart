@@ -86,7 +86,8 @@ class _EqualizerBarsState extends State<EqualizerBars>
                 if (i > 0) const SizedBox(width: 2.5),
                 Container(
                   width: 3,
-                  height: _heights[i] *
+                  height:
+                      _heights[i] *
                       (widget.isAnimating
                           ? _scaleAt((_controller.value + _phase[i]) % 1)
                           : 1),

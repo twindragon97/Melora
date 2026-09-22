@@ -60,9 +60,7 @@ abstract final class AppSpacing {
   /// Bloque B6a: retardo simulado del envío de `LoginScreen`. `signIn` es
   /// síncrono (mock, sin red real); este retardo solo existe para que el
   /// estado de carga del botón sea visible en vez de instantáneo.
-  static const Duration loginSubmitSimulatedDelay = Duration(
-    milliseconds: 500,
-  );
+  static const Duration loginSubmitSimulatedDelay = Duration(milliseconds: 500);
 
   // Bloque B4a: primitivas del design system. Tokens usados por los
   // widgets de `lib/ui/`; se añaden aquí en vez de dejar un literal en el

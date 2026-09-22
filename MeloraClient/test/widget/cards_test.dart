@@ -1,7 +1,6 @@
-// Pruebas de las tarjetas del bloque B4b: las cinco se construyen sin
-// error, el mosaico de `PlaylistCard` rellena 0-4 carátulas sin dejar
-// huecos vacíos, y `MixCard` pinta la atribución de Last.fm solo cuando
-// viene.
+// Pruebas de las tarjetas: todas se construyen sin error y pintan lo que el
+// prototipo pinta, y `MixCard` pinta la atribución de Last.fm solo cuando
+// viene (`D-50`: nunca se inventa).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,43 +19,74 @@ Widget _wrap(Widget child) {
   );
 }
 
-List<String> _covers(int count) =>
-    List<String>.generate(count, (int i) => 'cover-$i');
-
 void main() {
-  group('las cinco tarjetas se construyen', () {
+  group('las tarjetas se construyen y pintan sus textos', () {
     testWidgets('AlbumCard', (WidgetTester tester) async {
       await tester.pumpWidget(
         _wrap(
           const AlbumCard(
             title: 'Back in Black',
-            artistName: 'AC/DC',
-            artworkId: 'back-in-black',
+            subtitle: 'AC/DC',
+            gradientKey: 'black',
+            initials: 'BB',
           ),
         ),
       );
-      expect(find.byType(AlbumCard), findsOneWidget);
+      expect(find.text('Back in Black'), findsOneWidget);
+      expect(find.text('AC/DC'), findsOneWidget);
+      expect(find.text('BB'), findsOneWidget);
     });
 
     testWidgets('ArtistCard', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        _wrap(const ArtistCard(name: 'AC/DC', artworkId: 'ac-dc')),
+      await tester.pumpWidget(_wrap(const ArtistCard(name: 'AC/DC')));
+      expect(find.text('AC/DC'), findsOneWidget);
+      expect(
+        tester.widget<ArtworkImage>(find.byType(ArtworkImage)).circle,
+        isTrue,
       );
-      expect(find.byType(ArtistCard), findsOneWidget);
     });
 
     testWidgets('MixCard', (WidgetTester tester) async {
       await tester.pumpWidget(
-        _wrap(const MixCard(title: 'Monday mix', coverArtworkIds: <String>[])),
+        _wrap(
+          const MixCard(
+            badge: 'Daily mix',
+            title: 'Riff Engine',
+            subtitle: 'Built from your week',
+            gradientKey: 'mix',
+          ),
+        ),
       );
-      expect(find.byType(MixCard), findsOneWidget);
+      expect(find.text('DAILY MIX'), findsOneWidget);
+      expect(find.text('Riff Engine'), findsOneWidget);
+      expect(find.text('Built from your week'), findsOneWidget);
     });
 
-    testWidgets('PlaylistCard', (WidgetTester tester) async {
+    testWidgets('PlaylistCard en rejilla lleva el título dentro', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        _wrap(const PlaylistCard(title: 'Gym', coverArtworkIds: <String>[])),
+        _wrap(const PlaylistCard(title: 'Gym', gradientKey: 'puppets')),
       );
-      expect(find.byType(PlaylistCard), findsOneWidget);
+      expect(find.text('Gym'), findsOneWidget);
+    });
+
+    testWidgets('PlaylistCard como fila pinta portada, título y subtítulo', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const PlaylistCard(
+            title: 'Gym',
+            subtitle: '12 songs',
+            gradientKey: 'puppets',
+            variant: PlaylistCardVariant.listItem,
+          ),
+        ),
+      );
+      expect(find.byType(ArtworkImage), findsOneWidget);
+      expect(find.text('Gym'), findsOneWidget);
+      expect(find.text('12 songs'), findsOneWidget);
     });
 
     testWidgets('QuickShortcutCard', (WidgetTester tester) async {
@@ -67,92 +97,39 @@ void main() {
     });
   });
 
-  group('mosaico de PlaylistCard', () {
-    Future<List<ArtworkImage>> mosaicTiles(
-      WidgetTester tester,
-      int coverCount,
-    ) async {
-      await tester.pumpWidget(
-        _wrap(PlaylistCard(title: 'Gym', coverArtworkIds: _covers(coverCount))),
-      );
-      return tester.widgetList<ArtworkImage>(find.byType(ArtworkImage)).toList();
-    }
-
-    testWidgets('4 carátulas: 4 tiles, todos con carátula real', (
-      WidgetTester tester,
-    ) async {
-      final List<ArtworkImage> tiles = await mosaicTiles(tester, 4);
-      expect(tiles.length, 4);
-      expect(tiles.every((ArtworkImage tile) => tile.artworkId != null), isTrue);
-    });
-
-    testWidgets('3 carátulas: 4 tiles, 3 reales y 1 de relleno', (
-      WidgetTester tester,
-    ) async {
-      final List<ArtworkImage> tiles = await mosaicTiles(tester, 3);
-      final int real = tiles.where((ArtworkImage t) => t.artworkId != null).length;
-      expect(tiles.length, 4);
-      expect(real, 3);
-    });
-
-    testWidgets('2 carátulas: 4 tiles, 2 reales y 2 de relleno', (
-      WidgetTester tester,
-    ) async {
-      final List<ArtworkImage> tiles = await mosaicTiles(tester, 2);
-      final int real = tiles.where((ArtworkImage t) => t.artworkId != null).length;
-      expect(tiles.length, 4);
-      expect(real, 2);
-    });
-
-    testWidgets('1 carátula: un único tile a pantalla completa', (
-      WidgetTester tester,
-    ) async {
-      final List<ArtworkImage> tiles = await mosaicTiles(tester, 1);
-      expect(tiles.length, 1);
-      expect(tiles.single.artworkId, isNotNull);
-    });
-
-    testWidgets('0 carátulas: un único tile de respaldo genérico', (
-      WidgetTester tester,
-    ) async {
-      final List<ArtworkImage> tiles = await mosaicTiles(tester, 0);
-      expect(tiles.length, 1);
-      expect(tiles.single.artworkId, isNull);
-    });
-  });
-
   group('atribución de Last.fm en MixCard', () {
     testWidgets('se pinta cuando viene', (WidgetTester tester) async {
       await tester.pumpWidget(
         _wrap(
           const MixCard(
-            title: 'Monday mix',
-            coverArtworkIds: <String>[],
-            attribution: 'Music data and images from Last.fm',
+            badge: 'Daily mix',
+            title: 'Riff Engine',
+            subtitle: 'Built from your week',
+            gradientKey: 'mix',
+            attribution: 'Attribution text',
           ),
         ),
       );
-      expect(find.text('Music data and images from Last.fm'), findsOneWidget);
+      expect(find.text('Attribution text'), findsOneWidget);
     });
 
-    testWidgets('no deja hueco reservado cuando no viene', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('no pinta nada cuando no viene', (WidgetTester tester) async {
       await tester.pumpWidget(
-        _wrap(const MixCard(title: 'Monday mix', coverArtworkIds: <String>[])),
+        _wrap(
+          const MixCard(
+            badge: 'Daily mix',
+            title: 'Riff Engine',
+            subtitle: 'Built from your week',
+            gradientKey: 'mix',
+          ),
+        ),
       );
-
-      // Sin atribución la columna solo tiene mosaico, separador y título:
-      // no hay un cuarto/quinto hueco reservado para una línea vacía.
-      final Column column = tester.widget<Column>(
-        find
-            .descendant(
-              of: find.byType(MixCard),
-              matching: find.byType(Column),
-            )
-            .first,
+      // Solo la insignia, el título y el subtítulo: ninguna línea vacía de
+      // atribución.
+      expect(
+        find.descendant(of: find.byType(MixCard), matching: find.byType(Text)),
+        findsNWidgets(3),
       );
-      expect(column.children.length, 3);
     });
   });
 }

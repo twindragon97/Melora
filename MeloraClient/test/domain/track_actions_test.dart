@@ -77,18 +77,25 @@ void main() {
       expect(actions, contains(TrackAction.reprioritise));
     });
 
-    test('notAvailable ofrece download solo con el permiso downloadsRequest', () {
-      final TrackListItem item = _item(availability: Availability.notAvailable);
+    test(
+      'notAvailable ofrece download solo con el permiso downloadsRequest',
+      () {
+        final TrackListItem item = _item(
+          availability: Availability.notAvailable,
+        );
 
-      final List<TrackAction> withoutPermission = trackActionsFor(item, const {});
-      expect(withoutPermission, isNot(contains(TrackAction.download)));
+        final List<TrackAction> withoutPermission = trackActionsFor(
+          item,
+          const {},
+        );
+        expect(withoutPermission, isNot(contains(TrackAction.download)));
 
-      final List<TrackAction> withPermission = trackActionsFor(
-        item,
-        const {Permission.downloadsRequest},
-      );
-      expect(withPermission, contains(TrackAction.download));
-    });
+        final List<TrackAction> withPermission = trackActionsFor(item, const {
+          Permission.downloadsRequest,
+        });
+        expect(withPermission, contains(TrackAction.download));
+      },
+    );
 
     test('matching solo ofrece cancelar la solicitud propia', () {
       final TrackListItem item = _item(availability: Availability.matching);
@@ -122,26 +129,29 @@ void main() {
       },
     );
 
-    test('like se ofrece si no está marcada como favorita, unlike si lo está', () {
-      final TrackListItem notLiked = _item(
-        availability: Availability.available,
-        isLiked: false,
-      );
-      final TrackListItem liked = _item(
-        availability: Availability.available,
-        isLiked: true,
-      );
+    test(
+      'like se ofrece si no está marcada como favorita, unlike si lo está',
+      () {
+        final TrackListItem notLiked = _item(
+          availability: Availability.available,
+          isLiked: false,
+        );
+        final TrackListItem liked = _item(
+          availability: Availability.available,
+          isLiked: true,
+        );
 
-      expect(trackActionsFor(notLiked, const {}), contains(TrackAction.like));
-      expect(
-        trackActionsFor(notLiked, const {}),
-        isNot(contains(TrackAction.unlike)),
-      );
-      expect(trackActionsFor(liked, const {}), contains(TrackAction.unlike));
-      expect(
-        trackActionsFor(liked, const {}),
-        isNot(contains(TrackAction.like)),
-      );
-    });
+        expect(trackActionsFor(notLiked, const {}), contains(TrackAction.like));
+        expect(
+          trackActionsFor(notLiked, const {}),
+          isNot(contains(TrackAction.unlike)),
+        );
+        expect(trackActionsFor(liked, const {}), contains(TrackAction.unlike));
+        expect(
+          trackActionsFor(liked, const {}),
+          isNot(contains(TrackAction.like)),
+        );
+      },
+    );
   });
 }

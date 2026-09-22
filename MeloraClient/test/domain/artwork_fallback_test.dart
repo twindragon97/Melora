@@ -52,15 +52,18 @@ void main() {
       expect(fallback.initials, 'QU');
     });
 
-    test('las iniciales siempre están en mayúsculas y tienen máximo 2 caracteres', () {
-      final ArtworkFallback fallback = ArtworkFallback.derive(
-        sourceId: 'playlist-late-night',
-        text: 'late night vibes',
-      );
+    test(
+      'las iniciales siempre están en mayúsculas y tienen máximo 2 caracteres',
+      () {
+        final ArtworkFallback fallback = ArtworkFallback.derive(
+          sourceId: 'playlist-late-night',
+          text: 'late night vibes',
+        );
 
-      expect(fallback.initials.length, lessThanOrEqualTo(2));
-      expect(fallback.initials, fallback.initials.toUpperCase());
-    });
+        expect(fallback.initials.length, lessThanOrEqualTo(2));
+        expect(fallback.initials, fallback.initials.toUpperCase());
+      },
+    );
 
     test('el índice de degradado nunca es negativo', () {
       final ArtworkFallback fallback = ArtworkFallback.derive(

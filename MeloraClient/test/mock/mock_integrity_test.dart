@@ -49,23 +49,20 @@ void main() {
       }
     });
 
-    test(
-      'todo Artist.albumIds, topTrackIds y similarArtistIds existe',
-      () {
-        for (final artist in catalogArtists) {
-          for (final String id in artist.albumIds) {
-            expect(albumIds.contains(id), isTrue);
-          }
-          for (final String id in artist.topTrackIds) {
-            expect(trackIds.contains(id), isTrue);
-          }
-          for (final String id in artist.similarArtistIds) {
-            expect(artistIds.contains(id), isTrue);
-            expect(id == artist.id, isFalse);
-          }
+    test('todo Artist.albumIds, topTrackIds y similarArtistIds existe', () {
+      for (final artist in catalogArtists) {
+        for (final String id in artist.albumIds) {
+          expect(albumIds.contains(id), isTrue);
         }
-      },
-    );
+        for (final String id in artist.topTrackIds) {
+          expect(trackIds.contains(id), isTrue);
+        }
+        for (final String id in artist.similarArtistIds) {
+          expect(artistIds.contains(id), isTrue);
+          expect(id == artist.id, isFalse);
+        }
+      }
+    });
 
     test('mixedStateTrackIds existe y cubre los siete estados', () {
       for (final String id in mixedStateTrackIds) {
@@ -104,27 +101,24 @@ void main() {
       }
     });
 
-    test(
-      'las playlists no tienen ids repetidos y su contenido coincide con '
-      'lo que declaran (el conteo sale siempre de trackIds.length)',
-      () {
-        for (final playlist in userPlaylists) {
-          expect(playlist.trackIds, isNotEmpty);
+    test('las playlists no tienen ids repetidos y su contenido coincide con '
+        'lo que declaran (el conteo sale siempre de trackIds.length)', () {
+      for (final playlist in userPlaylists) {
+        expect(playlist.trackIds, isNotEmpty);
+        expect(
+          playlist.trackIds.toSet().length,
+          playlist.trackIds.length,
+          reason: 'Playlist ${playlist.name} tiene pistas repetidas',
+        );
+        for (final String id in playlist.trackIds) {
           expect(
-            playlist.trackIds.toSet().length,
-            playlist.trackIds.length,
-            reason: 'Playlist ${playlist.name} tiene pistas repetidas',
+            trackIds.contains(id),
+            isTrue,
+            reason: 'Playlist ${playlist.name} referencia $id',
           );
-          for (final String id in playlist.trackIds) {
-            expect(
-              trackIds.contains(id),
-              isTrue,
-              reason: 'Playlist ${playlist.name} referencia $id',
-            );
-          }
         }
-      },
-    );
+      }
+    });
 
     test('playHistory y recentlyAdded referencian pistas reales', () {
       for (final entry in playHistory) {
@@ -135,8 +129,9 @@ void main() {
           LibraryItemKind.track => trackIds.contains(entry.item.id),
           LibraryItemKind.album => albumIds.contains(entry.item.id),
           LibraryItemKind.artist => artistIds.contains(entry.item.id),
-          LibraryItemKind.playlist =>
-            userPlaylists.any((p) => p.id == entry.item.id),
+          LibraryItemKind.playlist => userPlaylists.any(
+            (p) => p.id == entry.item.id,
+          ),
         };
         expect(exists, isTrue, reason: 'no existe ${entry.item}');
       }
@@ -167,28 +162,27 @@ void main() {
   });
 
   group('Artwork', () {
-    test(
-      'todo artworkId referenciado existe en artworkById o está en '
-      'intentionallyMissingArtworkIds',
-      () {
-        final Set<String> referenced = <String>{
-          for (final track in catalogTracks) track.artworkId,
-          for (final album in catalogAlbums) album.artworkId,
-          for (final artist in catalogArtists) artist.artworkId,
-        };
-        for (final String id in referenced) {
-          final bool present = artworkById.containsKey(id);
-          final bool missingOnPurpose =
-              intentionallyMissingArtworkIds.contains(id);
-          expect(
-            present || missingOnPurpose,
-            isTrue,
-            reason: '$id no está en artworkById ni documentado como '
-                'ausente a propósito',
-          );
-        }
-      },
-    );
+    test('todo artworkId referenciado existe en artworkById o está en '
+        'intentionallyMissingArtworkIds', () {
+      final Set<String> referenced = <String>{
+        for (final track in catalogTracks) track.artworkId,
+        for (final album in catalogAlbums) album.artworkId,
+        for (final artist in catalogArtists) artist.artworkId,
+      };
+      for (final String id in referenced) {
+        final bool present = artworkById.containsKey(id);
+        final bool missingOnPurpose = intentionallyMissingArtworkIds.contains(
+          id,
+        );
+        expect(
+          present || missingOnPurpose,
+          isTrue,
+          reason:
+              '$id no está en artworkById ni documentado como '
+              'ausente a propósito',
+        );
+      }
+    });
 
     test('hay al menos 3 ids sin artwork a propósito', () {
       expect(intentionallyMissingArtworkIds.length, greaterThanOrEqualTo(3));

@@ -46,8 +46,7 @@ abstract final class Routes {
   static String playlistEdit(String id) => '/playlist/$id/edit';
 
   static const String downloadsPickPattern = '/downloads/pick/:requestId';
-  static String downloadsPick(String requestId) =>
-      '/downloads/pick/$requestId';
+  static String downloadsPick(String requestId) => '/downloads/pick/$requestId';
 
   /// Pantalla completa en móvil. **No es una ruta en escritorio**: allí es
   /// el panel derecho (`desktop_shell.dart`).

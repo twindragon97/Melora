@@ -1,14 +1,15 @@
-/// Andamiaje compartido de las tres pantallas de detalle: álbum, artista y
-/// playlist (`m0-client-architecture.md` §9.1 #6, #7 y #8, bloque B6c).
+/// Plantilla de las pantallas de detalle —álbum, artista, playlist y mix—,
+/// copiada del prototipo (`isDetail`, M:L323-394).
 ///
-/// Las tres tienen la misma anatomía —hero con acciones, resumen agregado y
-/// lista de pistas—, así que comparten este archivo en vez de repetir la
-/// estructura tres veces. Lo que cambia entre ellas son las acciones del hero y
-/// las secciones extra, que llegan por parámetro.
+/// Anatomía: hero teñido con el color de la portada, botón atrás redondo,
+/// portada de 128 px, rótulo en mayúsculas, título y meta; debajo, Play ancho
+/// con degradado y los botones cuadrados de 50 px; una tarjeta de estado con
+/// chips cuando hay pistas que no están en el servidor; la lista de pistas; y
+/// las secciones extra de cada tipo.
 ///
-/// Regla que este archivo hace cumplir por construcción: **las filas vienen ya
+/// Regla que este fichero hace cumplir por construcción: **las filas vienen ya
 /// construidas por `CatalogController`**, con la disponibilidad proyectada por
-/// usuario (`D-83`) y las acciones derivadas del estado más los permisos
+/// usuario (`D-83`) y las acciones derivadas del estado y los permisos
 /// (`D-82` §15). Ninguna pantalla de detalle vuelve a decidir nada de eso.
 library;
 
@@ -17,11 +18,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../domain/artwork.dart';
+import '../../domain/playlist.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
+import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
@@ -30,12 +36,15 @@ import '../../state/queue_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/ghost_button.dart';
-import '../../ui/hero_header.dart';
+import '../../ui/melora_sheet.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
+import '../common/page_layout.dart';
+import '../downloads/needs_pick_screen.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
 /// usuario actual ya aplicado.
@@ -51,8 +60,8 @@ TrackList buildDetailTrackList(
   final SessionState session = ref.watch(sessionControllerProvider);
   final LibraryState library = ref.watch(libraryControllerProvider);
   final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-  // Observar el estado del catálogo es lo que hace que la lista se repinte
-  // cuando avanza una descarga.
+  // Observar el catálogo es lo que hace que la lista se repinte cuando avanza
+  // una descarga.
   ref.watch(catalogControllerProvider);
 
   return ref
@@ -74,128 +83,304 @@ TrackList buildDetailTrackList(
       );
 }
 
-/// Cuerpo común de una pantalla de detalle.
-class DetailScaffold extends ConsumerWidget {
-  const DetailScaffold({
-    required this.list,
-    required this.heroActions,
-    this.statsCard,
-    this.extraSections = const <Widget>[],
-    this.emptyMessage,
+/// Botón cuadrado de 50 px del hero (M:L341-342): Shuffle, Download all y las
+/// acciones que añadieron las decisiones (guardar álbum, seguir, editar…).
+class HeroSquareButton extends StatelessWidget {
+  const HeroSquareButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.active = false,
+    this.disabledReason,
     super.key,
   });
 
-  final TrackList list;
-  final List<Widget> heroActions;
-  final Widget? statsCard;
-  final List<Widget> extraSections;
-  final String? emptyMessage;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  /// Resalta el botón cuando su estado está activo (álbum guardado, artista
+  /// seguido).
+  final bool active;
+
+  /// Si está deshabilitado, el motivo aparece al tocarlo (§1.4).
+  final String? disabledReason;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-
-    return Scaffold(
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: <Widget>[
-            SliverAppBar(
-              pinned: true,
-              automaticallyImplyLeading: true,
-              backgroundColor: Colors.transparent,
-              title: Text(list.title),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                ),
-                child: HeroHeader(
-                  shell: MeloraShell.mobile,
-                  title: list.title,
-                  subtitle: list.subtitle,
-                  artwork: ArtworkImage(
-                    artworkId: list.artworkId,
-                    fallbackSeed: list.id,
-                    fallbackText: list.title,
-                    size: AppSpacing.heroHeightMobile,
-                  ),
-                  actions: heroActions,
-                  statsCard: statsCard,
-                  downloadSummary: list.summary,
-                ),
+  Widget build(BuildContext context) {
+    final bool enabled = onPressed != null;
+    return Tooltip(
+      message: enabled ? tooltip : (disabledReason ?? tooltip),
+      triggerMode: enabled
+          ? TooltipTriggerMode.longPress
+          : TooltipTriggerMode.tap,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        child: GestureDetector(
+          onTap: onPressed,
+          child: Container(
+            width: 50,
+            height: 50,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active
+                  ? AppColors.tint(AppColors.blue, 0.16)
+                  : AppColors.ghostFillStrong,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: active
+                    ? AppColors.tint(AppColors.blue, 0.5)
+                    : AppColors.ghostBorder,
               ),
             ),
-            if (list.items.isEmpty && emptyMessage != null)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: EmptyState(
-                    icon: Icons.music_note_outlined,
-                    title: emptyMessage!,
-                    shell: MeloraShell.mobile,
-                  ),
-                ),
-              )
-            else
-              SliverList.builder(
-                itemCount: list.items.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final TrackListItem item = list.items[index];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: TrackRow(
-                      item: item,
-                      isNowPlaying: item.track.id == playback.currentTrackId,
-                      onTap: () => _handleTap(context, ref, item),
-                      onAction: (TrackAction action) =>
-                          handleTrackAction(context, ref, item, action),
-                      onLongPress: () => _showActionSheet(context, ref, item),
-                    ),
-                  );
-                },
-              ),
-            SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: extraSections,
-              ),
+            child: Icon(
+              icon,
+              size: 20,
+              color: !enabled
+                  ? AppColors.textDisabled
+                  : active
+                  ? AppColors.blueLight
+                  : AppColors.textPrimary,
             ),
-            const SliverToBoxAdapter(
-              child: SizedBox(height: AppSpacing.xxxl),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
 
-  void _handleTap(BuildContext context, WidgetRef ref, TrackListItem item) {
-    handleTrackAction(context, ref, item, TrackAction.play);
-  }
+/// Cuerpo común de una pantalla de detalle.
+class DetailScaffold extends ConsumerWidget {
+  const DetailScaffold({
+    required this.list,
+    required this.kicker,
+    required this.meta,
+    this.coverArtwork,
+    this.coverGradientKey,
+    this.coverInitials,
+    this.circleCover = false,
+    this.extraButtons = const <Widget>[],
+    this.extraSections = const <Widget>[],
+    this.emptyMessage,
+    this.rowSubtitle,
+    super.key,
+  });
 
-  void _showActionSheet(
-    BuildContext context,
-    WidgetRef ref,
-    TrackListItem item,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            for (final TrackAction action in item.availableActions)
-              ListTile(
-                title: Text(trackActionLabel(action)),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  handleTrackAction(context, ref, item, action);
-                },
+  final TrackList list;
+
+  /// "ALBUM", "ARTIST", "PLAYLIST" (M:L334).
+  final String kicker;
+
+  /// Línea de datos bajo el título: artista, año, número de canciones.
+  final String meta;
+
+  final Artwork? coverArtwork;
+  final String? coverGradientKey;
+  final String? coverInitials;
+
+  /// Portada circular, la de un artista (M:L1171, `radius: '50%'`).
+  final bool circleCover;
+
+  /// Botones cuadrados que se añaden tras Shuffle y Download all.
+  final List<Widget> extraButtons;
+
+  final List<Widget> extraSections;
+  final String? emptyMessage;
+
+  /// Segunda línea de cada fila; por defecto, el artista.
+  final String Function(Track track)? rowSubtitle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String? nowPlaying = ref
+        .watch(playbackControllerProvider)
+        .currentTrackId;
+    final String gradientKey =
+        coverGradientKey ?? coverArtwork?.placeholderGradient ?? 'mix';
+    final double topInset = MediaQuery.paddingOf(context).top;
+
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: pageBottomGap),
+        children: <Widget>[
+          _Hero(
+            topInset: topInset,
+            tint: AppGradients.coverTint(gradientKey),
+            cover: ArtworkImage(
+              artwork: coverArtwork,
+              gradientKey: coverGradientKey,
+              initials: coverInitials,
+              fallbackText: list.title,
+              size: 128,
+              radius: BorderRadius.circular(18),
+              circle: circleCover,
+              initialsFontSize: 36,
+            ),
+            kicker: kicker,
+            title: list.title,
+            meta: meta,
+            buttons: <Widget>[
+              Expanded(child: PlayButton(list: list)),
+              const SizedBox(width: 10),
+              HeroSquareButton(
+                icon: Icons.shuffle_rounded,
+                tooltip: AppStrings.albumShuffle,
+                onPressed: list.items.isEmpty
+                    ? null
+                    : () => playList(ref, list, shuffle: true),
               ),
+              const SizedBox(width: 10),
+              HeroSquareButton(
+                icon: Icons.download_rounded,
+                tooltip: AppStrings.albumDownloadAll,
+                onPressed: list.items.isEmpty
+                    ? null
+                    : () => downloadAll(ref, list),
+              ),
+              for (final Widget button in extraButtons) ...<Widget>[
+                const SizedBox(width: 10),
+                button,
+              ],
+            ],
+          ),
+          if (list.summary.available < list.summary.total) ...<Widget>[
+            const SizedBox(height: 20),
+            _StatusCard(list: list),
+          ],
+          const SizedBox(height: 20),
+          if (list.items.isEmpty && emptyMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 36),
+              child: EmptyState(
+                icon: Icons.music_note_outlined,
+                title: emptyMessage!,
+                shell: MeloraShell.mobile,
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+              child: Column(
+                children: <Widget>[
+                  for (final TrackListItem item in list.items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: TrackRow(
+                        item: item,
+                        isNowPlaying: item.track.id == nowPlaying,
+                        subtitle: rowSubtitle?.call(item.track),
+                        onTap: () => handleTrackAction(
+                          context,
+                          ref,
+                          item,
+                          TrackAction.play,
+                        ),
+                        onAction: (TrackAction action) =>
+                            handleTrackAction(context, ref, item, action),
+                        onLongPress: () =>
+                            showTrackActionSheet(context, ref, item),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          for (final Widget section in extraSections) ...<Widget>[
+            const SizedBox(height: 20),
+            section,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Cabecera de detalle (M:L325-344).
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.topInset,
+    required this.tint,
+    required this.cover,
+    required this.kicker,
+    required this.title,
+    required this.meta,
+    required this.buttons,
+  });
+
+  final double topInset;
+  final Color tint;
+  final Widget cover;
+  final String kicker;
+  final String title;
+  final String meta;
+  final List<Widget> buttons;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[tint.withValues(alpha: 0.45), AppColors.app],
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          pageSideGap,
+          topInset + 22,
+          pageSideGap,
+          22,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const RoundBackButton(background: Color(0x800A0B14)),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0xF2000000),
+                        blurRadius: 46,
+                        offset: Offset(0, 26),
+                        spreadRadius: -22,
+                      ),
+                    ],
+                  ),
+                  child: cover,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          kicker.toUpperCase(),
+                          style: AppTypography.heroKicker,
+                        ),
+                        const SizedBox(height: 7),
+                        Text(title, style: AppTypography.heroTitle),
+                        const SizedBox(height: 7),
+                        Text(
+                          meta,
+                          style: AppTypography.caption.copyWith(height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(children: buttons),
           ],
         ),
       ),
@@ -203,11 +388,235 @@ class DetailScaffold extends ConsumerWidget {
   }
 }
 
+/// Botón atrás redondo de 40 px (M:L327, L432).
+class RoundBackButton extends StatelessWidget {
+  const RoundBackButton({
+    this.background = AppColors.ghostFill,
+    this.onPressed,
+    super.key,
+  });
+
+  final Color background;
+
+  /// Por defecto vuelve atrás en la pila; si no hay nada detrás, a Home.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: MaterialLocalizations.of(context).backButtonTooltip,
+      child: GestureDetector(
+        onTap:
+            onPressed ??
+            () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go(Routes.home);
+              }
+            },
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+          child: const Icon(
+            Icons.chevron_left_rounded,
+            color: AppColors.textPrimary,
+            size: 24,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta de estado de una lista (M:L346-357): un chip por cada estado con
+/// pistas, y la nota sobre el orden de descarga cuando hay algo en marcha.
+///
+/// `D-82` §5: la cabecera enseña solo el **resumen agregado**; cada fila lleva
+/// su propio estado.
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.list});
+
+  final TrackList list;
+
+  @override
+  Widget build(BuildContext context) {
+    final TrackListDownloadSummary s = list.summary;
+    final int notAvailable =
+        s.total -
+        s.available -
+        s.downloading -
+        s.queued -
+        s.needsPick -
+        s.failed;
+    final List<(Availability, int)> chips = <(Availability, int)>[
+      (Availability.available, s.available),
+      (Availability.downloading, s.downloading),
+      (Availability.queued, s.queued),
+      (Availability.needsPick, s.needsPick),
+      (Availability.failed, s.failed),
+      (Availability.notAvailable, notAvailable),
+    ].where(((Availability, int) c) => c.$2 > 0).toList();
+    final bool inProgress = s.downloading > 0 || s.queued > 0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final (Availability, int) chip in chips)
+                  StateCountChip(availability: chip.$1, count: chip.$2),
+              ],
+            ),
+            if (inProgress) ...<Widget>[
+              const SizedBox(height: 12),
+              const Text(
+                AppStrings.detailPriorityNote,
+                style: AppTypography.caption,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Chip "4 On your server" con el punto y el color del estado (M:L350-352).
+class StateCountChip extends StatelessWidget {
+  const StateCountChip({
+    required this.availability,
+    required this.count,
+    super.key,
+  });
+
+  final Availability availability;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = AppColors.colorForAvailability(availability);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.tint(color, 0.14),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            '$count ${AppStrings.availabilityLabel(availability, MeloraShell.mobile)}',
+            style: AppTypography.chip.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Botón Play del hero: ancho, 50 px, degradado cian (M:L340).
+class PlayButton extends ConsumerWidget {
+  const PlayButton({required this.list, super.key});
+
+  final TrackList list;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return PrimaryButton(
+      label: AppStrings.albumPlay,
+      size: ButtonSize.medium,
+      cyan: true,
+      shell: MeloraShell.mobile,
+      onPressed: list.items.isEmpty
+          ? null
+          : () => playList(ref, list, shuffle: false),
+    );
+  }
+}
+
+/// Reproduce las pistas **disponibles** de una lista, en orden o barajadas.
+///
+/// Las que no están en el servidor se saltan: reproducir no descarga nada
+/// (`D-09`). Si no hay ninguna disponible, se dice.
+void playList(WidgetRef ref, TrackList list, {required bool shuffle}) {
+  final List<String> playableIds = <String>[
+    for (final TrackListItem item in list.items)
+      if (item.availability == Availability.available) item.track.id,
+  ];
+  if (playableIds.isEmpty) {
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.nothingToPlayYet);
+    return;
+  }
+  ref
+      .read(queueControllerProvider.notifier)
+      .setQueue(
+        playableIds,
+        fromLabel: list.title,
+        fromRouteTarget: _routeTargetFor(list),
+      );
+  final PlaybackController playback = ref.read(
+    playbackControllerProvider.notifier,
+  );
+  if (shuffle != ref.read(playbackControllerProvider).shuffle) {
+    playback.toggleShuffle();
+  }
+  playback.playTrack(
+    ref.read(queueControllerProvider.notifier).nowPlayingTrackId!,
+    fromLabel: list.title,
+    fromRouteTarget: _routeTargetFor(list),
+  );
+}
+
+/// "Download all" de una lista.
+///
+/// `D-82` §7: no reintenta las fallidas, no toca las que esperan selección, y
+/// pulsarlo dos veces no duplica nada. Todo eso lo garantiza
+/// `DownloadsController.downloadAll`; aquí solo se invoca.
+void downloadAll(WidgetRef ref, TrackList list) {
+  ref
+      .read(downloadsControllerProvider.notifier)
+      .downloadAll(
+        sourceListId: list.id,
+        sourceListTitle: list.title,
+        items: list.items,
+      );
+  ref
+      .read(toastControllerProvider.notifier)
+      .show(AppStrings.downloadAllRequested);
+}
+
 /// Ejecuta una acción de pista.
 ///
 /// `D-09`: tocar una pista que no está disponible **no la reproduce**. Pide
 /// confirmación para descargarla; si ya se está descargando para este usuario,
-/// enseña el progreso y **no crea otra solicitud**.
+/// avisa y **no crea otra solicitud**.
 void handleTrackAction(
   BuildContext context,
   WidgetRef ref,
@@ -240,17 +649,19 @@ void handleTrackAction(
       ref.read(queueControllerProvider.notifier).addToQueue(trackId);
       toast.show(AppStrings.toastAddedToQueue);
     case TrackAction.addToPlaylist:
-      context.go(Routes.playlistNew);
+      showAddToPlaylistSheet(context, ref, trackId);
     case TrackAction.like:
     case TrackAction.unlike:
+      final bool wasLiked = item.track.isLiked;
       ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
+      toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:
       context.go(Routes.album(item.track.albumId));
     case TrackAction.goToArtist:
       context.go(Routes.artist(item.track.artistId));
     case TrackAction.download:
       downloads.requestDownload(trackId);
-      toast.show(AppStrings.downloadRequested);
+      toast.show(AppStrings.downloadRequestedFor(item.track.title));
     case TrackAction.cancelDownload:
       downloads.cancelRequest(trackId);
       toast.show(AppStrings.downloadCancelled);
@@ -258,48 +669,43 @@ void handleTrackAction(
       downloads.retry(trackId);
       toast.show(AppStrings.downloadRetrying);
     case TrackAction.choosePick:
-      context.go(Routes.downloadsPick(trackId));
+      showNeedsPickSheet(context, ref, trackId);
     case TrackAction.reprioritise:
       toast.show(AppStrings.downloadReprioritiseHint);
   }
 }
 
 /// Confirmación antes de descargar una pista que no está en el servidor
-/// (`D-09`). Sin esta confirmación, tocar una canción no disponible lanzaría
-/// una descarga que el usuario no ha pedido.
-void _confirmDownload(
-  BuildContext context,
-  WidgetRef ref,
-  TrackListItem item,
-) {
-  showDialog<void>(
+/// (`D-09`), con el estilo de hoja del prototipo. Sin ella, tocar una canción
+/// no disponible lanzaría una descarga que el usuario no ha pedido.
+void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
+  showMeloraSheet<void>(
     context: context,
-    builder: (BuildContext dialogContext) => AlertDialog(
-      title: const Text(AppStrings.downloadConfirmTitle),
-      content: Text(
-        AppStrings.downloadConfirmMessage(item.track.title),
+    title: AppStrings.downloadConfirmTitle,
+    subtitle: AppStrings.downloadConfirmMessage(item.track.title),
+    children: <Widget>[
+      PrimaryButton(
+        label: AppStrings.downloadConfirmAction,
+        size: ButtonSize.medium,
+        shell: MeloraShell.mobile,
+        onPressed: () {
+          Navigator.of(context).pop();
+          ref
+              .read(downloadsControllerProvider.notifier)
+              .requestDownload(item.track.id);
+          ref
+              .read(toastControllerProvider.notifier)
+              .show(AppStrings.downloadRequestedFor(item.track.title));
+        },
       ),
-      actions: <Widget>[
-        GhostButton(
-          label: AppStrings.cancel,
-          shell: MeloraShell.mobile,
-          onPressed: () => Navigator.of(dialogContext).pop(),
-        ),
-        PrimaryButton(
-          label: AppStrings.downloadConfirmAction,
-          shell: MeloraShell.mobile,
-          onPressed: () {
-            Navigator.of(dialogContext).pop();
-            ref
-                .read(downloadsControllerProvider.notifier)
-                .requestDownload(item.track.id);
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(AppStrings.downloadRequested);
-          },
-        ),
-      ],
-    ),
+      const SizedBox(height: 10),
+      GhostButton(
+        label: AppStrings.cancel,
+        size: ButtonSize.medium,
+        shell: MeloraShell.mobile,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
   );
 }
 
@@ -321,95 +727,6 @@ String trackActionLabel(TrackAction action) => switch (action) {
   TrackAction.reprioritise => AppStrings.actionReprioritise,
 };
 
-/// Botón "Download all" de una lista.
-///
-/// `D-82` §7: no reintenta las fallidas, no toca las que esperan selección, y
-/// pulsarlo dos veces no duplica nada. Todo eso lo garantiza
-/// `DownloadsController.downloadAll`; aquí solo se invoca.
-class DownloadAllButton extends ConsumerWidget {
-  const DownloadAllButton({required this.list, super.key});
-
-  final TrackList list;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return GhostButton(
-      label: AppStrings.albumDownloadAll,
-      shell: MeloraShell.mobile,
-      onPressed: () {
-        ref
-            .read(downloadsControllerProvider.notifier)
-            .downloadAll(
-              sourceListId: list.id,
-              sourceListTitle: list.title,
-              items: list.items,
-            );
-        ref
-            .read(toastControllerProvider.notifier)
-            .show(AppStrings.downloadAllRequested);
-      },
-    );
-  }
-}
-
-/// Botones Play y Shuffle de una lista.
-class PlayAndShuffleButtons extends ConsumerWidget {
-  const PlayAndShuffleButtons({required this.list, super.key});
-
-  final TrackList list;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        PrimaryButton(
-          label: AppStrings.albumPlay,
-          shell: MeloraShell.mobile,
-          onPressed: list.items.isEmpty ? null : () => _play(ref, shuffle: false),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        GhostButton(
-          label: AppStrings.albumShuffle,
-          shell: MeloraShell.mobile,
-          onPressed: list.items.isEmpty ? null : () => _play(ref, shuffle: true),
-        ),
-      ],
-    );
-  }
-
-  void _play(WidgetRef ref, {required bool shuffle}) {
-    final List<String> playableIds = <String>[
-      for (final TrackListItem item in list.items)
-        if (item.availability == Availability.available) item.track.id,
-    ];
-    if (playableIds.isEmpty) {
-      ref
-          .read(toastControllerProvider.notifier)
-          .show(AppStrings.nothingToPlayYet);
-      return;
-    }
-    ref
-        .read(queueControllerProvider.notifier)
-        .setQueue(
-          playableIds,
-          fromLabel: list.title,
-          fromRouteTarget: _routeTargetFor(list),
-        );
-    final PlaybackController playback = ref.read(
-      playbackControllerProvider.notifier,
-    );
-    if (shuffle != ref.read(playbackControllerProvider).shuffle) {
-      playback.toggleShuffle();
-    }
-    playback.playTrack(
-      ref.read(queueControllerProvider.notifier).nowPlayingTrackId!,
-      fromLabel: list.title,
-      fromRouteTarget: _routeTargetFor(list),
-    );
-  }
-}
-
 String _routeTargetFor(TrackList list) => switch (list.kind) {
   TrackListKind.album => Routes.album(list.id),
   TrackListKind.artist => Routes.artist(list.id),
@@ -421,3 +738,82 @@ String _routeTargetFor(TrackList list) => switch (list.kind) {
   TrackListKind.downloads => Routes.downloads,
   TrackListKind.queue => Routes.queue,
 };
+
+/// Menú de acciones de una pista (`D-11`) con el estilo de hoja del
+/// prototipo. Se abre con pulsación larga y con `⋯`; las acciones y su orden
+/// salen de `trackActionsFor`, así que el menú nunca ofrece algo que el estado
+/// o los permisos no permitan.
+void showTrackActionSheet(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem item,
+) {
+  showMeloraSheet<void>(
+    context: context,
+    title: item.track.title,
+    subtitle: '${item.track.artistName} · ${item.track.albumName}',
+    children: <Widget>[
+      for (final TrackAction action in item.availableActions)
+        SheetRow(
+          title: trackActionLabel(action),
+          destructive: action == TrackAction.cancelDownload,
+          onTap: () {
+            Navigator.of(context).pop();
+            handleTrackAction(context, ref, item, action);
+          },
+        ),
+    ],
+  );
+}
+
+/// Hoja "Add to playlist" (M:L1354-1362): las playlists del usuario, todas
+/// privadas, y al final crear una nueva.
+void showAddToPlaylistSheet(
+  BuildContext context,
+  WidgetRef ref,
+  String trackId,
+) {
+  final List<Playlist> playlists = ref
+      .read(libraryControllerProvider)
+      .playlists;
+  showMeloraSheet<void>(
+    context: context,
+    title: AppStrings.addToPlaylistSheetTitle,
+    subtitle: AppStrings.addToPlaylistSheetSubtitle,
+    children: <Widget>[
+      for (final Playlist playlist in playlists)
+        SheetRow(
+          title: playlist.name,
+          subtitle: AppStrings.addToPlaylistRowSubtitle(
+            playlist.trackIds.length,
+          ),
+          tag: '+',
+          leading: ArtworkImage(
+            gradientKey: mock_catalog.coverGradientForList(playlist.id),
+            fallbackText: playlist.name,
+            size: 44,
+            radius: BorderRadius.circular(12),
+            initialsFontSize: 14,
+            gloss: CoverGloss.none,
+          ),
+          onTap: () {
+            Navigator.of(context).pop();
+            ref
+                .read(libraryControllerProvider.notifier)
+                .addTrackToPlaylist(playlist.id, trackId);
+            ref
+                .read(toastControllerProvider.notifier)
+                .show(AppStrings.addedToPlaylist(playlist.name));
+          },
+        ),
+      SheetRow(
+        title: AppStrings.addToPlaylistCreateNew,
+        tag: '+',
+        onTap: () {
+          Navigator.of(context).pop();
+          context.go(Routes.playlistNew);
+        },
+      ),
+    ],
+  );
+}

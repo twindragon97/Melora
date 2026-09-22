@@ -44,8 +44,9 @@ void main() {
         _itemWith(Availability.failed, 'failed'),
       ];
 
-      final TrackListDownloadSummary summary =
-          TrackListDownloadSummary.from(items);
+      final TrackListDownloadSummary summary = TrackListDownloadSummary.from(
+        items,
+      );
 
       expect(summary.total, 7);
       expect(summary.available, 1);
@@ -61,8 +62,9 @@ void main() {
   );
 
   test('TrackListDownloadSummary.from con lista vacía da todo a cero', () {
-    final TrackListDownloadSummary summary =
-        TrackListDownloadSummary.from(const <TrackListItem>[]);
+    final TrackListDownloadSummary summary = TrackListDownloadSummary.from(
+      const <TrackListItem>[],
+    );
 
     expect(summary.total, 0);
     expect(summary.available, 0);

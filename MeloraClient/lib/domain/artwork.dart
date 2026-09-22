@@ -75,16 +75,16 @@ class Artwork {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        sourceUrl,
-        localReference,
-        hash,
-        mimeType,
-        width,
-        height,
-        placeholderGradient,
-        placeholderInitials,
-      );
+    id,
+    sourceUrl,
+    localReference,
+    hash,
+    mimeType,
+    width,
+    height,
+    placeholderGradient,
+    placeholderInitials,
+  );
 
   @override
   String toString() => 'Artwork(id: $id)';
@@ -96,10 +96,7 @@ class Artwork {
 /// El mismo id siempre produce el mismo [gradientIndex]: la UI lo combina
 /// con `% gradients.length` de su propia lista de degradados de reserva.
 class ArtworkFallback {
-  const ArtworkFallback({
-    required this.initials,
-    required this.gradientIndex,
-  });
+  const ArtworkFallback({required this.initials, required this.gradientIndex});
 
   /// Iniciales derivadas del texto de origen (título, nombre...): como
   /// máximo 2 caracteres, siempre en mayúsculas.
@@ -135,8 +132,7 @@ class ArtworkFallback {
       final String initials = word.length >= 2 ? word.substring(0, 2) : word;
       return initials.toUpperCase();
     }
-    return (words[0].substring(0, 1) + words[1].substring(0, 1))
-        .toUpperCase();
+    return (words[0].substring(0, 1) + words[1].substring(0, 1)).toUpperCase();
   }
 
   /// Hash propio (no `String.hashCode`) para que el resultado no dependa de

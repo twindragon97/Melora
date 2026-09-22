@@ -1,8 +1,9 @@
-/// Crear y editar playlist (`m0-client-architecture.md` §9.1 #15 y #16,
-/// bloque B7b).
+/// Crear y editar playlist (`m0-client-architecture.md` §9.1 #15 y #16).
 ///
 /// Estas dos pantallas **no existían en el prototipo**: `D-10` las incorpora
-/// al alcance de v1 junto con renombrar, describir, reordenar y borrar.
+/// al alcance de v1 junto con renombrar, describir, reordenar y borrar. Se
+/// componen con las piezas del prototipo: cabecera con "‹", cajas de campo,
+/// filas con asa y "✕" como las de la cola, y el botón rojo de las subvistas.
 ///
 /// `D-10` también fija que la portada es **automática**: un mosaico generado
 /// con las carátulas de las canciones. Las portadas personalizadas quedan
@@ -14,18 +15,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/playlist.dart';
+import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/toast_controller.dart';
-import '../../ui/destructive_button.dart';
+import '../../ui/artwork_image.dart';
+import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/melora_text_field.dart';
+import '../../ui/field_box.dart';
+import '../../ui/melora_sheet.dart';
 import '../../ui/primary_button.dart';
-import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/page_header.dart';
+import '../common/page_layout.dart';
+import '../profile/sub_page.dart';
 
 /// Crear una playlist nueva.
 class PlaylistCreateScreen extends ConsumerStatefulWidget {
@@ -65,37 +72,73 @@ class _PlaylistCreateScreenState extends ConsumerState<PlaylistCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.createPlaylist)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: <Widget>[
-            MeloraTextField(
-              label: AppStrings.playlistNameLabel,
-              controller: _name,
-              errorText: _nameError,
-              autofocus: true,
-              onChanged: (_) {
-                if (_nameError != null) {
-                  setState(() => _nameError = null);
-                }
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            MeloraTextField(
-              label: AppStrings.playlistDescriptionLabel,
-              controller: _description,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            PrimaryButton(
-              label: AppStrings.createPlaylist,
-              shell: MeloraShell.mobile,
-              onPressed: _create,
-            ),
-          ],
+    return SubPage(
+      title: AppStrings.createPlaylist,
+      largeTitle: true,
+      children: <Widget>[
+        _PlaylistFields(
+          name: _name,
+          description: _description,
+          nameError: _nameError,
+          autofocus: true,
+          onNameChanged: () {
+            if (_nameError != null) {
+              setState(() => _nameError = null);
+            }
+          },
         ),
-      ),
+        PrimaryButton(
+          label: AppStrings.createPlaylist,
+          size: ButtonSize.large,
+          shell: MeloraShell.mobile,
+          onPressed: _create,
+        ),
+      ],
+    );
+  }
+}
+
+/// Nombre y descripción con las cajas de campo del prototipo.
+class _PlaylistFields extends StatelessWidget {
+  const _PlaylistFields({
+    required this.name,
+    required this.description,
+    this.nameError,
+    this.autofocus = false,
+    this.onNameChanged,
+  });
+
+  final TextEditingController name;
+  final TextEditingController description;
+  final String? nameError;
+  final bool autofocus;
+  final VoidCallback? onNameChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const FieldLabel(AppStrings.playlistNameLabel),
+        const SizedBox(height: 9),
+        FieldBox(
+          controller: name,
+          autofocus: autofocus,
+          hasError: nameError != null,
+          onChanged: (_) => onNameChanged?.call(),
+        ),
+        if (nameError != null) ...<Widget>[
+          const SizedBox(height: 7),
+          Text(
+            nameError!,
+            style: AppTypography.caption.copyWith(color: AppColors.errorLight),
+          ),
+        ],
+        const SizedBox(height: 16),
+        const FieldLabel(AppStrings.playlistDescriptionLabel),
+        const SizedBox(height: 9),
+        FieldBox(controller: description),
+      ],
     );
   }
 }
@@ -127,24 +170,23 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final LibraryController library = ref.watch(
+    final LibraryController library = ref.read(
       libraryControllerProvider.notifier,
     );
     ref.watch(libraryControllerProvider);
     final Playlist? playlist = library.playlistById(widget.playlistId);
 
     if (playlist == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text(AppStrings.playlistEdit)),
-        body: const SafeArea(
-          child: Center(
-            child: EmptyState(
-              icon: Icons.queue_music_outlined,
-              title: AppStrings.playlistNotFound,
-              shell: MeloraShell.mobile,
-            ),
+      return const SubPage(
+        title: AppStrings.playlistEdit,
+        largeTitle: true,
+        children: <Widget>[
+          EmptyState(
+            icon: Icons.queue_music_outlined,
+            title: AppStrings.playlistNotFound,
+            shell: MeloraShell.mobile,
           ),
-        ),
+        ],
       );
     }
 
@@ -159,76 +201,81 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppStrings.playlistEdit),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              library
-                ..renamePlaylist(playlist.id, _name.text.trim())
-                ..updateDescription(playlist.id, _description.text.trim());
-              ref
-                  .read(toastControllerProvider.notifier)
-                  .show(AppStrings.playlistSaved);
-              context.pop();
-            },
-            child: const Text(AppStrings.save),
-          ),
-        ],
-      ),
+      backgroundColor: AppColors.app,
       body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
+        bottom: false,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                pageSideGap,
+                pageTopGap,
+                pageSideGap,
+                0,
+              ),
+              sliver: SliverList.list(
                 children: <Widget>[
-                  MeloraTextField(
-                    label: AppStrings.playlistNameLabel,
-                    controller: _name,
+                  PageHeader(
+                    title: AppStrings.playlistEdit,
+                    trailing: _SavePill(
+                      onTap: () {
+                        library
+                          ..renamePlaylist(playlist.id, _name.text.trim())
+                          ..updateDescription(
+                            playlist.id,
+                            _description.text.trim(),
+                          );
+                        ref
+                            .read(toastControllerProvider.notifier)
+                            .show(AppStrings.playlistSaved);
+                        context.pop();
+                      },
+                    ),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  MeloraTextField(
-                    label: AppStrings.playlistDescriptionLabel,
-                    controller: _description,
+                  const SizedBox(height: 20),
+                  _PlaylistFields(name: _name, description: _description),
+                  const SizedBox(height: 22),
+                  Text(
+                    AppStrings.playlistReorderHint.toUpperCase(),
+                    style: AppTypography.overline.copyWith(
+                      color: AppColors.textFaint,
+                    ),
                   ),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: SectionHeader(title: AppStrings.playlistReorderHint),
-            ),
-            Expanded(
-              child: ReorderableListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+              sliver: SliverReorderableList(
                 itemCount: playlist.trackIds.length,
                 onReorder: (int oldIndex, int newIndex) => library
                     .reorderPlaylistTracks(playlist.id, oldIndex, newIndex),
                 itemBuilder: (BuildContext context, int index) {
                   final String trackId = playlist.trackIds[index];
-                  return ListTile(
+                  return _EditorRow(
                     key: ValueKey<String>(trackId),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(catalog.trackById(trackId)?.title ?? trackId),
-                    subtitle: Text(
-                      catalog.trackById(trackId)?.artistName ?? '',
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: () =>
-                          library.removeTrackFromPlaylist(playlist.id, trackId),
-                    ),
+                    index: index,
+                    track: catalog.trackById(trackId),
+                    onRemove: () =>
+                        library.removeTrackFromPlaylist(playlist.id, trackId),
                   );
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: DestructiveButton(
-                label: AppStrings.playlistDelete,
-                shell: MeloraShell.mobile,
-                onPressed: () => _confirmDelete(context, library, playlist),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                pageSideGap,
+                22,
+                pageSideGap,
+                pageBottomGap,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: SubPageAction(
+                  label: AppStrings.playlistDelete,
+                  style: SubPageActionStyle.destructiveSoft,
+                  onPressed: () => _confirmDelete(context, library, playlist),
+                ),
               ),
             ),
           ],
@@ -243,28 +290,134 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     LibraryController library,
     Playlist playlist,
   ) {
-    showDialog<void>(
+    showMeloraSheet<void>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text(AppStrings.playlistDeleteConfirmTitle),
-        content: Text(AppStrings.playlistDeleteConfirmBody(playlist.name)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text(AppStrings.cancel),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              library.deletePlaylist(playlist.id);
-              ref
-                  .read(toastControllerProvider.notifier)
-                  .show(AppStrings.playlistDeleted);
-              context.go(Routes.libraryPlaylists);
-            },
-            child: const Text(AppStrings.playlistDelete),
-          ),
-        ],
+      title: AppStrings.playlistDeleteConfirmTitle,
+      subtitle: AppStrings.playlistDeleteConfirmBody(playlist.name),
+      children: <Widget>[
+        SheetRow(
+          title: AppStrings.playlistDelete,
+          destructive: true,
+          onTap: () {
+            Navigator.of(context).pop();
+            library.deletePlaylist(playlist.id);
+            ref
+                .read(toastControllerProvider.notifier)
+                .show(AppStrings.playlistDeleted);
+            context.go(Routes.libraryPlaylists);
+          },
+        ),
+        SheetRow(
+          title: AppStrings.cancel,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}
+
+/// Píldora "Save" de la cabecera, con el degradado de acción.
+class _SavePill extends StatelessWidget {
+  const _SavePill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PrimaryButton(
+      label: AppStrings.save,
+      size: ButtonSize.small,
+      shell: MeloraShell.mobile,
+      onPressed: onTap,
+    );
+  }
+}
+
+/// Fila del editor: asa, portada, título y artista, y "✕" (como la cola,
+/// M:L797-808).
+class _EditorRow extends ConsumerWidget {
+  const _EditorRow({
+    required this.index,
+    required this.track,
+    required this.onRemove,
+    super.key,
+  });
+
+  final int index;
+  final Track? track;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Track? value = track;
+    if (value == null) {
+      return const SizedBox.shrink();
+    }
+    return Material(
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: <Widget>[
+            ReorderableDragStartListener(
+              index: index,
+              child: const SizedBox(
+                width: 20,
+                height: 48,
+                child: Icon(
+                  Icons.drag_handle_rounded,
+                  size: 18,
+                  color: Color(0xFF4E5372),
+                ),
+              ),
+            ),
+            const SizedBox(width: 11),
+            ArtworkImage(
+              artwork: ref
+                  .read(catalogControllerProvider.notifier)
+                  .artworkOf(value.artworkId),
+              fallbackText: value.albumName,
+              gloss: CoverGloss.row,
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    value.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.rowTitle,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(value.artistName, style: AppTypography.rowSubtitle),
+                ],
+              ),
+            ),
+            const SizedBox(width: 11),
+            Semantics(
+              button: true,
+              label: AppStrings.queueRemove,
+              child: GestureDetector(
+                onTap: onRemove,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: const BoxDecoration(
+                    color: AppColors.ghostFill,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 15,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

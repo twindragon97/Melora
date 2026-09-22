@@ -1,6 +1,7 @@
 import '../../app/theme/melora_shell.dart';
 import '../../domain/admin.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart';
 
 /// Catálogo único de textos de UI de Melora.
 ///
@@ -223,8 +224,7 @@ abstract final class AppStrings {
 
   /// `D-48`: HTTP hacia una dirección remota se rechaza, sin opción de
   /// continuar igualmente.
-  static const String connectRemoteHttpRejected =
-      'Remote servers need HTTPS';
+  static const String connectRemoteHttpRejected = 'Remote servers need HTTPS';
   static const String connectRemoteHttpRejectedSub =
       'Melora only allows plain HTTP on your local network.';
   static const String connectScanQrCode = 'Scan QR code';
@@ -276,8 +276,31 @@ abstract final class AppStrings {
   static const String homeMadeForYou = 'Made for you';
   static const String homeQuickPicks = 'Quick picks';
   static const String homeYourPlaylists = 'Your playlists';
-  static const String homeLinkLastFmButton = 'Link Last.fm';
+  static const String homeLinkLastFmButton = 'Connect Last.fm';
   static const String homeFromYourLibrary = 'From your library';
+
+  /// Segunda línea del saludo (M:L134, "Ready when you are, Joel").
+  static String homeGreetingTitle(String name) => 'Ready when you are, $name';
+  static String homeBecauseYouPlayed(String artist) =>
+      'Because you played $artist';
+  static const String homeNewBadge = 'New';
+
+  /// Aviso de `D-14`: sin Last.fm, Melora no genera recomendaciones.
+  static const String homePersonalizeTitle = 'Personalise your Home';
+
+  /// Aviso de `D-49`: vinculado, pero todavía sin datos suficientes.
+  static const String homeWarmingTitle = 'Personalization warming up';
+
+  /// Insignia de una tarjeta de mix según su estrategia (M:L1393-1394).
+  static String mixBadge(String strategyName) => switch (strategyName) {
+    'daily' => 'Daily mix',
+    'discovery' => 'Discovery',
+    'deepCuts' => 'Deep cuts',
+    'artist' => 'Artist mix',
+    'genre' => 'Genre mix',
+    'radio' => 'Melora radio',
+    _ => 'Mix',
+  };
 
   /// Subtítulo de una tarjeta de playlist con su número de pistas
   /// (bloque B6b, sección `Your playlists` de Home).
@@ -290,13 +313,16 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String searchTitle = 'Search';
-  static const String searchHint = 'Search your server';
+  static const String searchHint = 'Songs, artists, albums';
   static const String searchRecent = 'Recent searches';
   static const String searchBrowse = 'Browse';
   static const String searchNoResults = 'No results found';
   static const String searchError = 'Search failed. Try again';
   static const String searchOnYourServer = 'On your server';
   static const String searchNotOnYourServerYet = 'Not on your server yet';
+  static const String searchNotOnServerSub =
+      'Melora found these elsewhere. Download one and it lands on your server '
+      'for good.';
   static const String searchSpotifyUrlDetected =
       'This looks like a Spotify playlist link. Import it instead?';
   static const String importSpotifyAction = 'Import playlist';
@@ -315,6 +341,20 @@ abstract final class AppStrings {
   static const String albumSave = 'Save album';
   static const String albumRemove = 'Remove';
   static const String albumNotFound = 'This album could not be found';
+  static const String albumSaved = 'Saved to your library';
+  static const String albumRemoved = 'Removed from your library';
+
+  /// Rótulos del hero de detalle (M:L931, `albumOf` / `artistOf` /
+  /// `playlistOf`).
+  static const String detailKindArtist = 'Artist';
+  static const String detailKindPlaylist = 'Playlist';
+  static const String detailKindImportedPlaylist = 'Imported playlist';
+  static String detailMinutes(int minutes) => '$minutes min';
+  static String artistAlbumCount(int count) =>
+      count == 1 ? '1 album' : '$count albums';
+  static String artistFollowed(String name) => 'Following $name';
+  static String artistUnfollowed(String name) => 'Unfollowed $name';
+  static String mixMadeFor(String name) => 'Made for $name';
   static const String albumEmpty = 'This album has no tracks';
   static const String albumKindAlbum = 'Album';
   static const String albumKindSingle = 'Single';
@@ -365,7 +405,18 @@ abstract final class AppStrings {
   // 9. Library (hub).
   // ---------------------------------------------------------------------
 
-  static const String libraryTitle = 'Your Library';
+  static const String libraryTitle = 'Your library';
+  static const String libraryHistorySub = 'Last 30 days';
+  static String libraryPlaylistCount(int count) =>
+      count == 1 ? '1 playlist' : '$count playlists';
+  static String libraryArtistCount(int count) =>
+      count == 1 ? '1 artist' : '$count artists';
+  static const String libraryEmptyTitle = 'Your library is empty';
+  static const String libraryEmptySub =
+      'Like songs, save albums and follow artists, and they land here.';
+
+  /// Llamada a la acción de un estado vacío de biblioteca (M:L444).
+  static const String libraryDiscover = 'Discover music';
   static const String libraryLikedSongs = 'Liked songs';
   static const String libraryHistory = 'History';
   static const String libraryPlaylists = 'Playlists';
@@ -391,13 +442,18 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String likedSongsPrivateBadge = 'Only you can see this';
-  static const String likedSongsEmpty = 'Songs you like will show up here';
+  static const String likedSongsEmpty = 'No liked songs yet';
+  static const String likedSongsEmptySub =
+      'Tap the heart on any track and it lands here.';
 
   // ---------------------------------------------------------------------
   // 14. History.
   // ---------------------------------------------------------------------
 
   static const String historyEmpty = 'Your listening history will show up here';
+  static const String historyToday = 'Today';
+  static const String historyYesterday = 'Yesterday';
+  static const String historyEarlier = 'Earlier this week';
 
   // ---------------------------------------------------------------------
   // 15-16. Create / Edit playlist.
@@ -423,7 +479,14 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String downloadsTitle = 'Downloads';
-  static const String downloadsEmpty = 'No downloads in progress';
+  static const String downloadsEmpty = 'Nothing downloading';
+  static const String downloadsEmptySub =
+      'Search for a track that is not on your server and Melora will fetch it.';
+  static const String downloadsFindMusic = 'Find music';
+  static const String downloadsServerNote = 'Downloads live on your server';
+  static const String downloadsServerNoteSub =
+      'Every device signed into your server plays them straight away. No '
+      're-downloading.';
   static const String downloadsCancelRequest = 'Cancel request';
 
   // ---------------------------------------------------------------------
@@ -432,6 +495,11 @@ abstract final class AppStrings {
 
   static const String needsPickTitle = 'Needs your pick';
   static const String needsPickChoose = 'Choose this version';
+
+  /// Hoja de selección de versión (M:L1346-1347).
+  static const String needsPickSheetTitle = 'We found several versions';
+  static const String needsPickSheetSubtitle =
+      'Pick the one you want on your server. Melora downloads only that one.';
   static const String needsPickCancel = 'Cancel';
   static const String needsPickNoCandidates =
       'No versions to choose from right now';
@@ -439,9 +507,9 @@ abstract final class AppStrings {
 
   /// `D-33`: la confianza se enseña en banda (Alta/Media/Baja), **nunca**
   /// como un porcentaje exacto.
-  static String needsPickConfidenceLabel(String band) => ' match';
+  static String needsPickConfidenceLabel(String band) => '$band match';
   static String needsPickExplanation(String trackTitle) =>
-      'Melora found several versions of 201C\u201D and is not '
+      'Melora found several versions of \u201C$trackTitle\u201D and is not '
       'confident enough to pick one. Choose the right one.';
 
   // ---------------------------------------------------------------------
@@ -451,6 +519,10 @@ abstract final class AppStrings {
   static const String playerQueue = 'Queue';
   static const String playerAddToPlaylist = actionAddToPlaylist;
   static const String playerNowPlaying = 'Now playing';
+  static const String playerPrevious = 'Previous';
+  static const String playerNext = 'Next';
+  static const String playerPause = 'Pause';
+  static const String playerRepeat = 'Repeat';
   static const String playerNothingPlaying = 'Nothing is playing right now';
   static const String playerFormatInfoTitle = 'File info';
 
@@ -476,20 +548,27 @@ abstract final class AppStrings {
 
   static const String queueNowPlaying = 'Now playing';
   static const String queueNextUp = 'Next up';
-  static const String queueClear = 'Clear queue';
+  static const String queueClear = 'Clear';
   static const String queuePlayingFrom = 'Playing from';
   static const String queueOpen = 'Open';
   static const String queueEmpty = 'Your queue is empty';
-  static const String queueNothingNext = 'Nothing queued after this track';
+  static const String queueNothingNext = 'Nothing queued';
+  static const String queueNothingNextSub =
+      'Use Add to queue on any song to line it up here.';
+  static const String queueRemove = 'Remove';
+
+  /// Contador de "Next up" (M:L1418): "3 · Rock Classics".
+  static String queueMeta(int count, String? source) =>
+      source == null ? '$count' : '$count · $source';
 
   // ---------------------------------------------------------------------
   // 21-22. Profile.
   // ---------------------------------------------------------------------
 
   static const String profileTitle = 'Profile';
-  static String profileMemberSince(int year) => 'Listener since ';
+  static String profileMemberSince(int year) => 'Listener since $year';
   static const String profileServerCardTitle = 'Your server';
-  static String profileServerVersion(String version) => 'Version ';
+  static String profileServerVersion(String version) => 'Version $version';
   static const String profileEditProfile = 'Edit profile';
   static const String profileAccount = 'Account';
   static const String profileAppearance = 'Appearance';
@@ -501,7 +580,100 @@ abstract final class AppStrings {
   static const String profileDevicesSignOutOne = 'Sign out of this device';
   static const String profileDevicesSignOutOthers = 'Sign out of other devices';
   static const String profileDevicesSignOutAll = 'Sign out of all devices';
-  static const String profileHelp = 'Help';
+  static const String profileHelp = 'Help and about';
+
+  /// Línea bajo el nombre (M:L466). Cuenta lo **del usuario** (`D-03`), no
+  /// las pistas de la instancia.
+  static String profileMeta(int year, int likedCount) =>
+      'Listener since $year · '
+      '${likedCount == 1 ? '1 liked song' : '$likedCount liked songs'}';
+  static const String profileOnline = 'Online';
+  static const String profileStatTracks = 'tracks';
+  static const String profileStatAlbums = 'albums';
+  static const String profileStatOnDisk = 'on disk';
+  static const String profileStatVersion = 'version';
+  static const String profileStatDevices = 'signed-in devices';
+  static const String profileServer = 'Server';
+  static const String profileChangeServer = 'Change server';
+  static const String profileChangeServerSub =
+      'Signs you out of this server on this device.';
+  static const String profileLastFmConnected = 'Connected';
+  static const String profileLastFmNotConnected = 'Not connected';
+  static const String profileAdminTitle = 'Server administration';
+  static const String profileAdminSub =
+      'These controls affect every account on your server.';
+
+  /// "12480" → "12,480", como escribe las cifras el prototipo.
+  static String compactCount(int value) {
+    final String digits = '$value';
+    final StringBuffer buffer = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i != 0 && (digits.length - i) % 3 == 0) {
+        buffer.write(',');
+      }
+      buffer.write(digits[i]);
+    }
+    return buffer.toString();
+  }
+
+  // Subvistas de perfil (M:L1209-1260).
+  static const String editProfileLead =
+      'Display name and avatar for this server.';
+  static const String editProfileAvatarHint = 'PNG or JPG, up to 2 MB';
+  static const String editProfileChange = 'Change';
+  static const String editProfileDisplayName = 'Display name';
+  static const String editProfileEmail = 'Email';
+  static const String accountLead = 'Password and the devices signed in.';
+  static const String accountSignIn = 'Sign-in';
+  static const String accountChangePassword = 'Change password';
+  static const String accountSessions = 'Active sessions';
+  static const String accountCurrent = 'Current';
+  static const String accountSignOutAll = 'Sign out everywhere';
+  static const String accountSessionRevoked = 'Session signed out';
+
+  /// "Android · 4 min ago". `D-28`: plataforma y actividad, nunca ciudad ni IP.
+  static String accountSessionSub(String platform, Duration sinceLastSeen) {
+    final String when;
+    if (sinceLastSeen.inMinutes < 1) {
+      when = 'now';
+    } else if (sinceLastSeen.inHours < 1) {
+      when = '${sinceLastSeen.inMinutes} min ago';
+    } else if (sinceLastSeen.inDays < 1) {
+      when = '${sinceLastSeen.inHours} h ago';
+    } else if (sinceLastSeen.inDays == 1) {
+      when = 'yesterday';
+    } else {
+      when = '${sinceLastSeen.inDays} days ago';
+    }
+    return '$platform · $when';
+  }
+
+  static const String appearanceLead = 'Theme, motion and language.';
+  static const String appearanceTheme = 'Theme';
+  static const String appearanceThemeDark = 'Dark';
+  static const String appearanceReducedMotion = 'Reduced motion';
+  static const String notificationsLead = 'Downloads and server alerts.';
+  static const String notificationsDownloadFinished = 'Download finished';
+  static const String notificationsDownloadFinishedSub =
+      'When the server finishes a track';
+  static const String notificationsServerProblems = 'Server problems';
+  static const String notificationsServerProblemsSub =
+      'Server offline or disk full';
+  static const String privacyLead =
+      'What Melora keeps about your listening on this server.';
+  static const String privacyKeepHistory = 'Keep listening history';
+  static const String privacyUseHistory = 'Use my history for recommendations';
+  static const String privacyClearHistory = 'Clear my history';
+  static const String privacyHistoryCleared = 'Listening history cleared';
+  static const String privacyAdminNotice =
+      'Server administrators can see who requested each download.';
+  static const String helpLead = 'Version, guides and diagnostics.';
+  static const String helpServerVersion = 'Server version';
+  static const String helpLicenses = 'Open source licenses';
+
+  /// Acción de una fila que M0 enseña pero que necesita el servidor real.
+  static const String notInPreview =
+      'Available once Melora connects to a real server';
 
   // ---------------------------------------------------------------------
   // 23. Settings.
@@ -529,6 +701,7 @@ abstract final class AppStrings {
   static const String settingsDownloads = 'Downloads';
   static const String settingsGeneral = 'General';
   static const String settingsLanguage = 'Language';
+  static const String settingsLanguageEnglish = 'English';
   static const String settingsLanguageDisabledHint =
       'Coming soon: more languages once M0 ships English-only text';
   static const String settingsDemoStates = 'M0 demo states';
@@ -557,6 +730,32 @@ abstract final class AppStrings {
   static const String lastFmUnlinkConfirmBody =
       'Melora will stop scrobbling and using your Last.fm history';
   static const String lastFmRecentlyScrobbled = 'Recently scrobbled';
+  static const String lastFmConnectTitle = 'Connect your Last.fm';
+  static const String lastFmConnectSub =
+      'Scrobble what you play and get personalised mixes and recommendations. '
+      'Melora does not generate them without it.';
+  static String lastFmConnectedAs(String username) => 'Connected as $username';
+  static const String lastFmConnectedSub =
+      'Melora sends every play to your profile.';
+  static const String lastFmWarmingSub =
+      'Melora is still learning your taste. Mixes appear once there is enough '
+      'listening history.';
+  static const String lastFmPerkScrobbling = 'Automatic scrobbling';
+  static const String lastFmPerkRecommendations = 'Recommendations on Home';
+  static const String lastFmPerkMixes = 'Mixes made for you';
+  static const String lastFmConnectedToast = 'Last.fm connected';
+  static const String lastFmDisconnectedToast = 'Last.fm disconnected';
+
+  /// "AC/DC · 18 min ago".
+  static String lastFmScrobbleSub(String artist, Duration since) {
+    final String when = since.inHours < 1
+        ? '${since.inMinutes} min ago'
+        : since.inDays < 1
+        ? '${since.inHours} h ago'
+        : '${since.inDays} d ago';
+    return '$artist · $when';
+  }
+
   static const String lastFmAttribution = 'Music data and images from Last.fm';
 
   // ---------------------------------------------------------------------
@@ -564,7 +763,11 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String spotifyImportTitle = 'Import from Spotify';
-  static const String spotifyImportUrlHint = 'Paste a Spotify playlist link';
+  static const String spotifyImportUrlLabel = 'Playlist link';
+  static const String spotifyImportUrlHint = 'open.spotify.com/playlist/…';
+  static const String spotifyImportLead =
+      'Melora copies the playlist into your library and fetches any songs '
+      'that are not on your server yet. It is a one-off copy, not a sync.';
   static const String spotifyImportDownloadMissing = 'Download missing tracks';
   static const String spotifyImportFetch = 'Look up playlist';
   static const String spotifyImportConfirm = 'Import playlist';
@@ -603,6 +806,56 @@ abstract final class AppStrings {
   static const String adminProviders = 'Sources';
   static const String adminIndexHint =
       'Pick a section from Profile to manage this instance.';
+  static const String adminBadge = 'Admin';
+  static String roleLabel(Role role) => switch (role) {
+    Role.owner => 'Owner',
+    Role.admin => 'Admin',
+    Role.listener => 'Listener',
+  };
+  static const String adminUsersTitle = 'Users and access';
+  static const String adminUsersLead =
+      'Accounts that can sign in to your server.';
+  static String adminUsersSub(int accounts, int pendingInvites) =>
+      '$accounts accounts · '
+      '${pendingInvites == 1 ? '1 invite pending' : '$pendingInvites invites pending'}';
+  static const String adminAccounts = 'Accounts';
+  static const String adminInvited = 'Invited';
+  static String adminInviteSub(String email, String state) => '$email · $state';
+  static const String adminInviteCreated = 'Invitation created';
+  static const String adminQueueTitle = 'Server download queue';
+  static const String adminQueueLead =
+      'Every job the server is working on, across all accounts.';
+  static const String adminQueueIdle = 'The server queue is empty';
+  static const String adminQueueIdleSub =
+      'Nothing is downloading for any account right now.';
+  static String adminQueueSub(int jobs) =>
+      'All users · ${jobs == 1 ? '1 job' : '$jobs jobs'}';
+  static const String adminJobsByAccount = 'Jobs by account';
+  static String adminJobCount(int jobs) => jobs == 1 ? '1 job' : '$jobs jobs';
+  static const String adminJobActive = 'active';
+  static const String adminJobQueued = 'queued';
+  static const String adminQueueSettings = 'Queue settings';
+  static const String adminPauseQueue = 'Pause the whole queue';
+  static const String adminPauseQueueSub = 'Affects every account';
+  static const String adminStorageTitle = 'Storage';
+  static const String adminStorageLead =
+      'Disk usage on the machine running Melora.';
+  static const String adminStorageDisk = 'Server disk';
+
+  /// `StorageStats` sabe lo que ocupa Melora, no la capacidad del disco, así
+  /// que no se inventa un "free".
+  static String adminStorageSub(StorageStats stats) =>
+      '${adminStorageBytes(stats.totalBytes)} used · '
+      '${compactCount(stats.trackCount)} tracks';
+  static String adminStorageMeta(StorageStats stats) =>
+      '${adminStorageBytes(stats.totalBytes)} used';
+  static String adminStoragePart(String label, int bytes) =>
+      '$label ${adminStorageBytes(bytes)}';
+  static const String adminSourcesTitle = 'Download sources';
+  static const String adminSourcesLead =
+      'Providers the server queries when a track is missing.';
+  static String adminSourcesSub(int configured, int total) =>
+      '$configured of $total configured';
   static const String adminUserDisabled = 'Disabled';
   static const String adminActionApplied = 'Done';
 
@@ -624,7 +877,10 @@ abstract final class AppStrings {
 
   static String adminStorageBytes(int bytes) {
     final double gigabytes = bytes / (1000 * 1000 * 1000);
-    return '${gigabytes.toStringAsFixed(1)} GB';
+    if (gigabytes >= 1000) {
+      return '${(gigabytes / 1000).toStringAsFixed(1)} TB';
+    }
+    return '${gigabytes.round()} GB';
   }
 
   /// `D-29`: de un proveedor se muestra su **estado**, nunca su secreto.
@@ -654,6 +910,12 @@ abstract final class AppStrings {
   static const String addToPlaylistSheetTitle = 'Add to playlist';
   static const String addToPlaylistCreateNew = 'New playlist';
 
+  /// `D-03`: las playlists son privadas, y la hoja lo dice (M:L1356).
+  static const String addToPlaylistSheetSubtitle =
+      'Your playlists are private. Nobody else on the server sees them.';
+  static String addToPlaylistRowSubtitle(int count) => '$count · private';
+  static String addedToPlaylist(String name) => 'Added to $name';
+
   // Confirmaciones y avisos del flujo de descarga.
   static const String downloadConfirmTitle = 'Download this track?';
   static String downloadConfirmMessage(String title) =>
@@ -661,7 +923,21 @@ abstract final class AppStrings {
       'play it.';
   static const String downloadConfirmAction = 'Download';
   static const String downloadRequested = 'Added to your downloads';
-  static const String downloadAllRequested = 'Missing tracks added to your '
+
+  /// Toast al pedir una descarga, con el formato del prototipo
+  /// ("Downloading · Thunderstruck", M:L1095). Se dice "Requested" porque la
+  /// pista puede quedar en cola y no empezar todavía.
+  static String downloadRequestedFor(String title) => 'Requested · $title';
+
+  /// Toasts del corazón (M:L914).
+  static const String favAdded = 'Added to your Liked Songs';
+  static const String favRemoved = 'Removed from Liked Songs';
+
+  /// Nota de la tarjeta de estado de una lista (M:L931, `D-82` §8).
+  static const String detailPriorityNote =
+      'Tracks download in the order you see them. Drag to reprioritise.';
+  static const String downloadAllRequested =
+      'Missing tracks added to your '
       'downloads';
   static const String downloadCancelled = 'Download request cancelled';
   static const String downloadRetrying = 'Trying that download again';

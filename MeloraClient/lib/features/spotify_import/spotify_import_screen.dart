@@ -1,5 +1,9 @@
-/// Importación de playlists de Spotify (`m0-client-architecture.md` §9.1 #25,
-/// bloque B7c).
+/// Importación de playlists de Spotify (`m0-client-architecture.md` §9.1 #25).
+///
+/// El prototipo móvil no dibuja esta pantalla: solo la tarjeta de Search que
+/// lleva a ella. Se compone con las piezas del prototipo —cabecera de
+/// subvista, caja de campo, grupos de filas, rejilla de cifras y botones— para
+/// que no quede ni un control genérico de Material.
 ///
 /// `D-30`: el flujo es URL → metadatos → **vista previa** → confirmar →
 /// resolver contra YouTube Music → importar → resumen final. La vista previa
@@ -19,20 +23,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_spacing.dart';
+import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/spotify_import.dart';
+import '../../state/catalog_controller.dart';
 import '../../state/import_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
+import '../../ui/field_box.dart';
 import '../../ui/ghost_button.dart';
 import '../../ui/loading_state.dart';
-import '../../ui/melora_text_field.dart';
-import '../../ui/melora_toggle.dart';
 import '../../ui/primary_button.dart';
-import '../../ui/section_header.dart';
+import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../profile/sub_page.dart';
 
 class SpotifyImportScreen extends ConsumerStatefulWidget {
   const SpotifyImportScreen({super.key});
@@ -58,34 +64,127 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
       importControllerProvider.notifier,
     );
 
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppStrings.spotifyImportTitle)),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: switch (state.phase) {
-            SpotifyImportPhase.idle => _UrlForm(
-              controller: _url,
-              onSubmit: () => controller.submitUrl(_url.text.trim()),
-            ),
-            SpotifyImportPhase.fetching => const LoadingState(lineCount: 4),
-            SpotifyImportPhase.preview => _Preview(state: state),
-            SpotifyImportPhase.importing => _Importing(state: state),
-            SpotifyImportPhase.done => _Summary(state: state),
-            // El proveedor caído se dice, no se disimula (`D-40`).
-            SpotifyImportPhase.providerUnavailable => Center(
-              child: ErrorState(
-                icon: Icons.cloud_off,
-                title: AppStrings.spotifyImportUnavailable,
-                message: state.errorMessage,
-                shell: MeloraShell.mobile,
-                onRetry: controller.reset,
-              ),
-            ),
-          },
-        ),
-      ),
+    return SubPage(
+      title: AppStrings.spotifyImportTitle,
+      lead: state.phase == SpotifyImportPhase.idle
+          ? AppStrings.spotifyImportLead
+          : null,
+      children: switch (state.phase) {
+        SpotifyImportPhase.idle => <Widget>[
+          _UrlForm(
+            controller: _url,
+            onSubmit: () => controller.submitUrl(_url.text.trim()),
+          ),
+        ],
+        SpotifyImportPhase.fetching => const <Widget>[
+          LoadingState(lineCount: 4),
+        ],
+        SpotifyImportPhase.preview => _preview(state, controller),
+        SpotifyImportPhase.importing => <Widget>[_Importing(state: state)],
+        SpotifyImportPhase.done => _summary(state),
+        // El proveedor caído se dice, no se disimula (`D-40`).
+        SpotifyImportPhase.providerUnavailable => <Widget>[
+          ErrorState(
+            icon: Icons.cloud_off,
+            title: AppStrings.spotifyImportUnavailable,
+            message: state.errorMessage,
+            shell: MeloraShell.mobile,
+            onRetry: controller.reset,
+          ),
+        ],
+      },
     );
+  }
+
+  List<Widget> _preview(SpotifyImportState state, ImportController controller) {
+    final SpotifyImportPreview? preview = state.preview;
+    if (preview == null) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      _PreviewCard(preview: preview),
+      SettingsGroup(
+        shell: MeloraShell.mobile,
+        rows: <SettingsRow>[
+          SettingsRow.toggle(
+            label: AppStrings.spotifyImportDownloadMissing,
+            subtitle: AppStrings.savedToServerNotYourDevice(MeloraShell.mobile),
+            toggleValue: state.downloadMissingTracks,
+            onToggleChanged: controller.setDownloadMissingTracks,
+          ),
+        ],
+      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PrimaryButton(
+            label: AppStrings.spotifyImportConfirm,
+            shell: MeloraShell.mobile,
+            onPressed: controller.confirmImport,
+          ),
+          const SizedBox(height: 10),
+          GhostButton(
+            label: AppStrings.cancel,
+            shell: MeloraShell.mobile,
+            onPressed: controller.cancel,
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// Resumen final (`D-30`): encontradas, descargadas, ya existentes,
+  /// pendientes, las que necesitan selección y las fallidas. Cada número
+  /// tiene un significado distinto y por eso se enseñan por separado.
+  List<Widget> _summary(SpotifyImportState state) {
+    final SpotifyImportSummary? summary = state.summary;
+    if (summary == null) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      if (state.preview != null) _PreviewCard(preview: state.preview!),
+      SubPageStats(
+        stats: <SubPageStat>[
+          SubPageStat(
+            label: AppStrings.spotifyImportFound,
+            value: '${summary.found}',
+          ),
+          SubPageStat(
+            label: AppStrings.spotifyImportDownloaded,
+            value: '${summary.downloaded}',
+            color: AppColors.success,
+          ),
+          SubPageStat(
+            label: AppStrings.spotifyImportAlreadyPresent,
+            value: '${summary.alreadyPresent}',
+            color: AppColors.blueLight,
+          ),
+          SubPageStat(
+            label: AppStrings.spotifyImportPending,
+            value: '${summary.pending}',
+            color: AppColors.warningLight,
+          ),
+          SubPageStat(
+            label: AppStrings.needsPickTitle,
+            value: '${summary.needsPick}',
+            color: AppColors.violetLight,
+          ),
+          SubPageStat(
+            label: AppStrings.spotifyImportFailed,
+            value: '${summary.failed}',
+            color: AppColors.errorLight,
+          ),
+        ],
+      ),
+      PrimaryButton(
+        label: AppStrings.close,
+        shell: MeloraShell.mobile,
+        onPressed: () {
+          ref.read(importControllerProvider.notifier).reset();
+          context.pop();
+        },
+      ),
+    ];
   }
 }
 
@@ -98,16 +197,21 @@ class _UrlForm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        MeloraTextField(
-          label: AppStrings.spotifyImportUrlHint,
+        const FieldLabel(AppStrings.spotifyImportUrlLabel),
+        const SizedBox(height: 9),
+        FieldBox(
           controller: controller,
+          hint: AppStrings.spotifyImportUrlHint,
+          keyboardType: TextInputType.url,
           autofocus: true,
+          onSubmitted: (_) => onSubmit(),
         ),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: 18),
         PrimaryButton(
           label: AppStrings.spotifyImportFetch,
+          size: ButtonSize.large,
           shell: MeloraShell.mobile,
           onPressed: onSubmit,
         ),
@@ -116,82 +220,60 @@ class _UrlForm extends StatelessWidget {
   }
 }
 
-class _Preview extends ConsumerWidget {
-  const _Preview({required this.state});
+/// Portada, nombre, propietario y número de pistas de la playlist de origen.
+class _PreviewCard extends ConsumerWidget {
+  const _PreviewCard({required this.preview});
 
-  final SpotifyImportState state;
+  final SpotifyImportPreview preview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final SpotifyImportPreview? preview = state.preview;
-    if (preview == null) {
-      return const SizedBox.shrink();
-    }
-    final ImportController controller = ref.read(
-      importControllerProvider.notifier,
-    );
-
-    return ListView(
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            ArtworkImage(
-              artworkId: preview.artworkId,
-              fallbackSeed: preview.sourceUrl,
-              fallbackText: preview.playlistName,
-              size: AppSpacing.profileAvatarSize,
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Row(
+        children: <Widget>[
+          ArtworkImage(
+            artwork: ref
+                .read(catalogControllerProvider.notifier)
+                .artworkOf(preview.artworkId),
+            artworkId: preview.artworkId,
+            fallbackSeed: preview.sourceUrl,
+            fallbackText: preview.playlistName,
+            size: 72,
+            radius: BorderRadius.circular(16),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  preview.playlistName,
+                  style: AppTypography.sheetTitle.copyWith(fontSize: 17),
+                ),
+                const SizedBox(height: 4),
+                Text(preview.ownerName, style: AppTypography.rowSubtitle),
+                const SizedBox(height: 2),
+                Text(
+                  AppStrings.playlistTrackCountLabel(preview.trackCount),
+                  style: AppTypography.caption,
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    preview.playlistName,
-                    style: AppTypography.sectionTitle,
-                  ),
-                  Text(preview.ownerName, style: AppTypography.rowSubtitle),
-                  Text(
-                    AppStrings.playlistTrackCountLabel(preview.trackCount),
-                    style: AppTypography.caption,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        Row(
-          children: <Widget>[
-            const Expanded(
-              child: Text(
-                AppStrings.spotifyImportDownloadMissing,
-                style: AppTypography.body,
-              ),
-            ),
-            MeloraToggle(
-              value: state.downloadMissingTracks,
-              onChanged: controller.setDownloadMissingTracks,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        PrimaryButton(
-          label: AppStrings.spotifyImportConfirm,
-          shell: MeloraShell.mobile,
-          onPressed: controller.confirmImport,
-        ),
-        const SizedBox(height: AppSpacing.md),
-        GhostButton(
-          label: AppStrings.cancel,
-          shell: MeloraShell.mobile,
-          onPressed: controller.cancel,
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
 
+/// Resolución en curso: texto y la barra de progreso con el degradado de
+/// descarga.
 class _Importing extends StatelessWidget {
   const _Importing({required this.state});
 
@@ -200,95 +282,37 @@ class _Importing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int total = state.preview?.trackCount ?? 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          AppStrings.spotifyImportResolving(state.resolvedCount, total),
-          style: AppTypography.body,
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        LinearProgressIndicator(
-          value: total == 0 ? null : state.resolvedCount / total,
-          backgroundColor: AppColors.surfaceSunken,
-        ),
-      ],
-    );
-  }
-}
-
-/// Resumen final (`D-30`): encontradas, descargadas, ya existentes,
-/// pendientes, las que necesitan selección y las fallidas. Cada número tiene
-/// un significado distinto y por eso se enseñan por separado.
-class _Summary extends ConsumerWidget {
-  const _Summary({required this.state});
-
-  final SpotifyImportState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final SpotifyImportSummary? summary = state.summary;
-    if (summary == null) {
-      return const SizedBox.shrink();
-    }
-
-    return ListView(
-      children: <Widget>[
-        const SectionHeader(title: AppStrings.spotifyImportSummaryTitle),
-        const SizedBox(height: AppSpacing.md),
-        _SummaryRow(
-          label: AppStrings.spotifyImportFound,
-          value: summary.found,
-        ),
-        _SummaryRow(
-          label: AppStrings.spotifyImportDownloaded,
-          value: summary.downloaded,
-        ),
-        _SummaryRow(
-          label: AppStrings.spotifyImportAlreadyPresent,
-          value: summary.alreadyPresent,
-        ),
-        _SummaryRow(
-          label: AppStrings.spotifyImportPending,
-          value: summary.pending,
-        ),
-        _SummaryRow(
-          label: AppStrings.needsPickTitle,
-          value: summary.needsPick,
-        ),
-        _SummaryRow(
-          label: AppStrings.spotifyImportFailed,
-          value: summary.failed,
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        PrimaryButton(
-          label: AppStrings.close,
-          shell: MeloraShell.mobile,
-          onPressed: () {
-            ref.read(importControllerProvider.notifier).reset();
-            context.pop();
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({required this.label, required this.value});
-
-  final String label;
-  final int value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final double fraction = total == 0 ? 0 : state.resolvedCount / total;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(label, style: AppTypography.body),
-          Text('$value', style: AppTypography.rowTitle),
+          Text(
+            AppStrings.spotifyImportResolving(state.resolvedCount, total),
+            style: AppTypography.cardTitle,
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Container(
+              height: 6,
+              color: AppColors.progressTrack,
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: fraction.clamp(0.0, 1.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: AppGradients.progress),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

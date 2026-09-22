@@ -24,11 +24,11 @@ void main() {
   /// Búsqueda hecha por `joel`, un Listener normal: puede pedir descargas pero
   /// no ve la cola global.
   CatalogSearchResults searchAsJoel(String query) => controller().searchTracks(
-        query,
-        viewerUserId: 'joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{},
-      );
+    query,
+    viewerUserId: 'joel',
+    viewerPermissions: rolePermissions[Role.listener]!,
+    likedTrackIds: const <String>{},
+  );
 
   group('searchTracks', () {
     test('una pista available cae en onYourServer', () {
@@ -39,8 +39,9 @@ void main() {
         isTrue,
       );
       expect(
-        results.notOnYourServerYet
-            .any((i) => i.track.id == 'track-back-in-black'),
+        results.notOnYourServerYet.any(
+          (i) => i.track.id == 'track-back-in-black',
+        ),
         isFalse,
       );
     });
@@ -62,8 +63,9 @@ void main() {
       'las filas de resultados traen su estado y sus acciones ya derivadas',
       () {
         final CatalogSearchResults results = searchAsJoel('thunderstruck');
-        final TrackListItem item = results.notOnYourServerYet
-            .firstWhere((i) => i.track.id == 'track-thunder');
+        final TrackListItem item = results.notOnYourServerYet.firstWhere(
+          (i) => i.track.id == 'track-thunder',
+        );
 
         expect(item.availability, Availability.notAvailable);
         expect(item.availableActions, contains(TrackAction.download));
@@ -76,8 +78,9 @@ void main() {
         // `track-fade-to-black` está `downloading` globalmente, pero su único
         // solicitante es `marta`.
         final CatalogSearchResults results = searchAsJoel('fade to black');
-        final TrackListItem item = results.notOnYourServerYet
-            .firstWhere((i) => i.track.id == 'track-fade-to-black');
+        final TrackListItem item = results.notOnYourServerYet.firstWhere(
+          (i) => i.track.id == 'track-fade-to-black',
+        );
 
         expect(item.availability, Availability.notAvailable);
         expect(item.downloadProgress, isNull);
@@ -98,8 +101,9 @@ void main() {
           viewerPermissions: rolePermissions[Role.admin]!,
           likedTrackIds: const <String>{},
         );
-        final TrackListItem item = results.notOnYourServerYet
-            .firstWhere((i) => i.track.id == 'track-fade-to-black');
+        final TrackListItem item = results.notOnYourServerYet.firstWhere(
+          (i) => i.track.id == 'track-fade-to-black',
+        );
 
         expect(item.availability, Availability.downloading);
         expect(item.downloadProgress, isNotNull);
@@ -111,8 +115,9 @@ void main() {
 
       expect(
         results.onYourServer.every((i) => i.track.artistName == 'Queen') &&
-            results.notOnYourServerYet
-                .every((i) => i.track.artistName == 'Queen'),
+            results.notOnYourServerYet.every(
+              (i) => i.track.artistName == 'Queen',
+            ),
         isTrue,
       );
       expect(
@@ -129,8 +134,9 @@ void main() {
     });
 
     test('sin coincidencias da listas vacías', () {
-      final CatalogSearchResults results =
-          searchAsJoel('nonexistent-track-xyz');
+      final CatalogSearchResults results = searchAsJoel(
+        'nonexistent-track-xyz',
+      );
 
       expect(results.onYourServer, isEmpty);
       expect(results.notOnYourServerYet, isEmpty);
@@ -149,8 +155,9 @@ void main() {
 
     test('detecta una URI de playlist de Spotify', () {
       expect(
-        controller()
-            .isSpotifyPlaylistUrl('spotify:playlist:37i9dQZF1DX82Gpe9CVsdC'),
+        controller().isSpotifyPlaylistUrl(
+          'spotify:playlist:37i9dQZF1DX82Gpe9CVsdC',
+        ),
         isTrue,
       );
     });

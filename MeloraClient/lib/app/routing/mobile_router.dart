@@ -61,10 +61,7 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
 /// Rutas de ajustes + administración + importación de Spotify, alcanzables
 /// desde Profile en móvil.
 List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
-  GoRoute(
-    path: Routes.settings,
-    builder: (_, _) => const SettingsScreen(),
-  ),
+  GoRoute(path: Routes.settings, builder: (_, _) => const SettingsScreen()),
   GoRoute(
     path: Routes.settingsLinkedAccountsLastFm,
     builder: (_, _) => const LastFmScreen(),
@@ -93,36 +90,18 @@ GoRouter buildMobileRouter() {
   return GoRouter(
     initialLocation: Routes.splash,
     routes: <RouteBase>[
-      GoRoute(
-        path: Routes.splash,
-        builder: (_, _) => const SplashScreen(),
-      ),
-      GoRoute(
-        path: Routes.connect,
-        builder: (_, _) => const ConnectScreen(),
-      ),
-      GoRoute(
-        path: Routes.login,
-        builder: (_, _) => const LoginScreen(),
-      ),
-      GoRoute(
-        path: Routes.player,
-        builder: (_, _) => const PlayerScreen(),
-      ),
-      GoRoute(
-        path: Routes.queue,
-        builder: (_, _) => const QueueScreen(),
-      ),
+      GoRoute(path: Routes.splash, builder: (_, _) => const SplashScreen()),
+      GoRoute(path: Routes.connect, builder: (_, _) => const ConnectScreen()),
+      GoRoute(path: Routes.login, builder: (_, _) => const LoginScreen()),
+      GoRoute(path: Routes.player, builder: (_, _) => const PlayerScreen()),
+      GoRoute(path: Routes.queue, builder: (_, _) => const QueueScreen()),
       StatefulShellRoute.indexedStack(
         builder: (_, _, StatefulNavigationShell shell) =>
             MobileShell(navigationShell: shell),
         branches: <StatefulShellBranch>[
           StatefulShellBranch(
             routes: <RouteBase>[
-              GoRoute(
-                path: Routes.home,
-                builder: (_, _) => const HomeScreen(),
-              ),
+              GoRoute(path: Routes.home, builder: (_, _) => const HomeScreen()),
               ..._detailRoutes(),
             ],
           ),
@@ -171,9 +150,8 @@ GoRouter buildMobileRouter() {
               ),
               GoRoute(
                 path: Routes.playlistEditPattern,
-                builder: (_, GoRouterState state) => PlaylistEditScreen(
-                  playlistId: state.pathParameters['id']!,
-                ),
+                builder: (_, GoRouterState state) =>
+                    PlaylistEditScreen(playlistId: state.pathParameters['id']!),
               ),
               ..._detailRoutes(),
             ],

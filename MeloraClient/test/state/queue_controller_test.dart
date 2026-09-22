@@ -140,7 +140,14 @@ void main() {
   group('setShuffle', () {
     test('baraja de verdad y deja la pista actual en su sitio', () {
       final List<String> original = <String>[
-        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+        'g',
+        'h',
       ];
       controller().setQueue(original, startIndex: 2);
 
@@ -155,7 +162,14 @@ void main() {
 
     test('el orden barajado es determinista entre ejecuciones', () {
       final List<String> original = <String>[
-        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+        'g',
+        'h',
       ];
       controller().setQueue(original, startIndex: 0);
       controller().setShuffle(true);
@@ -163,8 +177,9 @@ void main() {
 
       final ProviderContainer other = ProviderContainer();
       addTearDown(other.dispose);
-      final QueueController otherController =
-          other.read(queueControllerProvider.notifier);
+      final QueueController otherController = other.read(
+        queueControllerProvider.notifier,
+      );
       otherController.setQueue(original, startIndex: 0);
       otherController.setShuffle(true);
 
@@ -173,7 +188,14 @@ void main() {
 
     test('desactivarlo restaura el orden original y sigue la misma pista', () {
       final List<String> original = <String>[
-        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+        'f',
+        'g',
+        'h',
       ];
       controller().setQueue(original, startIndex: 2);
       controller().setShuffle(true);

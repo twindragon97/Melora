@@ -101,16 +101,19 @@ class ArtworkImage extends StatelessWidget {
                       : AppGradients.coverGloss,
                 ),
               ),
-            Center(
-              child: Text(
-                _initials(),
-                style: AppTypography.coverInitials.copyWith(
-                  fontSize: initialsFontSize ?? _defaultInitialsSize(),
-                  letterSpacing: -(initialsFontSize ?? _defaultInitialsSize()) *
-                      0.035,
+            // Sonando, el prototipo quita las iniciales y deja solo el ecualizador
+            // (`TrackRow.dc.html`).
+            if (!nowPlaying)
+              Center(
+                child: Text(
+                  _initials(),
+                  style: AppTypography.coverInitials.copyWith(
+                    fontSize: initialsFontSize ?? _defaultInitialsSize(),
+                    letterSpacing:
+                        -(initialsFontSize ?? _defaultInitialsSize()) * 0.035,
+                  ),
                 ),
               ),
-            ),
             if (dimmed) const ColoredBox(color: AppColors.coverDim),
             if (nowPlaying)
               ColoredBox(
@@ -147,8 +150,10 @@ class ArtworkImage extends StatelessWidget {
     if (explicit != null && explicit.isNotEmpty) {
       return explicit;
     }
-    return ArtworkFallback.derive(sourceId: fallbackText, text: fallbackText)
-        .initials;
+    return ArtworkFallback.derive(
+      sourceId: fallbackText,
+      text: fallbackText,
+    ).initials;
   }
 
   /// Proporción que usa el prototipo: 15 px sobre 48, 30 sobre 132, 36 sobre

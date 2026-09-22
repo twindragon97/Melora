@@ -159,7 +159,9 @@ class _TrackTableRowState extends State<TrackTableRow> {
       return const SizedBox.shrink();
     }
     return IconButton(
-      onPressed: widget.onAction == null ? null : () => widget.onAction!(action),
+      onPressed: widget.onAction == null
+          ? null
+          : () => widget.onAction!(action),
       tooltip: trackActionLabel(action),
       color: AppColors.colorForAvailability(widget.item.availability),
       icon: Icon(_iconForAction(action)),
@@ -167,9 +169,13 @@ class _TrackTableRowState extends State<TrackTableRow> {
   }
 
   Widget _heartCell(bool isLiked) {
-    final TrackAction likeAction = isLiked ? TrackAction.unlike : TrackAction.like;
+    final TrackAction likeAction = isLiked
+        ? TrackAction.unlike
+        : TrackAction.like;
     return IconButton(
-      onPressed: widget.onAction == null ? null : () => widget.onAction!(likeAction),
+      onPressed: widget.onAction == null
+          ? null
+          : () => widget.onAction!(likeAction),
       tooltip: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       color: isLiked ? AppColors.pink : AppColors.textMuted,
       icon: Icon(isLiked ? Icons.favorite : Icons.favorite_border),

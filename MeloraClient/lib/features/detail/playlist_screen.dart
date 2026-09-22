@@ -1,18 +1,12 @@
-/// Pantalla de playlist y de mix (`m0-client-architecture.md` §9.1 #8,
-/// bloque B6c).
+/// Playlist y mix (M:L1179-1186 sobre la plantilla de detalle).
 ///
-/// Tres variantes con comportamientos distintos, y las diferencias importan:
-///
-/// - **Propia**: editable. Da acceso a editar nombre, descripción, orden y
-///   contenido (`D-10`).
-/// - **Mix del sistema**: **de solo lectura** mientras sea un mix (`D-13`).
-///   No se edita ni se reordena; lo que ofrece es **"Save as playlist"**, que
-///   crea una copia normal y editable. Lleva la **atribución de Last.fm**
-///   (`D-50`), porque un mix se genera con sus señales.
+/// Tres variantes, y la diferencia importa:
+/// - **Propia**: editable (`D-10`). Botón de editar en el hero.
 /// - **Importada de Spotify**: es una **copia**, no una sincronización
-///   continua (`D-31`). Conserva su origen para permitir un "Re-sync" manual,
-///   que en M0 se muestra **visible pero deshabilitado** porque la
-///   implementación real llega con el proveedor de importación.
+///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
+///   **visible pero deshabilitado**, con su motivo (§9.3).
+/// - **Mix del sistema**: de **solo lectura** (`D-13`). No se edita; se puede
+///   guardar como una playlist normal.
 library;
 
 import 'package:flutter/material.dart';
@@ -20,19 +14,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
-import '../../app/theme/app_spacing.dart';
-import '../../app/theme/app_typography.dart';
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/mix.dart';
 import '../../domain/playlist.dart';
 import '../../domain/track_list.dart';
+import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
-import '../../state/lastfm_controller.dart';
+import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
+import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/ghost_button.dart';
 import '../../ui/strings/app_strings.dart';
+import 'detail_meta.dart';
 import 'detail_scaffold.dart';
 
 class PlaylistScreen extends ConsumerWidget {
@@ -42,52 +37,55 @@ class PlaylistScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final LibraryState library = ref.watch(libraryControllerProvider);
-    final Playlist? playlist = library.playlists
+    final Playlist? playlist = ref
+        .watch(libraryControllerProvider)
+        .playlists
         .where((Playlist p) => p.id == playlistId)
         .firstOrNull;
 
     if (playlist == null) {
-      return const Scaffold(
-        body: Center(
-          child: EmptyState(
-            icon: Icons.queue_music_outlined,
-            title: AppStrings.playlistNotFound,
-            shell: MeloraShell.mobile,
-          ),
-        ),
+      return const _NotFound(
+        icon: Icons.queue_music_outlined,
+        message: AppStrings.playlistNotFound,
       );
     }
 
-    final bool isImported = playlist.origin == PlaylistOrigin.importedFromSpotify;
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final String owner =
+        ref.watch(sessionControllerProvider).user?.username ?? '';
+    final bool isImported =
+        playlist.origin == PlaylistOrigin.importedFromSpotify;
 
     final TrackList list = buildDetailTrackList(
       ref,
       id: playlist.id,
       kind: TrackListKind.playlist,
       title: playlist.name,
-      subtitle: playlist.description,
-      artworkId: playlist.customArtworkId,
       trackIds: playlist.trackIds,
     );
 
     return DetailScaffold(
       list: list,
-      statsCard: _PlaylistStats(playlist: playlist),
-      heroActions: <Widget>[
-        PlayAndShuffleButtons(list: list),
-        DownloadAllButton(list: list),
-        GhostButton(
-          label: AppStrings.playlistEdit,
-          shell: MeloraShell.mobile,
-          onPressed: () => context.go(Routes.playlistEdit(playlist.id)),
+      kicker: isImported
+          ? AppStrings.detailKindImportedPlaylist
+          : AppStrings.detailKindPlaylist,
+      meta: <String>[
+        owner,
+        ...songsAndMinutes(catalog, playlist.trackIds),
+      ].where((String part) => part.isNotEmpty).join(' · '),
+      coverGradientKey: mock_catalog.coverGradientForList(playlist.id),
+      extraButtons: <Widget>[
+        HeroSquareButton(
+          icon: Icons.edit_outlined,
+          tooltip: AppStrings.playlistEdit,
+          onPressed: () => context.push(Routes.playlistEdit(playlist.id)),
         ),
         if (isImported)
-          // Visible pero deshabilitado: la feature llega en M20 y M0 no simula
-          // que funcione (`m0-client-architecture.md` §1.4 y §9.3).
-          const GhostButton(
-            label: AppStrings.playlistResync,
-            shell: MeloraShell.mobile,
+          const HeroSquareButton(
+            icon: Icons.sync_rounded,
+            tooltip: AppStrings.playlistResync,
             onPressed: null,
             disabledReason: AppStrings.playlistResyncDisabledHint,
           ),
@@ -97,9 +95,7 @@ class PlaylistScreen extends ConsumerWidget {
   }
 }
 
-/// Pantalla de un mix del sistema. Comparte anatomía con la playlist, pero
-/// **no es editable**: un mix se regenera solo, así que editarlo no tendría
-/// sentido. Lo que ofrece es quedárselo como copia.
+/// Mix del sistema: misma anatomía que una playlist, pero de solo lectura.
 class MixScreen extends ConsumerWidget {
   const MixScreen({required this.mixId, super.key});
 
@@ -112,42 +108,38 @@ class MixScreen extends ConsumerWidget {
         .firstOrNull;
 
     if (mix == null) {
-      return const Scaffold(
-        body: Center(
-          child: EmptyState(
-            icon: Icons.auto_awesome_outlined,
-            title: AppStrings.mixNotFound,
-            shell: MeloraShell.mobile,
-          ),
-        ),
+      return const _NotFound(
+        icon: Icons.auto_awesome_outlined,
+        message: AppStrings.mixNotFound,
       );
     }
 
-    final String? attribution = ref
-        .watch(lastFmControllerProvider)
-        .attributionText;
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final String name =
+        ref.watch(sessionControllerProvider).user?.displayName ?? '';
 
     final TrackList list = buildDetailTrackList(
       ref,
       id: mix.id,
       kind: TrackListKind.mix,
       title: mix.name,
-      subtitle: mix.description,
-      artworkId: null,
       trackIds: mix.trackIds,
     );
 
     return DetailScaffold(
       list: list,
-      statsCard: attribution == null
-          ? null
-          : Text(attribution, style: AppTypography.caption),
-      heroActions: <Widget>[
-        PlayAndShuffleButtons(list: list),
-        DownloadAllButton(list: list),
-        GhostButton(
-          label: AppStrings.playlistSaveAsPlaylist,
-          shell: MeloraShell.mobile,
+      kicker: AppStrings.mixBadge(mix.strategy.name),
+      meta: <String>[
+        AppStrings.mixMadeFor(name),
+        ...songsAndMinutes(catalog, mix.trackIds),
+      ].join(' · '),
+      coverGradientKey: mock_catalog.coverGradientForList(mix.id),
+      extraButtons: <Widget>[
+        HeroSquareButton(
+          icon: Icons.playlist_add_rounded,
+          tooltip: AppStrings.playlistSaveAsPlaylist,
           onPressed: () {
             ref.read(libraryControllerProvider.notifier).saveMixAsPlaylist(mix);
             ref
@@ -160,18 +152,22 @@ class MixScreen extends ConsumerWidget {
   }
 }
 
-class _PlaylistStats extends StatelessWidget {
-  const _PlaylistStats({required this.playlist});
+class _NotFound extends StatelessWidget {
+  const _NotFound({required this.icon, required this.message});
 
-  final Playlist playlist;
+  final IconData icon;
+  final String message;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Text(
-        AppStrings.playlistTrackCountLabel(playlist.trackIds.length),
-        style: AppTypography.caption,
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: Center(
+        child: EmptyState(
+          icon: icon,
+          title: message,
+          shell: MeloraShell.mobile,
+        ),
       ),
     );
   }

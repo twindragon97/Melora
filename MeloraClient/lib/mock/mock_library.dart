@@ -124,8 +124,7 @@ final Playlist importedGuitarLegendsPlaylist = Playlist(
   updatedAt: MockClock.daysAgo(14),
   origin: PlaylistOrigin.importedFromSpotify,
   importOrigin: ImportOrigin(
-    sourceUrl:
-        'https://open.spotify.com/playlist/37i9dQZF1DX82Gpe9CVsdC',
+    sourceUrl: 'https://open.spotify.com/playlist/37i9dQZF1DX82Gpe9CVsdC',
     lastSyncedAt: MockClock.daysAgo(14),
   ),
 );
@@ -171,22 +170,13 @@ final List<HistoryEntry> playHistory = <HistoryEntry>[
     trackId: 'track-we-are-the-champions',
     playedAt: MockClock.hoursAgo(5),
   ),
-  HistoryEntry(
-    trackId: 'track-black-dog',
-    playedAt: MockClock.daysAgo(1),
-  ),
+  HistoryEntry(trackId: 'track-black-dog', playedAt: MockClock.daysAgo(1)),
   HistoryEntry(
     trackId: 'track-going-to-california',
     playedAt: MockClock.daysAgo(1),
   ),
-  HistoryEntry(
-    trackId: 'track-battery',
-    playedAt: MockClock.daysAgo(3),
-  ),
-  HistoryEntry(
-    trackId: 'track-paradise-city',
-    playedAt: MockClock.daysAgo(3),
-  ),
+  HistoryEntry(trackId: 'track-battery', playedAt: MockClock.daysAgo(3)),
+  HistoryEntry(trackId: 'track-paradise-city', playedAt: MockClock.daysAgo(3)),
   HistoryEntry(
     trackId: 'track-somebody-to-love',
     playedAt: MockClock.daysAgo(7),
@@ -195,15 +185,24 @@ final List<HistoryEntry> playHistory = <HistoryEntry>[
 
 final List<RecentlyAddedEntry> recentlyAdded = <RecentlyAddedEntry>[
   RecentlyAddedEntry(
-    item: const LibraryItemRef(kind: LibraryItemKind.track, id: 'track-master-of-puppets'),
+    item: const LibraryItemRef(
+      kind: LibraryItemKind.track,
+      id: 'track-master-of-puppets',
+    ),
     addedAt: MockClock.daysAgo(2),
   ),
   RecentlyAddedEntry(
-    item: const LibraryItemRef(kind: LibraryItemKind.track, id: 'track-stairway-to-heaven'),
+    item: const LibraryItemRef(
+      kind: LibraryItemKind.track,
+      id: 'track-stairway-to-heaven',
+    ),
     addedAt: MockClock.daysAgo(3),
   ),
   RecentlyAddedEntry(
-    item: const LibraryItemRef(kind: LibraryItemKind.track, id: 'track-rhapsody'),
+    item: const LibraryItemRef(
+      kind: LibraryItemKind.track,
+      id: 'track-rhapsody',
+    ),
     addedAt: MockClock.daysAgo(5),
   ),
   // "Recently added" no son solo pistas: la rejilla del móvil enseña sobre todo

@@ -21,8 +21,9 @@ import 'theme/melora_shell.dart';
 /// `Platform.isAndroid` / `Platform.isWindows` real. Los tests la
 /// sobrescriben con `platformOverrideProvider.overrideWithValue(...)` para
 /// poder probar los dos shells desde una misma máquina de desarrollo.
-final Provider<MeloraShell?> platformOverrideProvider =
-    Provider<MeloraShell?>((Ref ref) => null);
+final Provider<MeloraShell?> platformOverrideProvider = Provider<MeloraShell?>(
+  (Ref ref) => null,
+);
 
 /// Shell activo, derivado de [platformOverrideProvider] o de la plataforma
 /// real. Los widgets leen esto, nunca `Platform` directamente.

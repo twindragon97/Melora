@@ -19,10 +19,7 @@ const SpotifyImportPreview sampleImportPreview = SpotifyImportPreview(
   tracks: <SpotifyImportTrackPreview>[
     // Coinciden con títulos ya presentes en el catálogo mock: se resuelven
     // como "already present" o "downloaded" en el resumen.
-    SpotifyImportTrackPreview(
-      title: 'Thunderstruck',
-      artistName: 'AC/DC',
-    ),
+    SpotifyImportTrackPreview(title: 'Thunderstruck', artistName: 'AC/DC'),
     SpotifyImportTrackPreview(
       title: "Sweet Child O' Mine",
       artistName: "Guns N' Roses",
@@ -31,10 +28,7 @@ const SpotifyImportPreview sampleImportPreview = SpotifyImportPreview(
       title: 'Stairway to Heaven',
       artistName: 'Led Zeppelin',
     ),
-    SpotifyImportTrackPreview(
-      title: 'Bohemian Rhapsody',
-      artistName: 'Queen',
-    ),
+    SpotifyImportTrackPreview(title: 'Bohemian Rhapsody', artistName: 'Queen'),
     SpotifyImportTrackPreview(
       title: 'Master of Puppets',
       artistName: 'Metallica',
@@ -43,26 +37,14 @@ const SpotifyImportPreview sampleImportPreview = SpotifyImportPreview(
       title: 'Welcome to the Jungle',
       artistName: "Guns N' Roses",
     ),
-    SpotifyImportTrackPreview(
-      title: 'Back in Black',
-      artistName: 'AC/DC',
-    ),
+    SpotifyImportTrackPreview(title: 'Back in Black', artistName: 'AC/DC'),
     SpotifyImportTrackPreview(
       title: 'Paradise City',
       artistName: "Guns N' Roses",
     ),
-    SpotifyImportTrackPreview(
-      title: 'Black Dog',
-      artistName: 'Led Zeppelin',
-    ),
-    SpotifyImportTrackPreview(
-      title: 'Fade to Black',
-      artistName: 'Metallica',
-    ),
-    SpotifyImportTrackPreview(
-      title: 'We Will Rock You',
-      artistName: 'Queen',
-    ),
+    SpotifyImportTrackPreview(title: 'Black Dog', artistName: 'Led Zeppelin'),
+    SpotifyImportTrackPreview(title: 'Fade to Black', artistName: 'Metallica'),
+    SpotifyImportTrackPreview(title: 'We Will Rock You', artistName: 'Queen'),
     SpotifyImportTrackPreview(
       title: 'November Rain',
       artistName: "Guns N' Roses",
@@ -119,10 +101,10 @@ const SpotifyImportSummary successfulImportSummary = SpotifyImportSummary(
 /// pistas que fallaron del todo.
 const SpotifyImportSummary partialImportSummaryWithFailures =
     SpotifyImportSummary(
-  found: 20,
-  downloaded: 9,
-  alreadyPresent: 4,
-  pending: 2,
-  needsPick: 3,
-  failed: 2,
-);
+      found: 20,
+      downloaded: 9,
+      alreadyPresent: 4,
+      pending: 2,
+      needsPick: 3,
+      failed: 2,
+    );
