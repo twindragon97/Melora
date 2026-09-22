@@ -137,7 +137,10 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         case 'tap':
-          await tester.tap(find.text(arg).first, warnIfMissed: false);
+          await tester.tap(
+            find.text(arg).hitTestable().first,
+            warnIfMissed: false,
+          );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         case 'tapat':
@@ -153,7 +156,10 @@ void main() {
           await gesture.addPointer(location: Offset(xy[0], xy[1]));
           await tester.pump(const Duration(milliseconds: 200));
         case 'type':
-          await tester.enterText(find.byType(EditableText).first, arg);
+          await tester.enterText(
+            find.byType(EditableText).hitTestable().first,
+            arg,
+          );
           await tester.pump(const Duration(milliseconds: 400));
         case 'scroll':
           final List<double> v = arg.split(',').map(double.parse).toList();

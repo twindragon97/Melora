@@ -17,7 +17,7 @@ Widget _wrap(Widget child) {
   return MaterialApp(
     theme: MeloraTheme.desktop(),
     home: Scaffold(
-      body: Center(child: SizedBox(width: 720, child: child)),
+      body: Center(child: SizedBox(width: 900, child: child)),
     ),
   );
 }
@@ -132,5 +132,67 @@ void main() {
     await tester.tap(find.byIcon(Icons.close));
     await tester.pump();
     expect(cancelled, isTrue);
+  });
+
+  // Regresiones: dentro de una lista (alto sin límite) la píldora de acción
+  // pedía un tamaño infinito, y cuando cabía ocupaba 140 px y tapaba la
+  // duración.
+  testWidgets('la píldora cabe en su columna sin tapar la duración', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MeloraTheme.desktop(),
+        home: Scaffold(
+          body: ListView(
+            children: <Widget>[
+              TrackTableRow(
+                index: 1,
+                item: _item(availability: Availability.notAvailable),
+                isNowPlaying: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final Rect pill = tester.getRect(find.text(AppStrings.actionDownload));
+    final Rect duration = tester.getRect(
+      find.text(
+        AppStrings.trackDurationLabel(const Duration(minutes: 4, seconds: 52)),
+      ),
+    );
+    expect(pill.left, greaterThan(duration.right));
+  });
+
+  testWidgets('en una ventana estrecha quita el álbum en vez de desbordar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: MeloraTheme.desktop(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 700,
+              child: TrackTableRow(
+                index: 1,
+                item: _item(availability: Availability.available),
+                isNowPlaying: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('The Razors Edge'), findsNothing);
+    expect(find.text('Thunderstruck'), findsOneWidget);
   });
 }

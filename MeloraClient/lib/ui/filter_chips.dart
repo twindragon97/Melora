@@ -33,6 +33,7 @@ class FilterChips extends StatelessWidget {
             _Chip(
               label: labels[i],
               selected: i == selectedIndex,
+              height: shell == MeloraShell.desktop ? 34 : 36,
               onTap: () => onSelected(i),
             ),
           ],
@@ -46,11 +47,15 @@ class _Chip extends StatelessWidget {
   const _Chip({
     required this.label,
     required this.selected,
+    required this.height,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
+
+  /// 36 px en móvil (M:L232) y 34 en escritorio (D:L230).
+  final double height;
   final VoidCallback onTap;
 
   @override
@@ -61,7 +66,7 @@ class _Chip extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 36),
+          constraints: BoxConstraints(minHeight: height),
           padding: const EdgeInsets.symmetric(horizontal: 15),
           alignment: Alignment.center,
           decoration: BoxDecoration(

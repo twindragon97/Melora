@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import 'strings/app_strings.dart';
-import 'track_table_row.dart' show TrackTableLayout;
+import 'track_table_row.dart'
+    show TrackTableLayout, trackTableActionWidth, trackTableShowsAlbum;
 
 /// Cabecera de columnas de `TrackTableRow` (D:L444-446): textos en mayúsculas
 /// de 10,5 px y una línea tenue debajo.
@@ -23,6 +24,13 @@ class TrackTableHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) =>
+          _build(trackTableShowsAlbum(layout, constraints.maxWidth)),
+    );
+  }
+
+  Widget _build(bool showAlbum) {
     final bool compact = layout == TrackTableLayout.compact;
     final SizedBox gap = SizedBox(width: compact ? 10 : 14);
 
@@ -39,7 +47,7 @@ class TrackTableHeader extends StatelessWidget {
           ),
           gap,
           Expanded(child: _label(AppStrings.trackTableColumnTitle)),
-          if (!compact) ...<Widget>[
+          if (showAlbum) ...<Widget>[
             gap,
             SizedBox(
               width: 190,
@@ -57,7 +65,7 @@ class TrackTableHeader extends StatelessWidget {
             child: _label(AppStrings.trackTableColumnDuration, TextAlign.right),
           ),
           gap,
-          SizedBox(width: compact ? 34 : 44),
+          SizedBox(width: trackTableActionWidth(layout)),
           if (showCancelColumn) ...<Widget>[gap, const SizedBox(width: 30)],
         ],
       ),

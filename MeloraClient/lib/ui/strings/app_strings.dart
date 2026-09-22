@@ -331,6 +331,9 @@ abstract final class AppStrings {
   static const String searchFilterSongs = 'Songs';
   static const String searchFilterArtists = 'Artists';
   static const String searchFilterAlbums = 'Albums';
+  static const String searchArtists = 'Artists';
+  static const String searchAlbums = 'Albums';
+  static String searchResultsFor(String query) => 'Results for “$query”';
 
   // ---------------------------------------------------------------------
   // 6. Album.

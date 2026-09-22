@@ -19,6 +19,21 @@ import 'track_row.dart' show primaryTrackActionFor;
 /// - [compact]: "Quick picks" de Home (D:L151): sin álbum y más estrecha.
 enum TrackTableLayout { full, compact }
 
+/// Ancho de la columna de acción. El prototipo le da 44 px (34 en la
+/// compacta) y la píldora "Download" se sale por encima de la duración; aquí
+/// se ensancha para que "Download", "Try again" y "Choose" quepan sin tapar
+/// nada.
+double trackTableActionWidth(TrackTableLayout layout) =>
+    layout == TrackTableLayout.compact ? 88 : 96;
+
+/// Por debajo de este ancho la tabla completa quita la columna de álbum para
+/// que el título no se quede sin sitio (ventanas estrechas).
+const double trackTableAlbumMinWidth = 760;
+
+/// Si la tabla de [layout] enseña la columna de álbum con [width] disponible.
+bool trackTableShowsAlbum(TrackTableLayout layout, double width) =>
+    layout == TrackTableLayout.full && width >= trackTableAlbumMinWidth;
+
 /// Fila de pista de escritorio, copiada del prototipo (D:L448-501).
 ///
 /// No es la fila de móvil estirada: es una fila de tabla con columnas
@@ -35,6 +50,7 @@ class TrackTableRow extends StatelessWidget {
     required this.item,
     required this.isNowPlaying,
     this.layout = TrackTableLayout.full,
+    this.showIndex = true,
     this.onTap,
     this.onAction,
     this.onContextMenu,
@@ -46,6 +62,9 @@ class TrackTableRow extends StatelessWidget {
   final TrackListItem item;
   final bool isNowPlaying;
   final TrackTableLayout layout;
+
+  /// Los resultados de búsqueda no llevan columna `#` (D:L268).
+  final bool showIndex;
   final VoidCallback? onTap;
 
   /// Cubre tanto la acción protagonista de la fila como `like`/`unlike` del
@@ -63,6 +82,13 @@ class TrackTableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) =>
+          _build(trackTableShowsAlbum(layout, constraints.maxWidth)),
+    );
+  }
+
+  Widget _build(bool showAlbum) {
     final Availability availability = item.availability;
     final bool dimmed =
         availability == Availability.notAvailable ||
@@ -83,20 +109,22 @@ class TrackTableRow extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              SizedBox(
-                width: _isCompact ? 26 : 34,
-                child: Text(
-                  '$index',
-                  textAlign: TextAlign.right,
-                  style: AppTypography.rowTrailing.copyWith(
-                    fontSize: 12.5,
-                    color: AppColors.textMuted,
+              if (showIndex) ...<Widget>[
+                SizedBox(
+                  width: _isCompact ? 26 : 34,
+                  child: Text(
+                    '$index',
+                    textAlign: TextAlign.right,
+                    style: AppTypography.rowTrailing.copyWith(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ),
-              ),
-              _gap,
+                _gap,
+              ],
               Expanded(child: _titleCell(dimmed)),
-              if (!_isCompact) ...<Widget>[
+              if (showAlbum) ...<Widget>[
                 _gap,
                 SizedBox(
                   width: 190,
@@ -238,7 +266,7 @@ class TrackTableRow extends StatelessWidget {
 
   Widget _actionCell() {
     final TrackAction? action = primaryTrackActionFor(item);
-    final double width = _isCompact ? 34 : 44;
+    final double width = trackTableActionWidth(layout);
     final Widget? pill = switch (action) {
       TrackAction.download => _Pill(
         label: AppStrings.actionDownload,
@@ -258,15 +286,9 @@ class TrackTableRow extends StatelessWidget {
       _ => null,
     };
     if (pill != null) {
-      // La píldora puede ser más ancha que la columna: sobresale hacia la
-      // izquierda, sobre el hueco de la duración, como en el prototipo.
       return SizedBox(
         width: width,
-        child: OverflowBox(
-          alignment: Alignment.centerRight,
-          maxWidth: 140,
-          child: pill,
-        ),
+        child: Align(alignment: Alignment.centerRight, child: pill),
       );
     }
     final bool isLiked = item.track.isLiked;
@@ -345,7 +367,6 @@ class _Pill extends StatelessWidget {
       builder: (bool hovered) => Container(
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           gradient: gradient,
           color: color,
@@ -357,11 +378,16 @@ class _Pill extends StatelessWidget {
                 borderRadius: BorderRadius.circular(99),
               )
             : null,
-        child: Text(
-          label,
-          style: AppTypography.buttonSmall.copyWith(
-            fontSize: 11,
-            color: Colors.white,
+        // widthFactor 1: la píldora se ajusta al texto en vez de ocupar todo
+        // el ancho que le deja la columna.
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            label,
+            style: AppTypography.buttonSmall.copyWith(
+              fontSize: 11,
+              color: Colors.white,
+            ),
           ),
         ),
       ),

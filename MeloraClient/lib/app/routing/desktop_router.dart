@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/common/placeholder_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
+import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/desktop_onboarding_frame.dart';
 import '../../features/onboarding/login_screen.dart';
@@ -114,8 +115,7 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.search,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.searchTitle),
+            builder: (_, _) => const DesktopSearchScreen(),
           ),
           GoRoute(
             path: Routes.library,

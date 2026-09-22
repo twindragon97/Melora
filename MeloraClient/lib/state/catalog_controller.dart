@@ -366,6 +366,34 @@ class CatalogController extends Notifier<CatalogState> {
     );
   }
 
+  /// Álbumes cuyo título o artista contiene [query], sin distinguir
+  /// mayúsculas. Sin contexto de usuario: un álbum del catálogo no revela
+  /// actividad de nadie (`D-83` solo protege quién descarga qué).
+  List<Album> searchAlbums(String query) {
+    final String normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return const <Album>[];
+    }
+    return List<Album>.unmodifiable(<Album>[
+      for (final Album album in mock_catalog.catalogAlbums)
+        if (album.title.toLowerCase().contains(normalized) ||
+            album.artistName.toLowerCase().contains(normalized))
+          album,
+    ]);
+  }
+
+  /// Artistas cuyo nombre contiene [query], sin distinguir mayúsculas.
+  List<Artist> searchArtists(String query) {
+    final String normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return const <Artist>[];
+    }
+    return List<Artist>.unmodifiable(<Artist>[
+      for (final Artist artist in mock_catalog.catalogArtists)
+        if (artist.name.toLowerCase().contains(normalized)) artist,
+    ]);
+  }
+
   /// Detecta una URL de playlist de Spotify (`D-30`), tanto en formato web
   /// (`https://open.spotify.com/playlist/<id>`) como URI (`spotify:playlist:<id>`).
   bool isSpotifyPlaylistUrl(String query) {

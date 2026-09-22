@@ -175,4 +175,33 @@ void main() {
       expect(controller().isSpotifyPlaylistUrl('bohemian rhapsody'), isFalse);
     });
   });
+
+  // Los chips "Artists" y "Albums" de Búsqueda no filtraban nada porque el
+  // catálogo solo sabía buscar pistas.
+  group('búsqueda de álbumes y artistas', () {
+    test('encuentra álbumes por título y por artista', () {
+      expect(
+        controller().searchAlbums('back in').map((a) => a.title),
+        contains('Back in Black'),
+      );
+      expect(
+        controller()
+            .searchAlbums('ac/dc')
+            .every((a) => a.artistName == 'AC/DC'),
+        isTrue,
+      );
+    });
+
+    test('encuentra artistas por nombre sin distinguir mayúsculas', () {
+      expect(
+        controller().searchArtists('METALLICA').map((a) => a.name),
+        <String>['Metallica'],
+      );
+    });
+
+    test('una consulta vacía no devuelve nada', () {
+      expect(controller().searchAlbums('  '), isEmpty);
+      expect(controller().searchArtists(''), isEmpty);
+    });
+  });
 }

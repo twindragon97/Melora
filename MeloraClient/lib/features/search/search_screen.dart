@@ -22,6 +22,8 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../domain/album.dart';
+import '../../domain/artist.dart';
 import '../../domain/library.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
@@ -31,6 +33,8 @@ import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
+import '../../ui/album_card.dart';
+import '../../ui/artist_card.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
@@ -119,7 +123,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ? const _SpotifyUrlDetected()
             : query.isEmpty
             ? _Idle(onSearch: _search)
-            : _Results(query: query),
+            : _Results(query: query, filter: _filter),
     };
 
     return Scaffold(
@@ -346,30 +350,53 @@ class _BrowseTile extends StatelessWidget {
 
 /// Resultados (M:L260-282).
 class _Results extends ConsumerWidget {
-  const _Results({required this.query});
+  const _Results({required this.query, required this.filter});
 
   final String query;
+
+  /// Índice del chip: 0 All, 1 Songs, 2 Artists, 3 Albums.
+  final int filter;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     ref.watch(catalogControllerProvider);
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
 
-    final CatalogSearchResults results = ref
-        .read(catalogControllerProvider.notifier)
-        .searchTracks(
-          query,
-          viewerUserId: session.user?.id ?? '',
-          viewerPermissions: session.permissions.isEmpty
-              ? rolePermissions[Role.listener]!
-              : session.permissions,
-          likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
-          nowPlayingTrackId: playback.currentTrackId,
-          nowPlayingState: playback.playbackState,
-        );
+    final bool showSongs = filter == 0 || filter == 1;
+    final bool showArtists = filter == 0 || filter == 2;
+    final bool showAlbums = filter == 0 || filter == 3;
 
-    if (results.onYourServer.isEmpty && results.notOnYourServerYet.isEmpty) {
+    final CatalogSearchResults results = showSongs
+        ? catalog.searchTracks(
+            query,
+            viewerUserId: session.user?.id ?? '',
+            viewerPermissions: session.permissions.isEmpty
+                ? rolePermissions[Role.listener]!
+                : session.permissions,
+            likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
+            nowPlayingTrackId: playback.currentTrackId,
+            nowPlayingState: playback.playbackState,
+          )
+        : CatalogSearchResults(
+            query: query,
+            onYourServer: const <TrackListItem>[],
+            notOnYourServerYet: const <TrackListItem>[],
+          );
+    final List<Artist> artists = showArtists
+        ? catalog.searchArtists(query)
+        : const <Artist>[];
+    final List<Album> albums = showAlbums
+        ? catalog.searchAlbums(query)
+        : const <Album>[];
+
+    if (results.onYourServer.isEmpty &&
+        results.notOnYourServerYet.isEmpty &&
+        artists.isEmpty &&
+        albums.isEmpty) {
       return const EmptyState(
         icon: Icons.search_off_rounded,
         title: AppStrings.searchNoResults,
@@ -387,37 +414,82 @@ class _Results extends ConsumerWidget {
       onLongPress: () => showTrackActionSheet(context, ref, item),
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (results.onYourServer.isNotEmpty) ...<Widget>[
-            const _ResultHeader(
-              label: AppStrings.searchOnYourServer,
-              color: AppColors.success,
-            ),
-            const SizedBox(height: 4),
-            for (final TrackListItem item in results.onYourServer) row(item),
-            const SizedBox(height: 24),
-          ],
-          if (results.notOnYourServerYet.isNotEmpty) ...<Widget>[
-            const _ResultHeader(
-              label: AppStrings.searchNotOnYourServerYet,
-              color: AppColors.textMuted,
-              dotColor: AppColors.textFaint,
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              AppStrings.searchNotOnServerSub,
-              style: AppTypography.caption,
-            ),
-            const SizedBox(height: 6),
-            for (final TrackListItem item in results.notOnYourServerYet)
-              row(item),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (artists.isNotEmpty) ...<Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: pageSideGap),
+            child: SectionHeader(title: AppStrings.searchArtists, small: true),
+          ),
+          const SizedBox(height: 12),
+          Rail(
+            children: <Widget>[
+              for (final Artist artist in artists)
+                ArtistCard(
+                  name: artist.name,
+                  artwork: catalog.artworkOf(artist.artworkId),
+                  onTap: () => context.push(Routes.artist(artist.id)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
         ],
-      ),
+        if (albums.isNotEmpty) ...<Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: pageSideGap),
+            child: SectionHeader(title: AppStrings.searchAlbums, small: true),
+          ),
+          const SizedBox(height: 12),
+          Rail(
+            children: <Widget>[
+              for (final Album album in albums)
+                AlbumCard(
+                  title: album.title,
+                  subtitle: album.artistName,
+                  artwork: catalog.artworkOf(album.artworkId),
+                  size: 126,
+                  initialsFontSize: 28,
+                  onTap: () => context.push(Routes.album(album.id)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
+        ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (results.onYourServer.isNotEmpty) ...<Widget>[
+                const _ResultHeader(
+                  label: AppStrings.searchOnYourServer,
+                  color: AppColors.success,
+                ),
+                const SizedBox(height: 4),
+                for (final TrackListItem item in results.onYourServer)
+                  row(item),
+                const SizedBox(height: 24),
+              ],
+              if (results.notOnYourServerYet.isNotEmpty) ...<Widget>[
+                const _ResultHeader(
+                  label: AppStrings.searchNotOnYourServerYet,
+                  color: AppColors.textMuted,
+                  dotColor: AppColors.textFaint,
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  AppStrings.searchNotOnServerSub,
+                  style: AppTypography.caption,
+                ),
+                const SizedBox(height: 6),
+                for (final TrackListItem item in results.notOnYourServerYet)
+                  row(item),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
