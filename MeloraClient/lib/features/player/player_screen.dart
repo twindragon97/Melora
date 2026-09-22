@@ -120,103 +120,133 @@ class PlayerScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 26),
-                LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    return DecoratedBox(
-                      decoration: const BoxDecoration(
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(
-                            color: Color(0xF2000000),
-                            blurRadius: 70,
-                            offset: Offset(0, 40),
-                            spreadRadius: -30,
-                          ),
-                        ],
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      // Flexible: en móviles bajos la portada cede altura para que
+                      // controles y botones quepan; en el resto ocupa el ancho.
+                      Flexible(
+                        child: LayoutBuilder(
+                          builder:
+                              (
+                                BuildContext context,
+                                BoxConstraints constraints,
+                              ) {
+                                final double size =
+                                    constraints.maxWidth < constraints.maxHeight
+                                    ? constraints.maxWidth
+                                    : constraints.maxHeight;
+                                return DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    boxShadow: <BoxShadow>[
+                                      BoxShadow(
+                                        color: Color(0xF2000000),
+                                        blurRadius: 70,
+                                        offset: Offset(0, 40),
+                                        spreadRadius: -30,
+                                      ),
+                                    ],
+                                  ),
+                                  child: ArtworkImage(
+                                    artwork: artwork,
+                                    fallbackText: track.albumName,
+                                    size: size,
+                                    radius: BorderRadius.circular(26),
+                                    // 76 px como el prototipo; solo se reducen si la portada encoge
+                                    // por debajo de sus 349 px.
+                                    initialsFontSize: size < 349
+                                        ? size * 76 / 349
+                                        : 76,
+                                  ),
+                                );
+                              },
+                        ),
                       ),
-                      child: ArtworkImage(
-                        artwork: artwork,
-                        fallbackText: track.albumName,
-                        size: constraints.maxWidth,
-                        radius: BorderRadius.circular(26),
-                        initialsFontSize: 76,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 26),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 26),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: <Widget>[
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.heroTitle.copyWith(
-                              height: 1.2,
-                              letterSpacing: -0.8,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.heroTitle.copyWith(
+                                    height: 1.2,
+                                    letterSpacing: -0.8,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  track.artistName,
+                                  style: AppTypography.lead.copyWith(
+                                    fontSize: 14.5,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            track.artistName,
-                            style: AppTypography.lead.copyWith(
-                              fontSize: 14.5,
-                              height: 1.2,
+                          const SizedBox(width: 14),
+                          _CircleButton(
+                            size: 48,
+                            icon: isLiked
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            iconColor: isLiked
+                                ? AppColors.pink
+                                : AppColors.textSecondary,
+                            onTap: () {
+                              ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .toggleLike(track.id);
+                              ref
+                                  .read(toastControllerProvider.notifier)
+                                  .show(
+                                    isLiked
+                                        ? AppStrings.favRemoved
+                                        : AppStrings.favAdded,
+                                  );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+                      _ProgressBar(playback: playback, controller: controller),
+                      const SizedBox(height: 20),
+                      _Transport(playback: playback, controller: controller),
+                      // Distancia fija a los controles: en el prototipo los botones van
+                      // al fondo (`margin-top: auto`), y en móviles más altos que su
+                      // maqueta de 812 px eso abría un hueco enorme (petición del
+                      // owner, 2026-09-22). El bloque entero se centra en su lugar.
+                      const SizedBox(height: 32),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _FooterButton(
+                              label: AppStrings.actionAddToPlaylist,
+                              onTap: () => showAddToPlaylistSheet(
+                                context,
+                                ref,
+                                track.id,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _FooterButton(
+                              label: AppStrings.playerQueue,
+                              onTap: () => context.push(Routes.queue),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    _CircleButton(
-                      size: 48,
-                      icon: isLiked
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      iconColor: isLiked
-                          ? AppColors.pink
-                          : AppColors.textSecondary,
-                      onTap: () {
-                        ref
-                            .read(libraryControllerProvider.notifier)
-                            .toggleLike(track.id);
-                        ref
-                            .read(toastControllerProvider.notifier)
-                            .show(
-                              isLiked
-                                  ? AppStrings.favRemoved
-                                  : AppStrings.favAdded,
-                            );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                _ProgressBar(playback: playback, controller: controller),
-                const SizedBox(height: 20),
-                _Transport(playback: playback, controller: controller),
-                const Spacer(),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: _FooterButton(
-                        label: AppStrings.actionAddToPlaylist,
-                        onTap: () =>
-                            showAddToPlaylistSheet(context, ref, track.id),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _FooterButton(
-                        label: AppStrings.playerQueue,
-                        onTap: () => context.push(Routes.queue),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),

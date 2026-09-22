@@ -141,6 +141,10 @@ Diferencias con el prototipo que son **deliberadas**, por decisión ya tomada:
 - Mini-player: la barra de progreso se separa 12 px de los lados y 9 px del
   borde inferior, con extremos redondeados; el prototipo la lleva de borde a
   borde (petición del owner, 2026-09-22).
+- Reproductor: "Add to playlist" y "Queue" van a 32 px de los controles y el
+  bloque se centra bajo la cabecera; el prototipo los ancla al fondo y en
+  móviles altos dejaba un hueco grande (petición del owner, 2026-09-22). En
+  móviles bajos la portada encoge para que todo quepa.
 - Administración: sin "Library and scanning" (`D-16`) ni copias de seguridad.
 - Last.fm: las ventajas son las de `D-14`; sin atribución hasta que se
   verifique el texto oficial (`D-50`).

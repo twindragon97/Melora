@@ -167,6 +167,18 @@ void main() {
       expect(find.text(AppStrings.playerQueue), findsOneWidget);
     });
 
+    // Regresión: en un móvil bajo la portada a todo el ancho empujaba los
+    // controles fuera de la pantalla.
+    testWidgets('Player cabe en un móvil pequeño de 360×640', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, playing(), const PlayerScreen());
+      tester.view.physicalSize = const Size(360, 640);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(AppStrings.playerQueue), findsOneWidget);
+    });
+
     testWidgets('Queue', (WidgetTester tester) async {
       await _pump(tester, playing(), const QueueScreen());
       expect(tester.takeException(), isNull);
