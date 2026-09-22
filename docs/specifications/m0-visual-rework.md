@@ -1,6 +1,6 @@
 # M0 — Repaso visual del móvil
 
-Fecha: 2026-09-17 · Estado: **móvil rehecho el 2026-09-22, pendiente de revisión del owner**
+Fecha: 2026-09-17 · Estado: **estilo móvil aprobado por el owner el 2026-09-22; escritorio sin empezar**
 `M0.status` = `REWORK_REQUIRED` · `UI_GATE` = `PENDING`
 
 El owner probó M0 en Android el 2026-09-17 y lo rechazó visualmente:
@@ -163,5 +163,6 @@ Errores encontrados y corregidos por el camino: cuatro textos con la variable
 perdida ("Listener since ", " match"…), invitaciones caducadas contadas como
 pendientes, e iniciales visibles detrás del ecualizador de la pista que suena.
 
-**Siguiente paso:** el owner revisa el móvil en Android. El escritorio no se
+**Estilo móvil aprobado por el owner el 2026-09-22.** Siguiente paso: el
+escritorio, **solo cuando el owner lo autorice**. El escritorio no se
 empieza hasta que lo apruebe (§4).
