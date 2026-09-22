@@ -21,8 +21,7 @@ import '../../features/downloads/desktop_downloads_screen.dart';
 import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
 import '../../features/lastfm/lastfm_screen.dart';
-import '../../features/library/library_hub_screen.dart';
-import '../../features/library/library_index_screens.dart';
+import '../../features/library/desktop_library_screen.dart';
 import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/desktop_onboarding_frame.dart';
@@ -129,27 +128,33 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.library,
-            builder: (_, _) => const LibraryHubScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
           ),
           GoRoute(
             path: Routes.libraryPlaylists,
-            builder: (_, _) => const LibraryPlaylistsScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
           ),
           GoRoute(
             path: Routes.libraryAlbums,
-            builder: (_, _) => const LibraryAlbumsScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.albums),
           ),
           GoRoute(
             path: Routes.libraryArtists,
-            builder: (_, _) => const LibraryArtistsScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.artists),
           ),
           GoRoute(
             path: Routes.libraryLiked,
-            builder: (_, _) => const LikedSongsScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.liked),
           ),
           GoRoute(
             path: Routes.libraryHistory,
-            builder: (_, _) => const HistoryScreen(),
+            builder: (_, _) =>
+                const DesktopLibraryScreen(tab: DesktopLibraryTab.history),
           ),
           GoRoute(
             path: Routes.playlistNew,

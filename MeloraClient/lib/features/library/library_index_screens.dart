@@ -427,7 +427,7 @@ class HistoryScreen extends ConsumerWidget {
     // Los días se agrupan en los tres bloques del prototipo.
     final Map<String, List<String>> buckets = <String, List<String>>{};
     for (final HistoryDayGroup group in groups) {
-      final String label = _bucketFor(group.day);
+      final String label = historyBucketLabel(group.day);
       buckets.putIfAbsent(label, () => <String>[]).addAll(<String>[
         for (final HistoryEntry entry in group.entries) entry.trackId,
       ]);
@@ -473,23 +473,24 @@ class HistoryScreen extends ConsumerWidget {
       ],
     );
   }
+}
 
-  /// Bloque de un día, contra el reloj del mock para que sea determinista.
-  String _bucketFor(DateTime day) {
-    final DateTime today = DateTime(
-      MockClock.now.year,
-      MockClock.now.month,
-      MockClock.now.day,
-    );
-    final int daysAgo = today
-        .difference(DateTime(day.year, day.month, day.day))
-        .inDays;
-    if (daysAgo <= 0) {
-      return AppStrings.historyToday;
-    }
-    if (daysAgo == 1) {
-      return AppStrings.historyYesterday;
-    }
-    return AppStrings.historyEarlier;
+/// Bloque de historial de un día (Today, Yesterday, Earlier), contra el reloj
+/// del mock para que sea determinista. Lo comparten móvil y escritorio.
+String historyBucketLabel(DateTime day) {
+  final DateTime today = DateTime(
+    MockClock.now.year,
+    MockClock.now.month,
+    MockClock.now.day,
+  );
+  final int daysAgo = today
+      .difference(DateTime(day.year, day.month, day.day))
+      .inDays;
+  if (daysAgo <= 0) {
+    return AppStrings.historyToday;
   }
+  if (daysAgo == 1) {
+    return AppStrings.historyYesterday;
+  }
+  return AppStrings.historyEarlier;
 }
