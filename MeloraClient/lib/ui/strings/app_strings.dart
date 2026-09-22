@@ -994,6 +994,28 @@ abstract final class AppStrings {
   static const String desktopFactQuality = 'Quality';
   static const String desktopMute = 'Mute';
 
+  static const String desktopDownloadsSpeed = 'Speed';
+  static String desktopQueuePosition(int position) => '#$position in queue';
+
+  /// Línea bajo la barra de la pantalla de descargas: tamaño, velocidad y
+  /// ETA, solo los que traiga el progreso.
+  static String desktopDownloadRowMeta(DownloadProgress progress) {
+    final List<String> parts = <String>[
+      if (progress.downloadedBytes != null && progress.totalBytes != null)
+        downloadBarSizeLabel(
+          downloadedBytes: progress.downloadedBytes!,
+          totalBytes: progress.totalBytes!,
+        ),
+      if (progress.bytesPerSecond != null)
+        downloadBarSpeedLabel(progress.bytesPerSecond!),
+      if (progress.etaSeconds != null)
+        downloadBarEtaLabel(progress.etaSeconds!),
+    ];
+    return parts.isEmpty
+        ? '${((progress.percent ?? 0) * 100).round()}%'
+        : parts.join(downloadBarSegmentSeparator);
+  }
+
   /// Línea bajo la barra de una fila que descarga (D:L1038): "4.2 / 10.4 MB ·
   /// 42%". Solo con los datos que trae el progreso; sin tamaño, solo el %.
   static String desktopDownloadMeta(DownloadProgress progress) {

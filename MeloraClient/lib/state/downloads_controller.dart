@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/download.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../mock/mock_catalog.dart' as mock_catalog;
 import '../mock/mock_clock.dart';
 import '../mock/mock_users.dart' as mock_users;
 import 'catalog_controller.dart';
@@ -30,6 +31,27 @@ import 'catalog_controller.dart';
 /// identificador que usa `mock_catalog.requestersByTrackId` (username
 /// plano), no con `User.id`.
 const String _currentUserId = mock_users.mockUsername;
+
+/// Solicitudes con las que arranca el usuario.
+///
+/// Salen de los mismos solicitantes que usa el catálogo: si una pista figura
+/// como pedida por él (y por eso las listas enseñan su progreso), también está
+/// en su pantalla de descargas. Antes la lista arrancaba vacía y las dos cosas
+/// se contradecían. Los tests de reglas la sustituyen por una lista vacía.
+final Provider<List<DownloadRequest>> initialDownloadRequestsProvider =
+    Provider<List<DownloadRequest>>(
+      (Ref ref) => <DownloadRequest>[
+        for (final MapEntry<String, Set<String>> entry
+            in mock_catalog.requestersByTrackId.entries)
+          if (entry.value.contains(_currentUserId))
+            DownloadRequest(
+              id: 'request-seed-${entry.key}',
+              trackId: entry.key,
+              requestedByUserId: _currentUserId,
+              requestedAt: MockClock.hoursAgo(1),
+            ),
+      ],
+    );
 
 /// Cuántas descargas puede haber `downloading` **a la vez en toda la
 /// instancia**. Esto es una cuota de **solicitudes activas**, nunca del
@@ -174,7 +196,11 @@ class DownloadsController extends Notifier<DownloadsState> {
       downloadTickInterval,
       advanceSimulatedProgress,
     );
-    return const DownloadsState.initial();
+    return DownloadsState(
+      requests: ref.read(initialDownloadRequestsProvider),
+      bulks: const <BulkDownloadRequest>[],
+      cancelledTrackIdsByBulkId: const <String, Set<String>>{},
+    );
   }
 
   CatalogController get _catalog =>

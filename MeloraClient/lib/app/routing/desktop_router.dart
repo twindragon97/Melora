@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/common/placeholder_screen.dart';
+import '../../features/downloads/desktop_downloads_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
 import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
@@ -211,15 +212,7 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.downloads,
-            builder: (_, _) => PlaceholderScreen(
-              title: AppStrings.downloadsTitle,
-              links: <PlaceholderLink>[
-                PlaceholderLink(
-                  AppStrings.needsPickTitle,
-                  Routes.downloadsPick('demo-request-1'),
-                ),
-              ],
-            ),
+            builder: (_, _) => const DesktopDownloadsScreen(),
           ),
           GoRoute(
             path: Routes.downloadsPickPattern,

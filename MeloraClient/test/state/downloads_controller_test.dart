@@ -25,6 +25,11 @@ void main() {
         downloadTickSchedulerProvider.overrideWithValue(
           (Duration interval, void Function() onTick) {},
         ),
+        // Las reglas se prueban desde una lista vacía, no desde la semilla
+        // del mock.
+        initialDownloadRequestsProvider.overrideWithValue(
+          const <DownloadRequest>[],
+        ),
       ],
     );
     addTearDown(container.dispose);
