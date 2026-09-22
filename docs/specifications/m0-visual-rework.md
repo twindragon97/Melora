@@ -145,6 +145,10 @@ Diferencias con el prototipo que son **deliberadas**, por decisión ya tomada:
   bloque se centra bajo la cabecera; el prototipo los ancla al fondo y en
   móviles altos dejaba un hueco grande (petición del owner, 2026-09-22). En
   móviles bajos la portada encoge para que todo quepa.
+- Barra de navegación: iconos de casa, lupa, pila, descarga y persona en lugar
+  de los cuadrados y círculos del prototipo, con el mismo estado activo
+  (contorno blanco de 2 px y relleno de degradado azul-rosa) (petición del
+  owner, 2026-09-22).
 - Administración: sin "Library and scanning" (`D-16`) ni copias de seguridad.
 - Last.fm: las ventajas son las de `D-14`; sin atribución hasta que se
   verifique el texto oficial (`D-50`).

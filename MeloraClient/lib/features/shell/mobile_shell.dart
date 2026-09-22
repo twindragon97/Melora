@@ -25,6 +25,7 @@ import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/nav_icon.dart';
 import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
@@ -42,11 +43,11 @@ class MobileShell extends ConsumerWidget {
   /// icono: el prototipo usa un contorno de 18 px con un radio distinto por
   /// pestaña (M:L1406), y la activa se rellena con degradado.
   static const List<_MobileTab> _tabs = <_MobileTab>[
-    _MobileTab(AppStrings.navHome, 6),
-    _MobileTab(AppStrings.navSearch, 9),
-    _MobileTab(AppStrings.navLibrary, 4),
-    _MobileTab(AppStrings.navDownloads, 6),
-    _MobileTab(AppStrings.navProfile, 9),
+    _MobileTab(AppStrings.navHome, NavGlyph.home),
+    _MobileTab(AppStrings.navSearch, NavGlyph.search),
+    _MobileTab(AppStrings.navLibrary, NavGlyph.library),
+    _MobileTab(AppStrings.navDownloads, NavGlyph.downloads),
+    _MobileTab(AppStrings.navProfile, NavGlyph.profile),
   ];
 
   static const int _downloadsTabIndex = 3;
@@ -120,12 +121,10 @@ class MobileShell extends ConsumerWidget {
 }
 
 class _MobileTab {
-  const _MobileTab(this.label, this.shapeRadius);
+  const _MobileTab(this.label, this.glyph);
 
   final String label;
-
-  /// Radio de la forma de 18 px: 9 es un círculo.
-  final double shapeRadius;
+  final NavGlyph glyph;
 }
 
 /// Barra de navegación (M:L707-721): 74 px, degradado a opaco, línea superior
@@ -220,15 +219,7 @@ class _NavItem extends StatelessWidget {
                     clipBehavior: Clip.none,
                     alignment: Alignment.center,
                     children: <Widget>[
-                      Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          gradient: selected ? AppGradients.navActive : null,
-                          border: Border.all(color: color, width: 2),
-                          borderRadius: BorderRadius.circular(tab.shapeRadius),
-                        ),
-                      ),
+                      NavIcon(glyph: tab.glyph, selected: selected),
                       if (badge > 0)
                         Positioned(
                           top: -2,
