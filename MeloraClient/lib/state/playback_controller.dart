@@ -371,12 +371,24 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   void _scheduleTick() {
+    if (state.duration <= Duration.zero) {
+      // Pista que no está en el catálogo: sin duración no hay progreso que
+      // simular, y programar el tick sería un bucle infinito, porque el
+      // primer tick ya cumpliría `position >= duration` y con
+      // `RepeatMode.one` volvería a empezar sin fin.
+      return;
+    }
     final int tickGeneration = _generation;
     final PlaybackScheduler schedule = ref.read(playbackSchedulerProvider);
     schedule(playbackTickInterval, () => _onTick(tickGeneration));
   }
 
   void _onTick(int tickGeneration) {
+    if (!ref.mounted) {
+      // El contenedor se desechó (cierre de sesión, hot restart) mientras
+      // este tick esperaba: tocar `state` aquí reventaría.
+      return;
+    }
     if (tickGeneration != _generation) {
       // Tramo de reproducción obsoleto (se pausó, se detuvo o se cambió de
       // pista mientras este tick esperaba su turno): se ignora.

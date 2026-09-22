@@ -10,6 +10,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
+import 'downloads_controller.dart';
+import 'import_controller.dart';
+import 'lastfm_controller.dart';
+import 'library_controller.dart';
+import 'playback_controller.dart';
+import 'preferences_controller.dart';
+import 'queue_controller.dart';
+import 'search_query_controller.dart';
 
 /// Estado inmutable de la sesión. Ninguna pantalla lo muta directamente:
 /// solo [SessionController] reemplaza el estado entero.
@@ -267,8 +275,28 @@ class SessionController extends Notifier<SessionState> {
     );
   }
 
+  /// Borra todo lo que pertenece a la persona que estaba dentro.
+  ///
+  /// Sin esto, sus "me gusta", playlists, historial, descargas, cola,
+  /// vínculo de Last.fm, preferencias y última búsqueda sobreviven al cierre
+  /// de sesión y los ve quien entre después: justo la mezcla de datos
+  /// privados que prohíben `D-03` y `D-83`. El catálogo no entra aquí porque
+  /// es de la instancia, no de nadie.
+  void _clearUserScopedState() {
+    ref
+      ..invalidate(libraryControllerProvider)
+      ..invalidate(downloadsControllerProvider)
+      ..invalidate(playbackControllerProvider)
+      ..invalidate(queueControllerProvider)
+      ..invalidate(lastFmControllerProvider)
+      ..invalidate(preferencesControllerProvider)
+      ..invalidate(searchQueryControllerProvider)
+      ..invalidate(importControllerProvider);
+  }
+
   /// Vuelve a `authRequired` y limpia usuario y permisos.
   void signOut() {
+    _clearUserScopedState();
     state = SessionState(
       phase: ConnectionPhase.authRequired,
       server: state.server,
@@ -283,17 +311,11 @@ class SessionController extends Notifier<SessionState> {
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
   void changeServer() {
+    _clearUserScopedState();
     state = const SessionState.initial();
   }
 
-  /// Revoca una sesión de dispositivo.
-  ///
-  /// Nota de hueco de dominio: `domain/session.dart#Session` no tiene un
-  /// campo `id` propio (solo `deviceName`, `platform`, etc.), así que este
-  /// método usa `deviceName` como identificador — es único en los datos
-  /// del mock. No se ha añadido un campo a `domain/` para esto: si el
-  /// backend real necesita un id de sesión explícito, es una decisión de
-  /// modelo para una ADR, no de este bloque.
+  /// Revoca una sesión de dispositivo por su [Session.id].
   void revokeSession(String id) {
     final bool targetIsCurrent = state.activeSessions.any(
       (Session session) => session.id == id && session.isCurrent,

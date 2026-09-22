@@ -80,10 +80,6 @@ List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
     builder: (_, GoRouterState state) =>
         AdminScreen(section: state.pathParameters['section']!),
   ),
-  GoRoute(
-    path: Routes.importSpotify,
-    builder: (_, _) => const SpotifyImportScreen(),
-  ),
 ];
 
 GoRouter buildMobileRouter() {
@@ -95,6 +91,25 @@ GoRouter buildMobileRouter() {
       GoRoute(path: Routes.login, builder: (_, _) => const LoginScreen()),
       GoRoute(path: Routes.player, builder: (_, _) => const PlayerScreen()),
       GoRoute(path: Routes.queue, builder: (_, _) => const QueueScreen()),
+      // Fuera del shell a propósito, por dos motivos. Uno: se entra a ellas
+      // desde varias pestañas, y una ruta registrada en dos ramas se
+      // resuelve siempre en la primera, llevándose al usuario de pestaña.
+      // Dos: aquí arriba, `/playlist/new` se compara antes que el
+      // `/playlist/:id` de las ramas, que si no lo capturaría como una
+      // playlist llamada "new" y enseñaría "no se encuentra".
+      GoRoute(
+        path: Routes.importSpotify,
+        builder: (_, _) => const SpotifyImportScreen(),
+      ),
+      GoRoute(
+        path: Routes.playlistNew,
+        builder: (_, _) => const PlaylistCreateScreen(),
+      ),
+      GoRoute(
+        path: Routes.playlistEditPattern,
+        builder: (_, GoRouterState state) =>
+            PlaylistEditScreen(playlistId: state.pathParameters['id']!),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, StatefulNavigationShell shell) =>
             MobileShell(navigationShell: shell),
@@ -112,10 +127,6 @@ GoRouter buildMobileRouter() {
                 builder: (_, _) => const SearchScreen(),
               ),
               ..._detailRoutes(),
-              GoRoute(
-                path: Routes.importSpotify,
-                builder: (_, _) => const SpotifyImportScreen(),
-              ),
             ],
           ),
           StatefulShellBranch(
@@ -143,15 +154,6 @@ GoRouter buildMobileRouter() {
               GoRoute(
                 path: Routes.libraryHistory,
                 builder: (_, _) => const HistoryScreen(),
-              ),
-              GoRoute(
-                path: Routes.playlistNew,
-                builder: (_, _) => const PlaylistCreateScreen(),
-              ),
-              GoRoute(
-                path: Routes.playlistEditPattern,
-                builder: (_, GoRouterState state) =>
-                    PlaylistEditScreen(playlistId: state.pathParameters['id']!),
               ),
               ..._detailRoutes(),
             ],

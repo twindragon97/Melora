@@ -21,6 +21,7 @@ import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 /// Rutas comunes a los dos shells, con ids reales del mock.
 const List<String> _sharedRoutes = <String>[
@@ -85,7 +86,7 @@ ProviderContainer _signedIn(MeloraShell shell) {
       platformOverrideProvider.overrideWithValue(shell),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
-      downloadTickSchedulerProvider.overrideWithValue((_, _) {}),
+      downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       importSchedulerProvider.overrideWithValue((_, _) {}),
     ],
   );
@@ -150,6 +151,16 @@ void main() {
             router.routerDelegate.currentConfiguration.uri.toString(),
             location,
           );
+          // Una pantalla de "no se encuentra" también se construye sin
+          // errores: sin esto, una ruta capturada por otra pasaría por buena.
+          for (final String notFound in <String>[
+            AppStrings.albumNotFound,
+            AppStrings.artistNotFound,
+            AppStrings.mixNotFound,
+            AppStrings.playlistNotFound,
+          ]) {
+            expect(find.text(notFound), findsNothing, reason: location);
+          }
         });
       }
     });

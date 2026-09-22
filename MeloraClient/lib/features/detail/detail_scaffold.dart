@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/layout_resolver.dart';
+import '../../app/routing/navigate.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
@@ -683,9 +684,9 @@ void handleTrackAction(
       ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
       toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:
-      context.go(Routes.album(item.track.albumId));
+      openScreen(context, ref, Routes.album(item.track.albumId));
     case TrackAction.goToArtist:
-      context.go(Routes.artist(item.track.artistId));
+      openScreen(context, ref, Routes.artist(item.track.artistId));
     case TrackAction.download:
       downloads.requestDownload(trackId);
       toast.show(AppStrings.downloadRequestedFor(item.track.title));
@@ -838,7 +839,7 @@ void showAddToPlaylistSheet(
         tag: '+',
         onTap: () {
           closeMeloraSheet(context);
-          context.go(Routes.playlistNew);
+          openScreen(context, ref, Routes.playlistNew);
         },
       ),
     ],

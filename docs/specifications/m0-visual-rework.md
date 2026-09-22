@@ -166,3 +166,55 @@ pendientes, e iniciales visibles detrás del ecualizador de la pista que suena.
 **Estilo móvil aprobado por el owner el 2026-09-22.** Siguiente paso: el
 escritorio, **solo cuando el owner lo autorice**. El escritorio no se
 empieza hasta que lo apruebe (§4).
+
+---
+
+## 7. Revisión de código de M0 (2026-09-22)
+
+Revisión con el agente `code-reviewer` sobre el cliente completo: los trece
+controladores de `lib/state/`, enrutado, capas e imports, y barrido de
+temporizadores, `dispose`, casts y literales. No encontró nada catastrófico:
+no hay red, ni audio, ni secretos, ni código que prepare backend; `domain/` es
+Dart puro; ningún `Platform.` fuera de `layout_resolver.dart`; y todos los
+`TextEditingController`, `FocusNode` y `AnimationController` se liberan.
+
+### Corregido
+
+| # | Qué era | Dónde |
+|---|---|---|
+| F1 | El pulso de progreso simulado (`Timer.periodic`) no se cancelaba nunca: seguía latiendo tras desecharse el contenedor y llamaba a un `Notifier` muerto | `state/downloads_controller.dart` |
+| F2 | **Cerrar sesión no borraba los datos privados**: "me gusta", playlists, historial, descargas, cola, Last.fm, preferencias y última búsqueda sobrevivían y los veía quien entrara después (`D-03`, `D-83`) | `state/session_controller.dart` |
+| F3 | Una pista fuera del catálogo (duración cero) entraba en bucle infinito a 1 Hz con `RepeatMode.one` | `state/playback_controller.dart` |
+| F9 | `/import/spotify` estaba registrada en dos ramas; entrar desde Biblioteca cambiaba de pestaña | `app/routing/mobile_router.dart` |
+| F10 | `go` dentro de una rama vaciaba su pila: tras crear una playlist, el "atrás" saltaba a Home | `app/routing/navigate.dart` (nuevo), editor de playlists, menú de pista |
+| F11 | Un id de álbum colgante reventaba dentro de `build` | `features/home/home_screen.dart` |
+| F12 | Comentario que describía un hueco de dominio ya inexistente | `state/session_controller.dart` |
+| — | **Encontrado al escribir las pruebas**: en móvil, "Nueva playlist" caía en "esta playlist no existe", porque `/playlist/new` lo capturaba el `/playlist/:id` de otra rama | `app/routing/mobile_router.dart` |
+
+Cada uno tiene su prueba de regresión, y todas fallan contra el código
+anterior. Cobertura de navegación nueva: `test/navigation/routes_test.dart`
+(todas las rutas de los dos shells, y que ninguna acabe en una pantalla de "no
+se encuentra"), `back_stack_test.dart` y `desktop_history_test.dart` (F6).
+
+### Revisado y descartado
+
+- **F4** — `QueueController.removeAt` sobre la pista en curso deja la cola y el
+  reproductor descoordinados, pero la interfaz solo permite quitar entradas de
+  "Next up", nunca la que suena, y el comportamiento está probado. Se documentó
+  el acoplamiento en el método en vez de cambiarlo.
+- **F5** — Las solicitudes de descarga terminadas siguen en la lista del
+  usuario a propósito: Descargas es "lo que he pedido", no "lo que está
+  corriendo ahora".
+
+### Deuda aceptada, antes de escribir código de M1
+
+- **F7** — 55 literales `Color(0x…)` en `features/shell/desktop_shell.dart`
+  (155 en todo `lib/` fuera de `app/theme/`) incumplen la invariante de que el
+  color vive en `app/theme/`. Migrarlos ahora tocaría el acabado que el owner
+  está a punto de probar, así que se hace después de la prueba de aceptación.
+- **F8** — `desktop_shell.dart` tiene 2109 líneas y mezcla cromo de ventana,
+  barra de título, sidebar, panel derecho y mini-reproductor. Hay que partirlo
+  como ya está partido el móvil.
+
+Queda pendiente pasar `security-auditor` sobre el material de sesión y la
+proyección de privacidad de `D-83`, con foco en F2.

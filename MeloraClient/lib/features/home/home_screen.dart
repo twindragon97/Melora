@@ -454,6 +454,15 @@ class _BecauseYouPlayed extends ConsumerWidget {
     if (history.isEmpty) {
       return const SizedBox.shrink();
     }
+    // El id del álbum puede no estar en el catálogo (un artista similar del
+    // mock que apunta a algo que no existe), así que se resuelve el objeto y
+    // se descarta si falta, en vez de forzarlo con `!` dentro del `build`.
+    Album? firstAlbumOf(String artistId) {
+      final List<String> albumIds =
+          catalog.artistById(artistId)?.albumIds ?? const <String>[];
+      return albumIds.isEmpty ? null : catalog.albumById(albumIds.first);
+    }
+
     final Track? seed = catalog.trackById(history.first.trackId);
     final Artist? artist = seed == null
         ? null
@@ -463,8 +472,7 @@ class _BecauseYouPlayed extends ConsumerWidget {
     }
     final List<Album> albums = <Album>[
       for (final String similarId in artist.similarArtistIds)
-        if (catalog.artistById(similarId)?.albumIds.isNotEmpty ?? false)
-          catalog.albumById(catalog.artistById(similarId)!.albumIds.first)!,
+        ?firstAlbumOf(similarId),
     ].take(3).toList();
     if (albums.isEmpty) {
       return const SizedBox.shrink();

@@ -7,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/library_controller.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 void main() {
@@ -228,6 +232,68 @@ void main() {
       final SessionState state = container.read(sessionControllerProvider);
       expect(state.permissions, rolePermissions[Role.listener]);
       expect(state.user?.role, Role.listener);
+    });
+  });
+
+  group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {
+    // El mock ya trae "me gusta" de fábrica, así que la huella no es "está
+    // marcado" sino "ha cambiado respecto a lo que había".
+    late Set<String> likedAtSignIn;
+
+    /// Deja huella en todo lo que pertenece a la persona que entra.
+    void leaveTracesOfCurrentUser() {
+      notifier().connect(currentServerInfo.url);
+      notifier().signIn(
+        username: mockUsername,
+        password: mockPassword,
+        rememberDevice: true,
+      );
+      likedAtSignIn = Set<String>.of(
+        container.read(libraryControllerProvider).likedTrackIds,
+      );
+      container
+          .read(libraryControllerProvider.notifier)
+          .toggleLike('track-back-in-black');
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack('track-back-in-black');
+      container.read(lastFmControllerProvider.notifier).completeLinking('joel');
+      container.read(searchQueryControllerProvider.notifier).set('metallica');
+    }
+
+    void expectNothingPrivateLeft() {
+      expect(
+        container.read(libraryControllerProvider).likedTrackIds,
+        likedAtSignIn,
+      );
+      expect(container.read(playbackControllerProvider).currentTrackId, isNull);
+      expect(container.read(lastFmControllerProvider).username, isNull);
+      expect(container.read(searchQueryControllerProvider), isEmpty);
+      expect(container.read(sessionControllerProvider).user, isNull);
+    }
+
+    test('signOut limpia biblioteca, reproducción, Last.fm y búsqueda', () {
+      leaveTracesOfCurrentUser();
+      expect(
+        container.read(libraryControllerProvider).likedTrackIds,
+        isNot(likedAtSignIn),
+      );
+
+      notifier().signOut();
+
+      expectNothingPrivateLeft();
+    });
+
+    test('changeServer limpia lo mismo', () {
+      leaveTracesOfCurrentUser();
+
+      notifier().changeServer();
+
+      expectNothingPrivateLeft();
+      expect(
+        container.read(sessionControllerProvider).phase,
+        ConnectionPhase.disconnected,
+      );
     });
   });
 }

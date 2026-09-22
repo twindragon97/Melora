@@ -81,11 +81,19 @@ const Duration downloadTickInterval = Duration(milliseconds: 500);
 /// tests se sustituye por un planificador que no dispara nada, y el test
 /// llama a [DownloadsController.advanceSimulatedProgress] directamente
 /// para tener control total y determinista del avance.
+///
+/// Devuelve cómo pararlo. Es un pulso periódico: sin cancelador seguiría
+/// latiendo después de desecharse el controlador (y llamando a un `Notifier`
+/// muerto) en cada hot restart y en cada test que no lo sustituya.
 typedef DownloadTickScheduler =
-    void Function(Duration interval, void Function() onTick);
+    void Function() Function(Duration interval, void Function() onTick);
 
-void realDownloadTickScheduler(Duration interval, void Function() onTick) {
-  Timer.periodic(interval, (_) => onTick());
+void Function() realDownloadTickScheduler(
+  Duration interval,
+  void Function() onTick,
+) {
+  final Timer timer = Timer.periodic(interval, (_) => onTick());
+  return timer.cancel;
 }
 
 final Provider<DownloadTickScheduler> downloadTickSchedulerProvider =
@@ -192,9 +200,11 @@ class DownloadsController extends Notifier<DownloadsState> {
     // Arranca el pulso de progreso simulado. En producción, un `Timer`
     // real; en tests, el override de `downloadTickSchedulerProvider` no
     // dispara nada y el test llama a `advanceSimulatedProgress` a mano.
-    ref.read(downloadTickSchedulerProvider)(
-      downloadTickInterval,
-      advanceSimulatedProgress,
+    ref.onDispose(
+      ref.read(downloadTickSchedulerProvider)(
+        downloadTickInterval,
+        advanceSimulatedProgress,
+      ),
     );
     return DownloadsState(
       requests: ref.read(initialDownloadRequestsProvider),

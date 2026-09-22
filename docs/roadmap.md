@@ -20,6 +20,11 @@ Deliver a navigable visual client based on the two approved designs.
 
 **Gate:** visual/navigation acceptance. No real backend required.
 
+Status (2026-09-22): `M0` = `READY_FOR_OWNER_TEST`, `UI_GATE` = `PENDING`. The
+owner approved the mobile look on 2026-09-22; the desktop shell is rebuilt and
+the acceptance script is `docs/specifications/m0-owner-test-package.md`. Phase 2
+does not start until the owner answers that script with an explicit approval.
+
 ## Phase 2 — Search foundation
 
 Design search domain based on what was verified in Downtify. Use adapters and mock API first, then server contract.

@@ -23,7 +23,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         downloadTickSchedulerProvider.overrideWithValue(
-          (Duration interval, void Function() onTick) {},
+          (Duration interval, void Function() onTick) => () {},
         ),
         // Las reglas se prueban desde una lista vacía, no desde la semilla
         // del mock.
@@ -483,5 +483,29 @@ void main() {
       expect(progressA.downloading, greaterThan(0));
       expect(progressB.downloading, greaterThan(0));
     });
+  });
+
+  test('el pulso de progreso se para al desecharse el controlador', () {
+    // Sin esto, el `Timer.periodic` real seguiría latiendo tras cada hot
+    // restart y llamaría a `advanceSimulatedProgress` sobre un `Notifier`
+    // ya desechado.
+    bool cancelled = false;
+    final ProviderContainer isolated = ProviderContainer(
+      overrides: [
+        downloadTickSchedulerProvider.overrideWithValue(
+          (Duration interval, void Function() onTick) => () {
+            cancelled = true;
+          },
+        ),
+        initialDownloadRequestsProvider.overrideWithValue(
+          const <DownloadRequest>[],
+        ),
+      ],
+    );
+    isolated.read(downloadsControllerProvider);
+    expect(cancelled, isFalse);
+
+    isolated.dispose();
+    expect(cancelled, isTrue);
   });
 }

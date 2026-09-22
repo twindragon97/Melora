@@ -35,7 +35,7 @@ ProviderContainer _signedIn() {
       // terminar el test.
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
-      downloadTickSchedulerProvider.overrideWithValue((_, _) {}),
+      downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
     ],
   );
   container

@@ -86,7 +86,7 @@ void main() {
         ),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-        downloadTickSchedulerProvider.overrideWithValue((_, _) {}),
+        downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
       ],
     );

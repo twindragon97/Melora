@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/routing/navigate.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
@@ -67,7 +68,7 @@ class _PlaylistCreateScreenState extends ConsumerState<PlaylistCreateScreen> {
           description: _description.text.trim(),
         );
     ref.read(toastControllerProvider.notifier).show(AppStrings.playlistCreated);
-    context.go(Routes.playlist(created.id));
+    replaceCurrentScreen(context, ref, Routes.playlist(created.id));
   }
 
   @override
@@ -304,7 +305,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
             ref
                 .read(toastControllerProvider.notifier)
                 .show(AppStrings.playlistDeleted);
-            context.go(Routes.libraryPlaylists);
+            replaceCurrentScreen(context, ref, Routes.libraryPlaylists);
           },
         ),
         SheetRow(

@@ -15,7 +15,7 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         downloadTickSchedulerProvider.overrideWithValue(
-          (Duration interval, void Function() onTick) {},
+          (Duration interval, void Function() onTick) => () {},
         ),
       ],
     );

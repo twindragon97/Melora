@@ -186,4 +186,22 @@ void main() {
     expect(after.playingFromLabel, before.playingFromLabel);
     expect(state().currentTrackId, 'track-all-dead-all-dead');
   });
+
+  test('una pista fuera del catálogo no programa ticks', () {
+    // Duración cero: el primer tick ya cumpliría `position >= duration`, y
+    // con `RepeatMode.one` eso era un bucle infinito a 1 Hz.
+    controller()
+      ..cycleRepeat()
+      ..cycleRepeat();
+    expect(state().repeat, RepeatMode.one);
+    controller().playTrack('track-que-no-existe');
+
+    expect(state().duration, Duration.zero);
+
+    scheduler.elapse();
+    scheduler.elapse();
+
+    expect(state().position, Duration.zero);
+    expect(state().currentTrackId, 'track-que-no-existe');
+  });
 }

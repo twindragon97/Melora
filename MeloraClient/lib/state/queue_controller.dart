@@ -147,6 +147,12 @@ class QueueController extends Notifier<QueueState> {
   /// Quita la pista en [index]. Si es la pista actual, el índice pasa a
   /// apuntar a la que ocupa su lugar (la que era la siguiente), salvo que
   /// fuera la última, en cuyo caso ya no queda pista actual.
+  ///
+  /// Ojo con esa rama: la cola cambia de "pista actual" pero el reproductor
+  /// no se entera, así que quien la use sobre la pista que suena tiene que
+  /// decirle además al reproductor qué hacer. Por eso la pantalla de cola
+  /// solo ofrece quitar entradas de "Next up" (`queue_screen.dart`, y el
+  /// panel derecho de escritorio), nunca la que está sonando.
   void removeAt(int index) {
     if (index < 0 || index >= state.trackIds.length) {
       return;

@@ -39,9 +39,10 @@ class MobileShell extends ConsumerWidget {
 
   final StatefulNavigationShell navigationShell;
 
-  /// Las cinco pestañas. Cada una se dibuja con una forma geométrica, no con un
-  /// icono: el prototipo usa un contorno de 18 px con un radio distinto por
-  /// pestaña (M:L1406), y la activa se rellena con degradado.
+  /// Las cinco pestañas. El prototipo dibuja cada una como un contorno
+  /// geométrico (M:L1406); aquí se sustituyeron por iconos reconocibles a
+  /// petición del owner, conservando lo que sí comunica la selección: contorno
+  /// blanco, y relleno de degradado en la pestaña activa.
   static const List<_MobileTab> _tabs = <_MobileTab>[
     _MobileTab(AppStrings.navHome, NavGlyph.home),
     _MobileTab(AppStrings.navSearch, NavGlyph.search),
