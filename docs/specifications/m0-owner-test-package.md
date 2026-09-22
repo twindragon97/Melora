@@ -125,7 +125,8 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | # | Qué hacer | Qué debe pasar |
 |---|---|---|
 | F-1 | Abrir Library | Pestañas de Playlists, Álbumes, Artistas, Liked e Historial; los contadores son **tuyos**, no de la instancia (`D-03`) |
-| F-2 | Crear una playlist nueva y añadirle canciones | Aparece en Library y en la barra lateral de escritorio |
+| F-2 | Crear una playlist nueva y añadirle canciones | Se abre el formulario (nombre y descripción), y al crearla se ve la playlist nueva; aparece en Library y en la barra lateral de escritorio |
+| F-2b | Justo después de crearla, pulsar "atrás" | Vuelve al índice de playlists, no a Home |
 | F-3 | Editar una playlist existente y reordenar/quitar canciones | Los cambios se ven al instante en la pantalla de la playlist |
 | F-4 | Abrir Downloads | Aparecen tus peticiones, incluidas las que el catálogo ya te atribuía, con su estado |
 | F-5 | Mirar una descarga en curso | Progreso que avanza y estado coherente; la calidad se muestra como Alta/Media/Baja, nunca en porcentaje (`D-33`) |
@@ -154,6 +155,7 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | # | Qué hacer | Qué debe pasar |
 |---|---|---|
 | G-6 | Pegar `https://open.spotify.com/playlist/37i9dQZF1DX82Gpe9CVsdC` en el buscador | Ofrece importar la playlist en vez de buscarla como texto |
+| G-6b | En Android, entrar a importar desde Library → Playlists y volver atrás | Vuelve a Playlists, sin saltar a la pestaña de Search |
 | G-7 | Continuar con la importación | Vista previa con nombre, autor y número de canciones antes de confirmar nada |
 | G-8 | Confirmar la importación | Progreso canción a canción y, al final, un resumen con encontradas, ya presentes, pendientes, necesitan elección y fallidas |
 | G-9 | Importar con "descargar lo que falte" desactivado | No encola descargas: solo crea la playlist con lo que ya hay |
@@ -176,6 +178,7 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | H-8 | Estados de demostración → Conexión → recorrer las fases | La app refleja cada fase de conexión |
 | H-9 | Estados de demostración → "Restablecer" | Todo vuelve al estado inicial de la demo |
 | H-10 | Ajustes → Cerrar sesión | Vuelve al onboarding; al entrar otra vez, la app está como al principio |
+| H-10b | Antes de cerrar sesión, marcar un favorito y poner algo a sonar; cerrar sesión y volver a entrar | No queda rastro de lo anterior: ni el favorito nuevo, ni lo que sonaba, ni la última búsqueda (`D-03`, `D-83`) |
 | H-11 | Buscar texto en inglés a medio traducir o etiquetas sueltas | Todo el texto visible debe estar en `AppStrings`; anota cualquier cadena que se vea rara o cortada |
 
 ---
@@ -203,10 +206,10 @@ Mientras no llegue un **APROBADO** explícito, M1 no empieza.
 En el commit de entrega:
 
 - `flutter analyze` — sin avisos.
-- `flutter test` — 391 pruebas en verde, incluidas las de navegación que
+- `flutter test` — 403 pruebas en verde, incluidas las de navegación que
   comprueban que **todas** las rutas de los dos shells abren su pantalla.
-- Revisión de código de M0 — ver el apartado correspondiente en
-  `m0-visual-rework.md`.
+- Revisión de código de M0 — hallazgos y qué se hizo con cada uno en
+  `m0-visual-rework.md` §7.
 
 Ninguna de esas pruebas sustituye a este guion: cubren lógica y estructura, no
 la sensación de usar la app.
