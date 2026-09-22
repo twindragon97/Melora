@@ -78,7 +78,9 @@ class AlbumScreen extends ConsumerWidget {
           icon: isSaved
               ? Icons.library_add_check_rounded
               : Icons.library_add_outlined,
-          tooltip: isSaved ? AppStrings.albumRemove : AppStrings.albumSave,
+          // Activo, dice el estado ("Saved"): en escritorio es la etiqueta del
+          // botón y un botón resaltado que dijera "Remove" confundiría.
+          tooltip: isSaved ? AppStrings.albumSavedState : AppStrings.albumSave,
           active: isSaved,
           onPressed: () {
             ref

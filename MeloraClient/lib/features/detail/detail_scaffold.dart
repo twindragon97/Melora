@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
@@ -45,6 +46,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
+import 'detail_desktop.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
 /// usuario actual ya aplicado.
@@ -85,7 +87,7 @@ TrackList buildDetailTrackList(
 
 /// Botón cuadrado de 50 px del hero (M:L341-342): Shuffle, Download all y las
 /// acciones que añadieron las decisiones (guardar álbum, seguir, editar…).
-class HeroSquareButton extends StatelessWidget {
+class HeroSquareButton extends ConsumerWidget {
   const HeroSquareButton({
     required this.icon,
     required this.tooltip,
@@ -107,8 +109,17 @@ class HeroSquareButton extends StatelessWidget {
   final String? disabledReason;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final bool enabled = onPressed != null;
+    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
+      return DesktopHeroButton(
+        icon: icon,
+        label: tooltip,
+        onPressed: onPressed,
+        active: active,
+        disabledReason: disabledReason,
+      );
+    }
     return Tooltip(
       message: enabled ? tooltip : (disabledReason ?? tooltip),
       triggerMode: enabled
@@ -194,6 +205,20 @@ class DetailScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
+      return DesktopDetailView(
+        list: list,
+        kicker: kicker,
+        meta: meta,
+        coverArtwork: coverArtwork,
+        coverGradientKey: coverGradientKey,
+        coverInitials: coverInitials,
+        circleCover: circleCover,
+        extraButtons: extraButtons,
+        extraSections: extraSections,
+        emptyMessage: emptyMessage,
+      );
+    }
     final String? nowPlaying = ref
         .watch(playbackControllerProvider)
         .currentTrackId;

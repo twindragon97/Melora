@@ -33,7 +33,6 @@ import '../../state/playback_controller.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
-import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
@@ -42,6 +41,7 @@ import '../../ui/loading_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
+import '../common/desktop_tiles.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
 
@@ -380,7 +380,7 @@ class _Results extends ConsumerWidget {
             runSpacing: 18,
             children: <Widget>[
               for (final Artist artist in artists)
-                _ArtistTile(
+                DesktopArtistTile(
                   name: artist.name,
                   artworkId: artist.artworkId,
                   onTap: () => context.go(Routes.artist(artist.id)),
@@ -396,7 +396,7 @@ class _Results extends ConsumerWidget {
             gap: 16,
             children: <Widget>[
               for (final Album album in albums)
-                _AlbumTile(
+                DesktopAlbumTile(
                   album: album,
                   onTap: () => context.go(Routes.album(album.id)),
                 ),
@@ -469,105 +469,6 @@ class _Block extends StatelessWidget {
         const SizedBox(height: 14),
         child,
       ],
-    );
-  }
-}
-
-/// Artista en círculo de 108 px (D:L529-533).
-class _ArtistTile extends ConsumerWidget {
-  const _ArtistTile({
-    required this.name,
-    required this.artworkId,
-    required this.onTap,
-  });
-
-  final String name;
-  final String artworkId;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Hoverable(
-      onTap: onTap,
-      builder: (bool hovered) => SizedBox(
-        width: 108,
-        child: Column(
-          children: <Widget>[
-            Opacity(
-              opacity: hovered ? 0.88 : 1,
-              child: ArtworkImage(
-                artwork: ref
-                    .read(catalogControllerProvider.notifier)
-                    .artworkOf(artworkId),
-                fallbackText: name,
-                size: 108,
-                circle: true,
-                initialsFontSize: 26,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.listTitle.copyWith(
-                fontSize: 12.5,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Álbum en rejilla de 160 px (D:L514-519).
-class _AlbumTile extends ConsumerWidget {
-  const _AlbumTile({required this.album, required this.onTap});
-
-  final Album album;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Hoverable(
-      onTap: onTap,
-      builder: (bool hovered) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) =>
-                Opacity(
-                  opacity: hovered ? 0.88 : 1,
-                  child: ArtworkImage(
-                    artwork: ref
-                        .read(catalogControllerProvider.notifier)
-                        .artworkOf(album.artworkId),
-                    fallbackText: album.title,
-                    size: constraints.maxWidth,
-                    radius: BorderRadius.circular(13),
-                    initialsFontSize: 30,
-                  ),
-                ),
-          ),
-          const SizedBox(height: 9),
-          Text(
-            album.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.cardTitle.copyWith(fontSize: 13),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            album.artistName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.caption.copyWith(fontSize: 11.5),
-          ),
-        ],
-      ),
     );
   }
 }

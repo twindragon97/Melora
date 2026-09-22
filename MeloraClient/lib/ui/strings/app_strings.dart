@@ -343,7 +343,7 @@ abstract final class AppStrings {
   static const String albumShuffle = 'Shuffle';
   static const String albumDownloadAll = 'Download all';
   static const String albumSave = 'Save album';
-  static const String albumRemove = 'Remove';
+  static const String albumSavedState = 'Saved';
   static const String albumNotFound = 'This album could not be found';
   static const String albumSaved = 'Saved to your library';
   static const String albumRemoved = 'Removed from your library';
@@ -369,7 +369,7 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String artistFollow = 'Follow';
-  static const String artistUnfollow = 'Unfollow';
+  static const String artistFollowingState = 'Following';
   static const String artistTopTracks = 'Popular';
   static const String artistDiscography = 'Discography';
   static const String artistSimilarArtists = 'Fans also like';

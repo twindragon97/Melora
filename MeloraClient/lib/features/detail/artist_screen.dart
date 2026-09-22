@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
@@ -31,6 +32,8 @@ import '../../ui/artist_card.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/desktop_page.dart';
+import '../common/desktop_tiles.dart';
 import '../common/page_layout.dart';
 import 'detail_scaffold.dart';
 
@@ -90,7 +93,7 @@ class ArtistScreen extends ConsumerWidget {
               ? Icons.how_to_reg_rounded
               : Icons.person_add_alt_1_outlined,
           tooltip: isFollowed
-              ? AppStrings.artistUnfollow
+              ? AppStrings.artistFollowingState
               : AppStrings.artistFollow,
           active: isFollowed,
           onPressed: () {
@@ -116,20 +119,42 @@ class ArtistScreen extends ConsumerWidget {
 }
 
 /// Carrusel "Albums" (M:L365-378): tarjetas de 126 px con el año debajo.
-class _Albums extends StatelessWidget {
+class _Albums extends ConsumerWidget {
   const _Albums({required this.artist, required this.catalog});
 
   final Artist artist;
   final CatalogController catalog;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final List<Album> albums = <Album>[
       for (final String id in artist.albumIds)
         if (catalog.albumById(id) != null) catalog.albumById(id)!,
     ];
     if (albums.isEmpty) {
       return const SizedBox.shrink();
+    }
+    // Escritorio (D:L510-521): rejilla de 160 px con el año debajo.
+    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const DesktopSectionTitle(title: AppStrings.artistDiscography),
+          const SizedBox(height: 14),
+          DesktopGrid(
+            minTileWidth: 160,
+            gap: 16,
+            children: <Widget>[
+              for (final Album album in albums)
+                DesktopAlbumTile(
+                  album: album,
+                  subtitle: '${album.year}',
+                  onTap: () => context.go(Routes.album(album.id)),
+                ),
+            ],
+          ),
+        ],
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,20 +184,42 @@ class _Albums extends StatelessWidget {
 }
 
 /// Carrusel "Similar artists" (M:L380-392): círculos de 96 px.
-class _SimilarArtists extends StatelessWidget {
+class _SimilarArtists extends ConsumerWidget {
   const _SimilarArtists({required this.artist, required this.catalog});
 
   final Artist artist;
   final CatalogController catalog;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final List<Artist> similar = <Artist>[
       for (final String id in artist.similarArtistIds)
         if (catalog.artistById(id) != null) catalog.artistById(id)!,
     ];
     if (similar.isEmpty) {
       return const SizedBox.shrink();
+    }
+    // Escritorio (D:L524-536): círculos de 108 px.
+    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const DesktopSectionTitle(title: AppStrings.artistSimilarArtists),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 18,
+            runSpacing: 18,
+            children: <Widget>[
+              for (final Artist other in similar)
+                DesktopArtistTile(
+                  name: other.name,
+                  artworkId: other.artworkId,
+                  onTap: () => context.go(Routes.artist(other.id)),
+                ),
+            ],
+          ),
+        ],
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

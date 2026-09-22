@@ -13,16 +13,25 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/common/placeholder_screen.dart';
+import '../../features/admin/admin_screen.dart';
+import '../../features/detail/album_screen.dart';
+import '../../features/detail/artist_screen.dart';
+import '../../features/detail/playlist_screen.dart';
 import '../../features/downloads/desktop_downloads_screen.dart';
+import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
+import '../../features/lastfm/lastfm_screen.dart';
+import '../../features/library/library_hub_screen.dart';
+import '../../features/library/library_index_screens.dart';
 import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/desktop_onboarding_frame.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/onboarding/splash_screen.dart';
+import '../../features/playlists/playlist_editor_screen.dart';
+import '../../features/settings/settings_screen.dart';
 import '../../features/shell/desktop_shell.dart';
-import '../../ui/strings/app_strings.dart';
+import '../../features/spotify_import/spotify_import_screen.dart';
 import 'routes.dart';
 
 /// Historial de navegación de escritorio: una lista de ubicaciones y un
@@ -40,7 +49,7 @@ class DesktopHistoryState {
 
 /// Notifier del historial. [recordLocation] se llama cada vez que
 /// `DesktopShell` recibe una ubicación nueva de `go_router` (venga de un
-/// enlace del sidebar, de un `PlaceholderScreen` o de un deep link);
+/// enlace del sidebar, de una pantalla o de un deep link);
 /// [back]/[forward] mueven el índice sin volver a registrar la ubicación a
 /// la que se llega, para no confundir "ir hacia atrás" con "navegar a un
 /// sitio nuevo" (lo que rompería la pila de "adelante").
@@ -120,95 +129,56 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.library,
-            builder: (_, _) => const PlaceholderScreen(
-              title: AppStrings.libraryTitle,
-              links: <PlaceholderLink>[
-                PlaceholderLink(
-                  AppStrings.libraryPlaylists,
-                  Routes.libraryPlaylists,
-                ),
-                PlaceholderLink(AppStrings.libraryAlbums, Routes.libraryAlbums),
-                PlaceholderLink(
-                  AppStrings.libraryArtists,
-                  Routes.libraryArtists,
-                ),
-                PlaceholderLink(
-                  AppStrings.libraryLikedSongs,
-                  Routes.libraryLiked,
-                ),
-                PlaceholderLink(
-                  AppStrings.libraryHistory,
-                  Routes.libraryHistory,
-                ),
-              ],
-            ),
+            builder: (_, _) => const LibraryHubScreen(),
           ),
           GoRoute(
             path: Routes.libraryPlaylists,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.libraryPlaylists),
+            builder: (_, _) => const LibraryPlaylistsScreen(),
           ),
           GoRoute(
             path: Routes.libraryAlbums,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.libraryAlbums),
+            builder: (_, _) => const LibraryAlbumsScreen(),
           ),
           GoRoute(
             path: Routes.libraryArtists,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.libraryArtists),
+            builder: (_, _) => const LibraryArtistsScreen(),
           ),
           GoRoute(
             path: Routes.libraryLiked,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.libraryLikedSongs),
+            builder: (_, _) => const LikedSongsScreen(),
           ),
           GoRoute(
             path: Routes.libraryHistory,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.libraryHistory),
+            builder: (_, _) => const HistoryScreen(),
           ),
           GoRoute(
             path: Routes.playlistNew,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.createPlaylist),
+            builder: (_, _) => const PlaylistCreateScreen(),
           ),
           GoRoute(
             path: Routes.playlistEditPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.screenTitleEditPlaylist} '
-                  '${state.pathParameters['id']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                PlaylistEditScreen(playlistId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: Routes.albumPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.screenTitleAlbum} ${state.pathParameters['id']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                AlbumScreen(albumId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: Routes.artistPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.screenTitleArtist} ${state.pathParameters['id']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                ArtistScreen(artistId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: Routes.playlistPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.screenTitlePlaylist} '
-                  '${state.pathParameters['id']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                PlaylistScreen(playlistId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: Routes.mixPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.screenTitleMix} ${state.pathParameters['id']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                MixScreen(mixId: state.pathParameters['id']!),
           ),
           GoRoute(
             path: Routes.downloads,
@@ -216,53 +186,35 @@ GoRouter buildDesktopRouter() {
           ),
           GoRoute(
             path: Routes.downloadsPickPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.needsPickTitle} '
-                  '${state.pathParameters['requestId']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                NeedsPickScreen(trackId: state.pathParameters['requestId']!),
           ),
           GoRoute(
             path: Routes.settings,
-            builder: (_, _) => const PlaceholderScreen(
-              title: AppStrings.navSettings,
-              links: <PlaceholderLink>[
-                PlaceholderLink(
-                  AppStrings.lastFmTitle,
-                  Routes.settingsLinkedAccountsLastFm,
-                ),
-              ],
-            ),
+            builder: (_, _) => const SettingsScreen(),
           ),
           GoRoute(
             path: Routes.settingsLinkedAccountsLastFm,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.lastFmTitle),
+            builder: (_, _) => const LastFmScreen(),
           ),
           GoRoute(
             path: Routes.settingsSectionPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.navSettings} · '
-                  '${state.pathParameters['section']}',
+            builder: (_, GoRouterState state) => SettingsSectionScreen(
+              section: state.pathParameters['section']!,
             ),
           ),
           GoRoute(
             path: Routes.admin,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.navAdmin),
+            builder: (_, _) => const AdminScreen(section: 'index'),
           ),
           GoRoute(
             path: Routes.adminSectionPattern,
-            builder: (_, GoRouterState state) => PlaceholderScreen(
-              title:
-                  '${AppStrings.navAdmin} · ${state.pathParameters['section']}',
-            ),
+            builder: (_, GoRouterState state) =>
+                AdminScreen(section: state.pathParameters['section']!),
           ),
           GoRoute(
             path: Routes.importSpotify,
-            builder: (_, _) =>
-                const PlaceholderScreen(title: AppStrings.spotifyImportTitle),
+            builder: (_, _) => const SpotifyImportScreen(),
           ),
         ],
       ),
