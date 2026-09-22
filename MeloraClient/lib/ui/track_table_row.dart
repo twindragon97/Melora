@@ -1,31 +1,43 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_spacing.dart';
+import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
-import 'equalizer_bars.dart';
+import 'artwork_image.dart';
+import 'hoverable.dart';
 import 'state_chip.dart';
 import 'strings/app_strings.dart';
-import 'track_row.dart' show primaryTrackActionFor, trackActionLabel;
+import 'track_row.dart' show primaryTrackActionFor;
 
-/// Fila de pista tabular: la presentación de desktop.
+/// Columnas de la fila de pista de escritorio.
+///
+/// - [full]: la tabla del detalle (D:L444-452): `#`, título, álbum, estado,
+///   duración y acción.
+/// - [compact]: "Quick picks" de Home (D:L151): sin álbum y más estrecha.
+enum TrackTableLayout { full, compact }
+
+/// Fila de pista de escritorio, copiada del prototipo (D:L448-501).
 ///
 /// No es la fila de móvil estirada: es una fila de tabla con columnas
-/// alineadas (`#`, título + artista, álbum, estado, duración, acción, ♥ y,
-/// solo si se pasa [onCancel], ✕), con estado `hover` visible como el resto
-/// de los elementos interactivos de desktop.
-class TrackTableRow extends StatefulWidget {
+/// alineadas bajo [TrackTableHeader] y estado de hover.
+///
+/// La columna de estado enseña la barra de progreso mientras descarga y un
+/// chip en el resto de estados; lo que ya está en el servidor no lleva
+/// etiqueta. La última columna es la acción que necesita la pista
+/// ("Download", "Try again", "Choose") o, si no necesita ninguna, el corazón.
+/// El clic derecho abre el menú de acciones (`D-11`).
+class TrackTableRow extends StatelessWidget {
   const TrackTableRow({
     required this.index,
     required this.item,
     required this.isNowPlaying,
+    this.layout = TrackTableLayout.full,
     this.onTap,
     this.onAction,
-    this.onSecondaryTap,
+    this.onContextMenu,
     this.onCancel,
     super.key,
   });
@@ -33,88 +45,89 @@ class TrackTableRow extends StatefulWidget {
   final int index;
   final TrackListItem item;
   final bool isNowPlaying;
+  final TrackTableLayout layout;
   final VoidCallback? onTap;
 
   /// Cubre tanto la acción protagonista de la fila como `like`/`unlike` del
   /// corazón.
   final ValueChanged<TrackAction>? onAction;
 
-  /// Menú contextual con clic derecho (`D-11`).
-  final VoidCallback? onSecondaryTap;
+  /// Menú contextual con clic derecho (`D-11`); recibe dónde se hizo el clic
+  /// para abrir el menú ahí.
+  final ValueChanged<Offset>? onContextMenu;
 
   /// `null` oculta la columna ✕: solo la pantalla de descargas la pasa.
   final VoidCallback? onCancel;
 
-  @override
-  State<TrackTableRow> createState() => _TrackTableRowState();
-}
-
-class _TrackTableRowState extends State<TrackTableRow> {
-  bool _isHovered = false;
+  bool get _isCompact => layout == TrackTableLayout.compact;
 
   @override
   Widget build(BuildContext context) {
-    final TrackListItem item = widget.item;
-    final TrackAction? primaryAction = primaryTrackActionFor(item);
-    final bool isLiked = item.track.isLiked;
+    final Availability availability = item.availability;
+    final bool dimmed =
+        availability == Availability.notAvailable ||
+        availability == Availability.failed;
 
-    return MouseRegion(
-      onEnter: (PointerEnterEvent event) => setState(() => _isHovered = true),
-      onExit: (PointerExitEvent event) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onSecondaryTap: widget.onSecondaryTap,
+    return Hoverable(
+      onTap: onTap,
+      builder: (bool hovered) => GestureDetector(
+        onSecondaryTapUp: onContextMenu == null
+            ? null
+            : (TapUpDetails details) => onContextMenu!(details.globalPosition),
         child: Container(
-          color: _isHovered ? AppColors.surfaceRaised : null,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
+          constraints: BoxConstraints(minHeight: _isCompact ? 56 : 58),
+          padding: EdgeInsets.symmetric(horizontal: _isCompact ? 8 : 12),
+          decoration: BoxDecoration(
+            color: hovered ? const Color(0x0DFFFFFF) : null,
+            borderRadius: BorderRadius.circular(_isCompact ? 10 : 11),
           ),
           child: Row(
             children: <Widget>[
               SizedBox(
-                width: AppSpacing.trackTableIndexColumnWidth,
-                child: _indexOrEqualizer(item),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(flex: 3, child: _titleAndArtist(item)),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
+                width: _isCompact ? 26 : 34,
                 child: Text(
-                  item.track.albumName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.rowSubtitle,
+                  '$index',
+                  textAlign: TextAlign.right,
+                  style: AppTypography.rowTrailing.copyWith(
+                    fontSize: 12.5,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: StateChip(
-                  availability: item.availability,
-                  shell: MeloraShell.desktop,
+              _gap,
+              Expanded(child: _titleCell(dimmed)),
+              if (!_isCompact) ...<Widget>[
+                _gap,
+                SizedBox(
+                  width: 190,
+                  child: Text(
+                    item.track.albumName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 12,
+                      color: AppColors.textFaint,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.md),
+              ],
+              _gap,
+              SizedBox(width: _isCompact ? 116 : 170, child: _stateCell()),
+              _gap,
               SizedBox(
-                width: AppSpacing.trackTableDurationColumnWidth,
+                width: _isCompact ? 48 : 60,
                 child: Text(
                   AppStrings.trackDurationLabel(item.duration),
-                  style: AppTypography.rowSubtitle,
+                  textAlign: TextAlign.right,
+                  style: AppTypography.rowTrailing.copyWith(
+                    fontSize: 12,
+                    color: AppColors.textFaint,
+                  ),
                 ),
               ),
-              SizedBox(
-                width: AppSpacing.trackTableActionColumnWidth,
-                child: _actionCell(primaryAction),
-              ),
-              SizedBox(
-                width: AppSpacing.trackTableIconColumnWidth,
-                child: _heartCell(isLiked),
-              ),
-              if (widget.onCancel != null)
-                SizedBox(
-                  width: AppSpacing.trackTableIconColumnWidth,
-                  child: _cancelCell(),
-                ),
+              _gap,
+              _actionCell(),
+              if (onCancel != null) ...<Widget>[_gap, _cancelCell()],
             ],
           ),
         ),
@@ -122,100 +135,236 @@ class _TrackTableRowState extends State<TrackTableRow> {
     );
   }
 
-  Widget _indexOrEqualizer(TrackListItem item) {
-    if (widget.isNowPlaying) {
-      return EqualizerBars(
-        isAnimating: item.playbackState == PlaybackState.playing,
-      );
-    }
-    return Text('${widget.index}', style: AppTypography.rowSubtitle);
-  }
+  SizedBox get _gap => SizedBox(width: _isCompact ? 10 : 14);
 
-  Widget _titleAndArtist(TrackListItem item) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+  Widget _titleCell(bool dimmed) {
+    final Color titleColor = isNowPlaying
+        ? AppColors.blueLight
+        : item.availability == Availability.notAvailable
+        ? AppColors.textSecondary
+        : AppColors.textPrimary;
+    return Row(
       children: <Widget>[
-        Text(
-          item.track.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.rowTitle.copyWith(
-            color: widget.isNowPlaying ? AppColors.blue : null,
-          ),
+        ArtworkImage(
+          artwork: item.artwork,
+          fallbackText: item.track.albumName,
+          size: _isCompact ? 40 : 42,
+          radius: BorderRadius.circular(_isCompact ? 8 : 9),
+          initialsFontSize: _isCompact ? 12.5 : 13,
+          gloss: CoverGloss.none,
+          dimmed: dimmed,
+          nowPlaying: isNowPlaying,
+          isPlaying: item.playbackState == PlaybackState.playing,
         ),
-        Text(
-          item.track.artistName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.rowSubtitle,
+        SizedBox(width: _isCompact ? 11 : 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                item.track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.rowTitle.copyWith(
+                  fontSize: _isCompact ? 13.5 : 14,
+                  color: titleColor,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                item.track.artistName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.caption.copyWith(
+                  fontSize: _isCompact ? 11.5 : 12,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _actionCell(TrackAction? action) {
-    if (action == null) {
+  Widget _stateCell() {
+    final Availability availability = item.availability;
+    if (availability == Availability.available) {
       return const SizedBox.shrink();
     }
-    return IconButton(
-      onPressed: widget.onAction == null
-          ? null
-          : () => widget.onAction!(action),
-      tooltip: trackActionLabel(action),
-      color: AppColors.colorForAvailability(widget.item.availability),
-      icon: Icon(_iconForAction(action)),
+    final DownloadProgress? progress = item.downloadProgress;
+    if (availability == Availability.downloading && progress != null) {
+      final double fraction = (progress.percent ?? 0).clamp(0.0, 1.0);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: Container(
+              height: 4,
+              color: const Color(0x17FFFFFF),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: fraction,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.progressCyan,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            AppStrings.desktopDownloadMeta(progress),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.downloadMeta.copyWith(
+              fontSize: 10.5,
+              color: AppColors.blueLight,
+            ),
+          ),
+        ],
+      );
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: StateChip(availability: availability, shell: MeloraShell.desktop),
     );
   }
 
-  Widget _heartCell(bool isLiked) {
-    final TrackAction likeAction = isLiked
-        ? TrackAction.unlike
-        : TrackAction.like;
-    return IconButton(
-      onPressed: widget.onAction == null
-          ? null
-          : () => widget.onAction!(likeAction),
-      tooltip: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
-      color: isLiked ? AppColors.pink : AppColors.textMuted,
-      icon: Icon(isLiked ? Icons.favorite : Icons.favorite_border),
+  Widget _actionCell() {
+    final TrackAction? action = primaryTrackActionFor(item);
+    final double width = _isCompact ? 34 : 44;
+    final Widget? pill = switch (action) {
+      TrackAction.download => _Pill(
+        label: AppStrings.actionDownload,
+        gradient: AppGradients.actionCyan,
+        onTap: () => onAction?.call(TrackAction.download),
+      ),
+      TrackAction.retryDownload => _Pill(
+        label: AppStrings.actionRetryDownload,
+        color: AppColors.error.withValues(alpha: 0.9),
+        onTap: () => onAction?.call(TrackAction.retryDownload),
+      ),
+      TrackAction.choosePick => _Pill(
+        label: AppStrings.rowActionChoose,
+        color: AppColors.violet,
+        onTap: () => onAction?.call(TrackAction.choosePick),
+      ),
+      _ => null,
+    };
+    if (pill != null) {
+      // La píldora puede ser más ancha que la columna: sobresale hacia la
+      // izquierda, sobre el hueco de la duración, como en el prototipo.
+      return SizedBox(
+        width: width,
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          maxWidth: 140,
+          child: pill,
+        ),
+      );
+    }
+    final bool isLiked = item.track.isLiked;
+    return SizedBox(
+      width: width,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Tooltip(
+          message: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
+          child: Hoverable(
+            onTap: () =>
+                onAction?.call(isLiked ? TrackAction.unlike : TrackAction.like),
+            builder: (bool hovered) => Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: hovered ? const Color(0x14FFFFFF) : null,
+              ),
+              child: Icon(
+                isLiked
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                size: 15,
+                color: isLiked ? AppColors.pink : AppColors.textFaint,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
   Widget _cancelCell() {
-    return IconButton(
-      onPressed: widget.onCancel,
-      tooltip: AppStrings.downloadsCancelRequest,
-      color: AppColors.textMuted,
-      icon: const Icon(Icons.close),
+    return Tooltip(
+      message: AppStrings.downloadsCancelRequest,
+      child: Hoverable(
+        onTap: onCancel,
+        builder: (bool hovered) => Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: hovered
+                ? AppColors.tint(AppColors.error, 0.2)
+                : const Color(0x0DFFFFFF),
+          ),
+          child: Icon(
+            Icons.close,
+            size: 13,
+            color: hovered ? AppColors.errorLight : AppColors.textMuted,
+          ),
+        ),
+      ),
     );
   }
+}
 
-  IconData _iconForAction(TrackAction action) {
-    switch (action) {
-      case TrackAction.play:
-        return Icons.play_arrow;
-      case TrackAction.retryDownload:
-        return Icons.refresh;
-      case TrackAction.choosePick:
-        return Icons.tune;
-      case TrackAction.cancelDownload:
-        // Deliberadamente distinto de `Icons.close`: ese glifo está
-        // reservado a la columna ✕ de `onCancel` (cancelación de la
-        // solicitud de descarga en la pantalla de descargas), que es una
-        // función aparte de esta acción por fila (`D-82`).
-        return Icons.cancel_outlined;
-      case TrackAction.download:
-        return Icons.download;
-      case TrackAction.playNext:
-      case TrackAction.addToQueue:
-      case TrackAction.addToPlaylist:
-      case TrackAction.like:
-      case TrackAction.unlike:
-      case TrackAction.goToAlbum:
-      case TrackAction.goToArtist:
-      case TrackAction.reprioritise:
-        return Icons.more_horiz;
-    }
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.onTap,
+    this.gradient,
+    this.color,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final Gradient? gradient;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Hoverable(
+      onTap: onTap,
+      builder: (bool hovered) => Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: gradient,
+          color: color,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        foregroundDecoration: hovered
+            ? BoxDecoration(
+                color: const Color(0x1FFFFFFF),
+                borderRadius: BorderRadius.circular(99),
+              )
+            : null,
+        child: Text(
+          label,
+          style: AppTypography.buttonSmall.copyWith(
+            fontSize: 11,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
   }
 }

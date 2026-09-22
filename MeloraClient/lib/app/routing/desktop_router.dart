@@ -14,6 +14,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/common/placeholder_screen.dart';
+import '../../features/home/desktop_home_screen.dart';
+import '../../features/onboarding/connect_screen.dart';
+import '../../features/onboarding/desktop_onboarding_frame.dart';
+import '../../features/onboarding/login_screen.dart';
 import '../../features/onboarding/splash_screen.dart';
 import '../../features/shell/desktop_shell.dart';
 import '../../ui/strings/app_strings.dart';
@@ -94,21 +98,11 @@ GoRouter buildDesktopRouter() {
       GoRoute(path: Routes.splash, builder: (_, _) => const SplashScreen()),
       GoRoute(
         path: Routes.connect,
-        builder: (_, _) => const PlaceholderScreen(
-          title: AppStrings.connectTitle,
-          links: <PlaceholderLink>[
-            PlaceholderLink(AppStrings.loginTitle, Routes.login),
-          ],
-        ),
+        builder: (_, _) => const DesktopOnboardingFrame(child: ConnectScreen()),
       ),
       GoRoute(
         path: Routes.login,
-        builder: (_, _) => const PlaceholderScreen(
-          title: AppStrings.loginTitle,
-          links: <PlaceholderLink>[
-            PlaceholderLink(AppStrings.navHome, Routes.home),
-          ],
-        ),
+        builder: (_, _) => const DesktopOnboardingFrame(child: LoginScreen()),
       ),
       ShellRoute(
         builder: (_, GoRouterState state, Widget child) =>
@@ -116,19 +110,7 @@ GoRouter buildDesktopRouter() {
         routes: <RouteBase>[
           GoRoute(
             path: Routes.home,
-            builder: (_, _) => PlaceholderScreen(
-              title: AppStrings.homeTitle,
-              links: <PlaceholderLink>[
-                PlaceholderLink(
-                  AppStrings.screenTitleAlbum,
-                  Routes.album('album-acdc-back-in-black'),
-                ),
-                PlaceholderLink(
-                  AppStrings.screenTitleArtist,
-                  Routes.artist('artist-acdc'),
-                ),
-              ],
-            ),
+            builder: (_, _) => const DesktopHomeScreen(),
           ),
           GoRoute(
             path: Routes.search,

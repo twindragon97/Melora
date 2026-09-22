@@ -101,6 +101,27 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
   );
 
+  /// Título de página de escritorio: el saludo de Home, Search, Downloads,
+  /// Your library (D:L117, 30 px).
+  static const TextStyle desktopPageTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 30,
+    height: 1.15,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -1.1,
+    color: AppColors.textPrimary,
+  );
+
+  /// Encabezado de sección de escritorio: "Made for you", "Quick picks"
+  /// (D:L136, 19 px).
+  static const TextStyle desktopSectionTitle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 19,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.5,
+    color: AppColors.textPrimary,
+  );
+
   /// Encabezado de sección: "Recently played", "Made for you" (M:L140).
   static const TextStyle sectionTitle = TextStyle(
     fontFamily: fontFamily,

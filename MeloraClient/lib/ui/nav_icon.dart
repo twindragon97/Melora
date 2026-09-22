@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
@@ -13,7 +15,7 @@ import '../app/theme/app_gradients.dart';
 ///
 /// Se dibujan a mano en vez de usar iconos de Material para decidir qué parte
 /// de cada icono se rellena y cuál es solo trazo.
-enum NavGlyph { home, search, library, downloads, profile }
+enum NavGlyph { home, search, library, downloads, profile, settings }
 
 class NavIcon extends StatelessWidget {
   const NavIcon({
@@ -194,7 +196,44 @@ class _NavIconPainter extends CustomPainter {
             fillable: true,
           ),
         ];
+      case NavGlyph.settings:
+        // Ajustes: engranaje de ocho dientes que se rellena, con el eje como
+        // trazo.
+        return <_Part>[
+          (path: _gear(), fillable: true),
+          (
+            path: Path()
+              ..addOval(
+                Rect.fromCircle(center: const Offset(12, 12), radius: 2.6),
+              ),
+            fillable: false,
+          ),
+        ];
     }
+  }
+
+  /// Contorno de un engranaje centrado en (12, 12): ocho dientes con la cara
+  /// exterior a radio 9.5 y los valles a radio 7.
+  static Path _gear() {
+    const int teeth = 8;
+    const double outer = 9.5;
+    const double inner = 7;
+    const Offset center = Offset(12, 12);
+    final Path path = Path();
+    for (int i = 0; i < teeth * 4; i++) {
+      // Cada diente ocupa cuatro vértices: subida, cara, cara y bajada.
+      final double angle = (i / (teeth * 4)) * 2 * math.pi - math.pi / 2;
+      final bool onTooth = i % 4 == 1 || i % 4 == 2;
+      final double radius = onTooth ? outer : inner;
+      final Offset point =
+          center + Offset(math.cos(angle), math.sin(angle)) * radius;
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+    }
+    return path..close();
   }
 
   @override

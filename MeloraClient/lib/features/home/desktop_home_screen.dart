@@ -1,0 +1,676 @@
+/// Home de escritorio, copiada del prototipo (D:L112-223): saludo con
+/// "Resume", accesos directos, "Made for you", "Quick picks" y "Recently
+/// played" lado a lado.
+///
+/// Mismas reglas de personalización que el móvil (`D-14`, `D-49`): sin
+/// Last.fm no hay mixes ni Quick picks, y mientras se calienta no se fabrica
+/// ningún mix de relleno. En su lugar sale la tarjeta que lo explica.
+///
+/// Los accesos directos del prototipo son álbumes de ejemplo; aquí son lo
+/// del usuario: sus canciones que le gustan, sus playlists y sus álbumes
+/// guardados. Así no repiten lo que ya enseña "Recently played".
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/routing/routes.dart';
+import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_typography.dart';
+import '../../app/theme/melora_shell.dart';
+import '../../domain/album.dart';
+import '../../domain/artwork.dart';
+import '../../domain/lastfm.dart';
+import '../../domain/library.dart';
+import '../../domain/mix.dart';
+import '../../domain/playlist.dart';
+import '../../domain/track.dart';
+import '../../domain/track_list.dart';
+import '../../mock/mock_catalog.dart' as mock_catalog;
+import '../../mock/mock_clock.dart';
+import '../../state/catalog_controller.dart';
+import '../../state/lastfm_controller.dart';
+import '../../state/library_controller.dart';
+import '../../state/playback_controller.dart';
+import '../../state/queue_controller.dart';
+import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
+import '../../state/ui_flags_controller.dart';
+import '../../ui/artwork_image.dart';
+import '../../ui/empty_state.dart';
+import '../../ui/error_state.dart';
+import '../../ui/hoverable.dart';
+import '../../ui/loading_state.dart';
+import '../../ui/mix_card.dart';
+import '../../ui/strings/app_strings.dart';
+import '../../ui/track_table_row.dart';
+import '../common/desktop_page.dart';
+import '../common/track_items.dart';
+import '../detail/desktop_track_menu.dart';
+import '../detail/detail_scaffold.dart' show handleTrackAction;
+
+class DesktopHomeScreen extends ConsumerWidget {
+  const DesktopHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SectionLoadState loadState = ref
+        .watch(uiFlagsControllerProvider)
+        .homeState;
+
+    return switch (loadState) {
+      SectionLoadState.loading => const Padding(
+        padding: desktopPagePadding,
+        child: LoadingState(lineCount: 10),
+      ),
+      SectionLoadState.error => Center(
+        child: ErrorState(
+          icon: Icons.cloud_off,
+          title: AppStrings.homeLoadError,
+          shell: MeloraShell.desktop,
+          onRetry: () => ref
+              .read(uiFlagsControllerProvider.notifier)
+              .setHomeState(SectionLoadState.normal),
+        ),
+      ),
+      SectionLoadState.empty => Center(
+        child: EmptyState(
+          icon: Icons.library_music_outlined,
+          title: AppStrings.homeEmpty,
+          shell: MeloraShell.desktop,
+          actionLabel: AppStrings.navSearch,
+          onActionTap: () => context.go(Routes.search),
+        ),
+      ),
+      SectionLoadState.normal => const _HomeContent(),
+    };
+  }
+}
+
+class _HomeContent extends ConsumerWidget {
+  const _HomeContent();
+
+  static const List<MixStrategy> _mixOrder = <MixStrategy>[
+    MixStrategy.daily,
+    MixStrategy.radio,
+    MixStrategy.discovery,
+    MixStrategy.deepCuts,
+    MixStrategy.artist,
+    MixStrategy.genre,
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
+    final List<Mix> mixes = List<Mix>.of(ref.watch(personalizedMixesProvider))
+      ..sort(
+        (Mix a, Mix b) => _mixOrder
+            .indexOf(a.strategy)
+            .compareTo(_mixOrder.indexOf(b.strategy)),
+      );
+    final List<String> recommendations = ref.watch(recommendationsProvider);
+    final LibraryState library = ref.watch(libraryControllerProvider);
+    final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
+    final List<Album> recentAlbums = _recentAlbums(ref, library.history);
+
+    return DesktopPage(
+      children: <Widget>[
+        const _Greeting(),
+        _Shortcuts(library: library),
+        if (lastFm.linkState != LastFmLinkState.linked)
+          const _PersonalizationCard(
+            title: AppStrings.homePersonalizeTitle,
+            message: AppStrings.homeLinkLastFmPrompt,
+            showConnect: true,
+          )
+        else if (!personalized)
+          const _PersonalizationCard(
+            title: AppStrings.homeWarmingTitle,
+            message: AppStrings.homeLastFmWarmingUp,
+            showConnect: false,
+          ),
+        if (mixes.isNotEmpty)
+          _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
+        if (recommendations.isNotEmpty)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                flex: 135,
+                child: _QuickPicks(trackIds: recommendations.take(5).toList()),
+              ),
+              const SizedBox(width: 26),
+              Expanded(
+                flex: 100,
+                child: _RecentlyPlayed(
+                  albums: recentAlbums.take(4).toList(),
+                  columns: 2,
+                ),
+              ),
+            ],
+          )
+        else
+          // Sin Quick picks, "Recently played" ocupa todo el ancho.
+          _RecentlyPlayed(albums: recentAlbums.take(6).toList(), columns: 6),
+      ],
+    );
+  }
+
+  /// Un álbum por cada pista escuchada hace poco, sin repetir.
+  static List<Album> _recentAlbums(WidgetRef ref, List<HistoryEntry> history) {
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final List<Album> albums = <Album>[];
+    for (final HistoryEntry entry in history) {
+      final String? albumId = catalog.trackById(entry.trackId)?.albumId;
+      final Album? album = albumId == null ? null : catalog.albumById(albumId);
+      if (album != null && !albums.contains(album)) {
+        albums.add(album);
+      }
+    }
+    return albums;
+  }
+}
+
+/// Saludo (D:L114-120) con el botón "Resume".
+class _Greeting extends ConsumerWidget {
+  const _Greeting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String name =
+        ref.watch(sessionControllerProvider).user?.displayName ?? '';
+
+    return DesktopPageTitle(
+      kicker: _kicker(MockClock.now),
+      title: AppStrings.homeGreetingTitle(name),
+      trailing: Hoverable(
+        onTap: () => _resume(ref),
+        builder: (bool hovered) => Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: AppGradients.ctaCyan,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(
+                color: Color(0xD98B3DFF),
+                blurRadius: 30,
+                offset: Offset(0, 14),
+                spreadRadius: -14,
+              ),
+            ],
+          ),
+          foregroundDecoration: hovered
+              ? BoxDecoration(
+                  color: const Color(0x1AFFFFFF),
+                  borderRadius: BorderRadius.circular(12),
+                )
+              : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(
+                Icons.play_arrow_rounded,
+                size: 18,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                AppStrings.homeResume,
+                style: AppTypography.button.copyWith(
+                  fontSize: 13.5,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "Resume": si hay algo cargado, lo reanuda; si no, vuelve a lo último que
+  /// se escuchó, en el orden del historial.
+  void _resume(WidgetRef ref) {
+    final PlaybackController playback = ref.read(
+      playbackControllerProvider.notifier,
+    );
+    if (ref.read(playbackControllerProvider).currentTrackId != null) {
+      if (ref.read(playbackControllerProvider).playbackState !=
+          PlaybackState.playing) {
+        playback.togglePlayPause();
+      }
+      return;
+    }
+    final Map<String, Availability> global = ref
+        .read(catalogControllerProvider)
+        .globalAvailability;
+    final List<String> recent = <String>{
+      for (final HistoryEntry entry
+          in ref.read(libraryControllerProvider).history)
+        if (global[entry.trackId] == Availability.available) entry.trackId,
+    }.toList();
+    if (recent.isEmpty) {
+      ref
+          .read(toastControllerProvider.notifier)
+          .show(AppStrings.nothingToPlayYet);
+      return;
+    }
+    ref
+        .read(queueControllerProvider.notifier)
+        .setQueue(recent, fromLabel: AppStrings.libraryHistory);
+    playback.playTrack(recent.first, fromLabel: AppStrings.libraryHistory);
+  }
+
+  String _kicker(DateTime now) {
+    final int hour = now.hour;
+    if (hour >= 5 && hour < 12) {
+      return AppStrings.homeGreetingMorning;
+    }
+    if (hour >= 12 && hour < 19) {
+      return AppStrings.homeGreetingAfternoon;
+    }
+    return AppStrings.homeGreetingEvening;
+  }
+}
+
+/// Accesos directos (D:L122-132): tarjetas de 64 px en rejilla de 190 px.
+class _Shortcuts extends ConsumerWidget {
+  const _Shortcuts({required this.library});
+
+  final LibraryState library;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final List<Widget> tiles = <Widget>[
+      _ShortcutTile(
+        cover: const _LikedCover(size: 48),
+        title: AppStrings.libraryLikedSongs,
+        subtitle: AppStrings.playlistTrackCountLabel(
+          library.likedTrackIds.length,
+        ),
+        onTap: () => context.go(Routes.libraryLiked),
+      ),
+      for (final Playlist playlist in library.playlists)
+        _ShortcutTile(
+          cover: ArtworkImage(
+            fallbackText: playlist.name,
+            gradientKey: mock_catalog.coverGradientForList(playlist.id),
+            size: 48,
+            radius: BorderRadius.circular(9),
+            initialsFontSize: 14,
+            gloss: CoverGloss.none,
+          ),
+          title: playlist.name,
+          subtitle: AppStrings.playlistTrackCountLabel(
+            playlist.trackIds.length,
+          ),
+          onTap: () => context.go(Routes.playlist(playlist.id)),
+        ),
+      for (final String albumId in library.savedAlbumIds)
+        if (catalog.albumById(albumId) case final Album album)
+          _ShortcutTile(
+            cover: ArtworkImage(
+              artwork: catalog.artworkOf(album.artworkId),
+              fallbackText: album.title,
+              size: 48,
+              radius: BorderRadius.circular(9),
+              initialsFontSize: 14,
+              gloss: CoverGloss.none,
+            ),
+            title: album.title,
+            subtitle: album.artistName,
+            onTap: () => context.go(Routes.album(album.id)),
+          ),
+    ];
+
+    return DesktopGrid(minTileWidth: 190, children: tiles.take(6).toList());
+  }
+}
+
+class _ShortcutTile extends StatelessWidget {
+  const _ShortcutTile({
+    required this.cover,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final Widget cover;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Hoverable(
+      onTap: onTap,
+      builder: (bool hovered) => Container(
+        constraints: const BoxConstraints(minHeight: 64),
+        padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
+        decoration: BoxDecoration(
+          color: hovered ? const Color(0x17FFFFFF) : const Color(0x0DFFFFFF),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: <Widget>[
+            cover,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.cardTitle,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Portada de "Liked songs": degradado rosa con el corazón.
+class _LikedCover extends StatelessWidget {
+  const _LikedCover({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: AppGradients.cover('gnr'),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(
+        Icons.favorite_rounded,
+        size: size * 0.42,
+        color: Colors.white,
+      ),
+    );
+  }
+}
+
+/// Tarjeta de personalización, en ancho de escritorio.
+class _PersonalizationCard extends StatelessWidget {
+  const _PersonalizationCard({
+    required this.title,
+    required this.message,
+    required this.showConnect,
+  });
+
+  final String title;
+  final String message;
+  final bool showConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: AppGradients.lastFmCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x14FFFFFF)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: AppTypography.desktopSectionTitle.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  style: AppTypography.body.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (showConnect) ...<Widget>[
+            const SizedBox(width: 24),
+            Hoverable(
+              onTap: () => context.go(Routes.settingsLinkedAccountsLastFm),
+              builder: (bool hovered) => Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.ctaCyan,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                foregroundDecoration: hovered
+                    ? BoxDecoration(
+                        color: const Color(0x1AFFFFFF),
+                        borderRadius: BorderRadius.circular(12),
+                      )
+                    : null,
+                child: Text(
+                  AppStrings.homeLinkLastFmButton,
+                  style: AppTypography.button.copyWith(
+                    fontSize: 13.5,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// "Made for you" (D:L134-150): mixes en rejilla de 230 px, 216 de alto.
+class _MadeForYou extends StatelessWidget {
+  const _MadeForYou({required this.mixes, required this.attribution});
+
+  final List<Mix> mixes;
+  final String? attribution;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const DesktopSectionTitle(
+          title: AppStrings.homeMadeForYou,
+          trailingText: AppStrings.sectionOnlyYours,
+        ),
+        const SizedBox(height: 14),
+        DesktopGrid(
+          minTileWidth: 230,
+          gap: 16,
+          children: <Widget>[
+            for (final Mix mix in mixes)
+              LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) =>
+                    MixCard(
+                      badge: AppStrings.mixBadge(mix.strategy.name),
+                      title: mix.name,
+                      subtitle: mix.description,
+                      gradientKey: mock_catalog.coverGradientForList(mix.id),
+                      attribution: attribution,
+                      width: constraints.maxWidth,
+                      height: 216,
+                      onTap: () => context.go(Routes.mix(mix.id)),
+                    ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// "Quick picks" (D:L152-203): filas compactas de la tabla de escritorio.
+class _QuickPicks extends ConsumerWidget {
+  const _QuickPicks({required this.trackIds});
+
+  final List<String> trackIds;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final List<TrackListItem> items = watchTrackItems(ref, trackIds);
+    final String? nowPlaying = ref
+        .watch(playbackControllerProvider)
+        .currentTrackId;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const DesktopSectionTitle(title: AppStrings.homeQuickPicks),
+        const SizedBox(height: 12),
+        for (int i = 0; i < items.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: TrackTableRow(
+              index: i + 1,
+              item: items[i],
+              layout: TrackTableLayout.compact,
+              isNowPlaying: items[i].track.id == nowPlaying,
+              onTap: () =>
+                  handleTrackAction(context, ref, items[i], TrackAction.play),
+              onAction: (TrackAction action) =>
+                  handleTrackAction(context, ref, items[i], action),
+              onContextMenu: (Offset position) =>
+                  showDesktopTrackMenu(context, ref, items[i], position),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// "Recently played" (D:L205-220): portadas cuadradas en rejilla.
+class _RecentlyPlayed extends ConsumerWidget {
+  const _RecentlyPlayed({required this.albums, required this.columns});
+
+  final List<Album> albums;
+  final int columns;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (albums.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const DesktopSectionTitle(title: AppStrings.homeRecentlyPlayed),
+        const SizedBox(height: 12),
+        DesktopGrid(
+          minTileWidth: 120,
+          maxColumns: columns,
+          children: <Widget>[
+            for (final Album album in albums)
+              _AlbumTile(
+                album: album,
+                artwork: catalog.artworkOf(album.artworkId),
+                onTap: () => context.go(Routes.album(album.id)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AlbumTile extends StatelessWidget {
+  const _AlbumTile({
+    required this.album,
+    required this.artwork,
+    required this.onTap,
+  });
+
+  final Album album;
+  final Artwork? artwork;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Hoverable(
+      onTap: onTap,
+      builder: (bool hovered) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) =>
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0xE6000000),
+                        blurRadius: 30,
+                        offset: Offset(0, 16),
+                        spreadRadius: -20,
+                      ),
+                    ],
+                  ),
+                  child: Opacity(
+                    opacity: hovered ? 0.88 : 1,
+                    child: ArtworkImage(
+                      artwork: artwork,
+                      fallbackText: album.title,
+                      size: constraints.maxWidth,
+                      radius: BorderRadius.circular(13),
+                      initialsFontSize: 28,
+                    ),
+                  ),
+                ),
+          ),
+          const SizedBox(height: 9),
+          Text(
+            album.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.cardTitle.copyWith(fontSize: 13),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            album.artistName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.caption.copyWith(fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/layout_resolver.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
+import '../app/theme/melora_shell.dart';
+import 'hoverable.dart';
+import 'strings/app_strings.dart';
 
 /// Hoja inferior del prototipo (M:L827-845): esquinas superiores de 26 px,
 /// fondo de superficie con una línea arriba, tirador de 42×4, título de 19 px,
@@ -9,12 +14,29 @@ import '../app/theme/app_typography.dart';
 ///
 /// La usan la selección de versión ("Needs your pick"), "Add to playlist" y el
 /// menú de acciones de una pista (`D-11`).
+///
+/// En escritorio no hay hojas inferiores: la misma llamada abre el diálogo
+/// centrado del prototipo de escritorio (D:L799-824), con las mismas filas y un
+/// botón "Cancel". Así cada flujo (confirmar descarga, añadir a playlist, elegir
+/// versión…) sirve en los dos shells sin duplicarse.
 Future<T?> showMeloraSheet<T>({
   required BuildContext context,
   required String title,
   String? subtitle,
   required List<Widget> children,
 }) {
+  final MeloraShell shell = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(meloraShellProvider);
+  if (shell == MeloraShell.desktop) {
+    return _showDesktopModal<T>(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      children: children,
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
     // En el navegador raíz para que la hoja quede por encima de la barra de
@@ -65,6 +87,103 @@ Future<T?> showMeloraSheet<T>({
                   const SizedBox(height: 16),
                   ...children,
                 ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+Future<T?> _showDesktopModal<T>({
+  required BuildContext context,
+  required String title,
+  String? subtitle,
+  required List<Widget> children,
+}) {
+  return showDialog<T>(
+    context: context,
+    useRootNavigator: true,
+    barrierColor: const Color(0xB304050A),
+    builder: (BuildContext dialogContext) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.85,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0x17FFFFFF)),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0xF2000000),
+                      blurRadius: 80,
+                      offset: Offset(0, 40),
+                      spreadRadius: -30,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: AppTypography.sheetTitle.copyWith(
+                        fontSize: 20,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                    if (subtitle != null) ...<Widget>[
+                      const SizedBox(height: 7),
+                      Text(
+                        subtitle,
+                        style: AppTypography.body.copyWith(fontSize: 13),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: children,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Hoverable(
+                        onTap: () => Navigator.of(dialogContext).pop(),
+                        builder: (bool hovered) => Container(
+                          height: 38,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: hovered ? const Color(0x0FFFFFFF) : null,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0x1FFFFFFF)),
+                          ),
+                          child: Text(
+                            AppStrings.cancel,
+                            style: AppTypography.buttonSmall.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

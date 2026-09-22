@@ -284,6 +284,7 @@ abstract final class AppStrings {
   static String homeBecauseYouPlayed(String artist) =>
       'Because you played $artist';
   static const String homeNewBadge = 'New';
+  static const String homeResume = 'Resume';
 
   /// Aviso de `D-14`: sin Last.fm, Melora no genera recomendaciones.
   static const String homePersonalizeTitle = 'Personalise your Home';
@@ -969,6 +970,41 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String appName = 'Melora';
+
+  // ---------------------------------------------------------------------
+  // Shell de escritorio (D:L28-117, D:L665-797).
+  // ---------------------------------------------------------------------
+
+  static const String desktopBack = 'Back (Alt+Left)';
+  static const String desktopForward = 'Forward (Alt+Right)';
+  static const String desktopSearchHint = 'Search songs, artists, albums';
+  static const String desktopClearSearch = 'Clear search';
+  static const String desktopSearchShortcut = 'Ctrl K';
+  static String desktopDownloadsChip(int count) => '$count · downloads';
+  static const String desktopYourPlaylists = 'Your playlists';
+  static const String desktopServerSideline =
+      'Library, downloads and history live on your server.';
+  static const String desktopHidePanel = 'Hide panel';
+  static const String desktopFactAlbum = 'Album';
+  static const String desktopFactLength = 'Length';
+  static const String desktopFactFormat = 'Format';
+  static const String desktopFactQuality = 'Quality';
+  static const String desktopMute = 'Mute';
+
+  /// Línea bajo la barra de una fila que descarga (D:L1038): "4.2 / 10.4 MB ·
+  /// 42%". Solo con los datos que trae el progreso; sin tamaño, solo el %.
+  static String desktopDownloadMeta(DownloadProgress progress) {
+    final int percent = ((progress.percent ?? 0) * 100).round();
+    final int? downloaded = progress.downloadedBytes;
+    final int? total = progress.totalBytes;
+    if (downloaded == null || total == null) {
+      return '$percent%';
+    }
+    final String done = (downloaded / 1000000).toStringAsFixed(1);
+    final String all = (total / 1000000).toStringAsFixed(1);
+    return '$done / $all MB · $percent%';
+  }
+
   static const String screenTitleAlbum = 'Album';
   static const String screenTitleArtist = 'Artist';
   static const String screenTitlePlaylist = 'Playlist';

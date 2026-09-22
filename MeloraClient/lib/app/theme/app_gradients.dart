@@ -154,6 +154,32 @@ abstract final class AppGradients {
     const <double>[0, 0.55, 1],
   );
 
+  /// Contador del sidebar de escritorio y punto del toast (D:L76, D:L828).
+  static final LinearGradient navCount = cssLinear(120, const <Color>[
+    AppColors.cyan,
+    AppColors.pink,
+  ]);
+
+  /// Play de la barra de reproducción de escritorio (D:L776).
+  static final LinearGradient ctaCyanDiagonal = cssLinear(
+    135,
+    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
+    const <double>[0, 0.55, 1],
+  );
+
+  /// Barra de progreso de escritorio, que empieza en cian (D:L783).
+  static final LinearGradient progressCyan = cssLinear(
+    90,
+    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
+    const <double>[0, 0.6, 1],
+  );
+
+  /// Píldora "Download" de una fila de escritorio (D:L1042).
+  static final LinearGradient actionCyan = cssLinear(100, const <Color>[
+    AppColors.cyan,
+    AppColors.violet,
+  ]);
+
   /// Icono de "Playing from" en la cola (M:L815).
   static final LinearGradient queueSource = cssLinear(
     150,

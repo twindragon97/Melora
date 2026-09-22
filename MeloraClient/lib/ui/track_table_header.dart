@@ -1,66 +1,76 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_spacing.dart';
 import '../app/theme/app_typography.dart';
 import 'strings/app_strings.dart';
+import 'track_table_row.dart' show TrackTableLayout;
 
-/// Cabecera de columnas de `TrackTableRow` (desktop).
+/// Cabecera de columnas de `TrackTableRow` (D:L444-446): textos en mayúsculas
+/// de 10,5 px y una línea tenue debajo.
 ///
-/// Sus anchos de columna deben coincidir con los de `TrackTableRow` para
-/// que las filas queden alineadas debajo. [showCancelColumn] reserva el
-/// hueco de la columna ✕ solo cuando la lista de abajo la usa (pantalla de
-/// descargas).
+/// Sus anchos coinciden con los de `TrackTableRow` para que las filas queden
+/// alineadas. [showCancelColumn] reserva el hueco de la columna ✕ solo cuando
+/// la lista de abajo la usa (pantalla de descargas).
 class TrackTableHeader extends StatelessWidget {
-  const TrackTableHeader({this.showCancelColumn = false, super.key});
+  const TrackTableHeader({
+    this.layout = TrackTableLayout.full,
+    this.showCancelColumn = false,
+    super.key,
+  });
 
+  final TrackTableLayout layout;
   final bool showCancelColumn;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
+    final bool compact = layout == TrackTableLayout.compact;
+    final SizedBox gap = SizedBox(width: compact ? 10 : 14);
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(compact ? 8 : 12, 0, compact ? 8 : 12, 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0x0FFFFFFF))),
+      ),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: compact ? 26 : 34,
+            child: _label(AppStrings.trackTableColumnIndex, TextAlign.right),
           ),
-          child: Row(
-            children: <Widget>[
-              SizedBox(
-                width: AppSpacing.trackTableIndexColumnWidth,
-                child: _label(AppStrings.trackTableColumnIndex),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 3,
-                child: _label(AppStrings.trackTableColumnTitle),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(child: _label(AppStrings.trackTableColumnAlbum)),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(child: _label(AppStrings.trackTableColumnState)),
-              const SizedBox(width: AppSpacing.md),
-              SizedBox(
-                width: AppSpacing.trackTableDurationColumnWidth,
-                child: _label(AppStrings.trackTableColumnDuration),
-              ),
-              const SizedBox(width: AppSpacing.trackTableActionColumnWidth),
-              const SizedBox(width: AppSpacing.trackTableIconColumnWidth),
-              if (showCancelColumn)
-                const SizedBox(width: AppSpacing.trackTableIconColumnWidth),
-            ],
+          gap,
+          Expanded(child: _label(AppStrings.trackTableColumnTitle)),
+          if (!compact) ...<Widget>[
+            gap,
+            SizedBox(
+              width: 190,
+              child: _label(AppStrings.trackTableColumnAlbum),
+            ),
+          ],
+          gap,
+          SizedBox(
+            width: compact ? 116 : 170,
+            child: _label(AppStrings.trackTableColumnState),
           ),
-        ),
-        const Divider(
-          height: AppSpacing.dividerThickness,
-          thickness: AppSpacing.dividerThickness,
-          color: AppColors.textDisabled,
-        ),
-      ],
+          gap,
+          SizedBox(
+            width: compact ? 48 : 60,
+            child: _label(AppStrings.trackTableColumnDuration, TextAlign.right),
+          ),
+          gap,
+          SizedBox(width: compact ? 34 : 44),
+          if (showCancelColumn) ...<Widget>[gap, const SizedBox(width: 30)],
+        ],
+      ),
     );
   }
 
-  Widget _label(String text) => Text(text, style: AppTypography.caption);
+  Widget _label(String text, [TextAlign align = TextAlign.left]) => Text(
+    text.toUpperCase(),
+    textAlign: align,
+    style: AppTypography.fieldLabel.copyWith(
+      fontSize: 10.5,
+      letterSpacing: 1.2,
+      color: AppColors.textMuted,
+    ),
+  );
 }

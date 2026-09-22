@@ -42,16 +42,38 @@ class StateChip extends StatelessWidget {
       );
     }
 
+    // Escritorio (D:L476-479): píldora teñida con punto y texto de 10,5 px.
+    // "Not on server" va en gris neutro, como en el prototipo.
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: AppColors.chipBackgroundOpacity),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        color: availability == Availability.notAvailable
+            ? const Color(0x0FFFFFFF)
+            : AppColors.tint(color, 0.14),
+        borderRadius: BorderRadius.circular(99),
       ),
-      child: Text(label, style: textStyle),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textStyle.copyWith(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
