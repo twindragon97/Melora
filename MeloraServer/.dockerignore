@@ -1,0 +1,11 @@
+# No secretos ni estado local en el contexto de build (.claude/rules/security.md).
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.gitignore
+tests/
+docs/

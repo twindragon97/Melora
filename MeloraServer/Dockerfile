@@ -1,0 +1,112 @@
+# syntax=docker/dockerfile:1.7
+#
+# Dockerfile multietapa de MeloraServer (ADR-0010 §3.1).
+#
+# Produce dos imágenes desde el mismo código:
+#   - melora-api    (target por defecto): sirve HTTP. NO lleva ffmpeg, yt-dlp
+#     ni runtime de JavaScript: es el proceso expuesto a la red y no debe
+#     contener un descargador que ejecuta código de terceros.
+#   - melora-worker: todo lo anterior más ffmpeg y la cadena de adquisición
+#     aislada (§4). Nunca sirve HTTP (verificado por AT-2 en la batería de
+#     pruebas, no en el build de la imagen).
+#
+# NO PROBADO: Docker no está disponible en el entorno donde se escribió este
+# fichero. No se ha construido ni arrancado ninguna de las dos imágenes.
+
+# ---------------------------------------------------------------------------
+# Etapa "builder": resuelve dependencias con uv en un entorno con toolchain
+# de compilación. Nada de esta etapa llega a las imágenes finales.
+# ---------------------------------------------------------------------------
+FROM python:3.12-slim AS builder
+
+ENV UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# La versión importa: `uv.lock` está en formato `revision = 3`, que uv 0.5 no
+# entiende. Se fija la misma serie con la que se generó el lockfile.
+COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
+
+WORKDIR /build
+
+# Copiar primero solo el manifiesto y el lockfile para aprovechar la caché
+# de capas de Docker: reinstala dependencias solo si cambian.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY src/ src/
+COPY README.md ./
+RUN uv sync --frozen --no-dev
+
+# ---------------------------------------------------------------------------
+# Etapa "runtime-base": común a las dos imágenes finales. Python 3.12 slim,
+# usuario no root, /data como único punto escribible.
+# ---------------------------------------------------------------------------
+FROM python:3.12-slim AS runtime-base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN groupadd --system melora \
+    && useradd --system --gid melora --home-dir /app --no-create-home melora \
+    && mkdir -p /data/media /data/cache /data/instance /data/tmp \
+    && chown -R melora:melora /data
+
+WORKDIR /app
+COPY --from=builder --chown=melora:melora /build/.venv /app/.venv
+COPY --chown=melora:melora src/ /app/src/
+COPY --chown=melora:melora pyproject.toml README.md /app/
+
+USER melora
+
+# ---------------------------------------------------------------------------
+# Imagen "melora-api": sin ffmpeg, sin yt-dlp, sin runtime de JavaScript
+# (ADR-0010 §3.1). Solo sirve HTTP.
+# ---------------------------------------------------------------------------
+FROM runtime-base AS melora-api
+
+EXPOSE 8000
+
+# ADR-0010 §3.3.4: mientras dura la fase de preparación no hay socket, así
+# que esta sonda falla "a propósito" hasta que `melora api` empieza a servir.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 \
+    CMD python -c "import sys, urllib.request; \
+    sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"
+
+ENTRYPOINT ["melora", "api"]
+
+# ---------------------------------------------------------------------------
+# Imagen "melora-worker": todo lo de runtime-base más ffmpeg (subproceso,
+# R5) y un runtime de JavaScript fijado en la imagen para que yt-dlp pueda
+# resolver challenges sin descargar un solver remoto (ADR-0010 §4.3, punto 2).
+#
+# yt-dlp NO va en este `pyproject.toml` (R4: nunca se importa en el proceso
+# `api`, y en el worker se ejecuta siempre como subproceso, nunca en
+# proceso). Vive en un entorno virtual propio y aislado, separado del de la
+# aplicación, tal como exige ADR-0010 §3.5 y §4.2. Ese entorno se resuelve
+# en `/data/toolchain/ytdlp/<version>/` en tiempo de ejecución (es
+# `InstanceState` sin backup, montado como volumen, no parte de la imagen):
+# esta etapa solo dispone el sistema operativo (ffmpeg + Node.js) para que
+# ese mecanismo exista cuando el milestone de adquisición (fase 7 del
+# roadmap) lo implemente. No hay todavía código de dominio que lo use.
+# ---------------------------------------------------------------------------
+FROM runtime-base AS melora-worker
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg nodejs \
+    && rm -rf /var/lib/apt/lists/*
+USER melora
+
+# El worker no sirve HTTP (AT-2): no se publica ningún puerto. ADR-0010
+# §3.3.4 pide un HEALTHCHECK de heartbeat para el worker; M1 solo registra
+# el heartbeat en logs (`worker/main.py`), sin un fichero o endpoint que un
+# HEALTHCHECK pueda consultar todavía, así que se omite aquí a propósito en
+# vez de simular uno que no comprobaría nada real.
+
+ENTRYPOINT ["melora", "worker"]

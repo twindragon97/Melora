@@ -1,0 +1,164 @@
+"""Configuración del servidor: lee variables `MELORA_*` del entorno y de `.env`.
+
+Python puro (ADR-0010 §1.4): sin `pydantic`. `.env` nunca se versiona
+(`.claude/rules/security.md`); este módulo lo lee si existe, pero un valor ya
+presente en el entorno del proceso siempre gana sobre el fichero.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from melora.platform.errors import ConfigurationError
+
+_ENV_FILE_NAME = ".env"
+_ENV_PREFIX = "MELORA_"
+
+
+def _find_dotenv(start: Path) -> Path | None:
+    """Busca `.env` en `start` y en sus padres, hasta la raíz del sistema."""
+    for directory in (start, *start.parents):
+        candidate = directory / _ENV_FILE_NAME
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _parse_dotenv(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            values[key] = value
+    return values
+
+
+def load_dotenv_into_environ(start: Path | None = None) -> None:
+    """Carga `.env` en `os.environ` sin sobrescribir variables ya definidas."""
+    dotenv_path = _find_dotenv(start or Path.cwd())
+    if dotenv_path is None:
+        return
+    for key, value in _parse_dotenv(dotenv_path).items():
+        os.environ.setdefault(key, value)
+
+
+def _require(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise ConfigurationError(f"Falta la variable de entorno obligatoria {name}")
+    return value
+
+
+def _optional(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseRoleCredentials:
+    """Credenciales de un rol de PostgreSQL para un host/puerto/base ya conocidos.
+
+    `password` es opcional a propósito: ADR-0004 §7.1 reparte los tres roles
+    entre procesos distintos, y ningún proceso debe recibir la contraseña de
+    un rol que no le toca usar. El nombre del rol sí se conoce siempre —no es
+    un secreto y las migraciones lo necesitan para conceder permisos—, pero
+    sin contraseña ese rol no se puede usar para conectarse.
+    """
+
+    user: str
+    password: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Configuración inmutable de un proceso `melora api` o `melora worker`."""
+
+    db_host: str
+    db_port: int
+    db_name: str
+    db_owner: DatabaseRoleCredentials
+    db_app: DatabaseRoleCredentials
+    db_worker: DatabaseRoleCredentials
+
+    api_host: str
+    api_port: int
+
+    log_level: str
+    migration_lock_timeout_ms: int
+    worker_heartbeat_interval_seconds: float
+
+    def _database_url(
+        self,
+        credentials: DatabaseRoleCredentials,
+        password_variable: str,
+    ) -> str:
+        if credentials.password is None:
+            raise ConfigurationError(
+                f"Este proceso no recibió la contraseña del rol "
+                f"'{credentials.user}' ({password_variable}). ADR-0004 §7.1 "
+                "reparte los roles entre procesos: `api` usa melora_owner "
+                "para migrar y melora_app para servir; `worker` solo usa "
+                "melora_worker. Si un proceso necesita un rol que no tiene, "
+                "el reparto está mal, y dárselo sería quitar la defensa en "
+                "profundidad que justifica separarlos."
+            )
+        return (
+            f"postgresql+asyncpg://{credentials.user}:{credentials.password}"
+            f"@{self.db_host}:{self.db_port}/{self.db_name}"
+        )
+
+    @property
+    def owner_database_url(self) -> str:
+        """DSN del rol `melora_owner`. Solo la fase de preparación lo usa."""
+        return self._database_url(self.db_owner, f"{_ENV_PREFIX}DB_OWNER_PASSWORD")
+
+    @property
+    def app_database_url(self) -> str:
+        """DSN del rol `melora_app`. Lo usa `api` mientras sirve tráfico."""
+        return self._database_url(self.db_app, f"{_ENV_PREFIX}DB_APP_PASSWORD")
+
+    @property
+    def worker_database_url(self) -> str:
+        """DSN del rol `melora_worker`. Solo lo usa `melora worker`."""
+        return self._database_url(self.db_worker, f"{_ENV_PREFIX}DB_WORKER_PASSWORD")
+
+
+def load_settings() -> Settings:
+    """Construye `Settings` a partir del entorno del proceso, cargando `.env` antes."""
+    load_dotenv_into_environ()
+
+    return Settings(
+        db_host=_require(f"{_ENV_PREFIX}DB_HOST"),
+        db_port=int(_require(f"{_ENV_PREFIX}DB_PORT")),
+        db_name=_require(f"{_ENV_PREFIX}DB_NAME"),
+        # Los nombres de los tres roles se conocen siempre: las migraciones
+        # conceden permisos por nombre. Las contraseñas solo las recibe el
+        # proceso que debe usar ese rol (ADR-0004 §7.1).
+        db_owner=DatabaseRoleCredentials(
+            user=_require(f"{_ENV_PREFIX}DB_OWNER_USER"),
+            password=os.environ.get(f"{_ENV_PREFIX}DB_OWNER_PASSWORD") or None,
+        ),
+        db_app=DatabaseRoleCredentials(
+            user=_require(f"{_ENV_PREFIX}DB_APP_USER"),
+            password=os.environ.get(f"{_ENV_PREFIX}DB_APP_PASSWORD") or None,
+        ),
+        db_worker=DatabaseRoleCredentials(
+            user=_require(f"{_ENV_PREFIX}DB_WORKER_USER"),
+            password=os.environ.get(f"{_ENV_PREFIX}DB_WORKER_PASSWORD") or None,
+        ),
+        api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
+        api_port=int(_optional(f"{_ENV_PREFIX}API_PORT", "8000")),
+        log_level=_optional(f"{_ENV_PREFIX}LOG_LEVEL", "INFO"),
+        migration_lock_timeout_ms=int(
+            _optional(f"{_ENV_PREFIX}MIGRATION_LOCK_TIMEOUT_MS", "5000")
+        ),
+        worker_heartbeat_interval_seconds=float(
+            _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
+        ),
+    )

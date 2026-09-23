@@ -1,5 +1,164 @@
 # MeloraServer
 
-Backend location.
+Backend autohospedado y multiusuario de Melora: API HTTP (`melora api`) y
+worker (`melora worker`) como dos entrypoints de un mismo código
+(ADR-0010). Este documento cubre el **núcleo técnico de M1**: no hay
+todavía autenticación, usuarios, catálogo ni jobs — solo el esqueleto que
+arranca, migra y responde `/healthz`.
 
-Do not choose or scaffold the backend stack until Discovery and the relevant architecture ADR are approved. See `../docs/specifications/server.md`.
+## Qué es
+
+- **API** (`melora api`): en el arranque, aplica migraciones de esquema
+  como el rol `melora_owner` bajo un advisory lock, descarta esas
+  credenciales y solo entonces empieza a servir HTTP como el rol
+  `melora_app`. Si PostgreSQL no está disponible, termina con código
+  distinto de cero y no abre el puerto.
+- **Worker** (`melora worker`): comprueba que la versión de esquema de la
+  base de datos coincide con la cabeza de Alembic del código instalado; si
+  no coincide, falla con código distinto de cero. Si coincide, entra en un
+  bucle de latido ocioso (en M1 no hay cola de jobs) y atiende el apagado
+  ordenado por señal.
+
+Framework web: FastAPI, confinado a `src/melora/interfaces/http/`
+(ADR-0010 §1.4). El resto del código —configuración, capa de datos,
+worker, entrypoints— es Python puro sin dependencia del framework.
+
+## Estructura
+
+```
+src/melora/
+  platform/      configuración, errores de dominio, logging (sin framework web)
+  data/          SQLAlchemy asíncrono, advisory lock de migraciones, chequeo de esquema
+  interfaces/http/  fábrica de FastAPI, capacidad por ruta y el router de /healthz
+                     (única capa con FastAPI)
+  worker/        bucle del worker (sin framework web)
+  entrypoints/   CLI `melora api` / `melora worker` (única capa con Uvicorn)
+  migrations/    Alembic (env.py asíncrono y versions/)
+docker/
+  postgres-init/ script idempotente que crea los roles y la base de datos
+tests/
+  architecture/  AT-1..AT-4 (AT-5 no aplica todavía, ver más abajo)
+  integration/   contra una PostgreSQL real (ver "Pruebas")
+```
+
+## Cómo arrancar en desarrollo
+
+Requiere un PostgreSQL 16+ alcanzable y tres roles ya creados
+(`melora_owner`, `melora_app`, `melora_worker`) propietarios/usuarios de la
+base de datos de desarrollo (ADR-0004 §7.1). Este proyecto no crea esos
+roles ni las bases de datos: son responsabilidad del operador.
+
+```sh
+uv sync --group dev
+# Crear un .env con las variables obligatorias de la tabla de abajo.
+# No se distribuye ninguna plantilla .env.example en este repositorio.
+uv run melora api      # aplica migraciones y sirve en 127.0.0.1:8000
+uv run melora worker   # en otra terminal: comprueba el esquema y late
+```
+
+`GET /healthz` responde `200` sin cuerpo.
+
+## Cómo arrancar con `docker compose`
+
+**Sin probar.** El Dockerfile y el `docker-compose.yml` de este repositorio
+se escribieron sin acceso a Docker en el entorno de desarrollo: ninguna de
+las dos imágenes se ha construido ni se ha ejecutado `docker compose up`.
+Revísense antes de confiar en ellos en producción.
+
+```sh
+# En el mismo directorio que docker-compose.yml, crear un .env con al
+# menos las variables obligatorias de la tabla de abajo (incluidas las de
+# la fila "solo compose"). No se distribuye ninguna plantilla.
+docker compose up --build
+```
+
+`docker-compose.yml` define tres servicios:
+
+- `postgres` (`postgres:16-alpine`): al primer arranque con el volumen
+  `pgdata` vacío, ejecuta `docker/postgres-init/01-init-roles.sh`, que crea
+  los tres roles (`melora_owner`, `melora_app`, `melora_worker`) y la base
+  de datos de la instancia si no existen ya (ADR-0004 §7.1). El script es
+  idempotente: puede volver a ejecutarse a mano sin duplicar nada.
+- `api`: construida desde el target `melora-api` del `Dockerfile` (sin
+  ffmpeg, yt-dlp ni runtime de JavaScript, ADR-0010 §3.1). Espera a que
+  `postgres` esté `healthy`, migra y sirve `/healthz` en el puerto
+  publicado.
+- `worker`: construida desde el target `melora-worker` (con ffmpeg y un
+  runtime de JavaScript fijado, ADR-0010 §4.3). Espera a `postgres` y a que
+  `api` esté `healthy`.
+
+## Variables de entorno
+
+Todas con el prefijo `MELORA_`. Se leen del entorno del proceso y, si
+existe, de un fichero `.env` en el directorio de trabajo o en alguno de sus
+padres (el entorno del proceso siempre gana sobre `.env`). **`.env` nunca
+se versiona.**
+
+Los **nombres** de los tres roles se conocen siempre —no son secretos, y las
+migraciones los necesitan para conceder permisos—, pero **cada proceso recibe
+solo la contraseña del rol que le toca** (ADR-0004 §7.1): `api` usa
+`melora_owner` para migrar y `melora_app` para servir; `worker` solo usa
+`melora_worker`. Pedir un DSN de un rol sin contraseña es un error de
+configuración explícito, no una conexión silenciosa con credenciales de más.
+En desarrollo, un `.env` único con las tres contraseñas es cómodo y
+suficiente; el reparto real lo hace `docker-compose.yml`.
+
+| Variable | Obligatoria | Descripción |
+|---|---|---|
+| `MELORA_DB_HOST` | Sí | Host de PostgreSQL |
+| `MELORA_DB_PORT` | Sí | Puerto de PostgreSQL |
+| `MELORA_DB_NAME` | Sí | Nombre de la base de datos de la instancia |
+| `MELORA_DB_OWNER_USER` | Sí | Nombre del rol `melora_owner` (solo la fase de preparación de `api`, bajo advisory lock) |
+| `MELORA_DB_OWNER_PASSWORD` | Solo en `api` | Contraseña del rol `melora_owner` |
+| `MELORA_DB_APP_USER` | Sí | Nombre del rol `melora_app` (`api` en servicio) |
+| `MELORA_DB_APP_PASSWORD` | Solo en `api` | Contraseña del rol `melora_app` |
+| `MELORA_DB_WORKER_USER` | Sí | Nombre del rol `melora_worker` |
+| `MELORA_DB_WORKER_PASSWORD` | Solo en `worker` | Contraseña del rol `melora_worker` |
+| `MELORA_TEST_DB_NAME` | No | Base de datos separada para la batería de pruebas (no la usa `melora api`/`melora worker`; la usan los tests) |
+| `MELORA_API_HOST` | No (por defecto `127.0.0.1`) | Interfaz donde escucha Uvicorn |
+| `MELORA_API_PORT` | No (por defecto `8000`) | Puerto donde escucha Uvicorn |
+| `MELORA_LOG_LEVEL` | No (por defecto `INFO`) | Nivel de logging del proceso |
+| `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | No (por defecto `5000`) | `lock_timeout` al tomar el advisory lock de migraciones (clave 1, `docs/specifications/advisory-lock-keys.md`) |
+| `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
+
+Solo para `docker-compose.yml` (no las lee `melora api`/`melora worker` directamente):
+
+| Variable | Obligatoria | Descripción |
+|---|---|---|
+| `MELORA_DB_SUPERUSER_USER` | Sí (compose) | Usuario superusuario de la imagen oficial `postgres` que ejecuta `docker/postgres-init/01-init-roles.sh` |
+| `MELORA_DB_SUPERUSER_PASSWORD` | Sí (compose) | Contraseña de ese superusuario |
+| `MELORA_API_PUBLISHED_PORT` | No (por defecto `8000`) | Puerto del host que se publica hacia el contenedor `api` |
+
+## Pruebas
+
+```sh
+.venv/Scripts/python.exe -m pytest tests -q
+```
+
+- `tests/architecture/`: AT-1, AT-2, AT-3 (confinamiento de FastAPI por
+  análisis estático de `ast`, sin importar el código bajo prueba) y AT-4
+  (declaración de capacidad por ruta, ADR-0010 §1.5). **AT-5 no existe
+  todavía**: exige "un caso de uso representativo por módulo sin cliente
+  HTTP", y M1 no tiene ningún módulo de dominio (ADR-0003) que ejercitar —
+  solo el núcleo técnico de arranque, migraciones y `/healthz`. Añadir AT-5
+  ahora sería una prueba vacía o una que verifica código de infraestructura
+  que ya cubren AT-1..AT-4. Se incorpora en el primer milestone que aporte
+  un módulo de dominio real.
+- `tests/integration/`: contra una PostgreSQL real. Usan
+  `MELORA_TEST_DB_NAME` (leída de `.env`, nunca versionado) como base de
+  pruebas; si esa variable no está definida o la base no responde, las
+  pruebas que la necesitan se **omiten** con un motivo explícito en vez de
+  fallar en falso. Cubren: migraciones idempotentes (aplicarlas dos veces
+  dejando la misma revisión de Alembic y las mismas extensiones), `GET
+  /healthz` sobre la app ASGI real, la fase de preparación de `api`
+  fallando cerrada cuando la base es inalcanzable, y el worker negándose a
+  arrancar si la cabeza de Alembic del código no coincide con la de la
+  base.
+
+## Qué falta (fuera del alcance de esta entrega)
+
+Todo lo posterior a M1: autenticación, usuarios, bootstrap del Owner,
+compuerta de restauración, catálogo y jobs — y, con ellos, los primeros
+módulos de dominio que AT-5 necesita para dejar de estar pendiente. El
+Dockerfile y `docker-compose.yml` de este repositorio están escritos pero
+**sin probar** (ver la sección de arriba).

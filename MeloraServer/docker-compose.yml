@@ -1,0 +1,114 @@
+# docker-compose de referencia (ADR-0010 §3.2): postgres + api + worker.
+#
+# NO PROBADO: Docker no está disponible en el entorno donde se escribió este
+# fichero. No se ha ejecutado `docker compose up` ni se ha verificado que
+# los tres servicios arranquen y se comuniquen correctamente.
+#
+# No se distribuye ningún `.env.example`: las variables se documentan por
+# nombre en README.md. Compose lee automáticamente un `.env` en este mismo
+# directorio si el operador lo crea; ese fichero nunca se versiona.
+#
+# Deliberadamente ausente de este compose (llegan con milestones
+# posteriores, ADR-0010 §3.2): `MELORA_SECRET_KEY_FILE` (llavero por
+# fichero montado) y el volumen `instance` en modo lectura/escritura
+# distinto entre `api` y `worker`. M1 no tiene bootstrap del Owner ni
+# reconciliación de restauración, así que ese reparto de privilegios de
+# fichero todavía no aplica; el volumen `instance` se declara aquí solo
+# como marcador de espacio.
+
+# Lo que comparten los dos procesos: dónde está la base y **los nombres** de
+# los tres roles, que no son secretos y que las migraciones necesitan para
+# conceder permisos. Las contraseñas no se comparten: cada servicio recibe
+# solo la del rol que le toca usar (ADR-0004 §7.1).
+x-melora-database-env: &melora-database-env
+  MELORA_DB_HOST: postgres
+  MELORA_DB_PORT: "5432"
+  MELORA_DB_NAME: ${MELORA_DB_NAME}
+  MELORA_DB_OWNER_USER: ${MELORA_DB_OWNER_USER}
+  MELORA_DB_APP_USER: ${MELORA_DB_APP_USER}
+  MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER}
+  MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      <<: *melora-database-env
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${MELORA_DB_SUPERUSER_USER}
+      POSTGRES_PASSWORD: ${MELORA_DB_SUPERUSER_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      target: melora-api
+    image: melora-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      # `api` migra como melora_owner y sirve como melora_app. No recibe la
+      # contraseña de melora_worker.
+      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
+      MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
+      MELORA_API_HOST: "0.0.0.0"
+      MELORA_API_PORT: "8000"
+    ports:
+      - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
+    volumes:
+      - media:/data/media:ro
+      - cache:/data/cache
+      - instance:/data/instance
+    healthcheck:
+      # Definido también en el Dockerfile; se repite aquí por claridad y
+      # para que start_period quede documentado junto al resto del
+      # servicio. ADR-0010 §3.3.4: mientras dura la fase de preparación no
+      # hay socket, así que la sonda falla a propósito hasta que `melora
+      # api` empieza a servir.
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s  # [SUPOSICIÓN, ADR-0010 §3.3.4: calibrar con arranques reales]
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      target: melora-worker
+    image: melora-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      # El worker solo recibe melora_worker: ni owner ni app. Si un día
+      # necesitara otro rol, el reparto está mal (ADR-0010 §2.3).
+      MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
+      MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+    volumes:
+      - media:/data/media
+      - cache:/data/cache
+      - instance:/data/instance:ro
+    # Sin HEALTHCHECK: ver el comentario en el Dockerfile (etapa
+    # melora-worker). M1 no tiene todavía un mecanismo de heartbeat
+    # consultable desde fuera del proceso.
+
+volumes:
+  pgdata:
+  media:
+  cache:
+  instance:
