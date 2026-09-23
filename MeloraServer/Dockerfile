@@ -19,8 +19,13 @@
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim AS builder
 
+# El entorno se construye ya en `/app/.venv`, su ruta definitiva. Construirlo
+# en otra y copiarlo después deja los scripts de consola con un shebang que
+# apunta a un intérprete inexistente, y el contenedor muere con un
+# desconcertante "no such file or directory" señalando al propio script.
 ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
     PYTHONDONTWRITEBYTECODE=1
 
 RUN apt-get update \
@@ -40,7 +45,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src/ src/
 COPY README.md ./
-RUN uv sync --frozen --no-dev
+# `--no-editable`: el proyecto se instala como paquete dentro del entorno, no
+# como enlace al árbol de fuentes del builder, que no existe en la imagen
+# final.
+RUN uv sync --frozen --no-dev --no-editable
 
 # ---------------------------------------------------------------------------
 # Etapa "runtime-base": común a las dos imágenes finales. Python 3.12 slim,
@@ -58,8 +66,10 @@ RUN groupadd --system melora \
     && chown -R melora:melora /data
 
 WORKDIR /app
-COPY --from=builder --chown=melora:melora /build/.venv /app/.venv
-COPY --chown=melora:melora src/ /app/src/
+COPY --from=builder --chown=melora:melora /app/.venv /app/.venv
+# El código ya viaja instalado dentro del entorno (`--no-editable`), así que
+# no se copia `src/`: tener dos copias del mismo paquete solo invita a que un
+# día se ejecute la que no es.
 COPY --chown=melora:melora pyproject.toml README.md /app/
 
 USER melora

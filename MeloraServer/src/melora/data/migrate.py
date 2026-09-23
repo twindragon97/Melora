@@ -1,0 +1,73 @@
+"""Aplicación de migraciones y concesión de lectura de `alembic_version`.
+
+Dos consumidores:
+- `entrypoints/api_entrypoint.py` llama a `apply_migrations()` en la fase de
+  preparación (ADR-0010 §3.3.1, paso 1), como rol `melora_owner`.
+- `migrations/env.py` llama a `grant_alembic_version_read()` justo después de
+  aplicar las revisiones, dentro de la misma transacción con el advisory
+  lock tomado.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.platform.config import Settings
+from melora.platform.errors import ConfigurationError
+
+# Identificador de PostgreSQL sin comillas: nada que pueda cerrar el
+# entrecomillado de un `GRANT` y colar SQL detrás.
+_VALID_ROLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
+
+_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+
+
+def _build_alembic_config() -> Config:
+    config = Config()
+    config.set_main_option("script_location", str(_MIGRATIONS_DIR))
+    return config
+
+
+async def apply_migrations() -> None:
+    """Aplica las migraciones pendientes hasta `head`.
+
+    Delega en Alembic, cuyo `env.py` construye su propio motor a partir de
+    `melora.platform.config.load_settings()` (rol `melora_owner`), toma el
+    advisory lock de la clave 1 y concede a `melora_app`/`melora_worker` la
+    lectura de `alembic_version`. Se ejecuta en un hilo aparte porque
+    Alembic abre su propio bucle de eventos (`asyncio.run`) y esta función
+    puede invocarse desde uno ya en marcha (la fase de preparación de
+    `melora api`).
+    """
+    config = _build_alembic_config()
+    await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def grant_alembic_version_read(connection: AsyncConnection, settings: Settings) -> None:
+    """Concede a `melora_app` y `melora_worker` lectura de `alembic_version`.
+
+    No es una tabla de datos de dominio: es metadato de esquema. El worker
+    debe poder leerla con su propio rol para el chequeo de arranque de
+    ADR-0010 §3.3.2 sin usar nunca credenciales de `melora_owner`, y sin que
+    `api` en servicio necesite privilegios de propietario. `GRANT` es
+    idempotente: repetirlo no cambia nada.
+    """
+    for role in (settings.db_app.user, settings.db_worker.user):
+        # El nombre viene de la configuración del proceso y acaba dentro de
+        # una sentencia SQL: se valida antes de interpolarlo. Un identificador
+        # con comillas ejecutaría SQL arbitrario **como `melora_owner`**, que
+        # es el único rol que puede alterar tablas y disparadores.
+        if not _VALID_ROLE_NAME.fullmatch(role):
+            raise ConfigurationError(
+                f"Nombre de rol de PostgreSQL no válido: {role!r}. Solo se "
+                "admiten letras, dígitos, guion bajo y `$`, empezando por "
+                "letra o guion bajo."
+            )
+        await connection.execute(text(f'GRANT SELECT ON alembic_version TO "{role}"'))

@@ -11,7 +11,7 @@ estuviera rota.
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.capability import requires_capability
@@ -30,15 +30,19 @@ def test_at4_the_real_app_has_no_undeclared_routes() -> None:
 def test_at4_detects_a_route_that_forgot_to_declare_its_capability() -> None:
     """Demuestra que AT-4 detecta el fallo: sin esto, la prueba no prueba nada.
 
-    Se registra una ruta que ni declara capacidad ni figura en la lista
-    pública cerrada de ADR-0011 §6, y se comprueba que la comprobación la
-    señala, tanto en la función de inspección como en la que levanta error.
+    La ruta se registra **con `include_router`**, que es como monta las suyas
+    la aplicación real. Escrita con `@app.get` la prueba pasaba aunque la
+    comprobación no mirase ni una sola ruta incluida: `include_router` no
+    aplana las rutas, y el recorrido se quedaba en el primer nivel.
     """
-    app = FastAPI()
+    router = APIRouter()
 
-    @app.get("/api/v1/library/tracks")
+    @router.get("/api/v1/library/tracks")
     async def _forgotten_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
+
+    app = FastAPI()
+    app.include_router(router)
 
     violations = find_routes_without_capability(app)
 
@@ -50,11 +54,32 @@ def test_at4_detects_a_route_that_forgot_to_declare_its_capability() -> None:
 
 def test_at4_accepts_a_route_that_declares_its_capability() -> None:
     """Con `requires_capability`, la misma ruta deja de ser una violación."""
-    app = FastAPI()
+    router = APIRouter()
 
-    @app.get("/api/v1/library/tracks", **requires_capability("library.read"))
+    @router.get("/api/v1/library/tracks", **requires_capability("library.read"))
     async def _covered_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
+    app = FastAPI()
+    app.include_router(router)
+
     assert find_routes_without_capability(app) == []
     assert_all_routes_declare_capability(app)  # no debe levantar
+
+
+def test_at4_detects_a_route_anidada_bajo_un_prefijo() -> None:
+    """Un router incluido dentro de otro tampoco puede esconder una ruta."""
+    inner = APIRouter()
+
+    @inner.get("/tracks")
+    async def _nested_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
+        return {}
+
+    outer = APIRouter(prefix="/api/v1/library")
+    outer.include_router(inner)
+    app = FastAPI()
+    app.include_router(outer)
+
+    assert [(v.method, v.path) for v in find_routes_without_capability(app)] == [
+        ("GET", "/api/v1/library/tracks")
+    ]

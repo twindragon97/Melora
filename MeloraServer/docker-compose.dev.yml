@@ -1,0 +1,31 @@
+# Superposición **solo para desarrollo**. Se usa así:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Publica el puerto de PostgreSQL en el host para que la batería de pruebas y
+# las herramientas de la máquina de desarrollo puedan conectarse al mismo
+# Postgres que usa el stack. En `docker-compose.yml` ese puerto **no** se
+# publica a propósito: en un despliegue real la base solo debe ser alcanzable
+# desde la red interna de compose, y abrirla al host (o al router) es
+# exactamente la clase de descuido que convierte una instalación casera en un
+# problema.
+#
+# También crea la base de pruebas, separada de la de desarrollo, para que
+# `pytest` pueda arrasar con la suya sin tocar lo que estés probando a mano.
+
+services:
+  postgres:
+    ports:
+      - "${MELORA_POSTGRES_PUBLISHED_PORT:-5433}:5432"
+    environment:
+      MELORA_TEST_DB_NAME: ${MELORA_TEST_DB_NAME:-melora_ci}
+    volumes:
+      # Fuera de `/docker-entrypoint-initdb.d`: ese directorio ya viene
+      # montado en solo-lectura desde el compose base, y colgar otro punto de
+      # montaje dentro falla al arrancar. Este script se ejecuta a mano, una
+      # vez, después de levantar el stack:
+      #
+      #   docker compose exec postgres bash /dev-init/02-init-test-db.sh
+      #
+      # Es idempotente, así que repetirlo no rompe nada.
+      - ./docker/postgres-init-dev:/dev-init:ro

@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from dataclasses import replace
 
 import uvicorn
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.data.migrate import apply_migrations
-from melora.platform.config import Settings
+from melora.platform.config import DatabaseRoleCredentials, Settings
 from melora.platform.errors import DatabaseUnavailableError, MigrationLockTimeoutError
 
 logger = logging.getLogger(__name__)
@@ -46,20 +48,38 @@ def run(settings: Settings) -> int:
         logger.exception("Fallo inesperado en la fase de preparación; no se abre el puerto")
         return 1
 
+    serving_settings = _without_owner_credentials(settings)
     logger.info(
         "Preparación completa (migraciones aplicadas, credenciales de "
         "melora_owner descartadas); iniciando Uvicorn en %s:%s",
-        settings.api_host,
-        settings.api_port,
+        serving_settings.api_host,
+        serving_settings.api_port,
     )
     uvicorn.run(
         "melora.interfaces.http.app:create_app",
         factory=True,
-        host=settings.api_host,
-        port=settings.api_port,
-        log_level=settings.log_level.lower(),
+        host=serving_settings.api_host,
+        port=serving_settings.api_port,
+        log_level=serving_settings.log_level.lower(),
     )
     return 0
+
+
+def _without_owner_credentials(settings: Settings) -> Settings:
+    """Descarta la contraseña de `melora_owner` antes de servir.
+
+    ADR-0010 §3.3.1 paso 1 lo exige y el log lo anunciaba, pero no ocurría:
+    la contraseña seguía en `os.environ` y dentro de `Settings` durante toda
+    la vida del proceso expuesto a la red. Cualquier lectura del entorno
+    —un volcado de excepción con locals, `/proc/self/environ` tras un fallo
+    grave— entregaba la credencial del propietario del esquema, que es justo
+    la que puede alterar tablas y desactivar disparadores.
+    """
+    os.environ.pop("MELORA_DB_OWNER_PASSWORD", None)
+    return replace(
+        settings,
+        db_owner=DatabaseRoleCredentials(user=settings.db_owner.user, password=None),
+    )
 
 
 async def _prepare(settings: Settings) -> None:
@@ -70,7 +90,3 @@ async def _prepare(settings: Settings) -> None:
         raise
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
-    # Las credenciales de `melora_owner` solo viven en el motor efímero que
-    # `apply_migrations()` crea y cierra internamente (vía `env.py`); no hay
-    # nada que descartar explícitamente aquí porque nunca salieron de ese
-    # ámbito.

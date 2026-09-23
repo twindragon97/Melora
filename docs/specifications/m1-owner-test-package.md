@@ -71,11 +71,13 @@ Todo esto se ejecuta **en tu servidor**, que es donde hay Docker.
 El Postgres del compose vive dentro de su propio contenedor y **no publica
 puerto**, así que no choca con el PostgreSQL que ya tienes en la máquina.
 
-> **Aviso honesto:** el `Dockerfile`, el `docker-compose.yml` y el script de
-> inicialización de roles **no se han ejecutado nunca**. En la máquina de
-> desarrollo no hay Docker. Todo lo demás sí está verificado contra PostgreSQL
-> 17.4, pero esta parte la estrenas tú, y es bastante probable que el primer
-> `up` pida algún ajuste.
+> **Estado (2026-09-23):** el stack se levantó y se recorrieron los siete casos
+> en la máquina de desarrollo, con Docker ya instalado. Los tres fallos que
+> aparecieron en el primer `up` —el punto de montaje del init de desarrollo, el
+> entorno de Python construido en una ruta distinta a la definitiva y las
+> variables de psql dentro de un bloque `$$`— están corregidos. Tu ejecución
+> en el servidor sigue siendo el gate: es otra máquina, otra arquitectura
+> posible y otro `.env`.
 
 ---
 
@@ -258,10 +260,9 @@ no solo la última línea: la causa suele estar en la fase de preparación.
 
 ## G. Known Issues
 
-1. **Nada del empaquetado está probado.** Docker no existe en la máquina de
-   desarrollo: el `Dockerfile`, el `docker-compose.yml` y el script de roles se
-   escribieron con cuidado pero no se han ejecutado. Si el primer `up` falla,
-   es esperable y se arregla.
+1. **El stack solo se ha probado en la máquina de desarrollo** (Windows con
+   Docker Desktop, contenedores Linux/amd64). En tu servidor puede aparecer
+   algo propio de esa plataforma; si el primer `up` falla, manda el log.
 2. **El worker no tiene `HEALTHCHECK`.** M1 no expone todavía un latido que se
    pueda consultar desde fuera del proceso; aparece como `running`, no como
    `healthy`. Se añade cuando exista la cola de jobs.

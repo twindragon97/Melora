@@ -11,19 +11,44 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from sqlalchemy.engine import URL
+
 from melora.platform.errors import ConfigurationError
 
 _ENV_FILE_NAME = ".env"
 _ENV_PREFIX = "MELORA_"
 
 
+def _project_root() -> Path:
+    """Raíz de MeloraServer, deducida de la ubicación de este módulo."""
+    # src/melora/platform/config.py -> src/melora/platform -> src/melora ->
+    # src -> MeloraServer
+    return Path(__file__).resolve().parents[3]
+
+
 def _find_dotenv(start: Path) -> Path | None:
-    """Busca `.env` en `start` y en sus padres, hasta la raíz del sistema."""
+    """Busca `.env` en `start` y en sus padres, **sin salir del proyecto**.
+
+    Antes subía hasta la raíz del disco: un `.env` olvidado en el perfil del
+    usuario o en un directorio compartido escribible inyectaba host, base y
+    contraseñas de rol sin dejar rastro de qué fichero se había usado. La
+    ruta explícita de `MELORA_ENV_FILE` sigue estando disponible para quien
+    quiera otra ubicación.
+    """
+    explicit = os.environ.get(f"{_ENV_PREFIX}ENV_FILE")
+    if explicit:
+        candidate = Path(explicit)
+        return candidate if candidate.is_file() else None
+
+    root = _project_root()
     for directory in (start, *start.parents):
         candidate = directory / _ENV_FILE_NAME
         if candidate.is_file():
             return candidate
-    return None
+        if directory == root:
+            break
+    fallback = root / _ENV_FILE_NAME
+    return fallback if fallback.is_file() else None
 
 
 def _parse_dotenv(path: Path) -> dict[str, str]:
@@ -108,10 +133,18 @@ class Settings:
                 "el reparto está mal, y dárselo sería quitar la defensa en "
                 "profundidad que justifica separarlos."
             )
-        return (
-            f"postgresql+asyncpg://{credentials.user}:{credentials.password}"
-            f"@{self.db_host}:{self.db_port}/{self.db_name}"
-        )
+        # Construido por componentes, nunca concatenando: una contraseña con
+        # `@` desviaría la conexión a otro host (y le entregaría las
+        # credenciales), y una con `%` autenticaría con un secreto distinto
+        # del configurado. `URL.create` codifica cada parte.
+        return URL.create(
+            drivername="postgresql+asyncpg",
+            username=credentials.user,
+            password=credentials.password,
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+        ).render_as_string(hide_password=False)
 
     @property
     def owner_database_url(self) -> str:

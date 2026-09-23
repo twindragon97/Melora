@@ -5,9 +5,8 @@ set -euo pipefail
 # datos de la instancia, si no existen ya.
 #
 # Docker solo ejecuta los scripts de /docker-entrypoint-initdb.d la primera
-# vez que arranca con el volumen de datos vacío. Los guardas `IF NOT
-# EXISTS`/comprobación previa son para que, además, sea seguro volver a
-# ejecutar este script a mano
+# vez que arranca con el volumen de datos vacío. Los guardas son para que,
+# además, sea seguro volver a ejecutarlo a mano
 # (`docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`)
 # sin que falle ni duplique nada.
 #
@@ -27,38 +26,47 @@ set -euo pipefail
 : "${MELORA_DB_WORKER_USER:?falta MELORA_DB_WORKER_USER}"
 : "${MELORA_DB_WORKER_PASSWORD:?falta MELORA_DB_WORKER_PASSWORD}"
 
+# Los valores viajan como **variables de psql** y se convierten en sentencias
+# con `format()` + `\gexec`. Nunca se expanden dentro del texto SQL: una
+# contraseña con una comilla simple, interpolada a mano, cerraría la cadena y
+# dejaría ejecutar SQL arbitrario como superusuario, y psql imprimiría la
+# sentencia rota —con la contraseña en claro— en los logs del contenedor.
+#
+# Tampoco pueden ir dentro de un bloque `DO $$ ... $$`: psql **no** sustituye
+# variables dentro de un entrecomillado por dólar, y la sentencia llega literal
+# con los dos puntos, que es un error de sintaxis.
+create_role() {
+    local role_name="$1" role_password="$2"
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+        -v role_name="$role_name" -v role_password="$role_password" <<-'SQL'
+        SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role_name', :'role_password')
+        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role_name');
+        \gexec
+SQL
+}
+
 # `melora_owner` es el propietario del esquema (único con permiso de
 # ALTER TABLE / DISABLE TRIGGER); `melora_app` y `melora_worker` solo
-# necesitan poder conectar y autenticarse aquí, el resto de sus privilegios
+# necesitan poder conectar y autenticarse aquí. El resto de sus privilegios
 # (DML tabla a tabla) los concede cada migración según van llegando las
 # tablas, no este script (ADR-0004 §7.1).
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-SQL
-    DO \$\$
-    BEGIN
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${MELORA_DB_OWNER_USER}') THEN
-            CREATE ROLE "${MELORA_DB_OWNER_USER}" LOGIN PASSWORD '${MELORA_DB_OWNER_PASSWORD}';
-        END IF;
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${MELORA_DB_APP_USER}') THEN
-            CREATE ROLE "${MELORA_DB_APP_USER}" LOGIN PASSWORD '${MELORA_DB_APP_PASSWORD}';
-        END IF;
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${MELORA_DB_WORKER_USER}') THEN
-            CREATE ROLE "${MELORA_DB_WORKER_USER}" LOGIN PASSWORD '${MELORA_DB_WORKER_PASSWORD}';
-        END IF;
-    END
-    \$\$;
+create_role "$MELORA_DB_OWNER_USER" "$MELORA_DB_OWNER_PASSWORD"
+create_role "$MELORA_DB_APP_USER" "$MELORA_DB_APP_PASSWORD"
+create_role "$MELORA_DB_WORKER_USER" "$MELORA_DB_WORKER_PASSWORD"
+
+# `CREATE DATABASE` no admite `IF NOT EXISTS`, de ahí el `WHERE NOT EXISTS`.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+    -v db_name="$MELORA_DB_NAME" -v owner_user="$MELORA_DB_OWNER_USER" <<-'SQL'
+    SELECT format('CREATE DATABASE %I OWNER %I', :'db_name', :'owner_user')
+    WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name');
+    \gexec
 SQL
 
-# `CREATE DATABASE` no admite `IF NOT EXISTS` en PostgreSQL: se comprueba
-# antes con una consulta aparte.
-database_exists=$(psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres -tAc \
-    "SELECT 1 FROM pg_database WHERE datname = '${MELORA_DB_NAME}'")
-
-if [ "$database_exists" != "1" ]; then
-    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-        -c "CREATE DATABASE \"${MELORA_DB_NAME}\" OWNER \"${MELORA_DB_OWNER_USER}\""
-fi
-
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-SQL
-    GRANT CONNECT ON DATABASE "${MELORA_DB_NAME}" TO "${MELORA_DB_APP_USER}";
-    GRANT CONNECT ON DATABASE "${MELORA_DB_NAME}" TO "${MELORA_DB_WORKER_USER}";
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+    -v db_name="$MELORA_DB_NAME" -v app_user="$MELORA_DB_APP_USER" \
+    -v worker_user="$MELORA_DB_WORKER_USER" <<-'SQL'
+    SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'app_user');
+    \gexec
+    SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'worker_user');
+    \gexec
 SQL

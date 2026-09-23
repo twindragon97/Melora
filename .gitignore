@@ -20,11 +20,20 @@ service-account*.json
 
 # === Estado de ejecución del servidor ===
 # Audio descargado, artwork cacheado, transcodificaciones, journal y base de datos.
+#
+# Estas rutas van ancladas a propósito. Un patrón suelto `data/` casaba también
+# con `MeloraServer/src/melora/data/`, que es código fuente —la capa de datos—,
+# y lo dejó fuera del repositorio sin que nadie se enterara: un clon limpio no
+# arrancaba. Lo mismo valdría para `media/` o `artwork/` el día que exista un
+# módulo con ese nombre.
 /data/
-data/
-downloads/
-media/
-artwork/
+/MeloraServer/data/
+/downloads/
+/MeloraServer/downloads/
+/media/
+/MeloraServer/media/
+/artwork/
+/MeloraServer/artwork/
 *.sqlite
 *.sqlite3
 *.db
