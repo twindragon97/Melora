@@ -159,14 +159,22 @@ class _GridTile extends StatelessWidget {
   const _GridTile({
     required this.cover,
     required this.title,
-    required this.subtitle,
     required this.onTap,
+    this.subtitle,
+    this.centered = false,
   });
 
   final Widget Function(double size) cover;
   final String title;
-  final String subtitle;
   final VoidCallback onTap;
+
+  /// Segunda línea bajo el título. Los artistas no la llevan: su portada
+  /// redonda ya dice lo que son (D:L533-535).
+  final String? subtitle;
+
+  /// Nombre centrado bajo una portada redonda, como los artistas del
+  /// prototipo. Álbumes y playlists van alineados a la izquierda (D:L517).
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -186,16 +194,20 @@ class _GridTile extends StatelessWidget {
           Text(
             title,
             maxLines: 1,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.cardTitle,
           ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.caption.copyWith(fontSize: 11.5),
-          ),
+          if (subtitle != null) ...<Widget>[
+            const SizedBox(height: 3),
+            Text(
+              subtitle!,
+              maxLines: 1,
+              textAlign: centered ? TextAlign.center : TextAlign.start,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption.copyWith(fontSize: 11.5),
+            ),
+          ],
         ],
       ),
     );
@@ -348,7 +360,7 @@ class _Artists extends ConsumerWidget {
               initialsFontSize: 30,
             ),
             title: artist.name,
-            subtitle: AppStrings.detailKindArtist,
+            centered: true,
             onTap: () => context.go(Routes.artist(artist.id)),
           ),
       ],
