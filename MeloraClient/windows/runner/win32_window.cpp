@@ -32,8 +32,15 @@ static int g_active_window_count = 0;
 // Medidas lógicas mínimas de la ventana, marco incluido (ver
 // WM_GETMINMAXINFO). El área de cliente queda unos pocos píxeles por debajo,
 // lo que no importa: el margen sobre el punto de rotura es amplio.
-constexpr int kMinimumWindowWidth = 900;
-constexpr int kMinimumWindowHeight = 600;
+//
+// El ancho lo marca el shell, que se desborda por debajo de 820. El alto lo
+// marca la tarjeta de acceso: necesita unos 708 px para enseñar entera la
+// pantalla de conexión, y por debajo de eso se cortaba el "Scan QR code".
+// No se sube más: a partir de 1100 de ancho desaparece el sidebar de iconos
+// y a partir de 1280 el panel derecho superpuesto, y esos dos layouts deben
+// seguir siendo alcanzables (`D-22`).
+constexpr int kMinimumWindowWidth = 1000;
+constexpr int kMinimumWindowHeight = 760;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
