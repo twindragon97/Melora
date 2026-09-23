@@ -119,6 +119,7 @@ Credenciales del mock: usuario **`joel`**, contraseña **`melora`**.
 | E-7 | Clic **derecho** sobre una fila de canción | Menú contextual junto al cursor (`D-11`: en escritorio es clic derecho, no pulsación larga) |
 | E-8 | Tocar el avatar arriba a la derecha | Lleva a **Ajustes**: en escritorio no hay pantalla de Perfil (`D-20`) |
 | E-9 | Estrechar la ventana hasta ~1000 px estando en un álbum | La columna "Álbum" de la tabla de canciones desaparece en vez de desbordarse |
+| E-10 | Intentar encoger la ventana todo lo posible | Se planta en 900×600: por debajo el layout empezaba a desbordarse |
 
 ---
 

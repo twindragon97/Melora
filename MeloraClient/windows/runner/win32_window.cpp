@@ -29,6 +29,12 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
+// Medidas lógicas mínimas de la ventana, marco incluido (ver
+// WM_GETMINMAXINFO). El área de cliente queda unos pocos píxeles por debajo,
+// lo que no importa: el margen sobre el punto de rotura es amplio.
+constexpr int kMinimumWindowWidth = 900;
+constexpr int kMinimumWindowHeight = 600;
+
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
@@ -186,6 +192,21 @@ Win32Window::MessageHandler(HWND hwnd,
         PostQuitMessage(0);
       }
       return 0;
+
+    case WM_GETMINMAXINFO: {
+      // Tamaño mínimo de la ventana. Por debajo de ~820x480 lógicos el shell
+      // de escritorio empieza a desbordarse (barra de título, mini-player y
+      // panel derecho); se deja margen sobre ese límite en vez de dejar que
+      // el usuario encoja la ventana hasta romperla.
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      // Este mensaje puede llegar durante la creación de la ventana, cuando
+      // todavía no hay DPI que consultar: 96 es el valor sin escalar.
+      const UINT dpi = GetDpiForWindow(hwnd);
+      const double scale_factor = (dpi == 0 ? 96 : dpi) / 96.0;
+      info->ptMinTrackSize.x = Scale(kMinimumWindowWidth, scale_factor);
+      info->ptMinTrackSize.y = Scale(kMinimumWindowHeight, scale_factor);
+      return 0;
+    }
 
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);

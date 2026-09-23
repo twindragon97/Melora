@@ -179,6 +179,10 @@ son ajustes a una ventana real; la cuarta se aparta del prototipo a propósito.
   donde esos bloques ya llenan el hueco, y maximizados dejaban un vacío más
   ancho que el propio contenido. A 1440 no cambia nada. El resto de pantallas
   —Inicio, Búsqueda, Biblioteca, detalle— sí ocupan todo el ancho.
+- **Tamaño mínimo de ventana: 900×600.** Medido, no elegido a ojo: por debajo
+  de 820×480 lógicos el shell empieza a desbordarse (la barra de título
+  primero), así que el runner de Windows lo impide con margen
+  (`windows/runner/win32_window.cpp`, `WM_GETMINMAXINFO`).
 - **Artistas en Biblioteca**: nombre centrado bajo el círculo y sin la línea
   "Artist" debajo. Esto en realidad *acerca* la app al prototipo
   (D:L533-535); la rejilla estaba reutilizando la ficha de álbum.
