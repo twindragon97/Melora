@@ -1,7 +1,13 @@
 # M0 — Repaso visual del móvil
 
-Fecha: 2026-09-17 · Estado: **estilo móvil aprobado por el owner el 2026-09-22; escritorio sin empezar**
-`M0.status` = `REWORK_REQUIRED` · `UI_GATE` = `PENDING`
+Fecha: 2026-09-17 · Estado: **M0 aprobado por el owner el 2026-09-23**
+`M0.status` = `ACCEPTED` · `UI_GATE` = `PASSED`
+
+> Nota de lectura: este documento nació como la lista de lo que había que
+> rehacer del móvil. Se quedó como historia de todo el repaso visual de M0:
+> §1-§5 son el diagnóstico de septiembre, §6 el resultado y las desviaciones
+> deliberadas (incluidas las de escritorio del 23), §7 la revisión de código y
+> §8 la auditoría de seguridad.
 
 El owner probó M0 en Android el 2026-09-17 y lo rechazó visualmente:
 

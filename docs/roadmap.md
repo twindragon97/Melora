@@ -20,10 +20,14 @@ Deliver a navigable visual client based on the two approved designs.
 
 **Gate:** visual/navigation acceptance. No real backend required.
 
-Status (2026-09-22): `M0` = `READY_FOR_OWNER_TEST`, `UI_GATE` = `PENDING`. The
-owner approved the mobile look on 2026-09-22; the desktop shell is rebuilt and
-the acceptance script is `docs/specifications/m0-owner-test-package.md`. Phase 2
-does not start until the owner answers that script with an explicit approval.
+Status (2026-09-23): **`M0` = `ACCEPTED`, `UI_GATE` = `PASSED`.** The owner
+approved the mobile look on 2026-09-22 and the whole of M0 on 2026-09-23, after
+a round of desktop fixes (transitions, window sizing, stacked sections, search
+focus). The acceptance script is `docs/specifications/m0-owner-test-package.md`
+and the deliberate departures from the prototype are in
+`docs/specifications/m0-visual-rework.md` §6.
+
+Phase 2 is **not** started: the owner opens it explicitly.
 
 ## Phase 2 — Search foundation
 

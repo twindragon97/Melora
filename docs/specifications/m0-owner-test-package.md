@@ -1,6 +1,11 @@
 # M0 — OWNER TEST PACKAGE
 
-Fecha: 2026-09-22 · `M0.status` = `READY_FOR_OWNER_TEST` · `UI_GATE` = `PENDING`
+Fecha: 2026-09-22 · **`M0.status` = `ACCEPTED` · `UI_GATE` = `PASSED`
+(aprobado por el owner el 2026-09-23)**
+
+El guion se conserva como referencia: sirve para volver a validar M0 cuando el
+cliente cambie, y las secciones E–H son el punto de partida de las pruebas de
+escritorio de fases posteriores.
 
 Guion de pruebas para aceptar (o rechazar) M0. Está pensado para recorrerse de
 arriba abajo: **A–D en Android** y **E–H en Windows**, aunque las secciones
