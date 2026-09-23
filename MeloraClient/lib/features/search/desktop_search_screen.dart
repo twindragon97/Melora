@@ -2,8 +2,8 @@
 ///
 /// La caja de texto vive en la barra de título del shell; esta pantalla lee
 /// lo escrito de `searchQueryControllerProvider`. En reposo: chips, búsquedas
-/// recientes y Browse lado a lado. Con texto: "Results for …", artistas y
-/// álbumes (que el prototipo no dibuja, pero sus chips "Artists" y "Albums"
+/// recientes y Browse, uno debajo del otro. Con texto: "Results for …",
+/// artistas y álbumes (que el prototipo no dibuja, pero sus chips "Artists" y "Albums"
 /// prometen), y las pistas repartidas entre "On your server" y "Not on your
 /// server yet".
 ///
@@ -138,30 +138,16 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
   }
 }
 
-/// Reposo (D:L235-256): búsquedas recientes y Browse, lado a lado.
+/// Reposo (D:L235-256): búsquedas recientes y, debajo, Browse.
 class _Idle extends ConsumerWidget {
   const _Idle();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Acotado y pegado al título: las dos columnas del prototipo (1fr y 1.5fr)
-    // están pensadas para el hueco de una ventana de 1440. Estiradas a lo
-    // ancho de una pantalla grande, las búsquedas recientes se convertían en
-    // filas larguísimas y los seis mosaicos de Browse quedaban en una sola
-    // tira. Los resultados sí siguen ocupando todo el ancho: son una tabla.
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: desktopColumnMaxWidth),
-        child: _idleColumns(ref),
-      ),
-    );
-  }
-
-  Widget _idleColumns(WidgetRef ref) {
-    // Una sección debajo de la otra. El prototipo las pone lado a lado
-    // (D:L235), pero en una ventana real la pantalla parecía partida en dos
-    // (petición del owner, 2026-09-23); así se lee igual que en móvil.
+    // Una sección debajo de la otra y ocupando el ancho de la página, igual
+    // que Inicio, Biblioteca y las pantallas de detalle. El prototipo las pone
+    // lado a lado (D:L235), pero en una ventana real la pantalla parecía
+    // partida en dos (petición del owner, 2026-09-23).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -177,8 +163,13 @@ class _Idle extends ConsumerWidget {
         const _SmallHeading(AppStrings.searchBrowse),
         const SizedBox(height: 12),
         DesktopGrid(
-          minTileWidth: 150,
+          // Los seis mosaicos en una sola fila, repartiéndose el ancho: ni se
+          // amontonan a la izquierda dejando hueco, ni cae uno solo a una
+          // segunda fila. El mínimo de 120 px es el que permite que quepan
+          // los seis ya en la ventana de 1440 del prototipo.
+          minTileWidth: 120,
           gap: 12,
+          maxColumns: mock_catalog.browseTiles.length,
           children: <Widget>[
             for (int i = 0; i < mock_catalog.browseTiles.length; i++)
               _BrowseTile(

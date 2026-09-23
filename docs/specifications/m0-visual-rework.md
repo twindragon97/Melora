@@ -174,10 +174,11 @@ son ajustes a una ventana real; la cuarta se aparta del prototipo a propósito.
 
 - **Nada de animación al cambiar de pantalla.** La transición por defecto de
   Material deja 300 ms la pantalla anterior superpuesta sobre la nueva.
-- **Columnas acotadas.** Ajustes, sus subvistas y el reposo de Búsqueda fijan
-  su ancho (1200 px) y dejan de estirarse: el prototipo está dibujado sobre
-  una ventana de 1440, donde esos bloques ya llenan el hueco, y maximizados
-  dejaban un vacío más ancho que el propio contenido. A 1440 no cambia nada.
+- **Columnas acotadas.** Ajustes y sus subvistas fijan su ancho (1200 px) y
+  dejan de estirarse: el prototipo está dibujado sobre una ventana de 1440,
+  donde esos bloques ya llenan el hueco, y maximizados dejaban un vacío más
+  ancho que el propio contenido. A 1440 no cambia nada. El resto de pantallas
+  —Inicio, Búsqueda, Biblioteca, detalle— sí ocupan todo el ancho.
 - **Artistas en Biblioteca**: nombre centrado bajo el círculo y sin la línea
   "Artist" debajo. Esto en realidad *acerca* la app al prototipo
   (D:L533-535); la rejilla estaba reutilizando la ficha de álbum.
