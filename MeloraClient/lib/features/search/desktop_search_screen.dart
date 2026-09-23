@@ -159,48 +159,33 @@ class _Idle extends ConsumerWidget {
   }
 
   Widget _idleColumns(WidgetRef ref) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // Una sección debajo de la otra. El prototipo las pone lado a lado
+    // (D:L235), pero en una ventana real la pantalla parecía partida en dos
+    // (petición del owner, 2026-09-23); así se lee igual que en móvil.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(
-          flex: 100,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const _SmallHeading(AppStrings.searchRecent),
-              const SizedBox(height: 10),
-              for (final String query in mock_catalog.recentSearchQueries)
-                _RecentSearch(
-                  query: query,
-                  onTap: () => ref
-                      .read(searchQueryControllerProvider.notifier)
-                      .set(query),
-                ),
-            ],
+        const _SmallHeading(AppStrings.searchRecent),
+        const SizedBox(height: 10),
+        for (final String query in mock_catalog.recentSearchQueries)
+          _RecentSearch(
+            query: query,
+            onTap: () =>
+                ref.read(searchQueryControllerProvider.notifier).set(query),
           ),
-        ),
-        const SizedBox(width: 28),
-        Expanded(
-          flex: 150,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const _SmallHeading(AppStrings.searchBrowse),
-              const SizedBox(height: 12),
-              DesktopGrid(
-                minTileWidth: 150,
-                gap: 12,
-                children: <Widget>[
-                  for (int i = 0; i < mock_catalog.browseTiles.length; i++)
-                    _BrowseTile(
-                      tile: mock_catalog.browseTiles[i],
-                      gradientKey:
-                          _browseGradients[i % _browseGradients.length],
-                    ),
-                ],
+        const SizedBox(height: 26),
+        const _SmallHeading(AppStrings.searchBrowse),
+        const SizedBox(height: 12),
+        DesktopGrid(
+          minTileWidth: 150,
+          gap: 12,
+          children: <Widget>[
+            for (int i = 0; i < mock_catalog.browseTiles.length; i++)
+              _BrowseTile(
+                tile: mock_catalog.browseTiles[i],
+                gradientKey: _browseGradients[i % _browseGradients.length],
               ),
-            ],
-          ),
+          ],
         ),
       ],
     );

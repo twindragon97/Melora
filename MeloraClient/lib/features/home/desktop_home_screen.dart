@@ -133,27 +133,14 @@ class _HomeContent extends ConsumerWidget {
           ),
         if (mixes.isNotEmpty)
           _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
+        // Una sección por fila. El prototipo pone "Quick picks" y "Recently
+        // played" en dos columnas de la misma fila (D:L152-215), pero en una
+        // ventana real se leen como si la pantalla estuviera partida en dos
+        // (petición del owner, 2026-09-23). Apiladas, además, Home se lee
+        // igual en móvil y en escritorio.
         if (recommendations.isNotEmpty)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                flex: 135,
-                child: _QuickPicks(trackIds: recommendations.take(5).toList()),
-              ),
-              const SizedBox(width: 26),
-              Expanded(
-                flex: 100,
-                child: _RecentlyPlayed(
-                  albums: recentAlbums.take(4).toList(),
-                  columns: 2,
-                ),
-              ),
-            ],
-          )
-        else
-          // Sin Quick picks, "Recently played" ocupa todo el ancho.
-          _RecentlyPlayed(albums: recentAlbums.take(6).toList(), columns: 6),
+          _QuickPicks(trackIds: recommendations.take(5).toList()),
+        _RecentlyPlayed(albums: recentAlbums.take(6).toList(), columns: 6),
       ],
     );
   }

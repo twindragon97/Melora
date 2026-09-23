@@ -167,6 +167,26 @@ pendientes, e iniciales visibles detrás del ecualizador de la pista que suena.
 escritorio, **solo cuando el owner lo autorice**. El escritorio no se
 empieza hasta que lo apruebe (§4).
 
+### Desviaciones de escritorio (2026-09-23)
+
+Probando la versión de Windows, el owner pidió estas cuatro. Las tres primeras
+son ajustes a una ventana real; la cuarta se aparta del prototipo a propósito.
+
+- **Nada de animación al cambiar de pantalla.** La transición por defecto de
+  Material deja 300 ms la pantalla anterior superpuesta sobre la nueva.
+- **Columnas acotadas.** Ajustes, sus subvistas y el reposo de Búsqueda fijan
+  su ancho (1200 px) y dejan de estirarse: el prototipo está dibujado sobre
+  una ventana de 1440, donde esos bloques ya llenan el hueco, y maximizados
+  dejaban un vacío más ancho que el propio contenido. A 1440 no cambia nada.
+- **Artistas en Biblioteca**: nombre centrado bajo el círculo y sin la línea
+  "Artist" debajo. Esto en realidad *acerca* la app al prototipo
+  (D:L533-535); la rejilla estaba reutilizando la ficha de álbum.
+- **Una sección por fila.** El prototipo pone dos secciones en la misma fila
+  en dos sitios —Home con "Quick picks" y "Recently played" (D:L152-215), y
+  el reposo de Búsqueda con recientes y Browse (D:L235)—. En una ventana real
+  se lee como si la pantalla estuviera partida en dos, así que ambas se
+  apilan. De paso, Home y Búsqueda se leen igual en móvil y en escritorio.
+
 ---
 
 ## 7. Revisión de código de M0 (2026-09-22)
