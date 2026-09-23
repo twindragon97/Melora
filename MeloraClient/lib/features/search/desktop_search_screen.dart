@@ -144,6 +144,21 @@ class _Idle extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Acotado y pegado al título: las dos columnas del prototipo (1fr y 1.5fr)
+    // están pensadas para el hueco de una ventana de 1440. Estiradas a lo
+    // ancho de una pantalla grande, las búsquedas recientes se convertían en
+    // filas larguísimas y los seis mosaicos de Browse quedaban en una sola
+    // tira. Los resultados sí siguen ocupando todo el ancho: son una tabla.
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: desktopColumnMaxWidth),
+        child: _idleColumns(ref),
+      ),
+    );
+  }
+
+  Widget _idleColumns(WidgetRef ref) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
