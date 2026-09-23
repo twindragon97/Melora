@@ -102,6 +102,21 @@ desktopHistoryProvider =
       DesktopHistoryController.new,
     );
 
+/// Una página del shell de escritorio, sin animación de entrada.
+///
+/// Cambiar de pantalla aquí no es un gesto de navegación como en móvil: es un
+/// clic en el sidebar, y lo único que cambia es el panel central. La
+/// transición por defecto de Material (un zoom con fundido de 300 ms) deja
+/// durante ese rato la pantalla anterior superpuesta sobre la nueva, que es
+/// exactamente lo que no debe pasar en una ventana de escritorio.
+GoRoute _instantRoute(String path, Widget Function(GoRouterState) build) {
+  return GoRoute(
+    path: path,
+    pageBuilder: (_, GoRouterState state) =>
+        NoTransitionPage<void>(key: state.pageKey, child: build(state)),
+  );
+}
+
 GoRouter buildDesktopRouter() {
   return GoRouter(
     initialLocation: Routes.splash,
@@ -119,108 +134,90 @@ GoRouter buildDesktopRouter() {
         builder: (_, GoRouterState state, Widget child) =>
             DesktopShell(location: state.uri.toString(), child: child),
         routes: <RouteBase>[
-          GoRoute(
-            path: Routes.home,
-            builder: (_, _) => const DesktopHomeScreen(),
+          _instantRoute(Routes.home, (_) => const DesktopHomeScreen()),
+          _instantRoute(Routes.search, (_) => const DesktopSearchScreen()),
+          _instantRoute(
+            Routes.library,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
           ),
-          GoRoute(
-            path: Routes.search,
-            builder: (_, _) => const DesktopSearchScreen(),
+          _instantRoute(
+            Routes.libraryPlaylists,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
           ),
-          GoRoute(
-            path: Routes.library,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
+          _instantRoute(
+            Routes.libraryAlbums,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.albums),
           ),
-          GoRoute(
-            path: Routes.libraryPlaylists,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.playlists),
+          _instantRoute(
+            Routes.libraryArtists,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.artists),
           ),
-          GoRoute(
-            path: Routes.libraryAlbums,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.albums),
+          _instantRoute(
+            Routes.libraryLiked,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.liked),
           ),
-          GoRoute(
-            path: Routes.libraryArtists,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.artists),
+          _instantRoute(
+            Routes.libraryHistory,
+            (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.history),
           ),
-          GoRoute(
-            path: Routes.libraryLiked,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.liked),
+          _instantRoute(
+            Routes.playlistNew,
+            (_) => const PlaylistCreateScreen(),
           ),
-          GoRoute(
-            path: Routes.libraryHistory,
-            builder: (_, _) =>
-                const DesktopLibraryScreen(tab: DesktopLibraryTab.history),
-          ),
-          GoRoute(
-            path: Routes.playlistNew,
-            builder: (_, _) => const PlaylistCreateScreen(),
-          ),
-          GoRoute(
-            path: Routes.playlistEditPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.playlistEditPattern,
+            (GoRouterState state) =>
                 PlaylistEditScreen(playlistId: state.pathParameters['id']!),
           ),
-          GoRoute(
-            path: Routes.albumPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.albumPattern,
+            (GoRouterState state) =>
                 AlbumScreen(albumId: state.pathParameters['id']!),
           ),
-          GoRoute(
-            path: Routes.artistPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.artistPattern,
+            (GoRouterState state) =>
                 ArtistScreen(artistId: state.pathParameters['id']!),
           ),
-          GoRoute(
-            path: Routes.playlistPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.playlistPattern,
+            (GoRouterState state) =>
                 PlaylistScreen(playlistId: state.pathParameters['id']!),
           ),
-          GoRoute(
-            path: Routes.mixPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.mixPattern,
+            (GoRouterState state) =>
                 MixScreen(mixId: state.pathParameters['id']!),
           ),
-          GoRoute(
-            path: Routes.downloads,
-            builder: (_, _) => const DesktopDownloadsScreen(),
+          _instantRoute(
+            Routes.downloads,
+            (_) => const DesktopDownloadsScreen(),
           ),
-          GoRoute(
-            path: Routes.downloadsPickPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(
+            Routes.downloadsPickPattern,
+            (GoRouterState state) =>
                 NeedsPickScreen(trackId: state.pathParameters['requestId']!),
           ),
-          GoRoute(
-            path: Routes.settings,
-            builder: (_, _) => const DesktopSettingsScreen(),
+          _instantRoute(Routes.settings, (_) => const DesktopSettingsScreen()),
+          _instantRoute(
+            Routes.settingsLinkedAccountsLastFm,
+            (_) => const LastFmScreen(),
           ),
-          GoRoute(
-            path: Routes.settingsLinkedAccountsLastFm,
-            builder: (_, _) => const LastFmScreen(),
-          ),
-          GoRoute(
-            path: Routes.settingsSectionPattern,
-            builder: (_, GoRouterState state) => SettingsSectionScreen(
+          _instantRoute(
+            Routes.settingsSectionPattern,
+            (GoRouterState state) => SettingsSectionScreen(
               section: state.pathParameters['section']!,
             ),
           ),
-          GoRoute(
-            path: Routes.admin,
-            builder: (_, _) => const DesktopSettingsScreen(),
-          ),
-          GoRoute(
-            path: Routes.adminSectionPattern,
-            builder: (_, GoRouterState state) =>
+          _instantRoute(Routes.admin, (_) => const DesktopSettingsScreen()),
+          _instantRoute(
+            Routes.adminSectionPattern,
+            (GoRouterState state) =>
                 AdminScreen(section: state.pathParameters['section']!),
           ),
-          GoRoute(
-            path: Routes.importSpotify,
-            builder: (_, _) => const SpotifyImportScreen(),
+          _instantRoute(
+            Routes.importSpotify,
+            (_) => const SpotifyImportScreen(),
           ),
         ],
       ),

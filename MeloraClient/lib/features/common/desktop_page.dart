@@ -10,6 +10,47 @@ import '../../app/theme/app_typography.dart';
 /// los lados y 34 abajo.
 const EdgeInsets desktopPagePadding = EdgeInsets.fromLTRB(30, 26, 30, 34);
 
+/// Ancho máximo de las páginas que son una columna de filas y tarjetas
+/// (Ajustes y todas sus subvistas, administración, Last.fm, importación).
+///
+/// El prototipo fija 860 px (D:L614), pero lo hace sobre una ventana de
+/// 1440, donde esa columna ya ocupa todo el hueco disponible. Maximizada en
+/// una pantalla grande, ese tope dejaba un vacío enorme a la derecha, así
+/// que la columna crece con la ventana y solo se detiene cuando las filas
+/// empezarían a ser incómodas de leer.
+const double desktopColumnMaxWidth = 1200;
+
+/// Columna central de ancho acotado, centrada en el hueco sobrante.
+class DesktopColumnPage extends StatelessWidget {
+  const DesktopColumnPage({
+    required this.children,
+    this.padding = desktopPagePadding,
+    super.key,
+  });
+
+  final List<Widget> children;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: padding,
+      children: <Widget>[
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: desktopColumnMaxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Página desplazable con sus bloques separados por [gap].
 class DesktopPage extends StatelessWidget {
   const DesktopPage({

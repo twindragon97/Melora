@@ -43,9 +43,8 @@ class SubPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Escritorio: márgenes de página del prototipo, ancho máximo de 860 px
-    // como sus Ajustes (D:L614) y título de 28 px sin botón atrás, que en
-    // escritorio vive en la barra de título.
+    // Escritorio: columna central acotada como la de Ajustes y título de
+    // 28 px sin botón atrás, que en escritorio vive en la barra de título.
     if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
       final List<Widget> desktopBlocks = <Widget>[
         Text(
@@ -60,24 +59,12 @@ class SubPage extends ConsumerWidget {
         if (lead != null) Text(lead!, style: AppTypography.body),
         ...children,
       ];
-      return ListView(
-        padding: desktopPagePadding,
+      return DesktopColumnPage(
         children: <Widget>[
-          Align(
-            alignment: Alignment.topLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 860),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  for (int i = 0; i < desktopBlocks.length; i++) ...<Widget>[
-                    if (i != 0) SizedBox(height: gap + 4),
-                    desktopBlocks[i],
-                  ],
-                ],
-              ),
-            ),
-          ),
+          for (int i = 0; i < desktopBlocks.length; i++) ...<Widget>[
+            if (i != 0) SizedBox(height: gap + 4),
+            desktopBlocks[i],
+          ],
         ],
       );
     }

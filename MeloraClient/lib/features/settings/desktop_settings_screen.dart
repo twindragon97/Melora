@@ -34,6 +34,7 @@ import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/desktop_page.dart';
 import '../profile/profile_screen.dart'
     show canAdministerInstance, countLiveJobs, serverHost, serverStats;
 
@@ -52,129 +53,111 @@ class DesktopSettingsScreen extends ConsumerWidget {
     final bool isLastFmLinked =
         ref.watch(lastFmControllerProvider).linkState == LastFmLinkState.linked;
 
-    return ListView(
+    return DesktopColumnPage(
       padding: const EdgeInsets.fromLTRB(30, 26, 30, 40),
       children: <Widget>[
-        Align(
-          alignment: Alignment.topLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(
-                  AppStrings.navSettings,
-                  style: AppTypography.desktopPageTitle.copyWith(
-                    fontSize: 28,
-                    letterSpacing: -1,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const _ProfileCard(),
-                const SizedBox(height: 24),
-                SettingsGroup(
-                  shell: MeloraShell.desktop,
-                  title: AppStrings.desktopSettingsAccount,
-                  rows: <SettingsRow>[
-                    SettingsRow.navigable(
-                      label: AppStrings.profileEditProfile,
-                      subtitle: AppStrings.editProfileLead,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('profile')),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.profileAccount,
-                      subtitle: AppStrings.accountLead,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('account')),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.profileAppearance,
-                      subtitle: AppStrings.appearanceLead,
-                      value: AppStrings.appearanceThemeDark,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('appearance')),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.profileNotifications,
-                      subtitle: AppStrings.notificationsLead,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('notifications')),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.profilePrivacy,
-                      subtitle: AppStrings.privacyLead,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('privacy')),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.lastFmTitle,
-                      value: isLastFmLinked
-                          ? AppStrings.profileLastFmConnected
-                          : AppStrings.profileLastFmNotConnected,
-                      onTap: () =>
-                          context.go(Routes.settingsLinkedAccountsLastFm),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.profileHelp,
-                      subtitle: AppStrings.helpLead,
-                      onTap: () => context.go(Routes.settingsSection('help')),
-                    ),
-                  ],
-                ),
-                if (canAdministerInstance(session.permissions)) ...<Widget>[
-                  const SizedBox(height: 24),
-                  const _AdminGroup(),
-                ],
-                const SizedBox(height: 24),
-                SettingsGroup(
-                  shell: MeloraShell.desktop,
-                  title: AppStrings.settingsPlayback,
-                  rows: <SettingsRow>[
-                    SettingsRow.toggle(
-                      label: AppStrings.settingsGaplessPlayback,
-                      toggleValue: prefs[Preference.gaplessPlayback]!,
-                      onToggleChanged: (_) =>
-                          preferences.toggle(Preference.gaplessPlayback),
-                    ),
-                    const SettingsRow.value(
-                      label: AppStrings.settingsStreamingQuality,
-                      value: AppStrings.settingsStreamingQualityAuto,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                SettingsGroup(
-                  shell: MeloraShell.desktop,
-                  title: AppStrings.settingsGeneral,
-                  rows: <SettingsRow>[
-                    SettingsRow.navigable(
-                      label: AppStrings.navDownloads,
-                      subtitle: AppStrings.savedToServerNotYourDevice(
-                        MeloraShell.desktop,
-                      ),
-                      onTap: () => context.go(Routes.downloads),
-                    ),
-                    SettingsRow.navigable(
-                      label: AppStrings.settingsDemoStates,
-                      subtitle: AppStrings.settingsDemoStatesHint,
-                      onTap: () =>
-                          context.go(Routes.settingsSection('demo-states')),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _SignOutButton(
-                    onTap: () {
-                      ref.read(sessionControllerProvider.notifier).signOut();
-                      context.go(Routes.login);
-                    },
-                  ),
-                ),
-              ],
+        Text(
+          AppStrings.navSettings,
+          style: AppTypography.desktopPageTitle.copyWith(
+            fontSize: 28,
+            letterSpacing: -1,
+          ),
+        ),
+        const SizedBox(height: 24),
+        const _ProfileCard(),
+        const SizedBox(height: 24),
+        SettingsGroup(
+          shell: MeloraShell.desktop,
+          title: AppStrings.desktopSettingsAccount,
+          rows: <SettingsRow>[
+            SettingsRow.navigable(
+              label: AppStrings.profileEditProfile,
+              subtitle: AppStrings.editProfileLead,
+              onTap: () => context.go(Routes.settingsSection('profile')),
             ),
+            SettingsRow.navigable(
+              label: AppStrings.profileAccount,
+              subtitle: AppStrings.accountLead,
+              onTap: () => context.go(Routes.settingsSection('account')),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.profileAppearance,
+              subtitle: AppStrings.appearanceLead,
+              value: AppStrings.appearanceThemeDark,
+              onTap: () => context.go(Routes.settingsSection('appearance')),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.profileNotifications,
+              subtitle: AppStrings.notificationsLead,
+              onTap: () => context.go(Routes.settingsSection('notifications')),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.profilePrivacy,
+              subtitle: AppStrings.privacyLead,
+              onTap: () => context.go(Routes.settingsSection('privacy')),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.lastFmTitle,
+              value: isLastFmLinked
+                  ? AppStrings.profileLastFmConnected
+                  : AppStrings.profileLastFmNotConnected,
+              onTap: () => context.go(Routes.settingsLinkedAccountsLastFm),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.profileHelp,
+              subtitle: AppStrings.helpLead,
+              onTap: () => context.go(Routes.settingsSection('help')),
+            ),
+          ],
+        ),
+        if (canAdministerInstance(session.permissions)) ...<Widget>[
+          const SizedBox(height: 24),
+          const _AdminGroup(),
+        ],
+        const SizedBox(height: 24),
+        SettingsGroup(
+          shell: MeloraShell.desktop,
+          title: AppStrings.settingsPlayback,
+          rows: <SettingsRow>[
+            SettingsRow.toggle(
+              label: AppStrings.settingsGaplessPlayback,
+              toggleValue: prefs[Preference.gaplessPlayback]!,
+              onToggleChanged: (_) =>
+                  preferences.toggle(Preference.gaplessPlayback),
+            ),
+            const SettingsRow.value(
+              label: AppStrings.settingsStreamingQuality,
+              value: AppStrings.settingsStreamingQualityAuto,
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        SettingsGroup(
+          shell: MeloraShell.desktop,
+          title: AppStrings.settingsGeneral,
+          rows: <SettingsRow>[
+            SettingsRow.navigable(
+              label: AppStrings.navDownloads,
+              subtitle: AppStrings.savedToServerNotYourDevice(
+                MeloraShell.desktop,
+              ),
+              onTap: () => context.go(Routes.downloads),
+            ),
+            SettingsRow.navigable(
+              label: AppStrings.settingsDemoStates,
+              subtitle: AppStrings.settingsDemoStatesHint,
+              onTap: () => context.go(Routes.settingsSection('demo-states')),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _SignOutButton(
+            onTap: () {
+              ref.read(sessionControllerProvider.notifier).signOut();
+              context.go(Routes.login);
+            },
           ),
         ),
       ],
