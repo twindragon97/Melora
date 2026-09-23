@@ -120,10 +120,20 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   }
 
   void _focusSearch() {
-    _searchFocusNode.requestFocus();
-    if (widget.location != Routes.search) {
-      context.go(Routes.search);
+    if (widget.location == Routes.search) {
+      _searchFocusNode.requestFocus();
+      return;
     }
+    // Entrar en Búsqueda monta una página nueva, y al montarse su ámbito de
+    // foco se lo lleva. Pedir el foco antes no sirve de nada —se perdía y
+    // había que pulsar la caja dos veces—, así que se pide cuando la página
+    // ya está en pantalla.
+    context.go(Routes.search);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _searchFocusNode.requestFocus();
+      }
+    });
   }
 
   void _toggleQueuePanel() {
