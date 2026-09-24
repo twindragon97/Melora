@@ -1,0 +1,80 @@
+"""Cabeceras base presentes en toda respuesta (ADR-0011 §2.2), no solo en el handshake.
+
+`X-Request-Id` y `Cache-Control: private` se agrupan en un solo middleware
+porque las dos son "valores por defecto de toda respuesta" del mismo párrafo
+del contrato, no dos responsabilidades separadas.
+
+Este middleware se añade **último** en `app.py` (`add_middleware` antepone
+cada llamada: la última añadida queda más externa), de forma deliberada:
+tiene que envolver también las respuestas `429`/`426`/`4xx`/`5xx` que
+generan `rate_limit.py`, `client_version_gate.py` y `error_handlers.py`, y
+`scope["state"]["request_id"]` tiene que existir ya cuando esos construyan
+su cuerpo `problem+json`.
+
+**ASGI puro, no `BaseHTTPMiddleware`**, igual que `rate_limit.py` y
+`client_version_gate.py`: con tres `BaseHTTPMiddleware` anidados, una
+excepción no controlada en una ruta llega a `ServerErrorMiddleware`
+envuelta en un `ExceptionGroup` de `anyio` (cada capa de
+`BaseHTTPMiddleware` usa su propio grupo de tareas para poder transmitir el
+cuerpo) y se escapa sin pasar por el manejador de 500 de
+`error_handlers.py` — verificado con la prueba de
+`tests/integration/test_error_handling.py` que ejercita justo ese camino.
+El middleware ASGI puro no tiene ese problema porque no envuelve la llamada
+interior en un grupo de tareas.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+REQUEST_ID_HEADER = "X-Request-Id"
+
+# Límite defensivo: un `X-Request-Id` entrante desmesurado no aporta nada a
+# la correlación y no debe reflejarse tal cual en la respuesta.
+_MAX_ACCEPTABLE_LENGTH = 200
+
+
+def _is_acceptable(candidate: str) -> bool:
+    """Vacío, de más de 200 caracteres, o con control/espacio: no aceptable.
+
+    Excluir controles y espacios no es solo higiene: un valor con salto de
+    línea reflejado en la respuesta sería una inyección de cabecera.
+    """
+    if not candidate or len(candidate) > _MAX_ACCEPTABLE_LENGTH:
+        return False
+    return all(33 <= ord(character) < 127 for character in candidate)
+
+
+class ResponseHeadersMiddleware:
+    """Genera/reutiliza `X-Request-Id` y fija `Cache-Control: private` por defecto."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        incoming = Headers(scope=scope).get(REQUEST_ID_HEADER, "").strip()
+        request_id = incoming if _is_acceptable(incoming) else str(uuid.uuid4())
+        # `scope["state"]` es el diccionario que respalda `Request.state`
+        # (Starlette lo lee con `scope.setdefault("state", {})`): escribirlo
+        # aquí, antes de llamar al resto de la pila, es lo que hace que
+        # `request.state.request_id` exista ya para `rate_limit.py`,
+        # `client_version_gate.py` y `error_handlers.py`.
+        state: dict[str, Any] = scope.setdefault("state", {})
+        state["request_id"] = request_id
+
+        async def send_with_base_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers[REQUEST_ID_HEADER] = request_id
+                headers.setdefault("Cache-Control", "private")
+            await send(message)
+
+        await self.app(scope, receive, send_with_base_headers)

@@ -1,7 +1,8 @@
 """Fábrica de la aplicación FastAPI.
 
-En M1 el único router es `/healthz` (ADR-0011 §6). El resto de endpoints y
-la autenticación llegan en milestones posteriores. AT-1..AT-3 (confinamiento
+Desde M2, los routers son `/healthz` y el handshake público
+`GET /api/v1/server` (ADR-0011 §5 y §6). El resto de endpoints y la
+autenticación llegan en milestones posteriores. AT-1..AT-3 (confinamiento
 de importaciones) están en `tests/architecture/`; AT-4 (declaración de
 capacidad por ruta) se aplica aquí mismo, al construir la aplicación, además
 de en su propia prueba. AT-5 (caso de uso por módulo sin cliente HTTP) no
@@ -20,7 +21,30 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
+from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
+from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.health import router as health_router
+from melora.interfaces.http.routes.server import router as server_router
+from melora.platform.config import load_handshake_settings
+
+# ADR-0011 §6 (misma tabla, heredada de ADR-0006 §11 para el liveness):
+# 60/min por IP, tanto para el handshake como para `/healthz`. Cada ruta
+# limitada tiene su propia regla (login, refresh… tendrán la suya cuando
+# existan); no hay una lista implícita de "todo lo público", porque cada una
+# tiene un límite distinto en la tabla del ADR.
+#
+# El `HEALTHCHECK` del `Dockerfile` sondea `/healthz` cada 10 s (6/min),
+# muy por debajo de este límite, y lo hace contra `127.0.0.1` **desde
+# dentro del propio contenedor `api`**: ese origen de loopback no lo
+# comparte ningún otro contenedor ni cliente externo, que llegan por la
+# interfaz de red del contenedor, no por su loopback. No hay colisión de
+# contador entre la sonda y tráfico real.
+_HANDSHAKE_RATE_LIMIT = RateLimitRule(
+    method="GET", path="/api/v1/server", limit_per_minute=60
+)
+_HEALTHZ_RATE_LIMIT = RateLimitRule(method="GET", path="/healthz", limit_per_minute=60)
 
 
 def create_app() -> FastAPI:
@@ -32,5 +56,25 @@ def create_app() -> FastAPI:
     # que nada la mire.
     app = FastAPI(title="Melora", docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(health_router)
+    app.include_router(server_router)
+    install_error_handlers(app)
+
+    handshake_settings = load_handshake_settings()
+    # `Starlette.add_middleware` antepone cada llamada a la lista interna:
+    # la última añadida queda más externa. Se añaden la puerta de versión y
+    # el límite de peticiones primero (más internas) y las cabeceras base
+    # -- `X-Request-Id` incluido -- al final (más externas), para que estas
+    # envuelvan también las respuestas `429`/`426` que generan las otras
+    # dos, y para que `request.state.request_id` ya exista cuando esas dos
+    # construyan su cuerpo `problem+json`.
+    app.add_middleware(
+        ClientVersionGateMiddleware,
+        minimum_client_version=handshake_settings.minimum_client_version,
+    )
+    app.add_middleware(
+        RateLimitMiddleware, rules=(_HANDSHAKE_RATE_LIMIT, _HEALTHZ_RATE_LIMIT)
+    )
+    app.add_middleware(ResponseHeadersMiddleware)
+
     assert_all_routes_declare_capability(app)
     return app

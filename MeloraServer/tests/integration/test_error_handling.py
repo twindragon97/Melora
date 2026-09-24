@@ -1,0 +1,143 @@
+"""Toda respuesta >= 400 en `problem+json` (ADR-0011 §2), incluida la que
+FastAPI/Starlette generan solas: 404/405 de enrutado, 422 de validación y
+500 no controlado. También la fila de la matriz de ADR-0011 §5 para una
+mayor de API que el servidor no sirve (`api.version_unsupported`).
+
+Los casos de 422 y 500 necesitan una ruta con parámetros/errores que M2 no
+tiene todavía, así que se montan aquí, solo para estas pruebas, igual que
+`test_client_version_gate.py` monta su ruta de sondeo.
+"""
+
+from __future__ import annotations
+
+import httpx
+from fastapi import APIRouter
+
+from melora.interfaces.http.app import create_app
+
+_VALIDATION_PROBE_PATH = "/api/v1/_test/validation-probe"
+_CRASH_PROBE_PATH = "/api/v1/_test/crash-probe"
+_SECRET_SENTINEL = "conn-string://melora_owner:s3cr3t@internal-host/db"
+
+
+def _mount_validation_probe_route(app: object) -> None:
+    router = APIRouter()
+
+    @router.get(_VALIDATION_PROBE_PATH)
+    async def _probe(required: int) -> dict[str, int]:  # pragma: no cover - solo si pasa la validación
+        return {"required": required}
+
+    app.include_router(router)
+
+
+def _mount_crash_probe_route(app: object) -> None:
+    router = APIRouter()
+
+    @router.get(_CRASH_PROBE_PATH)
+    async def _probe() -> dict[str, bool]:
+        raise RuntimeError(f"fallo interno simulado con un secreto: {_SECRET_SENTINEL}")
+
+    app.include_router(router)
+
+
+def _client(app: object) -> httpx.AsyncClient:
+    transport = httpx.ASGITransport(app=app)
+    return httpx.AsyncClient(transport=transport, base_url="http://testserver")
+
+
+async def test_unmatched_route_is_problem_json_not_found() -> None:
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/no-existe")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "not_found"
+    assert body["request_id"]
+
+
+async def test_method_not_allowed_is_problem_json() -> None:
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.post("/api/v1/server")
+
+    assert response.status_code == 405
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "method_not_allowed"
+
+
+async def test_unsupported_api_major_is_404_with_stable_code_and_supported_version_in_detail() -> None:
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v2/server")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "api.version_unsupported"
+    assert "v1" in body["detail"]
+
+
+async def test_unsupported_api_major_applies_to_any_path_under_it() -> None:
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v2/whatever/does/not/exist")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "api.version_unsupported"
+
+
+async def test_supported_major_with_unknown_route_is_plain_not_found() -> None:
+    """`/api/v1/...` es la mayor servida: un camino inexistente ahí es
+    `not_found`, no `api.version_unsupported` (ese código es solo para una
+    mayor distinta a la servida).
+    """
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/algo-que-no-existe")
+
+    assert response.json()["code"] == "not_found"
+
+
+async def test_fastapi_validation_error_is_problem_json_422() -> None:
+    app = create_app()
+    _mount_validation_probe_route(app)
+
+    async with _client(app) as client:
+        response = await client.get(_VALIDATION_PROBE_PATH)  # falta `required`
+
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "validation_error"
+    assert body["errors"]
+
+
+async def test_unhandled_exception_is_problem_json_500_without_leaking_internals() -> None:
+    """`ServerErrorMiddleware` siempre relanza la excepción tras enviar la
+    respuesta (para que un servidor real la registre), así que aquí hace
+    falta `raise_app_exceptions=False`: sin eso, `httpx.ASGITransport`
+    propaga la excepción a la prueba en vez de devolver la respuesta 500 que
+    de verdad se envió (comportamiento documentado del propio transporte, no
+    un fallo de la app: sobre un servidor real el cliente HTTP sí recibe los
+    bytes ya enviados).
+    """
+    app = create_app()
+    _mount_crash_probe_route(app)
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.get(_CRASH_PROBE_PATH)
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "internal_error"
+    assert _SECRET_SENTINEL not in response.text
+    assert "RuntimeError" not in response.text

@@ -27,6 +27,12 @@ OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
 APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
 
+# Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
+# mismo motivo que los de arriba, para que nadie los reescriba a mano.
+MINIMUM_CLIENT_VERSION_ENV = f"{_ENV_PREFIX}MINIMUM_CLIENT_VERSION"
+SERVER_NAME_ENV = f"{_ENV_PREFIX}SERVER_NAME"
+_DEFAULT_MINIMUM_CLIENT_VERSION = "0.1.0"
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.
@@ -237,4 +243,35 @@ def load_settings() -> Settings:
         worker_heartbeat_interval_seconds=float(
             _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
         ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class HandshakeSettings:
+    """Config del handshake público (`GET /api/v1/server`, ADR-0011 §5).
+
+    Deliberadamente **independiente** de `Settings`: el handshake es una
+    ruta pública sin sesión (D-23) y no debe requerir que las credenciales
+    de base de datos estén configuradas para poder responder. Acoplar esto
+    a `Settings` habría convertido `create_app()` en una función que ya no
+    se puede invocar sin argumentos, y Uvicorn la llama exactamente así
+    (`factory=True` en `entrypoints/api_entrypoint.py`).
+
+    `server_name` es opcional: `None` cuando no está configurada, nunca
+    cadena vacía (quien construye el cuerpo del handshake decide, a partir
+    de eso, omitir la clave por completo).
+    """
+
+    minimum_client_version: str
+    server_name: str | None
+
+
+def load_handshake_settings() -> HandshakeSettings:
+    """Construye `HandshakeSettings`, cargando `.env` antes si hace falta."""
+    load_dotenv_into_environ()
+    return HandshakeSettings(
+        minimum_client_version=_optional(
+            MINIMUM_CLIENT_VERSION_ENV, _DEFAULT_MINIMUM_CLIENT_VERSION
+        ),
+        server_name=os.environ.get(SERVER_NAME_ENV) or None,
     )
