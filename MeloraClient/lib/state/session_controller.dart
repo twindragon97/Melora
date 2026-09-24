@@ -7,6 +7,11 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/handshake_repository.dart';
+import '../data/api/handshake_response.dart';
+import '../data/api/handshake_result.dart';
+import '../data/api/client_version.dart';
+import '../domain/semver.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
@@ -126,32 +131,28 @@ const String _demoServerProductVersion = '1.6.2';
 
 /// Controlador de conexión + autenticación.
 ///
-/// Tabla de URLs de demostración usada por [connect] (sin red real, M0):
+/// [connect] habla de verdad con el servidor por el handshake público
+/// (`GET /api/v1/server`, `docs/specifications/m2-handshake.md` §2) y mapea
+/// la respuesta a la máquina de estados aprobada según la tabla de §3.2:
 ///
-/// | Fragmento en la URL (case-insensitive)        | Fase resultante              |
-/// |-------------------------------------------------|-------------------------------|
-/// | contiene `unreachable`                          | `ConnectionPhase.serverError`  |
-/// | contiene `old`                                   | `ConnectionPhase.incompatible` |
-/// | cualquier otra URL (incluida la URL real del mock, `currentServerInfo.url`) | `ConnectionPhase.authRequired` |
-///
-/// La fase `serverOk` (servidor encontrado, sin login) no tiene URL de
-/// demo propia en esta tabla: como `authenticationRequired` es siempre
-/// `true` en el servidor mock, no hay una URL "real" que la produzca. Se
-/// alcanza forzándola desde el panel `M0 demo states`
-/// (`uiFlagsControllerProvider.forcedConnectionPhase`), igual que el resto
-/// de estados transversales de conexión (`m0-client-architecture.md` §8).
+/// | Situación | Fase resultante |
+/// |---|---|
+/// | 200, `product_id == "melora"`, versión del cliente ≥ mínima, mayor de API soportada | `authRequired` (o `serverOk` si el servidor no exige autenticación) |
+/// | 200 pero `product_id` distinto, o el cuerpo no es un handshake | `serverError` |
+/// | 200 y versión del cliente < mínima, o `api_version` no soportada, o `426 client.too_old` | `incompatible` |
+/// | No resuelve, no conecta, TLS inválido, tiempo de espera, 5xx, o `429` | `serverError` |
 ///
 /// Si [detectSecurity] resuelve `httpRemoteRejected` (`D-48`), la conexión
 /// **no se establece** en absoluto: la fase vuelve a `disconnected` con
-/// `errorMessage`, sin consultar la tabla anterior. No existe ninguna
+/// `errorMessage`, sin llegar a hacer ninguna petición. No existe ninguna
 /// opción de ignorar certificados ni de continuar de todos modos.
 class SessionController extends Notifier<SessionState> {
   @override
   SessionState build() => const SessionState.initial();
 
-  /// Intenta conectar con [url]. Pasa por `checking` y resuelve según la
+  /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
-  void connect(String rawUrl) {
+  Future<void> connect(String rawUrl) async {
     state = state.copyWith(phase: ConnectionPhase.checking, errorMessage: null);
 
     // Se guarda ya normalizada: a partir de aquí la dirección siempre lleva
@@ -171,45 +172,60 @@ class SessionController extends Notifier<SessionState> {
       return;
     }
 
-    final ConnectionPhase resolvedPhase = _resolveDemoPhase(url);
+    final HandshakeResult result = await ref
+        .read(handshakeRepositoryProvider)
+        .fetchHandshake(url);
+    final _HandshakeOutcome outcome = _resolveOutcome(result, url);
     state = SessionState(
-      phase: resolvedPhase,
-      server: _serverInfoFor(resolvedPhase, url),
+      phase: outcome.phase,
+      server: outcome.server,
       security: security,
       rememberDevice: state.rememberDevice,
       permissions: const <Permission>{},
       activeSessions: const <Session>[],
-      errorMessage: resolvedPhase == ConnectionPhase.serverError
+      errorMessage: outcome.phase == ConnectionPhase.serverError
           ? 'Could not reach the server at $url'
           : null,
     );
   }
 
-  ConnectionPhase _resolveDemoPhase(String url) {
-    final String normalized = url.toLowerCase();
-    if (normalized.contains('unreachable')) {
-      return ConnectionPhase.serverError;
+  _HandshakeOutcome _resolveOutcome(HandshakeResult result, String url) {
+    if (!result.isSuccess) {
+      final String? code = result.error?.code;
+      return code == 'client.too_old'
+          ? const _HandshakeOutcome(ConnectionPhase.incompatible, null)
+          : const _HandshakeOutcome(ConnectionPhase.serverError, null);
     }
-    if (normalized.contains('old')) {
-      return ConnectionPhase.incompatible;
-    }
-    return ConnectionPhase.authRequired;
-  }
 
-  ServerInfo? _serverInfoFor(ConnectionPhase phase, String url) {
-    switch (phase) {
-      case ConnectionPhase.serverError:
-        // Sin servidor que anuncie nada: no se pudo alcanzar.
-        return null;
-      case ConnectionPhase.incompatible:
-        // El servidor exige un cliente más nuevo del que M0 finge ser.
-        return mock_users.currentServerInfo.copyWith(
-          url: url,
-          minimumClientVersion: '99.0.0',
-        );
-      default:
-        return mock_users.currentServerInfo.copyWith(url: url);
+    final HandshakeResponse response = result.response!;
+    if (response.productId != kMeloraProductId) {
+      // Hay algo ahí, pero no es Melora (§3.2).
+      return const _HandshakeOutcome(ConnectionPhase.serverError, null);
     }
+
+    final ServerInfo server = ServerInfo(
+      productId: response.productId,
+      apiVersion: response.apiVersion,
+      minimumClientVersion: response.minimumClientVersion,
+      serverName: response.serverName,
+      authenticationRequired: response.authenticationRequired,
+      url: url,
+    );
+
+    if (!kSupportedApiVersions.contains(response.apiVersion) ||
+        isClientVersionTooOld(
+          kMeloraClientVersion,
+          response.minimumClientVersion,
+        )) {
+      return _HandshakeOutcome(ConnectionPhase.incompatible, server);
+    }
+
+    return _HandshakeOutcome(
+      response.authenticationRequired
+          ? ConnectionPhase.authRequired
+          : ConnectionPhase.serverOk,
+      server,
+    );
   }
 
   /// Completa una dirección escrita a medias. Sin esquema explícito se
@@ -414,6 +430,16 @@ final NotifierProvider<SessionController, SessionState>
 sessionControllerProvider = NotifierProvider<SessionController, SessionState>(
   SessionController.new,
 );
+
+/// Fase resultante de traducir un [HandshakeResult] más el [ServerInfo] que
+/// se guarda con ella (`null` cuando no hubo respuesta interpretable que
+/// anunciar, ver `_resolveOutcome`).
+class _HandshakeOutcome {
+  const _HandshakeOutcome(this.phase, this.server);
+
+  final ConnectionPhase phase;
+  final ServerInfo? server;
+}
 
 bool _setEquals<T>(Set<T> a, Set<T> b) {
   if (a.length != b.length) {

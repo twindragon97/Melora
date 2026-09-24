@@ -36,8 +36,8 @@ const Duration importTrackResolutionDelay = Duration(milliseconds: 250);
 /// URL de demostración que fuerza `SpotifyImportPhase.providerUnavailable`
 /// (`D-40`). El owner la necesita para poder probar ese estado de la UI sin
 /// depender de que el proveedor real esté caído de verdad. Detección por
-/// subcadena (case-insensitive), mismo estilo que las URLs de demostración
-/// de `session_controller.dart#SessionController._resolveDemoPhase`.
+/// subcadena (case-insensitive). Es andamiaje propio de la importación de
+/// Spotify (fuera del alcance de M2) y se retira en su propio milestone.
 const String providerUnavailableDemoUrl =
     'https://open.spotify.com/playlist/PROVIDERDOWN000000000';
 

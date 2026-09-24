@@ -14,7 +14,6 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/lastfm.dart';
-import '../domain/session.dart';
 import '../domain/user.dart';
 
 /// Estado de carga forzable de una sección de pantalla.
@@ -30,7 +29,6 @@ class UiFlagsState {
     this.searchState = SectionLoadState.normal,
     this.libraryState = SectionLoadState.normal,
     this.downloadsState = SectionLoadState.normal,
-    this.forcedConnectionPhase,
   });
 
   final Role? forcedRole;
@@ -40,7 +38,6 @@ class UiFlagsState {
   final SectionLoadState searchState;
   final SectionLoadState libraryState;
   final SectionLoadState downloadsState;
-  final ConnectionPhase? forcedConnectionPhase;
 
   @override
   bool operator ==(Object other) {
@@ -54,8 +51,7 @@ class UiFlagsState {
         other.homeState == homeState &&
         other.searchState == searchState &&
         other.libraryState == libraryState &&
-        other.downloadsState == downloadsState &&
-        other.forcedConnectionPhase == forcedConnectionPhase;
+        other.downloadsState == downloadsState;
   }
 
   @override
@@ -67,13 +63,10 @@ class UiFlagsState {
     searchState,
     libraryState,
     downloadsState,
-    forcedConnectionPhase,
   );
 
   @override
-  String toString() =>
-      'UiFlagsState(forcedRole: $forcedRole, '
-      'forcedConnectionPhase: $forcedConnectionPhase)';
+  String toString() => 'UiFlagsState(forcedRole: $forcedRole)';
 }
 
 class UiFlagsController extends Notifier<UiFlagsState> {
@@ -93,12 +86,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
       state = _replace(forcedReadiness: value);
 
   void clearForcedReadiness() => state = _replace(clearReadiness: true);
-
-  void setForcedConnectionPhase(ConnectionPhase value) =>
-      state = _replace(forcedConnectionPhase: value);
-
-  void clearForcedConnectionPhase() =>
-      state = _replace(clearConnectionPhase: true);
 
   void setHomeState(SectionLoadState value) =>
       state = _replace(homeState: value);
@@ -122,8 +109,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
     LastFmLinkState? forcedLastFmState,
     bool clearReadiness = false,
     PersonalizationReadiness? forcedReadiness,
-    bool clearConnectionPhase = false,
-    ConnectionPhase? forcedConnectionPhase,
     SectionLoadState? homeState,
     SectionLoadState? searchState,
     SectionLoadState? libraryState,
@@ -137,9 +122,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
       forcedReadiness: clearReadiness
           ? null
           : (forcedReadiness ?? state.forcedReadiness),
-      forcedConnectionPhase: clearConnectionPhase
-          ? null
-          : (forcedConnectionPhase ?? state.forcedConnectionPhase),
       homeState: homeState ?? state.homeState,
       searchState: searchState ?? state.searchState,
       libraryState: libraryState ?? state.libraryState,

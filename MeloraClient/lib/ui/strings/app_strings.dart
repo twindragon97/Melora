@@ -699,7 +699,6 @@ abstract final class AppStrings {
   static const String demoSearchTitle = 'Force Search state';
   static const String demoLibraryTitle = 'Force Library state';
   static const String demoDownloadsTitle = 'Force Downloads state';
-  static const String demoConnectionTitle = 'Force connection phase';
   static const String demoActive = 'Active';
   static const String demoReset = 'Reset all demo states';
   static const String settingsDownloads = 'Downloads';

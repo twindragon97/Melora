@@ -75,4 +75,27 @@ abstract final class LayoutResolver {
   static DesktopDensity densityOf(BuildContext context) {
     return densityFor(MediaQuery.sizeOf(context).width);
   }
+
+  /// Nombre de plataforma para `X-Melora-Client`
+  /// (`docs/decisions/0011-api-contract-and-versioning.md` §1). `lib/data/
+  /// api/` consume este valor ya resuelto: sigue siendo cierto que ningún
+  /// otro fichero de `lib/` consulta `Platform.` directamente.
+  static String platformName() {
+    if (Platform.isAndroid) {
+      return 'android';
+    }
+    if (Platform.isWindows) {
+      return 'windows';
+    }
+    if (Platform.isLinux) {
+      return 'linux';
+    }
+    if (Platform.isMacOS) {
+      return 'macos';
+    }
+    if (Platform.isIOS) {
+      return 'ios';
+    }
+    return 'unknown';
+  }
 }

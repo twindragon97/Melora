@@ -26,9 +26,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
-import '../../mock/mock_users.dart' as mock_users;
 import '../../state/session_controller.dart';
-import '../../state/ui_flags_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/ghost_button.dart';
 import '../../ui/primary_button.dart';
@@ -44,22 +42,16 @@ class ConnectScreen extends ConsumerStatefulWidget {
 }
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
-  /// El prototipo enseña la dirección ya escrita (M:L68), así que se
-  /// rellena con la del servidor de demostración y se puede editar.
-  final TextEditingController _urlController = TextEditingController(
-    text: mock_users.currentServerInfo.url,
-  );
+  /// El prototipo enseña la dirección ya escrita (M:L68); M2 ya no finge
+  /// hablar con un servidor de demostración, así que el campo empieza vacío
+  /// y el usuario escribe la dirección real.
+  final TextEditingController _urlController = TextEditingController();
 
   @override
   void dispose() {
     _urlController.dispose();
     super.dispose();
   }
-
-  /// Fase que se muestra: la real, salvo que el panel `M0 demo states` la
-  /// fuerce (única forma de ver `serverOk`, que no tiene URL de demostración).
-  ConnectionPhase _displayedPhase(ConnectionPhase realPhase) =>
-      ref.watch(uiFlagsControllerProvider).forcedConnectionPhase ?? realPhase;
 
   bool _canSubmit(ConnectionPhase phase) {
     if (phase == ConnectionPhase.checking) {
@@ -143,7 +135,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final SessionState state = ref.watch(sessionControllerProvider);
-    final ConnectionPhase phase = _displayedPhase(state.phase);
+    final ConnectionPhase phase = state.phase;
     final StatusBanner? banner = _banner(state, phase);
     final bool fieldHasError =
         phase == ConnectionPhase.serverError ||

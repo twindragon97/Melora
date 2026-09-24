@@ -1,9 +1,19 @@
-// Pruebas de `SessionController` (bloque B3a): tabla de `connect`,
-// `detectSecurity` (D-48), login correcto/incorrecto, `signOut` y gestión
-// de sesiones activas (D-28), `overrideRole`.
+// Pruebas de `SessionController` (bloque B3a): mapeo del handshake real
+// (M2, `docs/specifications/m2-handshake.md` §3.2), `detectSecurity` (D-48),
+// login correcto/incorrecto, `signOut` y gestión de sesiones activas (D-28),
+// `overrideRole`.
+//
+// `connect` habla con `HandshakeRepository`, así que todas estas pruebas le
+// inyectan un doble (`FakeHandshakeRepository`, `test/support/`): nunca
+// dependen de que haya un servidor levantado.
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/api_error.dart';
+import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
@@ -15,45 +25,200 @@ import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
 
+import '../support/fake_handshake_repository.dart';
+
+/// URL usada por defecto en las pruebas que no ejercitan el mapeo del
+/// handshake en sí (login, sesiones, privacidad…): solo necesitan llegar a
+/// `authRequired` de forma fiable.
+const String _serverUrl = 'https://music.melora.io';
+
+ProviderContainer _containerWith(
+  Future<HandshakeResult> Function(String baseUrl) handler,
+) {
+  return ProviderContainer(
+    overrides: [
+      handshakeRepositoryProvider.overrideWithValue(
+        FakeHandshakeRepository(handler),
+      ),
+    ],
+  );
+}
+
+Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
+  return HandshakeResult.success(buildHandshakeResponse());
+}
+
 void main() {
   late ProviderContainer container;
 
   setUp(() {
-    container = ProviderContainer();
+    container = _containerWith(_authRequiredHandler);
     addTearDown(container.dispose);
   });
 
   SessionController notifier() =>
       container.read(sessionControllerProvider.notifier);
 
-  group('connect: tabla de URLs de demostración', () {
-    test('URL con "unreachable" -> serverError', () {
-      notifier().connect('https://unreachable.melora.io');
+  group('connect: mapeo del handshake a la fase (m2-handshake.md §3.2)', () {
+    test('200, product_id correcto, versión al día -> authRequired', () async {
+      await notifier().connect(_serverUrl);
+      final SessionState state = container.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.authRequired);
+      expect(state.server, isNotNull);
+      expect(state.server?.serverName, 'Test server');
+      expect(state.server?.minimumClientVersion, '0.1.0');
+      expect(state.server?.apiVersion, 'v1');
+    });
+
+    test('200 pero authentication_required es false -> serverOk', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async => HandshakeResult.success(
+          buildHandshakeResponse(authenticationRequired: false),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.serverOk);
+    });
+
+    test('200 pero product_id distinto -> serverError', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async => HandshakeResult.success(
+          buildHandshakeResponse(productId: 'not-melora'),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.serverError);
+      expect(state.server, isNull);
+    });
+
+    test('el cuerpo no es un handshake -> serverError', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async => const HandshakeResult.failure(
+          ApiError(code: kApiErrorCodeInvalidResponse),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
       expect(
-        container.read(sessionControllerProvider).phase,
+        c.read(sessionControllerProvider).phase,
         ConnectionPhase.serverError,
       );
     });
 
-    test('URL con "old" -> incompatible', () {
-      notifier().connect('https://old.melora.io');
+    test(
+      '200 pero la versión del cliente está por debajo de la mínima -> incompatible',
+      () async {
+        final ProviderContainer c = _containerWith(
+          (_) async => HandshakeResult.success(
+            buildHandshakeResponse(minimumClientVersion: '99.0.0'),
+          ),
+        );
+        addTearDown(c.dispose);
+
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.incompatible);
+        expect(state.server?.minimumClientVersion, '99.0.0');
+      },
+    );
+
+    test('200 pero api_version no soportada -> incompatible', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async =>
+            HandshakeResult.success(buildHandshakeResponse(apiVersion: 'v2')),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
       expect(
-        container.read(sessionControllerProvider).phase,
+        c.read(sessionControllerProvider).phase,
         ConnectionPhase.incompatible,
       );
     });
 
-    test('URL real del mock -> authRequired', () {
-      notifier().connect(currentServerInfo.url);
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.phase, ConnectionPhase.authRequired);
-      expect(state.server, isNotNull);
+    test('426 client.too_old -> incompatible', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async => const HandshakeResult.failure(
+          ApiError(code: 'client.too_old', status: 426),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      expect(
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.incompatible,
+      );
     });
 
-    test('cualquier otra URL -> authRequired por defecto', () {
-      notifier().connect('https://another-server.example.com');
+    test(
+      'sin conexión, tiempo de espera agotado o 5xx -> serverError',
+      () async {
+        for (final ApiError error in <ApiError>[
+          const ApiError(code: kApiErrorCodeNetwork),
+          const ApiError(code: kApiErrorCodeNetwork, status: 500),
+          const ApiError(code: kApiErrorCodeNetwork, status: 503),
+        ]) {
+          final ProviderContainer c = _containerWith(
+            (_) async => HandshakeResult.failure(error),
+          );
+          addTearDown(c.dispose);
+
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+          expect(
+            c.read(sessionControllerProvider).phase,
+            ConnectionPhase.serverError,
+            reason: error.toString(),
+          );
+        }
+      },
+    );
+
+    test('429 rate_limited -> serverError', () async {
+      final ProviderContainer c = _containerWith(
+        (_) async => const HandshakeResult.failure(
+          ApiError(code: 'rate_limited', status: 429),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
       expect(
-        container.read(sessionControllerProvider).phase,
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.serverError,
+      );
+    });
+
+    test('pasa por checking mientras se resuelve el handshake', () async {
+      final Completer<HandshakeResult> completer = Completer<HandshakeResult>();
+      final ProviderContainer c = _containerWith((_) => completer.future);
+      addTearDown(c.dispose);
+
+      final Future<void> pending = c
+          .read(sessionControllerProvider.notifier)
+          .connect(_serverUrl);
+
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.checking);
+
+      completer.complete(HandshakeResult.success(buildHandshakeResponse()));
+      await pending;
+
+      expect(
+        c.read(sessionControllerProvider).phase,
         ConnectionPhase.authRequired,
       );
     });
@@ -121,68 +286,77 @@ void main() {
       }
     });
 
-    test('sin esquema se asume https, nunca http', () {
+    test('sin esquema se asume https, nunca http', () async {
       expect(
         notifier().detectSecurity('melora.example.com'),
         ConnectionSecurity.httpsRemote,
       );
 
-      notifier().connect('melora.example.com');
+      await notifier().connect('melora.example.com');
       expect(
         container.read(sessionControllerProvider).server?.url,
         'https://melora.example.com',
       );
     });
 
-    test('connect con HTTP remoto no conecta: fase queda disconnected', () {
-      notifier().connect('http://example.com');
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.phase, ConnectionPhase.disconnected);
-      expect(state.security, ConnectionSecurity.httpRemoteRejected);
-      expect(state.errorMessage, isNotNull);
-    });
+    test(
+      'connect con HTTP remoto no conecta: fase queda disconnected',
+      () async {
+        await notifier().connect('http://example.com');
+        final SessionState state = container.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.disconnected);
+        expect(state.security, ConnectionSecurity.httpRemoteRejected);
+        expect(state.errorMessage, isNotNull);
+      },
+    );
   });
 
   group('signIn', () {
-    test('credenciales correctas autentica y carga las sesiones activas', () {
-      notifier().connect(currentServerInfo.url);
-      notifier().signIn(
-        username: mockUsername,
-        password: mockPassword,
-        rememberDevice: true,
-      );
+    test(
+      'credenciales correctas autentica y carga las sesiones activas',
+      () async {
+        await notifier().connect(_serverUrl);
+        notifier().signIn(
+          username: mockUsername,
+          password: mockPassword,
+          rememberDevice: true,
+        );
 
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.phase, ConnectionPhase.authenticated);
-      expect(state.user?.username, 'joel');
-      expect(state.permissions, joel.permissions);
-      expect(state.rememberDevice, isTrue);
-      expect(state.errorMessage, isNull);
-      expect(state.activeSessions.length, currentUserSessions.length);
-    });
+        final SessionState state = container.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authenticated);
+        expect(state.user?.username, 'joel');
+        expect(state.permissions, joel.permissions);
+        expect(state.rememberDevice, isTrue);
+        expect(state.errorMessage, isNull);
+        expect(state.activeSessions.length, currentUserSessions.length);
+      },
+    );
 
-    test('credenciales incorrectas deja errorMessage y no cambia de fase', () {
-      notifier().connect(currentServerInfo.url);
-      final ConnectionPhase phaseBefore = container
-          .read(sessionControllerProvider)
-          .phase;
+    test(
+      'credenciales incorrectas deja errorMessage y no cambia de fase',
+      () async {
+        await notifier().connect(_serverUrl);
+        final ConnectionPhase phaseBefore = container
+            .read(sessionControllerProvider)
+            .phase;
 
-      notifier().signIn(
-        username: mockUsername,
-        password: 'wrong-password',
-        rememberDevice: false,
-      );
+        notifier().signIn(
+          username: mockUsername,
+          password: 'wrong-password',
+          rememberDevice: false,
+        );
 
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.phase, phaseBefore);
-      expect(state.errorMessage, isNotNull);
-      expect(state.user, isNull);
-    });
+        final SessionState state = container.read(sessionControllerProvider);
+        expect(state.phase, phaseBefore);
+        expect(state.errorMessage, isNotNull);
+        expect(state.user, isNull);
+      },
+    );
   });
 
   group('signOut', () {
-    test('vuelve a authRequired y limpia usuario y permisos', () {
-      notifier().connect(currentServerInfo.url);
+    test('vuelve a authRequired y limpia usuario y permisos', () async {
+      await notifier().connect(_serverUrl);
       notifier().signIn(
         username: mockUsername,
         password: mockPassword,
@@ -200,8 +374,8 @@ void main() {
   });
 
   group('gestión de sesiones activas (D-28)', () {
-    void signIn() {
-      notifier().connect(currentServerInfo.url);
+    Future<void> signIn() async {
+      await notifier().connect(_serverUrl);
       notifier().signIn(
         username: mockUsername,
         password: mockPassword,
@@ -209,27 +383,30 @@ void main() {
       );
     }
 
-    test('revocar una sesión no actual la quita y mantiene la sesión', () {
-      signIn();
-      final String otherSessionId = currentUserSessions
-          .firstWhere((Session session) => !session.isCurrent)
-          .id;
+    test(
+      'revocar una sesión no actual la quita y mantiene la sesión',
+      () async {
+        await signIn();
+        final String otherSessionId = currentUserSessions
+            .firstWhere((Session session) => !session.isCurrent)
+            .id;
 
-      notifier().revokeSession(otherSessionId);
+        notifier().revokeSession(otherSessionId);
 
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.phase, ConnectionPhase.authenticated);
-      expect(
-        state.activeSessions.any(
-          (Session session) => session.id == otherSessionId,
-        ),
-        isFalse,
-      );
-      expect(state.activeSessions.length, currentUserSessions.length - 1);
-    });
+        final SessionState state = container.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authenticated);
+        expect(
+          state.activeSessions.any(
+            (Session session) => session.id == otherSessionId,
+          ),
+          isFalse,
+        );
+        expect(state.activeSessions.length, currentUserSessions.length - 1);
+      },
+    );
 
-    test('revocar la sesión actual equivale a cerrar sesión', () {
-      signIn();
+    test('revocar la sesión actual equivale a cerrar sesión', () async {
+      await signIn();
       final String currentSessionId = currentUserSessions
           .firstWhere((Session session) => session.isCurrent)
           .id;
@@ -242,8 +419,8 @@ void main() {
       );
     });
 
-    test('revocar todas las demás deja solo la actual', () {
-      signIn();
+    test('revocar todas las demás deja solo la actual', () async {
+      await signIn();
       notifier().revokeAllOtherSessions();
 
       final SessionState state = container.read(sessionControllerProvider);
@@ -252,8 +429,8 @@ void main() {
       expect(state.activeSessions.single.isCurrent, isTrue);
     });
 
-    test('revocar todas las sesiones cierra también la propia', () {
-      signIn();
+    test('revocar todas las sesiones cierra también la propia', () async {
+      await signIn();
       notifier().revokeAllSessions();
 
       final SessionState state = container.read(sessionControllerProvider);
@@ -263,8 +440,8 @@ void main() {
   });
 
   group('overrideRole (panel M0 demo states)', () {
-    test('recalcula los permisos efectivos desde rolePermissions', () {
-      notifier().connect(currentServerInfo.url);
+    test('recalcula los permisos efectivos desde rolePermissions', () async {
+      await notifier().connect(_serverUrl);
       notifier().signIn(
         username: mockUsername,
         password: mockPassword,
@@ -289,8 +466,8 @@ void main() {
     late Set<String> likedAtSignIn;
 
     /// Deja huella en todo lo que pertenece a la persona que entra.
-    void leaveTracesOfCurrentUser() {
-      notifier().connect(currentServerInfo.url);
+    Future<void> leaveTracesOfCurrentUser() async {
+      await notifier().connect(_serverUrl);
       notifier().signIn(
         username: mockUsername,
         password: mockPassword,
@@ -338,20 +515,23 @@ void main() {
       expect(container.read(sessionControllerProvider).user, isNull);
     }
 
-    test('signOut limpia biblioteca, reproducción, Last.fm y búsqueda', () {
-      leaveTracesOfCurrentUser();
-      expect(
-        container.read(libraryControllerProvider).likedTrackIds,
-        isNot(likedAtSignIn),
-      );
+    test(
+      'signOut limpia biblioteca, reproducción, Last.fm y búsqueda',
+      () async {
+        await leaveTracesOfCurrentUser();
+        expect(
+          container.read(libraryControllerProvider).likedTrackIds,
+          isNot(likedAtSignIn),
+        );
 
-      notifier().signOut();
+        notifier().signOut();
 
-      expectNothingPrivateLeft();
-    });
+        expectNothingPrivateLeft();
+      },
+    );
 
-    test('changeServer limpia lo mismo', () {
-      leaveTracesOfCurrentUser();
+    test('changeServer limpia lo mismo', () async {
+      await leaveTracesOfCurrentUser();
 
       notifier().changeServer();
 

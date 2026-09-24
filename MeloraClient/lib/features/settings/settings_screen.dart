@@ -571,18 +571,6 @@ class DemoStatesScreen extends ConsumerWidget {
           flags.downloadsState,
           controller.setDownloadsState,
         ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          title: AppStrings.demoConnectionTitle,
-          rows: <SettingsRow>[
-            for (final ConnectionPhase phase in ConnectionPhase.values)
-              _choice(
-                label: phase.name,
-                isActive: flags.forcedConnectionPhase == phase,
-                onTap: () => controller.setForcedConnectionPhase(phase),
-              ),
-          ],
-        ),
         SubPageAction(
           label: AppStrings.demoReset,
           style: SubPageActionStyle.destructiveSoft,

@@ -4,7 +4,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/lastfm.dart';
-import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
 
@@ -24,7 +23,6 @@ void main() {
     expect(state.forcedRole, isNull);
     expect(state.forcedLastFmState, isNull);
     expect(state.forcedReadiness, isNull);
-    expect(state.forcedConnectionPhase, isNull);
     expect(state.homeState, SectionLoadState.normal);
     expect(state.searchState, SectionLoadState.normal);
     expect(state.libraryState, SectionLoadState.normal);
@@ -61,20 +59,6 @@ void main() {
     expect(container.read(uiFlagsControllerProvider).forcedReadiness, isNull);
   });
 
-  test('fijar y limpiar la fase de conexión forzada', () {
-    controller().setForcedConnectionPhase(ConnectionPhase.incompatible);
-    expect(
-      container.read(uiFlagsControllerProvider).forcedConnectionPhase,
-      ConnectionPhase.incompatible,
-    );
-
-    controller().clearForcedConnectionPhase();
-    expect(
-      container.read(uiFlagsControllerProvider).forcedConnectionPhase,
-      isNull,
-    );
-  });
-
   test('fijar el estado de cada sección de forma independiente', () {
     controller().setHomeState(SectionLoadState.loading);
     controller().setSearchState(SectionLoadState.empty);
@@ -92,7 +76,6 @@ void main() {
     controller().setForcedRole(Role.admin);
     controller().setForcedLastFmState(LastFmLinkState.error);
     controller().setForcedReadiness(PersonalizationReadiness.ready);
-    controller().setForcedConnectionPhase(ConnectionPhase.serverError);
     controller().setHomeState(SectionLoadState.error);
     controller().setSearchState(SectionLoadState.loading);
     controller().setLibraryState(SectionLoadState.empty);
