@@ -129,4 +129,85 @@ abstract final class AppColors {
   /// Fondo translúcido de un chip de estado, a partir de su color.
   static Color tint(Color color, double opacity) =>
       color.withValues(alpha: opacity);
+
+  // -------------------------------------------------------------------------
+  // Cromo de escritorio (`desktop_shell.dart`, D:L26-117 y D:L665-797).
+  //
+  // El prototipo dibuja el chasis de escritorio con una escala fina de blanco
+  // translúcido (`style-hover`) que no existía en el móvil. Cada parada de la
+  // escala tiene su propio token aunque el valor coincida con uno de arriba,
+  // porque la intención (línea estructural, relleno en reposo, relleno al
+  // pasar el ratón…) es otra: así se puede mover una sin arrastrar la otra.
+  // -------------------------------------------------------------------------
+
+  /// Borde entre las regiones fijas del chasis de escritorio: debajo de la
+  /// barra de título, a la derecha del sidebar, a la izquierda del panel
+  /// derecho (D:L30, L62, L666): `rgba(255,255,255,.05)`.
+  static const Color chromeDivider = Color(0x0DFFFFFF);
+
+  /// Separador entre la lista de navegación y "Your playlists" del sidebar
+  /// (D:L80): `rgba(255,255,255,.06)`.
+  static const Color sidebarSectionDivider = Color(0x0FFFFFFF);
+
+  /// Borde superior de la barra de reproducción de escritorio (D:L763), un
+  /// punto más marcado que [chromeDivider]: `rgba(255,255,255,.06)`.
+  static const Color playbackBarDivider = Color(0x0FFFFFFF);
+
+  /// Borde de la tarjeta "Playing from" de la cola de escritorio (D:L748):
+  /// `rgba(255,255,255,.06)`.
+  static const Color playingFromCardBorder = Color(0x0FFFFFFF);
+
+  /// Relleno en reposo de una fila o control pequeño de escritorio antes de
+  /// pasar el ratón, más tenue que [ghostFill]: `rgba(255,255,255,.05)`.
+  static const Color interactiveFillFaint = Color(0x0DFFFFFF);
+
+  /// Relleno apenas visible de una pestaña o botón al pasar el ratón, entre
+  /// [interactiveFillFaint] y [interactiveFillHighlight]:
+  /// `rgba(255,255,255,.04)`.
+  static const Color interactiveFillSubtle = Color(0x0AFFFFFF);
+
+  /// Relleno de una pestaña activa o de un control al pasar el ratón, un
+  /// escalón por encima de [ghostFillStrong]: `rgba(255,255,255,.08)`.
+  static const Color interactiveFillHighlight = Color(0x14FFFFFF);
+
+  /// Relleno de un botón fantasma al pasar el ratón, el mismo valor que
+  /// [ghostBorder] pero como relleno en vez de borde: `rgba(255,255,255,.1)`.
+  static const Color interactiveFillHover = Color(0x1AFFFFFF);
+
+  /// Relleno del botón de limpiar la búsqueda de escritorio al pasar el
+  /// ratón, el mismo valor que [toggleOff] pero como relleno de botón:
+  /// `rgba(255,255,255,.14)`.
+  static const Color interactiveFillIntense = Color(0x24FFFFFF);
+
+  /// Pista vacía de la barra de progreso y de volumen de escritorio
+  /// (D:L783): `rgba(255,255,255,.1)`. Un punto más marcada que
+  /// [progressTrack], que es la del móvil.
+  static const Color desktopProgressTrack = Color(0x1AFFFFFF);
+
+  /// Fondo de la ficha técnica de "Now playing" en el panel derecho
+  /// (D:L688): `rgba(255,255,255,.04)`.
+  static const Color factCardFill = Color(0x0AFFFFFF);
+
+  /// Fondo de una tarjeta informativa del panel derecho: la cola vacía
+  /// (D:L722) y la tarjeta "Playing from" (D:L748): `rgba(255,255,255,.03)`.
+  static const Color panelCardFill = Color(0x08FFFFFF);
+
+  /// Borde de la tarjeta de cola vacía (D:L722): `rgba(255,255,255,.12)`.
+  static const Color panelCardBorder = Color(0x1FFFFFFF);
+
+  /// Borde del toast de escritorio (D:L830), el mismo valor que
+  /// [interactiveFillHighlight] pero como borde: `rgba(255,255,255,.08)`.
+  static const Color toastBorder = Color(0x14FFFFFF);
+
+  /// Sombra de un elemento elevado sobre el fondo: la portada de "Now
+  /// playing" (D:L688) y el toast (D:L830): `rgba(0,0,0,.95)`.
+  static const Color elevationShadow = Color(0xF2000000);
+
+  /// Sombra del panel derecho cuando flota sobre el contenido en vez de
+  /// compartir la fila con él (densidad `compact`/`medium`): `rgba(0,0,0,.7)`.
+  static const Color overlayShadow = Color(0xB3000000);
+
+  /// Resplandor violeta del botón de play grande de escritorio (D:L776):
+  /// violeta al 90%, `rgba(139,61,255,.9)`.
+  static const Color playButtonGlow = Color(0xE68B3DFF);
 }
