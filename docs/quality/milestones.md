@@ -23,7 +23,7 @@ known_issues         deuda aceptada: literales de color en desktop_shell.dart
 ## M1 — Technical Foundation
 
 ```
-status               READY_FOR_OWNER_TEST
+status               COMPLETE
 automated_tests      PASS   (31, MeloraServer, contra el PostgreSQL del stack;
                              sin omisiones en ningún orden de ejecución)
 code_review          PASS   (13 hallazgos; 12 corregidos, 1 aplazado a deuda.
@@ -46,7 +46,8 @@ manual_acceptance    PASS   (ejecución delegada: el owner pidió el 2026-09-24
                              detalle en m1-owner-test-package.md §H. Sigue sin
                              probarse en el servidor del owner: otra máquina,
                              posiblemente otra arquitectura, otro `.env`.)
-owner_approval       PENDING
+owner_approval       APPROVED  (2026-09-24, sobre la ejecución delegada de los
+                             siete casos)
 known_issues         1. El stack solo se ha probado en Windows con Docker
                         Desktop y contenedores Linux/amd64.
                      2. El worker no tiene HEALTHCHECK: M1 no expone un latido
