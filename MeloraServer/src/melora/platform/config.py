@@ -8,7 +8,7 @@ presente en el entorno del proceso siempre gana sobre el fichero.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy.engine import URL
@@ -17,6 +17,20 @@ from melora.platform.errors import ConfigurationError
 
 _ENV_FILE_NAME = ".env"
 _ENV_PREFIX = "MELORA_"
+
+# Nombres de las variables de contraseña de cada rol. Se exportan para que
+# nadie los vuelva a escribir a mano (F6 de la revisión de M1): un literal
+# duplicado en `entrypoints/api_entrypoint.py` o en un test sobrevive
+# silenciosamente a un cambio de `_ENV_PREFIX`, convirtiendo el descarte de
+# credenciales en un no-op que ningún test detecta.
+OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
+APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
+WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
+
+# Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
+# no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
+# es una propiedad del proceso, no de una llamada concreta a `load_settings`.
+_discarded_env_variables: set[str] = set()
 
 
 def _project_root() -> Path:
@@ -66,12 +80,33 @@ def _parse_dotenv(path: Path) -> dict[str, str]:
 
 
 def load_dotenv_into_environ(start: Path | None = None) -> None:
-    """Carga `.env` en `os.environ` sin sobrescribir variables ya definidas."""
+    """Carga `.env` en `os.environ` sin sobrescribir variables ya definidas.
+
+    Omite las claves marcadas con `discard_env_variable`: sin esto, una
+    llamada posterior a `load_settings()` (que siempre empieza llamando a
+    esta función) reinyectaría desde el fichero justo la variable que el
+    descarte existe para eliminar (F5 de la revisión de M1).
+    """
     dotenv_path = _find_dotenv(start or Path.cwd())
     if dotenv_path is None:
         return
     for key, value in _parse_dotenv(dotenv_path).items():
+        if key in _discarded_env_variables:
+            continue
         os.environ.setdefault(key, value)
+
+
+def discard_env_variable(name: str) -> None:
+    """Saca `name` de `os.environ` de forma irreversible para el resto del proceso.
+
+    A diferencia de un `os.environ.pop(name, None)` directo, registra el
+    nombre para que `load_dotenv_into_environ` nunca lo vuelva a cargar desde
+    `.env`. Sin este registro, el descarte se deshacía solo en cuanto algo
+    volvía a llamar a `load_settings()`: la contraseña de `melora_owner`
+    seguía en el `.env` en disco y `setdefault` la reinyectaba.
+    """
+    _discarded_env_variables.add(name)
+    os.environ.pop(name, None)
 
 
 def _require(name: str) -> str:
@@ -94,10 +129,18 @@ class DatabaseRoleCredentials:
     un rol que no le toca usar. El nombre del rol sí se conoce siempre —no es
     un secreto y las migraciones lo necesitan para conceder permisos—, pero
     sin contraseña ese rol no se puede usar para conectarse.
+
+    `password` lleva `repr=False` (re-auditoría de seguridad, S5): sin esto,
+    el `repr` por defecto de una `dataclass` la imprime en claro, y el
+    `Settings` original (con la contraseña de `melora_owner` todavía dentro)
+    sigue vivo como local de `api_entrypoint.run`/`cli.main` durante toda la
+    vida del proceso — un volcado de locals en una excepción o en un log de
+    depuración entregaría la credencial, que es justo la amenaza que
+    `_without_owner_credentials` existe para cerrar.
     """
 
     user: str
-    password: str | None
+    password: str | None = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,17 +192,17 @@ class Settings:
     @property
     def owner_database_url(self) -> str:
         """DSN del rol `melora_owner`. Solo la fase de preparación lo usa."""
-        return self._database_url(self.db_owner, f"{_ENV_PREFIX}DB_OWNER_PASSWORD")
+        return self._database_url(self.db_owner, OWNER_PASSWORD_ENV)
 
     @property
     def app_database_url(self) -> str:
         """DSN del rol `melora_app`. Lo usa `api` mientras sirve tráfico."""
-        return self._database_url(self.db_app, f"{_ENV_PREFIX}DB_APP_PASSWORD")
+        return self._database_url(self.db_app, APP_PASSWORD_ENV)
 
     @property
     def worker_database_url(self) -> str:
         """DSN del rol `melora_worker`. Solo lo usa `melora worker`."""
-        return self._database_url(self.db_worker, f"{_ENV_PREFIX}DB_WORKER_PASSWORD")
+        return self._database_url(self.db_worker, WORKER_PASSWORD_ENV)
 
 
 def load_settings() -> Settings:
@@ -175,15 +218,15 @@ def load_settings() -> Settings:
         # proceso que debe usar ese rol (ADR-0004 §7.1).
         db_owner=DatabaseRoleCredentials(
             user=_require(f"{_ENV_PREFIX}DB_OWNER_USER"),
-            password=os.environ.get(f"{_ENV_PREFIX}DB_OWNER_PASSWORD") or None,
+            password=os.environ.get(OWNER_PASSWORD_ENV) or None,
         ),
         db_app=DatabaseRoleCredentials(
             user=_require(f"{_ENV_PREFIX}DB_APP_USER"),
-            password=os.environ.get(f"{_ENV_PREFIX}DB_APP_PASSWORD") or None,
+            password=os.environ.get(APP_PASSWORD_ENV) or None,
         ),
         db_worker=DatabaseRoleCredentials(
             user=_require(f"{_ENV_PREFIX}DB_WORKER_USER"),
-            password=os.environ.get(f"{_ENV_PREFIX}DB_WORKER_PASSWORD") or None,
+            password=os.environ.get(WORKER_PASSWORD_ENV) or None,
         ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
         api_port=int(_optional(f"{_ENV_PREFIX}API_PORT", "8000")),

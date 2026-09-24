@@ -2,8 +2,13 @@
 
 El rol `melora_owner` (migraciones) y `melora_worker` construyen su propio
 motor efímero donde lo necesitan (`data/migrate.py`,
-`worker/schema_check.py`); no comparten este módulo porque viven fuera del
+`data/schema_version.py`); no comparten este módulo porque viven fuera del
 ciclo de vida de la aplicación HTTP.
+
+Nada usa todavía este módulo (`create_app_engine`, `create_session_factory`,
+`probe_connection`): M1 no tiene casos de uso que necesiten sesión de base
+de datos desde `api`. Se deja escrito para el siguiente milestone en vez de
+borrarlo; deuda registrada, no código muerto por descuido.
 """
 
 from __future__ import annotations

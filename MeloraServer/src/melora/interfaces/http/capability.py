@@ -9,6 +9,12 @@ pueda recorrer el registro de rutas ya construido y detectar la que falte.
 La declaración vive en `openapi_extra` porque es el único punto de
 extensión de FastAPI que sobrevive intacto hasta el objeto `APIRoute` en
 `app.routes`, que es lo que AT-4 recorre en tiempo de ejecución.
+
+No cubre WebSockets: `APIWebSocketRoute` no tiene `openapi_extra` y
+`@router.websocket(...)` no acepta ese kwarg (verificado sobre FastAPI
+0.141.1). Mientras no exista ese canal, `capability_audit.py` trata todo
+WebSocket como violación incondicional de AT-4 —fallar cerrado— en vez de
+dejarlo pasar sin declaración posible.
 """
 
 from __future__ import annotations

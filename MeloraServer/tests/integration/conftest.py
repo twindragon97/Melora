@@ -15,6 +15,7 @@ import os
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -40,12 +41,19 @@ def test_settings() -> Settings:
 
 
 async def _can_connect(url: str) -> bool:
+    """`True` si la base responde; `False` si no se puede llegar a ella.
+
+    Solo se traga los fallos de **conexión**. Un `ConfigurationError` —falta
+    una contraseña, el DSN no se puede construir— no es una base inalcanzable,
+    y convertirlo en omisión hacía que la suite se pusiera verde ocultando un
+    entorno roto. Que propague.
+    """
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         return True
-    except Exception:  # noqa: BLE001 - cualquier fallo de conexión se traduce en "omitir"
+    except (OSError, SQLAlchemyError):
         return False
     finally:
         await engine.dispose()

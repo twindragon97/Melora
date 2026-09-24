@@ -9,9 +9,16 @@ comportamiento no vuelvan a separarse.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from melora.entrypoints.api_entrypoint import _without_owner_credentials
-from melora.platform.config import DatabaseRoleCredentials, Settings
+from melora.platform.config import (
+    OWNER_PASSWORD_ENV,
+    DatabaseRoleCredentials,
+    Settings,
+    discard_env_variable,
+    load_settings,
+)
 from melora.platform.errors import ConfigurationError
 
 import pytest
@@ -54,3 +61,49 @@ def test_el_rol_de_servicio_sigue_intacto(monkeypatch: pytest.MonkeyPatch) -> No
     serving = _without_owner_credentials(_settings_with_owner_password())
 
     assert serving.app_database_url.startswith("postgresql+asyncpg://melora_app:")
+
+
+def test_el_descarte_sobrevive_a_una_recarga_desde_un_env_real_en_disco(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F5: sin el registro de descarte, un `.env` en disco reinyecta la contraseña.
+
+    `_without_owner_credentials`/`discard_env_variable` escriben en un
+    registro de módulo (`_discarded_env_variables`) para que sea
+    irreversible dentro del proceso. El descarte que hace esta prueba se
+    restaura al terminar mediante la fixture `autouse` de
+    `tests/conftest.py` (S6 de la re-auditoría de seguridad): sin ella, el
+    descarte "de verdad" contaminaría cualquier prueba posterior en el mismo
+    proceso de pytest que necesite `MELORA_DB_OWNER_PASSWORD` a través de
+    `load_settings()`.
+    """
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "MELORA_DB_HOST=postgres\n"
+        "MELORA_DB_PORT=5432\n"
+        "MELORA_DB_NAME=melora\n"
+        "MELORA_DB_OWNER_USER=melora_owner\n"
+        "MELORA_DB_OWNER_PASSWORD=secreta\n"
+        "MELORA_DB_APP_USER=melora_app\n"
+        "MELORA_DB_APP_PASSWORD=otra\n"
+        "MELORA_DB_WORKER_USER=melora_worker\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MELORA_ENV_FILE", str(env_file))
+    for name in (
+        "MELORA_DB_HOST",
+        "MELORA_DB_PORT",
+        "MELORA_DB_NAME",
+        "MELORA_DB_OWNER_USER",
+        "MELORA_DB_OWNER_PASSWORD",
+        "MELORA_DB_APP_USER",
+        "MELORA_DB_APP_PASSWORD",
+        "MELORA_DB_WORKER_USER",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    discard_env_variable(OWNER_PASSWORD_ENV)
+    settings = load_settings()
+
+    assert OWNER_PASSWORD_ENV not in os.environ
+    assert settings.db_owner.password is None

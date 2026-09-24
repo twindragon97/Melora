@@ -50,6 +50,13 @@ def _register_shutdown_handlers(loop: asyncio.AbstractEventLoop, stop_event: asy
     Windows [ADR-0010 §5: el despliegue nativo en Windows no está soportado
     en v1, solo en contenedor]; en ese caso se usa `signal.signal` como
     alternativa para poder seguir probando `melora worker` localmente.
+
+    Con el alternativo, `stop_event.set()` se llama desde el manejador de la
+    señal, pero el bucle de `run()` sigue dormido en `asyncio.wait_for` hasta
+    que ese `wait_for` se reevalúa: el apagado puede tardar hasta
+    `worker_heartbeat_interval_seconds`, no colgarse. Es un retraso, no un
+    cuelgue, y solo afecta a la ejecución nativa en Windows, que ADR-0010 no
+    soporta como forma de despliegue.
     """
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:

@@ -78,6 +78,19 @@ puerto**, así que no choca con el PostgreSQL que ya tienes en la máquina.
 > variables de psql dentro de un bloque `$$`— están corregidos. Tu ejecución
 > en el servidor sigue siendo el gate: es otra máquina, otra arquitectura
 > posible y otro `.env`.
+>
+> **Estado (2026-09-24):** la revisión de código y una segunda revisión de
+> seguridad encontraron veintiuna cosas entre las dos; están todas corregidas
+> o registradas como deuda conocida, con el detalle en
+> `docs/quality/milestones.md`. Las que cambian el comportamiento del servidor
+> son cuatro: AT-4 —la comprobación que impide registrar una ruta sin declarar
+> el permiso que exige— tenía cuatro puntos ciegos y ya no los tiene; el
+> proceso `worker` cargaba Uvicorn sin necesitarlo; el descarte de la
+> contraseña de `melora_owner` se deshacía solo al releer la configuración; y
+> el `repr` de la configuración imprimía las contraseñas en claro. La batería
+> pasó de 16 a 31 pruebas, sin omisiones en ningún orden de ejecución. El
+> stack se volvió a levantar entero después de un reinicio de la máquina y se
+> recuperó solo, sin intervención.
 
 ---
 
@@ -225,7 +238,7 @@ que impide que FastAPI se filtre al dominio y la que sostiene D-05.
 4. **Deshaz ese cambio** y ejecuta `pytest tests -q` una vez más.
 
 **Expected:**
-1. Todo en verde (13 pruebas).
+1. Todo en verde (31 pruebas).
 2. —
 3. **Falla**, señalando `worker/main.py` como violación del confinamiento
    (AT-1 y AT-2).

@@ -16,14 +16,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import replace
 
 import uvicorn
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.data.migrate import apply_migrations
-from melora.platform.config import DatabaseRoleCredentials, Settings
+from melora.platform.config import (
+    OWNER_PASSWORD_ENV,
+    DatabaseRoleCredentials,
+    Settings,
+    discard_env_variable,
+)
 from melora.platform.errors import DatabaseUnavailableError, MigrationLockTimeoutError
 
 logger = logging.getLogger(__name__)
@@ -70,12 +74,29 @@ def _without_owner_credentials(settings: Settings) -> Settings:
 
     ADR-0010 §3.3.1 paso 1 lo exige y el log lo anunciaba, pero no ocurría:
     la contraseña seguía en `os.environ` y dentro de `Settings` durante toda
-    la vida del proceso expuesto a la red. Cualquier lectura del entorno
-    —un volcado de excepción con locals, `/proc/self/environ` tras un fallo
-    grave— entregaba la credencial del propietario del esquema, que es justo
-    la que puede alterar tablas y desactivar disparadores.
+    la vida del proceso expuesto a la red. Cualquier lectura **desde Python**
+    después de la preparación —`os.environ`, una llamada a `load_settings()`,
+    un `repr` de `Settings` (ver `platform/config.py`, S5)— entregaba la
+    credencial del propietario del esquema, que es justo la que puede alterar
+    tablas y desactivar disparadores.
+
+    Lo que este descarte garantiza es exactamente eso: ninguna lectura desde
+    Python vuelve a ver la contraseña. **No** cierra la vía de
+    `/proc/<pid>/environ` (re-auditoría de seguridad, S4): `os.environ.pop`
+    llama a `unsetenv`, que reordena el array `environ` del proceso pero no
+    borra la cadena original de la región de memoria que `/proc/<pid>/environ`
+    lee directamente — comprobado en el contenedor `api` vivo, con el
+    descarte ya hecho, la contraseña seguía legible ahí. Cerrar esa vía exige
+    otro mecanismo (un fichero de secreto montado y borrado, del estilo
+    `MELORA_DB_OWNER_PASSWORD_FILE`) que no está en el alcance de M1; queda
+    como deuda registrada, no como algo que este descarte ya resuelve.
+
+    Usa `discard_env_variable` en vez de un `os.environ.pop` directo: un pop
+    normal no sobrevive a una llamada posterior a `load_settings()`, que
+    recarga `.env` con `setdefault` y reinyecta la misma contraseña que se
+    acababa de descartar (F5 de la revisión de M1).
     """
-    os.environ.pop("MELORA_DB_OWNER_PASSWORD", None)
+    discard_env_variable(OWNER_PASSWORD_ENV)
     return replace(
         settings,
         db_owner=DatabaseRoleCredentials(user=settings.db_owner.user, password=None),
@@ -86,7 +107,5 @@ async def _prepare(settings: Settings) -> None:
     """Paso 1 de ADR-0010 §3.3.1: migrar bajo advisory lock como `melora_owner`."""
     try:
         await apply_migrations()
-    except MigrationLockTimeoutError:
-        raise
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc

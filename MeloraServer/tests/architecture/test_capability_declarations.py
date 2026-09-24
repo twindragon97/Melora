@@ -2,16 +2,21 @@
 
 A diferencia de AT-1..AT-3, aquí sí se importa la aplicación: AT-4 recorre
 objetos `fastapi.routing.APIRoute` ya registrados en `app.routes`, no el
-árbol de ficheros en disco. Hay tres pruebas porque una sola que solo
-comprobara la app real de M1 (con únicamente `/healthz`, que es pública) no
-demostraría que el mecanismo detecta nada: pasaría igual si la comprobación
-estuviera rota.
+árbol de ficheros en disco. Una sola prueba que solo comprobara la app real
+de M1 (con únicamente `/healthz`, que es pública) no demostraría que el
+mecanismo detecta nada: pasaría igual si la comprobación estuviera rota. El
+resto de pruebas fuerza casos donde sí debería encontrar algo, o donde una
+excepción legítima no debe convertirse en un agujero.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi import APIRouter, FastAPI
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.capability import requires_capability
@@ -83,3 +88,164 @@ def test_at4_detects_a_route_anidada_bajo_un_prefijo() -> None:
     assert [(v.method, v.path) for v in find_routes_without_capability(app)] == [
         ("GET", "/api/v1/library/tracks")
     ]
+
+
+def test_at4_websocket_incluido_con_include_router_es_violacion() -> None:
+    """F1: un WebSocket montado con `include_router` no tiene canal de declaración.
+
+    `effective_route_contexts()` devuelve para él un contexto sin `path` ni
+    `methods`, con la ruta real (ya con prefijo) en `starlette_route`. Antes
+    de F1, la guarda de `path` vacío lo descartaba sin más: AT-4 no veía el
+    primer WebSocket real de la aplicación (el canal de eventos de
+    ADR-0009).
+    """
+    router = APIRouter()
+
+    @router.websocket("/events")
+    async def _events(websocket: object) -> None:  # pragma: no cover - nunca se ejecuta
+        raise NotImplementedError
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+
+    violations = find_routes_without_capability(app)
+
+    assert [(v.method, v.path) for v in violations] == [("WEBSOCKET", "/api/v1/events")]
+
+
+def test_at4_ruta_starlette_añadida_a_mano_es_violacion() -> None:
+    """F2: una `starlette.routing.Route` colada en `app.router.routes` no elude AT-4.
+
+    Antes de F2, la comprobación solo miraba `APIRoute`/`APIWebSocketRoute`
+    (o algo con `openapi_extra`): una `Route` de Starlette pura no es
+    ninguna de las dos y se colaba sin declarar nada.
+    """
+
+    async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
+        raise NotImplementedError
+
+    app = FastAPI()
+    app.router.routes.append(Route("/api/v1/leak", _handler, methods=["GET"]))
+
+    violations = find_routes_without_capability(app)
+
+    # Starlette añade `HEAD` automáticamente a toda ruta con `GET`.
+    assert sorted((v.method, v.path) for v in violations) == [
+        ("GET", "/api/v1/leak"),
+        ("HEAD", "/api/v1/leak"),
+    ]
+
+
+def test_at4_las_rutas_de_documentacion_de_fastapi_no_son_violaciones() -> None:
+    """Fija la excepción de F2: las cuatro rutas que FastAPI añade sola no cuentan.
+
+    Sin esta prueba, alguien podría "arreglar" un fallo ampliando la
+    excepción por tipo en vez de por nombre, y una ruta de dominio publicada
+    en `/docs` volvería a colarse.
+    """
+    app = FastAPI()  # docs_url/redoc_url/openapi_url por defecto: activados
+
+    assert find_routes_without_capability(app) == []
+
+
+async def _raw_asgi_app(scope: object, receive: object, send: object) -> None:  # pragma: no cover - nunca se ejecuta
+    raise NotImplementedError
+
+
+def test_at4_un_mount_en_la_raiz_sobre_asgi_crudo_es_montaje_no_auditable() -> None:
+    """S1: `Mount("/", app=<ASGI crudo>)` no puede eludir AT-4.
+
+    Starlette normaliza `Mount.path` con `rstrip("/")`, así que un montaje en
+    `/` queda con `path == ''`. Antes, la guarda `if not path: continue` lo
+    descartaba en silencio, y como una app ASGI cruda no expone `.routes`,
+    tampoco había hijos que compensaran: `find_routes_without_capability`
+    devolvía `[]` con el montaje sirviendo tráfico sin ninguna capacidad
+    declarada.
+    """
+    app = FastAPI()
+    app.router.routes.append(Mount("/", app=_raw_asgi_app))
+
+    violations = find_routes_without_capability(app)
+
+    assert [(v.method, v.path, v.reason) for v in violations] == [
+        ("MOUNT", "/", "montaje_no_auditable")
+    ]
+
+
+def test_at4_un_mount_sobre_staticfiles_es_montaje_no_auditable(tmp_path: Path) -> None:
+    """S1: `StaticFiles` tampoco expone `.routes`, así que tampoco se puede auditar."""
+    app = FastAPI()
+    app.router.routes.append(Mount("/files", app=StaticFiles(directory=str(tmp_path))))
+
+    violations = find_routes_without_capability(app)
+
+    assert [(v.method, v.path, v.reason) for v in violations] == [
+        ("MOUNT", "/files", "montaje_no_auditable")
+    ]
+
+
+def test_at4_una_ruta_docs_escrita_a_mano_es_violacion() -> None:
+    """S2: la exención de infraestructura es por procedencia, no por nombre.
+
+    Contra la implementación anterior (que eximía por camino) esta prueba
+    falla: una `Route("/docs", handler)` escrita a mano aterriza en uno de
+    los cuatro caminos eximidos y se colaba sin declarar capacidad, junto a
+    las rutas que FastAPI sí crea sola.
+    """
+
+    async def _handwritten_docs(request: object) -> None:  # pragma: no cover - nunca se ejecuta
+        raise NotImplementedError
+
+    app = FastAPI()  # docs_url/redoc_url/openapi_url por defecto: activados
+    app.router.routes.append(Route("/docs", _handwritten_docs, methods=["GET"]))
+
+    violations = find_routes_without_capability(app)
+
+    assert sorted((v.method, v.path, v.reason) for v in violations) == [
+        ("GET", "/docs", "sin_capacidad"),
+        ("HEAD", "/docs", "sin_capacidad"),
+    ]
+
+
+def test_at4_una_subapp_montada_se_evalua_con_el_prefijo_del_mount() -> None:
+    """S3: una ruta interna `/healthz` de una sub-app montada en `/admin` se
+    sirve de verdad en `/admin/healthz`, y esa ruta no está en la lista
+    pública cerrada (solo `/healthz` a secas lo está).
+    """
+
+    async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
+        raise NotImplementedError
+
+    app = FastAPI()
+    app.router.routes.append(
+        Mount("/admin", routes=[Route("/healthz", _handler, methods=["GET"])])
+    )
+
+    violations = find_routes_without_capability(app)
+
+    assert sorted((v.method, v.path, v.reason) for v in violations) == [
+        ("GET", "/admin/healthz", "sin_capacidad"),
+        ("HEAD", "/admin/healthz", "sin_capacidad"),
+    ]
+
+
+def test_at4_una_subapp_montada_cuyo_camino_completo_es_publico_no_es_violacion() -> None:
+    """El prefijo del `Mount` se compone bien en los dos sentidos: una ruta
+    interna que, con el prefijo del montaje, cae en `PUBLIC_ENDPOINTS` no
+    debe reportarse.
+
+    Usa `POST` (no `GET`) a propósito: Starlette añade `HEAD` en automático a
+    toda ruta con `GET`, y `("HEAD", "/api/v1/auth/login")` no está en la
+    lista pública, lo que convertiría esta prueba en un falso negativo de
+    otro defecto distinto al que se quiere fijar aquí.
+    """
+
+    async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
+        raise NotImplementedError
+
+    app = FastAPI()
+    app.router.routes.append(
+        Mount("/api/v1", routes=[Route("/auth/login", _handler, methods=["POST"])])
+    )
+
+    assert find_routes_without_capability(app) == []

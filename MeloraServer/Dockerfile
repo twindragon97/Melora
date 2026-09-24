@@ -10,8 +10,11 @@
 #     aislada (§4). Nunca sirve HTTP (verificado por AT-2 en la batería de
 #     pruebas, no en el build de la imagen).
 #
-# NO PROBADO: Docker no está disponible en el entorno donde se escribió este
-# fichero. No se ha construido ni arrancado ninguna de las dos imágenes.
+# Validado el 2026-09-23 en Windows con Docker Desktop (contenedores
+# linux/amd64): las dos imágenes se construyen y arrancan, y los siete casos
+# del paquete de pruebas del owner (docs/) se recorrieron contra el stack
+# levantado. No probado en otras arquitecturas (p. ej. linux/arm64) ni en un
+# host Linux/macOS nativo.
 
 # ---------------------------------------------------------------------------
 # Etapa "builder": resuelve dependencias con uv en un entorno con toolchain
