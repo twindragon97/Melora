@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.interfaces.http.routes.server import API_VERSION
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
         request.url.path,
         _request_id(request),
     )
-    return problem_response(
+    response = problem_response(
         status_code=500,
         title="Error interno",
         code="internal_error",
@@ -130,6 +131,25 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
         ),
         request_id=_request_id(request),
     )
+    # `Exception` (a diferencia de `StarletteHTTPException` y
+    # `RequestValidationError`) no la maneja `ExceptionMiddleware`: Starlette
+    # la separa como el `error_handler` de `ServerErrorMiddleware`, que
+    # `Starlette.build_middleware_stack()` coloca **por fuera** de toda la
+    # pila de middlewares de usuario (`response_headers.py` incluido). La
+    # respuesta que devuelve este manejador se envía por el `send` original
+    # de `ServerErrorMiddleware`, nunca por el `send_with_base_headers` de
+    # `ResponseHeadersMiddleware` -- verificado con
+    # `test_unhandled_exception_carries_the_base_headers` en
+    # `tests/integration/test_error_handling.py`, que fallaba sin esto
+    # (revisión de seguridad y de código de M2, A4). Por eso este único
+    # manejador replica aquí, a mano, las dos cabeceras base que todo el
+    # resto de respuestas recibe gratis de ese middleware: es justo el caso
+    # donde más falta hace `X-Request-Id` para correlacionar con el log.
+    request_id = _request_id(request)
+    if request_id:
+        response.headers[REQUEST_ID_HEADER] = request_id
+    response.headers.setdefault("Cache-Control", "private")
+    return response
 
 
 def install_error_handlers(app: FastAPI) -> None:

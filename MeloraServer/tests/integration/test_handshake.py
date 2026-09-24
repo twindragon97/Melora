@@ -160,3 +160,10 @@ async def test_rate_limit_blocks_the_61st_request_within_a_minute(
     assert RETRY_AFTER_HEADER in blocked.headers
     assert blocked.headers[RATE_LIMIT_REMAINING_HEADER] == "0"
     assert RATE_LIMIT_RESET_HEADER in blocked.headers
+    # A4: RateLimitMiddleware queda dentro de la pila de middlewares de
+    # usuario, así que las cabeceras base también deben llegar en el 429.
+    assert blocked.headers.get(REQUEST_ID_HEADER)
+    assert blocked.headers.get("Cache-Control") == "private"
+    # A8: `retry_after_s` es parte fija de la forma de ADR-0011 §2 y el 429
+    # es su caso natural.
+    assert blocked.json()["retry_after_s"] == int(blocked.headers[RETRY_AFTER_HEADER])

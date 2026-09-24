@@ -14,6 +14,7 @@ import httpx
 from fastapi import APIRouter
 
 from melora.interfaces.http.app import create_app
+from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 
 _VALIDATION_PROBE_PATH = "/api/v1/_test/validation-probe"
 _CRASH_PROBE_PATH = "/api/v1/_test/crash-probe"
@@ -141,3 +142,22 @@ async def test_unhandled_exception_is_problem_json_500_without_leaking_internals
     assert body["code"] == "internal_error"
     assert _SECRET_SENTINEL not in response.text
     assert "RuntimeError" not in response.text
+
+
+async def test_unhandled_exception_carries_the_base_headers() -> None:
+    """Revisión de seguridad y de código de M2, A4: `ServerErrorMiddleware`
+    corre por fuera de `ResponseHeadersMiddleware`, así que su respuesta no
+    pasaba por `send_with_base_headers` -- justo el caso donde más falta hace
+    `X-Request-Id` para correlacionar con el log.
+    """
+    app = create_app()
+    _mount_crash_probe_route(app)
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.get(_CRASH_PROBE_PATH)
+
+    assert response.status_code == 500
+    assert response.headers.get(REQUEST_ID_HEADER)
+    assert response.headers.get(REQUEST_ID_HEADER) == response.json()["request_id"]
+    assert response.headers.get("Cache-Control") == "private"

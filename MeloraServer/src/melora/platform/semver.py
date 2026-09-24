@@ -22,10 +22,30 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+# Cada grupo numérico está acotado en longitud (18 dígitos como mucho: de
+# sobra para cualquier versión real, muy por debajo del límite de
+# conversión entero-desde-texto de Python, ~4300 dígitos por defecto). Sin
+# este tope, un `X-Melora-Client` con un número de miles de dígitos hace
+# que `int(match.group(...))` levante `ValueError` más abajo -- reproducido
+# contra el servidor vivo con un componente de 5000 nueves -- y esta puerta
+# corre **antes del enrutado**, así que ningún límite de peticiones por ruta
+# la protege (revisión de seguridad de M2, A1). Los identificadores de
+# prerelease/build usan el mismo tipo de tope por el mismo motivo: un
+# identificador de prerelease puramente numérico también se convierte con
+# `int()` en `_prerelease_identifier_key`.
+_MAX_NUMERIC_COMPONENT_DIGITS = 18
+_MAX_IDENTIFIER_LENGTH = 100
+
+_NUMERIC_COMPONENT = rf"0|[1-9]\d{{0,{_MAX_NUMERIC_COMPONENT_DIGITS - 1}}}"
+_DOTTED_IDENTIFIERS = (
+    rf"[0-9A-Za-z-]{{1,{_MAX_IDENTIFIER_LENGTH}}}"
+    rf"(?:\.[0-9A-Za-z-]{{1,{_MAX_IDENTIFIER_LENGTH}}})*"
+)
 _SEMVER_PATTERN = re.compile(
-    r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
-    r"(?:-(?P<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
-    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+    rf"^(?P<major>{_NUMERIC_COMPONENT})\.(?P<minor>{_NUMERIC_COMPONENT})\."
+    rf"(?P<patch>{_NUMERIC_COMPONENT})"
+    rf"(?:-(?P<prerelease>{_DOTTED_IDENTIFIERS}))?"
+    rf"(?:\+{_DOTTED_IDENTIFIERS})?$"
 )
 
 
@@ -44,12 +64,18 @@ def try_parse_semver(value: str | None) -> ParsedVersion | None:
     match = _SEMVER_PATTERN.match(value.strip())
     if match is None:
         return None
-    return ParsedVersion(
-        major=int(match.group("major")),
-        minor=int(match.group("minor")),
-        patch=int(match.group("patch")),
-        prerelease=match.group("prerelease"),
-    )
+    try:
+        major = int(match.group("major"))
+        minor = int(match.group("minor"))
+        patch = int(match.group("patch"))
+    except ValueError:
+        # Defensa en profundidad, no la protección real: `_SEMVER_PATTERN`
+        # ya acota cada grupo a 18 dígitos, muy por debajo del límite de
+        # conversión de Python. Si eso cambiara sin tocar este comentario,
+        # esta función sigue cumpliendo su contrato ("nunca levanta") en vez
+        # de repetir el 500 de A1.
+        return None
+    return ParsedVersion(major=major, minor=minor, patch=patch, prerelease=match.group("prerelease"))
 
 
 def parse_semver(value: str) -> ParsedVersion:

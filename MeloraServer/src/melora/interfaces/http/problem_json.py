@@ -20,9 +20,15 @@ def problem_response(
     code: str,
     detail: str,
     request_id: str | None,
+    retry_after_s: float | int | None = None,
     extra: dict[str, object] | None = None,
 ) -> JSONResponse:
     """Construye una respuesta `problem+json` con la forma de ADR-0011 §2.
+
+    `retry_after_s` es parte fija del contrato (siempre presente, `null`
+    cuando no aplica); solo el `429` de `rate_limit.py` lo rellena hoy,
+    porque es su caso natural, pero el campo existe en toda respuesta para
+    que un cliente que lo lea no dependa de qué `code` llegó.
 
     `extra` añade campos adicionales del error concreto (por ejemplo,
     `minimum_client_version` en `client.too_old`); nunca sobrescribe las
@@ -35,6 +41,7 @@ def problem_response(
         "detail": detail,
         "code": code,
         "request_id": request_id,
+        "retry_after_s": retry_after_s,
     }
     for key, value in (extra or {}).items():
         body.setdefault(key, value)

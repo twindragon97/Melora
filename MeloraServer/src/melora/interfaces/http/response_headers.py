@@ -4,12 +4,33 @@
 porque las dos son "valores por defecto de toda respuesta" del mismo párrafo
 del contrato, no dos responsabilidades separadas.
 
+**`X-Request-Id` lo genera siempre el servidor** (revisión de seguridad de
+M2, A5). Antes se reutilizaba el valor entrante si pasaba `_is_acceptable`
+—sin inyección de cabecera ni de log, pero sin garantía de unicidad tampoco:
+quien llama elige el identificador que correlaciona sus propias peticiones
+con el log, y nada le impedía repetir el mismo valor en miles de peticiones
+distintas, momento en el que deja de identificar una petición. Un valor
+entrante aceptable se registra aparte, en `scope["state"]["client_request_id"]`
+y en el log, pero nunca sustituye al generado por el servidor.
+`docs/specifications/m2-handshake.md` §2.2 decía lo contrario; se corrigió
+ahí, no aquí.
+
 Este middleware se añade **último** en `app.py` (`add_middleware` antepone
 cada llamada: la última añadida queda más externa), de forma deliberada:
-tiene que envolver también las respuestas `429`/`426`/`4xx`/`5xx` que
-generan `rate_limit.py`, `client_version_gate.py` y `error_handlers.py`, y
+tiene que envolver también las respuestas `429`/`426`/`4xx` que generan
+`rate_limit.py`, `client_version_gate.py` y los manejadores de
+`StarletteHTTPException`/`RequestValidationError` de `error_handlers.py`, y
 `scope["state"]["request_id"]` tiene que existir ya cuando esos construyan
 su cuerpo `problem+json`.
+
+**El `500` de una excepción no controlada es la excepción a esa regla**
+(revisión de seguridad y de código de M2, A4): Starlette trata el manejador
+de `Exception` a secas como el `error_handler` de `ServerErrorMiddleware`,
+que queda **por fuera** de toda esta pila de middlewares de usuario, así que
+su respuesta nunca pasa por `send_with_base_headers`. Este middleware no
+puede arreglar eso desde aquí -- no hay forma de envolver algo que está por
+fuera de uno mismo --, así que `error_handlers.py:_handle_unexpected_exception`
+replica a mano las dos cabeceras de este módulo para ese único caso.
 
 **ASGI puro, no `BaseHTTPMiddleware`**, igual que `rate_limit.py` y
 `client_version_gate.py`: con tres `BaseHTTPMiddleware` anidados, una

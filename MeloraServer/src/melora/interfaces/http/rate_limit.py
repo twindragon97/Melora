@@ -7,16 +7,44 @@ compartido (Redis u otro) sería complejidad sin problema que resolver
 todavía; cuando la haya, cambia la implementación y no el contrato.
 
 **No lee `X-Forwarded-For`.** La IP se toma de `scope["client"]`, es decir,
-de la conexión TCP. Detrás de un proxy inverso mal configurado eso cuenta la
-IP del proxy, no la del cliente real; es una decisión deliberada (§2.3 de la
-especificación de M2), no un olvido: confiar en esa cabecera sin
-configuración explícita del despliegue permitiría a cualquiera falsear su IP
-y esquivar el límite.
+de la conexión TCP tal como Uvicorn la entrega a la aplicación ASGI. Detrás
+de un proxy inverso mal configurado eso cuenta la IP del proxy, no la del
+cliente real; es una decisión deliberada (§2.3 de la especificación de M2),
+no un olvido: confiar en esa cabecera sin configuración explícita del
+despliegue permitiría a cualquiera falsear su IP y esquivar el límite. Que
+`scope["client"]` no sea Uvicorn el que reescribe desde `X-Forwarded-For` lo
+garantiza `proxy_headers=False` en `entrypoints/api_entrypoint.py` (revisión
+de seguridad de M2, A3): sin ese `False` explícito, el proxy de confianza de
+Uvicorn (activo por defecto) reescribe `scope["client"]` cuando el origen
+encaja con `forwarded_allow_ips`, y la decisión de este docstring deja de
+sostenerla el código para sostenerla un valor por defecto de una dependencia.
 
 Ventana fija, no deslizante: más simple de razonar y de implementar, y el
 error que comete en el borde de la ventana (permitir una ráfaga doble justo
 al cambiar de minuto) es aceptable para un límite anti-abuso, no una
 garantía exacta de facturación.
+
+**Purga y tope duro de memoria** (revisión de seguridad de M2, A2): sin
+esto, `_windows` no purgaba nunca y una IP nueva por petición —o un `/64`
+IPv6, que son ilimitados en la práctica— hacía crecer el diccionario sin
+límite (medido: 200 000 IPs -> 200 000 entradas, +47,4 MiB) mientras esas
+mismas peticiones, al no repetir IP, nunca se limitaban. Dos mecanismos
+independientes, porque cada uno cierra un hueco que el otro no cierra:
+
+1. **Purga de ventanas caducadas**, disparada como mucho una vez por
+   `_WINDOW_SECONDS` (no en cada petición: recorrer todo el diccionario en
+   cada una sería el mismo problema en tiempo de CPU en vez de en memoria).
+   Cierra el crecimiento por clientes reales dispersos en el tiempo.
+2. **Tope duro de entradas** (`_MAX_WINDOW_ENTRIES`) con expulsión de la
+   entrada usada hace más tiempo (`OrderedDict`, `move_to_end` en cada
+   acierto). Cierra el caso que la purga no puede cerrar: muchas IPs nuevas
+   *dentro* de la misma ventana de 60 s, ninguna de ellas caducada todavía.
+
+**Un `/64` IPv6 se trata como una sola clave** (`_rate_limit_key_host`): una
+asignación doméstica de un `/64` completo —lo habitual en un ISP— tiene
+2^64 direcciones disponibles para un solo cliente, así que sin este
+agrupamiento el tope duro y la propia noción de "límite por IP" no
+significan nada frente a IPv6.
 
 **ASGI puro, no `BaseHTTPMiddleware`**: ver el docstring de
 `response_headers.py` para el motivo (excepciones no controladas escapando
@@ -25,8 +53,10 @@ como `ExceptionGroup` con varios `BaseHTTPMiddleware` anidados).
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from starlette.datastructures import MutableHeaders
@@ -40,6 +70,35 @@ RATE_LIMIT_RESET_HEADER = "RateLimit-Reset"
 RETRY_AFTER_HEADER = "Retry-After"
 
 _WINDOW_SECONDS = 60.0
+
+# Con ~250 bytes/entrada (medido en la auditoría de seguridad de M2), 100 000
+# entradas son ~24 MiB en el peor caso: acotado y muy por encima de lo que
+# genera tráfico legítimo en un despliegue de un solo self-hoster.
+_MAX_WINDOW_ENTRIES = 100_000
+
+# Prefijo IPv6 tratado como una sola dirección a efectos de límite: es el
+# tamaño de asignación habitual de un ISP a un solo cliente doméstico
+# (RFC 6177), así que agrupar por debajo de esto sería agrupar por cliente
+# real y no por dirección, y agrupar por encima juntaría clientes distintos.
+_IPV6_RATE_LIMIT_PREFIX = 64
+
+
+def _rate_limit_key_host(client_host: str) -> str:
+    """La propia cadena para IPv4 o direcciones ilegibles; el `/64` para IPv6.
+
+    `client_host` puede ser `"unknown"` (sin `scope["client"]`, ver más
+    abajo) o cualquier cosa que un cliente de pruebas ponga en el `scope`:
+    `ipaddress.ip_address` levanta `ValueError` para eso, y el resultado es
+    tratarlo como una clave literal, igual que antes de este cambio.
+    """
+    try:
+        address = ipaddress.ip_address(client_host)
+    except ValueError:
+        return client_host
+    if isinstance(address, ipaddress.IPv6Address):
+        network = ipaddress.ip_network(f"{address}/{_IPV6_RATE_LIMIT_PREFIX}", strict=False)
+        return str(network.network_address)
+    return client_host
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +136,26 @@ class RateLimitMiddleware:
     def __init__(self, app: ASGIApp, rules: tuple[RateLimitRule, ...]) -> None:
         self.app = app
         self._rules = {(rule.method, rule.path): rule for rule in rules}
-        self._windows: dict[tuple[str, str, str], _FixedWindow] = {}
+        self._windows: OrderedDict[tuple[str, str, str], _FixedWindow] = OrderedDict()
+        self._last_purge_at: float | None = None
+
+    def _purge_expired_windows(self, now: float) -> None:
+        """Quita las ventanas caducadas; deja intactas las que siguen vivas.
+
+        No es una comprobación puntual barata (recorre todo `_windows`), así
+        que quien llama la limita a como mucho una vez por `_WINDOW_SECONDS`.
+        """
+        expired_keys = [
+            key
+            for key, window in self._windows.items()
+            if now - window.window_start >= _WINDOW_SECONDS
+        ]
+        for key in expired_keys:
+            del self._windows[key]
+
+    def _evict_oldest_until_within_capacity(self) -> None:
+        while len(self._windows) > _MAX_WINDOW_ENTRIES:
+            self._windows.popitem(last=False)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -90,10 +168,22 @@ class RateLimitMiddleware:
             return
 
         client = scope.get("client")
-        client_host = client[0] if client else "unknown"
+        client_host = _rate_limit_key_host(client[0]) if client else "unknown"
         window_key = (rule.method, rule.path, client_host)
         now = time.monotonic()
-        window = self._windows.setdefault(window_key, _FixedWindow(now))
+
+        if self._last_purge_at is None or now - self._last_purge_at >= _WINDOW_SECONDS:
+            self._purge_expired_windows(now)
+            self._last_purge_at = now
+
+        window = self._windows.get(window_key)
+        if window is None:
+            window = _FixedWindow(now)
+            self._windows[window_key] = window
+        else:
+            self._windows.move_to_end(window_key)
+        self._evict_oldest_until_within_capacity()
+
         count = window.hit(now)
         remaining = max(0, rule.limit_per_minute - count)
         reset_seconds = math.ceil(window.seconds_until_reset(now)) or 1
@@ -106,6 +196,7 @@ class RateLimitMiddleware:
                 code="rate_limited",
                 detail="Se ha superado el límite de peticiones para esta ruta.",
                 request_id=request_id,
+                retry_after_s=reset_seconds,
             )
             response.headers[RETRY_AFTER_HEADER] = str(reset_seconds)
             response.headers[RATE_LIMIT_LIMIT_HEADER] = str(rule.limit_per_minute)

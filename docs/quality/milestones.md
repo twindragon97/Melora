@@ -125,3 +125,99 @@ ruidoso se había convertido en verde silencioso. El aislamiento restaura ahora
 el entorno completo, y `_can_connect` ya no traduce un error de configuración a
 "base inalcanzable". Verificado en los cuatro órdenes de ejecución: 31 pruebas,
 ninguna omitida.
+
+---
+
+## M2 — Handshake (primera vertical slice)
+
+```
+status               IN_PROGRESS  (parado el 2026-09-24 por el owner, a mitad
+                     de las correcciones de revisión; retomar por la PARTE A5
+                     de la lista de correcciones, ver abajo)
+automated_tests      PASS   (89 MeloraServer · 431 MeloraClient · 3 en vivo
+                             cliente↔servidor, `MeloraClient/test_live/`)
+code_review          BLOCK  (1 alto, 4 medios, 4 bajos; el alto y dos medios
+                             ya corregidos)
+security_review      FAIL   (2 must-fix, los dos reproducidos ejecutando
+                             código; **los dos ya corregidos y verificados
+                             contra el contenedor**)
+manual_acceptance    PENDIENTE — falta redactar el OWNER TEST PACKAGE
+owner_approval       PENDIENTE
+```
+
+### Qué está entregado y funcionando
+
+`GET /api/v1/server` sirve el handshake de ADR-0011 §5, y la pantalla de
+conexión de MeloraClient lo consulta de verdad: el andamiaje que decidía el
+resultado mirando si la URL contenía `unreachable` u `old` está retirado, igual
+que la palanca de fase del panel `M0 demo states`. La interfaz aprobada en M0 no
+cambió. Verificado de punta a punta contra el contenedor.
+
+### Correcciones de revisión — estado
+
+La lista completa vivía en el scratchpad de la sesión del 2026-09-24; su
+contenido está resumido aquí para poder retomarla sin ella.
+
+**Hechas y verificadas (servidor):**
+
+- **A1** — `try_parse_semver` levantaba `ValueError` con un número de más de
+  4300 dígitos, y como la puerta de versión corre antes del enrutado, un
+  anónimo generaba 500 ilimitados —sin límite de peticiones, porque las reglas
+  son por ruta exacta— escribiendo ~2 KB de traza al log en cada uno.
+  Comprobado en vivo: ese ataque ahora da `404`.
+- **A2** — el diccionario del limitador no purgaba nunca: 200 000 IPs medidas en
+  +47 MiB, y como el límite es *por* IP, esas peticiones no se limitaban jamás.
+- **A3** — el docstring afirmaba que no se lee `X-Forwarded-For`; cierto en
+  nuestro código, pero Uvicorn reescribe `scope["client"]` desde esa cabecera si
+  `FORWARDED_ALLOW_IPS` está puesta. Ahora `proxy_headers=False` explícito: la
+  decisión la sostiene el código, no un default.
+- **A4** — las respuestas 500 salían sin `X-Request-Id` ni `Cache-Control`.
+
+**Pendientes (servidor):**
+
+- **A5** — generar siempre el `X-Request-Id` en el servidor y registrar el del
+  cliente aparte como `client_request_id`; hoy lo elige el llamante, que puede
+  repetirlo y romper la atribución del log. Actualizar §2.2 de
+  `m2-handshake.md`, que describe el comportamiento viejo.
+- **A6** — desactivar la redirección por barra final (`/api/v1/server/` devuelve
+  un `307` con `Location` construido desde el `Host` entrante, y esa ruta no la
+  cubre ninguna regla de límite); resolver la configuración del handshake una
+  sola vez al arrancar en vez de leer `.env` en cada petición anónima; quitar la
+  cabecera `server`.
+- **A7** — la rama genérica de `HTTPException` refleja su mensaje en `title` y
+  `detail`; hoy inalcanzable, pero publicaría lo que lleve el primer
+  `HTTPException` de M3 (ADR-0011 §2 prohíbe secretos ahí).
+- **A8** — alinear `m2-handshake.md` §2.4 con el código (`422`, no `400`) y
+  emitir `retry_after_s` al menos en el 429.
+
+**Pendientes (cliente), ninguna empezada:**
+
+- **B1 (ALTA)** — `HandshakeResponse.fromJson` **lanza** con un campo conocido de
+  tipo inesperado (`'product_id': 123` → `type 'int' is not a subtype of type
+  'String?'`); la excepción escapa y deja la pantalla colgada en `checking`, con
+  el botón deshabilitado y sin recuperación salvo reiniciar la app. Reproducido
+  dos veces. Hace falta comprobación de tipo en vez de `as`, un `catch` de
+  último recurso en `fetchHandshake`, y que `connect` no pueda quedarse en
+  `checking` pase lo que pase.
+- **B2** — la prueba que confina `dio` busca la cadena `package:dio`, así que un
+  `export` dentro del directorio exento, o un `HttpClient` de `dart:io` en
+  `features/`, la eluden. Vigila la letra, no el invariante.
+- **B3** — el SemVer del cliente ignora prerelease y acepta `01`; el del
+  servidor no. Latente hasta que la versión deje de ser `0.1.0`.
+- **B4** — `api.version_unsupported` va a `serverError` y debería ir a
+  `incompatible`.
+- **B5** — `serverFeatures` se parsea y no se guarda en el estado.
+- **B6** — `dio` sigue redirecciones por defecto: un `302` a `http://` haría
+  viajar la petición en claro mientras la interfaz sigue diciendo que la
+  conexión es segura. Hoy no viaja ningún secreto, pero es el cliente HTTP de
+  toda la app y M4 le añade `Authorization`.
+- **B7** — sin tope de tamaño en la respuesta: un host hostil puede agotar la
+  memoria del cliente.
+
+### Pregunta pendiente para el owner
+
+Un `429` y un "esto no es un servidor Melora" muestran hoy *"Couldn't connect to
+your server"*, cuando el servidor **sí** contestó. Cambiar ese texto es tocar
+una pantalla aprobada, así que va como pregunta en el OWNER TEST PACKAGE en vez
+de decidirse por cuenta propia. El `code` distinguido ya se conserva en el
+estado para que la interfaz pueda usarlo el día que se decida.

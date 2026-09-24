@@ -65,6 +65,23 @@ def run(settings: Settings) -> int:
         host=serving_settings.api_host,
         port=serving_settings.api_port,
         log_level=serving_settings.log_level.lower(),
+        # `proxy_headers` es `True` por defecto en Uvicorn: con eso, su
+        # `ProxyHeadersMiddleware` reescribe `scope["client"]` a partir de
+        # `X-Forwarded-For` cuando el origen encaja con `forwarded_allow_ips`
+        # (por defecto, loopback). `rate_limit.py` documenta como decisión
+        # deliberada que el límite de peticiones no lee esa cabecera; sin
+        # este `False` explícito, esa decisión la sostenía un valor por
+        # defecto de una dependencia, no el código (revisión de seguridad de
+        # M2, A3: demostrado reescribiendo `scope["client"]` con
+        # `FORWARDED_ALLOW_IPS='*'`, una variable de entorno, sin tocar
+        # código de Melora). La confianza en un proxy inverso se decide en
+        # M26, con configuración explícita del despliegue, no antes.
+        proxy_headers=False,
+        # Quita la cabecera `Server: uvicorn` de toda respuesta (revisión de
+        # seguridad de M2, A6): no aporta nada a un cliente legítimo y sí le
+        # regala a un atacante el software y la familia de versión del
+        # servidor sin que tenga que preguntar.
+        server_header=False,
     )
     return 0
 

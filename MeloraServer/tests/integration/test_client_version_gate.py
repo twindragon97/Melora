@@ -14,6 +14,7 @@ import pytest
 from fastapi import APIRouter
 
 from melora.interfaces.http.app import create_app
+from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 
 _PROBE_PATH = "/api/v1/_test/gate-probe"
 
@@ -50,6 +51,11 @@ async def test_client_below_minimum_version_gets_426_on_a_non_exempt_route(
     body = response.json()
     assert body["code"] == "client.too_old"
     assert body["minimum_client_version"] == "1.0.0"
+    # A4: el 426 lo genera ClientVersionGateMiddleware, que sí queda dentro
+    # de la pila de middlewares de usuario (a diferencia del 500 de A4, ver
+    # test_error_handling.py), así que las cabeceras base deben llegar.
+    assert response.headers.get(REQUEST_ID_HEADER)
+    assert response.headers.get("Cache-Control") == "private"
 
 
 async def test_client_below_minimum_version_can_still_read_the_handshake(
@@ -133,6 +139,28 @@ async def test_unreadable_client_header_is_served_without_compatibility_concessi
     async with _client(app) as client:
         response = await client.get(
             _PROBE_PATH, headers={"X-Melora-Client": "not-the-expected-shape"}
+        )
+
+    assert response.status_code == 200
+
+
+async def test_absurdly_long_version_number_is_served_without_crashing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Revisión de seguridad de M2, A1: reproducido contra el servidor vivo con
+    `X-Melora-Client: melora-flutter/<5000 nueves>.0.0 (win)` -> 500. La puerta
+    corre antes del enrutado y sin límite de peticiones propio, así que esto
+    era un vector de inundación de log accesible desde cualquier ruta.
+    """
+    monkeypatch.setenv("MELORA_MINIMUM_CLIENT_VERSION", "1.0.0")
+    app = create_app()
+    _mount_probe_route(app)
+    huge_version = "9" * 5000
+
+    async with _client(app) as client:
+        response = await client.get(
+            _PROBE_PATH,
+            headers={"X-Melora-Client": f"melora-flutter/{huge_version}.0.0 (win)"},
         )
 
     assert response.status_code == 200
