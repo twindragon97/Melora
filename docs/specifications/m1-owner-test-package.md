@@ -233,7 +233,11 @@ que impide que FastAPI se filtre al dominio y la que sostiene D-05.
 
 **Steps:**
 1. Desde `MeloraServer/`: `.venv/Scripts/python.exe -m pytest tests -q`
-2. Abre `src/melora/worker/main.py` y añade al principio `import fastapi`.
+2. Abre `src/melora/worker/main.py` y añade `import fastapi` **justo debajo de
+   la línea `from __future__ import annotations`**. No lo pongas en la primera
+   línea del fichero: Python exige que `from __future__` sea lo primero, y lo
+   que obtendrías es un `SyntaxError` al recolectar las pruebas —un fallo real,
+   pero no el que este caso quiere demostrar.
 3. Vuelve a ejecutar `pytest tests -q`.
 4. **Deshaz ese cambio** y ejecuta `pytest tests -q` una vez más.
 
@@ -287,6 +291,25 @@ no solo la última línea: la causa suele estar en la fase de preparación.
 
 ## H. Approval Request
 
-M1 está listo para tu validación.
+**Ejecución delegada (2026-09-24).** El owner pidió expresamente que estos
+siete casos los ejecutara yo, y que su participación quede reservada para las
+pruebas de funcionamiento entre cliente y servidor. Los siete se recorrieron
+enteros en la máquina de desarrollo, partiendo de un stack **destruido con sus
+volúmenes** (`down -v`), que es la situación de un despliegue nuevo:
+
+| Caso | Resultado |
+|---|---|
+| M1-01 | Los tres servicios arriba, ninguno reiniciándose en bucle |
+| M1-02 | `HTTP/1.1 200 OK`, `content-length: 0` |
+| M1-03 | `pg_trgm` y `unaccent`, revisión `0001_initial_extensions`, los tres roles |
+| M1-04 | Cero `Running upgrade` tras reiniciar; la única ocurrencia es la del primer arranque, comprobada por marca de tiempo |
+| M1-05 | Reinicio completo: vuelve solo y responde |
+| M1-06 | Sin base, el puerto no sirve nada (`codigo=000`); al volver la base, `200` en ~10 s sin tocar nada |
+| M1-07 | Con `import fastapi` en el worker fallan AT-1 y AT-2; deshecho, 31 en verde |
+
+**Lo que esto no prueba:** es Windows con Docker Desktop y contenedores
+linux/amd64, con mi `.env`. Tu servidor es otra máquina, posiblemente otra
+arquitectura. Si el primer `up` allí falla, el log dirá por qué; el resto del
+comportamiento ya está demostrado.
 
 No avanzaré al siguiente milestone hasta que respondas **APROBADO**.

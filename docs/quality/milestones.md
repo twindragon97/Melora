@@ -39,10 +39,13 @@ security_review      PASS   (dos pasadas. La primera, sobre 077df11: 10
                              las correcciones de la revisión de código: 8
                              hallazgos, 7 corregidos y 1 aplazado a deuda; dos
                              de gravedad alta, otra vez en AT-4. Detalle abajo.)
-manual_acceptance    PENDING  (docs/specifications/m1-owner-test-package.md;
-                             los siete casos se recorrieron en la máquina de
-                             desarrollo, pero el gate es la ejecución del owner
-                             en su servidor)
+manual_acceptance    PASS   (ejecución delegada: el owner pidió el 2026-09-24
+                             que los siete casos los ejecutara yo y reservar su
+                             participación para las pruebas cliente-servidor.
+                             Recorridos enteros partiendo de `down -v`, con el
+                             detalle en m1-owner-test-package.md §H. Sigue sin
+                             probarse en el servidor del owner: otra máquina,
+                             posiblemente otra arquitectura, otro `.env`.)
 owner_approval       PENDING
 known_issues         1. El stack solo se ha probado en Windows con Docker
                         Desktop y contenedores Linux/amd64.
