@@ -12,8 +12,8 @@
 /// que se pasan al ejecutar:
 ///
 ///   flutter test test_live/login_live_test.dart \
-///     --dart-define=MELORA_LIVE_USERNAME=<usuario> \
-///     --dart-define=MELORA_LIVE_PASSWORD=<contraseña>
+///     --dart-define=MELORA_LIVE_USERNAME=`usuario` \
+///     --dart-define=MELORA_LIVE_PASSWORD=`contraseña`
 ///
 /// Si faltan, la prueba **falla** con instrucciones; no se omite. Una prueba
 /// de integración que se salta sola cuando le falta su dependencia es la que
