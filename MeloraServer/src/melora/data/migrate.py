@@ -50,6 +50,20 @@ async def apply_migrations() -> None:
     await asyncio.to_thread(command.upgrade, config, "head")
 
 
+async def downgrade_to(revision: str) -> None:
+    """Revierte hasta `revision` (por ejemplo, `"base"` o `"-1"`).
+
+    Sin consumidor en producción: `melora api` solo migra hacia `head`
+    (`apply_migrations`). Existe para que `downgrade()` de cada migración se
+    ejecute de verdad en algún sitio (revisión de código de M3, A7 punto 4:
+    antes ningún `downgrade()`, ni siquiera el de `0001`, corría nunca), y
+    porque revertir una migración en producción es una operación real que
+    alguna vez hará falta invocar a mano.
+    """
+    config = _build_alembic_config()
+    await asyncio.to_thread(command.downgrade, config, revision)
+
+
 def validate_role_name(role: str) -> str:
     """Valida un nombre de rol de PostgreSQL antes de interpolarlo en un `GRANT`.
 

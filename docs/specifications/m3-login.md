@@ -403,7 +403,13 @@ existir tras M3: es M25, con sus bases en M5b.
 
 Dentro de la transacción con el lock tomado:
 
-1. `SELECT` de un usuario con `role = 'owner' AND status = 'active'`.
+1. `SELECT` de un usuario con `role = 'owner'`, **activo o no** (revisión de
+   código y auditoría de seguridad de M3, A2: la invariante de ADR-0006 §2 es
+   "como máximo un Owner", no "como máximo un Owner activo". Filtrar por
+   `status = 'active'` dejaba crear un segundo Owner activo si el único
+   existente estaba `disabled`, y el índice único parcial que lo impone en
+   base de datos —`ux_app_user_single_owner`, migración `0003`— tampoco
+   filtra por `status`).
 2. **Si existe:** no se toca nada. Se registra una línea de log informativa si
    hay alguna variable `MELORA_OWNER_*` presente, diciendo que **se han
    ignorado** (ADR-0006 §7 punto 1: cambiar el `.env` y reiniciar no altera al
@@ -738,7 +744,13 @@ secretos y el primer arranque que lee una contraseña del entorno.
    *break-glass* del Owner (D-88, pendiente de diseño y bloqueante de M5b). Si
    el owner olvida la contraseña que puso en el `.env`, **la única salida es
    borrar la fila del Owner en la base de datos y reiniciar**. Debe constar en
-   el Owner Test Package con esas palabras.
+   el Owner Test Package con esas palabras. **Nunca desactivarla** (poner
+   `status = 'disabled'`) como sustituto de borrarla: el bootstrap solo crea
+   un Owner nuevo cuando no existe ninguna fila con `role = 'owner'`, activa o
+   no (§4.2, revisión de código y auditoría de seguridad de M3, A2), así que
+   desactivar en vez de borrar deja el hueco de "Owner" ocupado por una fila
+   fantasma que el operador ya no puede usar para entrar, y que además
+   bloquea el bootstrap de uno nuevo con el mismo username.
 6. **`role` existe como columna y no autoriza nada.** Ningún permiso se evalúa
    en M3; `permissions[]` es de M5.
 7. **Una cuenta desactivada es indistinguible de una inexistente** para quien
@@ -774,6 +786,33 @@ secretos y el primer arranque que lee una contraseña del entorno.
     entonces se documenta en el despliegue.
 13. **`server_features[]` sigue vacía.** M3 no añade ninguna función opcional
     de instancia: `invitations.preview` y `lastfm.callback` siguen sin existir.
+
+### 8.6 De la revisión de código y la auditoría de seguridad de M3 (A8)
+
+Dos hallazgos que se documentan aquí en vez de "arreglarse": el primero es un
+límite de capacidad inherente a la arquitectura, y el segundo no tiene ningún
+efecto observable hasta que exista algo que valide la sesión.
+
+14. **Los logins concurrentes se serializan por el semáforo de Argon2id, y eso
+    es un límite de capacidad, no un fallo.** Medido con
+    `MELORA_PASSWORD_HASH_MAX_CONCURRENCY=2` (el valor de arranque de
+    ADR-0006 §4): 5 logins concurrentes tardan 930 ms de pared en total
+    —aproximadamente 3 tandas de 2, el tamaño del semáforo—, con latencias
+    por petición individual entre 154 ms y 337 ms según cuánto esperen su
+    turno. El semáforo es del proceso y lo comparten `hash` y `verify`
+    (`identity/passwords.py`), así que un atacante distribuido que mantenga
+    ocupados los `max_concurrency` permisos puede **retrasar** logins
+    legítimos mientras dura el ataque. Es inherente a exigir Argon2id de
+    verdad en un despliegue autohospedado (sin él, R3/R4 de §3.4 no se
+    sostienen) y está acotado: no hay corrupción de datos ni caída del
+    proceso, solo cola.
+15. **Desactivar una cuenta después de emitir su sesión no revoca esa sesión.**
+    Verificado: la fila de `session` sigue viva con `revoked_at = NULL`, y el
+    access token valdría hasta su caducidad natural (15 minutos, §8.1 punto
+    3). En M3 esto no tiene impacto observable porque ningún endpoint exige
+    el Bearer. **M4 debe comprobar `status` de `app_user` al validar la
+    sesión, no solo la caducidad del token** — de lo contrario, desactivar a
+    un usuario no lo desconecta hasta que su sesión caduque sola.
 
 ---
 

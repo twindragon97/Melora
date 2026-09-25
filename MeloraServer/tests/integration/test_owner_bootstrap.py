@@ -40,7 +40,7 @@ from melora.identity.bootstrap import (
     bootstrap_owner,
 )
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
-from melora.platform.config import Settings
+from melora.platform.config import SERVER_NAME_ENV, Settings
 from melora.platform.errors import ConfigurationError
 from tests.conftest import isolate_from_real_dotenv
 
@@ -73,6 +73,12 @@ def _isolated_from_real_dotenv(
     isolate_from_real_dotenv(monkeypatch, tmp_path)
     for name in _OWNER_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
+    # A6 valida la contraseña del Owner contra el nombre de instancia
+    # configurado (`MELORA_SERVER_NAME`): sin este `delenv`, un valor real
+    # ya presente en el proceso (por ejemplo, inyectado por una prueba
+    # anterior desde el `.env` real antes de que esta fixture cortara su
+    # relectura) contaminaría estas pruebas de forma no determinista.
+    monkeypatch.delenv(SERVER_NAME_ENV, raising=False)
 
 
 async def _truncate_identity_tables(settings: Settings) -> None:
@@ -108,7 +114,9 @@ async def _fetch_owners(settings: Settings) -> list[dict[str, object]]:
         await engine.dispose()
 
 
-async def _insert_active_owner(settings: Settings, *, username: str, password_hash: str) -> None:
+async def _insert_owner(
+    settings: Settings, *, username: str, password_hash: str, status: str = "active"
+) -> None:
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     now = datetime.now(timezone.utc)
     try:
@@ -119,7 +127,7 @@ async def _insert_active_owner(settings: Settings, *, username: str, password_ha
                         "INSERT INTO app_user (id, username, email, display_name, "
                         "password_hash, role, status, created_at, updated_at) "
                         "VALUES (:id, :username, :email, :display_name, :password_hash, "
-                        "'owner', 'active', :now, :now)"
+                        "'owner', :status, :now, :now)"
                     ),
                     {
                         "id": uuid.uuid4(),
@@ -127,11 +135,16 @@ async def _insert_active_owner(settings: Settings, *, username: str, password_ha
                         "email": f"{username}@example.test",
                         "display_name": username,
                         "password_hash": password_hash,
+                        "status": status,
                         "now": now,
                     },
                 )
     finally:
         await engine.dispose()
+
+
+async def _insert_active_owner(settings: Settings, *, username: str, password_hash: str) -> None:
+    await _insert_owner(settings, username=username, password_hash=password_hash, status="active")
 
 
 def _set_valid_owner_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -175,6 +188,40 @@ async def test_camino_2_ignora_las_variables_cuando_ya_hay_un_owner_activo(
     owners = await _fetch_owners(test_db_env)
     assert len(owners) == 1
     assert owners[0]["username"] == "existing_owner"
+    assert owners[0]["password_hash"] == existing_password_hash
+
+    assert "se ignoran" in caplog.text
+    assert OWNER_ACCOUNT_USERNAME_ENV in caplog.text
+    assert _OWNER_PASSWORD not in caplog.text
+
+
+async def test_camino_2b_ignora_las_variables_cuando_ya_hay_un_owner_desactivado(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Revisión de código y auditoría de seguridad de M3, A2.
+
+    Un Owner `disabled` sigue siendo "el" Owner: el bootstrap no debe crear
+    un segundo. Antes de la corrección, `_active_owner_id` filtraba por
+    `status = 'active'` y este camino creaba un segundo Owner activo (o, si
+    el username coincidía, reventaba el arranque contra
+    `ux_app_user_username`).
+    """
+    existing_password_hash = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo"
+    await _insert_owner(
+        test_db_env,
+        username="disabled_owner",
+        password_hash=existing_password_hash,
+        status="disabled",
+    )
+    _set_valid_owner_env(monkeypatch)  # variables distintas del owner ya existente
+
+    with caplog.at_level(logging.INFO):
+        await bootstrap_owner(test_db_env)
+
+    owners = await _fetch_owners(test_db_env)
+    assert len(owners) == 1
+    assert owners[0]["username"] == "disabled_owner"
+    assert owners[0]["status"] == "disabled"
     assert owners[0]["password_hash"] == existing_password_hash
 
     assert "se ignoran" in caplog.text

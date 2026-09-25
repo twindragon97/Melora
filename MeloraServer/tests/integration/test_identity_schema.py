@@ -115,7 +115,30 @@ async def test_status_check_constraint_rechaza_un_estado_desconocido(
         await engine.dispose()
 
 
-async def test_solo_puede_existir_un_owner_activo(test_db_env: Settings) -> None:
+@pytest.mark.parametrize(
+    ("first_status", "second_status"),
+    [
+        pytest.param("active", "active", id="activo+activo"),
+        pytest.param("active", "disabled", id="activo+desactivado"),
+        pytest.param("disabled", "active", id="desactivado+activo"),
+        pytest.param("disabled", "disabled", id="desactivado+desactivado"),
+    ],
+)
+async def test_solo_puede_existir_un_owner_independientemente_del_estado(
+    test_db_env: Settings, first_status: str, second_status: str
+) -> None:
+    """`ux_app_user_single_owner` (migración `0003`, revisión de código y
+    auditoría de seguridad de M3, A2/A7 punto 3): la invariante es "como
+    máximo un Owner", no "como máximo un Owner activo".
+
+    Antes de `0003`, el índice (`ux_app_user_single_active_owner`) solo
+    filtraba `role = 'owner' AND status = 'active'`, así que un Owner
+    `disabled` y uno `active` convivían sin chocar -- la mitad
+    `activo+desactivado`/`desactivado+activo` de esta prueba habría pasado
+    igual con ese índice roto (no filtra por `status` en absoluto), que es
+    justo lo que la versión anterior de esta prueba (solo `activo+activo`)
+    no podía detectar.
+    """
     # Toda la prueba vive en una única transacción externa que nunca se
     # confirma (`rollback()` explícito en el `finally`): sin esto, la primera
     # fila (válida) quedaría persistida en `melora_ci` y rompería la próxima
@@ -126,7 +149,7 @@ async def test_solo_puede_existir_un_owner_activo(test_db_env: Settings) -> None
             transaction = await connection.begin()
             try:
                 await connection.execute(
-                    _INSERT_APP_USER_SQL, _new_owner_row(role="owner")
+                    _INSERT_APP_USER_SQL, _new_owner_row(role="owner", status=first_status)
                 )
                 # `begin_nested()` abre un SAVEPOINT: el fallo esperado del
                 # segundo `INSERT` se deshace sin abortar la transacción
@@ -134,7 +157,8 @@ async def test_solo_puede_existir_un_owner_activo(test_db_env: Settings) -> None
                 with pytest.raises(IntegrityError):
                     async with connection.begin_nested():
                         await connection.execute(
-                            _INSERT_APP_USER_SQL, _new_owner_row(role="owner")
+                            _INSERT_APP_USER_SQL,
+                            _new_owner_row(role="owner", status=second_status),
                         )
             finally:
                 await transaction.rollback()

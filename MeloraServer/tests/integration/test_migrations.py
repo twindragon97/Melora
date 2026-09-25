@@ -12,9 +12,22 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from melora.data.migrate import apply_migrations
+from melora.data.migrate import apply_migrations, downgrade_to
 from melora.data.schema_version import code_head_revision
 from melora.platform.config import Settings
+
+
+async def _table_exists(settings: Settings, table_name: str) -> bool:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return bool(
+                await connection.scalar(
+                    text("SELECT to_regclass(:name) IS NOT NULL"), {"name": f"public.{table_name}"}
+                )
+            )
+    finally:
+        await engine.dispose()
 
 
 async def _alembic_version(settings: Settings) -> str | None:
@@ -55,3 +68,31 @@ async def test_applying_migrations_twice_is_idempotent(test_db_env: Settings) ->
     assert version_after_first_run == code_head_revision()
     assert version_after_first_run == version_after_second_run
     assert extensions_after_first_run == extensions_after_second_run == {"pg_trgm", "unaccent"}
+
+
+async def test_downgrading_to_base_reverses_every_migration(test_db_env: Settings) -> None:
+    """`downgrade()` de cada migración, ejecutado de verdad (revisión de código
+    de M3, A7 punto 4): antes de esta prueba ningún `downgrade()` corría
+    nunca -- ni siquiera el de `0001` -- así que un `downgrade()` roto no lo
+    habría detectado nadie hasta el día de necesitarlo de verdad.
+
+    Deja la base en `head` otra vez al terminar (con o sin fallo): las demás
+    pruebas de integración de este módulo asumen el esquema migrado.
+    """
+    await apply_migrations()
+    assert await _table_exists(test_db_env, "app_user") is True
+    assert await _table_exists(test_db_env, "session") is True
+
+    try:
+        await downgrade_to("base")
+
+        assert await _alembic_version(test_db_env) is None
+        assert await _table_exists(test_db_env, "app_user") is False
+        assert await _table_exists(test_db_env, "session") is False
+        assert await _installed_extensions(test_db_env) == set()
+    finally:
+        await apply_migrations()
+
+    assert await _alembic_version(test_db_env) == code_head_revision()
+    assert await _table_exists(test_db_env, "app_user") is True
+    assert await _installed_extensions(test_db_env) == {"pg_trgm", "unaccent"}

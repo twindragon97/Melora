@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.data.advisory_lock import acquire_owner_bootstrap_lock
 from melora.data.engine import create_app_engine
@@ -42,7 +43,7 @@ from melora.identity.passwords import (
     load_password_hashing_settings,
     validate_password_policy,
 )
-from melora.platform.config import Settings, load_dotenv_into_environ
+from melora.platform.config import Settings, load_dotenv_into_environ, load_handshake_settings
 from melora.platform.errors import ConfigurationError, WeakPasswordError
 
 logger = logging.getLogger(__name__)
@@ -129,8 +130,13 @@ def _validate_owner_email(email: str) -> None:
 
 
 def _validate_owner_password(password: str) -> None:
+    # Auditoría de seguridad de M3, A6: el nombre de esta instancia
+    # (`MELORA_SERVER_NAME`, el mismo que se anuncia en el handshake) entra
+    # en el rechazo por subcadena de `validate_password_policy` -- no solo
+    # "melora" a secas.
+    instance_name = load_handshake_settings().server_name
     try:
-        validate_password_policy(password)
+        validate_password_policy(password, instance_name=instance_name)
     except WeakPasswordError as exc:
         # Traducida a `ConfigurationError`: para el bootstrap, una contraseña
         # que no cumple la política es la misma clase de fallo que una
@@ -183,10 +189,19 @@ def load_owner_bootstrap_config() -> OwnerBootstrapConfig:
     return OwnerBootstrapConfig(username=username, email=email, password=password)
 
 
-async def _active_owner_id(connection: object) -> uuid.UUID | None:
+async def _owner_id(connection: AsyncConnection) -> uuid.UUID | None:
+    """El `id` de la fila `role = 'owner'`, si existe, **activa o no**.
+
+    Antes filtraba también por `status = 'active'` (nombre original:
+    `_active_owner_id`), lo que dejaba pasar el bootstrap si el único Owner
+    estaba `disabled` -- creando un segundo Owner activo, exactamente lo que
+    `ux_app_user_single_owner` (migración `0003`) ya no permite en la base
+    de datos. Revisión de código y auditoría de seguridad de M3, A2: la
+    invariante es "como máximo un Owner", no "como máximo un Owner activo".
+    """
     result = await connection.execute(
-        text("SELECT id FROM app_user WHERE role = :role AND status = :status LIMIT 1"),
-        {"role": _OWNER_ROLE, "status": _ACTIVE_STATUS},
+        text("SELECT id FROM app_user WHERE role = :role LIMIT 1"),
+        {"role": _OWNER_ROLE},
     )
     row = result.first()
     return row[0] if row is not None else None
@@ -217,7 +232,7 @@ def _warn_if_owner_env_variables_are_set() -> None:
 
 
 async def _insert_owner(
-    connection: object,
+    connection: AsyncConnection,
     user_id: uuid.UUID,
     config: OwnerBootstrapConfig,
     password_hash: str,
@@ -262,7 +277,7 @@ async def bootstrap_owner(settings: Settings) -> None:
                 await acquire_owner_bootstrap_lock(
                     connection, settings.migration_lock_timeout_ms
                 )
-                if await _active_owner_id(connection) is not None:
+                if await _owner_id(connection) is not None:
                     _warn_if_owner_env_variables_are_set()
                     return
 

@@ -195,6 +195,9 @@ class _VerifyCountingHasher:
     async def hash(self, password: str) -> str:
         return await self._inner.hash(password)
 
+    def hash_sync(self, password: str) -> str:
+        return self._inner.hash_sync(password)
+
     async def verify(self, password: str, phc_hash: str) -> bool:
         self.verify_calls.append(phc_hash)
         return await self._inner.verify(password, phc_hash)

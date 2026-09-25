@@ -65,6 +65,19 @@ def test_load_password_hashing_settings_rechaza_valores_por_debajo_del_minimo_du
         load_password_hashing_settings()
 
 
+@pytest.mark.parametrize(
+    "env_name", [MEMORY_KIB_ENV, TIME_COST_ENV, PARALLELISM_ENV, MAX_CONCURRENCY_ENV]
+)
+def test_load_password_hashing_settings_rechaza_un_valor_no_numerico(
+    monkeypatch: pytest.MonkeyPatch, env_name: str
+) -> None:
+    """Revisión de código de M3, A4: antes era `int(...)` crudo -> `ValueError` pelado."""
+    monkeypatch.setenv(env_name, "no-es-un-numero")
+
+    with pytest.raises(ConfigurationError, match=env_name):
+        load_password_hashing_settings()
+
+
 async def test_hash_produce_una_cadena_phc_argon2id_con_los_parametros_configurados() -> None:
     hasher = Argon2PasswordHasher(_settings(memory_kib=19456, time_cost=2, parallelism=1))
 
@@ -79,6 +92,28 @@ async def test_verify_acepta_la_contraseña_correcta_y_rechaza_la_incorrecta() -
 
     assert await hasher.verify("correcta-y-suficientemente-larga", phc_hash) is True
     assert await hasher.verify("incorrecta-pero-tambien-larga", phc_hash) is False
+
+
+async def test_verify_trata_un_hash_corrupto_o_de_otro_algoritmo_como_no_coincide(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Revisión de código de M3, A3: antes solo se atrapaba `VerifyMismatchError`.
+
+    Un `password_hash` corrupto o de otro algoritmo hace que `argon2` lance
+    `InvalidHashError` (subclase de `ValueError`, no de `VerificationError`
+    en versiones recientes de `argon2-cffi`), que antes se propagaba fuera de
+    `verify()` -- y de ahí hasta `LoginService.attempt_login`, que no la
+    traduce, produciendo un `500` en el camino de credenciales. Debe tratarse
+    igual que una contraseña incorrecta.
+    """
+    hasher = Argon2PasswordHasher(_settings(memory_kib=19456, time_cost=2, parallelism=1))
+
+    with caplog.at_level("WARNING"):
+        result = await hasher.verify("cualquier-contraseña-larga-9", "no-es-una-cadena-phc")
+
+    assert result is False
+    assert "no se pudo verificar" in caplog.text.lower()
+    assert "cualquier-contraseña-larga-9" not in caplog.text
 
 
 async def test_needs_rehash_detecta_parametros_desactualizados() -> None:
@@ -140,3 +175,34 @@ def test_validate_password_policy_rechaza_una_contraseña_denegada() -> None:
 
 def test_validate_password_policy_acepta_una_contraseña_valida() -> None:
     validate_password_policy("una-contraseña-razonable-9")  # no debe levantar
+
+
+@pytest.mark.parametrize(
+    "password", ["melora2077", "una-Melora-contraseña-9", "MELORA-super-larga-9"]
+)
+def test_validate_password_policy_rechaza_el_nombre_del_producto_como_subcadena(
+    password: str,
+) -> None:
+    """Auditoría de seguridad de M3, A6: `melora2077` no está en la lista de
+    contraseñas comunes y pasaría el resto de la política sin este rechazo."""
+    with pytest.raises(WeakPasswordError, match="nombre del producto"):
+        validate_password_policy(password)
+
+
+def test_validate_password_policy_rechaza_el_nombre_de_instancia_como_subcadena() -> None:
+    with pytest.raises(WeakPasswordError, match="nombre de esta instancia"):
+        validate_password_policy("mi-Casa-super-larga-9", instance_name="casa")
+
+
+def test_validate_password_policy_sin_nombre_de_instancia_no_rechaza_por_eso() -> None:
+    # `instance_name=None` (instancia sin `MELORA_SERVER_NAME` configurado):
+    # no hay nada que comparar, así que no debe rechazar por este motivo.
+    validate_password_policy("una-contraseña-razonable-9", instance_name=None)
+
+
+def test_validate_password_policy_no_aplica_reglas_de_composicion() -> None:
+    """La auditoría las descarta expresamente: solo longitud, denylist y
+    subcadena de producto/instancia. Sin mayúsculas/dígitos/símbolos
+    obligatorios, esta contraseña (todo minúsculas, sin dígitos) debe
+    aceptarse."""
+    validate_password_policy("solo-letras-minusculas-y-guiones")  # no debe levantar

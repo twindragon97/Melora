@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.identity.login import LoginCredentials, LoginService, LoginSuccess
 from melora.identity.passwords import Argon2PasswordHasher, PasswordHashingSettings
@@ -283,6 +284,75 @@ async def test_username_out_of_range_is_a_validation_error_not_a_failed_attempt(
 
 
 # ---------------------------------------------------------------------------
+# Rehash en línea (ADR-0006 §4): la única escritura del camino de
+# credenciales que no se ejercitaba (revisión de código de M3, A7 punto 1).
+# ---------------------------------------------------------------------------
+
+
+async def test_login_rehashes_a_password_with_outdated_hashing_parameters(
+    test_db_env: Settings,
+) -> None:
+    """Un `password_hash` con parámetros antiguos se sustituye en el mismo login.
+
+    `identity/login.py:_attempt_login` llama a `_rehash_password` cuando
+    `hasher.needs_rehash(row["password_hash"])` es verdadero -- pero nunca
+    antes de verificar la contraseña, y solo en el mismo login correcto
+    (ADR-0006 §4).
+    """
+    username = _unique_username("rehash")
+    password = "una-contraseña-de-sobra-larga-9"
+    # Parámetros deliberadamente distintos de `_FAST_HASHING_ENV` (el que usa
+    # el `LoginService` que construye `create_app()` en esta suite): un
+    # `time_cost` distinto ya hace que `needs_rehash` sea verdadero.
+    outdated_hasher = Argon2PasswordHasher(
+        PasswordHashingSettings(memory_kib=19456, time_cost=3, parallelism=1, max_concurrency=2)
+    )
+    outdated_hash = await outdated_hasher.hash(password)
+    assert _TEST_HASHER.needs_rehash(outdated_hash) is True  # confirma la premisa de la prueba
+
+    user_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    _INSERT_APP_USER_SQL,
+                    {
+                        "id": user_id,
+                        "username": username,
+                        "email": f"{username}@example.test",
+                        "display_name": username,
+                        "password_hash": outdated_hash,
+                        "status": "active",
+                        "now": now,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        response = await client.post("/api/v1/auth/login", json=_login_body(username, password))
+    await app.state.login_service.aclose()
+
+    assert response.status_code == 200
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            stored_hash = await connection.scalar(
+                text("SELECT password_hash FROM app_user WHERE id = :id"), {"id": user_id}
+            )
+    finally:
+        await engine.dispose()
+
+    assert stored_hash != outdated_hash
+    assert _TEST_HASHER.needs_rehash(stored_hash) is False
+    assert await _TEST_HASHER.verify(password, stored_hash) is True
+
+
+# ---------------------------------------------------------------------------
 # R1/R2: las tres causas de fallo son indistinguibles.
 # ---------------------------------------------------------------------------
 
@@ -348,16 +418,30 @@ async def test_R1_R2_the_three_failure_causes_are_indistinguishable(
 async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong_password(
     test_db_env: Settings,
 ) -> None:
-    """30 muestras intercaladas de cada caso; mediana ≤ 50 ms y ≤ 10 % de diferencia.
+    """30 muestras de cada caso, cada una desde un `LoginService` **recién
+    construido**; mediana ≤ 50 ms y ≤ 10 % de diferencia.
 
     Cada muestra de "contraseña incorrecta" usa una cuenta **real y
     distinta**: si reutilizara la misma cuenta 30 veces, el retardo
     progresivo de §3.5 (deliberado, a partir del fallo 11) contaminaría la
     medición que este requisito aísla. Cada muestra de "usuario inexistente"
     usa también un nombre distinto, por el mismo motivo.
+
+    **Sin calentamiento, y un servicio nuevo por muestra** (revisión de
+    código de M3, A1). La versión anterior de esta prueba construía **un
+    único** `LoginService` para las 30 muestras y hacía una llamada de
+    calentamiento antes de medir, con el argumento de que el coste de
+    calcular la cadena señuelo "no debía filtrarse a la primera muestra" —
+    eso ocultaba justo el hallazgo: calcularla de forma perezosa en el
+    primer login hace que la primera petición real contra una instancia
+    recién arrancada pague el doble de Argon2id si el usuario no existe (una
+    vez para calcular la cadena, otra para compararla), y esa diferencia es
+    indistinguible de este criterio si solo una de 30 muestras la paga — la
+    mediana la absorbe. Construyendo un `LoginService` nuevo para cada
+    muestra, las 30 muestras de "usuario inexistente" son todas, cada una,
+    la primera petición real de su servicio: exactamente lo que mide la
+    auditoría (8 arranques limpios, primera petición de cada uno).
     """
-    app = create_app(settings=test_db_env)
-    login_service: LoginService = app.state.login_service
     password = "una-contraseña-de-sobra-larga-9"
 
     sample_count = 30
@@ -366,17 +450,12 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
         await _insert_user(test_db_env, username=username, password=password)
     nonexistent_usernames = [_unique_username(f"fantasma-{i}") for i in range(sample_count)]
 
-    # Calentamiento: la primera llamada calcula y cachea `_reference_hash()`
-    # (ver `identity/login.py`), un coste que no debe filtrarse a la
-    # primera muestra medida de cualquiera de los dos grupos.
-    warmup_credentials = LoginCredentials(
-        username=_unique_username("calentamiento"),
-        password=password,
-        remember_device=False,
-        device_name="Unknown device",
-        platform="unknown",
-    )
-    await login_service.attempt_login(warmup_credentials)
+    def _fresh_service() -> LoginService:
+        return LoginService(
+            engine=create_app_engine(test_db_env),
+            hasher=_TEST_HASHER,
+            access_token_ttl_seconds=900,
+        )
 
     nonexistent_durations: list[float] = []
     wrong_password_durations: list[float] = []
@@ -388,9 +467,11 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
             device_name="Unknown device",
             platform="unknown",
         )
+        nonexistent_service = _fresh_service()
         start = time.perf_counter()
-        await login_service.attempt_login(nonexistent_credentials)
+        await nonexistent_service.attempt_login(nonexistent_credentials)
         nonexistent_durations.append(time.perf_counter() - start)
+        await nonexistent_service.aclose()
 
         wrong_password_credentials = LoginCredentials(
             username=real_usernames[index],
@@ -399,11 +480,11 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
             device_name="Unknown device",
             platform="unknown",
         )
+        wrong_password_service = _fresh_service()
         start = time.perf_counter()
-        await login_service.attempt_login(wrong_password_credentials)
+        await wrong_password_service.attempt_login(wrong_password_credentials)
         wrong_password_durations.append(time.perf_counter() - start)
-
-    await login_service.aclose()
+        await wrong_password_service.aclose()
 
     median_nonexistent = statistics.median(nonexistent_durations)
     median_wrong_password = statistics.median(wrong_password_durations)
@@ -578,6 +659,32 @@ async def test_ip_rate_limit_blocks_the_sixth_request_within_a_minute(
     assert blocked.json()["code"] == "rate_limited"
     assert RETRY_AFTER_HEADER in blocked.headers
     assert blocked.headers[RATE_LIMIT_REMAINING_HEADER] == "0"
+
+
+# ---------------------------------------------------------------------------
+# §3.3: puerta de versión mínima de cliente. `/api/v1/auth/login` es su
+# primera ruta de producción de verdad (revisión de código de M3, A7 punto
+# 2): hasta ahora `426 client.too_old` solo se probaba contra una ruta
+# montada exclusivamente en `tests/integration/test_client_version_gate.py`.
+# ---------------------------------------------------------------------------
+
+
+async def test_client_below_minimum_version_gets_426_on_the_login_route(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MELORA_MINIMUM_CLIENT_VERSION", "1.0.0")
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/auth/login",
+            json=_login_body(_unique_username("cliente-viejo"), "cualquier-cosa-larga-9"),
+            headers={"X-Melora-Client": "melora-flutter/0.9.0 (android)"},
+        )
+    await app.state.login_service.aclose()
+
+    assert response.status_code == 426
+    assert response.json()["code"] == "client.too_old"
 
 
 # ---------------------------------------------------------------------------

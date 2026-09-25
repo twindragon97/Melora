@@ -130,6 +130,34 @@ def _optional(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:
+    """`int(raw)`, pero como el resto de la configuración: `ConfigurationError`
+    en vez de un `ValueError` pelado, y con un mínimo razonable opcional.
+
+    Revisión de código de M3, A4: `MELORA_ACCESS_TOKEN_TTL_SECONDS=abc`
+    reventaba dentro del factory de Uvicorn con un `ValueError` sin
+    contexto, y `=0` emitía sesiones ya caducadas sin decir nada. Compartida
+    por `load_access_token_settings` (este módulo) e
+    `identity/passwords.py:load_password_hashing_settings`, que tenían el
+    mismo `int(os.environ[...])` crudo.
+
+    `minimum=None` (por defecto) solo valida que sea un entero: úsalo cuando
+    quien llama ya aplica su propio mínimo de dominio después (por ejemplo,
+    `_validate_hard_minimum` en `identity/passwords.py`, con su propio
+    mensaje "mínimo duro"), para no duplicar ni tapar ese mensaje con uno
+    genérico.
+    """
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigurationError(f"{name}={raw!r} no es un entero válido.") from exc
+    if minimum is not None and value < minimum:
+        raise ConfigurationError(
+            f"{name}={value} está por debajo del mínimo permitido ({minimum})."
+        )
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class DatabaseRoleCredentials:
     """Credenciales de un rol de PostgreSQL para un host/puerto/base ya conocidos.
@@ -296,7 +324,9 @@ def load_access_token_settings() -> AccessTokenSettings:
     """Construye `AccessTokenSettings`, cargando `.env` antes si hace falta."""
     load_dotenv_into_environ()
     return AccessTokenSettings(
-        ttl_seconds=int(
-            _optional(ACCESS_TOKEN_TTL_SECONDS_ENV, str(_DEFAULT_ACCESS_TOKEN_TTL_SECONDS))
+        ttl_seconds=parse_int_env(
+            ACCESS_TOKEN_TTL_SECONDS_ENV,
+            _optional(ACCESS_TOKEN_TTL_SECONDS_ENV, str(_DEFAULT_ACCESS_TOKEN_TTL_SECONDS)),
+            minimum=1,
         )
     )

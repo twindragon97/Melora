@@ -13,10 +13,11 @@ Cómo se cumplen los seis requisitos de no divulgación de
   incorrecta y cuenta no activa producen exactamente el mismo `LoginFailed`;
   la capa HTTP no tiene forma de saber cuál ocurrió.
 - **R3** (coste de verificación equivalente): cuando el usuario no existe,
-  se verifica igual la contraseña recibida contra `_reference_hash()`, una
-  cadena PHC de referencia calculada una sola vez por proceso (con los
-  parámetros vigentes, a partir de un valor aleatorio) y cacheada. Nunca se
-  decide por la existencia de la fila antes de terminar ese hashing.
+  se verifica igual la contraseña recibida contra `self._decoy_hash`, una
+  cadena PHC de referencia calculada **al construir el `LoginService`**
+  (con los parámetros vigentes, a partir de un valor aleatorio), antes de
+  que exista ninguna comparación real. Nunca se decide por la existencia de
+  la fila antes de terminar ese hashing.
 - **R4** (tiempo indistinguible): consecuencia directa de R3 — exactamente
   una verificación de Argon2id en los tres caminos de fallo, sin ninguna
   rama que se salte el hashing. Medido en `tests/integration/test_login.py`.
@@ -26,14 +27,20 @@ Cómo se cumplen los seis requisitos de no divulgación de
   contraseña, el hash PHC ni el access token a `logging`. Quién registra
   qué es responsabilidad de la capa HTTP.
 
-**Desviación documentada respecto a la especificación**: R3 dice que la
-cadena señuelo se genera "al arrancar". Aquí se calcula de forma perezosa,
-protegida por un `asyncio.Lock`, en el primer intento de login del proceso:
-`create_app()` es una función síncrona (Uvicorn la invoca con
-`factory=True`, sin `await` posible) y esta capa no tiene todavía ningún
-punto de arranque asíncrono. La propiedad de seguridad es idéntica: se
-calcula una sola vez, con los parámetros vigentes, antes de que exista
-ninguna comparación real, y se cachea el resto de la vida del proceso.
+**Cómo se cumple "al arrancar" (R3) sin `await` en `create_app()`**
+(revisión de código de M3, A1): la cadena señuelo se calculaba antes de
+forma perezosa, en el primer intento de login del proceso, protegida por un
+`asyncio.Lock`. Medido: la primera petición contra un usuario inexistente
+pagaba **dos** verificaciones de Argon2id (una para calcular el señuelo, una
+para compararlo) frente a **una** para un usuario existente con contraseña
+incorrecta — una diferencia de decenas de milisegundos que revela, con una
+sola petición contra una instancia recién arrancada, si una cuenta existe.
+Ahora `self._decoy_hash` se calcula en `__init__`, con
+`Argon2PasswordHasher.hash_sync` (bloqueante, sin semáforo ni hilo aparte):
+ninguna petición real puede llegar antes de que `LoginService` exista, así
+que ninguna paga nunca ese coste. `create_app()` sigue siendo síncrona; lo
+que cambia es que el hashing de arranque también lo es, en vez de estar
+oculto detrás de un `await` que solo se pagaba la primera vez.
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Union
 
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -267,21 +275,15 @@ class LoginService:
         self._failed_login_tracker = failed_login_tracker or FailedLoginTracker()
         self._now = clock or (lambda: datetime.now(timezone.utc))
         self._sleep = sleep or asyncio.sleep
-        self._decoy_hash: str | None = None
-        self._decoy_hash_lock = asyncio.Lock()
+        # R3/R4 (M3 §3.4, revisión de código A1): calculada ansiosamente
+        # aquí, antes de que este `LoginService` pueda atender ninguna
+        # petición real, para que ninguna la pague en caliente. Ver el
+        # docstring del módulo para la medición que motivó el cambio.
+        self._decoy_hash: str = hasher.hash_sync(secrets.token_urlsafe(32))
 
     async def aclose(self) -> None:
         """Libera el motor de base de datos. Uso: apagado del proceso y pruebas."""
         await self._engine.dispose()
-
-    async def _reference_hash(self) -> str:
-        """Cadena PHC de referencia para R3, calculada una sola vez (ver docstring del módulo)."""
-        if self._decoy_hash is not None:
-            return self._decoy_hash
-        async with self._decoy_hash_lock:
-            if self._decoy_hash is None:
-                self._decoy_hash = await self._hasher.hash(secrets.token_urlsafe(32))
-        return self._decoy_hash
 
     async def attempt_login(self, credentials: LoginCredentials) -> LoginResult:
         """Punto de entrada único: nunca deja escapar por qué falló un intento."""
@@ -304,7 +306,7 @@ class LoginService:
             # R3: se verifica igual, contra una cadena de referencia, y se
             # descarta el resultado. Nunca se decide por la existencia de la
             # fila antes de terminar el hashing.
-            await self._hasher.verify(credentials.password, await self._reference_hash())
+            await self._hasher.verify(credentials.password, self._decoy_hash)
             return await self._reject(username)
 
         password_matches = await self._hasher.verify(credentials.password, row["password_hash"])
@@ -342,7 +344,9 @@ class LoginService:
                     {"password_hash": new_hash, "now": self._now(), "id": user_id},
                 )
 
-    async def _issue_session(self, row: object, credentials: LoginCredentials) -> IssuedSession:
+    async def _issue_session(
+        self, row: RowMapping, credentials: LoginCredentials
+    ) -> IssuedSession:
         access_token = generate_access_token()
         access_token_hash = hash_access_token(access_token)
         session_id = uuid.uuid4()

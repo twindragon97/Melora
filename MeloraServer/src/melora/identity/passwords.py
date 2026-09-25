@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,8 +28,10 @@ from pathlib import Path
 import argon2
 from argon2 import exceptions as argon2_exceptions
 
-from melora.platform.config import load_dotenv_into_environ
+from melora.platform.config import load_dotenv_into_environ, parse_int_env
 from melora.platform.errors import ConfigurationError, WeakPasswordError
+
+logger = logging.getLogger(__name__)
 
 _ENV_PREFIX = "MELORA_PASSWORD_"
 
@@ -98,12 +101,32 @@ def load_password_hashing_settings() -> PasswordHashingSettings:
     contexto para una decisión que no depende de él.
     """
     load_dotenv_into_environ()
+    # `parse_int_env` (revisión de código de M3, A4): antes era `int(...)`
+    # crudo, y `MELORA_PASSWORD_ARGON2_MEMORY_KIB=abc` reventaba con un
+    # `ValueError` sin contexto en vez de un `ConfigurationError` claro.
+    #
+    # `minimum=None` en `memory_kib`/`time_cost`/`parallelism`: su rango
+    # válido ya lo decide `_validate_hard_minimum`, con su propio mensaje
+    # "mínimo duro" (el que importa aquí, porque nombra el mínimo de
+    # seguridad de ADR-0006 §4, no un mínimo aritmético genérico). Un
+    # segundo mínimo aquí solo conseguiría que un valor como `0` lo cazara
+    # el camino equivocado, con un mensaje que no dice nada del porqué. Solo
+    # `max_concurrency` no tiene otro validador después: ese sí lleva su
+    # propio mínimo aquí.
     settings = PasswordHashingSettings(
-        memory_kib=int(os.environ.get(MEMORY_KIB_ENV, str(_DEFAULT_MEMORY_KIB))),
-        time_cost=int(os.environ.get(TIME_COST_ENV, str(_DEFAULT_TIME_COST))),
-        parallelism=int(os.environ.get(PARALLELISM_ENV, str(_DEFAULT_PARALLELISM))),
-        max_concurrency=int(
-            os.environ.get(MAX_CONCURRENCY_ENV, str(_DEFAULT_MAX_CONCURRENCY))
+        memory_kib=parse_int_env(
+            MEMORY_KIB_ENV, os.environ.get(MEMORY_KIB_ENV, str(_DEFAULT_MEMORY_KIB))
+        ),
+        time_cost=parse_int_env(
+            TIME_COST_ENV, os.environ.get(TIME_COST_ENV, str(_DEFAULT_TIME_COST))
+        ),
+        parallelism=parse_int_env(
+            PARALLELISM_ENV, os.environ.get(PARALLELISM_ENV, str(_DEFAULT_PARALLELISM))
+        ),
+        max_concurrency=parse_int_env(
+            MAX_CONCURRENCY_ENV,
+            os.environ.get(MAX_CONCURRENCY_ENV, str(_DEFAULT_MAX_CONCURRENCY)),
+            minimum=1,
         ),
     )
     _validate_hard_minimum(settings)
@@ -139,6 +162,18 @@ class Argon2PasswordHasher:
         async with self._semaphore:
             return await asyncio.to_thread(self._hasher.hash, password)
 
+    def hash_sync(self, password: str) -> str:
+        """Como `hash`, pero bloqueante: sin semáforo ni hilo aparte.
+
+        Solo para el arranque, antes de servir ninguna petición (la cadena
+        señuelo de R3, `identity/login.py`): en ese momento no hay tráfico
+        que proteger del bucle de eventos, y la construcción del
+        `LoginService` tiene que ser síncrona (Uvicorn invoca `create_app()`
+        con `factory=True`, sin `await` posible; ver el docstring de
+        `identity/login.py`). Fuera de arranque, usa `hash()`.
+        """
+        return self._hasher.hash(password)
+
     async def verify(self, password: str, phc_hash: str) -> bool:
         """`True` si `password` coincide con `phc_hash`; `False` si no.
 
@@ -146,11 +181,30 @@ class Argon2PasswordHasher:
         dos atacantes no deben poder saturar la memoria del proceso con
         intentos de login mientras un hashing legítimo (registro, cambio de
         contraseña) espera turno.
+
+        Un `password_hash` corrupto o de otro algoritmo también cuenta como
+        "no coincide", no como un fallo del servidor (revisión de código de
+        M3, A3): sin esto, `argon2` propaga `InvalidHashError`/
+        `VerificationError` hasta `LoginService.attempt_login`, que solo
+        traduce `OSError`/`SQLAlchemyError`, y el camino de credenciales
+        respondía `500`. Se registra porque es justo el tipo de problema que
+        un operador necesita saber (un hash corrupto en la base), pero nunca
+        con la contraseña ni el hash de por medio.
         """
         async with self._semaphore:
             try:
                 return await asyncio.to_thread(self._hasher.verify, phc_hash, password)
             except argon2_exceptions.VerifyMismatchError:
+                return False
+            except (
+                argon2_exceptions.VerificationError,
+                argon2_exceptions.InvalidHashError,
+            ) as exc:
+                logger.warning(
+                    "No se pudo verificar un password_hash (formato inesperado, "
+                    "no una contraseña incorrecta): %s",
+                    exc,
+                )
                 return False
 
     def needs_rehash(self, phc_hash: str) -> bool:
@@ -176,13 +230,36 @@ def is_denylisted_password(password: str) -> bool:
     return password.lower() in _denylisted_passwords()
 
 
-def validate_password_policy(password: str) -> None:
+_PRODUCT_NAME = "melora"
+
+
+def validate_password_policy(password: str, *, instance_name: str | None = None) -> None:
     """Política de ADR-0006 §4: longitud 10-256, sin reglas de composición,
-    rechazo de contraseñas triviales.
+    rechazo de contraseñas triviales y del nombre del producto o de la
+    instancia como subcadena.
 
     Nunca incluye `password` en el mensaje de la excepción: quien la capture
     (bootstrap del Owner, y más adelante registro) puede repetir el mensaje
     en un log sin arriesgar la credencial.
+
+    **Por qué el nombre del producto/instancia y no reglas de composición**
+    (auditoría de seguridad de M3, A6; conservar este razonamiento aquí):
+
+    - La contraseña del Owner es la primera credencial de la instancia y la
+      de mayor privilegio, y su defensa online es deliberadamente débil
+      (ADR-0006 §11): sin bloqueo duro, solo un retardo progresivo de hasta
+      10 s (`identity/login.py:progressive_delay_seconds`), y el límite por
+      IP es evadible por un atacante distribuido.
+    - `melora`, `melora2077`, `melora123` o el nombre de esta instancia son
+      literalmente el primer diccionario que probaría quien sabe que aquí
+      corre Melora -- y lo sabe, porque el producto se anuncia en el propio
+      handshake (`GET /api/v1/server`). La lista de contraseñas comunes no
+      cubre esto: `melora2077` la pasa limpiamente.
+    - El coste de este rechazo es trivial y no produce los falsos rechazos
+      molestos de las reglas de composición (mayúsculas/dígitos/símbolos),
+      que la propia auditoría descarta como teatro que solo empuja a
+      contraseñas como `Melora2026!`. Por eso esto es **subcadena, nada
+      más**: ninguna regla de composición se añade aquí.
     """
     if len(password) < MIN_PASSWORD_LENGTH:
         raise WeakPasswordError(
@@ -195,4 +272,13 @@ def validate_password_policy(password: str) -> None:
     if is_denylisted_password(password):
         raise WeakPasswordError(
             "La contraseña está en la lista de contraseñas triviales más comunes."
+        )
+    normalized = password.lower()
+    if _PRODUCT_NAME in normalized:
+        raise WeakPasswordError(
+            "La contraseña no puede contener el nombre del producto ('melora')."
+        )
+    if instance_name and instance_name.strip().lower() in normalized:
+        raise WeakPasswordError(
+            "La contraseña no puede contener el nombre de esta instancia."
         )
