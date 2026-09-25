@@ -120,6 +120,31 @@ red local) y pulsa conectar.
 fuera de la red local la conexión tiene que ir cifrada. No debe haber ninguna
 opción de "continuar igualmente".
 
+### TEST M2-D — Una dirección remota **con** https que no existe
+
+Caso que añadió el owner al ejecutar la prueba, y que faltaba en esta lista:
+lo anterior comprueba que una dirección remota **sin** cifrar se rechaza sin
+llegar a enviarse; esto comprueba el camino contrario, que una remota **con**
+cifrado sí se intenta y falla limpiamente cuando no hay nadie al otro lado.
+
+**Pasos:** escribe `https://melora.ejemplo.com` y pulsa conectar.
+
+**Lo que debe pasar:** la app **sí** intenta la conexión —ya no hay nada que
+objetar al esquema— y termina en el error de que no encontró el servidor.
+
+---
+
+## C-bis. Resultado de la ejecución del owner (2026-09-25)
+
+Los cuatro casos, ejecutados por el owner en la app de Windows:
+
+| Caso | Qué vio | Veredicto |
+|---|---|---|
+| M2-A · `http://localhost:8000` | Pide autenticarse, y avisa de que la conexión no va cifrada | Correcto. Las dos cosas a la vez son lo esperado: el aviso de cifrado es D-48 informando de que es `http`, permitido por ser red local; y "pide autenticarse" es el final de M2 |
+| M2-B · dirección local inexistente | Mensaje de que no existe | Correcto |
+| M2-C · remota sin `https` | No llega a intentarlo: avisa de que las direcciones externas deben ir cifradas | Correcto. Se rechaza **antes** de enviar nada |
+| M2-D · remota con `https` inexistente | Intenta la conexión y dice que no encontró el servidor | Correcto |
+
 ---
 
 ## D. Una pregunta de producto

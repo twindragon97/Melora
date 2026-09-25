@@ -142,10 +142,11 @@ security_review      PASS   (8 hallazgos, 2 de ellos *must-fix* reproducidos
                              ejecutando código contra el servidor vivo. Todos
                              corregidos y verificados contra el contenedor
                              reconstruido.)
-manual_acceptance    PENDIENTE  (docs/specifications/m2-owner-test-package.md;
-                             los doce casos de infraestructura los ejecuté yo
-                             el 2026-09-25 y están en §B. La parte del owner
-                             son tres casos, todos en la app.)
+manual_acceptance    PASS   (owner, 2026-09-25. Ejecutó los tres casos de la
+                             app y añadió un cuarto por su cuenta —remota con
+                             https inexistente—; los cuatro correctos, con el
+                             detalle en m2-owner-test-package.md §C-bis. Los
+                             doce de infraestructura los ejecuté yo, §B.)
 owner_approval       PENDIENTE
 ```
 
