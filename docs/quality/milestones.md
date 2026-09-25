@@ -131,7 +131,7 @@ ninguna omitida.
 ## M2 — Handshake (primera vertical slice)
 
 ```
-status               READY_FOR_OWNER_TEST
+status               COMPLETE
 automated_tests      PASS   (97 MeloraServer · 470 MeloraClient · 3 en vivo
                              cliente↔servidor, `MeloraClient/test_live/`;
                              sin omisiones en ningún orden de ejecución)
@@ -147,7 +147,28 @@ manual_acceptance    PASS   (owner, 2026-09-25. Ejecutó los tres casos de la
                              https inexistente—; los cuatro correctos, con el
                              detalle en m2-owner-test-package.md §C-bis. Los
                              doce de infraestructura los ejecuté yo, §B.)
-owner_approval       PENDIENTE
+owner_approval       APPROVED  (2026-09-25)
+known_issues         1. El contador del límite de peticiones vive en la
+                        memoria del proceso: reiniciar la API lo reinicia y no
+                        valdría para varias instancias.
+                     2. No se interpreta `X-Forwarded-For`; tras un proxy
+                        inverso el límite contaría la IP del proxy. Deliberado
+                        hasta que M26 documente el despliegue tras proxy.
+                     3. Ventana fija: a caballo de dos ventanas caben el doble
+                        de peticiones en un instante.
+                     4. `server_features` va vacía: todavía no hay ninguna
+                        función opcional que anunciar.
+                     5. El nombre del servidor remoto no se pinta en ninguna
+                        pantalla. Cuando se pinte habrá que acotar su
+                        longitud: lo elige el servidor.
+                     6. Pendiente de decisión del owner (m2-owner-test-package
+                        §D): un `429` y un "esto no es Melora" muestran
+                        "Couldn't connect to your server" aunque el servidor
+                        sí contestara. El `code` que los distingue ya se
+                        guarda en el estado; aplicarlo es una línea.
+                     7. Quedan 108 literales de color fuera de `app/theme/` en
+                        35 ficheros del cliente, con un trinquete que impide
+                        que crezcan.
 ```
 
 ### Qué está entregado y funcionando
