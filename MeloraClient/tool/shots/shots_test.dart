@@ -39,14 +39,16 @@ import 'package:melora_client/app/routing/mobile_router.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/lastfm.dart';
-import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+
+import '../../test/support/fake_auth_repository.dart';
 
 const String _shell = String.fromEnvironment('SHELL', defaultValue: 'desktop');
 const String _out = String.fromEnvironment('OUT');
@@ -88,13 +90,16 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
+        authRepositoryProvider.overrideWithValue(
+          alwaysSucceedingAuthRepository(),
+        ),
       ],
     );
-    container
+    await container
         .read(sessionControllerProvider.notifier)
         .signIn(
-          username: mock_users.mockUsername,
-          password: mock_users.mockPassword,
+          username: 'joel',
+          password: 'irrelevant-password',
           rememberDevice: true,
         );
 

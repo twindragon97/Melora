@@ -12,8 +12,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/api_error.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
+import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
@@ -24,7 +26,9 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 
 /// URL usada por defecto en las pruebas que no ejercitan el mapeo del
@@ -32,13 +36,34 @@ import '../support/fake_handshake_repository.dart';
 /// `authRequired` de forma fiable.
 const String _serverUrl = 'https://music.melora.io';
 
+/// Credenciales de las pruebas que solo necesitan llegar a `authenticated`:
+/// no son las de nadie, `FakeAuthRepository` no las compara con nada (el
+/// código que decide "correcto" o "incorrecto" es del servidor real, no del
+/// doble).
+const String _username = 'joel';
+const String _password = 'irrelevant-password';
+
 ProviderContainer _containerWith(
-  Future<HandshakeResult> Function(String baseUrl) handler,
-) {
+  Future<HandshakeResult> Function(String baseUrl) handler, {
+  LoginHandler? loginHandler,
+}) {
   return ProviderContainer(
     overrides: [
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handler),
+      ),
+      authRepositoryProvider.overrideWithValue(
+        FakeAuthRepository(
+          loginHandler ??
+              ({
+                required String baseUrl,
+                required String username,
+                required String password,
+                required bool rememberDevice,
+                String? deviceName,
+                String? platform,
+              }) async => LoginSuccess(buildLoginResponse()),
+        ),
       ),
     ],
   );
@@ -372,14 +397,15 @@ void main() {
     );
   });
 
-  group('signIn', () {
-    test(
-      'credenciales correctas autentica y carga las sesiones activas',
-      () async {
+  group(
+    'signIn: mapeo de resultados (docs/specifications/m3-login.md §6.2)',
+    () {
+      test('LoginSuccess: autentica, carga las sesiones activas y guarda el '
+          'token en el estado', () async {
         await notifier().connect(_serverUrl);
-        notifier().signIn(
-          username: mockUsername,
-          password: mockPassword,
+        await notifier().signIn(
+          username: _username,
+          password: _password,
           rememberDevice: true,
         );
 
@@ -390,37 +416,167 @@ void main() {
         expect(state.rememberDevice, isTrue);
         expect(state.errorMessage, isNull);
         expect(state.activeSessions.length, currentUserSessions.length);
-      },
-    );
+        // El token queda en memoria, dentro del propio estado (§6.3): esta
+        // es la única prueba que puede afirmar eso sin un servidor real.
+        expect(state.tokens, isNotNull);
+        expect(state.tokens?.accessToken, 'test-access-token');
+        expect(state.tokens?.sessionId, 'session-test');
+        expect(state.tokens?.expiresIn, const Duration(seconds: 900));
+      });
 
-    test(
-      'credenciales incorrectas deja errorMessage y no cambia de fase',
-      () async {
-        await notifier().connect(_serverUrl);
-        final ConnectionPhase phaseBefore = container
+      test('LoginInvalidCredentials (401 auth.invalid_credentials): deja '
+          'errorMessage, no autentica y no guarda ningún token', () async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          loginHandler: alwaysReturning(const LoginInvalidCredentials()),
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+        final ConnectionPhase phaseBefore = c
             .read(sessionControllerProvider)
             .phase;
 
-        notifier().signIn(
-          username: mockUsername,
+        await controller.signIn(
+          username: _username,
           password: 'wrong-password',
           rememberDevice: false,
         );
 
-        final SessionState state = container.read(sessionControllerProvider);
+        final SessionState state = c.read(sessionControllerProvider);
         expect(state.phase, phaseBefore);
-        expect(state.errorMessage, isNotNull);
+        expect(state.errorMessage, AppStrings.loginInvalidCredentials);
         expect(state.user, isNull);
-      },
-    );
+        expect(state.tokens, isNull);
+      });
+
+      test('LoginRateLimited (429 rate_limited): deja el mensaje con el '
+          'Retry-After y no cambia de fase', () async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          loginHandler: alwaysReturning(
+            const LoginRateLimited(Duration(seconds: 5)),
+          ),
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+
+        await controller.signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: false,
+        );
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.errorMessage, AppStrings.loginRateLimitedMessage(5));
+        expect(state.tokens, isNull);
+      });
+
+      test('LoginUnreachable: sigue en authRequired, no salta a serverError '
+          '(decisión de §6.2, a diferencia del handshake de M2)', () async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          loginHandler: alwaysReturning(const LoginUnreachable()),
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+
+        await controller.signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: false,
+        );
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.errorMessage, AppStrings.loginServerUnreachable);
+      });
+
+      test('LoginServerError (5xx, o 200 que no encaja con el contrato): igual '
+          'que LoginUnreachable, sigue en authRequired', () async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          loginHandler: alwaysReturning(const LoginServerError()),
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+
+        await controller.signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: false,
+        );
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.errorMessage, AppStrings.loginServerUnreachable);
+      });
+
+      test(
+        'LoginClientTooOld (426 client.too_old): pasa a incompatible',
+        () async {
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            loginHandler: alwaysReturning(const LoginClientTooOld('2.0.0')),
+          );
+          addTearDown(c.dispose);
+          final SessionController controller = c.read(
+            sessionControllerProvider.notifier,
+          );
+          await controller.connect(_serverUrl);
+
+          await controller.signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: false,
+          );
+
+          expect(
+            c.read(sessionControllerProvider).phase,
+            ConnectionPhase.incompatible,
+          );
+        },
+      );
+    },
+  );
+
+  group('signIn: la contraseña nunca queda expuesta', () {
+    test('ni AuthTokens.toString ni SessionState.toString mencionan la '
+        'contraseña ni el access token', () async {
+      const String secretPassword = 'a-very-secret-password';
+      await notifier().connect(_serverUrl);
+      await notifier().signIn(
+        username: _username,
+        password: secretPassword,
+        rememberDevice: true,
+      );
+
+      final SessionState state = container.read(sessionControllerProvider);
+      expect(state.toString(), isNot(contains(secretPassword)));
+      expect(state.toString(), isNot(contains('test-access-token')));
+      expect(state.tokens.toString(), isNot(contains('test-access-token')));
+      expect(state.tokens.toString(), isNot(contains(secretPassword)));
+    });
   });
 
   group('signOut', () {
     test('vuelve a authRequired y limpia usuario y permisos', () async {
       await notifier().connect(_serverUrl);
-      notifier().signIn(
-        username: mockUsername,
-        password: mockPassword,
+      await notifier().signIn(
+        username: _username,
+        password: _password,
         rememberDevice: true,
       );
 
@@ -437,9 +593,9 @@ void main() {
   group('gestión de sesiones activas (D-28)', () {
     Future<void> signIn() async {
       await notifier().connect(_serverUrl);
-      notifier().signIn(
-        username: mockUsername,
-        password: mockPassword,
+      await notifier().signIn(
+        username: _username,
+        password: _password,
         rememberDevice: true,
       );
     }
@@ -503,9 +659,9 @@ void main() {
   group('overrideRole (panel M0 demo states)', () {
     test('recalcula los permisos efectivos desde rolePermissions', () async {
       await notifier().connect(_serverUrl);
-      notifier().signIn(
-        username: mockUsername,
-        password: mockPassword,
+      await notifier().signIn(
+        username: _username,
+        password: _password,
         rememberDevice: false,
       );
       expect(
@@ -529,9 +685,9 @@ void main() {
     /// Deja huella en todo lo que pertenece a la persona que entra.
     Future<void> leaveTracesOfCurrentUser() async {
       await notifier().connect(_serverUrl);
-      notifier().signIn(
-        username: mockUsername,
-        password: mockPassword,
+      await notifier().signIn(
+        username: _username,
+        password: _password,
         rememberDevice: true,
       );
       likedAtSignIn = Set<String>.of(

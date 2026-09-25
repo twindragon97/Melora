@@ -7,14 +7,18 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/auth_repository.dart';
 import '../data/api/handshake_repository.dart';
 import '../data/api/handshake_response.dart';
 import '../data/api/handshake_result.dart';
 import '../data/api/client_version.dart';
+import '../data/api/login_result.dart';
+import '../domain/auth_tokens.dart';
 import '../domain/semver.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
+import '../ui/strings/app_strings.dart';
 import 'downloads_controller.dart';
 import 'import_controller.dart';
 import 'lastfm_controller.dart';
@@ -37,6 +41,7 @@ class SessionState {
     required this.rememberDevice,
     this.errorMessage,
     required this.activeSessions,
+    this.tokens,
   });
 
   /// Estado inicial: sin servidor, sin usuario, sin sesiones activas.
@@ -48,7 +53,8 @@ class SessionState {
       security = null,
       rememberDevice = false,
       errorMessage = null,
-      activeSessions = const <Session>[];
+      activeSessions = const <Session>[],
+      tokens = null;
 
   final ConnectionPhase phase;
   final ServerInfo? server;
@@ -58,6 +64,11 @@ class SessionState {
   final bool rememberDevice;
   final String? errorMessage;
   final List<Session> activeSessions;
+
+  /// El access token de M3, **solo en memoria** (`docs/specifications/
+  /// m3-login.md` §6.3): nadie fuera de este estado lo persiste. `null`
+  /// mientras no haya sesión iniciada contra el servidor real.
+  final AuthTokens? tokens;
 
   /// Copia con reemplazo parcial. Como `phase`, `permissions`,
   /// `rememberDevice` y `activeSessions` no son nulos, `??` basta. Para
@@ -73,6 +84,7 @@ class SessionState {
     bool? rememberDevice,
     String? errorMessage,
     List<Session>? activeSessions,
+    AuthTokens? tokens,
   }) {
     return SessionState(
       phase: phase ?? this.phase,
@@ -83,6 +95,7 @@ class SessionState {
       rememberDevice: rememberDevice ?? this.rememberDevice,
       errorMessage: errorMessage ?? this.errorMessage,
       activeSessions: activeSessions ?? this.activeSessions,
+      tokens: tokens ?? this.tokens,
     );
   }
 
@@ -99,7 +112,8 @@ class SessionState {
         other.security == security &&
         other.rememberDevice == rememberDevice &&
         other.errorMessage == errorMessage &&
-        _listEquals(other.activeSessions, activeSessions);
+        _listEquals(other.activeSessions, activeSessions) &&
+        other.tokens == tokens;
   }
 
   @override
@@ -112,6 +126,7 @@ class SessionState {
     rememberDevice,
     errorMessage,
     Object.hashAll(activeSessions),
+    tokens,
   );
 
   @override
@@ -329,34 +344,84 @@ class SessionController extends Notifier<SessionState> {
     return octets;
   }
 
-  /// Valida contra las constantes del mock (`mock_users.mockUsername`,
-  /// `mock_users.mockPassword`). Con credenciales incorrectas deja
-  /// `errorMessage` y no cambia de fase.
-  void signIn({
+  /// Login real contra el servidor (`POST /api/v1/auth/login`,
+  /// `docs/specifications/m3-login.md` §3 y §6.2). Mapeo de resultados:
+  ///
+  /// | Resultado | Efecto |
+  /// |---|---|
+  /// | `LoginSuccess` | `phase = authenticated`, identidad del servidor, token en memoria |
+  /// | `LoginInvalidCredentials` | Sigue en `authRequired`, `errorMessage` localizado |
+  /// | `LoginRateLimited` | Sigue en `authRequired`, mensaje con el `Retry-After` |
+  /// | `LoginClientTooOld` | `phase = incompatible` |
+  /// | `LoginServerError` / `LoginUnreachable` | Sigue en `authRequired`, **no** `serverError`: un corte de red de dos segundos no debe sacar al usuario de la pantalla ni borrarle lo escrito |
+  ///
+  /// Los datos que el login de M3 no puede dar todavía (rol, permisos,
+  /// sesiones activas, versión de producto del servidor) siguen viniendo del
+  /// conjunto de demostración de M0 (`docs/specifications/m3-login.md` §6.4):
+  /// entrar no vacía la app, y cada pantalla pasa a datos reales en su propio
+  /// milestone.
+  Future<void> signIn({
     required String username,
     required String password,
     required bool rememberDevice,
-  }) {
-    if (username != mock_users.mockUsername ||
-        password != mock_users.mockPassword) {
-      state = state.copyWith(errorMessage: 'Incorrect username or password');
-      return;
+  }) async {
+    final String baseUrl =
+        state.server?.url ?? mock_users.currentServerInfo.url;
+    final LoginResult result = await ref
+        .read(authRepositoryProvider)
+        .login(
+          baseUrl: baseUrl,
+          username: username,
+          password: password,
+          rememberDevice: rememberDevice,
+        );
+
+    switch (result) {
+      case LoginSuccess(:final response):
+        final User demoUser = mock_users.joel.copyWith(
+          id: response.user.id,
+          username: response.user.username,
+          displayName: response.user.displayName,
+        );
+        state = SessionState(
+          phase: ConnectionPhase.authenticated,
+          server: (state.server ?? mock_users.currentServerInfo).copyWith(
+            serverVersion: _demoServerProductVersion,
+          ),
+          user: demoUser,
+          permissions: demoUser.permissions,
+          security: state.security,
+          rememberDevice: rememberDevice,
+          errorMessage: null,
+          activeSessions: List<Session>.of(mock_users.currentUserSessions),
+          tokens: AuthTokens(
+            accessToken: response.accessToken,
+            expiresIn: Duration(seconds: response.expiresInSeconds),
+            sessionId: response.sessionId,
+          ),
+        );
+      case LoginInvalidCredentials():
+        state = state.copyWith(
+          errorMessage: AppStrings.loginInvalidCredentials,
+        );
+      case LoginRateLimited(:final retryAfter):
+        state = state.copyWith(
+          errorMessage: AppStrings.loginRateLimitedMessage(
+            retryAfter.inSeconds,
+          ),
+        );
+      case LoginClientTooOld():
+        state = state.copyWith(
+          phase: ConnectionPhase.incompatible,
+          errorMessage: null,
+        );
+      case LoginServerError():
+      case LoginUnreachable():
+        // Decisión de `docs/specifications/m3-login.md` §6.2: a diferencia
+        // del handshake de M2, un fallo de red aquí no saca al usuario de la
+        // pantalla de login ni le borra lo escrito.
+        state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
     }
-
-    final User user = mock_users.joel;
-    final ServerInfo server = (state.server ?? mock_users.currentServerInfo)
-        .copyWith(serverVersion: _demoServerProductVersion);
-
-    state = SessionState(
-      phase: ConnectionPhase.authenticated,
-      server: server,
-      user: user,
-      permissions: user.permissions,
-      security: state.security,
-      rememberDevice: rememberDevice,
-      errorMessage: null,
-      activeSessions: List<Session>.of(mock_users.currentUserSessions),
-    );
   }
 
   /// Borra todo lo que pertenece a la persona que estaba dentro.

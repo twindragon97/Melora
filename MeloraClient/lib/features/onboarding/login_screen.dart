@@ -17,7 +17,6 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
-import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
@@ -38,6 +37,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _passwordFocusNode = FocusNode();
 
   bool _obscurePassword = true;
 
@@ -51,10 +51,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
   }
 
-  void _onSignInPressed() {
+  Future<void> _onSignInPressed() async {
+    // Mientras `_isSubmitting` sea `true` el botón ignora nuevas pulsaciones
+    // (`docs/specifications/m3-login.md` §6.2): sin este freno, un doble
+    // toque consumiría dos de los cinco intentos por minuto por IP.
+    if (_isSubmitting) {
+      return;
+    }
+
     final String username = _usernameController.text.trim();
     final String password = _passwordController.text;
 
@@ -70,19 +78,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
 
     setState(() => _isSubmitting = true);
-    Future<void>.delayed(AppSpacing.loginSubmitSimulatedDelay, () {
-      if (!mounted) {
-        return;
-      }
-      ref
-          .read(sessionControllerProvider.notifier)
-          .signIn(
-            username: username,
-            password: password,
-            rememberDevice: _rememberDevice,
-          );
-      setState(() => _isSubmitting = false);
-    });
+    final ConnectionPhase phaseBefore = ref
+        .read(sessionControllerProvider)
+        .phase;
+    await ref
+        .read(sessionControllerProvider.notifier)
+        .signIn(
+          username: username,
+          password: password,
+          rememberDevice: _rememberDevice,
+        );
+    if (!mounted) {
+      return;
+    }
+    final SessionState after = ref.read(sessionControllerProvider);
+    if (after.phase == phaseBefore &&
+        after.errorMessage == AppStrings.loginInvalidCredentials) {
+      // Credenciales incorrectas (`docs/specifications/m3-login.md` §6.2): el
+      // campo de contraseña se vacía y conserva el foco, el de usuario se
+      // mantiene. Rate limited y servidor inalcanzable dejan el mismo tipo de
+      // estado (`authRequired` + `errorMessage`) pero no vacían nada escrito.
+      _passwordController.clear();
+      FocusScope.of(context).requestFocus(_passwordFocusNode);
+    }
+    setState(() => _isSubmitting = false);
   }
 
   @override
@@ -147,6 +166,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(height: 8),
                         FieldBox(
                           controller: _passwordController,
+                          focusNode: _passwordFocusNode,
                           obscureText: _obscurePassword,
                           hasError: error != null,
                           onSubmitted: (_) => _onSignInPressed(),

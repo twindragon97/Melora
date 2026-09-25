@@ -18,16 +18,18 @@ import 'package:melora_client/features/playlists/playlist_editor_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
 import 'package:melora_client/features/spotify_import/spotify_import_screen.dart';
-import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/catalog_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-ProviderContainer _signedIn() {
+import '../support/fake_auth_repository.dart';
+
+Future<ProviderContainer> _signedIn() async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
@@ -36,13 +38,16 @@ ProviderContainer _signedIn() {
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      authRepositoryProvider.overrideWithValue(
+        alwaysSucceedingAuthRepository(),
+      ),
     ],
   );
-  container
+  await container
       .read(sessionControllerProvider.notifier)
       .signIn(
-        username: mock_users.mockUsername,
-        password: mock_users.mockPassword,
+        username: 'joel',
+        password: 'irrelevant-password',
         rememberDevice: true,
       );
   return container;
@@ -128,15 +133,15 @@ void main() {
     testWidgets('${entry.key} se construye sin errores', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, _signedIn(), entry.value.$1);
+      await _pump(tester, await _signedIn(), entry.value.$1);
       expect(tester.takeException(), isNull);
       expect(find.text(entry.value.$2), findsWidgets);
     });
   }
 
   group('reproductor y cola con una pista sonando', () {
-    ProviderContainer playing() {
-      final ProviderContainer container = _signedIn();
+    Future<ProviderContainer> playing() async {
+      final ProviderContainer container = await _signedIn();
       final List<String> available = container
           .read(catalogControllerProvider)
           .globalAvailability
@@ -158,7 +163,7 @@ void main() {
     }
 
     testWidgets('Player', (WidgetTester tester) async {
-      await _pump(tester, playing(), const PlayerScreen());
+      await _pump(tester, await playing(), const PlayerScreen());
       expect(tester.takeException(), isNull);
       expect(
         find.text(AppStrings.playerNowPlaying.toUpperCase()),
@@ -172,7 +177,7 @@ void main() {
     testWidgets('Player cabe en un móvil pequeño de 360×640', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, playing(), const PlayerScreen());
+      await _pump(tester, await playing(), const PlayerScreen());
       tester.view.physicalSize = const Size(360, 640);
       await tester.pump();
       expect(tester.takeException(), isNull);
@@ -180,7 +185,7 @@ void main() {
     });
 
     testWidgets('Queue', (WidgetTester tester) async {
-      await _pump(tester, playing(), const QueueScreen());
+      await _pump(tester, await playing(), const QueueScreen());
       expect(tester.takeException(), isNull);
       expect(find.text(AppStrings.queueNextUp.toUpperCase()), findsOneWidget);
       expect(find.text('Rock Classics'), findsOneWidget);
@@ -190,7 +195,7 @@ void main() {
   testWidgets('un oyente no ve el bloque de administración del perfil', (
     WidgetTester tester,
   ) async {
-    final ProviderContainer container = _signedIn();
+    final ProviderContainer container = await _signedIn();
     container
         .read(sessionControllerProvider.notifier)
         .overrideRole(Role.listener);
@@ -201,7 +206,7 @@ void main() {
   testWidgets('los ajustes eliminados por decisión no existen (§9.4)', (
     WidgetTester tester,
   ) async {
-    final ProviderContainer container = _signedIn();
+    final ProviderContainer container = await _signedIn();
     for (final String section in <String>[
       'profile',
       'privacy',
@@ -220,7 +225,7 @@ void main() {
   testWidgets('el selector de idioma solo está en Appearance', (
     WidgetTester tester,
   ) async {
-    final ProviderContainer container = _signedIn();
+    final ProviderContainer container = await _signedIn();
     await _pump(tester, container, const SettingsScreen());
     expect(find.text(AppStrings.settingsLanguage), findsNothing);
     await _pump(
@@ -234,7 +239,7 @@ void main() {
   testWidgets('"Download finished" solo está en Notifications', (
     WidgetTester tester,
   ) async {
-    final ProviderContainer container = _signedIn();
+    final ProviderContainer container = await _signedIn();
     await _pump(tester, container, const SettingsScreen());
     expect(find.text(AppStrings.notificationsDownloadFinished), findsNothing);
     await _pump(

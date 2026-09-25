@@ -13,15 +13,17 @@ import 'package:melora_client/domain/download.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
-import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/catalog_controller.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
+
+import '../support/fake_auth_repository.dart';
 
 void main() {
   late ProviderContainer container;
 
-  setUp(() {
+  setUp(() async {
     container = ProviderContainer(
       overrides: [
         downloadTickSchedulerProvider.overrideWithValue(
@@ -32,15 +34,18 @@ void main() {
         initialDownloadRequestsProvider.overrideWithValue(
           const <DownloadRequest>[],
         ),
+        authRepositoryProvider.overrideWithValue(
+          alwaysSucceedingAuthRepository(),
+        ),
       ],
     );
     addTearDown(container.dispose);
     // El solicitante sale de la sesión iniciada, no de una constante.
-    container
+    await container
         .read(sessionControllerProvider.notifier)
         .signIn(
-          username: mock_users.mockUsername,
-          password: mock_users.mockPassword,
+          username: 'joel',
+          password: 'irrelevant-password',
           rememberDevice: false,
         );
   });

@@ -18,8 +18,10 @@ import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/api_error.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
+import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/features/onboarding/connect_screen.dart';
 import 'package:melora_client/features/onboarding/login_screen.dart';
@@ -28,6 +30,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/primary_button.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 
 Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
@@ -36,12 +39,18 @@ Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
 
 ProviderContainer _buildContainer({
   Future<HandshakeResult> Function(String baseUrl)? handshakeHandler,
+  LoginHandler? loginHandler,
 }) {
   return ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handshakeHandler ?? _authRequiredHandler),
+      ),
+      authRepositoryProvider.overrideWithValue(
+        FakeAuthRepository(
+          loginHandler ?? alwaysReturning(const LoginInvalidCredentials()),
+        ),
       ),
     ],
   );
@@ -294,9 +303,8 @@ void main() {
       );
     });
 
-    testWidgets('credenciales incorrectas: muestra error y no avanza', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('credenciales incorrectas: muestra error, vacía la '
+        'contraseña y no avanza', (WidgetTester tester) async {
       await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
 
       await tester.enterText(find.byType(TextField).at(0), 'not-joel');
@@ -310,21 +318,32 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.authRequired,
       );
+      // `docs/specifications/m3-login.md` §6.2: el campo de contraseña se
+      // vacía tras un rechazo, el de usuario se mantiene.
+      final TextField passwordField = tester.widget<TextField>(
+        find.byType(TextField).at(1),
+      );
+      expect(passwordField.controller?.text, isEmpty);
+      final TextField usernameField = tester.widget<TextField>(
+        find.byType(TextField).at(0),
+      );
+      expect(usernameField.controller?.text, 'not-joel');
     });
 
     testWidgets('credenciales correctas: avanza a la siguiente pantalla', (
       WidgetTester tester,
     ) async {
+      container.dispose();
+      container = _buildContainer(
+        loginHandler: alwaysReturning(LoginSuccess(buildLoginResponse())),
+      );
+      await container
+          .read(sessionControllerProvider.notifier)
+          .connect(mock_users.currentServerInfo.url);
       await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
 
-      await tester.enterText(
-        find.byType(TextField).at(0),
-        mock_users.mockUsername,
-      );
-      await tester.enterText(
-        find.byType(TextField).at(1),
-        mock_users.mockPassword,
-      );
+      await tester.enterText(find.byType(TextField).at(0), 'joel');
+      await tester.enterText(find.byType(TextField).at(1), 'correct-password');
       await tester.tap(find.byType(PrimaryButton));
       await tester.pump(const Duration(milliseconds: 600));
       // Sin animaciones en bucle en esta ruta (ni en `LoginScreen` ni en la
@@ -336,6 +355,65 @@ void main() {
       expect(
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.authenticated,
+      );
+      // El token queda en memoria, en el estado -- nunca en disco (§6.3).
+      expect(
+        container.read(sessionControllerProvider).tokens?.accessToken,
+        'test-access-token',
+      );
+    });
+
+    testWidgets('límite de peticiones (429 rate_limited): mensaje con el '
+        'Retry-After, sigue en la pantalla de login', (
+      WidgetTester tester,
+    ) async {
+      container.dispose();
+      container = _buildContainer(
+        loginHandler: alwaysReturning(
+          const LoginRateLimited(Duration(seconds: 7)),
+        ),
+      );
+      await container
+          .read(sessionControllerProvider.notifier)
+          .connect(mock_users.currentServerInfo.url);
+      await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
+
+      await tester.enterText(find.byType(TextField).at(0), 'joel');
+      await tester.enterText(find.byType(TextField).at(1), 'whatever');
+      await tester.tap(find.byType(PrimaryButton));
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text(AppStrings.loginRateLimitedMessage(7)), findsOneWidget);
+      expect(find.text('HOME_REACHED'), findsNothing);
+      expect(
+        container.read(sessionControllerProvider).phase,
+        ConnectionPhase.authRequired,
+      );
+    });
+
+    testWidgets('servidor caído o sin red: mensaje de error, no saca de la '
+        'pantalla de login (distinto de M2, §6.2)', (
+      WidgetTester tester,
+    ) async {
+      container.dispose();
+      container = _buildContainer(
+        loginHandler: alwaysReturning(const LoginUnreachable()),
+      );
+      await container
+          .read(sessionControllerProvider.notifier)
+          .connect(mock_users.currentServerInfo.url);
+      await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
+
+      await tester.enterText(find.byType(TextField).at(0), 'joel');
+      await tester.enterText(find.byType(TextField).at(1), 'whatever');
+      await tester.tap(find.byType(PrimaryButton));
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text(AppStrings.loginServerUnreachable), findsOneWidget);
+      expect(find.text('HOME_REACHED'), findsNothing);
+      expect(
+        container.read(sessionControllerProvider).phase,
+        ConnectionPhase.authRequired,
       );
     });
   });

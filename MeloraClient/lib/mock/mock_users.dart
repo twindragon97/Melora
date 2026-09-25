@@ -10,12 +10,6 @@ import 'mock_clock.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 
-/// Credenciales del mock. **Solo válidas para la demo de M0**: cualquier
-/// otra combinación produce el error de credenciales incorrectas
-/// (`m0-client-architecture.md` §7). No son secretos reales.
-const String mockUsername = 'joel';
-const String mockPassword = 'melora';
-
 final User joel = User(
   id: 'user-joel',
   username: 'joel',

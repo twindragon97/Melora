@@ -32,6 +32,7 @@ class FieldBox extends StatefulWidget {
     this.trailing,
     this.onChanged,
     this.onSubmitted,
+    this.focusNode,
     super.key,
   });
 
@@ -45,12 +46,20 @@ class FieldBox extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
+  /// Foco gestionado por quien usa el campo (por ejemplo, para devolverlo al
+  /// campo de contraseña tras un login rechazado,
+  /// `docs/specifications/m3-login.md` §6.2). Si es `null`, el campo se
+  /// gestiona a sí mismo como hasta ahora.
+  final FocusNode? focusNode;
+
   @override
   State<FieldBox> createState() => _FieldBoxState();
 }
 
 class _FieldBoxState extends State<FieldBox> {
-  final FocusNode _focus = FocusNode();
+  FocusNode? _ownedFocus;
+
+  FocusNode get _focus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
 
   @override
   void initState() {
@@ -60,7 +69,7 @@ class _FieldBoxState extends State<FieldBox> {
 
   @override
   void dispose() {
-    _focus.dispose();
+    _ownedFocus?.dispose();
     super.dispose();
   }
 

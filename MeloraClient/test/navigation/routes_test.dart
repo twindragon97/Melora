@@ -15,13 +15,15 @@ import 'package:melora_client/app/routing/mobile_router.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_auth_repository.dart';
 
 /// Rutas comunes a los dos shells, con ids reales del mock.
 const List<String> _sharedRoutes = <String>[
@@ -80,7 +82,7 @@ Future<void> _loadFonts() async {
   await jakarta.load();
 }
 
-ProviderContainer _signedIn(MeloraShell shell) {
+Future<ProviderContainer> _signedIn(MeloraShell shell) async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(shell),
@@ -88,13 +90,16 @@ ProviderContainer _signedIn(MeloraShell shell) {
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       importSchedulerProvider.overrideWithValue((_, _) {}),
+      authRepositoryProvider.overrideWithValue(
+        alwaysSucceedingAuthRepository(),
+      ),
     ],
   );
-  container
+  await container
       .read(sessionControllerProvider.notifier)
       .signIn(
-        username: mock_users.mockUsername,
-        password: mock_users.mockPassword,
+        username: 'joel',
+        password: 'irrelevant-password',
         rememberDevice: true,
       );
   return container;
@@ -112,7 +117,7 @@ Future<GoRouter> _pumpRoute(
       : const Size(412, 915);
   addTearDown(tester.view.reset);
 
-  final ProviderContainer container = _signedIn(shell);
+  final ProviderContainer container = await _signedIn(shell);
   addTearDown(container.dispose);
   final GoRouter router = desktop ? buildDesktopRouter() : buildMobileRouter();
   addTearDown(router.dispose);

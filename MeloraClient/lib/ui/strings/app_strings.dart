@@ -258,6 +258,18 @@ abstract final class AppStrings {
   static const String loginHidePassword = 'Hide';
   static const String loginConnectedToLabel = 'Connected to';
 
+  /// `docs/specifications/m3-login.md` §6.2: servidor inalcanzable o `5xx`
+  /// durante el login. A propósito distinto del error de credenciales: no
+  /// saca al usuario de la pantalla, solo explica que fue la red.
+  static const String loginServerUnreachable =
+      "Couldn't reach the server. Check your connection and try again.";
+
+  /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
+  /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
+  static String loginRateLimitedMessage(int retryAfterSeconds) {
+    return 'Too many attempts. Try again in ${retryAfterSeconds}s.';
+  }
+
   // ---------------------------------------------------------------------
   // 4. Home.
   // ---------------------------------------------------------------------

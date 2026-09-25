@@ -8,24 +8,30 @@ import 'package:melora_client/domain/download.dart';
 import 'package:melora_client/mock/mock_catalog.dart' as mock_catalog;
 import 'package:melora_client/mock/mock_users.dart' as mock_users;
 import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
+
+import '../support/fake_auth_repository.dart';
 
 void main() {
   test('las descargas del usuario coinciden con las que el catálogo le '
-      'atribuye', () {
+      'atribuye', () async {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         downloadTickSchedulerProvider.overrideWithValue(
           (Duration interval, void Function() onTick) => () {},
         ),
+        authRepositoryProvider.overrideWithValue(
+          alwaysSucceedingAuthRepository(),
+        ),
       ],
     );
     addTearDown(container.dispose);
-    container
+    await container
         .read(sessionControllerProvider.notifier)
         .signIn(
-          username: mock_users.mockUsername,
-          password: mock_users.mockPassword,
+          username: 'joel',
+          password: 'irrelevant-password',
           rememberDevice: false,
         );
 
