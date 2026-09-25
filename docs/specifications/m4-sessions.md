@@ -906,6 +906,32 @@ inocente.
 
 ## 11. Preguntas para el owner
 
+### Respondidas (2026-09-25)
+
+| Pregunta | Respuesta | Consecuencia |
+|---|---|---|
+| **P1/P2** ¿Hace falta un control visible para cerrar sesión en otros dispositivos? | **Ya existe**: Ajustes → Account → *Active sessions* | Corrección: yo afirmé que no existía, apoyándome en dos búsquedas fallidas (busqué en los prototipos un texto que el diseño escribe de otra forma, y en el código con una mayúscula distinta de la real). La sección está en `MeloraClient/lib/features/settings/settings_screen.dart:264-270`, con **una fila por sesión** y una acción destructiva **Sign out of all**, y sí aparece en el diseño móvil aprobado. **M4 no diseña interfaz nueva: conecta la existente** a los endpoints reales. El escritorio muestra solo el recuento (`desktop_settings_screen.dart:187`) y se queda así. |
+| **P3** ¿Qué ve el usuario cuando el servidor cierra su sesión por sospecha de robo? | **Volver al login con un aviso** | Se reutiliza el hueco de mensaje que ya existe bajo los campos del login, con una cadena nueva que explique que la sesión se cerró por seguridad y conviene revisar la contraseña. Sin pantallas nuevas. |
+| **P4** ¿Y si el almacén seguro del sistema no existe (algunos Linux)? | **No recordar, y decirlo** | Si no hay dónde guardar la credencial de larga duración de forma segura, la sesión dura lo que dure la app y **se avisa al usuario**, que marcó una casilla que no se va a cumplir. Nunca se escribe una credencial de larga duración en un fichero sin cifrar, ni cifrada con una clave que viva en la misma máquina. Esto entra en ADR-0017 como consecuencia obligatoria. |
+
+Decisiones que tomo yo por no necesitar criterio de producto: **P5** (valores de
+arranque: se aceptan los propuestos y quedan como limitación conocida hasta que
+haya medidas reales), **P6** y **P7** (las dos discrepancias con ADR-0006 —caché
+diferida y semántica de la ventana de gracia— se anotan como notas de revisión
+en el propio ADR, para que la próxima lectura del ADR no contradiga al código).
+
+### Hallazgo lateral, no bloqueante
+
+`AppStrings` tiene cuatro cadenas `profileDevices*` (`Devices`,
+`Sign out of this device`, `Sign out of other devices`, `Sign out of all
+devices`) que **no las usa ninguna pantalla**: la sección real usa
+`accountSessions` y `accountSignOutAll`. Son de M0 y están muertas. No se tocan
+en M4 salvo que el trabajo pase por ahí; queda anotado.
+
+### Restantes
+
+
+
 **P1 — "Sign out of other devices" no tiene control en la interfaz.** Las
 cadenas existen en `AppStrings` (`profileDevicesSignOutOthers`) pero ninguna
 pantalla las usa. ADR-0006 §5 exige la operación y M4 implementa el endpoint.
