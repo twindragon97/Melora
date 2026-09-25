@@ -63,11 +63,19 @@ class LoginResponse {
   /// encaja con el contrato" (`docs/specifications/m3-login.md` §6.1,
   /// `LoginServerError`), igual que un `product_id` inesperado invalida un
   /// handshake `200`.
+  ///
+  /// B6 (revisión M3): `expires_in` faltaba de esta lista. `_intOr` cae a `0`
+  /// tanto si la clave no existe como si llega con otro tipo, así que sin
+  /// este `> 0` un `200` sin `expires_in` (o con un tipo distinto) pasaba
+  /// como bien formado y producía `AuthTokens(expiresIn: Duration.zero)`: una
+  /// sesión que el cliente cree caducada desde el instante en que nace. Un
+  /// TTL de sesión real nunca es cero ni negativo.
   bool get isWellFormed =>
       accessToken.isNotEmpty &&
       sessionId.isNotEmpty &&
       user.id.isNotEmpty &&
-      user.username.isNotEmpty;
+      user.username.isNotEmpty &&
+      expiresInSeconds > 0;
 
   /// Redactado a propósito: el access token nunca aparece en un `print` de
   /// depuración ni en el mensaje de una excepción.

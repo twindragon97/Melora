@@ -552,6 +552,152 @@ void main() {
     },
   );
 
+  group('B1 (revisión M3): sin servidor conectado, signIn falla cerrado', () {
+    test('no llama al repositorio y el estado refleja el error, no el host de '
+        'demostración de M0', () async {
+      // Antes de la corrección, `signIn` caía a
+      // `mock_users.currentServerInfo.url`
+      // (`https://music.melora.io`, un dominio que este proyecto no
+      // controla) cuando no había `server` en el estado, y llamaba al
+      // repositorio con las credenciales igualmente.
+      bool repositoryCalled = false;
+      final ProviderContainer c = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            FakeAuthRepository(({
+              required String baseUrl,
+              required String username,
+              required String password,
+              required bool rememberDevice,
+              String? deviceName,
+              String? platform,
+            }) async {
+              repositoryCalled = true;
+              return LoginSuccess(buildLoginResponse());
+            }),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: false,
+          );
+
+      expect(
+        repositoryCalled,
+        isFalse,
+        reason: 'sin servidor conectado no se debe llamar a nadie',
+      );
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.disconnected);
+      expect(state.user, isNull);
+      expect(state.tokens, isNull);
+      expect(state.errorMessage, isNotNull);
+    });
+  });
+
+  group(
+    'B2 (revisión M3): copyWith(errorMessage: null) no puede ser un no-op',
+    () {
+      test('connect limpia el errorMessage de un login anterior al entrar en '
+          'checking, no solo cuando termina', () async {
+        int handshakeCalls = 0;
+        final Completer<HandshakeResult> secondHandshake =
+            Completer<HandshakeResult>();
+        Future<HandshakeResult> handler(String url) async {
+          handshakeCalls++;
+          if (handshakeCalls == 1) {
+            return HandshakeResult.success(buildHandshakeResponse());
+          }
+          return secondHandshake.future;
+        }
+
+        final ProviderContainer c = _containerWith(
+          handler,
+          loginHandler: alwaysReturning(const LoginInvalidCredentials()),
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+
+        await controller.connect(_serverUrl);
+        await controller.signIn(
+          username: _username,
+          password: 'wrong-password',
+          rememberDevice: false,
+        );
+        expect(
+          c.read(sessionControllerProvider).errorMessage,
+          AppStrings.loginInvalidCredentials,
+        );
+
+        // Un segundo `connect` (por ejemplo, tras "Change server") no debe
+        // arrastrar ese mensaje mientras resuelve el nuevo handshake: la
+        // prueba lo comprueba en `checking`, antes de que la reconstrucción
+        // final del estado lo borre de todas formas.
+        final Future<void> pending = controller.connect(_serverUrl);
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.checking,
+        );
+        expect(c.read(sessionControllerProvider).errorMessage, isNull);
+
+        secondHandshake.complete(
+          HandshakeResult.success(buildHandshakeResponse()),
+        );
+        await pending;
+      });
+
+      test('LoginClientTooOld limpia el errorMessage de credenciales de un '
+          'intento anterior', () async {
+        LoginResult nextResult = const LoginInvalidCredentials();
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          loginHandler:
+              ({
+                required String baseUrl,
+                required String username,
+                required String password,
+                required bool rememberDevice,
+                String? deviceName,
+                String? platform,
+              }) async => nextResult,
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+        await controller.signIn(
+          username: _username,
+          password: 'wrong-password',
+          rememberDevice: false,
+        );
+        expect(
+          c.read(sessionControllerProvider).errorMessage,
+          AppStrings.loginInvalidCredentials,
+        );
+
+        nextResult = const LoginClientTooOld('2.0.0');
+        await controller.signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: false,
+        );
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.incompatible);
+        expect(state.errorMessage, isNull);
+      });
+    },
+  );
+
   group('signIn: la contraseña nunca queda expuesta', () {
     test('ni AuthTokens.toString ni SessionState.toString mencionan la '
         'contraseña ni el access token', () async {

@@ -64,11 +64,39 @@ class _FieldBoxState extends State<FieldBox> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(() => setState(() {}));
+    _focus.addListener(_handleFocusChange);
   }
+
+  /// B4 (revisión M3): cuando `focusNode` viene del padre (por ejemplo,
+  /// `LoginScreen._passwordFocusNode`) y cambia entre un `didUpdateWidget` y
+  /// otro, el listener colgado en `initState` seguía en el nodo antiguo.
+  /// Ese nodo sobrevive a este `State` -- no es suyo para destruirlo -- así
+  /// que una notificación posterior llamaba a `setState` sobre un `State` ya
+  /// desmontado.
+  @override
+  void didUpdateWidget(covariant FieldBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusNode == oldWidget.focusNode) {
+      return;
+    }
+    final FocusNode previousFocus = oldWidget.focusNode ?? _ownedFocus!;
+    previousFocus.removeListener(_handleFocusChange);
+    if (oldWidget.focusNode != null && widget.focusNode == null) {
+      // Antes lo daba el padre; ahora este campo tiene que gestionar el suyo.
+      _ownedFocus = FocusNode();
+    } else if (oldWidget.focusNode == null && widget.focusNode != null) {
+      // Antes era propio; ahora lo da el padre, así que el propio sobra.
+      _ownedFocus?.dispose();
+      _ownedFocus = null;
+    }
+    _focus.addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() => setState(() {});
 
   @override
   void dispose() {
+    _focus.removeListener(_handleFocusChange);
     _ownedFocus?.dispose();
     super.dispose();
   }

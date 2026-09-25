@@ -328,6 +328,9 @@ void main() {
         find.byType(TextField).at(0),
       );
       expect(usernameField.controller?.text, 'not-joel');
+      // B7 (revisión M3): además de vaciarse, el campo de contraseña
+      // conserva el foco -- antes solo se probaba que quedaba vacío.
+      expect(passwordField.focusNode?.hasFocus, isTrue);
     });
 
     testWidgets('credenciales correctas: avanza a la siguiente pantalla', (
@@ -415,6 +418,76 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.authRequired,
       );
+    });
+
+    testWidgets(
+      'B7 (revisión M3): un segundo toque mientras se envía se ignora '
+      '(freno de reentrada de §6.2, el que protege los 5 intentos por '
+      'minuto)',
+      (WidgetTester tester) async {
+        int loginCalls = 0;
+        final Completer<LoginResult> pendingLogin = Completer<LoginResult>();
+        container.dispose();
+        container = _buildContainer(
+          loginHandler:
+              ({
+                required String baseUrl,
+                required String username,
+                required String password,
+                required bool rememberDevice,
+                String? deviceName,
+                String? platform,
+              }) {
+                loginCalls++;
+                return pendingLogin.future;
+              },
+        );
+        await container
+            .read(sessionControllerProvider.notifier)
+            .connect(mock_users.currentServerInfo.url);
+        await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
+
+        await tester.enterText(find.byType(TextField).at(0), 'joel');
+        await tester.enterText(find.byType(TextField).at(1), 'whatever');
+        await tester.tap(find.byType(PrimaryButton));
+        await tester.pump();
+        // El envío sigue pendiente (`pendingLogin` no se ha completado):
+        // un segundo toque en esta ventana no debe disparar una segunda
+        // llamada al repositorio.
+        await tester.tap(find.byType(PrimaryButton), warnIfMissed: false);
+        await tester.pump();
+
+        expect(loginCalls, 1);
+
+        pendingLogin.complete(const LoginInvalidCredentials());
+        await tester.pump(const Duration(milliseconds: 600));
+      },
+    );
+
+    testWidgets('B7 (revisión M3): 426 client.too_old durante el login pasa a '
+        'incompatible, sin arrastrar ningún mensaje de credenciales', (
+      WidgetTester tester,
+    ) async {
+      container.dispose();
+      container = _buildContainer(
+        loginHandler: alwaysReturning(const LoginClientTooOld('2.0.0')),
+      );
+      await container
+          .read(sessionControllerProvider.notifier)
+          .connect(mock_users.currentServerInfo.url);
+      await tester.pumpWidget(_wrapWithRouter(container, _buildRouter()));
+
+      await tester.enterText(find.byType(TextField).at(0), 'joel');
+      await tester.enterText(find.byType(TextField).at(1), 'whatever');
+      await tester.tap(find.byType(PrimaryButton));
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text('HOME_REACHED'), findsNothing);
+      expect(
+        container.read(sessionControllerProvider).phase,
+        ConnectionPhase.incompatible,
+      );
+      expect(container.read(sessionControllerProvider).errorMessage, isNull);
     });
   });
 }

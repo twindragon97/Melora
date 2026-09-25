@@ -35,3 +35,12 @@ HandshakeResponse buildHandshakeResponse({
     serverFeatures: serverFeatures,
   );
 }
+
+/// Handshake que siempre resuelve en `authRequired`, para pruebas que solo
+/// necesitan que `SessionController.signIn` tenga un `server` real antes de
+/// autenticar (B1, revisión M3: `signIn` ya no cae a un host fijo cuando no
+/// hay servidor conectado, así que estas pruebas deben pasar por `connect`
+/// primero).
+Future<HandshakeResult> alwaysSucceedingHandshakeHandler(String baseUrl) async {
+  return HandshakeResult.success(buildHandshakeResponse());
+}

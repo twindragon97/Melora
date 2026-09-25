@@ -45,10 +45,12 @@ import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
 import '../../test/support/fake_auth_repository.dart';
+import '../../test/support/fake_handshake_repository.dart';
 
 const String _shell = String.fromEnvironment('SHELL', defaultValue: 'desktop');
 const String _out = String.fromEnvironment('OUT');
@@ -90,11 +92,18 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
+        handshakeRepositoryProvider.overrideWithValue(
+          FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
+        ),
         authRepositoryProvider.overrideWithValue(
           alwaysSucceedingAuthRepository(),
         ),
       ],
     );
+    // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).
+    await container
+        .read(sessionControllerProvider.notifier)
+        .connect('https://melora.test');
     await container
         .read(sessionControllerProvider.notifier)
         .signIn(

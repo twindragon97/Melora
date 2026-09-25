@@ -23,11 +23,13 @@ import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
+import '../support/fake_handshake_repository.dart';
 
 Future<ProviderContainer> _signedIn() async {
   final ProviderContainer container = ProviderContainer(
@@ -38,11 +40,19 @@ Future<ProviderContainer> _signedIn() async {
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      handshakeRepositoryProvider.overrideWithValue(
+        FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
+      ),
       authRepositoryProvider.overrideWithValue(
         alwaysSucceedingAuthRepository(),
       ),
     ],
   );
+  // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3):
+  // `connect` primero, con el mismo doble de handshake de arriba.
+  await container
+      .read(sessionControllerProvider.notifier)
+      .connect('https://melora.test');
   await container
       .read(sessionControllerProvider.notifier)
       .signIn(

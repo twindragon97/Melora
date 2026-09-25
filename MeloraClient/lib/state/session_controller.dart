@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/layout_resolver.dart';
 import '../data/api/auth_repository.dart';
 import '../data/api/handshake_repository.dart';
 import '../data/api/handshake_response.dart';
@@ -168,7 +169,22 @@ class SessionController extends Notifier<SessionState> {
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
   Future<void> connect(String rawUrl) async {
-    state = state.copyWith(phase: ConnectionPhase.checking, errorMessage: null);
+    // B2 (revisión M3): `copyWith(errorMessage: null)` es un no-op --
+    // `copyWith` resuelve `errorMessage ?? this.errorMessage`, así que un
+    // `errorMessage` de un intento anterior (por ejemplo, credenciales
+    // incorrectas) sobrevivía a `checking`. Reconstruir el estado entero,
+    // como ya hacen las ramas de abajo, sí lo limpia.
+    state = SessionState(
+      phase: ConnectionPhase.checking,
+      server: state.server,
+      user: state.user,
+      permissions: state.permissions,
+      security: state.security,
+      rememberDevice: state.rememberDevice,
+      errorMessage: null,
+      activeSessions: state.activeSessions,
+      tokens: state.tokens,
+    );
 
     try {
       // Se guarda ya normalizada: a partir de aquí la dirección siempre
@@ -360,20 +376,43 @@ class SessionController extends Notifier<SessionState> {
   /// conjunto de demostración de M0 (`docs/specifications/m3-login.md` §6.4):
   /// entrar no vacía la app, y cada pantalla pasa a datos reales en su propio
   /// milestone.
-  Future<void> signIn({
+  ///
+  /// Devuelve el [LoginResult] de dominio (B3, revisión M3) para que quien
+  /// llama -- `LoginScreen` -- decida por el tipo cerrado, no comparando el
+  /// texto de `errorMessage` contra una cadena de interfaz que un día se
+  /// traduce.
+  Future<LoginResult> signIn({
     required String username,
     required String password,
     required bool rememberDevice,
   }) async {
-    final String baseUrl =
-        state.server?.url ?? mock_users.currentServerInfo.url;
+    final ServerInfo? server = state.server;
+    if (server == null) {
+      // B1 (revisión M3): antes, sin servidor conectado, se caía a
+      // `mock_users.currentServerInfo.url`
+      // (`https://music.melora.io`, un dominio de ejemplo que este proyecto
+      // no controla) y el usuario y la contraseña viajaban hacia él. Era
+      // andamiaje de M0 sobreviviendo en el camino de las credenciales, justo
+      // lo que §6.4 manda retirar. Falla cerrado: sin servidor no se llama a
+      // nadie, y el estado refleja el error.
+      const LoginResult result = LoginUnreachable();
+      state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
+      return result;
+    }
+
+    final String platformName = LayoutResolver.platformName();
     final LoginResult result = await ref
         .read(authRepositoryProvider)
         .login(
-          baseUrl: baseUrl,
+          baseUrl: server.url,
           username: username,
           password: password,
           rememberDevice: rememberDevice,
+          // B5 (revisión M3): sin esto, toda fila de `session` nacía como
+          // `'Unknown device'`/`'unknown'`, y la lista de dispositivos de M4
+          // arrancaría inútil sobre datos ya guardados.
+          deviceName: _defaultDeviceName(platformName),
+          platform: platformName,
         );
 
     switch (result) {
@@ -385,7 +424,7 @@ class SessionController extends Notifier<SessionState> {
         );
         state = SessionState(
           phase: ConnectionPhase.authenticated,
-          server: (state.server ?? mock_users.currentServerInfo).copyWith(
+          server: (state.server ?? server).copyWith(
             serverVersion: _demoServerProductVersion,
           ),
           user: demoUser,
@@ -411,9 +450,19 @@ class SessionController extends Notifier<SessionState> {
           ),
         );
       case LoginClientTooOld():
-        state = state.copyWith(
+        // B2 (revisión M3): igual que en `connect`, `copyWith(errorMessage:
+        // null)` no borraba el mensaje de un intento anterior (por ejemplo,
+        // credenciales incorrectas) al pasar a `incompatible`.
+        state = SessionState(
           phase: ConnectionPhase.incompatible,
+          server: state.server,
+          user: state.user,
+          permissions: state.permissions,
+          security: state.security,
+          rememberDevice: state.rememberDevice,
           errorMessage: null,
+          activeSessions: state.activeSessions,
+          tokens: state.tokens,
         );
       case LoginServerError():
       case LoginUnreachable():
@@ -421,6 +470,30 @@ class SessionController extends Notifier<SessionState> {
         // del handshake de M2, un fallo de red aquí no saca al usuario de la
         // pantalla de login ni le borra lo escrito.
         state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
+    }
+    return result;
+  }
+
+  /// Nombre de dispositivo por defecto para `POST /api/v1/auth/login`
+  /// (`docs/specifications/m3-login.md` §3.1, B5 revisión M3). El cliente no
+  /// tiene forma de leer el modelo real del dispositivo sin añadir una
+  /// dependencia nueva fuera de este alcance, así que ofrece una etiqueta
+  /// legible por plataforma en vez de nada; el servidor ya sabe guardar
+  /// `"Unknown device"` cuando `device_name` falta o llega vacío.
+  String? _defaultDeviceName(String platformName) {
+    switch (platformName) {
+      case 'android':
+        return 'Android device';
+      case 'ios':
+        return 'iPhone or iPad';
+      case 'windows':
+        return 'Windows PC';
+      case 'macos':
+        return 'Mac';
+      case 'linux':
+        return 'Linux PC';
+      default:
+        return null;
     }
   }
 

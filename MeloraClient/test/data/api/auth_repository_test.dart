@@ -262,6 +262,22 @@ void main() {
       expect(result, isA<LoginServerError>());
     });
 
+    test('200 sin expires_in: LoginServerError, no un LoginSuccess con TTL '
+        'cero (B6, revisión M3)', () async {
+      final Map<String, dynamic> incomplete = _validLoginBody()
+        ..remove('expires_in');
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, incomplete),
+      );
+      final LoginResult result = await _login(_repositoryWith(adapter));
+
+      // Antes de B6, `isWellFormed` no comprobaba `expires_in`: un `200` sin
+      // ese campo pasaba como bien formado y producía
+      // `AuthTokens(expiresIn: Duration.zero)`, una sesión caducada desde el
+      // instante en que nace.
+      expect(result, isA<LoginServerError>());
+    });
+
     test(
       '200 que no es un objeto JSON en absoluto: LoginServerError',
       () async {
@@ -307,21 +323,23 @@ void main() {
 
   group('B1 (patrón de M2): un campo conocido con el tipo equivocado no '
       'lanza, cae al valor por defecto', () {
-    test('expires_in como texto no rompe el parseo (LoginServerError, no '
-        'una excepción)', () async {
-      final Map<String, dynamic> body = _validLoginBody()
-        ..['expires_in'] = 'nine hundred';
-      final _FakeAdapter adapter = _FakeAdapter(
-        (_) => _jsonResponse(200, body),
-      );
-      final LoginResult result = await _login(_repositoryWith(adapter));
+    test(
+      'expires_in como texto no rompe el parseo, y ya no pasa como bien '
+      'formado (B6, revisión M3): LoginServerError, no una excepción',
+      () async {
+        final Map<String, dynamic> body = _validLoginBody()
+          ..['expires_in'] = 'nine hundred';
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _jsonResponse(200, body),
+        );
+        final LoginResult result = await _login(_repositoryWith(adapter));
 
-      // `expires_in` cae a 0 (no es well-formed por sí solo, pero el resto
-      // de campos sí lo son): lo relevante es que no lanza. El contrato
-      // completo se comprueba en el bloque de arriba con el cuerpo válido.
-      expect(result, isA<LoginSuccess>());
-      expect((result as LoginSuccess).response.expiresInSeconds, 0);
-    });
+        // `expires_in` cae a 0 (no lanza), y `isWellFormed` exige > 0 (B6):
+        // una sesión sin TTL interpretable no es un login válido, aunque el
+        // resto de campos sí lo sean.
+        expect(result, isA<LoginServerError>());
+      },
+    );
 
     test(
       'user que no es un objeto: LoginServerError, no una excepción',

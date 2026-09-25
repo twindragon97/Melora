@@ -19,11 +19,13 @@ import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
+import '../support/fake_handshake_repository.dart';
 
 Future<void> _loadFonts() async {
   final FontLoader jakarta = FontLoader('PlusJakartaSans');
@@ -52,12 +54,19 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
+        handshakeRepositoryProvider.overrideWithValue(
+          FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
+        ),
         authRepositoryProvider.overrideWithValue(
           alwaysSucceedingAuthRepository(),
         ),
       ],
     );
     addTearDown(container.dispose);
+    // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).
+    await container
+        .read(sessionControllerProvider.notifier)
+        .connect('https://melora.test');
     await container
         .read(sessionControllerProvider.notifier)
         .signIn(

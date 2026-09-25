@@ -19,6 +19,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/login_result.dart';
 import '../../domain/session.dart';
 import '../../state/session_controller.dart';
 import '../../ui/button_size.dart';
@@ -78,10 +79,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
 
     setState(() => _isSubmitting = true);
-    final ConnectionPhase phaseBefore = ref
-        .read(sessionControllerProvider)
-        .phase;
-    await ref
+    final LoginResult result = await ref
         .read(sessionControllerProvider.notifier)
         .signIn(
           username: username,
@@ -91,9 +89,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!mounted) {
       return;
     }
-    final SessionState after = ref.read(sessionControllerProvider);
-    if (after.phase == phaseBefore &&
-        after.errorMessage == AppStrings.loginInvalidCredentials) {
+    // B3 (revisión M3): decide por el tipo cerrado de `LoginResult`, no
+    // comparando `errorMessage` contra el texto de interfaz de
+    // `AppStrings.loginInvalidCredentials` -- ese texto se puede traducir o
+    // coincidir con otro sin que ninguna prueba de tipos lo detecte.
+    if (result is LoginInvalidCredentials) {
       // Credenciales incorrectas (`docs/specifications/m3-login.md` §6.2): el
       // campo de contraseña se vacía y conserva el foco, el de usuario se
       // mantiene. Rate limited y servidor inalcanzable dejan el mismo tipo de
