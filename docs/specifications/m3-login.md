@@ -362,7 +362,7 @@ dejarlo fuera. Concreción de esta especificación:
 | Qué se cuenta | **Solo intentos fallidos**, en ventana deslizante de 1 h |
 | Clave del contador | `lower(trim(username))` **enviado**, exista o no la cuenta (R5) |
 | Umbral | A partir del fallo número **11** |
-| Retardo | `min(0,5 s × 2^(k−10), 10 s)`, donde `k` es el número de fallos en la ventana. Fallo 11 → 0,5 s; 12 → 1 s; 13 → 2 s; 15 → 8 s; 16 en adelante → 10 s |
+| Retardo | `min(0,5 s × 2^(k−11), 10 s)`, donde `k` es el número de fallos en la ventana. Fallo 11 → 0,5 s; 12 → 1 s; 13 → 2 s; 15 → 8 s; 16 en adelante → 10 s |
 | Reinicio | Un login correcto **borra** el contador de esa cuenta |
 | Respuesta | Sigue siendo `401 auth.invalid_credentials`: el retardo es lo único que cambia. **Nunca** `429` por cuenta, porque distinguiría una cuenta muy atacada de una tranquila |
 | Memoria | Mapa acotado con expulsión LRU, máximo **10 000** claves y purga de entradas caducadas. Sin el tope, un atacante llena la memoria del proceso enviando nombres de usuario distintos |
@@ -841,7 +841,7 @@ prefieres ver la app "pelada" después del login desde ya?
 
 **P6 — Valores a calibrar**, todos marcados como pendientes en ADR-0006
 (residuo 6): TTL del access token (propuesto **900 s**), retardo progresivo por
-cuenta (propuesto `min(0,5 s × 2^(k−10), 10 s)` a partir del fallo 11) y
+cuenta (propuesto `min(0,5 s × 2^(k−11), 10 s)` a partir del fallo 11) y
 concurrencia máxima de verificación de Argon2id (propuesta **2**). ¿Se aprueban
 como valores de arranque o prefieres otros?
 

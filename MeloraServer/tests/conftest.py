@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -39,3 +40,38 @@ def _isolate_process_wide_configuration_state() -> None:
     platform_config._discarded_env_variables.update(discarded_before)
     os.environ.clear()
     os.environ.update(environ_before)
+
+
+def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Corta el acceso de `load_dotenv_into_environ()` a cualquier `.env` real.
+
+    Es la dirección **contraria** de `_isolate_process_wide_configuration_state`
+    de arriba: aquella evita que lo que una prueba escribe en `os.environ` se
+    quede pegado a la siguiente; esta evita que lo que **ya está** en el
+    `.env` real de quien ejecuta la suite se cuele **dentro** de una prueba
+    que necesita afirmar "esta variable no está definida".
+
+    El caso que lo exige: `identity/bootstrap.py:load_owner_bootstrap_config`
+    llama a `load_dotenv_into_environ()`, que relee el `.env` del proyecto y
+    reinyecta con `os.environ.setdefault(...)` cualquier `MELORA_OWNER_*` que
+    encuentre en disco. Mientras `MeloraServer/.env` no tenía esas variables,
+    `monkeypatch.delenv(OWNER_ACCOUNT_USERNAME_ENV)` bastaba y las pruebas de
+    "falta esta variable obligatoria" pasaban; en cuanto el owner configuró
+    su propia instancia y añadió `MELORA_OWNER_*` a su `.env`, la siguiente
+    llamada a `load_dotenv_into_environ()` dentro del código bajo prueba las
+    traía de vuelta desde el fichero real, y la prueba pasó a validar la
+    configuración del owner en vez de la que ella misma construye -- un
+    verde falso que dependía de cómo tuviera montada su instancia quien
+    ejecutara la suite. Misma familia de fallo, documentada en
+    `docs/quality/milestones.md`, que el `.env` de mentira colándose *hacia
+    fuera* de una prueba (arriba); esta es la fuga *hacia dentro*.
+
+    Apuntar `MELORA_ENV_FILE` a una ruta que no existe hace que
+    `_find_dotenv` no encuentre nada que leer (`platform/config.py`), así
+    que `load_dotenv_into_environ()` se convierte en un no-op para el resto
+    de la prueba, sea cual sea el `.env` real de la máquina. No borra nada
+    de lo que ya haya en `os.environ`: los valores que otra fixture haya
+    resuelto antes (por ejemplo, la configuración de base de datos de
+    `test_db_env`) se quedan como están.
+    """
+    monkeypatch.setenv("MELORA_ENV_FILE", str(tmp_path / "no-existe.env"))

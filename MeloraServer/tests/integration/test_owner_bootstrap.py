@@ -7,6 +7,15 @@
 Cada camino comprueba además que la contraseña del Owner no aparece en
 ningún mensaje de log ni de excepción (M3, "tres cosas que es fácil que se
 cuelen", punto 3).
+
+**Aislado del `.env` real de la máquina** (fixture `_isolated_from_real_dotenv`,
+autouse): los caminos 1 y 2 fijan sus propias `MELORA_OWNER_*` con
+`monkeypatch.setenv` y no les afecta, pero el camino 3 depende de poder
+afirmar "faltan estas variables", y `bootstrap_owner` -> `load_owner_bootstrap_config`
+relee `.env` en cada llamada. Ver el docstring de
+`tests/conftest.py:isolate_from_real_dotenv` para la historia completa: es
+la misma fuga que rompió `tests/unit/test_owner_bootstrap_config.py` en
+cuanto el owner añadió sus propias `MELORA_OWNER_*` a `MeloraServer/.env`.
 """
 
 from __future__ import annotations
@@ -15,6 +24,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -32,8 +42,37 @@ from melora.identity.bootstrap import (
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
 from melora.platform.config import Settings
 from melora.platform.errors import ConfigurationError
+from tests.conftest import isolate_from_real_dotenv
 
 _OWNER_PASSWORD = "una-contraseña-de-owner-9"
+
+_OWNER_ENV_NAMES = (
+    OWNER_ACCOUNT_USERNAME_ENV,
+    f"{OWNER_ACCOUNT_USERNAME_ENV}_FILE",
+    OWNER_ACCOUNT_EMAIL_ENV,
+    f"{OWNER_ACCOUNT_EMAIL_ENV}_FILE",
+    OWNER_ACCOUNT_PASSWORD_ENV,
+    f"{OWNER_ACCOUNT_PASSWORD_ENV}_FILE",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_from_real_dotenv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, test_db_env: Settings
+) -> None:
+    """Corta la relectura de `.env` y limpia `MELORA_OWNER_*` antes de cada prueba.
+
+    Depende de `test_db_env` a propósito: fuerza a que la resolución de
+    `Settings` -- que sí necesita leer `.env` para host/puerto/usuarios de
+    base de datos -- ya haya ocurrido antes de cortar el acceso al fichero
+    real. Esos valores ya están en `os.environ` (los puso `test_db_env`, vía
+    `load_settings()`) y no se tocan: solo se impide que `MELORA_OWNER_*`
+    vuelva a leerse desde disco en cada llamada posterior a
+    `bootstrap_owner`.
+    """
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    for name in _OWNER_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 async def _truncate_identity_tables(settings: Settings) -> None:

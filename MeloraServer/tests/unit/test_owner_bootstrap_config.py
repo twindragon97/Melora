@@ -2,10 +2,19 @@
 
 Sin base de datos: solo el tramo de configuración del bootstrap, igual que
 `test_password_hashing.py` prueba el módulo de Argon2id sin HTTP.
+
+**Aislada del `.env` real de la máquina** (fixture `_isolated_from_real_dotenv`
+de este módulo, autouse): estas pruebas afirman "esta variable no está
+definida" o "esta variable vale X", y si el proceso hereda un
+`MELORA_OWNER_*` de un `.env` real -- por ejemplo, el del propio owner al
+configurar su instancia -- `load_dotenv_into_environ()` lo reinyecta en
+cuanto `monkeypatch.delenv(...)` lo borra. Ver el docstring de
+`tests/conftest.py:isolate_from_real_dotenv` para la historia completa.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -17,9 +26,35 @@ from melora.identity.bootstrap import (
     OwnerBootstrapConfig,
     load_owner_bootstrap_config,
 )
+from melora.platform.config import load_dotenv_into_environ
 from melora.platform.errors import ConfigurationError
+from tests.conftest import isolate_from_real_dotenv
 
 _VALID_PASSWORD = "una-contraseña-valida-9"
+
+_OWNER_ENV_NAMES = (
+    OWNER_ACCOUNT_USERNAME_ENV,
+    f"{OWNER_ACCOUNT_USERNAME_ENV}_FILE",
+    OWNER_ACCOUNT_EMAIL_ENV,
+    f"{OWNER_ACCOUNT_EMAIL_ENV}_FILE",
+    OWNER_ACCOUNT_PASSWORD_ENV,
+    f"{OWNER_ACCOUNT_PASSWORD_ENV}_FILE",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Cada prueba de este módulo parte de cero, nunca del `.env` de la máquina.
+
+    Corta la relectura de `.env` (`isolate_from_real_dotenv`) y, además,
+    borra cualquier `MELORA_OWNER_*` que ya estuviera en `os.environ` al
+    empezar -- por ejemplo, si algo lo cargó antes en la misma sesión de
+    pytest -- para que cada prueba construya su propio escenario desde
+    `_set_valid_env` o sus variantes, sin nada heredado.
+    """
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    for name in _OWNER_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def _set_valid_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,6 +167,46 @@ def test_contraseña_en_la_lista_de_denegacion_se_rechaza(
     monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, "password123")
 
     with pytest.raises(ConfigurationError, match="triviales"):
+        load_owner_bootstrap_config()
+
+
+def test_isolation_survives_a_real_looking_env_file_with_owner_variables(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fija la propiedad que rompió con el `.env` real del owner (ver el
+    docstring del módulo y el de `tests/conftest.py:isolate_from_real_dotenv`):
+    un `.env` de disco con `MELORA_OWNER_*` -- como el que el owner añadió a
+    `MeloraServer/.env` -- no debe resucitar una variable que la prueba
+    acaba de borrar.
+
+    Reproduce el escenario exacto que rompió las pruebas -- un `.env` real
+    con las tres variables válidas, y `MELORA_ENV_FILE` apuntándolo, tal
+    como lo tendría la máquina de quien ejecuta la suite -- y demuestra que
+    `isolate_from_real_dotenv`, vuelta a aplicar después, sigue neutralizando
+    esa relectura: `load_dotenv_into_environ()` no repone la variable
+    borrada, y `load_owner_bootstrap_config()` la sigue viendo ausente.
+    """
+    real_dotenv = tmp_path / "un-env-real-del-owner.env"
+    real_dotenv.write_text(
+        f"{OWNER_ACCOUNT_USERNAME_ENV}=owner_de_verdad\n"
+        f"{OWNER_ACCOUNT_EMAIL_ENV}=owner@example.test\n"
+        f"{OWNER_ACCOUNT_PASSWORD_ENV}={_VALID_PASSWORD}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MELORA_ENV_FILE", str(real_dotenv))
+    monkeypatch.setenv(OWNER_ACCOUNT_USERNAME_ENV, "owner_de_verdad")
+    monkeypatch.setenv(OWNER_ACCOUNT_EMAIL_ENV, "owner@example.test")
+    monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, _VALID_PASSWORD)
+
+    # Lo que `_isolated_from_real_dotenv` hace por cada prueba del módulo,
+    # aplicado aquí de nuevo a propósito, después de simular el `.env` real:
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    monkeypatch.delenv(OWNER_ACCOUNT_USERNAME_ENV, raising=False)
+
+    load_dotenv_into_environ()
+    assert OWNER_ACCOUNT_USERNAME_ENV not in os.environ
+
+    with pytest.raises(ConfigurationError, match=OWNER_ACCOUNT_USERNAME_ENV):
         load_owner_bootstrap_config()
 
 

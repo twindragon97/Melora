@@ -1,0 +1,371 @@
+"""Login: verificación de credenciales y emisión de sesión (M3 §3).
+
+Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí. La capa
+HTTP (`interfaces/http/routes/auth.py`) traduce el cuerpo de la petición a
+`LoginCredentials` y el `LoginResult` de `LoginService.attempt_login` a
+`problem+json`; este módulo no conoce el transporte.
+
+Cómo se cumplen los seis requisitos de no divulgación de
+`docs/specifications/m3-login.md` §3.4:
+
+- **R1/R2** (cuerpo y cabeceras idénticos): `LoginResult` solo distingue
+  `LoginSuccess` de `LoginFailed`. Usuario inexistente, contraseña
+  incorrecta y cuenta no activa producen exactamente el mismo `LoginFailed`;
+  la capa HTTP no tiene forma de saber cuál ocurrió.
+- **R3** (coste de verificación equivalente): cuando el usuario no existe,
+  se verifica igual la contraseña recibida contra `_reference_hash()`, una
+  cadena PHC de referencia calculada una sola vez por proceso (con los
+  parámetros vigentes, a partir de un valor aleatorio) y cacheada. Nunca se
+  decide por la existencia de la fila antes de terminar ese hashing.
+- **R4** (tiempo indistinguible): consecuencia directa de R3 — exactamente
+  una verificación de Argon2id en los tres caminos de fallo, sin ninguna
+  rama que se salte el hashing. Medido en `tests/integration/test_login.py`.
+- **R5** (el retardo no distingue): `FailedLoginTracker` cuenta por
+  `lower(trim(username))` **enviado**, exista o no la cuenta.
+- **R6** (nada de secretos por otra vía): este módulo nunca pasa la
+  contraseña, el hash PHC ni el access token a `logging`. Quién registra
+  qué es responsabilidad de la capa HTTP.
+
+**Desviación documentada respecto a la especificación**: R3 dice que la
+cadena señuelo se genera "al arrancar". Aquí se calcula de forma perezosa,
+protegida por un `asyncio.Lock`, en el primer intento de login del proceso:
+`create_app()` es una función síncrona (Uvicorn la invoca con
+`factory=True`, sin `await` posible) y esta capa no tiene todavía ningún
+punto de arranque asíncrono. La propiedad de seguridad es idéntica: se
+calcula una sola vez, con los parámetros vigentes, antes de que exista
+ninguna comparación real, y se cachea el resto de la vida del proceso.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import logging
+import secrets
+import time
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Union
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.identity.passwords import Argon2PasswordHasher
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+# 256 bits de entropía (ADR-0006 §5), codificados en base64url sin relleno.
+_ACCESS_TOKEN_ENTROPY_BYTES = 32
+
+_UNKNOWN_DEVICE_NAME = "Unknown device"
+_KNOWN_PLATFORMS = frozenset({"android", "ios", "windows", "macos", "linux"})
+_UNKNOWN_PLATFORM = "unknown"
+
+# §3.5: ventana deslizante de 1h, umbral en el fallo 11, tope de memoria.
+_FAILED_LOGIN_WINDOW_SECONDS = 3600.0
+_FAILED_LOGIN_DELAY_THRESHOLD = 11
+_FAILED_LOGIN_MAX_DELAY_SECONDS = 10.0
+_FAILED_LOGIN_MAX_TRACKED_ACCOUNTS = 10_000
+
+_SELECT_USER_BY_USERNAME_SQL = text(
+    "SELECT id, username, display_name, password_hash, status "
+    "FROM app_user WHERE lower(username) = lower(:username)"
+)
+_UPDATE_PASSWORD_HASH_SQL = text(
+    "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :id"
+)
+_INSERT_SESSION_SQL = text(
+    "INSERT INTO session "
+    "(id, user_id, access_token_hash, access_token_expires_at, device_name, "
+    "platform, remember_device, created_at, last_seen_at) "
+    "VALUES (:id, :user_id, :access_token_hash, :access_token_expires_at, "
+    ":device_name, :platform, :remember_device, :now, :now)"
+)
+
+
+def normalize_device_name(device_name: str | None) -> str:
+    """`"Unknown device"` si falta o queda vacío tras recortar (§3.1)."""
+    trimmed = (device_name or "").strip()
+    return trimmed if trimmed else _UNKNOWN_DEVICE_NAME
+
+
+def normalize_platform(platform: str | None) -> str:
+    """El valor tal cual si está en el conjunto cerrado; `"unknown"` si no.
+
+    Nunca rechaza: un valor fuera del conjunto cerrado es un cliente futuro
+    legítimo, no una petición inválida (ADR-0011 §1, evolución aditiva).
+    """
+    candidate = (platform or "").strip().lower()
+    return candidate if candidate in _KNOWN_PLATFORMS else _UNKNOWN_PLATFORM
+
+
+def generate_access_token() -> str:
+    """Token opaco de 256 bits de un CSPRNG, base64url sin relleno (43 caracteres)."""
+    raw = secrets.token_bytes(_ACCESS_TOKEN_ENTROPY_BYTES)
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def hash_access_token(access_token: str) -> bytes:
+    """SHA-256 del token en claro: es lo único que persiste `session` (§3.2)."""
+    return hashlib.sha256(access_token.encode("ascii")).digest()
+
+
+def progressive_delay_seconds(failure_count: int) -> float:
+    """Retardo tras el fallo número `failure_count` en la ventana (§3.5).
+
+    Sin retardo hasta el fallo 10 (incluido). Desde el 11, crece
+    exponencialmente hasta un tope de 10 s: fallo 11 -> 0,5 s; 12 -> 1 s;
+    13 -> 2 s; 15 -> 8 s; 16 en adelante -> 10 s (tabla literal de la
+    especificación).
+
+    **Desviación documentada**: la especificación escribe la fórmula como
+    `min(0,5 s × 2^(k−10), 10 s)`, que para `k=11` da 1 s, no los 0,5 s de su
+    propia tabla de ejemplos. Esta función sigue la **tabla**
+    (los valores concretos que la especificación fija uno a uno), con el
+    exponente `k−11`, porque son los números inequívocos y los que un
+    operador esperaría ver; la fórmula del párrafo tiene una errata de un
+    fallo en el exponente.
+    """
+    if failure_count < _FAILED_LOGIN_DELAY_THRESHOLD:
+        return 0.0
+    exponent = failure_count - _FAILED_LOGIN_DELAY_THRESHOLD
+    return min(0.5 * (2**exponent), _FAILED_LOGIN_MAX_DELAY_SECONDS)
+
+
+class FailedLoginTracker:
+    """Contador de fallos por cuenta, ventana deslizante de 1h (§3.5).
+
+    Clave: `lower(trim(username))` **enviado**, exista o no la cuenta (R5):
+    si solo contara cuentas reales, el propio retardo sería un oráculo de
+    existencia y rompería R4 por la puerta de atrás.
+
+    Sin bloqueo duro: solo alimenta `progressive_delay_seconds`. Acotado con
+    expulsión LRU (`_FAILED_LOGIN_MAX_TRACKED_ACCOUNTS`) para que un
+    atacante no agote la memoria del proceso enviando nombres de usuario
+    distintos.
+    """
+
+    __slots__ = ("_window_seconds", "_max_tracked_accounts", "_entries")
+
+    def __init__(
+        self,
+        *,
+        window_seconds: float = _FAILED_LOGIN_WINDOW_SECONDS,
+        max_tracked_accounts: int = _FAILED_LOGIN_MAX_TRACKED_ACCOUNTS,
+    ) -> None:
+        self._window_seconds = window_seconds
+        self._max_tracked_accounts = max_tracked_accounts
+        self._entries: OrderedDict[str, list[float]] = OrderedDict()
+
+    @staticmethod
+    def _key(username: str) -> str:
+        return username.strip().lower()
+
+    def _live_timestamps(self, key: str, now: float) -> list[float]:
+        return [
+            timestamp
+            for timestamp in self._entries.get(key, [])
+            if now - timestamp < self._window_seconds
+        ]
+
+    def record_failure(self, username: str, *, now: float | None = None) -> int:
+        """Registra un fallo para `username` y devuelve el recuento en la ventana."""
+        now = time.monotonic() if now is None else now
+        key = self._key(username)
+        timestamps = self._live_timestamps(key, now)
+        timestamps.append(now)
+        self._entries[key] = timestamps
+        self._entries.move_to_end(key)
+        while len(self._entries) > self._max_tracked_accounts:
+            self._entries.popitem(last=False)
+        return len(timestamps)
+
+    def reset(self, username: str) -> None:
+        """Un login correcto borra el contador de esa cuenta (§3.5, "Reinicio")."""
+        self._entries.pop(self._key(username), None)
+
+    def failure_count(self, username: str, *, now: float | None = None) -> int:
+        now = time.monotonic() if now is None else now
+        return len(self._live_timestamps(self._key(username), now))
+
+
+@dataclass(frozen=True, slots=True)
+class LoginCredentials:
+    """Entrada ya validada por la capa HTTP (longitudes, valores por defecto).
+
+    `device_name` y `platform` llegan ya normalizados
+    (`normalize_device_name`/`normalize_platform`): este módulo no repite esa
+    normalización.
+    """
+
+    username: str
+    password: str = field(repr=False)
+    remember_device: bool
+    device_name: str
+    platform: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedUser:
+    id: uuid.UUID
+    username: str
+    display_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSession:
+    session_id: uuid.UUID
+    access_token: str = field(repr=False)
+    expires_in: int
+
+
+@dataclass(frozen=True, slots=True)
+class LoginSuccess:
+    user: AuthenticatedUser
+    session: IssuedSession
+
+
+@dataclass(frozen=True, slots=True)
+class LoginFailed:
+    """Único resultado de fallo posible: R1 exige que la causa sea indistinguible.
+
+    Usuario inexistente, contraseña incorrecta y cuenta con
+    `status != 'active'` construyen todos este mismo tipo, sin ningún campo
+    que delate cuál ocurrió.
+    """
+
+
+LoginResult = Union[LoginSuccess, LoginFailed]
+
+
+class LoginService:
+    """Orquesta un intento de login: verificación, retardo y sesión (§3).
+
+    Una instancia por proceso `api` (como `Argon2PasswordHasher`): el
+    semáforo de concurrencia de Argon2id y el contador de fallos por cuenta
+    solo son una propiedad real del proceso si los comparte toda petición.
+    """
+
+    def __init__(
+        self,
+        *,
+        engine: AsyncEngine,
+        hasher: Argon2PasswordHasher,
+        access_token_ttl_seconds: int,
+        failed_login_tracker: FailedLoginTracker | None = None,
+        clock: Callable[[], datetime] | None = None,
+        sleep: Callable[[float], "asyncio.Future[None]"] | None = None,
+    ) -> None:
+        self._engine = engine
+        self._hasher = hasher
+        self._access_token_ttl_seconds = access_token_ttl_seconds
+        self._failed_login_tracker = failed_login_tracker or FailedLoginTracker()
+        self._now = clock or (lambda: datetime.now(timezone.utc))
+        self._sleep = sleep or asyncio.sleep
+        self._decoy_hash: str | None = None
+        self._decoy_hash_lock = asyncio.Lock()
+
+    async def aclose(self) -> None:
+        """Libera el motor de base de datos. Uso: apagado del proceso y pruebas."""
+        await self._engine.dispose()
+
+    async def _reference_hash(self) -> str:
+        """Cadena PHC de referencia para R3, calculada una sola vez (ver docstring del módulo)."""
+        if self._decoy_hash is not None:
+            return self._decoy_hash
+        async with self._decoy_hash_lock:
+            if self._decoy_hash is None:
+                self._decoy_hash = await self._hasher.hash(secrets.token_urlsafe(32))
+        return self._decoy_hash
+
+    async def attempt_login(self, credentials: LoginCredentials) -> LoginResult:
+        """Punto de entrada único: nunca deja escapar por qué falló un intento."""
+        try:
+            return await self._attempt_login(credentials)
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo completar el login: la base de datos no respondió."
+            ) from exc
+
+    async def _attempt_login(self, credentials: LoginCredentials) -> LoginResult:
+        username = credentials.username.strip()
+
+        async with self._engine.connect() as connection:
+            row = (
+                await connection.execute(_SELECT_USER_BY_USERNAME_SQL, {"username": username})
+            ).mappings().first()
+
+        if row is None:
+            # R3: se verifica igual, contra una cadena de referencia, y se
+            # descarta el resultado. Nunca se decide por la existencia de la
+            # fila antes de terminar el hashing.
+            await self._hasher.verify(credentials.password, await self._reference_hash())
+            return await self._reject(username)
+
+        password_matches = await self._hasher.verify(credentials.password, row["password_hash"])
+        account_is_active = row["status"] == "active"
+
+        if not (password_matches and account_is_active):
+            return await self._reject(username)
+
+        # Rehash en línea (ADR-0006 §4): solo en el mismo login correcto.
+        if self._hasher.needs_rehash(row["password_hash"]):
+            await self._rehash_password(row["id"], credentials.password)
+
+        self._failed_login_tracker.reset(username)
+        session = await self._issue_session(row, credentials)
+        return LoginSuccess(
+            user=AuthenticatedUser(
+                id=row["id"], username=row["username"], display_name=row["display_name"]
+            ),
+            session=session,
+        )
+
+    async def _reject(self, username: str) -> LoginFailed:
+        failure_count = self._failed_login_tracker.record_failure(username)
+        delay = progressive_delay_seconds(failure_count)
+        if delay > 0:
+            await self._sleep(delay)
+        return LoginFailed()
+
+    async def _rehash_password(self, user_id: uuid.UUID, password: str) -> None:
+        new_hash = await self._hasher.hash(password)
+        async with self._engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    _UPDATE_PASSWORD_HASH_SQL,
+                    {"password_hash": new_hash, "now": self._now(), "id": user_id},
+                )
+
+    async def _issue_session(self, row: object, credentials: LoginCredentials) -> IssuedSession:
+        access_token = generate_access_token()
+        access_token_hash = hash_access_token(access_token)
+        session_id = uuid.uuid4()
+        now = self._now()
+        expires_at = now + timedelta(seconds=self._access_token_ttl_seconds)
+
+        async with self._engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    _INSERT_SESSION_SQL,
+                    {
+                        "id": session_id,
+                        "user_id": row["id"],
+                        "access_token_hash": access_token_hash,
+                        "access_token_expires_at": expires_at,
+                        "device_name": credentials.device_name,
+                        "platform": credentials.platform,
+                        "remember_device": credentials.remember_device,
+                        "now": now,
+                    },
+                )
+        return IssuedSession(
+            session_id=session_id,
+            access_token=access_token,
+            expires_in=self._access_token_ttl_seconds,
+        )

@@ -33,6 +33,10 @@ MINIMUM_CLIENT_VERSION_ENV = f"{_ENV_PREFIX}MINIMUM_CLIENT_VERSION"
 SERVER_NAME_ENV = f"{_ENV_PREFIX}SERVER_NAME"
 _DEFAULT_MINIMUM_CLIENT_VERSION = "0.1.0"
 
+# Config del login (M3 §3.2, ADR-0006 §5): TTL del access token opaco.
+ACCESS_TOKEN_TTL_SECONDS_ENV = f"{_ENV_PREFIX}ACCESS_TOKEN_TTL_SECONDS"
+_DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.
@@ -274,4 +278,25 @@ def load_handshake_settings() -> HandshakeSettings:
             MINIMUM_CLIENT_VERSION_ENV, _DEFAULT_MINIMUM_CLIENT_VERSION
         ),
         server_name=os.environ.get(SERVER_NAME_ENV) or None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AccessTokenSettings:
+    """TTL del access token opaco emitido por `POST /api/v1/auth/login` (M3 §3.2).
+
+    Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
+    no depende de que las credenciales de base de datos estén configuradas.
+    """
+
+    ttl_seconds: int
+
+
+def load_access_token_settings() -> AccessTokenSettings:
+    """Construye `AccessTokenSettings`, cargando `.env` antes si hace falta."""
+    load_dotenv_into_environ()
+    return AccessTokenSettings(
+        ttl_seconds=int(
+            _optional(ACCESS_TOKEN_TTL_SECONDS_ENV, str(_DEFAULT_ACCESS_TOKEN_TTL_SECONDS))
+        )
     )
