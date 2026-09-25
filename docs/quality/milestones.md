@@ -252,16 +252,17 @@ estado para que la interfaz pueda usarlo el día que se decida.
 ## M3 — Login (primera credencial persistente)
 
 ```
-status               READY_FOR_OWNER_TEST
+status               COMPLETE
 automated_tests      PASS   (203 MeloraServer · 499 MeloraClient · 7 en vivo
                              cliente↔servidor; sin omisiones en ningún orden)
 code_review          PASS   (9 hallazgos: 4 medios y 5 bajos, todos corregidos)
 security_review      PASS   (4 hallazgos; el alto era un oráculo de existencia
                              de cuenta por temporización, medido y cerrado)
-manual_acceptance    PENDIENTE  (docs/specifications/m3-owner-test-package.md;
+manual_acceptance    PASS   (docs/specifications/m3-owner-test-package.md;
                              los 18 casos de infraestructura los ejecuté yo,
-                             §B. La parte del owner son cuatro, en la app.)
-owner_approval       PENDIENTE
+                             §B. La parte del owner son cuatro, en la app.
+                             Ejecutados por el owner el 2026-09-25: correctos.)
+owner_approval       APPROVED  (2026-09-25)
 known_issues         1. La sesión dura 15 min y nada la renueva; sin efecto en
                         M3 porque ningún endpoint exige el token. M4.
                      2. Desactivar una cuenta no invalida su sesión. M4 debe
