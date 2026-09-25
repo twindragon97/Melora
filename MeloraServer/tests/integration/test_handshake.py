@@ -126,9 +126,15 @@ async def test_request_id_header_is_always_present(monkeypatch: pytest.MonkeyPat
     assert response.headers.get(REQUEST_ID_HEADER)
 
 
-async def test_request_id_is_reused_when_provided_by_the_caller(
+async def test_request_id_is_always_generated_by_the_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A5: el servidor nunca deja que el llamante elija el `X-Request-Id`
+    que correlaciona sus peticiones con el log -- si lo hiciera, un anónimo
+    podría repetir el mismo valor en miles de peticiones distintas y el log
+    dejaría de atribuir unívocamente. Antes de A5, este valor se reflejaba
+    tal cual en la respuesta.
+    """
     _clear_handshake_env(monkeypatch)
     app = create_app()
 
@@ -137,7 +143,28 @@ async def test_request_id_is_reused_when_provided_by_the_caller(
             "/api/v1/server", headers={REQUEST_ID_HEADER: "test-correlation-id-123"}
         )
 
-    assert response.headers[REQUEST_ID_HEADER] == "test-correlation-id-123"
+    assert response.headers[REQUEST_ID_HEADER] != "test-correlation-id-123"
+
+
+async def test_request_id_is_stable_shape_regardless_of_caller_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dos peticiones con el mismo `X-Request-Id` entrante deben obtener
+    identificadores distintos: el servidor genera uno por petición, no lo
+    memoriza por el valor entrante.
+    """
+    _clear_handshake_env(monkeypatch)
+    app = create_app()
+
+    async with _client(app) as client:
+        first = await client.get(
+            "/api/v1/server", headers={REQUEST_ID_HEADER: "repeated-value"}
+        )
+        second = await client.get(
+            "/api/v1/server", headers={REQUEST_ID_HEADER: "repeated-value"}
+        )
+
+    assert first.headers[REQUEST_ID_HEADER] != second.headers[REQUEST_ID_HEADER]
 
 
 async def test_rate_limit_blocks_the_61st_request_within_a_minute(

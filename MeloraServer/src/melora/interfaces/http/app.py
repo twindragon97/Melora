@@ -26,7 +26,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.health import router as health_router
-from melora.interfaces.http.routes.server import router as server_router
+from melora.interfaces.http.routes.server import build_server_router
 from melora.platform.config import load_handshake_settings
 
 # ADR-0011 §6 (misma tabla, heredada de ADR-0006 §11 para el liveness):
@@ -54,12 +54,28 @@ def create_app() -> FastAPI:
     # parámetros y esquemas. Además son rutas de infraestructura, así que
     # AT-4 no las vigila: dejarlas encendidas sería superficie que crece sin
     # que nada la mire.
-    app = FastAPI(title="Melora", docs_url=None, redoc_url=None, openapi_url=None)
+    #
+    # `redirect_slashes=False` (revisión de código de M2, A6 punto 1): por
+    # defecto, Starlette responde a `GET /api/v1/server/` con un `307` cuyo
+    # `Location` se construye a partir del `Host` de la petición entrante, y
+    # esa ruta con barra final no la cubre ninguna regla de límite de
+    # peticiones (las reglas son por ruta exacta). Con esto desactivado, una
+    # ruta con barra final que no coincide con ninguna registrada es un `404`
+    # en `problem+json`, como cualquier otra ruta inexistente.
+    app = FastAPI(
+        title="Melora",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        redirect_slashes=False,
+    )
     app.include_router(health_router)
-    app.include_router(server_router)
-    install_error_handlers(app)
 
+    # Resuelto una sola vez aquí, no en cada petición (revisión de código de
+    # M2, A6 punto 2): ver el docstring de `routes/server.py:build_server_router`.
     handshake_settings = load_handshake_settings()
+    app.include_router(build_server_router(handshake_settings))
+    install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
     # la última añadida queda más externa. Se añaden la puerta de versión y
     # el límite de peticiones primero (más internas) y las cabeceras base

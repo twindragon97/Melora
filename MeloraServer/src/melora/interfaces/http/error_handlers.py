@@ -33,6 +33,27 @@ logger = logging.getLogger(__name__)
 
 _API_VERSION_PREFIX_PATTERN = re.compile(r"^/api/v(?P<major>\d+)(?:/|$)")
 
+# Texto fijo por código de estado para la red de seguridad de
+# `HTTPException` (A7): el mensaje de `exc.detail` nunca llega al cuerpo de
+# la respuesta, solo al log. Cubre los códigos que un endpoint de dominio
+# levantaría de forma más probable (autenticación/autorización llegan en
+# milestones posteriores); cualquier otro cae en `_DEFAULT_HTTP_EXCEPTION_MESSAGE`.
+_GENERIC_HTTP_EXCEPTION_MESSAGES: dict[int, tuple[str, str]] = {
+    400: ("Solicitud incorrecta", "La petición no es válida."),
+    401: ("No autenticado", "Se requiere autenticación para acceder a este recurso."),
+    403: ("Prohibido", "No tienes permiso para acceder a este recurso."),
+    409: ("Conflicto", "La petición entra en conflicto con el estado actual del recurso."),
+    500: ("Error interno", "Ha ocurrido un error inesperado."),
+}
+_DEFAULT_HTTP_EXCEPTION_MESSAGE: tuple[str, str] = (
+    "Error de petición",
+    "No se pudo procesar la petición.",
+)
+
+
+def _generic_http_exception_message(status_code: int) -> tuple[str, str]:
+    return _GENERIC_HTTP_EXCEPTION_MESSAGES.get(status_code, _DEFAULT_HTTP_EXCEPTION_MESSAGE)
+
 
 def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
@@ -85,10 +106,23 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
     # (no hay autenticación todavía). Esta rama es la red de seguridad para
     # que, si alguno lo hiciera más adelante, la respuesta siga saliendo en
     # `problem+json` en vez de colarse con la forma por defecto de Starlette.
-    detail = exc.detail if isinstance(exc.detail, str) else "Error de petición."
+    #
+    # `title`/`detail` son texto fijo por código de estado (revisión de
+    # código de M2, A7): antes se hacía `title=detail` con `exc.detail` sin
+    # filtrar, así que el primer `HTTPException(500, f"...{secreto}...")` de
+    # M3 habría publicado ese mensaje entero, contra ADR-0011 §2 ("nunca
+    # secretos en `title`, `detail` ni `errors`). El mensaje original solo va
+    # al log, junto al `request_id` para poder correlacionarlo.
+    logger.info(
+        "HTTPException genérica status=%s detail=%r (request_id=%s)",
+        exc.status_code,
+        exc.detail,
+        _request_id(request),
+    )
+    title, detail = _generic_http_exception_message(exc.status_code)
     return problem_response(
         status_code=exc.status_code,
-        title=detail,
+        title=title,
         code="http_error",
         detail=detail,
         request_id=_request_id(request),

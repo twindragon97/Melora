@@ -131,16 +131,18 @@ ninguna omitida.
 ## M2 — Handshake (primera vertical slice)
 
 ```
-status               IN_PROGRESS  (parado el 2026-09-24 por el owner, a mitad
-                     de las correcciones de revisión; retomar por la PARTE A5
-                     de la lista de correcciones, ver abajo)
-automated_tests      PASS   (89 MeloraServer · 431 MeloraClient · 3 en vivo
-                             cliente↔servidor, `MeloraClient/test_live/`)
-code_review          BLOCK  (1 alto, 4 medios, 4 bajos; el alto y dos medios
-                             ya corregidos)
-security_review      FAIL   (2 must-fix, los dos reproducidos ejecutando
-                             código; **los dos ya corregidos y verificados
-                             contra el contenedor**)
+status               READY_FOR_OWNER_TEST  (falta redactar el OWNER TEST
+                     PACKAGE; el código está cerrado)
+automated_tests      PASS   (97 MeloraServer · 470 MeloraClient · 3 en vivo
+                             cliente↔servidor, `MeloraClient/test_live/`;
+                             sin omisiones en ningún orden de ejecución)
+code_review          PASS   (9 hallazgos: 1 alto, 4 medios, 4 bajos. Todos
+                             corregidos. El alto dejaba la pantalla de
+                             conexión colgada sin recuperación.)
+security_review      PASS   (8 hallazgos, 2 de ellos *must-fix* reproducidos
+                             ejecutando código contra el servidor vivo. Todos
+                             corregidos y verificados contra el contenedor
+                             reconstruido.)
 manual_acceptance    PENDIENTE — falta redactar el OWNER TEST PACKAGE
 owner_approval       PENDIENTE
 ```
@@ -173,46 +175,45 @@ contenido está resumido aquí para poder retomarla sin ella.
   decisión la sostiene el código, no un default.
 - **A4** — las respuestas 500 salían sin `X-Request-Id` ni `Cache-Control`.
 
-**Pendientes (servidor):**
+**Pendientes:** ninguna. Las cuatro restantes del servidor (A5..A8) y las
+siete del cliente (B1..B7) se aplicaron el 2026-09-25 y están verificadas.
 
-- **A5** — generar siempre el `X-Request-Id` en el servidor y registrar el del
-  cliente aparte como `client_request_id`; hoy lo elige el llamante, que puede
-  repetirlo y romper la atribución del log. Actualizar §2.2 de
-  `m2-handshake.md`, que describe el comportamiento viejo.
-- **A6** — desactivar la redirección por barra final (`/api/v1/server/` devuelve
-  un `307` con `Location` construido desde el `Host` entrante, y esa ruta no la
-  cubre ninguna regla de límite); resolver la configuración del handshake una
-  sola vez al arrancar en vez de leer `.env` en cada petición anónima; quitar la
-  cabecera `server`.
-- **A7** — la rama genérica de `HTTPException` refleja su mensaje en `title` y
-  `detail`; hoy inalcanzable, pero publicaría lo que lleve el primer
-  `HTTPException` de M3 (ADR-0011 §2 prohíbe secretos ahí).
-- **A8** — alinear `m2-handshake.md` §2.4 con el código (`422`, no `400`) y
-  emitir `retry_after_s` al menos en el 429.
+**Servidor, segunda tanda:**
 
-**Pendientes (cliente), ninguna empezada:**
+- **A5** — el `X-Request-Id` lo elegía quien llamaba, que podía repetirlo miles
+  de veces y romper la atribución del log. Ahora lo genera siempre el servidor
+  y el del cliente se registra aparte como `client_request_id`. Comprobado en
+  vivo: dos peticiones con el mismo identificador entrante reciben dos
+  distintos.
+- **A6** — `/api/v1/server/` devolvía un `307` con `Location` construido desde
+  el `Host` entrante y sin cubrir por ninguna regla de límite; ahora es un
+  `404`, comprobado con `Host: evil.example`. La configuración del handshake se
+  resuelve una vez al arrancar, en vez de leer `.env` en cada petición anónima.
+  La cabecera `server` ya no se envía.
+- **A7** — la rama genérica de `HTTPException` reflejaba su mensaje en `title`
+  y `detail`; ahora hay texto fijo por código de estado y el mensaje va solo al
+  log.
+- **A8** — §2.4 de `m2-handshake.md` alineada con el código (`422`, no `400`) y
+  `retry_after_s` emitido en el 429.
 
-- **B1 (ALTA)** — `HandshakeResponse.fromJson` **lanza** con un campo conocido de
-  tipo inesperado (`'product_id': 123` → `type 'int' is not a subtype of type
-  'String?'`); la excepción escapa y deja la pantalla colgada en `checking`, con
-  el botón deshabilitado y sin recuperación salvo reiniciar la app. Reproducido
-  dos veces. Hace falta comprobación de tipo en vez de `as`, un `catch` de
-  último recurso en `fetchHandshake`, y que `connect` no pueda quedarse en
-  `checking` pase lo que pase.
-- **B2** — la prueba que confina `dio` busca la cadena `package:dio`, así que un
-  `export` dentro del directorio exento, o un `HttpClient` de `dart:io` en
-  `features/`, la eluden. Vigila la letra, no el invariante.
-- **B3** — el SemVer del cliente ignora prerelease y acepta `01`; el del
-  servidor no. Latente hasta que la versión deje de ser `0.1.0`.
-- **B4** — `api.version_unsupported` va a `serverError` y debería ir a
-  `incompatible`.
-- **B5** — `serverFeatures` se parsea y no se guarda en el estado.
-- **B6** — `dio` sigue redirecciones por defecto: un `302` a `http://` haría
-  viajar la petición en claro mientras la interfaz sigue diciendo que la
-  conexión es segura. Hoy no viaja ningún secreto, pero es el cliente HTTP de
-  toda la app y M4 le añade `Authorization`.
-- **B7** — sin tope de tamaño en la respuesta: un host hostil puede agotar la
-  memoria del cliente.
+**Cliente:**
+
+- **B1 (alto)** — `HandshakeResponse.fromJson` lanzaba con un campo conocido de
+  tipo inesperado y la excepción escapaba hasta dejar la pantalla colgada en
+  `checking`, sin recuperación salvo reiniciar la app. Corregido en las tres
+  capas (comprobación de tipo, `catch` de último recurso, y `connect` que no
+  puede quedarse en `checking`). Verificado con seis campos mal tipados a la
+  vez: ninguno lanza y los valores por defecto caen del lado seguro.
+- **B6** — `dio` **sí** seguía redirecciones, confirmado con un doble de
+  transporte y no deducido de la documentación: un `302` a `http://` habría
+  hecho viajar la petición en claro con la interfaz mostrando conexión segura.
+- **B2** — la prueba que confinaba `dio` buscaba la cadena `package:dio`, así
+  que un `export` dentro del directorio exento o un cliente HTTP distinto en
+  `features/` la eludían. Ahora vigila el invariante, con un caso negativo por
+  cada evasión.
+- **B3, B4, B5, B7** — SemVer del cliente alineado con el del servidor;
+  `api.version_unsupported` mapeado a `incompatible`; `server_features`
+  llevado al estado; y tope de tamaño en la respuesta del handshake.
 
 ### Pregunta pendiente para el owner
 

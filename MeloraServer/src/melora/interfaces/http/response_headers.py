@@ -46,11 +46,14 @@ interior en un grupo de tareas.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-Id"
 
@@ -71,7 +74,7 @@ def _is_acceptable(candidate: str) -> bool:
 
 
 class ResponseHeadersMiddleware:
-    """Genera/reutiliza `X-Request-Id` y fija `Cache-Control: private` por defecto."""
+    """Genera siempre `X-Request-Id` y fija `Cache-Control: private` por defecto."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -81,8 +84,12 @@ class ResponseHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # El servidor genera siempre su propio `X-Request-Id` (A5): quien
+        # llama no elige el identificador que correlaciona su petición con
+        # el log. Un valor entrante aceptable se guarda aparte, nunca
+        # sustituye al generado aquí.
         incoming = Headers(scope=scope).get(REQUEST_ID_HEADER, "").strip()
-        request_id = incoming if _is_acceptable(incoming) else str(uuid.uuid4())
+        request_id = str(uuid.uuid4())
         # `scope["state"]` es el diccionario que respalda `Request.state`
         # (Starlette lo lee con `scope.setdefault("state", {})`): escribirlo
         # aquí, antes de llamar al resto de la pila, es lo que hace que
@@ -90,6 +97,13 @@ class ResponseHeadersMiddleware:
         # `client_version_gate.py` y `error_handlers.py`.
         state: dict[str, Any] = scope.setdefault("state", {})
         state["request_id"] = request_id
+        if _is_acceptable(incoming):
+            state["client_request_id"] = incoming
+            logger.info(
+                "client_request_id=%s correlacionado con request_id=%s",
+                incoming,
+                request_id,
+            )
 
         async def send_with_base_headers(message: Message) -> None:
             if message["type"] == "http.response.start":

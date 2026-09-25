@@ -66,9 +66,13 @@ actividad (D-23). La superficie pública no revela contenido ni uso.
 
 De respuesta, en toda respuesta del servidor y no solo en esta ruta:
 
-- `X-Request-Id` — siempre. Se toma del `X-Request-Id` entrante si viene y es
-  aceptable, y si no se genera. Es lo que correlaciona un `problem+json` con la
-  línea del log.
+- `X-Request-Id` — siempre. **Lo genera el servidor**, nunca el que llama: si
+  el cliente lo eligiera, podría repetir el mismo valor en miles de peticiones
+  distintas y el log dejaría de atribuir unívocamente (revisión de seguridad
+  de M2, A5). Si viene un `X-Request-Id` entrante aceptable, se registra
+  aparte en el log como `client_request_id`, pero nunca sustituye al generado
+  por el servidor. Es lo que correlaciona un `problem+json` con la línea del
+  log.
 - `Cache-Control: private` por defecto.
 - `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` en las rutas
   limitadas.
@@ -103,7 +107,10 @@ ADR-0011 §2. **`code` es el contrato**, `detail` es texto neutro de
 diagnóstico. Nunca secretos en ningún campo.
 
 Códigos que M2 puede emitir: `rate_limited` (429), `client.too_old` (426),
-`api.version_unsupported` (404), `validation_error` (400).
+`api.version_unsupported` (404), `validation_error` (422). El `422` es el que
+produce FastAPI para un error de validación de petición y ADR-0011 §2 lo
+admite igual que el `400` (`400` validación, `422` semántica); el código no
+cambia, era esta especificación la que decía `400` de más.
 
 ### 2.5 Puerta de versión de cliente
 

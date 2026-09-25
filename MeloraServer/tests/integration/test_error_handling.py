@@ -11,13 +11,14 @@ tiene todavía, así que se montan aquí, solo para estas pruebas, igual que
 from __future__ import annotations
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 
 _VALIDATION_PROBE_PATH = "/api/v1/_test/validation-probe"
 _CRASH_PROBE_PATH = "/api/v1/_test/crash-probe"
+_HTTP_EXCEPTION_PROBE_PATH = "/api/v1/_test/http-exception-probe"
 _SECRET_SENTINEL = "conn-string://melora_owner:s3cr3t@internal-host/db"
 
 
@@ -41,6 +42,18 @@ def _mount_crash_probe_route(app: object) -> None:
     app.include_router(router)
 
 
+def _mount_http_exception_probe_route(app: object) -> None:
+    router = APIRouter()
+
+    @router.get(_HTTP_EXCEPTION_PROBE_PATH)
+    async def _probe() -> dict[str, bool]:  # pragma: no cover - siempre levanta
+        raise HTTPException(
+            status_code=401, detail=f"credencial rechazada: {_SECRET_SENTINEL}"
+        )
+
+    app.include_router(router)
+
+
 def _client(app: object) -> httpx.AsyncClient:
     transport = httpx.ASGITransport(app=app)
     return httpx.AsyncClient(transport=transport, base_url="http://testserver")
@@ -59,6 +72,27 @@ async def test_unmatched_route_is_problem_json_not_found() -> None:
     assert body["request_id"]
 
 
+async def test_trailing_slash_is_404_not_a_redirect() -> None:
+    """A6 punto 1: por defecto, Starlette responde a una ruta registrada sin
+    barra final, pedida con barra final, con un `307` cuyo `Location` se
+    construye a partir del `Host` de la petición entrante -- `Host:
+    evil.example` produce `location: http://evil.example/api/v1/server` -- y
+    esa ruta con barra no la cubre ninguna regla de límite de peticiones.
+    `redirect_slashes=False` la convierte en un `404` corriente.
+    """
+    app = create_app()
+
+    async with _client(app) as client:
+        response = await client.get(
+            "/api/v1/server/", headers={"Host": "evil.example"}
+        )
+
+    assert response.status_code == 404
+    assert "location" not in response.headers
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "not_found"
+
+
 async def test_method_not_allowed_is_problem_json() -> None:
     app = create_app()
 
@@ -68,6 +102,28 @@ async def test_method_not_allowed_is_problem_json() -> None:
     assert response.status_code == 405
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["code"] == "method_not_allowed"
+
+
+async def test_generic_http_exception_never_reflects_its_own_message() -> None:
+    """A7: la rama genérica de `HTTPException` hacía `title=detail` y
+    `detail=exc.detail`, así que publicaba el mensaje entero -- contra
+    ADR-0011 §2 ("nunca secretos en `title`, `detail` ni `errors`"). Hoy
+    ningún endpoint de M2 la alcanza; esta ruta de sondeo simula el primer
+    `HTTPException` con datos sensibles que llegará en M3.
+    """
+    app = create_app()
+    _mount_http_exception_probe_route(app)
+
+    async with _client(app) as client:
+        response = await client.get(_HTTP_EXCEPTION_PROBE_PATH)
+
+    assert response.status_code == 401
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "http_error"
+    assert _SECRET_SENTINEL not in response.text
+    assert "credencial rechazada" not in response.text
+    assert body["title"] and body["detail"]
 
 
 async def test_unsupported_api_major_is_404_with_stable_code_and_supported_version_in_detail() -> None:
