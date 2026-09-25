@@ -221,7 +221,7 @@ convierte en propiedad comprobada, no en afirmación:
 
 - Toda ruta declarada que **no** esté en `interfaces/http/public_endpoints.py`
   debe depender de `require_session`.
-- **Prueba de arquitectura AT-5** (nueva): recorre las rutas registradas en la
+- **Prueba de arquitectura AT-6** (nueva): recorre las rutas registradas en la
   aplicación, resta la lista pública y falla la build si alguna carece de la
   dependencia. Sin esta prueba, "el router deniega por defecto" es una frase de
   documento; con ella, olvidarse del Bearer en un endpoint nuevo rompe CI.
@@ -825,7 +825,7 @@ Sigue vivo, y hay que decirlo: los `permissions` de demostración (M5), el
 3. **Servidor — validación**: `require_session`, los seis rechazos de §3.2
    —**con prueba explícita de la deuda 1**: cuenta desactivada ⇒ `401` en la
    siguiente petición—, `last_seen_at` con estrangulamiento, prueba de
-   arquitectura AT-5 y registro de `/auth/refresh` en `public_endpoints.py`.
+   arquitectura AT-6 y registro de `/auth/refresh` en `public_endpoints.py`.
 4. **Servidor — refresh**: rotación atómica, ventana de gracia, detección de
    reutilización, revocación de familia y log de seguridad. Con las tres
    pruebas de falso positivo de §4.5 y una prueba de concurrencia real contra

@@ -84,6 +84,9 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
         "id", "user_id", "access_token_hash", "access_token_expires_at",
         "device_name", "platform", "remember_device", "created_at",
         "last_seen_at", "revoked_at", "revoke_reason", "reauth_at",
+        # M4 §2.1 (migración 0004_sessions): cuándo muere la sesión entera
+        # (no solo el access token) y el tope duro fijado al iniciar sesión.
+        "expires_at", "absolute_expires_at",
     }
 
 

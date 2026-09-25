@@ -37,6 +37,11 @@ _DEFAULT_MINIMUM_CLIENT_VERSION = "0.1.0"
 ACCESS_TOKEN_TTL_SECONDS_ENV = f"{_ENV_PREFIX}ACCESS_TOKEN_TTL_SECONDS"
 _DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
 
+# Config de la validación de sesión (M4 §3.4): como mucho una escritura de
+# `last_seen_at` cada N segundos por sesión.
+SESSION_LAST_SEEN_THROTTLE_SECONDS_ENV = f"{_ENV_PREFIX}SESSION_LAST_SEEN_THROTTLE_SECONDS"
+_DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.
@@ -328,5 +333,31 @@ def load_access_token_settings() -> AccessTokenSettings:
             ACCESS_TOKEN_TTL_SECONDS_ENV,
             _optional(ACCESS_TOKEN_TTL_SECONDS_ENV, str(_DEFAULT_ACCESS_TOKEN_TTL_SECONDS)),
             minimum=1,
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SessionValidationSettings:
+    """Config de `require_session` (M4 §3.4).
+
+    Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
+    no depende de que las credenciales de base de datos estén configuradas.
+    """
+
+    last_seen_throttle_seconds: int
+
+
+def load_session_validation_settings() -> SessionValidationSettings:
+    """Construye `SessionValidationSettings`, cargando `.env` antes si hace falta."""
+    load_dotenv_into_environ()
+    return SessionValidationSettings(
+        last_seen_throttle_seconds=parse_int_env(
+            SESSION_LAST_SEEN_THROTTLE_SECONDS_ENV,
+            _optional(
+                SESSION_LAST_SEEN_THROTTLE_SECONDS_ENV,
+                str(_DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS),
+            ),
+            minimum=0,
         )
     )

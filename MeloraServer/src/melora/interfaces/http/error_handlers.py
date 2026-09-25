@@ -25,11 +25,20 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
+from melora.interfaces.http.authentication import (
+    SessionAuthenticationError,
+    SessionValidationUnavailableError,
+)
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.interfaces.http.routes.server import API_VERSION
 
 logger = logging.getLogger(__name__)
+
+# M4 §3.3: igual que el login (M3 §3.3), un fallo de base de datos al
+# validar la sesión es `503`, nunca un veredicto sobre la credencial.
+_SESSION_VALIDATION_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 _API_VERSION_PREFIX_PATTERN = re.compile(r"^/api/v(?P<major>\d+)(?:/|$)")
 
@@ -144,6 +153,44 @@ async def _handle_validation_error(request: Request, exc: RequestValidationError
     )
 
 
+async def _handle_session_authentication_error(
+    request: Request, exc: SessionAuthenticationError
+) -> Response:
+    """M4 §3.2: los seis rechazos de `require_session`, traducidos a `401`.
+
+    `detail` es texto neutro: `exc.code` ya es el contrato (ADR-0011 §2) que
+    distingue token ausente, inválido, caducado o sesión terminada; no hay
+    nada más que decir sin arriesgar divulgación (§3.2, por qué los tres
+    motivos de "sesión terminada" comparten un único `code`).
+    """
+    return problem_response(
+        status_code=401,
+        title="No autenticado",
+        code=exc.code,
+        detail="La sesión no es válida o ha terminado.",
+        request_id=_request_id(request),
+    )
+
+
+async def _handle_session_validation_unavailable(
+    request: Request, exc: SessionValidationUnavailableError
+) -> Response:
+    logger.error(
+        "auth.require_session: base de datos no disponible (request_id=%s)",
+        _request_id(request),
+    )
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo validar la sesión: la base de datos no está disponible.",
+        request_id=_request_id(request),
+        retry_after_s=_SESSION_VALIDATION_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(_SESSION_VALIDATION_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
 async def _handle_unexpected_exception(request: Request, exc: Exception) -> Response:
     # El tipo y la traza se registran en el log del servidor junto al
     # `request_id`; el cuerpo de la respuesta nunca los lleva
@@ -199,4 +246,8 @@ def install_error_handlers(app: FastAPI) -> None:
     """
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(SessionAuthenticationError, _handle_session_authentication_error)
+    app.add_exception_handler(
+        SessionValidationUnavailableError, _handle_session_validation_unavailable
+    )
     app.add_exception_handler(Exception, _handle_unexpected_exception)

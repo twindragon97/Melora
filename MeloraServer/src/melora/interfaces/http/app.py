@@ -1,29 +1,38 @@
 """Fábrica de la aplicación FastAPI.
 
-Desde M3, los routers son `/healthz`, el handshake público
+Desde M4, los routers son `/healthz`, el handshake público
 `GET /api/v1/server` (ADR-0011 §5 y §6) y `POST /api/v1/auth/login`
-(`docs/specifications/m3-login.md` §3). El resto de endpoints llega en
-milestones posteriores. AT-1..AT-3 (confinamiento
-de importaciones) están en `tests/architecture/`; AT-4 (declaración de
-capacidad por ruta) se aplica aquí mismo, al construir la aplicación, además
-de en su propia prueba. AT-5 (caso de uso por módulo sin cliente HTTP) no
-tiene todavía nada que ejercitar: no existen módulos de dominio hasta que
-llegue el primer caso de uso real.
+(`docs/specifications/m3-login.md` §3); ninguno exige sesión, porque los tres
+están en la lista pública cerrada. El resto de endpoints llega en milestones
+posteriores. AT-1..AT-3 (confinamiento de importaciones) están en
+`tests/architecture/`; AT-4 (declaración de capacidad por ruta) y la nueva
+comprobación de sesión de M4 se aplican aquí mismo, al construir la
+aplicación, además de en sus propias pruebas.
 
-La comprobación de AT-4 en `create_app()` es puntual, no un invariante
-permanente del proceso (re-auditoría de seguridad, S7): una ruta añadida a
-`app.routes` después de que esta función devuelva no pasa por aquí, y un
-middleware que responda directamente a una petición no es una ruta y queda
-fuera de su alcance por diseño.
+**Numeración**: esta comprobación es **AT-6**. La especificación de M4 la
+llamó "AT-5", pero ADR-0010 §1.5 ya tenía ese número asignado a otra prueba
+distinta -- "un caso de uso representativo por módulo sin cliente HTTP" --
+que sigue sin escribirse y está registrada como deuda desde M1. El ADR manda
+sobre la numeración de las pruebas de arquitectura, así que la nueva toma el
+siguiente número libre y AT-5 queda reservada para lo que el ADR dice.
+Renumerado el 2026-09-25, con la especificación de M4 corregida a la vez.
+
+La comprobación de AT-4 y la de sesión en `create_app()` son puntuales, no
+un invariante permanente del proceso (re-auditoría de seguridad, S7): una
+ruta añadida a `app.routes` después de que esta función devuelva no pasa por
+aquí, y un middleware que responda directamente a una petición no es una
+ruta y queda fuera de su alcance por diseño.
 """
 
 from __future__ import annotations
 
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
+from melora.identity.session_validation import SessionValidator
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
 from melora.interfaces.http.error_handlers import install_error_handlers
@@ -32,7 +41,14 @@ from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.server import build_server_router
-from melora.platform.config import Settings, load_access_token_settings, load_handshake_settings, load_settings
+from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
+from melora.platform.config import (
+    Settings,
+    load_access_token_settings,
+    load_handshake_settings,
+    load_session_validation_settings,
+    load_settings,
+)
 
 # ADR-0011 §6 (misma tabla, heredada de ADR-0006 §11 para el liveness):
 # 60/min por IP, tanto para el handshake como para `/healthz`. Cada ruta
@@ -59,17 +75,34 @@ _LOGIN_RATE_LIMIT = RateLimitRule(
 )
 
 
-def _build_login_service(settings: Settings) -> LoginService:
-    """Construye el `LoginService` de este proceso, con su propio motor de base
-    de datos (rol `melora_app`, igual que `api` en servicio) y su propio
-    hasher de Argon2id (mismo semáforo de concurrencia para todo el proceso).
+def _build_login_service(engine: AsyncEngine) -> LoginService:
+    """Construye el `LoginService` de este proceso, con su propio hasher de
+    Argon2id (mismo semáforo de concurrencia para todo el proceso).
+
+    Comparte `engine` con `_build_session_validator` (M4): las dos hablan con
+    las mismas tablas bajo el mismo rol `melora_app`, y un solo motor por
+    proceso es lo que hace que `app.state.login_service.aclose()` (patrón ya
+    usado por toda la suite de M3) cierre también el motor que usa
+    `require_session`, sin que cada prueba tenga que aprenderse un segundo
+    `aclose()`.
     """
     hasher = Argon2PasswordHasher(load_password_hashing_settings())
     access_token_settings = load_access_token_settings()
     return LoginService(
-        engine=create_app_engine(settings),
+        engine=engine,
         hasher=hasher,
         access_token_ttl_seconds=access_token_settings.ttl_seconds,
+    )
+
+
+def _build_session_validator(engine: AsyncEngine) -> SessionValidator:
+    """Construye el `SessionValidator` de este proceso (M4 §3.1), sobre el
+    mismo motor que `_build_login_service` (ver su docstring).
+    """
+    session_validation_settings = load_session_validation_settings()
+    return SessionValidator(
+        engine=engine,
+        last_seen_throttle_seconds=session_validation_settings.last_seen_throttle_seconds,
     )
 
 
@@ -107,12 +140,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # entorno del proceso, igual que hace `load_handshake_settings()` más
     # arriba. Las pruebas pasan un `Settings` ya construido (por ejemplo,
     # apuntando a `melora_ci`) para no depender de qué haya en `.env`.
-    login_service = _build_login_service(settings or load_settings())
+    #
+    # Un solo motor de base de datos para todo lo que sirve tráfico como
+    # `melora_app` (login, validación de sesión): ver el docstring de
+    # `_build_login_service`.
+    app_engine = create_app_engine(settings or load_settings())
+    login_service = _build_login_service(app_engine)
+    session_validator = _build_session_validator(app_engine)
     app.include_router(build_auth_router(login_service))
-    # Expuesto para que las pruebas puedan cerrar el motor de base de datos
+    # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`); ningún código
-    # de producción lo lee.
+    # de producción los lee.
     app.state.login_service = login_service
+    app.state.session_validator = session_validator
 
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
@@ -133,4 +173,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(ResponseHeadersMiddleware)
 
     assert_all_routes_declare_capability(app)
+    assert_all_routes_require_session(app)
     return app

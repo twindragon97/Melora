@@ -86,7 +86,14 @@ async def _truncate_identity_tables(settings: Settings) -> None:
     try:
         async with engine.connect() as connection:
             async with connection.begin():
-                await connection.execute(text("TRUNCATE session, app_user"))
+                # `refresh_token` (M4 §2.2) referencia `session` con una FK sin
+                # `ON DELETE CASCADE` hacia este `TRUNCATE`: Postgres exige que
+                # toda tabla dependiente se trunque en la misma sentencia (o
+                # `CASCADE`, que aquí truncaría más de lo que esta prueba
+                # controla). Se lista explícitamente en vez de usar `CASCADE`
+                # para que una tabla nueva con FK hacia `session` en el futuro
+                # vuelva a romper esta prueba en vez de vaciarse en silencio.
+                await connection.execute(text("TRUNCATE refresh_token, session, app_user"))
     finally:
         await engine.dispose()
 

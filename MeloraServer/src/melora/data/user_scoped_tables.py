@@ -12,6 +12,14 @@ real.
 `app_user` **no** entra: es la tabla de identidad, no una tabla *de* un
 usuario (igual que `user_tombstone`, que tampoco tiene `user_id`, ADR-0004
 §7).
+
+`refresh_token` (M4 §2.2) **tampoco** entra, y no es un olvido: su criterio
+de pertenencia es `session_id`, no `user_id` -- no tiene columna `user_id`
+en absoluto, ni siquiera indirecta, porque el borrado de un usuario ya le
+llega por la cascada `app_user -> session -> refresh_token`
+(`ON DELETE CASCADE` en las dos relaciones). El registro de este módulo
+declara columnas `user_id` (directas o por cadena de propiedad); una tabla
+sin ninguna no tiene nada que declarar aquí.
 """
 
 from __future__ import annotations
