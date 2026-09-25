@@ -28,49 +28,45 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 
 void main() {
-  test(
-    'una respuesta 3xx del handshake no se sigue: error de dominio, nunca '
-    'una petición al destino de Location',
-    () async {
-      final HttpServer server = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      final List<String> hitPaths = <String>[];
-      server.listen((HttpRequest request) async {
-        hitPaths.add(request.uri.path);
-        if (request.uri.path == '/api/v1/server') {
-          request.response.statusCode = 302;
-          // Un salto de esquema (a HTTP) o de host es justo lo que
-          // `detectSecurity` no puede ver: solo evalúa la URL que escribió
-          // el usuario, nunca la petición real que sale por la red.
-          request.response.headers.set(
-            'location',
-            'http://evil.example/api/v1/server',
-          );
-          await request.response.close();
-        } else {
-          request.response.statusCode = 200;
-          request.response.headers.contentType = ContentType.json;
-          request.response.write('{"ok":true}');
-          await request.response.close();
-        }
-      });
-      addTearDown(() => server.close(force: true));
+  test('una respuesta 3xx del handshake no se sigue: error de dominio, nunca '
+      'una petición al destino de Location', () async {
+    final HttpServer server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    final List<String> hitPaths = <String>[];
+    server.listen((HttpRequest request) async {
+      hitPaths.add(request.uri.path);
+      if (request.uri.path == '/api/v1/server') {
+        request.response.statusCode = 302;
+        // Un salto de esquema (a HTTP) o de host es justo lo que
+        // `detectSecurity` no puede ver: solo evalúa la URL que escribió
+        // el usuario, nunca la petición real que sale por la red.
+        request.response.headers.set(
+          'location',
+          'http://evil.example/api/v1/server',
+        );
+        await request.response.close();
+      } else {
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{"ok":true}');
+        await request.response.close();
+      }
+    });
+    addTearDown(() => server.close(force: true));
 
-      final DioHandshakeRepository repository = DioHandshakeRepository(
-        createMeloraDio(platformName: 'windows'),
-      );
-      final String baseUrl =
-          'http://${server.address.address}:${server.port}';
+    final DioHandshakeRepository repository = DioHandshakeRepository(
+      createMeloraDio(platformName: 'windows'),
+    );
+    final String baseUrl = 'http://${server.address.address}:${server.port}';
 
-      final HandshakeResult result = await repository.fetchHandshake(baseUrl);
+    final HandshakeResult result = await repository.fetchHandshake(baseUrl);
 
-      // Ni rastro de una segunda petición al destino de `Location`.
-      expect(hitPaths, <String>['/api/v1/server']);
-      expect(result.isSuccess, isFalse);
-      expect(result.error!.code, kApiErrorCodeNetwork);
-      expect(result.error!.status, 302);
-    },
-  );
+    // Ni rastro de una segunda petición al destino de `Location`.
+    expect(hitPaths, <String>['/api/v1/server']);
+    expect(result.isSuccess, isFalse);
+    expect(result.error!.code, kApiErrorCodeNetwork);
+    expect(result.error!.status, 302);
+  });
 }

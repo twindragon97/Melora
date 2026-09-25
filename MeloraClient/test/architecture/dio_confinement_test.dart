@@ -51,9 +51,7 @@ List<_Violation> _violationsIn(String normalizedPath, String content) {
     // Dentro del directorio exento, lo único que no vale es convertirlo en
     // una puerta trasera hacia el resto de la app.
     if (_dioReexportPattern.hasMatch(content)) {
-      return <_Violation>[
-        _Violation(normalizedPath, 'reexporta package:dio'),
-      ];
+      return <_Violation>[_Violation(normalizedPath, 'reexporta package:dio')];
     }
     return const <_Violation>[];
   }
@@ -82,9 +80,7 @@ List<_Violation> _scanLib() {
       continue;
     }
     final String normalizedPath = entity.path.replaceAll('\\', '/');
-    violations.addAll(
-      _violationsIn(normalizedPath, entity.readAsStringSync()),
-    );
+    violations.addAll(_violationsIn(normalizedPath, entity.readAsStringSync()));
   }
   return violations;
 }
@@ -107,18 +103,15 @@ void main() {
       expect(violations.single.reason, contains('reexporta'));
     });
 
-    test(
-      'reexportar package:dio con comillas dobles desde lib/data/api/ se '
-      'detecta',
-      () {
-        final List<_Violation> violations = _violationsIn(
-          'lib/data/api/leaky_export.dart',
-          'export "package:dio/dio.dart";\n',
-        );
-        expect(violations, hasLength(1));
-        expect(violations.single.reason, contains('reexporta'));
-      },
-    );
+    test('reexportar package:dio con comillas dobles desde lib/data/api/ se '
+        'detecta', () {
+      final List<_Violation> violations = _violationsIn(
+        'lib/data/api/leaky_export.dart',
+        'export "package:dio/dio.dart";\n',
+      );
+      expect(violations, hasLength(1));
+      expect(violations.single.reason, contains('reexporta'));
+    });
 
     test('importar package:dio fuera de lib/data/api/ se detecta', () {
       final List<_Violation> violations = _violationsIn(
@@ -150,17 +143,14 @@ void main() {
       },
     );
 
-    test(
-      'un HttpClient con espacio antes del paréntesis también se detecta '
-      '(la regla no depende del formato exacto)',
-      () {
-        final List<_Violation> violations = _violationsIn(
-          'lib/state/session_controller.dart',
-          'final client = HttpClient ();\n',
-        );
-        expect(violations, hasLength(1));
-      },
-    );
+    test('un HttpClient con espacio antes del paréntesis también se detecta '
+        '(la regla no depende del formato exacto)', () {
+      final List<_Violation> violations = _violationsIn(
+        'lib/state/session_controller.dart',
+        'final client = HttpClient ();\n',
+      );
+      expect(violations, hasLength(1));
+    });
   });
 
   group('sanidad: no hay falsos positivos', () {
@@ -174,28 +164,28 @@ void main() {
       );
     });
 
+    test('dart:io fuera de lib/data/api/ para algo que no sea HttpClient no '
+        'viola nada (LayoutResolver usa Platform.)', () {
+      expect(
+        _violationsIn(
+          'lib/app/layout_resolver.dart',
+          "import 'dart:io';\n\nfinal isAndroid = Platform.isAndroid;\n",
+        ),
+        isEmpty,
+      );
+    });
+
     test(
-      'dart:io fuera de lib/data/api/ para algo que no sea HttpClient no '
-      'viola nada (LayoutResolver usa Platform.)',
+      'mencionar "HttpClient" en un comentario, sin construirlo, no viola nada',
       () {
         expect(
           _violationsIn(
-            'lib/app/layout_resolver.dart',
-            "import 'dart:io';\n\nfinal isAndroid = Platform.isAndroid;\n",
+            'lib/state/session_controller.dart',
+            '// Este fichero nunca debe construir un HttpClient directamente.\n',
           ),
           isEmpty,
         );
       },
     );
-
-    test('mencionar "HttpClient" en un comentario, sin construirlo, no viola nada', () {
-      expect(
-        _violationsIn(
-          'lib/state/session_controller.dart',
-          '// Este fichero nunca debe construir un HttpClient directamente.\n',
-        ),
-        isEmpty,
-      );
-    });
   });
 }
