@@ -25,22 +25,26 @@ class HandshakeResponse {
     required this.serverFeatures,
   });
 
+  /// `json['x'] as String? ?? ''` **no** cae al valor por defecto cuando la
+  /// clave existe con un tipo distinto: en Dart, un `as` fallido lanza,
+  /// nunca produce `null` (B1, revisión M2, reproducido con
+  /// `{'product_id': 123, ...}` -> `type 'int' is not a subtype of type
+  /// 'String?'`). Por eso cada campo se comprueba con `is` en vez de `as`:
+  /// esta factory cumple lo que promete el docstring del fichero ("cae a un
+  /// valor por defecto en vez de lanzar") también cuando el campo existe
+  /// pero con el tipo equivocado, no solo cuando falta.
   factory HandshakeResponse.fromJson(Map<String, dynamic> json) {
     return HandshakeResponse(
-      productId: json['product_id'] as String? ?? '',
-      apiVersion: json['api_version'] as String? ?? '',
-      minimumClientVersion: json['minimum_client_version'] as String? ?? '',
+      productId: _stringOr(json['product_id'], ''),
+      apiVersion: _stringOr(json['api_version'], ''),
+      minimumClientVersion: _stringOr(json['minimum_client_version'], ''),
       // Campo opcional del contrato (§2.1): si el servidor no lo configuró,
       // la clave no aparece en absoluto. Cadena vacía, nunca `null`, para no
       // ensuciar `ServerInfo.serverName` (no nulo en el dominio) con casos
       // especiales.
-      serverName: json['server_name'] as String? ?? '',
-      authenticationRequired: json['authentication_required'] as bool? ?? true,
-      serverFeatures:
-          (json['server_features'] as List<dynamic>?)
-              ?.whereType<String>()
-              .toList(growable: false) ??
-          const <String>[],
+      serverName: _stringOr(json['server_name'], ''),
+      authenticationRequired: _boolOr(json['authentication_required'], true),
+      serverFeatures: _stringListOr(json['server_features'], const <String>[]),
     );
   }
 
@@ -50,4 +54,19 @@ class HandshakeResponse {
   final String serverName;
   final bool authenticationRequired;
   final List<String> serverFeatures;
+}
+
+String _stringOr(Object? value, String fallback) {
+  return value is String ? value : fallback;
+}
+
+bool _boolOr(Object? value, bool fallback) {
+  return value is bool ? value : fallback;
+}
+
+List<String> _stringListOr(Object? value, List<String> fallback) {
+  if (value is! List) {
+    return fallback;
+  }
+  return value.whereType<String>().toList(growable: false);
 }

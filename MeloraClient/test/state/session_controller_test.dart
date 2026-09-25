@@ -70,6 +70,27 @@ void main() {
       expect(state.server?.apiVersion, 'v1');
     });
 
+    test(
+      'B5 (revisión M2): server_features llega al estado, no se tira',
+      () async {
+        final ProviderContainer c = _containerWith(
+          (_) async => HandshakeResult.success(
+            buildHandshakeResponse(
+              serverFeatures: const <String>['invitations.preview'],
+            ),
+          ),
+        );
+        addTearDown(c.dispose);
+
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        expect(
+          c.read(sessionControllerProvider).server?.serverFeatures,
+          <String>['invitations.preview'],
+        );
+      },
+    );
+
     test('200 pero authentication_required es false -> serverOk', () async {
       final ProviderContainer c = _containerWith(
         (_) async => HandshakeResult.success(
@@ -187,6 +208,29 @@ void main() {
       },
     );
 
+    test(
+      'B4 (revisión M2): 426 api.version_unsupported -> incompatible, no '
+      'serverError',
+      () async {
+        // Tabla de m2-handshake.md §3.2: una mayor de API que el cliente no
+        // habla es "no compatible", el mismo cubo que `client.too_old`, no
+        // un fallo de servidor genérico.
+        final ProviderContainer c = _containerWith(
+          (_) async => const HandshakeResult.failure(
+            ApiError(code: 'api.version_unsupported', status: 426),
+          ),
+        );
+        addTearDown(c.dispose);
+
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.incompatible,
+        );
+      },
+    );
+
     test('429 rate_limited -> serverError', () async {
       final ProviderContainer c = _containerWith(
         (_) async => const HandshakeResult.failure(
@@ -222,6 +266,29 @@ void main() {
         ConnectionPhase.authRequired,
       );
     });
+
+    test(
+      'B1 (revisión M2), capa 3: una excepción inesperada del repositorio '
+      'no deja la fase colgada en checking',
+      () async {
+        // Red de seguridad final: aunque las capas de abajo (parseo
+        // tolerante, catch de último recurso en `fetchHandshake`) fallaran,
+        // `connect` no puede quedarse sin resolver. Antes del arreglo, esto
+        // escapaba de `connect` sin capturar y el `await` de abajo relanzaba
+        // la excepción en la propia prueba, con la fase congelada en
+        // `checking`.
+        final ProviderContainer c = _containerWith(
+          (_) async => throw StateError('boom'),
+        );
+        addTearDown(c.dispose);
+
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, isNot(ConnectionPhase.checking));
+        expect(state.phase, ConnectionPhase.serverError);
+      },
+    );
   });
 
   group('detectSecurity (D-48)', () {

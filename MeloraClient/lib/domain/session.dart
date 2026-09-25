@@ -32,6 +32,7 @@ class ServerInfo {
     required this.authenticationRequired,
     this.serverVersion,
     required this.url,
+    this.serverFeatures = const <String>[],
   });
 
   final String productId;
@@ -48,6 +49,13 @@ class ServerInfo {
   /// nulo mientras la sesión no exista.
   final String? serverVersion;
 
+  /// Flags de características que el servidor anuncia en el handshake
+  /// público (`docs/specifications/m2-handshake.md` §2.1). B5 (revisión
+  /// M2): antes se parseaba y se tiraba -- `_resolveOutcome` no lo pasaba a
+  /// `ServerInfo`, así que ningún consumidor podía leerlo pese a que ya
+  /// viajaba desde el servidor.
+  final List<String> serverFeatures;
+
   ServerInfo copyWith({
     String? productId,
     String? apiVersion,
@@ -56,6 +64,7 @@ class ServerInfo {
     bool? authenticationRequired,
     String? serverVersion,
     String? url,
+    List<String>? serverFeatures,
   }) {
     return ServerInfo(
       productId: productId ?? this.productId,
@@ -66,6 +75,7 @@ class ServerInfo {
           authenticationRequired ?? this.authenticationRequired,
       serverVersion: serverVersion ?? this.serverVersion,
       url: url ?? this.url,
+      serverFeatures: serverFeatures ?? this.serverFeatures,
     );
   }
 
@@ -81,7 +91,8 @@ class ServerInfo {
         other.serverName == serverName &&
         other.authenticationRequired == authenticationRequired &&
         other.url == url &&
-        other.serverVersion == serverVersion;
+        other.serverVersion == serverVersion &&
+        _stringListEquals(other.serverFeatures, serverFeatures);
   }
 
   @override
@@ -93,6 +104,7 @@ class ServerInfo {
     authenticationRequired,
     url,
     serverVersion,
+    Object.hashAll(serverFeatures),
   );
 
   @override
@@ -176,4 +188,16 @@ class Session {
   @override
   String toString() =>
       'Session(deviceName: $deviceName, isCurrent: $isCurrent)';
+}
+
+bool _stringListEquals(List<String> a, List<String> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }

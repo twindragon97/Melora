@@ -284,6 +284,121 @@ void main() {
     },
   );
 
+  group('B1 (revisión M2): un campo conocido con el tipo equivocado no lanza', () {
+    // Reproducido con `HandshakeResponse.fromJson({'product_id': 123, ...})`
+    // -> `type 'int' is not a subtype of type 'String?' in type cast`.
+    // `json['x'] as String? ?? ''` lanza sobre un valor no nulo de otro
+    // tipo; no cae al valor por defecto. Sin la comprobación de tipo (`is`),
+    // esta excepción escapaba de `fromJson`, y como `fetchHandshake` solo
+    // capturaba `DioException`, dejaba a `SessionController.connect`
+    // colgado en `checking` para siempre (ver también
+    // `test/state/session_controller_test.dart`).
+    test('product_id numérico cae a cadena vacía', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validHandshakeBody()..['product_id'] = 123),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.productId, '');
+    });
+
+    test('api_version numérico cae a cadena vacía', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validHandshakeBody()..['api_version'] = 1),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.apiVersion, '');
+    });
+
+    test('minimum_client_version numérico cae a cadena vacía', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(
+          200,
+          _validHandshakeBody()..['minimum_client_version'] = 1.5,
+        ),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.minimumClientVersion, '');
+    });
+
+    test('server_name numérico cae a cadena vacía', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validHandshakeBody()..['server_name'] = 7),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.serverName, '');
+    });
+
+    test('authentication_required como texto cae a true', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(
+          200,
+          _validHandshakeBody()..['authentication_required'] = 'yes',
+        ),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.authenticationRequired, isTrue);
+    });
+
+    test('server_features que no es una lista cae a lista vacía', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(
+          200,
+          _validHandshakeBody()..['server_features'] = 'not-a-list',
+        ),
+      );
+      final HandshakeResult result = await _repositoryWith(
+        adapter,
+      ).fetchHandshake('https://music.melora.io');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.response!.serverFeatures, <String>[]);
+    });
+
+    test(
+      'problem+json con detail numérico: fallo con detail descartado, no una excepción',
+      () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _jsonResponse(426, <String, dynamic>{
+            'type': 'about:blank',
+            'title': 'Cliente desactualizado',
+            'status': 426,
+            'detail': 12345,
+            'code': 'client.too_old',
+            'request_id': 'req-3',
+          }),
+        );
+        final HandshakeResult result = await _repositoryWith(
+          adapter,
+        ).fetchHandshake('https://music.melora.io');
+
+        expect(result.isSuccess, isFalse);
+        expect(result.error!.code, 'client.too_old');
+        expect(result.error!.status, 426);
+        expect(result.error!.detail, isNull);
+      },
+    );
+  });
+
   test(
     'X-Melora-Client viaja en la petición con el formato de ADR-0011 §1',
     () async {

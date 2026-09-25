@@ -155,44 +155,69 @@ class SessionController extends Notifier<SessionState> {
   Future<void> connect(String rawUrl) async {
     state = state.copyWith(phase: ConnectionPhase.checking, errorMessage: null);
 
-    // Se guarda ya normalizada: a partir de aquí la dirección siempre lleva
-    // esquema explícito, y nadie más tiene que adivinarlo.
-    final String url = normalizeServerUrl(rawUrl);
-    final ConnectionSecurity security = detectSecurity(url);
-    if (security == ConnectionSecurity.httpRemoteRejected) {
+    try {
+      // Se guarda ya normalizada: a partir de aquí la dirección siempre
+      // lleva esquema explícito, y nadie más tiene que adivinarlo.
+      final String url = normalizeServerUrl(rawUrl);
+      final ConnectionSecurity security = detectSecurity(url);
+      if (security == ConnectionSecurity.httpRemoteRejected) {
+        state = SessionState(
+          phase: ConnectionPhase.disconnected,
+          security: security,
+          rememberDevice: state.rememberDevice,
+          permissions: const <Permission>{},
+          activeSessions: const <Session>[],
+          errorMessage:
+              'HTTP is not allowed for a remote server address. Use HTTPS.',
+        );
+        return;
+      }
+
+      final HandshakeResult result = await ref
+          .read(handshakeRepositoryProvider)
+          .fetchHandshake(url);
+      final _HandshakeOutcome outcome = _resolveOutcome(result, url);
       state = SessionState(
-        phase: ConnectionPhase.disconnected,
+        phase: outcome.phase,
+        server: outcome.server,
         security: security,
         rememberDevice: state.rememberDevice,
         permissions: const <Permission>{},
         activeSessions: const <Session>[],
-        errorMessage:
-            'HTTP is not allowed for a remote server address. Use HTTPS.',
+        errorMessage: outcome.phase == ConnectionPhase.serverError
+            ? 'Could not reach the server at $url'
+            : null,
       );
-      return;
+    } catch (_) {
+      // Red de seguridad final (B1, revisión M2, capa 3): pase lo que pase
+      // en las dos capas de abajo (parseo tolerante en `HandshakeResponse`,
+      // catch de último recurso en `fetchHandshake`), `connect` no puede
+      // dejar la fase colgada en `checking` para siempre. Mismo cubo y
+      // mismo texto que cualquier otro fallo de handshake sin código
+      // reconocible (§3.2): el botón de conectar vuelve a estar disponible.
+      state = SessionState(
+        phase: ConnectionPhase.serverError,
+        security: state.security,
+        rememberDevice: state.rememberDevice,
+        permissions: const <Permission>{},
+        activeSessions: const <Session>[],
+        errorMessage: 'Could not reach the server at $rawUrl',
+      );
     }
-
-    final HandshakeResult result = await ref
-        .read(handshakeRepositoryProvider)
-        .fetchHandshake(url);
-    final _HandshakeOutcome outcome = _resolveOutcome(result, url);
-    state = SessionState(
-      phase: outcome.phase,
-      server: outcome.server,
-      security: security,
-      rememberDevice: state.rememberDevice,
-      permissions: const <Permission>{},
-      activeSessions: const <Session>[],
-      errorMessage: outcome.phase == ConnectionPhase.serverError
-          ? 'Could not reach the server at $url'
-          : null,
-    );
   }
 
   _HandshakeOutcome _resolveOutcome(HandshakeResult result, String url) {
     if (!result.isSuccess) {
       final String? code = result.error?.code;
-      return code == 'client.too_old'
+      // `client.too_old` (el propio servidor rechaza esta versión de
+      // cliente con 426) y `api.version_unsupported` (una mayor de API que
+      // este cliente no habla) son las dos formas de "no compatible" de la
+      // tabla de §3.2; el resto de códigos (`not_found`,
+      // `method_not_allowed`, `http_error`, `internal_error`...) son fallos
+      // de servidor genéricos (B4, revisión M2: antes caía aquí también).
+      final bool incompatible =
+          code == 'client.too_old' || code == 'api.version_unsupported';
+      return incompatible
           ? const _HandshakeOutcome(ConnectionPhase.incompatible, null)
           : const _HandshakeOutcome(ConnectionPhase.serverError, null);
     }
@@ -210,6 +235,7 @@ class SessionController extends Notifier<SessionState> {
       serverName: response.serverName,
       authenticationRequired: response.authenticationRequired,
       url: url,
+      serverFeatures: response.serverFeatures,
     );
 
     if (!kSupportedApiVersions.contains(response.apiVersion) ||

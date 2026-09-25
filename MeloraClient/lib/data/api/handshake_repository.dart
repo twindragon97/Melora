@@ -17,6 +17,16 @@ abstract class HandshakeRepository {
   Future<HandshakeResult> fetchHandshake(String baseUrl);
 }
 
+/// Tope de tamaño para el cuerpo de la respuesta del handshake (B7, revisión
+/// M2 de seguridad). Un handshake legítimo son cientos de bytes
+/// (`docs/specifications/m2-handshake.md` §2.1); sin este límite, `dio`
+/// bufferiza el cuerpo entero en memoria y lo decodifica como JSON antes de
+/// que nadie lo mire, y `kHandshakeTimeout` no protege frente a un servidor
+/// rápido o en red local que mande un cuerpo enorme. 64 KiB deja margen
+/// generoso sobre un handshake real sin dejar de cortar algo claramente
+/// hostil.
+const int kMaxHandshakeResponseBytes = 64 * 1024;
+
 class DioHandshakeRepository implements HandshakeRepository {
   const DioHandshakeRepository(this._dio);
 
@@ -25,8 +35,40 @@ class DioHandshakeRepository implements HandshakeRepository {
   @override
   Future<HandshakeResult> fetchHandshake(String baseUrl) async {
     try {
+      return await _fetchHandshake(baseUrl);
+    } catch (_) {
+      // Catch de último recurso (B1, revisión M2, capa 2): cualquier
+      // excepción que no sea `DioException` -por ejemplo, un fallo de
+      // parseo que escapara pese a la comprobación de tipo de arriba, o uno
+      // que ocurra dentro de `_translate`/`_parseProblem` al traducir un
+      // `DioException` ya capturado- se convierte en un resultado de
+      // dominio, nunca escapa. Antes de esto, un solo campo del tipo
+      // equivocado dejaba `SessionController.connect` colgado en `checking`
+      // para siempre, porque el único `catch` de aquí era `on DioException`.
+      return const HandshakeResult.failure(
+        ApiError(code: kApiErrorCodeInvalidResponse),
+      );
+    }
+  }
+
+  Future<HandshakeResult> _fetchHandshake(String baseUrl) async {
+    try {
+      // B7: corta la descarga en cuanto se supera el tope, en vez de dejar
+      // que `dio` bufferice un cuerpo arbitrariamente grande antes de que el
+      // parseo de arriba tenga ocasión de rechazarlo. `onReceiveProgress` se
+      // llama por cada trozo recibido, antes de que el transformador de
+      // `dio` junte el cuerpo entero para decodificarlo (`dio`
+      // `handleResponseStream`); cancelar aquí interrumpe la descarga en
+      // curso, no espera a que termine.
+      final CancelToken cancelToken = CancelToken();
       final Response<dynamic> response = await _dio.get<dynamic>(
         _handshakeUrl(baseUrl),
+        cancelToken: cancelToken,
+        onReceiveProgress: (int received, int total) {
+          if (received > kMaxHandshakeResponseBytes) {
+            cancelToken.cancel('handshake response exceeds the size limit');
+          }
+        },
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
@@ -72,10 +114,14 @@ class DioHandshakeRepository implements HandshakeRepository {
     if (body == null || code is! String) {
       return null;
     }
+    // `detail` es diagnóstico neutro (`ApiError`, arriba): si el servidor lo
+    // manda con un tipo distinto de texto, se descarta en vez de lanzar
+    // (B1, mismo patrón de comprobación de tipo que `HandshakeResponse`).
+    final Object? detail = body['detail'];
     return ApiError(
       code: code,
       status: response.statusCode,
-      detail: body['detail'] as String?,
+      detail: detail is String ? detail : null,
     );
   }
 
