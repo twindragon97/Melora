@@ -779,6 +779,35 @@ secretos y el primer arranque que lee una contraseña del entorno.
 
 ## 9. Preguntas para el owner
 
+### Respondidas (2026-09-25)
+
+| Pregunta | Respuesta del owner | Consecuencia |
+|---|---|---|
+| ¿Entra en M3 el bootstrap del Owner desde `.env`? | **Sí** | §0.3 queda confirmado: M3 lo incluye y M5 se queda con invitaciones, registro, roles y permisos. El paso 1 del §7 está cerrado y se puede escribir código. |
+| ¿Qué muestra la app tras iniciar sesión? | **Mantener los datos simulados de M0** | Entrar no vacía la app. Cada pantalla pasa a datos reales en su milestone; hasta entonces sigue el contenido de ejemplo, y eso **no** es una regresión. |
+| ¿Con qué se inicia sesión? | **Solo nombre de usuario** | El email se guarda pero no autentica. Añadir login por email después es aditivo (ADR-0011 §5) y no rompe nada. |
+| Si se pierde la contraseña del Owner, ¿qué hacemos? | **Aceptarlo y documentar la salida** | No se adelanta el *break-glass* de M5b. El OWNER TEST PACKAGE de M3 llevará los pasos exactos: borrar la fila del Owner y reiniciar, que lo recrea desde el `.env`. |
+
+Decisiones tomadas por mí sobre el resto de preguntas abiertas, por no
+necesitar criterio de producto:
+
+- **P2 (cuenta desactivada):** mensaje genérico, indistinguible de credenciales
+  incorrectas. Distinguirla convertiría el login en un oráculo de qué cuentas
+  existen y cuáles se han desactivado.
+- **P7 (`.env.example`):** **no se crea.** El owner lo tiene prohibido de forma
+  explícita y `.gitignore` lo excluye; `docs/implementation-plan.md` §19 ya lo
+  registra como bloqueado hasta su verificación. Si ADR-0006 §7 da por hecho
+  que el repositorio lleva uno, es el ADR el que va por detrás de la decisión
+  del owner. Las variables `MELORA_OWNER_*` se documentan en el OWNER TEST
+  PACKAGE, no en un fichero versionado.
+- **P4 y P6:** se aceptan los valores propuestos (TTL 900 s, curva del retardo
+  progresivo, concurrencia de hashing 2) y quedan como limitación conocida
+  hasta que haya medidas reales en el servidor del owner.
+
+### Restantes
+
+
+
 **P1 — ¿Qué es el "Bootstrap" de M5?** Esta especificación asume que es
 `GET /api/v1/me/bootstrap` y que, por tanto, el bootstrap del Owner desde
 `.env` cabe en M3 sin robarle nada a M5 (§0.2). Si querías decir el bootstrap
