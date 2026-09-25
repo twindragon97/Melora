@@ -32,20 +32,24 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
+from melora.identity.refresh import RefreshService
 from melora.identity.session_validation import SessionValidator
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.health import router as health_router
+from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
     Settings,
     load_access_token_settings,
     load_handshake_settings,
+    load_refresh_token_settings,
     load_session_validation_settings,
     load_settings,
 )
@@ -72,6 +76,14 @@ _HEALTHZ_RATE_LIMIT = RateLimitRule(method="GET", path="/healthz", limit_per_min
 # `identity/login.py:FailedLoginTracker`, dentro de `LoginService`.
 _LOGIN_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/login", limit_per_minute=5
+)
+# M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
+# `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
+# segundo contador, cambiar de prefijo en cada petición saltaría el límite
+# por sesión libremente (§7.2, "es un límite más estricto, no una relajación
+# del que fija el ADR").
+_REFRESH_RATE_LIMIT = RateLimitRule(
+    method="POST", path="/api/v1/auth/refresh", limit_per_minute=60
 )
 
 
@@ -103,6 +115,20 @@ def _build_session_validator(engine: AsyncEngine) -> SessionValidator:
     return SessionValidator(
         engine=engine,
         last_seen_throttle_seconds=session_validation_settings.last_seen_throttle_seconds,
+    )
+
+
+def _build_refresh_service(engine: AsyncEngine) -> RefreshService:
+    """Construye el `RefreshService` de este proceso (M4 §4), sobre el mismo
+    motor que `_build_login_service` y `_build_session_validator`: las tres
+    hablan con las mismas tablas bajo el mismo rol `melora_app`.
+    """
+    access_token_settings = load_access_token_settings()
+    refresh_token_settings = load_refresh_token_settings()
+    return RefreshService(
+        engine=engine,
+        access_token_ttl_seconds=access_token_settings.ttl_seconds,
+        refresh_token_settings=refresh_token_settings,
     )
 
 
@@ -147,12 +173,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_engine = create_app_engine(settings or load_settings())
     login_service = _build_login_service(app_engine)
     session_validator = _build_session_validator(app_engine)
+    refresh_service = _build_refresh_service(app_engine)
+    refresh_session_rate_limiter = RefreshSessionRateLimiter()
     app.include_router(build_auth_router(login_service))
+    app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
-    # al terminar (`await app.state.login_service.aclose()`); ningún código
-    # de producción los lee.
+    # al terminar (`await app.state.login_service.aclose()`, que dispone el
+    # motor compartido por los tres); ningún código de producción los lee.
     app.state.login_service = login_service
     app.state.session_validator = session_validator
+    app.state.refresh_service = refresh_service
 
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
@@ -168,7 +198,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.add_middleware(
         RateLimitMiddleware,
-        rules=(_HANDSHAKE_RATE_LIMIT, _HEALTHZ_RATE_LIMIT, _LOGIN_RATE_LIMIT),
+        rules=(
+            _HANDSHAKE_RATE_LIMIT,
+            _HEALTHZ_RATE_LIMIT,
+            _LOGIN_RATE_LIMIT,
+            _REFRESH_RATE_LIMIT,
+        ),
     )
     app.add_middleware(ResponseHeadersMiddleware)
 

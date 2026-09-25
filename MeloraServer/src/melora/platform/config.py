@@ -42,6 +42,18 @@ _DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
 SESSION_LAST_SEEN_THROTTLE_SECONDS_ENV = f"{_ENV_PREFIX}SESSION_LAST_SEEN_THROTTLE_SECONDS"
 _DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
 
+# Config del refresh rotatorio (M4 §4.3 y §5): ventana de gracia y TTL del
+# refresh token según `remember_device`. `MELORA_SESSION_ABSOLUTE_MAX_DAYS`
+# (§5) no está aquí: el tope absoluto se fija una sola vez, al iniciar
+# sesión (login, encargo aparte), y el refresh solo lo **lee** de
+# `session.absolute_expires_at` -- nunca lo recalcula.
+REFRESH_REUSE_GRACE_SECONDS_ENV = f"{_ENV_PREFIX}REFRESH_REUSE_GRACE_SECONDS"
+_DEFAULT_REFRESH_REUSE_GRACE_SECONDS = 10
+REFRESH_TTL_REMEMBERED_DAYS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_REMEMBERED_DAYS"
+_DEFAULT_REFRESH_TTL_REMEMBERED_DAYS = 90
+REFRESH_TTL_SESSION_HOURS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_SESSION_HOURS"
+_DEFAULT_REFRESH_TTL_SESSION_HOURS = 24
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.
@@ -360,4 +372,45 @@ def load_session_validation_settings() -> SessionValidationSettings:
             ),
             minimum=0,
         )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshTokenSettings:
+    """Config de la rotación de `POST /api/v1/auth/refresh` (M4 §4.3 y §5).
+
+    Independiente de `Settings` por el mismo motivo que `HandshakeSettings`.
+
+    `grace_seconds=0` desactiva la ventana de gracia por completo (§4.3,
+    literal): ningún valor especial aparte de cero tiene ese efecto.
+    """
+
+    grace_seconds: int
+    remembered_ttl_days: int
+    session_ttl_hours: int
+
+
+def load_refresh_token_settings() -> RefreshTokenSettings:
+    """Construye `RefreshTokenSettings`, cargando `.env` antes si hace falta."""
+    load_dotenv_into_environ()
+    return RefreshTokenSettings(
+        grace_seconds=parse_int_env(
+            REFRESH_REUSE_GRACE_SECONDS_ENV,
+            _optional(
+                REFRESH_REUSE_GRACE_SECONDS_ENV, str(_DEFAULT_REFRESH_REUSE_GRACE_SECONDS)
+            ),
+            minimum=0,
+        ),
+        remembered_ttl_days=parse_int_env(
+            REFRESH_TTL_REMEMBERED_DAYS_ENV,
+            _optional(
+                REFRESH_TTL_REMEMBERED_DAYS_ENV, str(_DEFAULT_REFRESH_TTL_REMEMBERED_DAYS)
+            ),
+            minimum=1,
+        ),
+        session_ttl_hours=parse_int_env(
+            REFRESH_TTL_SESSION_HOURS_ENV,
+            _optional(REFRESH_TTL_SESSION_HOURS_ENV, str(_DEFAULT_REFRESH_TTL_SESSION_HOURS)),
+            minimum=1,
+        ),
     )

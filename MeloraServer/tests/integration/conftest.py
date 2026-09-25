@@ -63,14 +63,34 @@ async def _can_connect(url: str) -> bool:
 async def require_test_database(test_settings: Settings) -> Settings:
     """Como `test_settings`, pero comprueba que la base responde de verdad.
 
-    El motivo de omisión incluye host/puerto/nombre de base (no son
-    secretos) y nunca usuario ni contraseña.
+    **Si la base está configurada y no responde, esto FALLA, no se omite.**
+    La distinción importa y costó encontrarla: `test_settings` ya omite cuando
+    `MELORA_TEST_DB_NAME` no está definida, que es el caso legítimo de "esta
+    máquina no tiene base de pruebas". Llegar hasta aquí significa que alguien
+    **sí** la configuró, así que no poder conectar es un entorno roto, no un
+    entorno incompleto.
+
+    El caso real que lo motivó (2026-09-25): el stack se levantó sin la
+    superposición `docker-compose.dev.yml`, que es la que publica el puerto de
+    PostgreSQL en el host. El contenedor estaba sano, la base era inalcanzable
+    desde fuera, y **70 pruebas de integración se omitieron** mientras la
+    batería informaba de "187 passed". Un verde que no probaba nada de lo que
+    decía probar. Con esto, ese mismo error para la batería en rojo y nombra el
+    comando que lo arregla.
+
+    El mensaje incluye host, puerto y nombre de base (no son secretos) y nunca
+    usuario ni contraseña.
     """
     if not await _can_connect(test_settings.owner_database_url):
-        pytest.skip(
+        pytest.fail(
             "PostgreSQL no está alcanzable en "
-            f"{test_settings.db_host}:{test_settings.db_port}/{test_settings.db_name}: "
-            "se omiten las pruebas de integración"
+            f"{test_settings.db_host}:{test_settings.db_port}/{test_settings.db_name}, "
+            "pero MELORA_TEST_DB_NAME sí está configurada: el entorno está roto, "
+            "no incompleto.\n"
+            "Lo más probable es que el stack se haya levantado sin la superposición "
+            "de desarrollo, que es la que publica el puerto de PostgreSQL. Desde "
+            "`MeloraServer/`:\n"
+            "  docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d"
         )
     return test_settings
 
