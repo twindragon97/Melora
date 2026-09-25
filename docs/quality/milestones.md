@@ -246,3 +246,73 @@ your server"*, cuando el servidor **sí** contestó. Cambiar ese texto es tocar
 una pantalla aprobada, así que va como pregunta en el OWNER TEST PACKAGE en vez
 de decidirse por cuenta propia. El `code` distinguido ya se conserva en el
 estado para que la interfaz pueda usarlo el día que se decida.
+
+---
+
+## M3 — Login (primera credencial persistente)
+
+```
+status               READY_FOR_OWNER_TEST
+automated_tests      PASS   (203 MeloraServer · 499 MeloraClient · 7 en vivo
+                             cliente↔servidor; sin omisiones en ningún orden)
+code_review          PASS   (9 hallazgos: 4 medios y 5 bajos, todos corregidos)
+security_review      PASS   (4 hallazgos; el alto era un oráculo de existencia
+                             de cuenta por temporización, medido y cerrado)
+manual_acceptance    PENDIENTE  (docs/specifications/m3-owner-test-package.md;
+                             los 18 casos de infraestructura los ejecuté yo,
+                             §B. La parte del owner son cuatro, en la app.)
+owner_approval       PENDIENTE
+known_issues         1. La sesión dura 15 min y nada la renueva; sin efecto en
+                        M3 porque ningún endpoint exige el token. M4.
+                     2. Desactivar una cuenta no invalida su sesión. M4 debe
+                        comprobar `status`, no solo la caducidad.
+                     3. Los logins se serializan de dos en dos (5 concurrentes
+                        = 930 ms). Inherente a Argon2id en self-host: un
+                        atacante puede retrasar, no tumbar.
+                     4. El contador del límite vive en memoria del proceso y no
+                        interpreta `X-Forwarded-For`, igual que en M2.
+                     5. Una instancia arrancada en M3 nunca tendrá la entrada
+                        de auditoría de la creación de su Owner: el diario es
+                        de M5b y no se puede rellenar hacia atrás.
+                     6. Un solo usuario: el aislamiento multiusuario no se
+                        puede probar hasta que existan invitaciones.
+```
+
+### Hallazgos de la auditoría de seguridad (2026-09-25)
+
+| # | Gravedad | Qué estaba mal |
+|---|---|---|
+| 1 | Alta | **Oráculo de existencia de cuenta por temporización.** Contra un proceso recién arrancado, una sola petición distinguía si un usuario existía: 107 ms para uno real frente a 182 ms para uno inexistente, porque la primera petición tenía que fabricar el hash señuelo antes de verificar contra él. 74,5 ms de diferencia, por encima del criterio de 50 ms del propio requisito. **Y la prueba que debía cazarlo lo enmascaraba dos veces**: hacía una llamada de calentamiento antes de medir, y al quitarla seguía sin verse, porque compartir el servicio entre las 30 muestras diluía el coste en la mediana. Ahora el señuelo se calcula al construir el servicio; comprobado en vivo: 123 ms frente a 131 ms. |
+| 2 | Media | Un Owner **desactivado** permitía crear un segundo Owner activo. Lo peligroso no era el ataque sino el vecino de la instrucción de recuperación: desactivar en vez de borrar, reutilizando el nombre, revienta el arranque con una violación de unicidad y deja el servidor sin servir. Migración `0003`: como máximo un Owner, activo o no. |
+| 3 | Baja | Serialización de logins: documentada como límite de capacidad, no corregida. |
+| 4 | Informativo | Sesión de cuenta desactivada no se revoca; dirigido a M4. |
+
+**Política de contraseñas.** La auditoría recomendó, con argumento, rechazar las
+que contengan el nombre del producto o de la instancia: `melora2077` es el primer
+diccionario que prueba quien sabe que ahí corre Melora —y lo sabe, porque el
+handshake lo anuncia—, y la lista de 6285 comunes no lo cubre precisamente por
+ser específico del producto. Descartó expresamente las reglas de composición
+(mayúsculas, dígitos, símbolos) como teatro que produce `Melora2026!`. Se
+implementó solo lo primero.
+
+### Hallazgos de la revisión de código (2026-09-25)
+
+Los cuatro medios, todos en el cliente y todos corregidos:
+
+1. Sin servidor conectado, el login caía a `https://music.melora.io` —un dominio
+   de ejemplo de M0 que el proyecto no controla— **con usuario y contraseña**.
+   Andamiaje de M0 sobrevivido justo en el camino de las credenciales. Ahora
+   falla cerrado.
+2. `copyWith(errorMessage: null)` no limpiaba nada: fallar el login y después
+   ser rechazado por versión antigua mostraba el error de credenciales en la
+   pantalla de incompatibilidad.
+3. La pantalla decidía si vaciar el campo de contraseña **comparando el texto
+   del mensaje de error**, que habría dejado de funcionar en silencio al
+   traducir la app.
+4. `FieldBox` se suscribía a un `FocusNode` ajeno y nunca se daba de baja. La
+   revisión no lo reprodujo; se reprodujo antes de corregirlo.
+
+Y uno bajo con consecuencia para M4: ningún login guardaba el nombre de
+dispositivo ni la plataforma, así que **toda** fila de `session` nacía como
+"dispositivo desconocido" y la lista de dispositivos de M4 se habría construido
+sobre datos ya inservibles.
