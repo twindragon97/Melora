@@ -131,8 +131,7 @@ ninguna omitida.
 ## M2 — Handshake (primera vertical slice)
 
 ```
-status               READY_FOR_OWNER_TEST  (falta redactar el OWNER TEST
-                     PACKAGE; el código está cerrado)
+status               READY_FOR_OWNER_TEST
 automated_tests      PASS   (97 MeloraServer · 470 MeloraClient · 3 en vivo
                              cliente↔servidor, `MeloraClient/test_live/`;
                              sin omisiones en ningún orden de ejecución)
@@ -143,7 +142,10 @@ security_review      PASS   (8 hallazgos, 2 de ellos *must-fix* reproducidos
                              ejecutando código contra el servidor vivo. Todos
                              corregidos y verificados contra el contenedor
                              reconstruido.)
-manual_acceptance    PENDIENTE — falta redactar el OWNER TEST PACKAGE
+manual_acceptance    PENDIENTE  (docs/specifications/m2-owner-test-package.md;
+                             los doce casos de infraestructura los ejecuté yo
+                             el 2026-09-25 y están en §B. La parte del owner
+                             son tres casos, todos en la app.)
 owner_approval       PENDIENTE
 ```
 
