@@ -72,6 +72,15 @@ services:
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
       MELORA_API_HOST: "0.0.0.0"
       MELORA_API_PORT: "8000"
+      # Bootstrap del Owner (ADR-0006 §7, M3): solo se leen si no hay ya un
+      # Owner activo (se ignoran y se registra, nunca se sobrescribe). Sin
+      # valor por defecto que sirva de contraseña real: si faltan y no hay
+      # Owner, `api` falla al arrancar a propósito (M3 §4.2, tercer camino).
+      # No hay `.env.example` (decisión del owner, P7): se documentan por
+      # nombre en el Owner Test Package, no aquí.
+      MELORA_OWNER_USERNAME: ${MELORA_OWNER_USERNAME:-}
+      MELORA_OWNER_EMAIL: ${MELORA_OWNER_EMAIL:-}
+      MELORA_OWNER_PASSWORD: ${MELORA_OWNER_PASSWORD:-}
     ports:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:

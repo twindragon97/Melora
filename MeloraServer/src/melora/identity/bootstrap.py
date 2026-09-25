@@ -1,0 +1,280 @@
+"""Bootstrap del Owner (ADR-0006 §7), fase de preparación de `melora api`.
+
+Se ejecuta con el rol **`melora_app`** (ADR-0004 §7.1 lo asigna
+explícitamente), bajo `pg_advisory_xact_lock(2, 0)` (clave 2 del registro
+canónico, "exclusión de procesos `api`"), para que N procesos `api`
+arrancando a la vez no compitan.
+
+Algoritmo (`docs/specifications/m3-login.md` §4.2), dentro de la transacción
+con el lock tomado:
+
+1. `SELECT` de un usuario con `role = 'owner' AND status = 'active'`.
+2. Si existe: no se toca nada. Se registra una línea de log si hay alguna
+   variable `MELORA_OWNER_*` presente, diciendo que se han ignorado. El
+   valor de la contraseña **nunca** aparece en ese log.
+3. Si no existe: se leen y validan las variables. Si falta alguna o alguna es
+   inválida, el proceso falla al arrancar con `ConfigurationError` (código de
+   salida distinto de cero, el puerto no se abre). Si son válidas, se crea el
+   Owner y se registra `users.bootstrap.owner_created`.
+
+Lo que este módulo **no** hace todavía (M5b): auditoría real, tombstones,
+Security Reconciliation Journal. La línea de log de este módulo no es
+auditoría: no es *append-only*, no tiene retención propia y no sobrevive a la
+rotación de ficheros (§4.4 de la especificación).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import text
+
+from melora.data.advisory_lock import acquire_owner_bootstrap_lock
+from melora.data.engine import create_app_engine
+from melora.identity.passwords import (
+    Argon2PasswordHasher,
+    load_password_hashing_settings,
+    validate_password_policy,
+)
+from melora.platform.config import Settings, load_dotenv_into_environ
+from melora.platform.errors import ConfigurationError, WeakPasswordError
+
+logger = logging.getLogger(__name__)
+
+# Nombres exportados por el mismo motivo que los de `platform/config.py`: un
+# literal duplicado en una prueba sobrevive silenciosamente a un cambio de
+# nombre. Deliberadamente distintos de `platform.config.OWNER_PASSWORD_ENV`
+# (la contraseña del *rol de base de datos* `melora_owner`, un concepto
+# completamente distinto de la contraseña de la *cuenta* Owner del producto).
+OWNER_ACCOUNT_USERNAME_ENV = "MELORA_OWNER_USERNAME"
+OWNER_ACCOUNT_EMAIL_ENV = "MELORA_OWNER_EMAIL"
+OWNER_ACCOUNT_PASSWORD_ENV = "MELORA_OWNER_PASSWORD"
+
+_USERNAME_MAX_LENGTH = 64
+_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_EMAIL_MAX_LENGTH = 254
+
+_OWNER_ROLE = "owner"
+_ACTIVE_STATUS = "active"
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerBootstrapConfig:
+    """Las tres variables de arranque del Owner, ya leídas y validadas.
+
+    `password` lleva `repr=False` por el mismo motivo que
+    `DatabaseRoleCredentials.password` (`platform/config.py`, S5): un volcado
+    de locals o un `repr()` de depuración no debe entregar la credencial.
+    """
+
+    username: str
+    email: str
+    password: str = field(repr=False)
+
+
+def _read_secret(variable_name: str) -> str | None:
+    """Lee `variable_name`, admitiendo la variante `..._FILE` (ADR-0006 §7).
+
+    Definir la variable y su `_FILE` a la vez es un error de configuración
+    explícito, no una precedencia silenciosa: quien lo hace probablemente no
+    sabe cuál de las dos gana, y adivinarlo esconde el error.
+    """
+    file_variable_name = f"{variable_name}_FILE"
+    direct_value = os.environ.get(variable_name)
+    file_path_value = os.environ.get(file_variable_name)
+    if direct_value and file_path_value:
+        raise ConfigurationError(
+            f"{variable_name} y {file_variable_name} están definidas a la "
+            "vez. Usa solo una de las dos vías para este valor."
+        )
+    if file_path_value:
+        return Path(file_path_value).read_text(encoding="utf-8").rstrip("\n")
+    return direct_value or None
+
+
+def _validate_owner_username(username: str) -> None:
+    if not (1 <= len(username) <= _USERNAME_MAX_LENGTH):
+        raise ConfigurationError(
+            f"{OWNER_ACCOUNT_USERNAME_ENV} debe tener entre 1 y "
+            f"{_USERNAME_MAX_LENGTH} caracteres tras recortar espacios."
+        )
+    if not _USERNAME_PATTERN.fullmatch(username):
+        raise ConfigurationError(
+            f"{OWNER_ACCOUNT_USERNAME_ENV} solo admite letras, dígitos, "
+            "`.`, `_` y `-`, sin espacios."
+        )
+    if username.isdigit():
+        raise ConfigurationError(f"{OWNER_ACCOUNT_USERNAME_ENV} no puede ser solo dígitos.")
+
+
+def _validate_owner_email(email: str) -> None:
+    if len(email) > _EMAIL_MAX_LENGTH:
+        raise ConfigurationError(
+            f"{OWNER_ACCOUNT_EMAIL_ENV} supera los {_EMAIL_MAX_LENGTH} caracteres."
+        )
+    if email.count("@") != 1:
+        raise ConfigurationError(f"{OWNER_ACCOUNT_EMAIL_ENV} debe contener exactamente un `@`.")
+    local_part, _, domain_part = email.partition("@")
+    if not local_part or not domain_part:
+        raise ConfigurationError(
+            f"{OWNER_ACCOUNT_EMAIL_ENV} debe tener una parte local y un "
+            "dominio no vacíos."
+        )
+
+
+def _validate_owner_password(password: str) -> None:
+    try:
+        validate_password_policy(password)
+    except WeakPasswordError as exc:
+        # Traducida a `ConfigurationError`: para el bootstrap, una contraseña
+        # que no cumple la política es la misma clase de fallo que una
+        # variable ausente, y `run()` ya sabe tratar ese error como arranque
+        # fallido. `str(exc)` nunca contiene la contraseña (WeakPasswordError
+        # no la incluye en su mensaje).
+        raise ConfigurationError(
+            f"{OWNER_ACCOUNT_PASSWORD_ENV} no cumple la política mínima: {exc}"
+        ) from exc
+
+
+def load_owner_bootstrap_config() -> OwnerBootstrapConfig:
+    """Lee y valida `MELORA_OWNER_*` (o su variante `_FILE`).
+
+    Lanza `ConfigurationError` si falta alguna variable o si alguna es
+    inválida: nunca con la contraseña en el mensaje.
+    """
+    load_dotenv_into_environ()
+
+    username = _read_secret(OWNER_ACCOUNT_USERNAME_ENV)
+    email = _read_secret(OWNER_ACCOUNT_EMAIL_ENV)
+    password = _read_secret(OWNER_ACCOUNT_PASSWORD_ENV)
+
+    missing = [
+        name
+        for name, value in (
+            (OWNER_ACCOUNT_USERNAME_ENV, username),
+            (OWNER_ACCOUNT_EMAIL_ENV, email),
+            (OWNER_ACCOUNT_PASSWORD_ENV, password),
+        )
+        if not value
+    ]
+    if missing:
+        raise ConfigurationError(
+            "No existe ningún Owner activo y faltan variables de arranque "
+            f"obligatorias: {', '.join(missing)} (o su variante `_FILE`). "
+            "ADR-0006 §7 no permite servir tráfico sin Owner."
+        )
+
+    assert username is not None and email is not None and password is not None  # para mypy/lectores
+    username = username.strip()
+    email = email.strip()
+    # `password` nunca se recorta ni se normaliza (misma regla que el login,
+    # M3 §3.1): un espacio final forma parte de la contraseña.
+
+    _validate_owner_username(username)
+    _validate_owner_email(email)
+    _validate_owner_password(password)
+
+    return OwnerBootstrapConfig(username=username, email=email, password=password)
+
+
+async def _active_owner_id(connection: object) -> uuid.UUID | None:
+    result = await connection.execute(
+        text("SELECT id FROM app_user WHERE role = :role AND status = :status LIMIT 1"),
+        {"role": _OWNER_ROLE, "status": _ACTIVE_STATUS},
+    )
+    row = result.first()
+    return row[0] if row is not None else None
+
+
+def _warn_if_owner_env_variables_are_set() -> None:
+    """ADR-0006 §7 punto 1: cambiar el `.env` y reiniciar no altera al Owner.
+
+    Solo se registran **nombres** de variable, nunca valores: ni siquiera
+    truncados.
+    """
+    variable_names = (
+        OWNER_ACCOUNT_USERNAME_ENV,
+        f"{OWNER_ACCOUNT_USERNAME_ENV}_FILE",
+        OWNER_ACCOUNT_EMAIL_ENV,
+        f"{OWNER_ACCOUNT_EMAIL_ENV}_FILE",
+        OWNER_ACCOUNT_PASSWORD_ENV,
+        f"{OWNER_ACCOUNT_PASSWORD_ENV}_FILE",
+    )
+    present = [name for name in variable_names if os.environ.get(name)]
+    if present:
+        logger.info(
+            "Ya existe un Owner activo: se ignoran las variables %s. El "
+            "`.env` no cambia al Owner ni restablece su contraseña "
+            "(ADR-0006 §7, punto 1).",
+            ", ".join(present),
+        )
+
+
+async def _insert_owner(
+    connection: object,
+    user_id: uuid.UUID,
+    config: OwnerBootstrapConfig,
+    password_hash: str,
+) -> None:
+    now = datetime.now(timezone.utc)
+    await connection.execute(
+        text(
+            "INSERT INTO app_user "
+            "(id, username, email, display_name, password_hash, role, status, "
+            "created_at, updated_at) "
+            "VALUES (:id, :username, :email, :display_name, :password_hash, "
+            ":role, :status, :now, :now)"
+        ),
+        {
+            "id": user_id,
+            "username": config.username,
+            "email": config.email,
+            "display_name": config.username,
+            "password_hash": password_hash,
+            "role": _OWNER_ROLE,
+            "status": _ACTIVE_STATUS,
+            "now": now,
+        },
+    )
+
+
+async def bootstrap_owner(settings: Settings) -> None:
+    """Punto de entrada de la fase de preparación (ADR-0010 §3.3.1, paso 2).
+
+    Abre su propia conexión como `melora_app` (nunca `melora_owner`: el
+    bootstrap no necesita alterar el esquema, solo `SELECT`/`INSERT`) y hace
+    todo el trabajo dentro de una única transacción con el advisory lock de
+    la clave 2 tomado.
+    """
+    hashing_settings = load_password_hashing_settings()
+    hasher = Argon2PasswordHasher(hashing_settings)
+
+    engine = create_app_engine(settings)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await acquire_owner_bootstrap_lock(
+                    connection, settings.migration_lock_timeout_ms
+                )
+                if await _active_owner_id(connection) is not None:
+                    _warn_if_owner_env_variables_are_set()
+                    return
+
+                config = load_owner_bootstrap_config()
+                user_id = uuid.uuid4()
+                password_hash = await hasher.hash(config.password)
+                await _insert_owner(connection, user_id, config, password_hash)
+
+                logger.info(
+                    "users.bootstrap.owner_created user_id=%s at=%s",
+                    user_id,
+                    datetime.now(timezone.utc).isoformat(),
+                )
+    finally:
+        await engine.dispose()

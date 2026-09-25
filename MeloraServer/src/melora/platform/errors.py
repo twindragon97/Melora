@@ -25,5 +25,18 @@ class MigrationLockTimeoutError(MeloraError):
     """No se pudo obtener el advisory lock de migraciones dentro del plazo."""
 
 
+class OwnerBootstrapLockTimeoutError(MeloraError):
+    """No se pudo obtener el advisory lock de bootstrap del Owner (clave 2) a tiempo."""
+
+
 class SchemaMismatchError(MeloraError):
     """La versión de esquema de la base de datos no coincide con la del código."""
+
+
+class WeakPasswordError(MeloraError):
+    """La contraseña no cumple la política mínima de ADR-0006 §4.
+
+    Nunca lleva la contraseña en el mensaje: quien la capture (bootstrap del
+    Owner, y más adelante registro/cambio de contraseña) la traduce a un
+    error de más alto nivel sin volver a citarla.
+    """

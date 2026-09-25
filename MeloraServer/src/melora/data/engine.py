@@ -5,10 +5,13 @@ motor efímero donde lo necesitan (`data/migrate.py`,
 `data/schema_version.py`); no comparten este módulo porque viven fuera del
 ciclo de vida de la aplicación HTTP.
 
-Nada usa todavía este módulo (`create_app_engine`, `create_session_factory`,
-`probe_connection`): M1 no tiene casos de uso que necesiten sesión de base
-de datos desde `api`. Se deja escrito para el siguiente milestone en vez de
-borrarlo; deuda registrada, no código muerto por descuido.
+`create_app_engine` lo usa `identity/bootstrap.py` (M3): el bootstrap del
+Owner corre como `melora_app`, igual que `api` en servicio, así que
+comparte el mismo motor en vez de construir uno efímero como hacen
+`data/migrate.py` y `data/schema_version.py` para sus roles propios.
+`create_session_factory` y `probe_connection` siguen sin consumidor hasta
+que exista un caso de uso de `api` en servicio que necesite sesión de base
+de datos; se dejan escritos en vez de borrarlos, deuda registrada.
 """
 
 from __future__ import annotations

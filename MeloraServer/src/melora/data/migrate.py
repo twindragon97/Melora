@@ -50,6 +50,25 @@ async def apply_migrations() -> None:
     await asyncio.to_thread(command.upgrade, config, "head")
 
 
+def validate_role_name(role: str) -> str:
+    """Valida un nombre de rol de PostgreSQL antes de interpolarlo en un `GRANT`.
+
+    Compartida por `grant_alembic_version_read` y por cada migración que
+    concede sus propios permisos (M3 en adelante, `migrations/versions/`):
+    el nombre sale de la configuración del proceso y acaba dentro de SQL
+    ejecutado como `melora_owner`, el único rol que puede alterar tablas y
+    disparadores. Un identificador con comillas o punto y coma ejecutaría
+    SQL arbitrario con ese rol.
+    """
+    if not _VALID_ROLE_NAME.fullmatch(role):
+        raise ConfigurationError(
+            f"Nombre de rol de PostgreSQL no válido: {role!r}. Solo se "
+            "admiten letras, dígitos, guion bajo y `$`, empezando por "
+            "letra o guion bajo."
+        )
+    return role
+
+
 async def grant_alembic_version_read(connection: AsyncConnection, settings: Settings) -> None:
     """Concede a `melora_app` y `melora_worker` lectura de `alembic_version`.
 
@@ -60,14 +79,5 @@ async def grant_alembic_version_read(connection: AsyncConnection, settings: Sett
     idempotente: repetirlo no cambia nada.
     """
     for role in (settings.db_app.user, settings.db_worker.user):
-        # El nombre viene de la configuración del proceso y acaba dentro de
-        # una sentencia SQL: se valida antes de interpolarlo. Un identificador
-        # con comillas ejecutaría SQL arbitrario **como `melora_owner`**, que
-        # es el único rol que puede alterar tablas y disparadores.
-        if not _VALID_ROLE_NAME.fullmatch(role):
-            raise ConfigurationError(
-                f"Nombre de rol de PostgreSQL no válido: {role!r}. Solo se "
-                "admiten letras, dígitos, guion bajo y `$`, empezando por "
-                "letra o guion bajo."
-            )
+        validate_role_name(role)
         await connection.execute(text(f'GRANT SELECT ON alembic_version TO "{role}"'))

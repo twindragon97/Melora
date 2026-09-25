@@ -1,15 +1,17 @@
 """`melora api`: fase de preparación sin socket, después Uvicorn.
 
-Implementa únicamente los pasos 1 y 6 de ADR-0010 §3.3.1:
+Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
 
 1. Conectar como `melora_owner`, tomar el advisory lock de la clave 1,
    aplicar migraciones, liberar el lock y descartar las credenciales de
    `melora_owner`.
+2. Bootstrap del Owner (ADR-0006 §7), con el rol `melora_app`, bajo el
+   advisory lock de la clave 2. Si no hay Owner activo y faltan o son
+   inválidas las variables `MELORA_OWNER_*`, la preparación falla y el
+   puerto no se abre.
 6. Solo entonces lanzar Uvicorn, que sirve como `melora_app`.
 
-Los pasos 2-5 (compuerta de restauración D-86, bootstrap del Owner) no
-existen todavía: M1 es solo el núcleo técnico y no incluye autenticación ni
-usuarios.
+Los pasos 3-5 (compuerta de restauración D-86) no existen todavía: son M25.
 """
 
 from __future__ import annotations
@@ -22,13 +24,14 @@ import uvicorn
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.data.migrate import apply_migrations
+from melora.identity.bootstrap import bootstrap_owner
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
     Settings,
     discard_env_variable,
 )
-from melora.platform.errors import DatabaseUnavailableError, MigrationLockTimeoutError
+from melora.platform.errors import ConfigurationError, DatabaseUnavailableError, MigrationLockTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +50,12 @@ def run(settings: Settings) -> int:
         return 1
     except DatabaseUnavailableError as exc:
         logger.error("PostgreSQL no está disponible: %s", exc)
+        return 1
+    except ConfigurationError as exc:
+        # Bootstrap del Owner con configuración ausente o inválida (M3 §4.2,
+        # tercer camino): el mensaje dice qué variable falta o por qué es
+        # inválida, nunca el valor de una contraseña.
+        logger.error("No se pudo completar el arranque: %s", exc)
         return 1
     except Exception:  # noqa: BLE001 - fallo inesperado en preparación: nunca servir
         logger.exception("Fallo inesperado en la fase de preparación; no se abre el puerto")
@@ -121,8 +130,18 @@ def _without_owner_credentials(settings: Settings) -> Settings:
 
 
 async def _prepare(settings: Settings) -> None:
-    """Paso 1 de ADR-0010 §3.3.1: migrar bajo advisory lock como `melora_owner`."""
+    """Pasos 1 y 2 de ADR-0010 §3.3.1: migrar y arrancar el bootstrap del Owner.
+
+    `ConfigurationError` del bootstrap (variables ausentes o inválidas) se
+    deja propagar tal cual hasta `run()`, que la trata como arranque fallido
+    sin disfrazarla de base de datos inalcanzable.
+    """
     try:
         await apply_migrations()
+    except (OSError, SQLAlchemyError) as exc:
+        raise DatabaseUnavailableError(str(exc)) from exc
+
+    try:
+        await bootstrap_owner(settings)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
