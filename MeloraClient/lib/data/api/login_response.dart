@@ -34,6 +34,8 @@ class LoginResponse {
     required this.expiresInSeconds,
     required this.sessionId,
     required this.user,
+    required this.refreshToken,
+    required this.refreshExpiresInSeconds,
   });
 
   /// `json['x'] as String? ?? ''` no cae al valor por defecto cuando la clave
@@ -49,6 +51,10 @@ class LoginResponse {
       user: userJson is Map<String, dynamic>
           ? LoginUserResponse.fromJson(userJson)
           : const LoginUserResponse(id: '', username: '', displayName: ''),
+      // M4 (`docs/specifications/m4-sessions.md` §7.1): cambio aditivo sobre
+      // el cuerpo de M3, ya servido por el servidor real.
+      refreshToken: _stringOr(json['refresh_token'], ''),
+      refreshExpiresInSeconds: _intOr(json['refresh_expires_in'], 0),
     );
   }
 
@@ -57,6 +63,8 @@ class LoginResponse {
   final int expiresInSeconds;
   final String sessionId;
   final LoginUserResponse user;
+  final String refreshToken;
+  final int refreshExpiresInSeconds;
 
   /// Contrato mínimo verificable sin ambigüedad: si el servidor respondió
   /// `200` pero cualquiera de estos campos falta o llegó vacío, el cuerpo "no
@@ -75,10 +83,12 @@ class LoginResponse {
       sessionId.isNotEmpty &&
       user.id.isNotEmpty &&
       user.username.isNotEmpty &&
-      expiresInSeconds > 0;
+      expiresInSeconds > 0 &&
+      refreshToken.isNotEmpty &&
+      refreshExpiresInSeconds > 0;
 
-  /// Redactado a propósito: el access token nunca aparece en un `print` de
-  /// depuración ni en el mensaje de una excepción.
+  /// Redactado a propósito: ni el access token ni el refresh token aparecen
+  /// nunca en un `print` de depuración ni en el mensaje de una excepción.
   @override
   String toString() => 'LoginResponse(sessionId: $sessionId)';
 }

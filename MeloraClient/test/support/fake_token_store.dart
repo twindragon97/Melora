@@ -10,12 +10,22 @@ class FakeTokenStore implements TokenStore {
     : _refreshToken = initialRefreshToken;
 
   String? _refreshToken;
+  SessionResumeInfo? _resumeInfo;
   int clearCalls = 0;
 
+  /// Cuando `true`, cada escritura devuelve `unavailable` sin guardar nada,
+  /// como el doble oficial de `flutter_secure_storage` de
+  /// `token_store_test.dart` simula un Linux sin `libsecret`.
+  bool storageUnavailable = false;
+
   bool get hasRefreshToken => _refreshToken != null;
+  SessionResumeInfo? get resumeInfo => _resumeInfo;
 
   @override
   Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) async {
+    if (storageUnavailable) {
+      return TokenStoreWriteResult.unavailable;
+    }
     _refreshToken = refreshToken;
     return TokenStoreWriteResult.saved;
   }
@@ -27,5 +37,18 @@ class FakeTokenStore implements TokenStore {
   Future<void> clear() async {
     clearCalls++;
     _refreshToken = null;
+    _resumeInfo = null;
   }
+
+  @override
+  Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) async {
+    if (storageUnavailable) {
+      return TokenStoreWriteResult.unavailable;
+    }
+    _resumeInfo = info;
+    return TokenStoreWriteResult.saved;
+  }
+
+  @override
+  Future<SessionResumeInfo?> readResumeInfo() async => _resumeInfo;
 }

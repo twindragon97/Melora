@@ -16,6 +16,8 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/session_list_response.dart';
+import 'package:melora_client/data/api/session_management_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
@@ -33,6 +35,50 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
 
+/// Reemplaza a `mock_users.currentUserSessions` (retirado en M4 paso 8: la
+/// lista real viene de `GET /me/sessions`, no de un mock en memoria). Misma
+/// forma -- tres dispositivos, uno `isCurrent` -- para que las pruebas de
+/// gestión de sesiones (D-28) sigan teniendo con qué trabajar.
+List<SessionListItemResponse> _threeSessions() {
+  final DateTime now = DateTime.utc(2026, 9, 25);
+  return <SessionListItemResponse>[
+    SessionListItemResponse(
+      id: 'session-pixel-9',
+      deviceName: 'Joel – Pixel 9',
+      platform: 'Android',
+      createdAt: now.subtract(const Duration(days: 120)),
+      lastSeenAt: now.subtract(const Duration(minutes: 4)),
+      rememberDevice: true,
+      isCurrent: true,
+    ),
+    SessionListItemResponse(
+      id: 'session-windows-pc',
+      deviceName: 'Joel – Windows PC',
+      platform: 'Windows',
+      createdAt: now.subtract(const Duration(days: 200)),
+      lastSeenAt: now.subtract(const Duration(hours: 20)),
+      rememberDevice: true,
+      isCurrent: false,
+    ),
+    SessionListItemResponse(
+      id: 'session-ipad',
+      deviceName: 'Joel – iPad',
+      platform: 'iPadOS',
+      createdAt: now.subtract(const Duration(days: 45)),
+      lastSeenAt: now.subtract(const Duration(days: 6)),
+      rememberDevice: false,
+      isCurrent: false,
+    ),
+  ];
+}
+
+ListSessionsHandler _alwaysReturningSessions(
+  List<SessionListItemResponse> items,
+) {
+  return ({required String baseUrl}) async =>
+      SessionListSuccess(SessionListResponse(items: items));
+}
+
 /// URL usada por defecto en las pruebas que no ejercitan el mapeo del
 /// handshake en sí (login, sesiones, privacidad…): solo necesitan llegar a
 /// `authRequired` de forma fiable.
@@ -49,6 +95,11 @@ ProviderContainer _containerWith(
   Future<HandshakeResult> Function(String baseUrl) handler, {
   LoginHandler? loginHandler,
   TokenStore? tokenStore,
+  RefreshHandler? refreshHandler,
+  LogoutHandler? logoutHandler,
+  ListSessionsHandler? sessionsHandler,
+  RevokeSessionHandler? revokeSessionHandler,
+  RevokeSessionsHandler? revokeSessionsHandler,
 }) {
   return ProviderContainer(
     overrides: [
@@ -66,6 +117,11 @@ ProviderContainer _containerWith(
                 String? deviceName,
                 String? platform,
               }) async => LoginSuccess(buildLoginResponse()),
+          refreshHandler: refreshHandler,
+          logoutHandler: logoutHandler,
+          listSessionsHandler: sessionsHandler ?? _alwaysReturningSessions(_threeSessions()),
+          revokeSessionHandler: revokeSessionHandler,
+          revokeSessionsHandler: revokeSessionsHandler,
         ),
       ),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
@@ -419,7 +475,7 @@ void main() {
         expect(state.permissions, joel.permissions);
         expect(state.rememberDevice, isTrue);
         expect(state.errorMessage, isNull);
-        expect(state.activeSessions.length, currentUserSessions.length);
+        expect(state.activeSessions.length, _threeSessions().length);
         // El token queda en memoria, dentro del propio estado (§6.3): esta
         // es la única prueba que puede afirmar eso sin un servidor real.
         expect(state.tokens, isNotNull);
@@ -730,7 +786,7 @@ void main() {
         rememberDevice: true,
       );
 
-      notifier().signOut();
+      await notifier().signOut();
 
       final SessionState state = container.read(sessionControllerProvider);
       expect(state.phase, ConnectionPhase.authRequired);
@@ -738,6 +794,58 @@ void main() {
       expect(state.permissions, isEmpty);
       expect(state.activeSessions, isEmpty);
     });
+
+    test(
+      'llama a POST /auth/logout con la sesión ya autenticada '
+      '(docs/specifications/m4-sessions.md §7.3)',
+      () async {
+        int logoutCalls = 0;
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          logoutHandler: ({required String baseUrl}) async {
+            logoutCalls++;
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        await c.read(sessionControllerProvider.notifier).signOut();
+
+        expect(logoutCalls, 1);
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+      },
+    );
+
+    test(
+      'un fallo del logout en el servidor no impide cerrar sesión en el '
+      'cliente (§7.3: el objetivo es del cliente, no del servidor)',
+      () async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          logoutHandler: ({required String baseUrl}) async {
+            throw StateError('503 unavailable');
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        await c.read(sessionControllerProvider.notifier).signOut();
+
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+      },
+    );
   });
 
   group(
@@ -779,6 +887,10 @@ void main() {
           expect(state.user, isNull);
           expect(tokenStore.hasRefreshToken, isFalse);
           expect(tokenStore.clearCalls, 1);
+          // P3/§8.5 (decisión del owner, 2026-09-25): vuelve al login con
+          // una explicación en el hueco de mensaje que ya existe bajo los
+          // campos -- no una pantalla nueva.
+          expect(state.errorMessage, AppStrings.loginSessionEnded);
         },
       );
 
@@ -817,11 +929,11 @@ void main() {
       'revocar una sesión no actual la quita y mantiene la sesión',
       () async {
         await signIn();
-        final String otherSessionId = currentUserSessions
-            .firstWhere((Session session) => !session.isCurrent)
+        final String otherSessionId = _threeSessions()
+            .firstWhere((SessionListItemResponse item) => !item.isCurrent)
             .id;
 
-        notifier().revokeSession(otherSessionId);
+        await notifier().revokeSession(otherSessionId);
 
         final SessionState state = container.read(sessionControllerProvider);
         expect(state.phase, ConnectionPhase.authenticated);
@@ -831,17 +943,45 @@ void main() {
           ),
           isFalse,
         );
-        expect(state.activeSessions.length, currentUserSessions.length - 1);
+        expect(state.activeSessions.length, _threeSessions().length - 1);
+      },
+    );
+
+    test(
+      'revocar una sesión no actual llama a DELETE /me/sessions/{id}',
+      () async {
+        String? revokedId;
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          revokeSessionHandler: ({
+            required String baseUrl,
+            required String sessionId,
+          }) async {
+            revokedId = sessionId;
+            return const RevokeSessionSuccess();
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .revokeSession('session-windows-pc');
+
+        expect(revokedId, 'session-windows-pc');
       },
     );
 
     test('revocar la sesión actual equivale a cerrar sesión', () async {
       await signIn();
-      final String currentSessionId = currentUserSessions
-          .firstWhere((Session session) => session.isCurrent)
+      final String currentSessionId = _threeSessions()
+          .firstWhere((SessionListItemResponse item) => item.isCurrent)
           .id;
 
-      notifier().revokeSession(currentSessionId);
+      await notifier().revokeSession(currentSessionId);
 
       expect(
         container.read(sessionControllerProvider).phase,
@@ -851,7 +991,7 @@ void main() {
 
     test('revocar todas las demás deja solo la actual', () async {
       await signIn();
-      notifier().revokeAllOtherSessions();
+      await notifier().revokeAllOtherSessions();
 
       final SessionState state = container.read(sessionControllerProvider);
       expect(state.phase, ConnectionPhase.authenticated);
@@ -861,12 +1001,43 @@ void main() {
 
     test('revocar todas las sesiones cierra también la propia', () async {
       await signIn();
-      notifier().revokeAllSessions();
+      await notifier().revokeAllSessions();
 
       final SessionState state = container.read(sessionControllerProvider);
       expect(state.phase, ConnectionPhase.authRequired);
       expect(state.activeSessions, isEmpty);
     });
+
+    test(
+      'revocar todas las sesiones llama a POST /me/sessions/revoke con '
+      'scope: all',
+      () async {
+        SessionRevokeScope? calledScope;
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          revokeSessionsHandler: ({
+            required String baseUrl,
+            required SessionRevokeScope scope,
+          }) async {
+            calledScope = scope;
+            return const RevokeSessionsSuccess(3);
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        await c.read(sessionControllerProvider.notifier).revokeAllSessions();
+
+        expect(calledScope, SessionRevokeScope.all);
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+      },
+    );
   });
 
   group('overrideRole (panel M0 demo states)', () {
@@ -954,7 +1125,7 @@ void main() {
           isNot(likedAtSignIn),
         );
 
-        notifier().signOut();
+        await notifier().signOut();
 
         expectNothingPrivateLeft();
       },

@@ -14,6 +14,11 @@ import '../data/api/handshake_response.dart';
 import '../data/api/handshake_result.dart';
 import '../data/api/client_version.dart';
 import '../data/api/login_result.dart';
+import '../data/api/refresh_response.dart';
+import '../data/api/refresh_result.dart';
+import '../data/api/session_interceptor.dart';
+import '../data/api/session_list_response.dart';
+import '../data/api/session_management_result.dart';
 import '../data/auth/token_store.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/semver.dart';
@@ -29,6 +34,7 @@ import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'queue_controller.dart';
 import 'search_query_controller.dart';
+import 'toast_controller.dart';
 import 'ui_flags_controller.dart';
 
 /// Estado inmutable de la sesión. Ninguna pantalla lo muta directamente:
@@ -163,9 +169,91 @@ const String _demoServerProductVersion = '1.6.2';
 /// **no se establece** en absoluto: la fase vuelve a `disconnected` con
 /// `errorMessage`, sin llegar a hacer ninguna petición. No existe ninguna
 /// opción de ignorar certificados ni de continuar de todos modos.
-class SessionController extends Notifier<SessionState> {
+class SessionController extends Notifier<SessionState>
+    implements SessionAuthenticator {
+  /// El refresh token cuando "Remember this device" **no** está marcado
+  /// (`docs/specifications/m4-sessions.md` §8.3): vive solo aquí, nunca en
+  /// `SessionState` -- para que ni `toString()` ni `==` puedan volcarlo -- y
+  /// se pierde al cerrar la app, como pide la especificación.
+  String? _inMemoryRefreshToken;
+
   @override
-  SessionState build() => const SessionState.initial();
+  SessionState build() {
+    _installSessionInterceptor();
+    return const SessionState.initial();
+  }
+
+  /// M4 paso 8: conecta `SessionInterceptor` al `Dio` de sesión
+  /// (`sessionDioProvider`, `data/api/auth_repository.dart`) -- **nunca** al
+  /// de login (`loginDioProvider`), que es justo la separación que evita que
+  /// un `401 auth.invalid_credentials` de una contraseña equivocada dispare
+  /// `onSessionEnded()` (paso 7 lo dejó pendiente a propósito). Vive en
+  /// `build()`, que Riverpod llama una sola vez por contenedor.
+  void _installSessionInterceptor() {
+    final dio = ref.read(sessionDioProvider);
+    dio.interceptors.add(
+      SessionInterceptor(
+        dio: dio,
+        authenticator: this,
+        authRepository: ref.read(authRepositoryProvider),
+        refreshBaseUrl: () => state.server?.url ?? '',
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // SessionAuthenticator (`data/api/session_interceptor.dart`): lo que
+  // `SessionInterceptor` necesita de quien posee la sesión.
+  // ---------------------------------------------------------------------
+
+  @override
+  String? get accessToken => state.tokens?.accessToken;
+
+  @override
+  Future<String?> currentRefreshToken() async {
+    if (state.rememberDevice) {
+      return ref.read(tokenStoreProvider).readRefreshToken();
+    }
+    return _inMemoryRefreshToken;
+  }
+
+  @override
+  Future<void> onTokensRefreshed(RefreshResponse tokens) async {
+    state = state.copyWith(
+      tokens: AuthTokens(
+        accessToken: tokens.accessToken,
+        expiresIn: Duration(seconds: tokens.expiresInSeconds),
+        sessionId: tokens.sessionId,
+      ),
+    );
+    await _persistRefreshToken(tokens.refreshToken, remember: state.rememberDevice);
+  }
+
+  @override
+  Future<void> onSessionEnded() async {
+    await ref.read(tokenStoreProvider).clear();
+    _inMemoryRefreshToken = null;
+    // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
+    // 2026-09-25): vuelve al login con una explicación en el hueco de
+    // mensaje que ya existe bajo los campos, no una pantalla nueva.
+    _resetToAuthRequired(errorMessage: AppStrings.loginSessionEnded);
+  }
+
+  /// Guarda [refreshToken] según "Remember this device" (§8.3): en el
+  /// almacén seguro si [remember] es `true`, o solo en memoria si no.
+  /// Devuelve el resultado de la escritura para que quien llama pueda
+  /// avisar si el almacén no estaba disponible (ADR-0017 punto 4).
+  Future<TokenStoreWriteResult> _persistRefreshToken(
+    String refreshToken, {
+    required bool remember,
+  }) async {
+    if (!remember) {
+      _inMemoryRefreshToken = refreshToken;
+      return TokenStoreWriteResult.saved;
+    }
+    _inMemoryRefreshToken = null;
+    return ref.read(tokenStoreProvider).writeRefreshToken(refreshToken);
+  }
 
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
@@ -423,23 +511,55 @@ class SessionController extends Notifier<SessionState> {
           username: response.user.username,
           displayName: response.user.displayName,
         );
+        final ServerInfo connectedServer = (state.server ?? server).copyWith(
+          serverVersion: _demoServerProductVersion,
+        );
+        final TokenStoreWriteResult persistResult = await _persistRefreshToken(
+          response.refreshToken,
+          remember: rememberDevice,
+        );
+        // M4 paso 8: persistir junto al refresh token la identidad mínima
+        // para poder reanudar la sesión al arrancar (§8.4), sin esperar a
+        // `/me/bootstrap` (M5). Solo tiene sentido cuando el propio refresh
+        // token se pudo guardar: sin él no hay nada que reanudar.
+        if (rememberDevice && persistResult == TokenStoreWriteResult.saved) {
+          await ref.read(tokenStoreProvider).writeResumeInfo(
+            SessionResumeInfo(
+              serverUrl: connectedServer.url,
+              userId: demoUser.id,
+              username: demoUser.username,
+              displayName: demoUser.displayName,
+            ),
+          );
+        }
+        final List<Session> sessions = await _fetchActiveSessions(
+          baseUrl: connectedServer.url,
+          user: demoUser,
+        );
         state = SessionState(
           phase: ConnectionPhase.authenticated,
-          server: (state.server ?? server).copyWith(
-            serverVersion: _demoServerProductVersion,
-          ),
+          server: connectedServer,
           user: demoUser,
           permissions: demoUser.permissions,
           security: state.security,
           rememberDevice: rememberDevice,
           errorMessage: null,
-          activeSessions: List<Session>.of(mock_users.currentUserSessions),
+          activeSessions: sessions,
           tokens: AuthTokens(
             accessToken: response.accessToken,
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
           ),
         );
+        // ADR-0017 punto 4 (decisión del owner, P4): el usuario marcó
+        // "Remember this device" pero el almacén seguro no estaba
+        // disponible -- tiene que saberlo, aunque la sesión funcione igual
+        // mientras la app siga abierta.
+        if (rememberDevice && persistResult == TokenStoreWriteResult.unavailable) {
+          ref
+              .read(toastControllerProvider.notifier)
+              .show(AppStrings.accountRememberDeviceUnavailable);
+        }
       case LoginInvalidCredentials():
         state = state.copyWith(
           errorMessage: AppStrings.loginInvalidCredentials,
@@ -473,6 +593,37 @@ class SessionController extends Notifier<SessionState> {
         state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
     }
     return result;
+  }
+
+  /// `GET /api/v1/me/sessions` (§7.4), traducido a la lista de dominio que
+  /// pinta Ajustes → Account. El servidor no manda un usuario por fila --
+  /// todas son de quien pregunta --, así que se rellena con [user]. Un
+  /// fallo de red o de servidor no puede tirar `signIn` ni `resume`: la
+  /// lista se queda vacía y la pantalla lo enseña como tal.
+  Future<List<Session>> _fetchActiveSessions({
+    required String baseUrl,
+    required User user,
+  }) async {
+    final SessionListResult result = await ref
+        .read(authRepositoryProvider)
+        .listSessions(baseUrl: baseUrl);
+    return switch (result) {
+      SessionListSuccess(:final response) => response.items
+          .map(
+            (SessionListItemResponse item) => Session(
+              id: item.id,
+              user: user,
+              deviceName: item.deviceName,
+              platform: item.platform,
+              createdAt: item.createdAt,
+              lastSeenAt: item.lastSeenAt,
+              isCurrent: item.isCurrent,
+              rememberDevice: item.rememberDevice,
+            ),
+          )
+          .toList(),
+      SessionListFailure() => const <Session>[],
+    };
   }
 
   /// Nombre de dispositivo por defecto para `POST /api/v1/auth/login`
@@ -526,20 +677,10 @@ class SessionController extends Notifier<SessionState> {
       ..invalidate(uiFlagsControllerProvider);
   }
 
-  /// Reacción a la muerte de sesión detectada por `SessionInterceptor`
-  /// (`docs/specifications/m4-sessions.md` §8.2, R-C5): un `401
-  /// auth.session_revoked` en cualquier petición, o cualquier `401` al
-  /// intentar refrescar. Borra la credencial persistida y vuelve a
-  /// `authRequired` exactamente como [signOut] -- la sesión ya no vale, así
-  /// que no hay `/auth/logout` que llamar --. No navega a ningún sitio: la
-  /// pantalla que reacciona a `phase == authRequired` es de M4 paso 8.
-  Future<void> onSessionEnded() async {
-    await ref.read(tokenStoreProvider).clear();
-    signOut();
-  }
-
-  /// Vuelve a `authRequired` y limpia usuario y permisos.
-  void signOut() {
+  /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
+  /// [errorMessage] es el hueco de mensaje del login (`null` en el cierre de
+  /// sesión normal, con texto en la muerte de sesión de [onSessionEnded]).
+  void _resetToAuthRequired({String? errorMessage}) {
     _clearUserScopedState();
     state = SessionState(
       phase: ConnectionPhase.authRequired,
@@ -548,9 +689,32 @@ class SessionController extends Notifier<SessionState> {
       permissions: const <Permission>{},
       security: state.security,
       rememberDevice: false,
-      errorMessage: null,
+      errorMessage: errorMessage,
       activeSessions: const <Session>[],
     );
+  }
+
+  /// Cierre de sesión pedido por el usuario (Ajustes → "Sign out", §8.5):
+  /// intenta `POST /auth/logout` en el servidor -- de la forma en que
+  /// `SessionInterceptor` lo entrega, con el `Bearer` ya puesto -- y, pase lo
+  /// que pase con esa llamada (§7.3: un `401` es éxito, y ningún otro fallo
+  /// debe bloquear salir), completa el cierre en el cliente: borra la
+  /// credencial persistida y vuelve a `authRequired`.
+  Future<void> signOut() async {
+    final ServerInfo? server = state.server;
+    if (server != null && state.tokens != null) {
+      try {
+        await ref.read(authRepositoryProvider).logout(baseUrl: server.url);
+      } catch (_) {
+        // `AuthRepository.logout` documenta "nunca lanza"; esta red de
+        // seguridad es para dobles de prueba que no respeten el contrato --
+        // el cierre de sesión local es el objetivo real y no depende del
+        // servidor (§7.3).
+      }
+    }
+    await ref.read(tokenStoreProvider).clear();
+    _inMemoryRefreshToken = null;
+    _resetToAuthRequired();
   }
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
@@ -559,14 +723,24 @@ class SessionController extends Notifier<SessionState> {
     state = const SessionState.initial();
   }
 
-  /// Revoca una sesión de dispositivo por su [Session.id].
-  void revokeSession(String id) {
+  /// Revoca una sesión de dispositivo por su [Session.id]
+  /// (`DELETE /me/sessions/{id}`, §7.5). Si es la propia sesión actual,
+  /// equivale a cerrarla (el servidor ya la dio por revocada, así que no
+  /// hace falta además `/auth/logout`).
+  Future<void> revokeSession(String id) async {
     final bool targetIsCurrent = state.activeSessions.any(
       (Session session) => session.id == id && session.isCurrent,
     );
+    final ServerInfo? server = state.server;
+    if (server != null) {
+      await ref
+          .read(authRepositoryProvider)
+          .revokeSession(baseUrl: server.url, sessionId: id);
+    }
     if (targetIsCurrent) {
-      // Revocar la propia sesión actual equivale a cerrarla.
-      signOut();
+      await ref.read(tokenStoreProvider).clear();
+      _inMemoryRefreshToken = null;
+      _resetToAuthRequired();
       return;
     }
     state = state.copyWith(
@@ -576,8 +750,15 @@ class SessionController extends Notifier<SessionState> {
     );
   }
 
-  /// Revoca todas las sesiones salvo la actual.
-  void revokeAllOtherSessions() {
+  /// Revoca todas las sesiones salvo la actual (`scope: "others"`, §7.5).
+  /// Sin control en la interfaz aprobada (P1); queda para quien la llame.
+  Future<void> revokeAllOtherSessions() async {
+    final ServerInfo? server = state.server;
+    if (server != null) {
+      await ref
+          .read(authRepositoryProvider)
+          .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.others);
+    }
     state = state.copyWith(
       activeSessions: state.activeSessions
           .where((Session session) => session.isCurrent)
@@ -585,10 +766,97 @@ class SessionController extends Notifier<SessionState> {
     );
   }
 
-  /// Revoca todas las sesiones, incluida la propia: equivale a cerrar
-  /// sesión.
-  void revokeAllSessions() {
-    signOut();
+  /// Revoca todas las sesiones, incluida la propia (`scope: "all"`, §6.2):
+  /// "Sign out everywhere". Tras esto el portador queda fuera en el
+  /// servidor; el cliente completa borrando la credencial local.
+  Future<void> revokeAllSessions() async {
+    final ServerInfo? server = state.server;
+    if (server != null) {
+      await ref
+          .read(authRepositoryProvider)
+          .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.all);
+    }
+    await ref.read(tokenStoreProvider).clear();
+    _inMemoryRefreshToken = null;
+    _resetToAuthRequired();
+  }
+
+  /// Reanudación al arrancar (`docs/specifications/m4-sessions.md` §8.4):
+  /// si hay una credencial guardada, entra sin pedir contraseña. Se apoya en
+  /// [connect] para el *handshake* -- "si falla, como hoy" -- y solo intenta
+  /// `POST /auth/refresh` cuando el servidor resultó alcanzable.
+  ///
+  /// | Resultado | Fase final |
+  /// |---|---|
+  /// | Sin credencial guardada | Sin cambios: quien llama decide (login) |
+  /// | *Handshake* falla | El de [connect] (`serverError`/`incompatible`/`disconnected`) |
+  /// | Refresh `200` | `authenticated`, con las sesiones y el usuario reales |
+  /// | Refresh `401` (de cualquier clase) | `authRequired`, **sin** mensaje: es lo normal tras 90 días |
+  /// | Refresh sin respuesta (red) | `authRequired`, con el aviso de servidor inalcanzable, credencial conservada (R-C6) |
+  Future<void> resume() async {
+    if (state.phase == ConnectionPhase.authenticated) {
+      // Ya hay una sesión viva -- llamar dos veces (por ejemplo, si algo
+      // vuelve a montar el splash) no debe repetir el ciclo de arranque ni
+      // gastar un refresco que nadie pidió.
+      return;
+    }
+    final TokenStore tokenStore = ref.read(tokenStoreProvider);
+    final String? refreshToken = await tokenStore.readRefreshToken();
+    final SessionResumeInfo? resumeInfo = await tokenStore.readResumeInfo();
+    if (refreshToken == null || resumeInfo == null) {
+      return;
+    }
+
+    await connect(resumeInfo.serverUrl);
+    final ConnectionPhase afterHandshake = state.phase;
+    if (afterHandshake != ConnectionPhase.authRequired &&
+        afterHandshake != ConnectionPhase.serverOk) {
+      // El handshake no llegó a un servidor utilizable: `connect` ya dejó el
+      // estado y su mensaje, "como hoy" (§8.4 paso 1).
+      return;
+    }
+
+    final RefreshResult result = await ref
+        .read(authRepositoryProvider)
+        .refresh(baseUrl: resumeInfo.serverUrl, refreshToken: refreshToken);
+    switch (result) {
+      case RefreshSuccess(:final response):
+        final User demoUser = mock_users.joel.copyWith(
+          id: resumeInfo.userId,
+          username: resumeInfo.username,
+          displayName: resumeInfo.displayName,
+        );
+        await _persistRefreshToken(response.refreshToken, remember: true);
+        final List<Session> sessions = await _fetchActiveSessions(
+          baseUrl: resumeInfo.serverUrl,
+          user: demoUser,
+        );
+        state = SessionState(
+          phase: ConnectionPhase.authenticated,
+          server: state.server,
+          user: demoUser,
+          permissions: demoUser.permissions,
+          security: state.security,
+          rememberDevice: true,
+          errorMessage: null,
+          activeSessions: sessions,
+          tokens: AuthTokens(
+            accessToken: response.accessToken,
+            expiresIn: Duration(seconds: response.expiresInSeconds),
+            sessionId: response.sessionId,
+          ),
+        );
+      case RefreshSessionEnded():
+        // 401 de cualquier clase: "es lo normal tras 90 días", sin aviso.
+        await tokenStore.clear();
+        state = state.copyWith(rememberDevice: false);
+      case RefreshUnavailable():
+        // R-C6: sin respuesta, la credencial se conserva y se explica que
+        // fue la red, no una sesión rechazada.
+        state = state.copyWith(
+          errorMessage: AppStrings.loginServerUnreachable,
+        );
+    }
   }
 
   /// Solo para el panel de demostración de M0 (`m0-client-architecture.md`

@@ -61,11 +61,18 @@ Map<String, dynamic> _validLoginBody({
   String userId = '9a8b7c6d-user',
   String username = 'test_user',
   String displayName = 'test_user',
+  // M4: el contrato del login creció con el par de renovación, y
+  // `isWellFormed` los exige. Sin ellos, este cuerpo deja de ser un login
+  // válido -- que es exactamente lo que esta comprobación debe detectar.
+  String refreshToken = '0f1c2d3e.AbCdEf0123456789-refresh-secret',
+  int refreshExpiresIn = 7776000,
 }) {
   return <String, dynamic>{
     'access_token': accessToken,
     'token_type': tokenType,
     'expires_in': expiresIn,
+    'refresh_token': refreshToken,
+    'refresh_expires_in': refreshExpiresIn,
     'session_id': sessionId,
     'user': <String, dynamic>{
       'id': userId,

@@ -154,9 +154,11 @@ class DesktopSettingsScreen extends ConsumerWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: _SignOutButton(
-            onTap: () {
-              ref.read(sessionControllerProvider.notifier).signOut();
-              context.go(Routes.login);
+            onTap: () async {
+              await ref.read(sessionControllerProvider.notifier).signOut();
+              if (context.mounted) {
+                context.go(Routes.login);
+              }
             },
           ),
         ),

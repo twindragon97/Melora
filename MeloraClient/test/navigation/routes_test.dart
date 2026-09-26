@@ -20,12 +20,14 @@ import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
 
 /// Rutas comunes a los dos shells, con ids reales del mock.
 const List<String> _sharedRoutes = <String>[
@@ -98,6 +100,11 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       authRepositoryProvider.overrideWithValue(
         alwaysSucceedingAuthRepository(),
       ),
+      // M4 paso 8: sin este doble, `signIn` enruta la escritura del refresh
+      // token al canal real de `flutter_secure_storage`, que en
+      // `testWidgets` sin mock no falla rápido y deja el spinner de sesión
+      // girando para siempre.
+      tokenStoreProvider.overrideWithValue(FakeTokenStore()),
     ],
   );
   // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).

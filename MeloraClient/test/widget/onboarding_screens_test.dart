@@ -22,6 +22,7 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/features/onboarding/connect_screen.dart';
 import 'package:melora_client/features/onboarding/login_screen.dart';
@@ -32,6 +33,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
 
 Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
   return HandshakeResult.success(buildHandshakeResponse());
@@ -40,6 +42,7 @@ Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
 ProviderContainer _buildContainer({
   Future<HandshakeResult> Function(String baseUrl)? handshakeHandler,
   LoginHandler? loginHandler,
+  TokenStore? tokenStore,
 }) {
   return ProviderContainer(
     overrides: [
@@ -52,6 +55,15 @@ ProviderContainer _buildContainer({
           loginHandler ?? alwaysReturning(const LoginInvalidCredentials()),
         ),
       ),
+      // M4 paso 8: `signIn` con éxito persiste el refresh token en
+      // `TokenStore`. Sin este doble, `testWidgets` enruta la llamada real
+      // a `flutter_secure_storage` a un canal sin mock que no falla rápido
+      // -- se queda sin resolver, y el spinner de `PrimaryButton` (ligado a
+      // `_isSubmitting`) gira para siempre: es la causa de que
+      // "credenciales correctas: avanza a la siguiente pantalla" dejara de
+      // asentarse al añadir la persistencia real (M4 paso 8), no un fallo
+      // de la pantalla ni de `SessionController`.
+      tokenStoreProvider.overrideWithValue(tokenStore ?? FakeTokenStore()),
     ],
   );
 }

@@ -264,6 +264,14 @@ abstract final class AppStrings {
   static const String loginServerUnreachable =
       "Couldn't reach the server. Check your connection and try again.";
 
+  /// `docs/specifications/m4-sessions.md` §8.5 y §11 (pregunta P3, decidida
+  /// el 2026-09-25): lo que ve el usuario cuando el servidor cierra su
+  /// sesión (revocada, o reutilización de un refresh token detectada).
+  /// Reutiliza el mismo hueco de mensaje que `loginInvalidCredentials`, no
+  /// una pantalla nueva.
+  static const String loginSessionEnded =
+      'Your session ended. Sign in again.';
+
   /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
   /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
   static String loginRateLimitedMessage(int retryAfterSeconds) {
@@ -646,6 +654,15 @@ abstract final class AppStrings {
   static const String accountCurrent = 'Current';
   static const String accountSignOutAll = 'Sign out everywhere';
   static const String accountSessionRevoked = 'Session signed out';
+
+  /// ADR-0017 punto 4 (decisión del owner, `m4-sessions.md` §11 P4): el
+  /// usuario marcó "Remember this device" pero el almacén seguro del
+  /// sistema no estaba disponible al guardar el refresh token. Se muestra
+  /// en el toast global -- el mismo hueco que `accountSessionRevoked` --,
+  /// nunca una pantalla nueva.
+  static const String accountRememberDeviceUnavailable =
+      "This device couldn't be remembered: secure storage isn't available "
+      "here. You'll need to sign in again next time.";
 
   /// "Android · 4 min ago". `D-28`: plataforma y actividad, nunca ciudad ni IP.
   static String accountSessionSub(String platform, Duration sinceLastSeen) {

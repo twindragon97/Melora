@@ -97,9 +97,11 @@ class SettingsScreen extends ConsumerWidget {
         SubPageAction(
           label: AppStrings.settingsSignOut,
           style: SubPageActionStyle.destructiveSoft,
-          onPressed: () {
-            ref.read(sessionControllerProvider.notifier).signOut();
-            context.go(Routes.login);
+          onPressed: () async {
+            await ref.read(sessionControllerProvider.notifier).signOut();
+            if (context.mounted) {
+              context.go(Routes.login);
+            }
           },
         ),
       ],
@@ -270,9 +272,11 @@ class _AccountView extends ConsumerWidget {
         SubPageAction(
           label: AppStrings.accountSignOutAll,
           style: SubPageActionStyle.destructive,
-          onPressed: () {
-            controller.revokeAllSessions();
-            context.go(Routes.login);
+          onPressed: () async {
+            await controller.revokeAllSessions();
+            if (context.mounted) {
+              context.go(Routes.login);
+            }
           },
         ),
       ],
@@ -299,8 +303,8 @@ class _AccountView extends ConsumerWidget {
       tagColor: AppColors.success,
       onTap: session.isCurrent
           ? null
-          : () {
-              controller.revokeSession(session.id);
+          : () async {
+              await controller.revokeSession(session.id);
               ref
                   .read(toastControllerProvider.notifier)
                   .show(AppStrings.accountSessionRevoked);

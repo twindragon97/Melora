@@ -49,41 +49,6 @@ final User luis = User(
   trackCount: 12,
 );
 
-/// Sesiones activas de `joel`: 3 dispositivos, uno marcado `isCurrent`. Sin
-/// IP, sin ciudad, sin geolocalización (fuera de alcance, `D-28`).
-final List<Session> currentUserSessions = <Session>[
-  Session(
-    id: 'session-pixel-9',
-    user: joel,
-    deviceName: 'Joel – Pixel 9',
-    platform: 'Android',
-    createdAt: MockClock.daysAgo(120),
-    lastSeenAt: MockClock.minutesAgo(4),
-    isCurrent: true,
-    rememberDevice: true,
-  ),
-  Session(
-    id: 'session-windows-pc',
-    user: joel,
-    deviceName: 'Joel – Windows PC',
-    platform: 'Windows',
-    createdAt: MockClock.daysAgo(200),
-    lastSeenAt: MockClock.hoursAgo(20),
-    isCurrent: false,
-    rememberDevice: true,
-  ),
-  Session(
-    id: 'session-ipad',
-    user: joel,
-    deviceName: 'Joel – iPad',
-    platform: 'iPadOS',
-    createdAt: MockClock.daysAgo(45),
-    lastSeenAt: MockClock.daysAgo(6),
-    isCurrent: false,
-    rememberDevice: false,
-  ),
-];
-
 /// Servidor de la instancia mock.
 ///
 /// La versión de producto (1.6.2) va en `ServerInfo.serverVersion`, que es

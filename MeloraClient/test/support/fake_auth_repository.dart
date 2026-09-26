@@ -7,6 +7,8 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
+import 'package:melora_client/data/api/session_list_response.dart';
+import 'package:melora_client/data/api/session_management_result.dart';
 
 typedef LoginHandler =
     Future<LoginResult> Function({
@@ -24,6 +26,23 @@ typedef RefreshHandler =
       required String refreshToken,
     });
 
+typedef LogoutHandler = Future<void> Function({required String baseUrl});
+
+typedef ListSessionsHandler =
+    Future<SessionListResult> Function({required String baseUrl});
+
+typedef RevokeSessionHandler =
+    Future<RevokeSessionResult> Function({
+      required String baseUrl,
+      required String sessionId,
+    });
+
+typedef RevokeSessionsHandler =
+    Future<RevokeSessionsResult> Function({
+      required String baseUrl,
+      required SessionRevokeScope scope,
+    });
+
 /// Ninguna prueba que exista antes de M4 refresca nada: este doble por
 /// defecto falla con un mensaje claro si alguna acaba llamando a `refresh`
 /// sin que quien construyó el doble lo haya previsto, en vez de devolver un
@@ -38,12 +57,45 @@ Future<RefreshResult> _unexpectedRefresh({
   );
 }
 
+Future<void> _noopLogout({required String baseUrl}) async {}
+
+Future<SessionListResult> _emptySessionList({required String baseUrl}) async {
+  return const SessionListSuccess(
+    SessionListResponse(items: <SessionListItemResponse>[]),
+  );
+}
+
+Future<RevokeSessionResult> _succeedingRevokeSession({
+  required String baseUrl,
+  required String sessionId,
+}) async => const RevokeSessionSuccess();
+
+Future<RevokeSessionsResult> _succeedingRevokeSessions({
+  required String baseUrl,
+  required SessionRevokeScope scope,
+}) async => const RevokeSessionsSuccess(0);
+
 class FakeAuthRepository implements AuthRepository {
-  FakeAuthRepository(this._loginHandler, {RefreshHandler? refreshHandler})
-    : _refreshHandler = refreshHandler ?? _unexpectedRefresh;
+  FakeAuthRepository(
+    this._loginHandler, {
+    RefreshHandler? refreshHandler,
+    LogoutHandler? logoutHandler,
+    ListSessionsHandler? listSessionsHandler,
+    RevokeSessionHandler? revokeSessionHandler,
+    RevokeSessionsHandler? revokeSessionsHandler,
+  }) : _refreshHandler = refreshHandler ?? _unexpectedRefresh,
+       _logoutHandler = logoutHandler ?? _noopLogout,
+       _listSessionsHandler = listSessionsHandler ?? _emptySessionList,
+       _revokeSessionHandler = revokeSessionHandler ?? _succeedingRevokeSession,
+       _revokeSessionsHandler =
+           revokeSessionsHandler ?? _succeedingRevokeSessions;
 
   final LoginHandler _loginHandler;
   final RefreshHandler _refreshHandler;
+  final LogoutHandler _logoutHandler;
+  final ListSessionsHandler _listSessionsHandler;
+  final RevokeSessionHandler _revokeSessionHandler;
+  final RevokeSessionsHandler _revokeSessionsHandler;
 
   @override
   Future<LoginResult> login({
@@ -67,6 +119,26 @@ class FakeAuthRepository implements AuthRepository {
     required String baseUrl,
     required String refreshToken,
   }) => _refreshHandler(baseUrl: baseUrl, refreshToken: refreshToken);
+
+  @override
+  Future<void> logout({required String baseUrl}) =>
+      _logoutHandler(baseUrl: baseUrl);
+
+  @override
+  Future<SessionListResult> listSessions({required String baseUrl}) =>
+      _listSessionsHandler(baseUrl: baseUrl);
+
+  @override
+  Future<RevokeSessionResult> revokeSession({
+    required String baseUrl,
+    required String sessionId,
+  }) => _revokeSessionHandler(baseUrl: baseUrl, sessionId: sessionId);
+
+  @override
+  Future<RevokeSessionsResult> revokeSessions({
+    required String baseUrl,
+    required SessionRevokeScope scope,
+  }) => _revokeSessionsHandler(baseUrl: baseUrl, scope: scope);
 }
 
 /// Cuerpo `200` válido por defecto (`docs/specifications/m3-login.md` §3.2),
@@ -81,6 +153,8 @@ LoginResponse buildLoginResponse({
   String userId = 'user-joel',
   String username = 'joel',
   String displayName = 'Joel',
+  String refreshToken = 'test-refresh-token',
+  int refreshExpiresInSeconds = 7776000,
 }) {
   return LoginResponse(
     accessToken: accessToken,
@@ -92,6 +166,8 @@ LoginResponse buildLoginResponse({
       username: username,
       displayName: displayName,
     ),
+    refreshToken: refreshToken,
+    refreshExpiresInSeconds: refreshExpiresInSeconds,
   );
 }
 

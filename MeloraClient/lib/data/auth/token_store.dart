@@ -10,6 +10,8 @@
 /// aquí.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -31,6 +33,53 @@ enum TokenStoreWriteResult {
 }
 
 const String _refreshTokenKey = 'melora.refresh_token';
+const String _resumeInfoKey = 'melora.session_resume_info';
+
+/// Lo que hace falta, además del refresh token, para reanudar la sesión al
+/// arrancar la app sin pasar por `/me/bootstrap` (M5): la URL del servidor
+/// contra la que se obtuvo, y la identidad mínima para pintar la app
+/// (`docs/specifications/m4-sessions.md` §8.4). Ninguno de estos campos es
+/// un secreto -- se guardan en el mismo almacén que el refresh token por
+/// simplicidad, no por sensibilidad.
+class SessionResumeInfo {
+  const SessionResumeInfo({
+    required this.serverUrl,
+    required this.userId,
+    required this.username,
+    required this.displayName,
+  });
+
+  factory SessionResumeInfo.fromJson(Map<String, dynamic> json) {
+    return SessionResumeInfo(
+      serverUrl: _stringOr(json['server_url']),
+      userId: _stringOr(json['user_id']),
+      username: _stringOr(json['username']),
+      displayName: _stringOr(json['display_name']),
+    );
+  }
+
+  final String serverUrl;
+  final String userId;
+  final String username;
+  final String displayName;
+
+  /// Un `200` cuyo cuerpo no tuviera estos campos con contenido no sería una
+  /// reanudación válida, aunque el JSON se haya podido decodificar.
+  bool get isWellFormed => serverUrl.isNotEmpty && userId.isNotEmpty;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'server_url': serverUrl,
+      'user_id': userId,
+      'username': username,
+      'display_name': displayName,
+    };
+  }
+}
+
+String _stringOr(Object? value, [String fallback = '']) {
+  return value is String ? value : fallback;
+}
 
 /// La única puerta al almacenamiento seguro. `SessionController` (M4 paso 8)
 /// la usa para persistir el refresh token cuando "Remember this device" está
@@ -50,6 +99,15 @@ abstract class TokenStore {
   /// nada que borrar, o el almacén no está disponible, no hay nada que
   /// hacer.
   Future<void> clear();
+
+  /// Persiste [info] junto al refresh token (§8.4). Mismo criterio de
+  /// nunca lanzar que [writeRefreshToken].
+  Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info);
+
+  /// La información de reanudación guardada, o `null` si no hay ninguna, si
+  /// el almacén no está disponible, o si lo guardado no se puede
+  /// interpretar. Nunca lanza.
+  Future<SessionResumeInfo?> readResumeInfo();
 }
 
 /// Implementación real, respaldada por `flutter_secure_storage`: Keystore en
@@ -95,8 +153,37 @@ class SecureTokenStore implements TokenStore {
   Future<void> clear() async {
     try {
       await _storage.delete(key: _refreshTokenKey);
+      await _storage.delete(key: _resumeInfoKey);
     } catch (_) {
       // Nada que borrar si el almacén no está disponible.
+    }
+  }
+
+  @override
+  Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) async {
+    try {
+      await _storage.write(key: _resumeInfoKey, value: jsonEncode(info.toJson()));
+      return TokenStoreWriteResult.saved;
+    } catch (_) {
+      return TokenStoreWriteResult.unavailable;
+    }
+  }
+
+  @override
+  Future<SessionResumeInfo?> readResumeInfo() async {
+    try {
+      final String? raw = await _storage.read(key: _resumeInfoKey);
+      if (raw == null) {
+        return null;
+      }
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+      final SessionResumeInfo info = SessionResumeInfo.fromJson(decoded);
+      return info.isWellFormed ? info : null;
+    } catch (_) {
+      return null;
     }
   }
 }

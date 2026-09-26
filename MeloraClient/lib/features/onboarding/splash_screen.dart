@@ -15,6 +15,8 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
+import '../../domain/session.dart';
+import '../../state/session_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import 'onboarding_widgets.dart';
 
@@ -38,11 +40,31 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   void initState() {
     super.initState();
-    _advanceTimer = Timer(AppSpacing.splashDuration, () {
-      if (mounted) {
+    _advanceTimer = Timer(AppSpacing.splashDuration, _advance);
+  }
+
+  /// `docs/specifications/m4-sessions.md` §8.4: si hay una credencial
+  /// guardada, intenta reanudar la sesión antes de decidir pantalla.
+  /// [SessionController.resume] no hace nada si no hay nada que reanudar,
+  /// así que el destino se decide siempre por la fase final del estado.
+  Future<void> _advance() async {
+    await ref.read(sessionControllerProvider.notifier).resume();
+    if (!mounted) {
+      return;
+    }
+    final ConnectionPhase phase = ref.read(sessionControllerProvider).phase;
+    switch (phase) {
+      case ConnectionPhase.authenticated:
+        context.go(Routes.home);
+      case ConnectionPhase.authRequired:
+      case ConnectionPhase.serverOk:
+        context.go(Routes.login);
+      case ConnectionPhase.disconnected:
+      case ConnectionPhase.checking:
+      case ConnectionPhase.serverError:
+      case ConnectionPhase.incompatible:
         context.go(Routes.connect);
-      }
-    });
+    }
   }
 
   @override

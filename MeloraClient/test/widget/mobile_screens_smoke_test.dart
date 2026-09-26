@@ -24,12 +24,14 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
 
 Future<ProviderContainer> _signedIn() async {
   final ProviderContainer container = ProviderContainer(
@@ -46,6 +48,12 @@ Future<ProviderContainer> _signedIn() async {
       authRepositoryProvider.overrideWithValue(
         alwaysSucceedingAuthRepository(),
       ),
+      // M4 paso 8: `signIn` ahora persiste el refresh token en `TokenStore`.
+      // Sin este doble, `testWidgets` enruta la llamada real a
+      // `flutter_secure_storage` a un canal de plataforma sin mock, que en
+      // este binding no falla rápido -- se queda sin resolver, y
+      // `_isSubmitting`/el spinner de `PrimaryButton` no se apagan nunca.
+      tokenStoreProvider.overrideWithValue(FakeTokenStore()),
     ],
   );
   // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3):

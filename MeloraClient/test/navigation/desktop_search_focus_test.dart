@@ -20,12 +20,14 @@ import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
 
 Future<void> _loadFonts() async {
   final FontLoader jakarta = FontLoader('PlusJakartaSans');
@@ -60,6 +62,8 @@ void main() {
         authRepositoryProvider.overrideWithValue(
           alwaysSucceedingAuthRepository(),
         ),
+        // M4 paso 8: ver la misma nota en `routes_test.dart`.
+        tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       ],
     );
     addTearDown(container.dispose);
