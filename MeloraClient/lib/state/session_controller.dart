@@ -14,6 +14,7 @@ import '../data/api/handshake_response.dart';
 import '../data/api/handshake_result.dart';
 import '../data/api/client_version.dart';
 import '../data/api/login_result.dart';
+import '../data/auth/token_store.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/semver.dart';
 import '../domain/session.dart';
@@ -523,6 +524,18 @@ class SessionController extends Notifier<SessionState> {
       // El panel de estados de demostración también es de quien lo tocó: un
       // rol forzado o una sección puesta en "error" no deben heredarse.
       ..invalidate(uiFlagsControllerProvider);
+  }
+
+  /// Reacción a la muerte de sesión detectada por `SessionInterceptor`
+  /// (`docs/specifications/m4-sessions.md` §8.2, R-C5): un `401
+  /// auth.session_revoked` en cualquier petición, o cualquier `401` al
+  /// intentar refrescar. Borra la credencial persistida y vuelve a
+  /// `authRequired` exactamente como [signOut] -- la sesión ya no vale, así
+  /// que no hay `/auth/logout` que llamar --. No navega a ningún sitio: la
+  /// pantalla que reacciona a `phase == authRequired` es de M4 paso 8.
+  Future<void> onSessionEnded() async {
+    await ref.read(tokenStoreProvider).clear();
+    signOut();
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos.

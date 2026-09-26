@@ -13,6 +13,9 @@ import 'api_client.dart';
 import 'login_request.dart';
 import 'login_response.dart';
 import 'login_result.dart';
+import 'refresh_request.dart';
+import 'refresh_response.dart';
+import 'refresh_result.dart';
 
 abstract class AuthRepository {
   Future<LoginResult> login({
@@ -22,6 +25,16 @@ abstract class AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+  });
+
+  /// `POST /api/v1/auth/refresh` (`docs/specifications/m4-sessions.md`
+  /// §7.2), **público**: no lleva `Authorization`. Es la llamada que
+  /// `SessionInterceptor` dispara una sola vez bajo varios `401`
+  /// concurrentes (R-C1); esta capa solo la traduce, no decide cuándo
+  /// llamarla.
+  Future<RefreshResult> refresh({
+    required String baseUrl,
+    required String refreshToken,
   });
 }
 
@@ -93,6 +106,72 @@ class DioAuthRepository implements AuthRepository {
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
     return '$trimmed/api/v1/auth/login';
+  }
+
+  @override
+  Future<RefreshResult> refresh({
+    required String baseUrl,
+    required String refreshToken,
+  }) async {
+    try {
+      return await _refresh(
+        baseUrl: baseUrl,
+        request: RefreshRequest(refreshToken: refreshToken),
+      );
+    } catch (_) {
+      // Mismo catch de último recurso que `login` (B1, revisión M2, capa 2):
+      // un fallo de parseo que escapara a las comprobaciones de abajo no
+      // puede dejar al interceptor esperando para siempre, ni puede
+      // interpretarse como sesión muerta -- eso solo lo dice un `401` de
+      // verdad (R-C6).
+      return const RefreshUnavailable();
+    }
+  }
+
+  Future<RefreshResult> _refresh({
+    required String baseUrl,
+    required RefreshRequest request,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        _refreshUrl(baseUrl),
+        data: request.toJson(),
+      );
+      final Map<String, dynamic>? body = _asJsonMap(response.data);
+      if (body == null) {
+        return const RefreshUnavailable();
+      }
+      final RefreshResponse parsed = RefreshResponse.fromJson(body);
+      if (!parsed.isWellFormed) {
+        return const RefreshUnavailable();
+      }
+      return RefreshSuccess(parsed);
+    } on DioException catch (exception) {
+      return _translateRefresh(exception);
+    }
+  }
+
+  String _refreshUrl(String baseUrl) {
+    final String trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return '$trimmed/api/v1/auth/refresh';
+  }
+
+  /// Solo distingue `401` (sesión muerta, de cualquiera de las tres formas
+  /// de §4.4) de todo lo demás (§7.2: `422`, `426`, `429`, `503`, sin
+  /// respuesta). No hay más granularidad que traducir: el interceptor trata
+  /// los tres códigos de `401` igual, así que esta capa no necesita
+  /// leer `code` en absoluto para el refresco.
+  RefreshResult _translateRefresh(DioException exception) {
+    final Response<dynamic>? response = exception.response;
+    if (response == null) {
+      return const RefreshUnavailable();
+    }
+    if (response.statusCode == 401) {
+      return const RefreshSessionEnded();
+    }
+    return const RefreshUnavailable();
   }
 
   LoginResult _translate(DioException exception) {

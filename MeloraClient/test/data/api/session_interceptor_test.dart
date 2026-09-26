@@ -1,0 +1,464 @@
+// Pruebas de `SessionInterceptor` (`docs/specifications/m4-sessions.md`
+// §8.2, R-C1 a R-C8). Transporte simulado (`HttpClientAdapter` de `dio`,
+// mismo patrón que `auth_repository_test.dart`): nunca abre un socket de
+// verdad, así que "peticiones concurrentes" aquí son concurrencia real de
+// Dart (varias peticiones en vuelo a la vez sobre el mismo `Dio`), no una
+// simulación secuencial disfrazada.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/api_client.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/refresh_response.dart';
+import 'package:melora_client/data/api/session_interceptor.dart';
+
+/// Doble del transporte de `dio`, igual que en `auth_repository_test.dart`:
+/// cada prueba decide, por petición, qué responde o qué lanza. Cuenta las
+/// llamadas por ruta para poder afirmar "exactamente una" (R-C1) o "como
+/// mucho un reintento" (R-C3).
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this._handler);
+
+  final FutureOr<ResponseBody> Function(RequestOptions options) _handler;
+
+  final List<RequestOptions> requests = <RequestOptions>[];
+
+  int callsTo(String pathFragment) =>
+      requests.where((RequestOptions r) => r.path.contains(pathFragment)).length;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return _handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(int statusCode, Map<String, dynamic> body) {
+  return ResponseBody.fromString(
+    jsonEncode(body),
+    statusCode,
+    headers: <String, List<String>>{
+      Headers.contentTypeHeader: <String>['application/problem+json'],
+    },
+  );
+}
+
+Map<String, dynamic> _sessionErrorBody(String code) {
+  return <String, dynamic>{
+    'type': 'about:blank',
+    'title': 'unauthorized',
+    'status': 401,
+    'detail': 'irrelevant',
+    'code': code,
+    'request_id': 'req-test',
+  };
+}
+
+Map<String, dynamic> _validRefreshBody({
+  String accessToken = 'new-access-token',
+  String refreshToken = 'new-refresh-token',
+  String sessionId = 'session-test',
+}) {
+  return <String, dynamic>{
+    'access_token': accessToken,
+    'token_type': 'Bearer',
+    'expires_in': 900,
+    'refresh_token': refreshToken,
+    'refresh_expires_in': 7776000,
+    'session_id': sessionId,
+  };
+}
+
+const String _refreshPath = '/api/v1/auth/refresh';
+const String _protectedPath = '/api/v1/protected/resource';
+const String _baseUrl = 'https://music.melora.io';
+
+bool _isRefreshRequest(RequestOptions options) =>
+    options.path.contains(_refreshPath);
+
+/// Doble de `SessionAuthenticator`: registra cada llamada para que las
+/// pruebas puedan afirmar sobre ellas, y guarda el estado exactamente como
+/// lo haría `SessionController` (access token en memoria, refresh token
+/// "persistido" en un campo también en memoria -- el almacén seguro de
+/// verdad lo prueba `token_store_test.dart`, no esto).
+class _FakeAuthenticator implements SessionAuthenticator {
+  _FakeAuthenticator({
+    String? accessToken = 'expired-access-token',
+    String? refreshToken = 'valid-refresh-token',
+  }) : _accessToken = accessToken,
+       _refreshToken = refreshToken;
+
+  String? _accessToken;
+  String? _refreshToken;
+
+  int onSessionEndedCalls = 0;
+  int onTokensRefreshedCalls = 0;
+  final List<String> accessTokenHistory = <String>[];
+
+  @override
+  String? get accessToken => _accessToken;
+
+  @override
+  Future<String?> currentRefreshToken() async => _refreshToken;
+
+  @override
+  Future<void> onTokensRefreshed(RefreshResponse tokens) async {
+    onTokensRefreshedCalls++;
+    _accessToken = tokens.accessToken;
+    _refreshToken = tokens.refreshToken;
+    accessTokenHistory.add(tokens.accessToken);
+  }
+
+  @override
+  Future<void> onSessionEnded() async {
+    onSessionEndedCalls++;
+    _accessToken = null;
+    _refreshToken = null;
+  }
+}
+
+/// Junta interceptor, `Dio`, adaptador falso y autenticador falso: lo mismo
+/// para cada prueba, salvo lo que cada una decide que responde el
+/// transporte.
+class _Harness {
+  factory _Harness(
+    FutureOr<ResponseBody> Function(RequestOptions options) handler, {
+    _FakeAuthenticator? authenticator,
+  }) {
+    final _FakeAdapter adapter = _FakeAdapter(handler);
+    final Dio dio = createMeloraDio(platformName: 'windows');
+    dio.httpClientAdapter = adapter;
+    final AuthRepository authRepository = DioAuthRepository(dio);
+    final _FakeAuthenticator auth = authenticator ?? _FakeAuthenticator();
+    dio.interceptors.add(
+      SessionInterceptor(
+        dio: dio,
+        authenticator: auth,
+        authRepository: authRepository,
+        refreshBaseUrl: () => _baseUrl,
+      ),
+    );
+    return _Harness._(dio, adapter, auth);
+  }
+
+  _Harness._(this.dio, this.adapter, this.authenticator);
+
+  final Dio dio;
+  final _FakeAdapter adapter;
+  final _FakeAuthenticator authenticator;
+
+  Future<Response<dynamic>> getProtected() =>
+      dio.get<dynamic>('$_baseUrl$_protectedPath');
+}
+
+void main() {
+  group('R-C1: refresco único bajo varios 401 concurrentes', () {
+    test(
+      'cinco peticiones que reciben 401 a la vez producen exactamente un '
+      'POST /auth/refresh',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(200, _validRefreshBody());
+          }
+          final String? auth = options.headers['Authorization'] as String?;
+          if (auth == 'Bearer new-access-token') {
+            return _jsonResponse(200, <String, dynamic>{'ok': true});
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        // Concurrencia real: las cinco arrancan en el mismo turno del event
+        // loop, antes de que ninguna haya resuelto nada.
+        final List<Future<Response<dynamic>>> inFlight = List.generate(
+          5,
+          (_) => harness.getProtected(),
+        );
+        final List<Response<dynamic>> results = await Future.wait(inFlight);
+
+        expect(harness.adapter.callsTo(_refreshPath), 1);
+        for (final Response<dynamic> response in results) {
+          expect(response.statusCode, 200);
+        }
+        expect(harness.authenticator.onTokensRefreshedCalls, 1);
+      },
+    );
+  });
+
+  group('R-C2: cola durante el refresco', () {
+    test(
+      'una petición que empieza con un refresco en vuelo espera y sale con '
+      'el token nuevo, sin disparar un segundo refresco',
+      () async {
+        final Completer<void> refreshStarted = Completer<void>();
+        final Completer<void> allowRefreshToFinish = Completer<void>();
+
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            if (!refreshStarted.isCompleted) {
+              refreshStarted.complete();
+            }
+            await allowRefreshToFinish.future;
+            return _jsonResponse(200, _validRefreshBody());
+          }
+          final String? auth = options.headers['Authorization'] as String?;
+          if (auth == 'Bearer new-access-token') {
+            return _jsonResponse(200, <String, dynamic>{'ok': true});
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        // Dispara el refresco con una primera petición que aún no se espera.
+        final Future<Response<dynamic>> first = harness.getProtected();
+        await refreshStarted.future;
+
+        // Empieza mientras el refresco sigue en vuelo (`allowRefreshToFinish`
+        // no se ha completado todavía): su `onRequest` debe esperar.
+        final Future<Response<dynamic>> duringRefresh = harness
+            .getProtected();
+
+        // Nada se ha enviado todavía con el token nuevo: solo la llamada de
+        // refresco ha llegado al transporte hasta este punto.
+        expect(harness.adapter.callsTo(_protectedPath), 1);
+
+        allowRefreshToFinish.complete();
+        final List<Response<dynamic>> results = await Future.wait(<
+          Future<Response<dynamic>>
+        >[first, duringRefresh]);
+
+        expect(harness.adapter.callsTo(_refreshPath), 1);
+        for (final Response<dynamic> response in results) {
+          expect(response.statusCode, 200);
+        }
+      },
+    );
+  });
+
+  group('R-C3: un solo reintento por petición', () {
+    test(
+      'un servidor que responde 401 siempre produce un refresco, un '
+      'reintento, y después un error de dominio -- sin un segundo refresco',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(200, _validRefreshBody());
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        await expectLater(
+          harness.getProtected(),
+          throwsA(isA<DioException>()),
+        );
+
+        expect(harness.adapter.callsTo(_refreshPath), 1);
+        expect(harness.adapter.callsTo(_protectedPath), 2);
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+      },
+    );
+  });
+
+  group('R-C4: sin recursión sobre la propia llamada de refresco', () {
+    test('un 401 en /auth/refresh no dispara otro refresco', () async {
+      final _Harness harness = _Harness((RequestOptions options) async {
+        if (_isRefreshRequest(options)) {
+          return _jsonResponse(
+            401,
+            _sessionErrorBody('auth.refresh_token_invalid'),
+          );
+        }
+        return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+      });
+
+      await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+      // Un solo intento de refresco, no uno por cada 401 que ese intento
+      // provoca sobre sí mismo.
+      expect(harness.adapter.callsTo(_refreshPath), 1);
+      expect(harness.authenticator.onSessionEndedCalls, 1);
+    });
+  });
+
+  group('R-C5: muerte de sesión', () {
+    test(
+      '401 auth.session_revoked en la petición original termina la sesión '
+      'de inmediato, sin intentar refrescar',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            fail('no debería intentarse un refresco para session_revoked');
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.session_revoked'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(harness.adapter.callsTo(_refreshPath), 0);
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+      },
+    );
+
+    test(
+      '401 de cualquier código al refrescar también termina la sesión',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(401, _sessionErrorBody('auth.session_revoked'));
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+        expect(harness.authenticator.accessToken, isNull);
+      },
+    );
+  });
+
+  group('R-C6: un fallo de transporte no mata la sesión', () {
+    test(
+      'un timeout en el refresco conserva el refresh token y no cierra la '
+      'sesión; la petición original llega como inalcanzable',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionTimeout,
+            );
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        DioException? thrown;
+        try {
+          await harness.getProtected();
+        } on DioException catch (exception) {
+          thrown = exception;
+        }
+
+        expect(thrown, isNotNull);
+        // Sin respuesta: es exactamente lo que el resto de la app ya trata
+        // como "inalcanzable" (mismo criterio que `LoginUnreachable`).
+        expect(thrown!.response, isNull);
+        expect(harness.authenticator.onSessionEndedCalls, 0);
+        expect(
+          await harness.authenticator.currentRefreshToken(),
+          'valid-refresh-token',
+        );
+        expect(harness.authenticator.accessToken, isNotNull);
+      },
+    );
+
+    test(
+      'un 5xx al refrescar tampoco mata la sesión (no es un 401)',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(503, <String, dynamic>{
+              'code': 'unavailable',
+            });
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(harness.authenticator.onSessionEndedCalls, 0);
+        expect(
+          await harness.authenticator.currentRefreshToken(),
+          'valid-refresh-token',
+        );
+      },
+    );
+  });
+
+  group('R-C7: nada de credenciales en un volcado de depuración', () {
+    test('RefreshResponse.toString() no expone ni el access ni el refresh '
+        'token', () {
+      const RefreshResponse response = RefreshResponse(
+        accessToken: 'super-secret-access-token',
+        tokenType: 'Bearer',
+        expiresInSeconds: 900,
+        refreshToken: 'super-secret-refresh-token',
+        refreshExpiresInSeconds: 7776000,
+        sessionId: 'session-test',
+      );
+
+      final String text = response.toString();
+      expect(text, isNot(contains('super-secret-access-token')));
+      expect(text, isNot(contains('super-secret-refresh-token')));
+    });
+
+    test(
+      'un ciclo completo de refresco no imprime ninguno de los dos secretos '
+      'en la salida de depuración',
+      () async {
+        final List<String> printed = <String>[];
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(
+              200,
+              _validRefreshBody(
+                accessToken: 'debug-secret-access',
+                refreshToken: 'debug-secret-refresh',
+              ),
+            );
+          }
+          final String? auth = options.headers['Authorization'] as String?;
+          if (auth == 'Bearer debug-secret-access') {
+            return _jsonResponse(200, <String, dynamic>{'ok': true});
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        await runZoned(
+          () async {
+            await harness.getProtected();
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (Zone self, ZoneDelegate parent, Zone zone, String line) =>
+                printed.add(line),
+          ),
+        );
+
+        for (final String line in printed) {
+          expect(line, isNot(contains('debug-secret-access')));
+          expect(line, isNot(contains('debug-secret-refresh')));
+        }
+      },
+    );
+  });
+
+  group('R-C8: sin refresco proactivo', () {
+    test(
+      'sin ningún 401 de por medio, no se llama a /auth/refresh en '
+      'absoluto',
+      () async {
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            fail('R-C8: no debería haber refresco sin un 401 antes');
+          }
+          return _jsonResponse(200, <String, dynamic>{'ok': true});
+        });
+
+        final Response<dynamic> response = await harness.getProtected();
+
+        expect(response.statusCode, 200);
+        expect(harness.adapter.callsTo(_refreshPath), 0);
+      },
+    );
+  });
+}

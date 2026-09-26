@@ -16,6 +16,7 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
@@ -30,6 +31,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
 
 /// URL usada por defecto en las pruebas que no ejercitan el mapeo del
 /// handshake en sí (login, sesiones, privacidad…): solo necesitan llegar a
@@ -46,6 +48,7 @@ const String _password = 'irrelevant-password';
 ProviderContainer _containerWith(
   Future<HandshakeResult> Function(String baseUrl) handler, {
   LoginHandler? loginHandler,
+  TokenStore? tokenStore,
 }) {
   return ProviderContainer(
     overrides: [
@@ -65,6 +68,7 @@ ProviderContainer _containerWith(
               }) async => LoginSuccess(buildLoginResponse()),
         ),
       ),
+      if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
     ],
   );
 }
@@ -735,6 +739,69 @@ void main() {
       expect(state.activeSessions, isEmpty);
     });
   });
+
+  group(
+    'onSessionEnded (R-C5): reacción a la muerte de sesión detectada por '
+    'SessionInterceptor',
+    () {
+      test(
+        'borra el refresh token del almacén y vuelve a authRequired con '
+        'tokens en null, igual que signOut',
+        () async {
+          final FakeTokenStore tokenStore = FakeTokenStore(
+            initialRefreshToken: 'a-refresh-token',
+          );
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            tokenStore: tokenStore,
+          );
+          addTearDown(c.dispose);
+          final SessionController controller = c.read(
+            sessionControllerProvider.notifier,
+          );
+
+          await controller.connect(_serverUrl);
+          await controller.signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: true,
+          );
+          expect(
+            c.read(sessionControllerProvider).phase,
+            ConnectionPhase.authenticated,
+          );
+
+          await controller.onSessionEnded();
+
+          final SessionState state = c.read(sessionControllerProvider);
+          expect(state.phase, ConnectionPhase.authRequired);
+          expect(state.tokens, isNull);
+          expect(state.user, isNull);
+          expect(tokenStore.hasRefreshToken, isFalse);
+          expect(tokenStore.clearCalls, 1);
+        },
+      );
+
+      test(
+        'no lanza aunque el almacén no tenga nada que borrar',
+        () async {
+          final FakeTokenStore tokenStore = FakeTokenStore();
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            tokenStore: tokenStore,
+          );
+          addTearDown(c.dispose);
+
+          await c.read(sessionControllerProvider.notifier).onSessionEnded();
+
+          expect(
+            c.read(sessionControllerProvider).phase,
+            ConnectionPhase.authRequired,
+          );
+        },
+      );
+    },
+  );
 
   group('gestión de sesiones activas (D-28)', () {
     Future<void> signIn() async {

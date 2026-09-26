@@ -6,6 +6,7 @@
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/refresh_result.dart';
 
 typedef LoginHandler =
     Future<LoginResult> Function({
@@ -17,10 +18,32 @@ typedef LoginHandler =
       String? platform,
     });
 
-class FakeAuthRepository implements AuthRepository {
-  FakeAuthRepository(this._handler);
+typedef RefreshHandler =
+    Future<RefreshResult> Function({
+      required String baseUrl,
+      required String refreshToken,
+    });
 
-  final LoginHandler _handler;
+/// Ninguna prueba que exista antes de M4 refresca nada: este doble por
+/// defecto falla con un mensaje claro si alguna acaba llamando a `refresh`
+/// sin que quien construyó el doble lo haya previsto, en vez de devolver un
+/// resultado silencioso que ocultaría el olvido.
+Future<RefreshResult> _unexpectedRefresh({
+  required String baseUrl,
+  required String refreshToken,
+}) {
+  throw UnimplementedError(
+    'FakeAuthRepository.refresh() no tiene handler: pásale uno si la '
+    'prueba necesita refrescar.',
+  );
+}
+
+class FakeAuthRepository implements AuthRepository {
+  FakeAuthRepository(this._loginHandler, {RefreshHandler? refreshHandler})
+    : _refreshHandler = refreshHandler ?? _unexpectedRefresh;
+
+  final LoginHandler _loginHandler;
+  final RefreshHandler _refreshHandler;
 
   @override
   Future<LoginResult> login({
@@ -30,7 +53,7 @@ class FakeAuthRepository implements AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
-  }) => _handler(
+  }) => _loginHandler(
     baseUrl: baseUrl,
     username: username,
     password: password,
@@ -38,6 +61,12 @@ class FakeAuthRepository implements AuthRepository {
     deviceName: deviceName,
     platform: platform,
   );
+
+  @override
+  Future<RefreshResult> refresh({
+    required String baseUrl,
+    required String refreshToken,
+  }) => _refreshHandler(baseUrl: baseUrl, refreshToken: refreshToken);
 }
 
 /// Cuerpo `200` válido por defecto (`docs/specifications/m3-login.md` §3.2),

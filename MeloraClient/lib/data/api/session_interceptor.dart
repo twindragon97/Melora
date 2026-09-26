@@ -1,0 +1,219 @@
+/// Interceptor de sesión (`docs/decisions/0016-...md` punto 8,
+/// `docs/specifications/m4-sessions.md` §8.2): adjunta
+/// `Authorization: Bearer` a toda petición autenticada y refresca el par de
+/// tokens **una sola vez** cuando varias peticiones reciben `401` a la vez
+/// (R-C1). Es el argumento con el que se eligió `dio`: refrescar en paralelo
+/// produce rotaciones concurrentes que el servidor interpreta --
+/// correctamente -- como robo, y revoca la sesión de un usuario que no hizo
+/// nada.
+///
+/// Vive en `lib/data/api/`, el único directorio que puede tocar `dio`
+/// (`test/architecture/dio_confinement_test.dart`). No decide qué pantalla
+/// ve el usuario ni navega a ningún sitio: eso es de quien implemente
+/// [SessionAuthenticator] (`SessionController`, M4 paso 8). Esta clase solo
+/// decide **cuándo** la sesión ha muerto y **cuándo** hay que reintentar.
+library;
+
+import 'package:dio/dio.dart';
+
+import 'auth_repository.dart';
+import 'refresh_response.dart';
+import 'refresh_result.dart';
+
+/// Lo que el interceptor necesita de quien posee la sesión, sin conocer su
+/// implementación real. `SessionController` es quien la implementa; este
+/// fichero no importa `lib/state/` (la dependencia va en el sentido
+/// contrario: es `SessionController` quien ya importa `lib/data/api/`).
+abstract class SessionAuthenticator {
+  /// El access token vigente en memoria, o `null` si no hay sesión.
+  String? get accessToken;
+
+  /// El refresh token vigente -- en memoria o en el almacén seguro, según
+  /// "Remember this device" (`docs/specifications/m4-sessions.md` §8.3) --,
+  /// o `null` si no hay ninguno.
+  Future<String?> currentRefreshToken();
+
+  /// Un refresco correcto entregó un par nuevo: hay que sustituir el access
+  /// token en memoria y, si corresponde, el refresh token persistido.
+  Future<void> onTokensRefreshed(RefreshResponse tokens);
+
+  /// La sesión ha muerto de verdad: un `401 auth.session_revoked` en
+  /// cualquier petición, o cualquier `401` al intentar refrescar (R-C5).
+  /// Debe borrar la credencial guardada y volver al estado de "hace falta
+  /// iniciar sesión"; no le corresponde navegar (eso es la pantalla, M4
+  /// paso 8).
+  Future<void> onSessionEnded();
+}
+
+/// Fragmento de ruta que identifica la llamada de refresco
+/// (`docs/specifications/m4-sessions.md` §7.2): frente a ella el
+/// interceptor se aparta por completo (R-C4), sin adjuntar cabecera ni
+/// entrar en el ciclo de refresco. Las demás rutas públicas de M4
+/// (`/auth/login`, `/api/v1/server`) no llevan Bearer tampoco, pero nunca
+/// devuelven `auth.token_expired`, así que no necesitan esta excepción.
+const String _refreshPathMarker = '/api/v1/auth/refresh';
+
+/// Marca en `RequestOptions.extra` que impide un segundo intento de
+/// refresco para la misma petición (R-C3): sin ella, un servidor que
+/// siguiera devolviendo `401` tras el reintento dispararía un refresco por
+/// cada reintento, sin fin.
+const String _retriedFlagKey = 'melora.session_interceptor.retried';
+
+class SessionInterceptor extends Interceptor {
+  SessionInterceptor({
+    required Dio dio,
+    required SessionAuthenticator authenticator,
+    required AuthRepository authRepository,
+    required String Function() refreshBaseUrl,
+  }) : _dio = dio,
+       _authenticator = authenticator,
+       _authRepository = authRepository,
+       _refreshBaseUrl = refreshBaseUrl;
+
+  final Dio _dio;
+  final SessionAuthenticator _authenticator;
+  final AuthRepository _authRepository;
+  final String Function() _refreshBaseUrl;
+
+  /// El refresco compartido (R-C1, R-C2). Mientras no sea `null`, cualquier
+  /// petición nueva y cualquier `401` por `auth.token_expired` se unen al
+  /// mismo `Future` en vez de disparar otro `POST /auth/refresh`: "un
+  /// `Future` reutilizado, no un gestor de concurrencia"
+  /// (`docs/specifications/m4-sessions.md` §8.2).
+  Future<RefreshResult>? _refreshInFlight;
+
+  bool _isRefreshCall(RequestOptions options) =>
+      options.path.contains(_refreshPathMarker);
+
+  @override
+  void onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    if (_isRefreshCall(options)) {
+      // R-C4: la propia llamada de refresco es pública -- no lleva Bearer
+      // -- y no puede esperarse a sí misma.
+      handler.next(options);
+      return;
+    }
+
+    // R-C2: una petición que empieza mientras hay un refresco en vuelo
+    // espera a que termine, para no salir con un token que ya se sabe
+    // caducado.
+    final Future<RefreshResult>? inFlight = _refreshInFlight;
+    if (inFlight != null) {
+      await inFlight;
+    }
+
+    final String? token = _authenticator.accessToken;
+    if (token != null) {
+      options.headers['Authorization'] = 'Bearer $token';
+    }
+    handler.next(options);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
+    final RequestOptions options = err.requestOptions;
+
+    if (_isRefreshCall(options)) {
+      // R-C4: un `401` en la propia llamada de refresco no dispara otro
+      // refresco. `AuthRepository.refresh` es quien lo traduce.
+      handler.next(err);
+      return;
+    }
+
+    final Response<dynamic>? errorResponse = err.response;
+    if (errorResponse == null || errorResponse.statusCode != 401) {
+      // Fallo de transporte -- sin respuesta -- o un error que no es de
+      // sesión: no le corresponde a este interceptor decidir nada (R-C6).
+      handler.next(err);
+      return;
+    }
+
+    final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
+    final String? code = _errorCode(errorResponse);
+    if (alreadyRetried || code != 'auth.token_expired') {
+      // R-C3: como mucho un reintento por petición. Y cualquier otro código
+      // de `401` (`auth.session_revoked`, `auth.token_invalid`,
+      // `auth.token_missing`...) es sesión muerta de verdad, sin intentar
+      // refrescar (§3.2): no vale la pena gastar un refresco en un token
+      // que el servidor ya ha dicho que no sirve.
+      await _authenticator.onSessionEnded();
+      handler.next(err);
+      return;
+    }
+
+    final RefreshResult outcome = await _refreshOnce();
+    switch (outcome) {
+      case RefreshSuccess(:final response):
+        options.extra[_retriedFlagKey] = true;
+        options.headers['Authorization'] = 'Bearer ${response.accessToken}';
+        try {
+          final Response<dynamic> retried = await _dio.fetch<dynamic>(
+            options,
+          );
+          handler.resolve(retried);
+        } on DioException catch (retryError) {
+          handler.next(retryError);
+        }
+      case RefreshSessionEnded():
+        // `onSessionEnded` ya se llamó dentro de `_performRefresh`: aquí
+        // solo queda dejar que la petición original falle.
+        handler.next(err);
+      case RefreshUnavailable():
+        // R-C6: sin `401` de por medio, la sesión sigue viva y el refresh
+        // token se conserva. La petición original se marca inalcanzable --
+        // sin `response` --, igual que cualquier otro fallo de transporte
+        // de la app, para que el repositorio que la hizo la traduzca con su
+        // criterio habitual de "sin respuesta = inalcanzable".
+        handler.next(
+          DioException.connectionError(
+            requestOptions: options,
+            reason: 'auth.refresh_unavailable',
+          ),
+        );
+    }
+  }
+
+  Future<RefreshResult> _refreshOnce() {
+    return _refreshInFlight ??= _performRefresh().whenComplete(() {
+      _refreshInFlight = null;
+    });
+  }
+
+  Future<RefreshResult> _performRefresh() async {
+    final String? refreshToken = await _authenticator.currentRefreshToken();
+    if (refreshToken == null) {
+      // Sin refresh token no hay nada que intentar: la sesión ya está
+      // muerta en la práctica.
+      await _authenticator.onSessionEnded();
+      return const RefreshSessionEnded();
+    }
+
+    final RefreshResult result = await _authRepository.refresh(
+      baseUrl: _refreshBaseUrl(),
+      refreshToken: refreshToken,
+    );
+    switch (result) {
+      case RefreshSuccess(:final response):
+        await _authenticator.onTokensRefreshed(response);
+      case RefreshSessionEnded():
+        await _authenticator.onSessionEnded();
+      case RefreshUnavailable():
+        break;
+    }
+    return result;
+  }
+
+  String? _errorCode(Response<dynamic> response) {
+    final Object? data = response.data;
+    if (data is Map<String, dynamic>) {
+      final Object? code = data['code'];
+      if (code is String) {
+        return code;
+      }
+    }
+    return null;
+  }
+}
