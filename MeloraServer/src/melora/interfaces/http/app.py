@@ -1,13 +1,16 @@
 """Fábrica de la aplicación FastAPI.
 
-Desde M4, los routers son `/healthz`, el handshake público
-`GET /api/v1/server` (ADR-0011 §5 y §6) y `POST /api/v1/auth/login`
-(`docs/specifications/m3-login.md` §3); ninguno exige sesión, porque los tres
-están en la lista pública cerrada. El resto de endpoints llega en milestones
-posteriores. AT-1..AT-3 (confinamiento de importaciones) están en
-`tests/architecture/`; AT-4 (declaración de capacidad por ruta) y la nueva
-comprobación de sesión de M4 se aplican aquí mismo, al construir la
-aplicación, además de en sus propias pruebas.
+Los routers son `/healthz`, el handshake público `GET /api/v1/server`
+(ADR-0011 §5 y §6), `POST /api/v1/auth/login` (`docs/specifications/m3-login.md`
+§3), `POST /api/v1/auth/refresh` (M4 §4 y §7.2) y, desde el paso 5 de M4 §9,
+`POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
+`DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
+(M4 §6-7.5). Los tres primeros están en la lista pública cerrada y no exigen
+sesión; los cinco últimos sí -- AT-6 (`session_enforcement.py`) falla la build
+si a alguno se le olvida `require_session`. AT-1..AT-3 (confinamiento de
+importaciones) están en `tests/architecture/`; AT-4 (declaración de capacidad
+por ruta) y AT-6 se aplican aquí mismo, al construir la aplicación, además de
+en sus propias pruebas.
 
 **Numeración**: esta comprobación es **AT-6**. La especificación de M4 la
 llamó "AT-5", pero ADR-0010 §1.5 ya tenía ese número asignado a otra prueba
@@ -34,6 +37,7 @@ from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
 from melora.identity.refresh import RefreshService
 from melora.identity.session_validation import SessionValidator
+from melora.identity.sessions import SessionService
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
 from melora.interfaces.http.error_handlers import install_error_handlers
@@ -44,12 +48,14 @@ from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
+from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
     Settings,
     load_access_token_settings,
     load_handshake_settings,
     load_refresh_token_settings,
+    load_session_lifetime_settings,
     load_session_validation_settings,
     load_settings,
 )
@@ -85,6 +91,16 @@ _LOGIN_RATE_LIMIT = RateLimitRule(
 _REFRESH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/refresh", limit_per_minute=60
 )
+# M4 §7.5: 30/min por usuario en las dos operaciones de revocación de
+# `/me/sessions`. No se expresa como `RateLimitRule` (esas emparejan método y
+# camino *exactos*): `DELETE /api/v1/me/sessions/{session_id}` tiene un
+# camino distinto en cada llamada, así que la clave tiene que ser el
+# `user_id` del portador, conocido solo tras `require_session`, no la IP de
+# conexión. Se aplica dentro de la ruta (`routes/sessions.py`), igual que el
+# límite por sesión de `/auth/refresh`. Valor de esta especificación, no del
+# ADR -- no hay variable `MELORA_*` para él, igual que los demás límites de
+# esta tabla (`_LOGIN_RATE_LIMIT`, `_REFRESH_RATE_LIMIT`…) tampoco la tienen.
+_SESSION_MUTATION_RATE_LIMIT_PER_MINUTE = 30
 
 
 def _build_login_service(engine: AsyncEngine) -> LoginService:
@@ -97,13 +113,25 @@ def _build_login_service(engine: AsyncEngine) -> LoginService:
     usado por toda la suite de M3) cierre también el motor que usa
     `require_session`, sin que cada prueba tenga que aprenderse un segundo
     `aclose()`.
+
+    Desde M4 (corrección tras el paso 5: el login no emitía refresh token),
+    también carga `RefreshTokenSettings` y el tope absoluto de §5 -- los
+    mismos valores que usa `_build_refresh_service`, para que el primer par
+    emitido por el login y el que emite una rotación posterior calculen la
+    caducidad de la sesión con la misma fórmula.
     """
     hasher = Argon2PasswordHasher(load_password_hashing_settings())
     access_token_settings = load_access_token_settings()
+    refresh_token_settings = load_refresh_token_settings()
+    session_lifetime_settings = load_session_lifetime_settings()
     return LoginService(
         engine=engine,
         hasher=hasher,
         access_token_ttl_seconds=access_token_settings.ttl_seconds,
+        refresh_token_settings=refresh_token_settings,
+        session_absolute_max_days_remembered=(
+            session_lifetime_settings.absolute_max_days_remembered
+        ),
     )
 
 
@@ -130,6 +158,14 @@ def _build_refresh_service(engine: AsyncEngine) -> RefreshService:
         access_token_ttl_seconds=access_token_settings.ttl_seconds,
         refresh_token_settings=refresh_token_settings,
     )
+
+
+def _build_session_service(engine: AsyncEngine) -> SessionService:
+    """Construye el `SessionService` de este proceso (M4 §6-7), sobre el
+    mismo motor que los otros tres: las cuatro hablan con las mismas tablas
+    bajo el mismo rol `melora_app`.
+    """
+    return SessionService(engine=engine)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -174,15 +210,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     login_service = _build_login_service(app_engine)
     session_validator = _build_session_validator(app_engine)
     refresh_service = _build_refresh_service(app_engine)
+    session_service = _build_session_service(app_engine)
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
+    # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
+    # no tiene nada específico de refresh salvo el nombre): aquí la clave es
+    # `str(user_id)`, no un prefijo de token. Una instancia propia, con su
+    # propio límite de 30/min -- no comparte contador con el de refresh.
+    session_mutation_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=_SESSION_MUTATION_RATE_LIMIT_PER_MINUTE
+    )
     app.include_router(build_auth_router(login_service))
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
+    app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
-    # motor compartido por los tres); ningún código de producción los lee.
+    # motor compartido por los cuatro); ningún código de producción los lee.
     app.state.login_service = login_service
     app.state.session_validator = session_validator
     app.state.refresh_service = refresh_service
+    app.state.session_service = session_service
 
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:

@@ -63,6 +63,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.identity.passwords import Argon2PasswordHasher
+from melora.identity.tokens import build_refresh_token, generate_refresh_secret, hash_refresh_token
+from melora.platform.config import RefreshTokenSettings
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -90,9 +92,17 @@ _UPDATE_PASSWORD_HASH_SQL = text(
 _INSERT_SESSION_SQL = text(
     "INSERT INTO session "
     "(id, user_id, access_token_hash, access_token_expires_at, device_name, "
-    "platform, remember_device, created_at, last_seen_at) "
+    "platform, remember_device, created_at, last_seen_at, expires_at, absolute_expires_at) "
     "VALUES (:id, :user_id, :access_token_hash, :access_token_expires_at, "
-    ":device_name, :platform, :remember_device, :now, :now)"
+    ":device_name, :platform, :remember_device, :now, :now, :expires_at, :absolute_expires_at)"
+)
+
+# El primer `refresh_token` de la familia (M4 §4.2 paso 3, aplicado a la
+# emisión inicial en vez de a una rotación): `status='active'` desde el
+# principio, sin `used_at`/`revoked_at` -- nadie lo ha presentado todavía.
+_INSERT_REFRESH_TOKEN_SQL = text(
+    "INSERT INTO refresh_token (id, session_id, token_hash, status, created_at, expires_at) "
+    "VALUES (:id, :session_id, :token_hash, 'active', :now, :expires_at)"
 )
 
 
@@ -227,9 +237,17 @@ class AuthenticatedUser:
 
 @dataclass(frozen=True, slots=True)
 class IssuedSession:
+    """Los dos tokens que devuelve un login correcto (M4 §7.1).
+
+    Contrato aditivo sobre M3: `refresh_token`/`refresh_expires_in` son
+    nuevos, `session_id`/`access_token`/`expires_in` no cambian.
+    """
+
     session_id: uuid.UUID
     access_token: str = field(repr=False)
     expires_in: int
+    refresh_token: str = field(repr=False)
+    refresh_expires_in: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,6 +283,8 @@ class LoginService:
         engine: AsyncEngine,
         hasher: Argon2PasswordHasher,
         access_token_ttl_seconds: int,
+        refresh_token_settings: RefreshTokenSettings,
+        session_absolute_max_days_remembered: int,
         failed_login_tracker: FailedLoginTracker | None = None,
         clock: Callable[[], datetime] | None = None,
         sleep: Callable[[float], "asyncio.Future[None]"] | None = None,
@@ -272,6 +292,8 @@ class LoginService:
         self._engine = engine
         self._hasher = hasher
         self._access_token_ttl_seconds = access_token_ttl_seconds
+        self._refresh_token_settings = refresh_token_settings
+        self._session_absolute_max_days_remembered = session_absolute_max_days_remembered
         self._failed_login_tracker = failed_login_tracker or FailedLoginTracker()
         self._now = clock or (lambda: datetime.now(timezone.utc))
         self._sleep = sleep or asyncio.sleep
@@ -344,6 +366,27 @@ class LoginService:
                     {"password_hash": new_hash, "now": self._now(), "id": user_id},
                 )
 
+    def _refresh_ttl(self, remember_device: bool) -> timedelta:
+        """Misma tabla que `identity/refresh.py:RefreshService._refresh_ttl`
+        (M4 §5): 90 días deslizantes marcado, 24h sin marcar. No se reutiliza
+        esa función porque vive en otro servicio con otro ciclo de vida, pero
+        la fórmula es deliberadamente la misma -- las dos leen los mismos
+        `RefreshTokenSettings`.
+        """
+        if remember_device:
+            return timedelta(days=self._refresh_token_settings.remembered_ttl_days)
+        return timedelta(hours=self._refresh_token_settings.session_ttl_hours)
+
+    def _session_absolute_expires_at(self, now: datetime, remember_device: bool) -> datetime:
+        """El tope duro de la sesión, fijado una sola vez, al iniciar sesión
+        (§5, §2.1): 180 días marcado, 24h sin marcar -- coinciden con el
+        refresh TTL sin marcar a propósito, la propia tabla de §5 los fija
+        iguales para ese caso.
+        """
+        if remember_device:
+            return now + timedelta(days=self._session_absolute_max_days_remembered)
+        return now + timedelta(hours=self._refresh_token_settings.session_ttl_hours)
+
     async def _issue_session(
         self, row: RowMapping, credentials: LoginCredentials
     ) -> IssuedSession:
@@ -351,7 +394,23 @@ class LoginService:
         access_token_hash = hash_access_token(access_token)
         session_id = uuid.uuid4()
         now = self._now()
-        expires_at = now + timedelta(seconds=self._access_token_ttl_seconds)
+        access_token_expires_at = now + timedelta(seconds=self._access_token_ttl_seconds)
+
+        # §2.1/§5: el tope absoluto se fija ahora, de una vez; `expires_at`
+        # (cuándo muere la sesión entera) es el mínimo de ese tope y el TTL
+        # del refresh recién emitido -- misma fórmula que usa la rotación
+        # (`identity/refresh.py:_issue_new_pair`) para recalcularla después.
+        absolute_expires_at = self._session_absolute_expires_at(
+            now, credentials.remember_device
+        )
+        session_expires_at = min(
+            now + self._refresh_ttl(credentials.remember_device), absolute_expires_at
+        )
+
+        refresh_token_id = uuid.uuid4()
+        refresh_secret = generate_refresh_secret()
+        refresh_token_plain = build_refresh_token(session_id, refresh_secret)
+        refresh_token_expires_at = session_expires_at
 
         async with self._engine.connect() as connection:
             async with connection.begin():
@@ -361,15 +420,29 @@ class LoginService:
                         "id": session_id,
                         "user_id": row["id"],
                         "access_token_hash": access_token_hash,
-                        "access_token_expires_at": expires_at,
+                        "access_token_expires_at": access_token_expires_at,
                         "device_name": credentials.device_name,
                         "platform": credentials.platform,
                         "remember_device": credentials.remember_device,
                         "now": now,
+                        "expires_at": session_expires_at,
+                        "absolute_expires_at": absolute_expires_at,
+                    },
+                )
+                await connection.execute(
+                    _INSERT_REFRESH_TOKEN_SQL,
+                    {
+                        "id": refresh_token_id,
+                        "session_id": session_id,
+                        "token_hash": hash_refresh_token(refresh_token_plain),
+                        "now": now,
+                        "expires_at": refresh_token_expires_at,
                     },
                 )
         return IssuedSession(
             session_id=session_id,
             access_token=access_token,
             expires_in=self._access_token_ttl_seconds,
+            refresh_token=refresh_token_plain,
+            refresh_expires_in=int((refresh_token_expires_at - now).total_seconds()),
         )

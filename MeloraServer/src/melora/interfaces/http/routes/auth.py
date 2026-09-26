@@ -80,10 +80,15 @@ def _request_id(request: Request) -> str | None:
 
 
 def _login_success_body(result: LoginSuccess) -> dict[str, object]:
+    """M4 §7.1: cambio aditivo sobre M3 -- `refresh_token`/`refresh_expires_in`
+    son nuevos, el resto del cuerpo no cambia.
+    """
     return {
         "access_token": result.session.access_token,
         "token_type": "Bearer",
         "expires_in": result.session.expires_in,
+        "refresh_token": result.session.refresh_token,
+        "refresh_expires_in": result.session.refresh_expires_in,
         "session_id": str(result.session.session_id),
         "user": {
             "id": str(result.user.id),

@@ -22,14 +22,14 @@ sitios distintos (§2.1, último párrafo).
 
 Backfill de las filas existentes (las sesiones de M3, sin refresh token y sin
 forma de sobrevivir útilmente a M4): `created_at + interval '24 horas'`, el
-peor caso, que además dobla como valor por defecto para toda inserción
-futura que no fije estas dos columnas explícitamente -- el `INSERT` de
-`identity/login.py` (M3) no las menciona, y sigue sin tener que hacerlo hasta
-que el milestone que integra "Remember this device" con el login (M4, pasos
-4-5 del §9, fuera del alcance de esta tarea) calcule el valor correcto según
-`remember_device`. Hasta entonces, toda sesión nueva muere a las 24h exactas
-igual que las heredadas de M3, que es exactamente lo que corresponde: sin
-refresh, "recordar este dispositivo" no significa nada todavía.
+peor caso. Ese mismo valor queda como `server_default` de la columna, para
+toda inserción que no fije estas dos columnas explícitamente -- una red de
+seguridad, no el camino normal: desde la corrección posterior al paso 5 de
+M4 §9, `identity/login.py:LoginService._issue_session` calcula ya el valor
+real según `remember_device` (§5) y lo pasa explícito en su `INSERT`, así que
+el `server_default` solo se usaría si algún otro escritor futuro de `session`
+olvidara hacerlo -- y en ese caso, morir en 24h es el error seguro, no el
+que deja una sesión viva más de la cuenta.
 
 ### `refresh_token` (§2.2)
 

@@ -22,6 +22,11 @@ from melora.identity.login import (
     progressive_delay_seconds,
 )
 from melora.identity.passwords import Argon2PasswordHasher, PasswordHashingSettings
+from melora.platform.config import RefreshTokenSettings
+
+_TEST_REFRESH_TOKEN_SETTINGS = RefreshTokenSettings(
+    grace_seconds=10, remembered_ttl_days=90, session_ttl_hours=24
+)
 
 
 def test_normalize_device_name_usa_unknown_device_si_falta_o_queda_vacio() -> None:
@@ -218,7 +223,11 @@ async def test_R3_verifies_against_a_decoy_hash_when_the_user_does_not_exist() -
         Argon2PasswordHasher(PasswordHashingSettings(19456, 2, 1, 2))
     )
     service = LoginService(
-        engine=_FakeEngine(), hasher=counting_hasher, access_token_ttl_seconds=900
+        engine=_FakeEngine(),
+        hasher=counting_hasher,
+        access_token_ttl_seconds=900,
+        refresh_token_settings=_TEST_REFRESH_TOKEN_SETTINGS,
+        session_absolute_max_days_remembered=180,
     )
     credentials = LoginCredentials(
         username="no-existe-en-ningun-sitio",

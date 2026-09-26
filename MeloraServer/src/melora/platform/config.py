@@ -54,6 +54,16 @@ _DEFAULT_REFRESH_TTL_REMEMBERED_DAYS = 90
 REFRESH_TTL_SESSION_HOURS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_SESSION_HOURS"
 _DEFAULT_REFRESH_TTL_SESSION_HOURS = 24
 
+# Tope absoluto de una sesión con "Remember this device" marcado (M4 §5),
+# fijado una sola vez, al iniciar sesión (`identity/login.py`). Deliberadamente
+# fuera de `RefreshTokenSettings` (ver su docstring): el refresh nunca
+# recalcula este valor, solo lee `session.absolute_expires_at` ya guardado.
+# Sin "Remember this device", el tope absoluto coincide con
+# `REFRESH_TTL_SESSION_HOURS_ENV` (24h): no hace falta un segundo valor para
+# ese caso, la propia tabla de §5 los fija iguales.
+SESSION_ABSOLUTE_MAX_DAYS_ENV = f"{_ENV_PREFIX}SESSION_ABSOLUTE_MAX_DAYS"
+_DEFAULT_SESSION_ABSOLUTE_MAX_DAYS = 180
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.
@@ -413,4 +423,28 @@ def load_refresh_token_settings() -> RefreshTokenSettings:
             _optional(REFRESH_TTL_SESSION_HOURS_ENV, str(_DEFAULT_REFRESH_TTL_SESSION_HOURS)),
             minimum=1,
         ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SessionLifetimeSettings:
+    """Tope absoluto de una sesión con "Remember this device" marcado (M4 §5).
+
+    Independiente de `Settings` por el mismo motivo que `HandshakeSettings`.
+    """
+
+    absolute_max_days_remembered: int
+
+
+def load_session_lifetime_settings() -> SessionLifetimeSettings:
+    """Construye `SessionLifetimeSettings`, cargando `.env` antes si hace falta."""
+    load_dotenv_into_environ()
+    return SessionLifetimeSettings(
+        absolute_max_days_remembered=parse_int_env(
+            SESSION_ABSOLUTE_MAX_DAYS_ENV,
+            _optional(
+                SESSION_ABSOLUTE_MAX_DAYS_ENV, str(_DEFAULT_SESSION_ABSOLUTE_MAX_DAYS)
+            ),
+            minimum=1,
+        )
     )

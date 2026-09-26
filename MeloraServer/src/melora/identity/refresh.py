@@ -60,10 +60,7 @@ saltado el detector; el cliente legítimo hace lo mismo con las dos
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import logging
-import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -77,13 +74,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.identity.login import generate_access_token, hash_access_token
 from melora.identity.session_validation import SESSION_REVOKED
+from melora.identity.tokens import (
+    build_refresh_token,
+    generate_refresh_secret,
+    hash_refresh_token,
+    refresh_token_session_prefix,
+)
 from melora.platform.config import RefreshTokenSettings
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
-
-# 256 bits de entropía (§4.1), igual que el access token opaco de M3.
-_REFRESH_SECRET_ENTROPY_BYTES = 32
 
 REFRESH_TOKEN_INVALID = "auth.refresh_token_invalid"
 REFRESH_TOKEN_EXPIRED = "auth.refresh_token_expired"
@@ -107,40 +107,6 @@ __all__ = [
 
 _REVOKE_REASON_REFRESH_REUSE = "refresh_reuse"
 _REVOKE_REASON_EXPIRED = "expired"
-
-
-def generate_refresh_secret() -> str:
-    """256 bits de un CSPRNG, base64url sin relleno (43 caracteres), igual
-    forma que `identity.login.generate_access_token` (§4.1).
-    """
-    raw = secrets.token_bytes(_REFRESH_SECRET_ENTROPY_BYTES)
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def build_refresh_token(session_id: UUID, secret: str) -> str:
-    """`"<session_id sin guiones>.<secreto>"` (§4.1)."""
-    return f"{session_id.hex}.{secret}"
-
-
-def hash_refresh_token(token: str) -> bytes:
-    """SHA-256 de la **cadena completa** presentada: es lo único que persiste
-    `refresh_token.token_hash` (§4.1). Manipular el prefijo produce un hash
-    que no existe -- el prefijo no es la credencial, solo su clave de conteo.
-    """
-    return hashlib.sha256(token.encode("ascii")).digest()
-
-
-def refresh_token_session_prefix(token: str) -> str:
-    """El prefijo antes del primer `.`, tal cual llega, sin validar forma.
-
-    Solo sirve de clave del límite de 60/min por sesión (§7.2): un
-    `session_id` no es un secreto (el cliente ya lo recibe en la respuesta
-    del login), así que exponerlo como clave de un contador en memoria no
-    divulga nada. Un token sin `.` (malformado) usa la cadena entera como
-    clave -- sigue sin autenticar nada, solo agrupa mal a un cliente roto.
-    """
-    prefix, _, _ = token.partition(".")
-    return prefix
 
 
 @dataclass(frozen=True, slots=True)

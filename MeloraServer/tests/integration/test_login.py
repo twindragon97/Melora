@@ -26,13 +26,23 @@ from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.identity.login import LoginCredentials, LoginService, LoginSuccess
 from melora.identity.passwords import Argon2PasswordHasher, PasswordHashingSettings
+from melora.identity.refresh import hash_refresh_token
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.rate_limit import (
     RATE_LIMIT_REMAINING_HEADER,
     RETRY_AFTER_HEADER,
 )
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
-from melora.platform.config import Settings
+from melora.platform.config import RefreshTokenSettings, Settings
+
+# Mismos valores por defecto que `platform/config.py:load_refresh_token_settings`
+# (§4.3/§5): los `LoginService` que esta suite construye a mano, fuera de
+# `create_app()`, necesitan pasarlos explícitamente desde la corrección que
+# hizo que el login emita refresh token (M4 §7.1).
+_TEST_REFRESH_TOKEN_SETTINGS = RefreshTokenSettings(
+    grace_seconds=10, remembered_ttl_days=90, session_ttl_hours=24
+)
+_TEST_SESSION_ABSOLUTE_MAX_DAYS_REMEMBERED = 180
 
 _FAST_HASHING_ENV = {
     "MELORA_PASSWORD_ARGON2_MEMORY_KIB": "19456",
@@ -102,7 +112,7 @@ async def _fetch_session(settings: Settings, session_id: uuid.UUID) -> dict[str,
             result = await connection.execute(
                 text(
                     "SELECT access_token_hash, access_token_expires_at, created_at, "
-                    "device_name, platform, remember_device "
+                    "device_name, platform, remember_device, expires_at, absolute_expires_at "
                     "FROM session WHERE id = :id"
                 ),
                 {"id": session_id},
@@ -158,10 +168,19 @@ async def test_successful_login_returns_the_documented_contract(
     assert len(body["access_token"]) == 43
     assert body["user"]["username"] == username
     assert body["user"]["display_name"] == username
+    # M4 §7.1: cambio aditivo sobre M3 -- `refresh_token`/`refresh_expires_in`
+    # son nuevos. El conjunto sigue siendo exacto a propósito (revisión de
+    # código, corrección posterior al paso 5 de M4 §9): esta prueba existe
+    # para que nadie añada un campo a la respuesta del login sin darse
+    # cuenta, y relajarla a "contiene al menos" le quitaría ese propósito.
     assert set(body.keys()) == {
-        "access_token", "token_type", "expires_in", "session_id", "user",
+        "access_token", "token_type", "expires_in", "refresh_token",
+        "refresh_expires_in", "session_id", "user",
     }
     assert set(body["user"].keys()) == {"id", "username", "display_name"}
+    assert isinstance(body["refresh_token"], str) and body["refresh_token"]
+    # Sin `remember_device` en la petición (por defecto `False`): 24h (§5).
+    assert body["refresh_expires_in"] == 24 * 3600
     assert response.headers["Cache-Control"] == "no-store"
     await app.state.login_service.aclose()
 
@@ -221,6 +240,143 @@ async def test_login_persists_device_name_and_platform_and_remember_device(
     assert session_row["device_name"] == "Pixel 7"
     assert session_row["platform"] == "android"
     assert session_row["remember_device"] is True
+
+
+# ---------------------------------------------------------------------------
+# M4 §7.1/§5: el login emite el par completo, y "Remember this device" da
+# caducidades distintas de verdad -- corrección posterior al paso 5 de M4 §9
+# (el login no emitía refresh token, y `session.expires_at`/
+# `absolute_expires_at` no se calculaban según `remember_device`).
+# ---------------------------------------------------------------------------
+
+
+async def test_login_issues_a_refresh_token_with_the_documented_contract(
+    test_db_env: Settings,
+) -> None:
+    username = _unique_username("owner")
+    password = "una-contraseña-de-sobra-larga-9"
+    await _insert_user(test_db_env, username=username, password=password)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        response = await client.post("/api/v1/auth/login", json=_login_body(username, password))
+    await app.state.login_service.aclose()
+
+    body = response.json()
+    refresh_token = body["refresh_token"]
+    # Misma forma que §4.1: `"<session_id sin guiones>.<secreto>"`.
+    prefix, _, secret = refresh_token.partition(".")
+    assert prefix == uuid.UUID(body["session_id"]).hex
+    assert len(secret) == 43
+    # Solo el hash de la cadena completa persiste -- se comprueba contra la
+    # tabla real, no contra un doble.
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT session_id, status FROM refresh_token WHERE token_hash = :hash"
+                    ),
+                    {"hash": hash_refresh_token(refresh_token)},
+                )
+            ).mappings().first()
+    finally:
+        await engine.dispose()
+    assert row is not None
+    assert row["status"] == "active"
+    assert str(row["session_id"]) == body["session_id"]
+
+
+async def test_remember_device_false_gives_a_twenty_four_hour_session(
+    test_db_env: Settings,
+) -> None:
+    username = _unique_username("owner")
+    password = "una-contraseña-de-sobra-larga-9"
+    await _insert_user(test_db_env, username=username, password=password)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/auth/login",
+            json=_login_body(username, password, remember_device=False),
+        )
+    body = response.json()
+    session_row = await _fetch_session(test_db_env, uuid.UUID(body["session_id"]))
+    await app.state.login_service.aclose()
+
+    assert body["refresh_expires_in"] == 24 * 3600
+    session_ttl = (session_row["expires_at"] - session_row["created_at"]).total_seconds()
+    absolute_ttl = (
+        session_row["absolute_expires_at"] - session_row["created_at"]
+    ).total_seconds()
+    assert abs(session_ttl - 24 * 3600) < 2
+    assert abs(absolute_ttl - 24 * 3600) < 2
+
+
+async def test_remember_device_true_gives_a_ninety_day_session_with_a_180_day_cap(
+    test_db_env: Settings,
+) -> None:
+    username = _unique_username("owner")
+    password = "una-contraseña-de-sobra-larga-9"
+    await _insert_user(test_db_env, username=username, password=password)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/auth/login",
+            json=_login_body(username, password, remember_device=True),
+        )
+    body = response.json()
+    session_row = await _fetch_session(test_db_env, uuid.UUID(body["session_id"]))
+    await app.state.login_service.aclose()
+
+    assert body["refresh_expires_in"] == 90 * 24 * 3600
+    session_ttl = (session_row["expires_at"] - session_row["created_at"]).total_seconds()
+    absolute_ttl = (
+        session_row["absolute_expires_at"] - session_row["created_at"]
+    ).total_seconds()
+    # `expires_at` es `min(refresh_ttl, absolute_expires_at)` (§2.1/§5): con
+    # 90 días de refresh y 180 de tope, el mínimo es el refresh -- distinto
+    # del caso sin marcar, donde los dos coinciden en 24h.
+    assert abs(session_ttl - 90 * 24 * 3600) < 2
+    assert abs(absolute_ttl - 180 * 24 * 3600) < 2
+    assert session_ttl != absolute_ttl
+
+
+async def test_a_real_login_refresh_token_rotates_successfully_end_to_end(
+    test_db_env: Settings,
+) -> None:
+    """La prueba de extremo a extremo que cierra el ciclo: login por HTTP,
+    el refresh token que devuelve la respuesta real (nunca fabricado a mano
+    en el dominio), rotado con éxito contra `/auth/refresh`. Sin esta prueba,
+    un login que nunca emitiera refresh token seguía pasando toda la suite de
+    M4 -- las pruebas de `/auth/refresh` fabrican sus propios tokens
+    directamente en la base, sin pasar por el login real.
+    """
+    username = _unique_username("owner")
+    password = "una-contraseña-de-sobra-larga-9"
+    await _insert_user(test_db_env, username=username, password=password)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        login_response = await client.post(
+            "/api/v1/auth/login", json=_login_body(username, password)
+        )
+        assert login_response.status_code == 200
+        login_body = login_response.json()
+
+        refresh_response = await client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": login_body["refresh_token"]}
+        )
+    await app.state.login_service.aclose()
+
+    assert refresh_response.status_code == 200
+    refresh_body = refresh_response.json()
+    assert refresh_body["session_id"] == login_body["session_id"]
+    assert refresh_body["access_token"] != login_body["access_token"]
+    assert refresh_body["refresh_token"] != login_body["refresh_token"]
+    assert refresh_response.headers["Cache-Control"] == "no-store"
 
 
 async def test_wrong_password_is_rejected(test_db_env: Settings) -> None:
@@ -455,6 +611,8 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
             engine=create_app_engine(test_db_env),
             hasher=_TEST_HASHER,
             access_token_ttl_seconds=900,
+            refresh_token_settings=_TEST_REFRESH_TOKEN_SETTINGS,
+            session_absolute_max_days_remembered=_TEST_SESSION_ABSOLUTE_MAX_DAYS_REMEMBERED,
         )
 
     nonexistent_durations: list[float] = []
@@ -712,6 +870,8 @@ async def test_database_unavailable_returns_503_and_never_a_credential_verdict()
         engine=unreachable_engine,
         hasher=Argon2PasswordHasher(load_password_hashing_settings()),
         access_token_ttl_seconds=900,
+        refresh_token_settings=_TEST_REFRESH_TOKEN_SETTINGS,
+        session_absolute_max_days_remembered=_TEST_SESSION_ABSOLUTE_MAX_DAYS_REMEMBERED,
     )
     app = FastAPI()
     app.include_router(build_auth_router(login_service))
