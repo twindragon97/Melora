@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
-from starlette.routing import Mount, Route
+from starlette.routing import Host, Mount, Route
 
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.authentication import require_session
@@ -29,6 +29,19 @@ from melora.interfaces.http.session_enforcement import (
     find_routes_without_session_guard,
 )
 
+
+
+def _app() -> FastAPI:
+    """Una `FastAPI` como la que monta `create_app`: **sin** rutas de documentación.
+
+    Importa que el andamiaje se parezca a producción. `FastAPI()` a secas trae
+    `/docs`, `/redoc` y `/openapi.json`; `create_app` las desactiva. Mientras
+    las pruebas usaron el constructor desnudo, la comprobación tuvo que cargar
+    una exención para esas cuatro rutas -- y esa exención, que no eximía nada
+    en la app real, fue justo por donde la auditoría de M4 la burló. El
+    andamiaje se adapta a producción, no al revés.
+    """
+    return FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def test_at6_the_real_app_has_no_unprotected_routes() -> None:
     """La app real de M4 solo registra rutas públicas: AT-6 no debe encontrar nada."""
@@ -49,7 +62,7 @@ def test_at6_detects_a_route_that_forgot_require_session() -> None:
     async def _unprotected_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     violations = find_routes_without_session_guard(app)
@@ -70,7 +83,7 @@ def test_at6_accepts_a_route_that_depends_on_require_session_as_a_parameter() ->
     async def _protected_route(session=Depends(require_session)) -> dict[str, str]:  # pragma: no cover
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     assert find_routes_without_session_guard(app) == []
@@ -87,7 +100,7 @@ def test_at6_accepts_a_route_declared_with_dependencies_kwarg() -> None:
     async def _protected_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     assert find_routes_without_session_guard(app) == []
@@ -108,7 +121,7 @@ def test_at6_accepts_a_dependency_that_itself_depends_on_require_session() -> No
     async def _protected_route(user=Depends(_current_user)) -> dict[str, str]:  # pragma: no cover
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     assert find_routes_without_session_guard(app) == []
@@ -122,7 +135,7 @@ def test_at6_a_public_endpoint_is_exempt_without_require_session() -> None:
     async def _login() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     assert find_routes_without_session_guard(app) == []
@@ -136,7 +149,7 @@ def test_at6_a_starlette_route_added_by_hand_is_a_violation() -> None:
     async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(Route("/api/v1/leak", _handler, methods=["GET"]))
 
     violations = find_routes_without_session_guard(app)
@@ -155,7 +168,7 @@ def test_at6_a_websocket_is_an_unconditional_violation() -> None:
     async def _events(websocket: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router, prefix="/api/v1")
 
     violations = find_routes_without_session_guard(app)
@@ -171,11 +184,56 @@ async def _raw_asgi_app(scope: object, receive: object, send: object) -> None:  
 
 def test_at6_an_opaque_mount_is_a_violation() -> None:
     """Un `Mount` sobre ASGI crudo no se puede auditar: violación por sí mismo."""
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(Mount("/files", app=_raw_asgi_app))
 
     violations = find_routes_without_session_guard(app)
 
     assert [(v.method, v.path, v.reason) for v in violations] == [
         ("MOUNT", "/files", "montaje_no_auditable")
+    ]
+
+
+def test_at6_no_se_puede_fingir_procedencia_de_fastapi_escribiendo_module() -> None:
+    """Regresión del bypass verificado en la auditoría de seguridad de M4.
+
+    AT-6 heredaba de AT-4 una exención para las rutas de documentación que
+    comparaba `endpoint.__module__` con `"fastapi.applications"`. Como
+    `__module__` se puede escribir, una ruta autenticada quedaba fuera del
+    alcance de la comprobación con una sola asignación. La exención se retiró
+    de las dos comprobaciones; esto lo fija por el lado de AT-6, que es la que
+    protege credenciales.
+    """
+
+    async def _leak() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
+        return {}
+
+    _leak.__module__ = "fastapi.applications"
+
+    app = _app()
+    app.add_api_route("/api/v1/me/leak", _leak, methods=["GET"])
+
+    assert [(v.method, v.path, v.reason) for v in find_routes_without_session_guard(app)] == [
+        ("GET", "/api/v1/me/leak", "sin_sesion")
+    ]
+
+
+def test_at6_un_host_es_montaje_no_auditable() -> None:
+    """Regresión del segundo bypass: `Host` no se direcciona por camino.
+
+    Sus rutas se auditaban con el prefijo vacío, así que una sub-app con un
+    camino de la lista pública cerrada quedaba exenta aunque se sirviera bajo
+    otra autoridad.
+    """
+    sub = _app()
+
+    @sub.get("/healthz")
+    async def _healthz() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
+        return {}
+
+    app = _app()
+    app.router.routes.append(Host("admin.melora.local", app=sub))
+
+    assert [(v.method, v.path, v.reason) for v in find_routes_without_session_guard(app)] == [
+        ("MOUNT", "Host(admin.melora.local)", "montaje_no_auditable")
     ]

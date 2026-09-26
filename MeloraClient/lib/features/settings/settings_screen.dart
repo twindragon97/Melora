@@ -26,7 +26,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
-import '../../mock/mock_clock.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/preferences_controller.dart';
@@ -235,13 +234,30 @@ class _EditProfileView extends ConsumerWidget {
 /// Account and security (M:L1218-1229). Las sesiones son las reales del
 /// controlador (`D-28`): nombre, plataforma y última actividad, nunca ciudad
 /// ni IP. Tocar una sesión que no es la actual la cierra.
-class _AccountView extends ConsumerWidget {
+class _AccountView extends ConsumerStatefulWidget {
   const _AccountView();
 
+  @override
+  ConsumerState<_AccountView> createState() => _AccountViewState();
+}
+
+class _AccountViewState extends ConsumerState<_AccountView> {
   static const List<String> _gradientKeys = <String>['thunder', 'zep', 'night'];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    // §8.5: la lista se rellena con `GET /me/sessions`. Antes solo se pedía
+    // en el login, así que era una foto de ese instante: entrar desde otro
+    // dispositivo no aparecía aquí nunca. `microtask` porque `initState` no
+    // puede esperar y no debe tocar providers durante la construcción.
+    Future<void>.microtask(
+      () => ref.read(sessionControllerProvider.notifier).refreshActiveSessions(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final SessionState state = ref.watch(sessionControllerProvider);
     final SessionController controller = ref.read(
       sessionControllerProvider.notifier,
@@ -293,7 +309,7 @@ class _AccountView extends ConsumerWidget {
       label: session.deviceName,
       subtitle: AppStrings.accountSessionSub(
         session.platform,
-        MockClock.now.difference(session.lastSeenAt),
+        DateTime.now().toUtc().difference(session.lastSeenAt),
       ),
       leadingInitials: _initialsOf(session.platform),
       leadingGradient: AppGradients.cover(
@@ -304,10 +320,14 @@ class _AccountView extends ConsumerWidget {
       onTap: session.isCurrent
           ? null
           : () async {
-              await controller.revokeSession(session.id);
+              final bool revoked = await controller.revokeSession(session.id);
               ref
                   .read(toastControllerProvider.notifier)
-                  .show(AppStrings.accountSessionRevoked);
+                  .show(
+                    revoked
+                        ? AppStrings.accountSessionRevoked
+                        : AppStrings.accountSessionRevokeFailed,
+                  );
             },
     );
   }

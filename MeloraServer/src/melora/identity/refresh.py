@@ -138,6 +138,13 @@ class RefreshRejected:
 RefreshResult = Union[RefreshSuccess, RefreshRejected]
 
 
+# Reintentos de `_grace_rotate` sobre `_ROTATE_ACTIVE_BY_SESSION_SQL`. Acotado
+# a propósito: cada intento cuesta una sentencia y el caso que arregla se
+# resuelve en el segundo (una instantánea nueva ya ve al sustituto). Un bucle
+# sin tope convertiría una familia en rotación continua en una espera sin fin.
+_GRACE_ROTATE_ATTEMPTS = 3
+
+
 class _RotationAborted(Exception):
     """Fuerza el `rollback` de la transacción en curso (nada que confirmar).
 
@@ -391,16 +398,31 @@ class RefreshService:
         `UPDATE` condicional que `_rotate`, para la misma garantía de
         atomicidad frente a dos gracias concurrentes de la misma familia.
         """
-        active_row = (
-            await connection.execute(
-                _ROTATE_ACTIVE_BY_SESSION_SQL, {"session_id": session_id, "now": now}
-            )
-        ).mappings().first()
+        active_row = None
+        for _ in range(_GRACE_ROTATE_ATTEMPTS):
+            active_row = (
+                await connection.execute(
+                    _ROTATE_ACTIVE_BY_SESSION_SQL, {"session_id": session_id, "now": now}
+                )
+            ).mappings().first()
+            if active_row is not None:
+                break
+            # Cero filas no significa que la familia no tenga `active`:
+            # significa que no lo tenía **en la instantánea de esta
+            # sentencia**. Bajo READ COMMITTED cada sentencia toma la suya al
+            # empezar, así que una rotación concurrente de la misma familia
+            # con un token distinto deja esta sentencia esperando el bloqueo
+            # del `active` viejo, y al obtenerlo ese token ya es `rotated`
+            # mientras el nuevo todavía no es visible: no casa ninguno.
+            # Repetir la sentencia toma una instantánea nueva, que ya ve al
+            # sustituto. Reproducido 20 de 20 veces en la revisión de M4, y
+            # el síntoma era el peor posible: un reintento honesto recibía
+            # `session_revoked` y el cliente borraba su credencial (§4.5).
         if active_row is None:
-            # No debería ocurrir: la invariante de esquema garantiza como
-            # mucho un `active` por sesión, y ya se comprobó que la sesión
-            # está viva. Defensivo: no autenticar en un estado que no se
-            # sabe explicar, nunca fallar abierto.
+            # Agotados los intentos. Ahora sí es un estado que no se sabe
+            # explicar -- la invariante de esquema garantiza como mucho un
+            # `active` por sesión y la sesión ya se comprobó viva. Defensivo:
+            # no autenticar sin entender el estado, nunca fallar abierto.
             raise _RotationAborted(RefreshRejected(SESSION_REVOKED))
 
         if active_row["expires_at"] <= now:

@@ -655,6 +655,12 @@ abstract final class AppStrings {
   static const String accountSignOutAll = 'Sign out everywhere';
   static const String accountSessionRevoked = 'Session signed out';
 
+  /// Cuando el servidor no confirma la revocación. Antes se anunciaba el
+  /// éxito pasara lo que pasara, así que sin red la sesión desaparecía de la
+  /// pantalla y seguía abierta de verdad.
+  static const String accountSessionRevokeFailed =
+      "Couldn't sign out that device. Check your connection and try again.";
+
   /// ADR-0017 punto 4 (decisión del owner, `m4-sessions.md` §11 P4): el
   /// usuario marcó "Remember this device" pero el almacén seguro del
   /// sistema no estaba disponible al guardar el refresh token. Se muestra

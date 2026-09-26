@@ -231,6 +231,16 @@ class SessionController extends Notifier<SessionState>
 
   @override
   Future<void> onSessionEnded() async {
+    if (state.tokens == null) {
+      // No había sesión viva que terminar. Sin esta guarda, un `401` de una
+      // petición que salió sin credencial -- por un error de orden del propio
+      // cliente, no por una sesión muerta -- borraba el almacén seguro y
+      // limpiaba el estado del usuario. Ocurrió, y la batería con dobles no
+      // podía verlo porque no pasa por el interceptor. También hace esto
+      // idempotente: varias peticiones en cola que caen juntas tras la muerte
+      // de la sesión ya no repiten el borrado.
+      return;
+    }
     await ref.read(tokenStoreProvider).clear();
     _inMemoryRefreshToken = null;
     // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
@@ -532,10 +542,14 @@ class SessionController extends Notifier<SessionState>
             ),
           );
         }
-        final List<Session> sessions = await _fetchActiveSessions(
-          baseUrl: connectedServer.url,
-          user: demoUser,
-        );
+        // El estado se asigna **antes** de pedir la lista de dispositivos, y
+        // el orden no es cosmético. `GET /me/sessions` es autenticada, y quien
+        // le pone la credencial es `SessionInterceptor`, que la lee de
+        // `state.tokens`. Pidiéndola antes, salía sin cabecera, el servidor
+        // respondía `401 auth.token_missing`, el interceptor lo tomaba por
+        // sesión muerta y borraba el refresh token recién guardado: "Remember
+        // this device" no funcionaba nunca y la lista salía siempre vacía.
+        // Reproducido contra el servidor real en la revisión de M4.
         state = SessionState(
           phase: ConnectionPhase.authenticated,
           server: connectedServer,
@@ -544,11 +558,17 @@ class SessionController extends Notifier<SessionState>
           security: state.security,
           rememberDevice: rememberDevice,
           errorMessage: null,
-          activeSessions: sessions,
+          activeSessions: const <Session>[],
           tokens: AuthTokens(
             accessToken: response.accessToken,
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
+          ),
+        );
+        state = state.copyWith(
+          activeSessions: await _fetchActiveSessions(
+            baseUrl: connectedServer.url,
+            user: demoUser,
           ),
         );
         // ADR-0017 punto 4 (decisión del owner, P4): el usuario marcó
@@ -727,43 +747,69 @@ class SessionController extends Notifier<SessionState>
   /// (`DELETE /me/sessions/{id}`, §7.5). Si es la propia sesión actual,
   /// equivale a cerrarla (el servidor ya la dio por revocada, así que no
   /// hace falta además `/auth/logout`).
-  Future<void> revokeSession(String id) async {
+  /// Devuelve `true` si el servidor confirmó la revocación. Antes devolvía
+  /// `void` y quitaba la fila de la lista pasara lo que pasara: sin red, la
+  /// sesión desaparecía de la pantalla, se anunciaba "Session signed out" y
+  /// seguía viva en el servidor, reapareciendo al reabrir la app. Decirle al
+  /// usuario que cerró una sesión que sigue abierta es peor que no ofrecer
+  /// el botón.
+  Future<bool> revokeSession(String id) async {
     final bool targetIsCurrent = state.activeSessions.any(
       (Session session) => session.id == id && session.isCurrent,
     );
     final ServerInfo? server = state.server;
-    if (server != null) {
-      await ref
-          .read(authRepositoryProvider)
-          .revokeSession(baseUrl: server.url, sessionId: id);
+    if (server == null) {
+      return false;
+    }
+    final RevokeSessionResult result = await ref
+        .read(authRepositoryProvider)
+        .revokeSession(baseUrl: server.url, sessionId: id);
+    if (result is! RevokeSessionSuccess) {
+      return false;
     }
     if (targetIsCurrent) {
       await ref.read(tokenStoreProvider).clear();
       _inMemoryRefreshToken = null;
       _resetToAuthRequired();
+      return true;
+    }
+    // Se relee del servidor en vez de editar la lista en memoria: es la
+    // misma fuente que la pintó, y así una revocación que el servidor
+    // interpretó de otra forma no deja la pantalla contando una historia
+    // distinta de la del servidor.
+    await refreshActiveSessions();
+    return true;
+  }
+
+  /// Vuelve a pedir `GET /me/sessions` (§8.5: la pantalla "se rellena con
+  /// `GET /me/sessions`"). Sin esto, la lista era la foto del instante del
+  /// login: entrar desde otro dispositivo no aparecía nunca.
+  Future<void> refreshActiveSessions() async {
+    final ServerInfo? server = state.server;
+    final User? user = state.user;
+    if (server == null || user == null || state.tokens == null) {
       return;
     }
     state = state.copyWith(
-      activeSessions: state.activeSessions
-          .where((Session session) => session.id != id)
-          .toList(),
+      activeSessions: await _fetchActiveSessions(baseUrl: server.url, user: user),
     );
   }
 
   /// Revoca todas las sesiones salvo la actual (`scope: "others"`, §7.5).
   /// Sin control en la interfaz aprobada (P1); queda para quien la llame.
-  Future<void> revokeAllOtherSessions() async {
+  Future<bool> revokeAllOtherSessions() async {
     final ServerInfo? server = state.server;
-    if (server != null) {
-      await ref
-          .read(authRepositoryProvider)
-          .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.others);
+    if (server == null) {
+      return false;
     }
-    state = state.copyWith(
-      activeSessions: state.activeSessions
-          .where((Session session) => session.isCurrent)
-          .toList(),
-    );
+    final RevokeSessionsResult result = await ref
+        .read(authRepositoryProvider)
+        .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.others);
+    if (result is! RevokeSessionsSuccess) {
+      return false;
+    }
+    await refreshActiveSessions();
+    return true;
   }
 
   /// Revoca todas las sesiones, incluida la propia (`scope: "all"`, §6.2):
@@ -827,10 +873,8 @@ class SessionController extends Notifier<SessionState>
           displayName: resumeInfo.displayName,
         );
         await _persistRefreshToken(response.refreshToken, remember: true);
-        final List<Session> sessions = await _fetchActiveSessions(
-          baseUrl: resumeInfo.serverUrl,
-          user: demoUser,
-        );
+        // Mismo orden que en `signIn`, y por el mismo motivo: la lista es una
+        // petición autenticada y el interceptor saca la credencial del estado.
         state = SessionState(
           phase: ConnectionPhase.authenticated,
           server: state.server,
@@ -839,11 +883,17 @@ class SessionController extends Notifier<SessionState>
           security: state.security,
           rememberDevice: true,
           errorMessage: null,
-          activeSessions: sessions,
+          activeSessions: const <Session>[],
           tokens: AuthTokens(
             accessToken: response.accessToken,
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
+          ),
+        );
+        state = state.copyWith(
+          activeSessions: await _fetchActiveSessions(
+            baseUrl: resumeInfo.serverUrl,
+            user: demoUser,
           ),
         );
       case RefreshSessionEnded():

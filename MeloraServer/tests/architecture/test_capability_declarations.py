@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import APIRouter, FastAPI
-from starlette.routing import Mount, Route
+from starlette.routing import Host, Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from melora.interfaces.http.app import create_app
@@ -25,6 +25,19 @@ from melora.interfaces.http.capability_audit import (
     find_routes_without_capability,
 )
 
+
+
+def _app() -> FastAPI:
+    """Una `FastAPI` como la que monta `create_app`: **sin** rutas de documentación.
+
+    Importa que el andamiaje se parezca a producción. `FastAPI()` a secas trae
+    `/docs`, `/redoc` y `/openapi.json`; `create_app` las desactiva. Mientras
+    las pruebas usaron el constructor desnudo, la comprobación tuvo que cargar
+    una exención para esas cuatro rutas -- y esa exención, que no eximía nada
+    en la app real, fue justo por donde la auditoría de M4 la burló. El
+    andamiaje se adapta a producción, no al revés.
+    """
+    return FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def test_at4_the_real_app_has_no_undeclared_routes() -> None:
     """La app de M1 solo registra /healthz, pública: AT-4 no debe encontrar nada."""
@@ -46,7 +59,7 @@ def test_at4_detects_a_route_that_forgot_to_declare_its_capability() -> None:
     async def _forgotten_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     violations = find_routes_without_capability(app)
@@ -65,7 +78,7 @@ def test_at4_accepts_a_route_that_declares_its_capability() -> None:
     async def _covered_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router)
 
     assert find_routes_without_capability(app) == []
@@ -82,7 +95,7 @@ def test_at4_detects_a_route_anidada_bajo_un_prefijo() -> None:
 
     outer = APIRouter(prefix="/api/v1/library")
     outer.include_router(inner)
-    app = FastAPI()
+    app = _app()
     app.include_router(outer)
 
     assert [(v.method, v.path) for v in find_routes_without_capability(app)] == [
@@ -105,7 +118,7 @@ def test_at4_websocket_incluido_con_include_router_es_violacion() -> None:
     async def _events(websocket: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.include_router(router, prefix="/api/v1")
 
     violations = find_routes_without_capability(app)
@@ -124,7 +137,7 @@ def test_at4_ruta_starlette_añadida_a_mano_es_violacion() -> None:
     async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(Route("/api/v1/leak", _handler, methods=["GET"]))
 
     violations = find_routes_without_capability(app)
@@ -136,16 +149,68 @@ def test_at4_ruta_starlette_añadida_a_mano_es_violacion() -> None:
     ]
 
 
-def test_at4_las_rutas_de_documentacion_de_fastapi_no_son_violaciones() -> None:
-    """Fija la excepción de F2: las cuatro rutas que FastAPI añade sola no cuentan.
+def test_at4_activar_la_documentacion_de_fastapi_es_una_violacion() -> None:
+    """Lo contrario de lo que esta prueba afirmaba hasta la auditoría de M4.
 
-    Sin esta prueba, alguien podría "arreglar" un fallo ampliando la
-    excepción por tipo en vez de por nombre, y una ruta de dominio publicada
-    en `/docs` volvería a colarse.
+    Antes había una exención para las cuatro rutas que FastAPI añade sola,
+    decidida comparando `endpoint.__module__` con `"fastapi.applications"`.
+    La auditoría la burló asignando esa cadena a un endpoint propio
+    (`__module__` se puede escribir), y además la exención no eximía nada,
+    porque `create_app` desactiva la documentación. Se retiró entera.
+
+    La consecuencia es ésta: si alguien reactiva `/docs`, AT-4 lo marca. No es
+    un defecto de la comprobación, es la decisión -- publicar el esquema de la
+    API se decide a mano, no se hereda de un `default` de FastAPI.
     """
-    app = FastAPI()  # docs_url/redoc_url/openapi_url por defecto: activados
+    app = FastAPI()  # constructor desnudo: trae /docs, /redoc y /openapi.json
 
-    assert find_routes_without_capability(app) == []
+    paths = {v.path for v in find_routes_without_capability(app)}
+
+    assert {"/docs", "/redoc", "/openapi.json"} <= paths
+
+
+def test_at4_no_se_puede_fingir_procedencia_de_fastapi_escribiendo_module() -> None:
+    """Regresión del bypass verificado en la auditoría de M4.
+
+    `__module__` es una cadena mutable. Mientras la exención lo consultara,
+    dos líneas convertían una ruta de dominio en "infraestructura de FastAPI"
+    y la sacaban del alcance de la comprobación sin que nada se pusiera rojo.
+    """
+
+    async def _leak() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
+        return {}
+
+    _leak.__module__ = "fastapi.applications"
+
+    app = _app()
+    app.add_api_route("/api/v1/me/leak", _leak, methods=["GET"])
+
+    assert [(v.method, v.path, v.reason) for v in find_routes_without_capability(app)] == [
+        ("GET", "/api/v1/me/leak", "sin_capacidad")
+    ]
+
+
+def test_at4_un_host_es_montaje_no_auditable() -> None:
+    """Regresión del segundo bypass de la auditoría de M4.
+
+    `Host` direcciona por autoridad y no tiene `.path`. Al descender por sus
+    rutas, el prefijo acumulado quedaba vacío y una sub-app con `/healthz`
+    dentro se auditaba como si colgara de la raíz, casando con la lista
+    pública cerrada. Auditar por camino algo que no se direcciona por camino
+    no tiene sentido: es opaco.
+    """
+    sub = _app()
+
+    @sub.get("/healthz")
+    async def _healthz() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
+        return {}
+
+    app = _app()
+    app.router.routes.append(Host("admin.melora.local", app=sub))
+
+    assert [(v.method, v.path, v.reason) for v in find_routes_without_capability(app)] == [
+        ("MOUNT", "Host(admin.melora.local)", "montaje_no_auditable")
+    ]
 
 
 async def _raw_asgi_app(scope: object, receive: object, send: object) -> None:  # pragma: no cover - nunca se ejecuta
@@ -162,7 +227,7 @@ def test_at4_un_mount_en_la_raiz_sobre_asgi_crudo_es_montaje_no_auditable() -> N
     devolvía `[]` con el montaje sirviendo tráfico sin ninguna capacidad
     declarada.
     """
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(Mount("/", app=_raw_asgi_app))
 
     violations = find_routes_without_capability(app)
@@ -174,7 +239,7 @@ def test_at4_un_mount_en_la_raiz_sobre_asgi_crudo_es_montaje_no_auditable() -> N
 
 def test_at4_un_mount_sobre_staticfiles_es_montaje_no_auditable(tmp_path: Path) -> None:
     """S1: `StaticFiles` tampoco expone `.routes`, así que tampoco se puede auditar."""
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(Mount("/files", app=StaticFiles(directory=str(tmp_path))))
 
     violations = find_routes_without_capability(app)
@@ -185,18 +250,19 @@ def test_at4_un_mount_sobre_staticfiles_es_montaje_no_auditable(tmp_path: Path) 
 
 
 def test_at4_una_ruta_docs_escrita_a_mano_es_violacion() -> None:
-    """S2: la exención de infraestructura es por procedencia, no por nombre.
+    """S2: aterrizar en `/docs` no exime de nada.
 
-    Contra la implementación anterior (que eximía por camino) esta prueba
-    falla: una `Route("/docs", handler)` escrita a mano aterriza en uno de
-    los cuatro caminos eximidos y se colaba sin declarar capacidad, junto a
-    las rutas que FastAPI sí crea sola.
+    Contra la implementación que eximía **por camino**, esta prueba falla: una
+    `Route("/docs", handler)` escrita a mano caía en uno de los cuatro caminos
+    eximidos y se colaba sin declarar capacidad. Sigue siendo pertinente con
+    la exención ya retirada, porque fija que el criterio no puede volver a ser
+    el camino.
     """
 
     async def _handwritten_docs(request: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()  # docs_url/redoc_url/openapi_url por defecto: activados
+    app = _app()
     app.router.routes.append(Route("/docs", _handwritten_docs, methods=["GET"]))
 
     violations = find_routes_without_capability(app)
@@ -216,7 +282,7 @@ def test_at4_una_subapp_montada_se_evalua_con_el_prefijo_del_mount() -> None:
     async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(
         Mount("/admin", routes=[Route("/healthz", _handler, methods=["GET"])])
     )
@@ -243,7 +309,7 @@ def test_at4_una_subapp_montada_cuyo_camino_completo_es_publico_no_es_violacion(
     async def _handler(request: object) -> None:  # pragma: no cover - nunca se ejecuta
         raise NotImplementedError
 
-    app = FastAPI()
+    app = _app()
     app.router.routes.append(
         Mount("/api/v1", routes=[Route("/auth/login", _handler, methods=["POST"])])
     )

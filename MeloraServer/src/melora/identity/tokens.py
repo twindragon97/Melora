@@ -49,8 +49,15 @@ def hash_refresh_token(token: str) -> bytes:
     """SHA-256 de la **cadena completa** presentada: es lo único que persiste
     `refresh_token.token_hash` (§4.1). Manipular el prefijo produce un hash
     que no existe -- el prefijo no es la credencial, solo su clave de conteo.
+
+    UTF-8 y no ASCII: un token legítimo solo tiene caracteres ASCII y su
+    digest es idéntico con los dos códecs, pero lo que llega aquí es una
+    cadena arbitraria de quien llama. Con `ascii`, un solo carácter fuera
+    del rango levantaba `UnicodeEncodeError` -- que nadie captura -- y
+    convertía un token mal formado en un `500`. Hallazgo de la revisión de
+    M4, reproducido contra el servidor real.
     """
-    return hashlib.sha256(token.encode("ascii")).digest()
+    return hashlib.sha256(token.encode("utf-8")).digest()
 
 
 def refresh_token_session_prefix(token: str) -> str:

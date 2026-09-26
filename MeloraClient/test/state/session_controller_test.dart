@@ -72,11 +72,47 @@ List<SessionListItemResponse> _threeSessions() {
   ];
 }
 
-ListSessionsHandler _alwaysReturningSessions(
-  List<SessionListItemResponse> items,
-) {
-  return ({required String baseUrl}) async =>
-      SessionListSuccess(SessionListResponse(items: items));
+/// Servidor de sesiones de mentira, pero **con memoria**.
+///
+/// El doble anterior devolvía siempre la misma lista pasara lo que pasara,
+/// así que revocar y volver a preguntar daba el estado de antes. Mientras el
+/// controlador editaba su lista en memoria eso no se notaba; en cuanto pasó a
+/// releer del servidor -- que es lo que pide §8.5 -- quedó claro que el doble
+/// no modelaba nada. Un doble que no cambia de estado convierte "lo revoqué"
+/// en una afirmación que nadie comprueba.
+class _FakeSessionServer {
+  _FakeSessionServer(this._items);
+
+  List<SessionListItemResponse> _items;
+
+  Future<SessionListResult> list({required String baseUrl}) async =>
+      SessionListSuccess(
+        SessionListResponse(items: List<SessionListItemResponse>.of(_items)),
+      );
+
+  Future<RevokeSessionResult> revokeOne({
+    required String baseUrl,
+    required String sessionId,
+  }) async {
+    _items = _items
+        .where((SessionListItemResponse item) => item.id != sessionId)
+        .toList();
+    return const RevokeSessionSuccess();
+  }
+
+  Future<RevokeSessionsResult> revokeMany({
+    required String baseUrl,
+    required SessionRevokeScope scope,
+  }) async {
+    final int before = _items.length;
+    _items = switch (scope) {
+      SessionRevokeScope.others => _items
+          .where((SessionListItemResponse item) => item.isCurrent)
+          .toList(),
+      SessionRevokeScope.all => <SessionListItemResponse>[],
+    };
+    return RevokeSessionsSuccess(before - _items.length);
+  }
 }
 
 /// URL usada por defecto en las pruebas que no ejercitan el mapeo del
@@ -101,6 +137,7 @@ ProviderContainer _containerWith(
   RevokeSessionHandler? revokeSessionHandler,
   RevokeSessionsHandler? revokeSessionsHandler,
 }) {
+  final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
     overrides: [
       handshakeRepositoryProvider.overrideWithValue(
@@ -119,9 +156,10 @@ ProviderContainer _containerWith(
               }) async => LoginSuccess(buildLoginResponse()),
           refreshHandler: refreshHandler,
           logoutHandler: logoutHandler,
-          listSessionsHandler: sessionsHandler ?? _alwaysReturningSessions(_threeSessions()),
-          revokeSessionHandler: revokeSessionHandler,
-          revokeSessionsHandler: revokeSessionsHandler,
+          listSessionsHandler: sessionsHandler ?? sessionServer.list,
+          revokeSessionHandler: revokeSessionHandler ?? sessionServer.revokeOne,
+          revokeSessionsHandler:
+              revokeSessionsHandler ?? sessionServer.revokeMany,
         ),
       ),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
@@ -895,9 +933,19 @@ void main() {
       );
 
       test(
-        'no lanza aunque el almacén no tenga nada que borrar',
+        'sin sesión viva no hace nada: no borra el almacén ni cambia de fase',
         () async {
-          final FakeTokenStore tokenStore = FakeTokenStore();
+          // Contrato nuevo tras la revisión de M4. Antes esto reseteaba el
+          // estado y vaciaba el almacén aunque no hubiera sesión que
+          // terminar, y ese camino resultó ser destructivo de verdad: una
+          // petición que salía sin credencial por un error de orden del
+          // propio cliente recibía `401 auth.token_missing`, y el
+          // interceptor borraba el refresh token recién guardado. Ahora es
+          // un no-op, lo que además lo hace idempotente frente a varias
+          // peticiones en cola que caen juntas.
+          final FakeTokenStore tokenStore = FakeTokenStore(
+            initialRefreshToken: 'no-debe-desaparecer',
+          );
           final ProviderContainer c = _containerWith(
             _authRequiredHandler,
             tokenStore: tokenStore,
@@ -906,10 +954,8 @@ void main() {
 
           await c.read(sessionControllerProvider.notifier).onSessionEnded();
 
-          expect(
-            c.read(sessionControllerProvider).phase,
-            ConnectionPhase.authRequired,
-          );
+          expect(tokenStore.hasRefreshToken, isTrue);
+          expect(tokenStore.clearCalls, 0);
         },
       );
     },

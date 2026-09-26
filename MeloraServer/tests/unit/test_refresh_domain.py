@@ -81,3 +81,28 @@ def test_refresh_token_session_prefix_de_un_token_sin_punto_es_la_cadena_entera(
     antes de tiempo (eso lo decide la validación de forma en la capa HTTP).
     """
     assert refresh_token_session_prefix("sin-punto-alguno") == "sin-punto-alguno"
+
+
+def test_hash_refresh_token_acepta_cualquier_cadena_sin_reventar() -> None:
+    """Regresión del 500 no autenticado encontrado en la revisión de M4.
+
+    El hash usaba `encode("ascii")`. Como el token que llega es una cadena
+    arbitraria de quien llama, un solo carácter fuera del rango levantaba
+    `UnicodeEncodeError` -- que nadie captura -- y convertía un token mal
+    formado en un `500` con traza en el log, en un endpoint público.
+    """
+    for entrada in ("ñ.abcdef", "ÿ", "", "🎵.abc", ""):
+        digest = hash_refresh_token(entrada)
+        assert digest == hashlib.sha256(entrada.encode("utf-8")).digest()
+
+
+def test_hash_refresh_token_no_cambia_para_un_token_legitimo() -> None:
+    """Pasar de ASCII a UTF-8 no invalida ningún token ya emitido.
+
+    Todo token legítimo es ASCII, y para esas entradas los dos códecs
+    producen los mismos bytes. Sin esto, la corrección anterior habría
+    echado a todo el mundo en el despliegue.
+    """
+    token = build_refresh_token(uuid.uuid4(), generate_refresh_secret())
+
+    assert hash_refresh_token(token) == hashlib.sha256(token.encode("ascii")).digest()

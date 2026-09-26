@@ -129,8 +129,20 @@ def generate_access_token() -> str:
 
 
 def hash_access_token(access_token: str) -> bytes:
-    """SHA-256 del token en claro: es lo único que persiste `session` (§3.2)."""
-    return hashlib.sha256(access_token.encode("ascii")).digest()
+    """SHA-256 del token en claro: es lo único que persiste `session` (§3.2).
+
+    UTF-8 y no ASCII: un token legítimo solo tiene caracteres ASCII y su
+    digest es idéntico con los dos códecs, pero lo que llega aquí es una
+    cadena arbitraria de quien llama. Con `ascii`, un solo carácter fuera
+    del rango levantaba `UnicodeEncodeError` -- que nadie captura -- y
+    convertía un token mal formado en un `500`. Hallazgo de la revisión de
+    M4, reproducido contra el servidor real.
+    Aquí el camino es más ancho que en el refresh: el token sale de la
+    cabecera `Authorization`, que el servidor ASGI decodifica como latin-1,
+    así que cualquier byte alto del atacante llegaba como carácter no ASCII
+    y tumbaba **cualquier** endpoint autenticado.
+    """
+    return hashlib.sha256(access_token.encode("utf-8")).digest()
 
 
 def progressive_delay_seconds(failure_count: int) -> float:

@@ -32,7 +32,6 @@ from fastapi import FastAPI
 from melora.interfaces.http._route_registry import (
     OPAQUE_MOUNT_METHOD,
     OpaqueMount,
-    is_fastapi_infrastructure_route,
     walk_routes,
 )
 from melora.interfaces.http.authentication import require_session
@@ -113,9 +112,6 @@ def find_routes_without_session_guard(app: FastAPI) -> list[UnprotectedRoute]:
 
         route = walked.route
         path = walked.path
-        if is_fastapi_infrastructure_route(route):
-            continue
-
         methods = sorted(getattr(route, "methods", None) or ())
         reason = "sin_sesion"
         if not methods:

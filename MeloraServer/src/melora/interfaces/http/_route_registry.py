@@ -70,7 +70,7 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
        `context.starlette_route` (un `APIWebSocketRoute`): se usa ese objeto
        en su lugar, o el propio contexto se quedaría sin `path`.
 
-    2. Montaje opaco: un `Mount`/`Host` (`starlette.routing`) cuya app no
+    2. Montaje opaco: un `Host` (siempre, ver arriba) o un `Mount` cuya app no
        expone rutas —ASGI crudo, `StaticFiles`, WSGI— así que no hay nada por
        lo que descender. No se puede auditar lo que hay detrás, así que es
        una violación en sí mismo: antes, `Mount.path` normalizado a `''`
@@ -85,6 +85,17 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
        secas y casaba por accidente con la lista pública cerrada.
     """
     for route in routes or ():  # type: ignore[union-attr]
+        if isinstance(route, Host):
+            # `Host` direcciona por autoridad, no por camino, y no tiene
+            # `.path`. Descender por su `.routes` sumaba un prefijo vacío y
+            # auditaba sus rutas como si colgaran de la raíz: una sub-app con
+            # `/healthz` dentro de `Host("admin.…")` casaba por accidente con
+            # `PUBLIC_ENDPOINTS` y quedaba exenta. Verificado como evasión en
+            # la auditoría de M4. No se puede auditar por camino algo que no
+            # se direcciona por camino, así que es opaco por definición.
+            yield OpaqueMount(path=f"Host({getattr(route, 'host', '?')})")
+            continue
+
         effective = getattr(route, "effective_route_contexts", None)
         if callable(effective):
             for context in effective():
@@ -98,7 +109,7 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
             yield from walk_routes(nested, prefix + (getattr(route, "path", "") or ""))
             continue
 
-        if isinstance(route, (Mount, Host)):
+        if isinstance(route, Mount):
             mount_path = prefix + (getattr(route, "path", "") or "")
             yield OpaqueMount(path=mount_path or "/")
             continue
@@ -107,20 +118,3 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
         if not path:
             continue
         yield AuditedRoute(path=prefix + path, route=route)
-
-
-def is_fastapi_infrastructure_route(route: Any) -> bool:
-    """Única excepción a "todo camino no vacío debe justificarse": /docs y compañía.
-
-    Eximida por **procedencia**, no por nombre: el endpoint de las cuatro
-    rutas de documentación que FastAPI añade solo vive en
-    `fastapi.applications` (`openapi`, `swagger_ui_html`,
-    `swagger_ui_redirect`, `redoc_html`; verificado sobre FastAPI 0.141.1).
-    Eximir por camino (`path in {"/docs", ...}`) eximiría **cualquier** objeto
-    que aterrizara en uno de esos cuatro caminos, incluida una
-    `Route("/docs", handler)` escrita a mano — justo la ruta de dominio que
-    esta comprobación existe para cazar. Una ruta de dominio, en cambio,
-    tiene el endpoint definido en el módulo de quien la escribió.
-    """
-    endpoint = getattr(route, "endpoint", None)
-    return getattr(endpoint, "__module__", None) == "fastapi.applications"

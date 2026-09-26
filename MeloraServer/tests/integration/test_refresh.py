@@ -164,6 +164,22 @@ async def _insert_refresh_token(
     return refresh_token_id, plain_token
 
 
+async def _set_replaced_by(
+    settings: Settings, *, plain_token: str, new_id: uuid.UUID
+) -> None:
+    """Encadena `replaced_by` de un token ya insertado, como hace una rotación real."""
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    text("UPDATE refresh_token SET replaced_by = :new_id WHERE token_hash = :hash"),
+                    {"new_id": new_id, "hash": hash_refresh_token(plain_token)},
+                )
+    finally:
+        await engine.dispose()
+
+
 async def _fetch_refresh_token_by_id(settings: Settings, refresh_token_id: uuid.UUID) -> dict:
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
@@ -334,6 +350,55 @@ async def test_concurrent_refreshes_of_the_same_token_do_not_revoke_the_session(
     async with _client(app) as client:
         third = await client.post(_REFRESH_PATH, json={"refresh_token": surviving_token})
     assert third.status_code == 200
+
+
+async def test_concurrent_refreshes_with_two_different_tokens_of_the_family_both_succeed(
+    test_db_env: Settings,
+) -> None:
+    """Cuarto falso positivo, no enumerado en §4.5 y encontrado en la revisión de M4.
+
+    La prueba de arriba lanza dos peticiones con el **mismo** token. Ésta usa
+    dos **distintos** de la misma familia -- el `active` actual y el `rotated`
+    inmediatamente anterior, dentro de la gracia --, que es lo que ocurre
+    cuando dos ventanas de la app comparten almacén: una ya rotó y guardó el
+    nuevo, la otra sigue con el viejo en memoria.
+
+    Es un camino de código distinto: con el mismo token, la perdedora vuelve a
+    consultar en sentencias nuevas y todo encaja. Con tokens distintos, la
+    presentación del `rotated` entra en `_grace_rotate`, cuyo `UPDATE ... WHERE
+    status='active'` se queda esperando el bloqueo del `active` viejo; al
+    obtenerlo ese token ya es `rotated` y el sustituto **todavía no es visible
+    en la instantánea de esa sentencia** (READ COMMITTED). Cero filas, y el
+    servicio lo interpretaba como estado inexplicable: `401
+    auth.session_revoked` a un cliente honesto, que por R-C5 borra su
+    credencial y exige contraseña otra vez.
+
+    Contra la implementación anterior esto fallaba **20 de 20** veces. No es
+    una carrera improbable: es determinista.
+    """
+    app = create_app(settings=test_db_env)
+    _, session_id = await _insert_user_and_session(test_db_env)
+    now = datetime.now(timezone.utc)
+    active_id, active_token = await _insert_refresh_token(test_db_env, session_id)
+    _, rotated_token = await _insert_refresh_token(
+        test_db_env, session_id, status="rotated", used_at=now
+    )
+    await _set_replaced_by(test_db_env, plain_token=rotated_token, new_id=active_id)
+
+    async def _attempt(token: str) -> httpx.Response:
+        async with _client(app) as client:
+            return await client.post(_REFRESH_PATH, json={"refresh_token": token})
+
+    with_active, with_rotated = await asyncio.gather(
+        _attempt(active_token), _attempt(rotated_token)
+    )
+
+    assert with_active.status_code == 200
+    assert with_rotated.status_code == 200, with_rotated.json().get("code")
+
+    session_row = await _fetch_session(test_db_env, session_id)
+    assert session_row["revoked_at"] is None
+    assert await _count_active_refresh_tokens(test_db_env, session_id) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -561,6 +626,26 @@ async def test_presenting_a_rotated_token_of_an_already_revoked_session_has_noth
     session_row = await _fetch_session(test_db_env, session_id)
     # No se ha reescrito el motivo original de revocación.
     assert session_row["revoke_reason"] == "user_logout"
+
+
+async def test_non_ascii_refresh_token_is_rejected_not_a_server_error(
+    test_db_env: Settings,
+) -> None:
+    """Regresión del 500 no autenticado (revisión de M4, reproducido en vivo).
+
+    §7.2 exige `401 auth.refresh_token_invalid` para un token desconocido **o
+    mal formado**. El hash con `encode("ascii")` levantaba `UnicodeEncodeError`
+    antes de llegar a la base, y `rotate` solo captura `(OSError,
+    SQLAlchemyError)`: cualquiera podía provocar un `500` y una traza completa
+    en el log con una petición de veinte bytes y sin credencial ninguna.
+    """
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        response = await client.post(_REFRESH_PATH, json={"refresh_token": "ñ.abcdef"})
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "auth.refresh_token_invalid"
 
 
 async def test_malformed_body_is_a_validation_error(test_db_env: Settings) -> None:

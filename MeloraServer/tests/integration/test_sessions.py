@@ -674,3 +674,30 @@ async def test_database_unavailable_returns_503_for_logout() -> None:
     assert response.status_code == 503
     assert response.json()["code"] == "unavailable"
     assert RETRY_AFTER_HEADER in response.headers
+
+
+async def test_non_ascii_bearer_token_is_rejected_not_a_server_error(
+    test_db_env: Settings,
+) -> None:
+    """La otra mitad del mismo defecto, y la de superficie más ancha.
+
+    El access token sale de la cabecera `Authorization`, que el servidor ASGI
+    decodifica como latin-1: cualquier byte alto llegaba al hasheo como
+    carácter no ASCII y tumbaba **cualquier** endpoint autenticado, no solo el
+    refresh. Reproducido contra el servidor real durante la revisión de M4.
+    """
+    app = create_app(settings=test_db_env)
+
+    # Bytes crudos, no una cadena: `httpx` se niega a codificar una cabecera
+    # no ASCII desde texto, pero por el cable viaja un byte alto sin más, y el
+    # servidor ASGI lo decodifica como latin-1. Mandar la cadena habría hecho
+    # fallar la prueba en el cliente sin llegar a tocar el servidor, que es
+    # justo lo contrario de lo que se quiere comprobar.
+    async with _client(app) as client:
+        response = await client.get(
+            _SESSIONS_PATH,
+            headers={b"Authorization": "Bearer ñabc".encode("latin-1")},
+        )
+
+    assert response.status_code == 401
+    assert response.json()["code"].startswith("auth.")

@@ -37,7 +37,6 @@ from fastapi import FastAPI
 from melora.interfaces.http._route_registry import (
     OPAQUE_MOUNT_METHOD,
     OpaqueMount,
-    is_fastapi_infrastructure_route,
     walk_routes,
 )
 from melora.interfaces.http.capability import CAPABILITY_MARKER
@@ -73,8 +72,18 @@ def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
     una violación por sí mismo (ver `walk_routes`). No hay lista blanca de
     tipos —un `starlette.routing.Route` añadido a mano a `app.router.routes`
     también cuenta—, porque una lista blanca es justo lo que dejaba colar una
-    ruta así. La única excepción por procedencia son las cuatro rutas de
-    documentación que FastAPI añade sola (ver `is_fastapi_infrastructure_route`).
+    ruta así.
+
+    **No hay ninguna excepción.** Hubo una, para las cuatro rutas de
+    documentación de FastAPI, eximidas comparando `endpoint.__module__` con
+    `"fastapi.applications"`. La auditoría de M4 la burló en un intento:
+    `__module__` es un atributo de cadena y se puede escribir, así que era una
+    exención por nombre disfrazada de exención por procedencia. Y no eximía
+    nada, porque `create_app` desactiva `docs_url`, `redoc_url` y
+    `openapi_url`: era superficie de evasión a coste cero de beneficio. Si
+    algún día se reactiva la documentación, estas comprobaciones la marcarán
+    como violación y **eso es lo correcto**: obliga a decidirlo a mano en vez
+    de heredar una exención que nadie recuerda.
     """
     violations: list[UndeclaredRoute] = []
     for walked in walk_routes(app.routes, prefix=""):
@@ -90,8 +99,6 @@ def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
 
         route = walked.route
         path = walked.path
-        if is_fastapi_infrastructure_route(route):
-            continue
         capability = (getattr(route, "openapi_extra", None) or {}).get(CAPABILITY_MARKER)
         if capability:
             continue
