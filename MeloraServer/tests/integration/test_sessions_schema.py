@@ -391,3 +391,39 @@ async def test_melora_app_no_puede_truncar_refresh_token(test_db_env: Settings) 
         assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
     finally:
         await engine.dispose()
+
+
+async def test_melora_worker_no_puede_ni_leer_refresh_token(test_db_env: Settings) -> None:
+    """§2.3: "nada para `melora_worker`" sobre `refresh_token`.
+
+    Había pruebas de lo que `melora_app` **no** puede hacer, pero ninguna del
+    rol que no debería poder hacer nada en absoluto. Un `GRANT` de más en una
+    migración futura pondría las credenciales de larga duración de todos los
+    usuarios al alcance del proceso que descarga música, que es el que más
+    superficie externa toca. Hueco de cobertura encontrado en la revisión de
+    M4.
+    """
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text("SELECT 1 FROM refresh_token"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_worker_no_puede_escribir_en_refresh_token(
+    test_db_env: Settings,
+) -> None:
+    """La otra mitad: tampoco puede borrar sesiones ajenas ni inventarse una."""
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text("DELETE FROM refresh_token"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()

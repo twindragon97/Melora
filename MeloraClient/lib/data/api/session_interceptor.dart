@@ -102,7 +102,23 @@ class SessionInterceptor extends Interceptor {
     // caducado.
     final Future<RefreshResult>? inFlight = _refreshInFlight;
     if (inFlight != null) {
-      await inFlight;
+      final RefreshResult outcome = await inFlight;
+      if (outcome is RefreshSessionEnded) {
+        // R-C5, segunda mitad: "las peticiones en cola fallan con un error de
+        // dominio y **no** se reintentan". Antes seguían adelante: sin token
+        // ya, salían anónimas, el servidor devolvía `401 auth.token_missing`
+        // y cada una volvía a llamar a `onSessionEnded`, repitiendo el
+        // borrado del almacén y la limpieza del estado una vez por petición.
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.cancel,
+            error: const RefreshSessionEnded(),
+            message: 'La sesión terminó mientras esta petición esperaba.',
+          ),
+        );
+        return;
+      }
     }
 
     final String? token = _authenticator.accessToken;
@@ -183,6 +199,15 @@ class SessionInterceptor extends Interceptor {
   }
 
   Future<RefreshResult> _performRefresh() async {
+    final String baseUrl = _refreshBaseUrl();
+    if (baseUrl.isEmpty) {
+      // Sin servidor conectado no hay a dónde refrescar. Antes se lanzaba la
+      // petición contra una ruta relativa sin `baseUrl`, que falla igual pero
+      // de forma confusa y después de salir a la red. Esto no es una sesión
+      // muerta: no se toca la credencial guardada.
+      return const RefreshUnavailable();
+    }
+
     final String? refreshToken = await _authenticator.currentRefreshToken();
     if (refreshToken == null) {
       // Sin refresh token no hay nada que intentar: la sesión ya está
@@ -192,7 +217,7 @@ class SessionInterceptor extends Interceptor {
     }
 
     final RefreshResult result = await _authRepository.refresh(
-      baseUrl: _refreshBaseUrl(),
+      baseUrl: baseUrl,
       refreshToken: refreshToken,
     );
     switch (result) {

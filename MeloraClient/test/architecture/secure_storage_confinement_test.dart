@@ -1,17 +1,29 @@
-// ADR-0017 punto 3: nadie fuera de `lib/data/auth/` toca el almacenamiento
-// seguro del sistema. `lib/data/auth/` es el único directorio que puede usar
-// `flutter_secure_storage`; fuera de ahí, ni el paquete ni un reexporte que
-// lo cuele por otra puerta.
+// ADR-0017 punto 3: **nadie fuera de `lib/data/auth/token_store.dart` lee o
+// escribe credenciales persistentes.** Ése es el invariante, y está escrito
+// así en el propio ADR, que se adelantó a esta prueba: "debe vigilar el
+// invariante [...] y no el nombre del paquete".
 //
-// Mismo patrón que `dio_confinement_test.dart` (B2, revisión M2): una
-// comprobación que solo buscara la cadena `package:flutter_secure_storage`
-// fichero a fichero vigilaría la letra, no el invariante. La forma de
-// colarse que ese patrón no detectaría es un
-// `export 'package:flutter_secure_storage/flutter_secure_storage.dart';`
-// dentro del directorio exento, que dejaría a cualquier fichero de
-// `lib/state/...` importar `FlutterSecureStorage` sin que la cadena del
-// paquete apareciera fuera de `lib/data/auth/`. Tiene su caso negativo
-// abajo, igual que el de `dio`.
+// La primera versión de esta prueba hacía justo lo contrario: buscaba la
+// cadena `package:flutter_secure_storage`. La revisión de M4 señaló tres
+// formas de burlarla, y las tres están cubiertas ahora:
+//
+// 1. **Persistir en claro desde fuera.** Escribir el refresh token a un
+//    fichero con `dart:io` pasaba sin tocar la prueba, que es exactamente lo
+//    que el punto 4 del ADR prohíbe ("nunca se escribe una credencial de
+//    larga duración en un fichero sin cifrar"). Ahora se prohíbe cualquier
+//    escritura a disco y cualquier paquete de persistencia fuera del fichero
+//    exento.
+// 2. **Un segundo fichero dentro del directorio.** La exención era por
+//    directorio, pero el ADR dice "un único punto de acceso,
+//    `lib/data/auth/token_store.dart`". Añadir otro almacén al lado pasaba
+//    verde y se llevaba por delante el punto 2 ("solo el refresh token se
+//    persiste"). Ahora la exención es **por fichero**.
+// 3. **Reexportar o renombrar el tipo.** Un `export` del paquete ya se
+//    detectaba; un `typedef` que le pusiera otro nombre, no. Ahora también.
+//
+// Prohibir `dart:io` entero produciría falsos positivos: `layout_resolver` y
+// `api_client` lo usan para `Platform`, que no persiste nada. Lo que se
+// prohíbe es **escribir**, que es el verbo del invariante.
 
 import 'dart:io';
 
@@ -27,29 +39,75 @@ class _Violation {
   String toString() => '$path: $reason';
 }
 
+/// El único fichero que puede custodiar credenciales persistentes.
+const String _custodian = 'lib/data/auth/token_store.dart';
+
+const String _secureStorageMarker = 'package:flutter_secure_storage';
+
 final RegExp _reexportPattern = RegExp(
   '''export\\s+['"]package:flutter_secure_storage''',
 );
-const String _importMarker = 'package:flutter_secure_storage';
+
+/// Un alias público del tipo saca el almacén del fichero sin que la cadena
+/// del paquete salga con él.
+final RegExp _typedefAliasPattern = RegExp(
+  r'typedef\s+\w+\s*=\s*FlutterSecureStorage',
+);
+
+/// Otros sitios donde se podría guardar una credencial. No es una lista
+/// exhaustiva de todo lo que existe en pub.dev, y no pretende serlo: cubre lo
+/// que este proyecto podría alcanzar sin añadir una dependencia nueva a
+/// `pubspec.yaml`, y añadir una dependencia nueva de persistencia ya obliga a
+/// pasar por un ADR (`.claude/rules/architecture.md`).
+const List<String> _otherPersistencePackages = <String>[
+  'package:shared_preferences',
+  'package:path_provider',
+  'package:hive',
+  'package:sqflite',
+  'package:localstorage',
+];
+
+/// Escribir a disco, con el nombre que sea. `dart:io` por sí solo no es una
+/// violación -- `Platform` no persiste nada --, pero estos verbos sí.
+const List<String> _diskWriteMarkers = <String>[
+  'writeAsString',
+  'writeAsBytes',
+  'openWrite',
+];
 
 List<_Violation> _violationsIn(String normalizedPath, String content) {
-  final bool isExemptAuthDir = normalizedPath.startsWith('lib/data/auth/');
-
-  if (isExemptAuthDir) {
+  if (normalizedPath == _custodian) {
+    final List<_Violation> violations = <_Violation>[];
     if (_reexportPattern.hasMatch(content)) {
-      return <_Violation>[
+      violations.add(
         _Violation(normalizedPath, 'reexporta package:flutter_secure_storage'),
-      ];
+      );
     }
-    return const <_Violation>[];
+    if (_typedefAliasPattern.hasMatch(content)) {
+      violations.add(
+        _Violation(normalizedPath, 'expone FlutterSecureStorage con otro nombre'),
+      );
+    }
+    return violations;
   }
 
-  if (content.contains(_importMarker)) {
-    return <_Violation>[
+  final List<_Violation> violations = <_Violation>[];
+  if (content.contains(_secureStorageMarker)) {
+    violations.add(
       _Violation(normalizedPath, 'importa package:flutter_secure_storage'),
-    ];
+    );
   }
-  return const <_Violation>[];
+  for (final String package in _otherPersistencePackages) {
+    if (content.contains(package)) {
+      violations.add(_Violation(normalizedPath, 'importa $package'));
+    }
+  }
+  for (final String marker in _diskWriteMarkers) {
+    if (content.contains(marker)) {
+      violations.add(_Violation(normalizedPath, 'escribe a disco ($marker)'));
+    }
+  }
+  return violations;
 }
 
 List<_Violation> _scanLib() {
@@ -70,23 +128,64 @@ List<_Violation> _scanLib() {
 
 void main() {
   test(
-    'regla dura: nadie fuera de lib/data/auth/ toca el almacén seguro',
+    'regla dura: solo token_store.dart custodia credenciales persistentes',
     () {
       expect(_scanLib(), isEmpty);
     },
   );
 
-  group('caso negativo por forma de evasión (demuestra que se detecta)', () {
-    test('reexportar el paquete desde lib/data/auth/ se detecta', () {
+  group('casos negativos por forma de evasión (demuestran que se detecta)', () {
+    test('escribir el refresh token a un fichero desde lib/state/ se detecta', () {
+      // El peor de todos, y el que el ADR punto 4 prohíbe con todas las
+      // letras. La versión anterior de esta prueba lo dejaba pasar.
       final List<_Violation> violations = _violationsIn(
-        'lib/data/auth/leaky_export.dart',
+        'lib/state/session_controller.dart',
+        "import 'dart:io';\n"
+        "await File('melora.tok').writeAsString(refreshToken);\n",
+      );
+      expect(violations, hasLength(1));
+      expect(violations.single.reason, contains('escribe a disco'));
+    });
+
+    test('un segundo almacén dentro de lib/data/auth/ se detecta', () {
+      // La exención es por fichero, no por directorio: el ADR dice "un único
+      // punto de acceso".
+      final List<_Violation> violations = _violationsIn(
+        'lib/data/auth/lastfm_secret_store.dart',
+        "import 'package:flutter_secure_storage/flutter_secure_storage.dart';\n",
+      );
+      expect(violations, hasLength(1));
+      expect(violations.single.reason, contains('importa'));
+    });
+
+    test('renombrar el tipo con un typedef se detecta', () {
+      final List<_Violation> violations = _violationsIn(
+        _custodian,
+        'typedef SecureBox = FlutterSecureStorage;\n',
+      );
+      expect(violations, hasLength(1));
+      expect(violations.single.reason, contains('otro nombre'));
+    });
+
+    test('reexportar el paquete desde el custodio se detecta', () {
+      final List<_Violation> violations = _violationsIn(
+        _custodian,
         "export 'package:flutter_secure_storage/flutter_secure_storage.dart';\n",
       );
       expect(violations, hasLength(1));
       expect(violations.single.reason, contains('reexporta'));
     });
 
-    test('importar el paquete fuera de lib/data/auth/ se detecta', () {
+    test('guardar la credencial en shared_preferences se detecta', () {
+      final List<_Violation> violations = _violationsIn(
+        'lib/state/session_controller.dart',
+        "import 'package:shared_preferences/shared_preferences.dart';\n",
+      );
+      expect(violations, hasLength(1));
+      expect(violations.single.reason, contains('shared_preferences'));
+    });
+
+    test('importar el paquete fuera del custodio se detecta', () {
       final List<_Violation> violations = _violationsIn(
         'lib/state/session_controller.dart',
         "import 'package:flutter_secure_storage/flutter_secure_storage.dart';\n",
@@ -100,32 +199,38 @@ void main() {
   });
 
   group('sanidad: no hay falsos positivos', () {
-    test(
-      'flutter_secure_storage dentro de lib/data/auth/ sin reexportarlo no '
-      'viola nada',
-      () {
-        expect(
-          _violationsIn(
-            'lib/data/auth/token_store.dart',
-            "import 'package:flutter_secure_storage/flutter_secure_storage.dart';\n",
-          ),
-          isEmpty,
-        );
-      },
-    );
+    test('el custodio puede usar el paquete sin reexportarlo ni renombrarlo', () {
+      expect(
+        _violationsIn(
+          _custodian,
+          "import 'package:flutter_secure_storage/flutter_secure_storage.dart';\n"
+          'final FlutterSecureStorage _storage = const FlutterSecureStorage();\n',
+        ),
+        isEmpty,
+      );
+    });
 
-    test(
-      'mencionar el paquete en un comentario fuera del directorio exento no '
-      'viola nada (no es un import ni un export)',
-      () {
-        expect(
-          _violationsIn(
-            'lib/state/session_controller.dart',
-            '// TokenStore usa flutter_secure_storage internamente.\n',
-          ),
-          isEmpty,
-        );
-      },
-    );
+    test('usar dart:io para Platform, sin escribir, no viola nada', () {
+      // `layout_resolver.dart` y `api_client.dart` hacen exactamente esto:
+      // prohibir `dart:io` entero los marcaría a los dos sin que ninguno
+      // persista nada.
+      expect(
+        _violationsIn(
+          'lib/app/layout_resolver.dart',
+          "import 'dart:io';\nfinal bool esWindows = Platform.isWindows;\n",
+        ),
+        isEmpty,
+      );
+    });
+
+    test('mencionar el paquete en un comentario no viola nada', () {
+      expect(
+        _violationsIn(
+          'lib/state/session_controller.dart',
+          '// TokenStore usa flutter_secure_storage internamente.\n',
+        ),
+        isEmpty,
+      );
+    });
   });
 }

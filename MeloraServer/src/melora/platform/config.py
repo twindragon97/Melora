@@ -48,7 +48,15 @@ _DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
 # sesión (login, encargo aparte), y el refresh solo lo **lee** de
 # `session.absolute_expires_at` -- nunca lo recalcula.
 REFRESH_REUSE_GRACE_SECONDS_ENV = f"{_ENV_PREFIX}REFRESH_REUSE_GRACE_SECONDS"
-_DEFAULT_REFRESH_REUSE_GRACE_SECONDS = 10
+# 60 s, subido desde 10 en la auditoría de seguridad de M4. La ventana existe
+# para que un reintento honesto tras perder la respuesta no se confunda con un
+# robo, y se mide contra el `used_at` que escribe el servidor: un cliente que
+# no logre reintentar dentro de la ventana no tiene gracia ninguna. Diez
+# segundos es un tiempo rutinario para un móvil que entra en un túnel o para un
+# portátil que se suspende, así que la ventana no cubría el caso que existe
+# para cubrir. Sesenta sigue siendo un punto ciego acotado de detección de
+# reutilización, y ése es el precio consciente.
+_DEFAULT_REFRESH_REUSE_GRACE_SECONDS = 60
 REFRESH_TTL_REMEMBERED_DAYS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_REMEMBERED_DAYS"
 _DEFAULT_REFRESH_TTL_REMEMBERED_DAYS = 90
 REFRESH_TTL_SESSION_HOURS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_SESSION_HOURS"

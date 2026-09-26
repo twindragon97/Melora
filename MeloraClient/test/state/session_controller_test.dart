@@ -16,6 +16,8 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/refresh_response.dart';
+import 'package:melora_client/data/api/refresh_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/data/api/session_management_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
@@ -28,6 +30,7 @@ import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -1187,6 +1190,181 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.disconnected,
       );
+    });
+  });
+
+  group('§8.4 arranque de la app: resume()', () {
+    // Hasta la revisión de M4 esta parte no tenía **ninguna** prueba, y es la
+    // que decide si el usuario vuelve a escribir su contraseña.
+    RefreshResponse refreshResponse() => const RefreshResponse(
+      accessToken: 'resumed-access-token',
+      tokenType: 'Bearer',
+      expiresInSeconds: 900,
+      refreshToken: 'rotated-refresh-token',
+      refreshExpiresInSeconds: 7776000,
+      sessionId: 'session-test',
+    );
+
+    SessionResumeInfo resumeInfo() => const SessionResumeInfo(
+      serverUrl: _serverUrl,
+      userId: 'user-joel',
+      username: _username,
+      displayName: 'Joel',
+    );
+
+    Future<FakeTokenStore> storeWithCredential() async {
+      final FakeTokenStore store = FakeTokenStore(
+        initialRefreshToken: 'stored-refresh-token',
+      );
+      await store.writeResumeInfo(resumeInfo());
+      return store;
+    }
+
+    test('sin credencial guardada no hace nada y no sale a la red', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        // El handler por defecto de `refresh` lanza si alguien lo llama: eso
+        // es lo que convierte esto en una prueba y no en una formalidad.
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.disconnected);
+    });
+
+    test('con credencial y refresco correcto entra sin contraseña', () async {
+      final FakeTokenStore store = await storeWithCredential();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            RefreshSuccess(refreshResponse()),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.authenticated);
+      expect(state.user?.username, _username);
+      expect(state.tokens?.accessToken, 'resumed-access-token');
+      // La rotación deja una credencial nueva guardada: si se quedara la
+      // vieja, el arranque siguiente fallaría.
+      expect(store.hasRefreshToken, isTrue);
+    });
+
+    test('un 401 borra la credencial y va al login **sin** mensaje de error', () async {
+      final FakeTokenStore store = await storeWithCredential();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            const RefreshSessionEnded(),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, isNot(ConnectionPhase.authenticated));
+      expect(store.hasRefreshToken, isFalse);
+      // §8.4: "es lo normal tras 90 días". Asustar al usuario con un error
+      // por una caducidad esperada sería un fallo de producto, no de código.
+      expect(state.errorMessage, isNull);
+    });
+
+    test('un fallo de red conserva la credencial y avisa (R-C6)', () async {
+      final FakeTokenStore store = await storeWithCredential();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            const RefreshUnavailable(),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, isNot(ConnectionPhase.authenticated));
+      // Lo que distingue "tu sesión caducó" de "tu router está apagado". Sin
+      // esto, un corte de red borraría un "recuérdame" perfectamente válido.
+      expect(
+        store.hasRefreshToken,
+        isTrue,
+        reason: 'un fallo de red no puede borrar la credencial guardada',
+      );
+      expect(state.errorMessage, AppStrings.loginServerUnreachable);
+    });
+
+    test('si el handshake no llega a un servidor utilizable, no refresca', () async {
+      final FakeTokenStore store = await storeWithCredential();
+      final ProviderContainer c = _containerWith(
+        (String baseUrl) async => const HandshakeResult.failure(
+          ApiError(code: kApiErrorCodeNetwork),
+        ),
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+
+      // El handler por defecto de `refresh` lanza: llegar a refrescar con un
+      // servidor inalcanzable haría fallar esta prueba, que es justo lo que
+      // se quiere.
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      expect(c.read(sessionControllerProvider).phase, isNot(ConnectionPhase.authenticated));
+      expect(store.hasRefreshToken, isTrue);
+    });
+  });
+
+  group('ADR-0017 punto 4: el almacén seguro no está disponible', () {
+    test(
+      'se avisa al usuario de que "Remember this device" no se va a cumplir',
+      () async {
+        // La decisión del owner (P4) era "no recordar, y decirlo". El código
+        // lo hacía y **nada lo comprobaba**: `FakeTokenStore.storageUnavailable`
+        // no se ponía a `true` en ninguna prueba. Un requisito que el owner
+        // decidió expresamente, sin una sola comprobación.
+        final FakeTokenStore store = FakeTokenStore()..storageUnavailable = true;
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          tokenStore: store,
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        expect(c.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+        expect(store.hasRefreshToken, isFalse);
+        expect(
+          c.read(toastControllerProvider).message,
+          AppStrings.accountRememberDeviceUnavailable,
+        );
+      },
+    );
+
+    test('sin marcar la casilla no se avisa de nada', () async {
+      final FakeTokenStore store = FakeTokenStore()..storageUnavailable = true;
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+
+      // No pidió que se recordara, así que no hay promesa incumplida que
+      // contarle.
+      expect(c.read(toastControllerProvider).message, isNull);
     });
   });
 }

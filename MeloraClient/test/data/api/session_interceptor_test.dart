@@ -27,8 +27,21 @@ class _FakeAdapter implements HttpClientAdapter {
 
   final List<RequestOptions> requests = <RequestOptions>[];
 
+  /// La cabecera `Authorization` **en el momento del envío**, congelada.
+  ///
+  /// `requests` guarda el propio `RequestOptions`, y el interceptor lo
+  /// **muta** al reintentar: mirar su cabecera después de que todo termine
+  /// enseña el último token, no el que viajó. Una prueba que afirmara sobre
+  /// eso estaría comprobando el final de la historia creyendo comprobar el
+  /// principio.
+  final List<String?> authorizationHeaders = <String?>[];
+
   int callsTo(String pathFragment) =>
       requests.where((RequestOptions r) => r.path.contains(pathFragment)).length;
+
+  int callsCarrying(String authorizationValue) => authorizationHeaders
+      .where((String? header) => header == authorizationValue)
+      .length;
 
   @override
   Future<ResponseBody> fetch(
@@ -37,6 +50,7 @@ class _FakeAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    authorizationHeaders.add(options.headers['Authorization'] as String?);
     return _handler(options);
   }
 
@@ -227,9 +241,15 @@ void main() {
         // no se ha completado todavía): su `onRequest` debe esperar.
         final Future<Response<dynamic>> duringRefresh = harness
             .getProtected();
+        // Hay que darle tiempo a llegar a su `await`: `getProtected` devuelve
+        // el futuro antes de que la cadena de interceptores empiece. Sin esta
+        // pausa la aserción de abajo se evaluaba antes de que la petición
+        // hiciera nada, así que era cierta por construcción -- con cola y sin
+        // ella. Señalado en la revisión de M4.
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        // Nada se ha enviado todavía con el token nuevo: solo la llamada de
-        // refresco ha llegado al transporte hasta este punto.
+        // Con la cola puesta, la segunda petición sigue parada esperando al
+        // refresco y no ha tocado el transporte. Sin ella, ya habría salido.
         expect(harness.adapter.callsTo(_protectedPath), 1);
 
         allowRefreshToFinish.complete();
@@ -241,6 +261,65 @@ void main() {
         for (final Response<dynamic> response in results) {
           expect(response.statusCode, 200);
         }
+
+        // Lo que R-C2 promete de verdad, y lo que las aserciones de arriba
+        // **no** comprobaban: que solo una petición salió con el token
+        // caducado, la que descubrió que lo estaba. Sin la cola, la segunda
+        // también saldría con él, recibiría su propio `401`, se uniría al
+        // mismo refresco en vuelo y reintentaría: el recuento de refrescos
+        // seguiría siendo 1 y las dos respuestas seguirían siendo `200`, así
+        // que la prueba pasaba igual con R-C2 desactivado. Señalado en la
+        // revisión de M4.
+        expect(
+          harness.adapter.callsCarrying('Bearer expired-access-token'),
+          1,
+          reason: 'una petición esperó mal y salió con el token ya caducado',
+        );
+      },
+    );
+
+    test(
+      'si el refresco acaba en sesión muerta, la petición en cola se rechaza '
+      'sin salir a la red y sin volver a matar la sesión',
+      () async {
+        final Completer<void> refreshStarted = Completer<void>();
+        final Completer<void> allowRefreshToFinish = Completer<void>();
+
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            if (!refreshStarted.isCompleted) {
+              refreshStarted.complete();
+            }
+            await allowRefreshToFinish.future;
+            return _jsonResponse(401, _sessionErrorBody('auth.session_revoked'));
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        final Future<Response<dynamic>> first = harness.getProtected();
+        await refreshStarted.future;
+        final Future<Response<dynamic>> queued = harness.getProtected();
+        // `getProtected` devuelve el futuro antes de que la cadena de
+        // interceptores haya llegado a su `await`. Sin esta pausa, el refresco
+        // podía terminar y limpiar el candado antes de que la petición en cola
+        // llegara a mirarlo, y entonces salía a la red por un camino distinto
+        // del que esta prueba quiere ejercer.
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        allowRefreshToFinish.complete();
+        await expectLater(first, throwsA(isA<DioException>()));
+        await expectLater(queued, throwsA(isA<DioException>()));
+
+        // R-C5: "las peticiones en cola fallan con un error de dominio y no
+        // se reintentan". Antes seguían adelante sin token, el servidor
+        // devolvía `401 auth.token_missing` y **cada una** repetía el borrado
+        // del almacén y la limpieza del estado del usuario.
+        expect(
+          harness.adapter.callsTo(_protectedPath),
+          1,
+          reason: 'la petición en cola salió a la red con la sesión ya muerta',
+        );
+        expect(harness.authenticator.onSessionEndedCalls, 1);
       },
     );
   });
@@ -458,6 +537,32 @@ void main() {
 
         expect(response.statusCode, 200);
         expect(harness.adapter.callsTo(_refreshPath), 0);
+      },
+    );
+  });
+
+  group('R-C4: el guardia de onError, con el código que sí lo distingue', () {
+    test(
+      'un 401 auth.token_expired en la **propia** llamada de refresco no '
+      'dispara otro refresco',
+      () async {
+        // La prueba que ya había usaba `auth.refresh_token_invalid`, y con
+        // ese código quitar el guardia de `onError` no cambia nada: cualquier
+        // `401` que no sea `token_expired` va derecho a `onSessionEnded`. El
+        // único código que llega a la rama de refrescar es `token_expired`,
+        // así que es el único que puede demostrar que el guardia existe.
+        // Sin él, cada refresco fallido dispararía otro, sin fondo.
+        final _Harness harness = _Harness((RequestOptions options) async {
+          return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(
+          harness.adapter.callsTo(_refreshPath),
+          1,
+          reason: 'el refresco se llamó a sí mismo',
+        );
       },
     );
   });

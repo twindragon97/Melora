@@ -171,7 +171,7 @@ _ROTATE_ACTIVE_BY_SESSION_SQL = text(
 )
 
 _SELECT_REFRESH_TOKEN_BY_HASH_SQL = text(
-    "SELECT id, session_id, status, used_at, expires_at "
+    "SELECT id, session_id, status, used_at, expires_at, revoke_reason "
     "FROM refresh_token WHERE token_hash = :token_hash"
 )
 
@@ -363,11 +363,26 @@ class RefreshService:
                 connection, session_id=row["session_id"], session_row=session_row, now=now
             )
 
+        if row["status"] == "revoked" and row["revoke_reason"] == _REVOKE_REASON_EXPIRED:
+            # §4.4 lo dice con todas las letras de este caso: "**no** es
+            # reutilización". Un token que este mismo servicio cerró por
+            # caducado y que su dueño vuelve a presentar es un cliente con una
+            # credencial vieja, no un ladrón, y matarle la familia sería
+            # echarlo por algo que hizo el reloj.
+            #
+            # Hoy este camino es inalcanzable, porque `login` y `refresh` fijan
+            # `session.expires_at == refresh_token.expires_at` y el filtro de
+            # familia viva corta antes. Pero esa invariante no está escrita en
+            # ningún sitio ni la comprueba nada: basta un escritor futuro que
+            # las desacople para convertir un reintento benigno en una
+            # revocación de familia. Encontrado en la revisión de M4.
+            return RefreshRejected(REFRESH_TOKEN_EXPIRED)
+
         # Reutilización real (§4.4): `rotated` fuera de la ventana de gracia,
-        # o `revoked` con la familia todavía viva (no debería ocurrir con la
-        # propia escritura de este servicio, que siempre revoca sesión y
-        # tokens juntos -- pero si ocurriera por cualquier otra vía, se trata
-        # exactamente igual: la familia entera muere).
+        # o `revoked` por cualquier otro motivo con la familia todavía viva (no
+        # debería ocurrir con la propia escritura de este servicio, que siempre
+        # revoca sesión y tokens juntos -- pero si ocurriera por cualquier otra
+        # vía, se trata exactamente igual: la familia entera muere).
         await self._revoke_family(
             connection,
             session_id=row["session_id"],

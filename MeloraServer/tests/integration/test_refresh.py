@@ -648,6 +648,46 @@ async def test_non_ascii_refresh_token_is_rejected_not_a_server_error(
     assert response.json()["code"] == "auth.refresh_token_invalid"
 
 
+async def test_presenting_a_token_already_closed_as_expired_does_not_revoke_the_family(
+    test_db_env: Settings,
+) -> None:
+    """§4.4 sobre este caso concreto: "**no** es reutilización".
+
+    Un token que este servicio ya cerró por caducado queda `revoked` con
+    motivo `expired`. Si su dueño lo vuelve a presentar y la familia sigue
+    viva, la rama de `revoked` lo trataba como robo y mataba la sesión entera.
+
+    Hoy el camino es inalcanzable porque `login` y `refresh` fijan la
+    caducidad de la sesión igual que la del token, así que el filtro de
+    familia viva corta antes. Esta prueba construye el estado a mano, que es
+    lo único que separa "hoy no pasa" de "no puede pasar": sin ella, el día
+    que alguien desacople esas dos caducidades, un reintento benigno echaría
+    al usuario y nada se pondría rojo.
+    """
+    app = create_app(settings=test_db_env)
+    _, session_id = await _insert_user_and_session(test_db_env)
+    now = datetime.now(timezone.utc)
+    # La familia sigue viva: hay un `active` sano además del caducado.
+    await _insert_refresh_token(test_db_env, session_id)
+    _, expired_token = await _insert_refresh_token(
+        test_db_env,
+        session_id,
+        status="revoked",
+        expires_in=-timedelta(minutes=5),
+        revoked_at=now,
+        revoke_reason="expired",
+    )
+
+    async with _client(app) as client:
+        response = await client.post(_REFRESH_PATH, json={"refresh_token": expired_token})
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "auth.refresh_token_expired"
+    session_row = await _fetch_session(test_db_env, session_id)
+    assert session_row["revoked_at"] is None, "la familia no debe morir por un token caducado"
+    assert await _count_active_refresh_tokens(test_db_env, session_id) == 1
+
+
 async def test_malformed_body_is_a_validation_error(test_db_env: Settings) -> None:
     app = create_app(settings=test_db_env)
 

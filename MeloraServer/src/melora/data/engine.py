@@ -25,8 +25,23 @@ from melora.platform.config import Settings
 
 
 def create_app_engine(settings: Settings) -> AsyncEngine:
-    """Crea el motor asíncrono que usa `api` mientras sirve tráfico."""
-    return create_async_engine(settings.app_database_url, pool_pre_ping=True)
+    """Crea el motor asíncrono que usa `api` mientras sirve tráfico.
+
+    `READ COMMITTED` se fija **explícitamente** aunque sea el valor por defecto
+    de PostgreSQL. No es ceremonia: la rotación de refresh depende de que cada
+    sentencia tome su propia instantánea y de que un `UPDATE` bloqueado
+    reevalúe la fila al desbloquearse (`identity/refresh.py`, `_grace_rotate`).
+    Bajo `REPEATABLE READ`, el perdedor de una rotación concurrente recibiría
+    un fallo de serialización en vez de rotar, y un reintento honesto acabaría
+    en error. Heredarlo de la configuración del servidor dejaba esa corrección
+    a merced de un `default_transaction_isolation` en `postgresql.conf` que
+    nadie de este proyecto controla. Señalado en la auditoría de M4.
+    """
+    return create_async_engine(
+        settings.app_database_url,
+        pool_pre_ping=True,
+        isolation_level="READ COMMITTED",
+    )
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

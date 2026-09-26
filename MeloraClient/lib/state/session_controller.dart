@@ -191,14 +191,20 @@ class SessionController extends Notifier<SessionState>
   /// `build()`, que Riverpod llama una sola vez por contenedor.
   void _installSessionInterceptor() {
     final dio = ref.read(sessionDioProvider);
-    dio.interceptors.add(
-      SessionInterceptor(
-        dio: dio,
-        authenticator: this,
-        authRepository: ref.read(authRepositoryProvider),
-        refreshBaseUrl: () => state.server?.url ?? '',
-      ),
+    final SessionInterceptor interceptor = SessionInterceptor(
+      dio: dio,
+      authenticator: this,
+      authRepository: ref.read(authRepositoryProvider),
+      refreshBaseUrl: () => state.server?.url ?? '',
     );
+    dio.interceptors.add(interceptor);
+    // El `Dio` sobrevive al notifier: si alguien invalida este provider, sin
+    // esta retirada se acumularía un segundo interceptor sobre el mismo
+    // cliente y cada `401` produciría dos refrescos -- exactamente lo que
+    // R-C1 existe para impedir, saltándoselo por fuera. Hoy nadie lo
+    // invalida; el día que alguien lo haga, no debería tener que acordarse
+    // de esto.
+    ref.onDispose(() => dio.interceptors.remove(interceptor));
   }
 
   // ---------------------------------------------------------------------

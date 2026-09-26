@@ -16,6 +16,14 @@
 ///     --dart-define=MELORA_LIVE_PASSWORD=`contraseña`
 ///
 /// Si faltan, **falla**; no se omite.
+///
+/// **Un fichero por ejecución.** El servidor corta en el sexto intento de
+/// login por minuto, y entre este fichero y `login_live_test.dart` se juntan
+/// más de cinco. No se toca ese límite para que las pruebas vayan cómodas:
+/// bajar una defensa de producción para que el andamiaje no moleste es
+/// justamente el error que la revisión de M4 encontró en otra comprobación.
+/// El contador vive en la memoria del proceso, así que entre fichero y
+/// fichero basta con `docker compose restart api`.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,45 +78,42 @@ void main() {
     );
   }
 
-  test('entrar con "Remember this device" deja la credencial guardada', () async {
-    final (:ProviderContainer container, :FakeTokenStore store) = newContainer();
+  test(
+    'entrar con "Remember this device" guarda la credencial y trae la lista '
+    'de dispositivos',
+    () async {
+      // Las dos mitades del mismo fallo, en un solo login: los dos síntomas
+      // que tenía M4 antes de la revisión salían de la misma causa -- la
+      // lista se pedía antes de que el estado tuviera el token, así que la
+      // petición iba sin credencial y el interceptor daba la sesión por
+      // muerta, borrando lo recién guardado.
+      final (:ProviderContainer container, :FakeTokenStore store) = newContainer();
 
-    await signIn(container, rememberDevice: true);
+      await signIn(container, rememberDevice: true);
 
-    final SessionState state = container.read(sessionControllerProvider);
-    expect(state.phase, ConnectionPhase.authenticated);
-    // El corazón de M4: sin esto, cerrar y abrir la app vuelve a pedir la
-    // contraseña y la casilla del login no significa nada (§5, §8.4).
-    expect(
-      store.hasRefreshToken,
-      isTrue,
-      reason: 'El refresh token no sobrevivió al propio inicio de sesión.',
-    );
-    expect(
-      store.clearCalls,
-      0,
-      reason:
-          'Algo dio la sesión por terminada durante un login correcto y borró '
-          'el almacén.',
-    );
-    expect(store.resumeInfo?.username, _username);
-  });
-
-  test('entrar rellena la lista de dispositivos con datos del servidor', () async {
-    final (:ProviderContainer container, store: _) = newContainer();
-
-    await signIn(container, rememberDevice: true);
-
-    final SessionState state = container.read(sessionControllerProvider);
-    // `GET /me/sessions` es autenticada: si la petición sale sin credencial,
-    // esto queda vacío y la pantalla de Ajustes no enseña nada.
-    expect(
-      state.activeSessions,
-      isNotEmpty,
-      reason: 'La lista de sesiones llegó vacía tras un login correcto.',
-    );
-    expect(state.activeSessions.any((Session s) => s.isCurrent), isTrue);
-  });
+      final SessionState state = container.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.authenticated);
+      expect(
+        store.hasRefreshToken,
+        isTrue,
+        reason: 'El refresh token no sobrevivió al propio inicio de sesión.',
+      );
+      expect(
+        store.clearCalls,
+        0,
+        reason:
+            'Algo dio la sesión por terminada durante un login correcto y '
+            'borró el almacén.',
+      );
+      expect(store.resumeInfo?.username, _username);
+      expect(
+        state.activeSessions,
+        isNotEmpty,
+        reason: 'La lista de sesiones llegó vacía tras un login correcto.',
+      );
+      expect(state.activeSessions.any((Session s) => s.isCurrent), isTrue);
+    },
+  );
 
   test('sin marcar la casilla no se guarda nada en el almacén', () async {
     final (:ProviderContainer container, :FakeTokenStore store) = newContainer();

@@ -120,15 +120,38 @@ abstract class TokenStore {
 /// que la batería de pruebas verifica es el contrato de esta clase, no el
 /// almacén nativo de cada sistema operativo (ADR-0017, consecuencias).
 class SecureTokenStore implements TokenStore {
-  SecureTokenStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? const FlutterSecureStorage();
+  SecureTokenStore([FlutterSecureStorage? storage, Duration? operationTimeout])
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _operationTimeout = operationTimeout ?? _defaultOperationTimeout;
+
+  /// Plazo máximo de cada operación del almacén nativo.
+  ///
+  /// Un almacén que **no contesta** no es un caso de laboratorio: en Linux,
+  /// `libsecret` puede abrir un diálogo y bloquear hasta que alguien lo
+  /// conteste, y en pruebas ya se vio el mismo síntoma con el canal de
+  /// plataforma sin simular. Sin plazo, esa espera se propagaba a tres sitios
+  /// que la esperan: el botón de login giraba para siempre, la pantalla de
+  /// arranque no terminaba nunca, y dentro del interceptor el refresco de un
+  /// solo vuelo no completaba, así que **toda** petición posterior se quedaba
+  /// esperándolo. La app entera se congelaba por una credencial.
+  ///
+  /// Cinco segundos es holgado para una escritura local. Agotarlo se trata
+  /// como "el almacén no está disponible", que es exactamente lo que decidió
+  /// el owner en P4 y recoge ADR-0017 punto 4: no se persiste y se avisa,
+  /// nunca se escribe la credencial en un sitio peor. El punto 5 del mismo
+  /// ADR dice que la ausencia se detecta al usarlo; colgarse es una forma de
+  /// ausencia.
+  static const Duration _defaultOperationTimeout = Duration(seconds: 5);
 
   final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
 
   @override
   Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) async {
     try {
-      await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      await _storage
+          .write(key: _refreshTokenKey, value: refreshToken)
+          .timeout(_operationTimeout);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       // Sin detalle del motivo a propósito: describir el fallo del backend
@@ -143,7 +166,7 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<String?> readRefreshToken() async {
     try {
-      return await _storage.read(key: _refreshTokenKey);
+      return await _storage.read(key: _refreshTokenKey).timeout(_operationTimeout);
     } catch (_) {
       return null;
     }
@@ -152,8 +175,8 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> clear() async {
     try {
-      await _storage.delete(key: _refreshTokenKey);
-      await _storage.delete(key: _resumeInfoKey);
+      await _storage.delete(key: _refreshTokenKey).timeout(_operationTimeout);
+      await _storage.delete(key: _resumeInfoKey).timeout(_operationTimeout);
     } catch (_) {
       // Nada que borrar si el almacén no está disponible.
     }
@@ -162,7 +185,9 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) async {
     try {
-      await _storage.write(key: _resumeInfoKey, value: jsonEncode(info.toJson()));
+      await _storage
+          .write(key: _resumeInfoKey, value: jsonEncode(info.toJson()))
+          .timeout(_operationTimeout);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       return TokenStoreWriteResult.unavailable;
@@ -172,7 +197,9 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<SessionResumeInfo?> readResumeInfo() async {
     try {
-      final String? raw = await _storage.read(key: _resumeInfoKey);
+      final String? raw = await _storage
+          .read(key: _resumeInfoKey)
+          .timeout(_operationTimeout);
       if (raw == null) {
         return null;
       }
