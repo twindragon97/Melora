@@ -317,3 +317,155 @@ Y uno bajo con consecuencia para M4: ningún login guardaba el nombre de
 dispositivo ni la plataforma, así que **toda** fila de `session` nacía como
 "dispositivo desconocido" y la lista de dispositivos de M4 se habría construido
 sobre datos ya inservibles.
+
+---
+
+## M4 — Sesión, refresh rotatorio, "Remember this device" y logout
+
+```
+status               READY_FOR_OWNER_TEST
+automated_tests      PASS   (295 MeloraServer · 553 MeloraClient · 11 en vivo
+                             cliente↔servidor, en tres ficheros; sin omisiones)
+code_review          PASS   (dos revisiones, servidor y cliente, las dos con
+                             veredicto BLOCK inicial: 1 bloqueante, 1 crítica,
+                             1 alta de servidor, 4 altas de cliente, 6 medias
+                             y 3 bajas. Todas corregidas o anotadas)
+security_review      PASS   (6 hallazgos: 1 alta -- bypass verificado de AT-6
+                             y AT-4 --, 2 medias y 3 bajas)
+manual_acceptance    PENDING  (docs/specifications/m4-owner-test-package.md;
+                             los 16 casos de infraestructura los ejecuté yo,
+                             §B. La parte del owner son seis, en la app.)
+owner_approval       PENDING
+known_issues         1. Sin caché de sesiones en proceso: cada petición
+                        autenticada hace una lectura indexada. Decisión
+                        medida (§3.3), con disparador de revisión.
+                     2. No hay `POST /auth/reauth`: todavía no existe ninguna
+                        operación crítica que proteger.
+                     3. La reutilización de refresh no se audita; solo log
+                        estructurado. El diario es de M5b y no se puede
+                        rellenar hacia atrás.
+                     4. Al usuario no se le dice que su sesión murió por
+                        reutilización: ve el mensaje genérico (P3).
+                     5. La lista de dispositivos solo existe en móvil (P2).
+                     6. "Cerrar las demás" no tiene control en la interfaz
+                        aprobada aunque el endpoint exista (P1).
+                     7. `device_name` y `platform` son lo que diga el cliente.
+                     8. La ventana de gracia se mide contra el reloj del
+                        servidor: un cliente que no logre reintentar dentro de
+                        60 s no tiene gracia. Un reintento tras reiniciar la
+                        app horas después sí revoca la familia.
+                     9. El límite del refresh se llavea con el prefijo del
+                        token presentado, que no está autenticado: quien
+                        conozca un `session_id` puede quemar el presupuesto de
+                        esa sesión. Molestia de 60 s en un servidor de un solo
+                        usuario; no permite enumerar nada.
+                    10. Contadores de límite en memoria del proceso y sin
+                        `X-Forwarded-For`, heredado de M2 y M3.
+                    11. `remember_device` es inmutable durante la sesión.
+                    12. Sin refresco proactivo: la primera petición tras 15
+                        minutos paga un viaje extra.
+                    13. La batería en vivo se ejecuta un fichero por vez:
+                        juntos superan el límite de 5 logins por minuto, y ese
+                        límite no se relaja para acomodar pruebas.
+                    14. Lo que la batería verifica del almacén seguro es el
+                        contrato de `token_store.dart`, no el almacén nativo
+                        de cada sistema operativo (ADR-0017).
+                    15. Un solo usuario: el aislamiento multiusuario sigue sin
+                        poder probarse.
+```
+
+### El hallazgo que define este milestone (2026-09-26)
+
+**"Remember this device" no funcionaba nunca**, y es la única razón por la que
+M4 existe. `signIn` pedía la lista de dispositivos **antes** de asignar el
+estado, así que esa petición autenticada salía sin credencial —el interceptor
+la saca de `state.tokens`, todavía en `null`—, el servidor devolvía `401
+auth.token_missing`, el interceptor lo tomaba por sesión muerta y borraba el
+refresh token recién guardado. Tres síntomas de una sola causa: cerrar y abrir
+la app volvía a pedir la contraseña, la lista de sesiones salía siempre vacía y
+el recuento de dispositivos era siempre cero.
+
+**Con 553 pruebas en verde.** `FakeAuthRepository` no pasa por `dio`, así que
+la capa donde estaba el fallo era exactamente la que las pruebas sustituían.
+Ninguna prueba con dobles podía verlo, por bien escrita que estuviera. Lo
+encontró la revisión de cliente leyendo, y se confirmó escribiendo la prueba en
+vivo que faltaba.
+
+La lección, que ya lleva varias repeticiones aquí: **una prueba que sustituye
+la capa donde puede estar el fallo no puede encontrarlo.** De ahí las 11
+pruebas en vivo.
+
+### Hallazgos de la auditoría de seguridad (2026-09-26)
+
+| # | Gravedad | Qué estaba mal |
+|---|---|---|
+| 1 | Alta | **AT-4 y AT-6, ciegas por quinta vez en esta familia.** La exención de las rutas de documentación comparaba `endpoint.__module__` con `"fastapi.applications"`, y eso es una cadena que se puede escribir: dos líneas sacaban una ruta autenticada del alcance de la comprobación. Agravante: no eximía **nada**, porque `create_app` desactiva la documentación. Era superficie de evasión a cambio de cero beneficio. Retirada entera, y el andamiaje de las pruebas pasa a construir la app como producción en vez de que producción cargue una exención para que el andamiaje funcione. De diez intentos de burlar AT-6, resistió ocho. |
+| 2 | Media | **La ventana de gracia de 10 s no cubría el caso que existe para cubrir.** Se mide contra el `used_at` que escribe el servidor, así que un cliente que no consiga reintentar dentro de la ventana no tiene gracia ninguna, y diez segundos es rutinario para un móvil que entra en un túnel. Subida a 60 s. Se descartó la alternativa de tolerar por cadena `replaced_by` sin límite de tiempo: convierte el punto ciego en permanente. |
+| 3 | Media | Un `500` no autenticado a demanda. Lo encontraron las dos revisiones; abajo. |
+| 4 | Baja | `Host(...)` no tiene `.path`: al descender por sus rutas el prefijo quedaba vacío, y una sub-app con un camino de la lista pública quedaba exenta aunque se sirviera bajo otra autoridad. Ahora es opaco por definición. |
+| 5 | Baja | El límite del refresh se llavea con entrada no autenticada. Documentado como limitación, no corregido. |
+| 6 | Baja | El nivel de aislamiento no estaba fijado, y la corrección de la rotación **depende** de `READ COMMITTED`. Ahora es explícito, con el porqué escrito al lado. |
+
+Una afirmación del informe no se sostuvo al comprobarla: que la rotación de
+gracia reescribe `used_at` "del token equivocado". Lo reescribe del token
+**activo** que está rotando, que es justamente el que se está usando. Correcto
+como estaba.
+
+### Hallazgos de las revisiones de código (2026-09-26)
+
+**Servidor.** Los dos graves, reproducidos antes de aceptarlos:
+
+1. **`500` no autenticado a demanda.** Los dos hashes de token usaban
+   `encode("ascii")` sobre una cadena que elige quien llama. Un carácter no
+   ASCII levantaba `UnicodeEncodeError`, que nadie captura. El informe señaló
+   el camino del refresh; hay un segundo, **más ancho**, que no vio: la
+   cabecera `Authorization` se decodifica como latin-1, así que un byte alto
+   tumbaba cualquier endpoint autenticado. UTF-8 da el mismo digest para todo
+   token legítimo, así que no invalida ninguno ya emitido.
+2. **Revocación de familia por falso positivo, determinista.** Dos refrescos
+   simultáneos con tokens **distintos** de la misma familia: bajo `READ
+   COMMITTED` la sentencia de la gracia espera el bloqueo del `active` viejo y,
+   al obtenerlo, el sustituto todavía no existe en su instantánea. Cero filas,
+   y el servicio lo leía como estado inexplicable. **20 de 20** veces un
+   reintento honesto recibía `session_revoked`. La prueba de concurrencia que
+   ya existía usaba el **mismo** token, que va por otro camino y funcionaba.
+   Repitiendo la sentencia: 0 de 20. El informe predijo además que la familia
+   se revocaría; en realidad la sesión sobrevive y solo se rechaza al cliente,
+   pero el daño para el usuario es idéntico porque su app borra la credencial.
+3. Un token cerrado por caducado y presentado otra vez contaba como
+   reutilización, contra lo que dice la propia especificación. Inalcanzable hoy
+   por una invariante que nadie había escrito ni probado.
+4. Faltaba la prueba de que `melora_worker` no puede tocar `refresh_token`.
+
+**Cliente.** Además del bloqueante de arriba, tres cosas que el owner habría
+visto en pantalla y cuatro pruebas que no podían fallar:
+
+1. La lista de *Active sessions* era la foto del instante del login: entrar
+   desde otro dispositivo no aparecía nunca.
+2. Revocar anunciaba "Session signed out" aunque el servidor no contestara, y
+   la fila desaparecía igual: la sesión seguía viva y volvía al reabrir.
+3. El "hace N minutos" se calculaba contra `MockClock`, congelado en
+   septiembre, así que con fechas reales la diferencia salía negativa y
+   **todas** las filas decían "now".
+4. **La prueba de R-C2 pasaba con la cola desactivada**, comprobado quitándola:
+   su aserción clave se evaluaba antes de que la petición hiciera nada.
+5. **La prueba de confinamiento del almacén seguro vigilaba el nombre del
+   paquete**, que es literalmente lo que ADR-0017 escribió que no debía hacer.
+   Escribir el refresh token a un fichero en claro desde `lib/state/` pasaba
+   sin tocarla.
+6. **§8.4, el arranque de la app, no tenía ninguna prueba.** Tampoco la
+   decisión P4 del owner (avisar cuando no hay almacén seguro) ni la
+   información de reanudación.
+7. Las peticiones en cola seguían adelante tras la muerte de la sesión, sin
+   token, y cada una repetía el borrado del almacén.
+
+### Un hallazgo propio, que no reportó ninguna revisión
+
+`token_store.dart` no tenía **plazo máximo** en ninguna de sus cinco
+operaciones, y el almacén seguro está en tres caminos que lo esperan: el botón
+de login, la pantalla de arranque y el interceptor —donde además el refresco de
+un solo vuelo no completaría y toda petición posterior se quedaría esperándolo.
+Un almacén que no contesta congelaba la app entera. En Windows es improbable;
+en Linux, `libsecret` puede abrir un diálogo y bloquear hasta que alguien lo
+atienda. Cinco segundos, y agotarlos se tratan como "no disponible", que es la
+degradación que ADR-0017 ya había decidido para este caso sin saber que existía.

@@ -39,9 +39,40 @@ ya es real es tu usuario, tu sesión y tus dispositivos.
 
 ---
 
-## B. Lo que he ejecutado yo
+## B. Lo que he ejecutado yo (2026-09-26)
 
-<!-- PENDIENTE: se rellena tras ejecutar las puertas de infraestructura. -->
+Contra el stack levantado y, donde se dice, contra tu base real.
+
+| # | Qué comprueba | Resultado |
+|---|---|---|
+| 1 | Batería del servidor | **295 pruebas**, sin una sola omisión |
+| 2 | Batería del cliente | **553 pruebas**, `flutter analyze` limpio |
+| 3 | Cliente real contra servidor real | **11 pruebas en vivo**, en tres ficheros |
+| 4 | **"Remember this device" de verdad** | Entra, guarda la credencial, y un arranque nuevo con esa credencial entra sin contraseña |
+| 5 | Sin marcar la casilla | No se guarda nada: ni credencial ni identidad |
+| 6 | Cerrar sesión | Borra las dos cosas del almacén |
+| 7 | La lista de dispositivos tras entrar | Llega rellena, con la sesión actual marcada |
+| 8 | El esquema de tu base real | Revisión `0004_sessions`, tu Owner intacto |
+| 9 | Rotación bajo concurrencia, mismo token | Siempre **un solo** token activo, sesión nunca revocada |
+| 10 | Rotación bajo concurrencia, **tokens distintos de la misma familia** | 20 de 20 correctas. Antes de la corrección, 20 de 20 **echaban al usuario** |
+| 11 | Token de refresco mal formado | `401`. Antes, cualquiera provocaba un `500` sin autenticarse |
+| 12 | Credencial mal formada en la cabecera | `401` en cualquier endpoint. Antes, `500` |
+| 13 | Un token cerrado por caducado, presentado otra vez | `401` de caducado, **sin** matar la sesión |
+| 14 | Intento de burlar la comprobación de rutas protegidas | 2 evasiones encontradas y cerradas; reintentadas y detectadas |
+| 15 | El rol que descarga música | No puede **ni leer** la tabla de credenciales |
+| 16 | El almacén seguro colgado | Se rinde a los 5 s y la app sigue viva en vez de congelarse |
+
+Los casos 10 a 16 salen de las tres revisiones de este milestone y de una
+comprobación mía. Todos estaban rotos y todos están corregidos; los incluyo
+para que conste que se verificaron, no solo que se arreglaron.
+
+> **Tus pruebas en vivo dejaron huella en tu base.** Al verificar el ciclo
+> completo inicié sesión de verdad varias veces, así que hay unas cuantas
+> sesiones "Windows" mías en tu lista de dispositivos. No puedo borrarlas yo:
+> no tengo permiso para escribir en tu base, y me parece bien que no lo tenga.
+> La forma limpia de quitarlas es **hacer primero el TEST M4-F** (*Sign out of
+> all*) y volver a entrar: tu propia prueba limpia el desorden. Si prefieres el
+> atajo, el comando está en la sección D.
 
 ---
 
@@ -115,6 +146,10 @@ cuándo se usó por última vez. Ya no es la lista de ejemplo de antes.
 **Para ver más de una** necesitas una segunda sesión. Dímelo y **te abro una
 desde el servidor** mientras miras: debe aparecer una segunda fila. Tócala para
 cerrarla y compruebo por mi lado que quedó revocada de verdad.
+
+**Si ves muchas filas "Windows"**, son mías: las dejaron mis pruebas en vivo
+(sección B). No es un fallo. Haz el TEST M4-F y vuelve a entrar para quedarte
+solo con la tuya.
 
 **Falla si:** la lista sale vacía, sigue mostrando dispositivos de la época de
 los datos de ejemplo, o cerrar una fila no la quita.

@@ -204,6 +204,23 @@ Uso correcto: se valida, se emite un par nuevo y el anterior pasa a `rotated`. U
 
 **Ventana de gracia de reintento**: reutilizar el token inmediatamente anterior **dentro de 10 segundos y desde la misma sesión** devuelve de forma idempotente el mismo par ya emitido, en lugar de disparar la revocación. Sin esto, una red móvil que corta la respuesta del refresh deja al usuario fuera de su cuenta con regularidad. Es un intercambio consciente: un atacante que use el token robado dentro de esa ventana pasa desapercibido. Valor configurable; poner `0` desactiva la gracia.
 
+> **Nota de implementación (M4, 2026-09-26).** Lo implementado se desvía de este
+> párrafo en dos puntos, los dos documentados y razonados en
+> `docs/specifications/m4-sessions.md` §4.3, y el requisito de seguridad queda
+> intacto en ambos:
+>
+> 1. **Devuelve un par nuevo, no el mismo par.** Devolver el par anterior
+>    exigiría conservar los tokens en claro durante la ventana, que es el único
+>    sitio del sistema donde viviría una credencial descifrable, y además no
+>    funcionaría con más de un proceso `melora-api`.
+> 2. **La ventana por defecto es de 60 s, no de 10.** Se mide contra el
+>    `used_at` que escribe el servidor, así que un cliente que no consiga
+>    reintentar dentro de ella no tiene gracia ninguna, y diez segundos es
+>    rutinario para un móvil que pierde cobertura. Lo señaló la auditoría de
+>    seguridad de M4. El punto 6 de las preguntas abiertas de este ADR ya
+>    preveía calibrar este valor con uso real: esto es la primera calibración,
+>    y sigue pendiente de la segunda.
+
 **"Remember this device"** (D-26):
 
 | Modo | Refresh TTL | Persistencia en el cliente | Marca en el servidor |

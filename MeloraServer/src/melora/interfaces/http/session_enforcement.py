@@ -19,6 +19,25 @@ texto".
 
 El recorrido del árbol de rutas es el mismo que usa AT-4
 (`_route_registry.py`): ver ese módulo para por qué está compartido.
+
+Lo que AT-6 **no** garantiza, dicho aquí para que nadie lo dé por supuesto
+(revisión de M4):
+
+- Comprueba que `require_session` está en el árbol de dependencias de la ruta,
+  no que el handler **use** el `AuthenticatedSession` que recibe. Una ruta
+  futura podría declararla y después leer un `user_id` del cuerpo. En M4 las
+  cuatro rutas autenticadas derivan todo de `session.user_id`/`session.id`,
+  pero eso lo sostiene la revisión humana, no esta comprobación.
+- Exime por pertenencia a `PUBLIC_ENDPOINTS`, que es copia del conjunto cerrado
+  de ADR-0011 §6 e incluye tres caminos que todavía no existen
+  (`/auth/register`, `/invitations/preview`, el callback de Last.fm). El día
+  que alguien registre una ruta en uno de ellos, quedará exenta sin que nadie
+  tenga que decidirlo. No es una violación del ADR: es que "deniega por
+  defecto" es más débil de lo que suena mientras la lista se adelante a la
+  implementación.
+- No ve rutas añadidas a `app.routes` **después** de que `create_app` retorne,
+  ni middleware que responda directamente. Documentado en `app.py` como fuera
+  de alcance por diseño.
 """
 
 from __future__ import annotations

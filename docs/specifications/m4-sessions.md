@@ -398,8 +398,38 @@ es su comportamiento normal—. El intercambio de seguridad que ADR-0006 aceptó
 ("un atacante que use el token robado dentro de esa ventana pasa
 desapercibido") es **el mismo**, ni mayor ni menor.
 
-Valor: `MELORA_REFRESH_REUSE_GRACE_SECONDS`, por defecto **10**. Ponerlo a `0`
-desactiva la gracia, como pide el ADR.
+Valor: `MELORA_REFRESH_REUSE_GRACE_SECONDS`, por defecto **60** (era 10 hasta la
+auditoría de seguridad de este milestone). Ponerlo a `0` desactiva la gracia,
+como pide el ADR.
+
+**Por qué 60 y no los 10 del ADR.** La ventana se mide contra el `used_at` que
+escribe el **servidor**, no contra el intento del cliente: un cliente que no
+consiga reintentar dentro de la ventana no tiene gracia en absoluto. Diez
+segundos es un tiempo rutinario para un móvil que entra en un túnel o un
+portátil que se suspende, así que la ventana no cubría el caso que existe para
+cubrir. Se consideró y **se descartó** la alternativa de tolerar por cadena
+—aceptar un `rotated` cuyo `replaced_by` siga siendo el `active` actual, sin
+mirar el reloj—: convierte un punto ciego acotado en uno permanente. El
+intercambio sigue siendo el que aceptó ADR-0006, solo que con una ventana de un
+tamaño realista.
+
+**Lo que la gracia sigue sin cubrir, y hay que decirlo:** un reintento tras
+reiniciar la app horas después cae fuera de cualquier ventana razonable y
+revoca la familia. El usuario vuelve a entrar con su contraseña. Es el precio
+conocido de la rotación con detección de reutilización, no un defecto de esta
+implementación.
+
+**Un detalle de implementación que costó encontrar.** La rotación de gracia
+rota el `active` actual con un `UPDATE ... WHERE status = 'active'`. Bajo `READ
+COMMITTED` —que `data/engine.py` ahora fija explícitamente, porque esta
+corrección depende de él— esa sentencia toma su instantánea al empezar: si otra
+rotación de la misma familia va por delante, la sentencia espera el bloqueo del
+`active` viejo y, al obtenerlo, ese token ya es `rotated` mientras el sustituto
+**todavía no es visible**. Cero filas. La implementación lo leía como estado
+inexplicable y respondía `session_revoked` a un cliente honesto, 20 de 20
+veces. Repetir la sentencia toma una instantánea nueva, que ya ve al sustituto.
+Tiene prueba de concurrencia propia, distinta de la del mismo token: son
+caminos de código diferentes y la segunda no cubría a la primera.
 
 ### 4.4 Reutilización: qué pasa exactamente
 
@@ -896,11 +926,25 @@ inocente.
     Desviación consciente de la letra de ADR-0006 §6, con el requisito de
     seguridad intacto.
 14. **El almacén seguro puede no existir** en algún escritorio Linux; el
-    comportamiento exacto lo fija ADR-0017 y la interfaz no puede avisarlo
-    (P4).
+    comportamiento exacto lo fija ADR-0017 y la interfaz sí avisa (P4). Puede
+    además **no contestar** —`libsecret` abriendo un diálogo que nadie
+    atiende—, y eso se trata igual: `token_store.dart` se rinde a los 5 s y lo
+    da por no disponible, en vez de congelar el login, el arranque y, a través
+    del refresco de un solo vuelo, toda petición posterior.
 15. **Un solo usuario en la instancia** hasta M24a: "cerrar la sesión de otro
     dispositivo" se prueba con dos dispositivos del mismo Owner, que es
     suficiente, pero el aislamiento entre usuarios sigue sin poder probarse.
+16. **La gracia se mide contra el reloj del servidor**, no contra el intento
+    del cliente (§4.3).
+17. **La batería en vivo (`test_live/`) se ejecuta un fichero por vez.** Los
+    tres juntos superan el límite de 5 logins por minuto. Ese límite **no se
+    relaja** para acomodar pruebas: bajar una defensa de producción para que el
+    andamiaje no moleste es el mismo error que la auditoría de este milestone
+    encontró en la exención de AT-4. El contador vive en la memoria del
+    proceso, así que entre fichero y fichero basta `docker compose restart api`.
+18. **Lo que las pruebas verifican del almacén seguro es el contrato de
+    `token_store.dart`**, no el almacén nativo de cada sistema operativo
+    (ADR-0017, consecuencias).
 
 ---
 

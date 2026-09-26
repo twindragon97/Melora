@@ -71,6 +71,13 @@ escritorio, que se abre y se cierra a diario.
 5. **La ausencia de almacén se detecta al usarlo, no al arrancar.** Una comprobación previa
    añadiría un camino que puede desincronizarse del real; la escritura es la única prueba fiable
    de que se puede escribir.
+
+   **Precisión de M4 (2026-09-26): colgarse es una forma de ausencia.** Un almacén que no
+   contesta —`libsecret` abriendo un diálogo de desbloqueo que nadie atiende— no lanza ninguna
+   excepción, así que el punto 4 no se activaba y la espera se propagaba a los tres sitios que la
+   esperan: el botón de login, la pantalla de arranque y, a través del refresco de un solo vuelo,
+   **toda** petición posterior. Cada operación de `token_store.dart` tiene ahora un plazo máximo
+   de 5 s, y agotarlo se trata exactamente igual que un fallo: no se persiste y se avisa.
 6. **Borrado en el cierre de sesión y en la revocación.** Cerrar sesión, que el servidor revoque la
    sesión, o detectar reutilización, borran el token del almacén. Un refresh token que sobrevive a
    su propia revocación no sirve para entrar, pero sí para confundir un diagnóstico.
