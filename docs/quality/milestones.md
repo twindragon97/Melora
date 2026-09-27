@@ -459,6 +459,28 @@ visto en pantalla y cuatro pruebas que no podían fallar:
 7. Las peticiones en cola seguían adelante tras la muerte de la sesión, sin
    token, y cada una repetía el borrado del almacén.
 
+### El caso que dejé de comprobar, y que encontró el owner (2026-09-27)
+
+M3 verificaba que la app de Windows compila. **M4 perdió ese caso, justo en el
+milestone que añade un plugin con código nativo**, y el owner se lo encontró al
+arrancar la app: `flutter_secure_storage` incluye `<atlstr.h>` y la compilación
+moría con un `Error: Build process failed.` sin más detalle.
+
+La causa en su máquina era engañosa y no era falta de ATL: **la tenía
+instalada**, pero para el conjunto de herramientas `14.44`, mientras
+`Microsoft.VCToolsVersion.v143.default.txt` fijaba `14.36`, que no la tiene. El
+fichero hermano `Microsoft.VCToolsVersion.default.txt` sí decía `14.44`, lo que
+lleva directo al diagnóstico equivocado — y de hecho mi primera hipótesis
+(caché de CMake caducada) resultó falsa: una reconfiguración limpia volvía a
+elegir `14.36`. Explicado entero en `MeloraClient/README.md`.
+
+Lo que importa para el proceso: **`flutter test` corre en la VM de Dart y no
+invoca el compilador de C++**, así que 553 pruebas en verde y un analizador
+limpio no dicen absolutamente nada sobre si la app de escritorio compila.
+Compilarla es una comprobación aparte y obligatoria cada vez que se añade o
+actualiza un plugin con código nativo. Vuelve a estar en el paquete del owner
+como caso 17.
+
 ### Un hallazgo propio, que no reportó ninguna revisión
 
 `token_store.dart` no tenía **plazo máximo** en ninguna de sus cinco

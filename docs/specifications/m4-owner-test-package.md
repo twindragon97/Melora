@@ -61,10 +61,18 @@ Contra el stack levantado y, donde se dice, contra tu base real.
 | 14 | Intento de burlar la comprobación de rutas protegidas | 2 evasiones encontradas y cerradas; reintentadas y detectadas |
 | 15 | El rol que descarga música | No puede **ni leer** la tabla de credenciales |
 | 16 | El almacén seguro colgado | Se rinde a los 5 s y la app sigue viva en vez de congelarse |
+| 17 | **La app de Windows compila** | `melora_client.exe` construido. Este caso **faltaba**, y por eso el primer intento de arrancar la app te falló: ver el aviso de abajo |
 
 Los casos 10 a 16 salen de las tres revisiones de este milestone y de una
 comprobación mía. Todos estaban rotos y todos están corregidos; los incluyo
 para que conste que se verificaron, no solo que se arreglaron.
+
+> **Se me escapó comprobar que la app compila, y lo pagaste tú.** M3 tenía ese
+> caso; en M4 lo perdí justo en el milestone que **añade un plugin con código
+> nativo**. Las 553 pruebas corren en la VM de Dart y no tocan el compilador de
+> C++, así que pasaron con el plugin sin compilar. No es que la comprobación
+> fallara: es que no existía. Ya está de vuelta, y el problema concreto de tu
+> máquina está explicado en `MeloraClient/README.md`.
 
 > **Tus pruebas en vivo dejaron huella en tu base.** Al verificar el ciclo
 > completo inicié sesión de verdad varias veces, así que hay unas cuantas
@@ -92,6 +100,17 @@ Y la app, desde `MeloraClient/`:
 
 ```bash
 flutter run -d windows
+```
+
+**Si eso falla con `Error: Build process failed.`**, es el asunto de la ATL de
+Visual Studio: tu máquina tiene dos conjuntos de herramientas de MSVC y el que
+la compilación elige por defecto no trae ATL, que el plugin del almacén seguro
+necesita. `MeloraClient/README.md` lo explica entero, con cómo comprobarlo y
+las dos formas de arreglarlo. El atajo para arrancar ahora mismo, sin instalar
+nada, es forzar el otro conjunto en esa ventana de PowerShell:
+
+```powershell
+$env:VCToolsVersion = "14.44.35207"; flutter run -d windows
 ```
 
 Conecta a `http://localhost:8000` como siempre.
