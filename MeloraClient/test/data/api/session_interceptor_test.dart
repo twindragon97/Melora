@@ -566,4 +566,82 @@ void main() {
       },
     );
   });
+
+  group('un token que una rotación acaba de sustituir se refresca, no mata la sesión', () {
+    test(
+      'un 401 auth.token_invalid refresca una vez y reintenta, como token_expired',
+      () async {
+        // Lo que le pasó al owner el 2026-09-27, reproducido primero contra
+        // el servidor real: si una petición ya va de camino cuando otra rota
+        // la credencial, llega con un access token que **no ha caducado pero
+        // ya no existe**, y el servidor responde `auth.token_invalid`.
+        //
+        // El interceptor lo trataba como sesión muerta: ni reintentaba ni
+        // preguntaba, borraba el almacén seguro y vaciaba el estado. Desde
+        // fuera se veía como "cerré una sesión y desaparecieron las dos sin
+        // que se revocara ninguna".
+        //
+        // Desde el punto de vista del cliente, "tu token no existe" y "tu
+        // token caducó" piden lo mismo: un refresco. Si el refresh token
+        // tampoco vale, ese refresco devuelve 401 y **entonces** sí es una
+        // sesión muerta, por el camino correcto.
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(200, _validRefreshBody());
+          }
+          final String? auth = options.headers['Authorization'] as String?;
+          if (auth == 'Bearer new-access-token') {
+            return _jsonResponse(200, <String, dynamic>{'ok': true});
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_invalid'));
+        });
+
+        final Response<dynamic> response = await harness.getProtected();
+
+        expect(response.statusCode, 200);
+        expect(harness.adapter.callsTo(_refreshPath), 1);
+        expect(
+          harness.authenticator.onSessionEndedCalls,
+          0,
+          reason: 'una credencial sustituida no es una sesión muerta',
+        );
+      },
+    );
+
+    test(
+      'si el refresco tampoco vale, entonces sí es sesión muerta',
+      () async {
+        // La otra mitad: refrescar ante `token_invalid` no puede convertirse
+        // en una forma de no enterarse nunca de que la sesión terminó.
+        final _Harness harness = _Harness((RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            return _jsonResponse(401, _sessionErrorBody('auth.session_revoked'));
+          }
+          return _jsonResponse(401, _sessionErrorBody('auth.token_invalid'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(harness.adapter.callsTo(_refreshPath), 1);
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+      },
+    );
+
+    test(
+      'auth.session_revoked sigue siendo terminal: no gasta un refresco',
+      () async {
+        // Que el servidor diga "esta sesión está revocada" es información
+        // definitiva sobre la **sesión**, no sobre el token. Refrescar ahí
+        // sería pedirle al servidor que repita algo que ya ha contestado.
+        final _Harness harness = _Harness((RequestOptions options) async {
+          return _jsonResponse(401, _sessionErrorBody('auth.session_revoked'));
+        });
+
+        await expectLater(harness.getProtected(), throwsA(isA<DioException>()));
+
+        expect(harness.adapter.callsTo(_refreshPath), 0);
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+      },
+    );
+  });
 }

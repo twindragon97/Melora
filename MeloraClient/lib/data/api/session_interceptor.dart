@@ -82,6 +82,24 @@ class SessionInterceptor extends Interceptor {
   /// (`docs/specifications/m4-sessions.md` §8.2).
   Future<RefreshResult>? _refreshInFlight;
 
+  /// Los dos códigos que significan "este access token no sirve, pide otro".
+  ///
+  /// `auth.token_expired` es el obvio. `auth.token_invalid` costó una tarde
+  /// del owner: **cada rotación sustituye el access token de la sesión**, así
+  /// que una petición que ya iba de camino cuando otra refrescó llega con una
+  /// credencial que no ha caducado pero **ya no existe**, y el servidor la
+  /// llama inválida. Tratarlo como sesión muerta hacía que un toque en
+  /// "cerrar esta sesión" borrara la credencial guardada y vaciara la lista
+  /// **sin revocar nada**: el `DELETE` se rechazaba y no se reintentaba jamás.
+  ///
+  /// Desde aquí los dos casos piden lo mismo, y refrescar no tapa nada: si el
+  /// refresh token tampoco vale, ese refresco devuelve `401` y la sesión se da
+  /// por terminada por el camino correcto, que tiene su propia prueba.
+  static const Set<String> _refreshableCodes = <String>{
+    'auth.token_expired',
+    'auth.token_invalid',
+  };
+
   bool _isRefreshCall(RequestOptions options) =>
       options.path.contains(_refreshPathMarker);
 
@@ -149,12 +167,11 @@ class SessionInterceptor extends Interceptor {
 
     final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
     final String? code = _errorCode(errorResponse);
-    if (alreadyRetried || code != 'auth.token_expired') {
-      // R-C3: como mucho un reintento por petición. Y cualquier otro código
-      // de `401` (`auth.session_revoked`, `auth.token_invalid`,
-      // `auth.token_missing`...) es sesión muerta de verdad, sin intentar
-      // refrescar (§3.2): no vale la pena gastar un refresco en un token
-      // que el servidor ya ha dicho que no sirve.
+    if (alreadyRetried || !_refreshableCodes.contains(code)) {
+      // R-C3: como mucho un reintento por petición. Y un `401` que no habla
+      // del access token -- `auth.session_revoked`, `auth.token_missing` --
+      // es información definitiva: refrescar sería pedirle al servidor que
+      // repita algo que ya ha contestado.
       await _authenticator.onSessionEnded();
       handler.next(err);
       return;
