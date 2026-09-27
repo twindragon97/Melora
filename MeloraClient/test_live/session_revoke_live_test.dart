@@ -58,7 +58,14 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [tokenStoreProvider.overrideWithValue(store)],
     );
-    addTearDown(container.dispose);
+    // Cerrar la sesión al terminar: estas pruebas inician sesión de verdad y
+    // no deben dejar dispositivos fantasma en la lista del owner.
+    addTearDown(() async {
+      if (container.read(sessionControllerProvider).tokens != null) {
+        await container.read(sessionControllerProvider.notifier).signOut();
+      }
+      container.dispose();
+    });
     final SessionController controller = container.read(
       sessionControllerProvider.notifier,
     );

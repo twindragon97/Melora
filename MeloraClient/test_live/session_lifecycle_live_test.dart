@@ -59,7 +59,21 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [tokenStoreProvider.overrideWithValue(store)],
     );
-    addTearDown(container.dispose);
+    // Cerrar la sesión al terminar, **antes** de desechar el contenedor.
+    // Estas pruebas inician sesión de verdad contra el servidor del owner, y
+    // sin esto cada ejecución le dejaba dispositivos fantasma en su lista de
+    // Ajustes: el cliente se olvidaba de ellos, pero el servidor los mantenía
+    // vivas 24 horas. Una prueba que ensucia el entorno del usuario que la
+    // paga está mal escrita aunque pase.
+    addTearDown(() async {
+      final SessionController controller = container.read(
+        sessionControllerProvider.notifier,
+      );
+      if (container.read(sessionControllerProvider).tokens != null) {
+        await controller.signOut();
+      }
+      container.dispose();
+    });
     return (container: container, store: store);
   }
 
@@ -138,7 +152,12 @@ void main() {
     final ProviderContainer restarted = ProviderContainer(
       overrides: [tokenStoreProvider.overrideWithValue(store)],
     );
-    addTearDown(restarted.dispose);
+    addTearDown(() async {
+      if (restarted.read(sessionControllerProvider).tokens != null) {
+        await restarted.read(sessionControllerProvider.notifier).signOut();
+      }
+      restarted.dispose();
+    });
     await restarted.read(sessionControllerProvider.notifier).resume();
 
     final SessionState state = restarted.read(sessionControllerProvider);
