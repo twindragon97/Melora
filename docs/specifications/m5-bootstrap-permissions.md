@@ -1,6 +1,6 @@
 # M5 — Bootstrap, permisos y roles: especificación operativa
 
-Fecha: 2026-09-28 · Estado: **BORRADOR, pendiente de las respuestas del §11**
+Fecha: 2026-09-28 · Estado: **ALCANCE CONFIRMADO** · §11 respondido por el owner el 2026-09-28
 
 Formato de `docs/implementation-plan.md` §9, igual que `m2-handshake.md`,
 `m3-login.md` y `m4-sessions.md`. Lo que aquí se decide se decide una vez: el
@@ -441,6 +441,9 @@ y el servidor la vuelve a comprobar en cada endpoint de todas formas.
 2. Migración `0005`: `permissions_version`, `user_permission_grant`,
    `session.device_id`, permisos de rol de base de datos.
 3. Resolución de permisos y `canActOn` como dominio puro, con pruebas.
+3b. **Comando de creación de usuario** (P1), alcance mínimo: crea la fila con
+   Argon2id y rol, reutilizando la validación de contraseña de M3. Es lo que
+   hace verificable el paso 9.
 4. `GET /me/bootstrap`.
 5. Autorización en rutas: `requires_session_only()`, el permiso declarado como
    comprobado, recorte de la lista pública, **AT-7 con sus casos negativos**.
@@ -486,9 +489,9 @@ y el servidor la vuelve a comprobar en cada endpoint de todas formas.
 
 ---
 
-## 11. Preguntas para el owner
+## 11. Preguntas para el owner — **respondidas el 2026-09-28**
 
-### P1 — ¿Cómo creamos el segundo usuario? (bloqueante de método)
+### P1 — ¿Cómo creamos el segundo usuario? (bloqueante de método) · **Respuesta: A**
 
 **El problema.** M5 es autorización, y con un solo usuario —tú, Owner, con todos
 los permisos— **no hay forma de comprobar que funciona**. Un Listener que ve
@@ -506,7 +509,12 @@ nadie podía ver mal conectadas.
 **Recomiendo A.** Es la única que crea un usuario **por el mismo camino que el
 producto**, sin arrastrar M24a.
 
-### P2 — Cuando el mismo aparato vuelve a entrar y su sesión anterior muere, ¿se le dice?
+> **Decisión del owner (2026-09-28): opción A.** Entra en M5 un comando de
+> servidor para crear un usuario. Alcance mínimo y deliberado: crea la fila con
+> su hash Argon2id y su rol, y nada más. No es administración de usuarios —no
+> lista, no modifica, no borra—, porque eso es M24a.
+
+### P2 — Cuando el mismo aparato vuelve a entrar y su sesión anterior muere, ¿se le dice? · **Decisión mía**
 
 D-96 hace que entrar en el mismo dispositivo revoque la sesión anterior. Si esa
 sesión estaba abierta en otra ventana, muere sin avisar.
@@ -515,7 +523,10 @@ sesión estaba abierta en otra ventana, muere sin avisar.
 usuario, en el mismo aparato, y un aviso de "hemos cerrado tu otra sesión"
 asustaría más de lo que informa. Es coherente con P3 de M4.
 
-### P3 — ¿Qué ves si el servidor no puede decirle a la app quién eres?
+> **Decidido así (2026-09-28).** No necesita criterio de producto: es la
+> consecuencia visible de una acción del propio usuario en su propio aparato.
+
+### P3 — ¿Qué ves si el servidor no puede decirle a la app quién eres? · **Respuesta: error visible**
 
 Si `/me/bootstrap` falla tras un login correcto, hoy la app fingiría que eres un
 Listener y escondería la administración sin explicar nada (§4.4).
@@ -525,10 +536,17 @@ hasta resolverlo. Es más incómodo y es honesto: la alternativa es que un fallo
 de red te presente una versión recortada de tu propio servidor y te deje
 pensando que algo se rompió.
 
-### P4 — ¿Quieres ver tu rol en la app?
+> **Decisión del owner (2026-09-28): error visible con reintentar.** La app no
+> entra hasta poder cargar el perfil. Se retiran los ocho respaldos del §4.4 sin
+> sustituto silencioso.
+
+### P4 — ¿Quieres ver tu rol en la app? · **Decisión mía**
 
 Para pintar la etiqueta de rol, `/me/bootstrap` tiene que devolver `role`
 (§4.1). Es un dato de presentación y el servidor nunca lo usa para autorizar.
 
 **Recomiendo que sí**: la interfaz aprobada ya lo muestra, y quitarlo sería
 rediseñar una pantalla aprobada por una razón que no existe.
+
+> **Decidido así (2026-09-28).** `role` viaja en `/me/bootstrap` como dato de
+> presentación. El servidor no lo lee jamás para autorizar (§4.1).
