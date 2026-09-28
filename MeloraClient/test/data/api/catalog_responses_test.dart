@@ -87,6 +87,16 @@ Map<String, dynamic> _fullAlbumDetailJson() {
   };
 }
 
+/// El cuerpo completo, pero con un `download_progress` concreto en su única
+/// fila. M6 lo manda siempre `null`, así que este ayudante es la única forma
+/// de recorrer ese mapeo antes de M13.
+Map<String, dynamic> _albumBodyWithProgress(Map<String, dynamic> progress) {
+  final Map<String, dynamic> cuerpo = _fullAlbumDetailJson();
+  final List<dynamic> items = cuerpo['items'] as List<dynamic>;
+  (items.first as Map<String, dynamic>)['download_progress'] = progress;
+  return cuerpo;
+}
+
 void main() {
   group('AlbumDetailResponse.fromJson: cuerpo completo', () {
     test('parsea todos los campos, incluidos los siempre-nulos', () {
@@ -285,6 +295,52 @@ void main() {
       expect(response.disambiguation, 'the band');
       expect(response.albums.single.releaseType, 'ep');
       expect(response.albums.single.totalTracks, 4);
+    });
+  });
+
+  group('download_progress (ADR-0011 §10.7)', () {
+    test('se leen los nombres del **contrato**, no los del modelo', () {
+      // Los cinco nombres de §10.7 son progress_percent, downloaded_bytes,
+      // total_bytes, speed_bytes_per_second y eta_seconds. Dos no coinciden
+      // con los del `DownloadProgress` de dominio, y leer los del modelo no
+      // fallaba: dejaba esos dos a null, que §10.7 considera un valor
+      // legítimo. En M13 eso habría sido una barra indeterminada y sin
+      // velocidad en todas las descargas.
+      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(<String, dynamic>{
+        'progress_percent': 42.5,
+        'downloaded_bytes': 1234567,
+        'total_bytes': 2930000,
+        'speed_bytes_per_second': 180000,
+        'eta_seconds': 9,
+      });
+
+      final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
+      final DownloadProgress? progreso = album.items.first.downloadProgress;
+
+      expect(progreso, isNotNull);
+      expect(progreso!.percent, 42.5);
+      expect(progreso.downloadedBytes, 1234567);
+      expect(progreso.totalBytes, 2930000);
+      expect(progreso.bytesPerSecond, 180000);
+      expect(progreso.etaSeconds, 9);
+    });
+
+    test('los nombres del modelo de dominio NO se aceptan', () {
+      // El complemento del anterior: si alguien volviera a los nombres del
+      // modelo, el caso de arriba fallaría, pero este deja claro por qué --
+      // un cuerpo con `percent` y `bytes_per_second` no es contrato válido y
+      // no debe colarse como si lo fuera.
+      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(<String, dynamic>{
+        'percent': 42.5,
+        'bytes_per_second': 180000,
+      });
+
+      final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
+      final DownloadProgress? progreso = album.items.first.downloadProgress;
+
+      expect(progreso, isNotNull, reason: 'el objeto existe aunque esté vacío');
+      expect(progreso!.percent, isNull);
+      expect(progreso.bytesPerSecond, isNull);
     });
   });
 }

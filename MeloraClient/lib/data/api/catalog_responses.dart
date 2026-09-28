@@ -369,17 +369,27 @@ class TrackFailureResponse {
   final String reasonCode;
 }
 
-/// `download_progress` de ADR-0011 §10.7. Nunca aparece en M6, pero
-/// reutiliza el `DownloadProgress` de dominio: sus campos ya coinciden
-/// nombre a nombre con los del contrato (`percent`, `downloaded_bytes`...).
+/// `download_progress` de ADR-0011 §10.7. Nunca aparece en M6 -- el servidor
+/// lo manda siempre `null` hasta M13 --, así que ninguna prueba de este
+/// milestone puede recorrer este camino y hay que dejar por escrito lo que
+/// tiene de trampa.
+///
+/// **Dos de los cinco nombres del contrato no coinciden con los del modelo de
+/// dominio**, y la versión anterior de esta función leía los del modelo:
+/// `percent` en vez de `progress_percent` y `bytes_per_second` en vez de
+/// `speed_bytes_per_second`. No fallaba: producía un `DownloadProgress` con
+/// esos dos campos a `null`, que según §10.7 es un valor **legítimo** ("stream
+/// sin `Content-Length`, progreso indeterminado"). El resultado en M13 habría
+/// sido una barra indeterminada y sin velocidad en **todas** las descargas,
+/// con aspecto de limitación del proveedor en vez de error de parseo.
 DownloadProgress? _downloadProgressFromJson(Object? value) {
   if (value is! Map<String, dynamic>) {
     return null;
   }
-  final Object? percent = value['percent'];
+  final Object? percent = value['progress_percent'];
   final Object? downloadedBytes = value['downloaded_bytes'];
   final Object? totalBytes = value['total_bytes'];
-  final Object? bytesPerSecond = value['bytes_per_second'];
+  final Object? bytesPerSecond = value['speed_bytes_per_second'];
   final Object? etaSeconds = value['eta_seconds'];
   return DownloadProgress(
     percent: percent is num ? percent.toDouble() : null,
