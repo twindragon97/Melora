@@ -186,7 +186,7 @@ class ProfileScreen extends ConsumerWidget {
 bool canAdministerInstance(Set<Permission> permissions) =>
     permissions.contains(Permission.usersRead) ||
     permissions.contains(Permission.serverSettingsRead) ||
-    permissions.contains(Permission.downloadsManage);
+    permissions.contains(Permission.downloadsQueueRead);
 
 /// Trabajos de la cola global que siguen vivos. Lee el estado **global** de
 /// la pista, no el proyectado: solo se usa en vistas administrativas, que

@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/layout_resolver.dart';
 import '../data/api/auth_repository.dart';
+import '../data/api/bootstrap_response.dart';
+import '../data/api/bootstrap_result.dart';
 import '../data/api/handshake_repository.dart';
 import '../data/api/handshake_response.dart';
 import '../data/api/handshake_result.dart';
@@ -522,59 +524,65 @@ class SessionController extends Notifier<SessionState>
 
     switch (result) {
       case LoginSuccess(:final response):
-        final User demoUser = mock_users.joel.copyWith(
-          id: response.user.id,
-          username: response.user.username,
-          displayName: response.user.displayName,
-        );
         final ServerInfo connectedServer = (state.server ?? server).copyWith(
           serverVersion: _demoServerProductVersion,
         );
+        final AuthTokens tokens = AuthTokens(
+          accessToken: response.accessToken,
+          expiresIn: Duration(seconds: response.expiresInSeconds),
+          sessionId: response.sessionId,
+        );
+        // Los tokens **antes** de cualquier petición autenticada, y el orden
+        // no es cosmético: `SessionInterceptor` saca la credencial de
+        // `state.tokens`. Pidiendo antes, la petición salía sin cabecera, el
+        // servidor respondía `401 auth.token_missing`, el interceptor lo
+        // tomaba por sesión muerta y borraba el refresh token recién
+        // guardado. Ocurrió en M4 y rompía "Remember this device" entero.
+        //
+        // La fase **todavía no** es `authenticated`: primero hay que saber
+        // quién es el usuario. Ver abajo.
+        state = state.copyWith(server: connectedServer, tokens: tokens);
+
+        final User? identified = await _loadBootstrap(connectedServer.url);
+        if (identified == null) {
+          // §11 P3, decidido por el owner: si el servidor no puede decir
+          // quién eres, **no se entra**. La alternativa era adivinar, y
+          // adivinar aquí producía una app que funciona, se ve bien y
+          // esconde media instancia sin explicar por qué.
+          _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
+          return result;
+        }
+
         final TokenStoreWriteResult persistResult = await _persistRefreshToken(
           response.refreshToken,
           remember: rememberDevice,
         );
-        // M4 paso 8: persistir junto al refresh token la identidad mínima
-        // para poder reanudar la sesión al arrancar (§8.4), sin esperar a
-        // `/me/bootstrap` (M5). Solo tiene sentido cuando el propio refresh
-        // token se pudo guardar: sin él no hay nada que reanudar.
         if (rememberDevice && persistResult == TokenStoreWriteResult.saved) {
           await ref.read(tokenStoreProvider).writeResumeInfo(
             SessionResumeInfo(
               serverUrl: connectedServer.url,
-              userId: demoUser.id,
-              username: demoUser.username,
-              displayName: demoUser.displayName,
+              userId: identified.id,
+              username: identified.username,
+              displayName: identified.displayName,
             ),
           );
         }
-        // El estado se asigna **antes** de pedir la lista de dispositivos, y
-        // el orden no es cosmético. `GET /me/sessions` es autenticada, y quien
-        // le pone la credencial es `SessionInterceptor`, que la lee de
-        // `state.tokens`. Pidiéndola antes, salía sin cabecera, el servidor
-        // respondía `401 auth.token_missing`, el interceptor lo tomaba por
-        // sesión muerta y borraba el refresh token recién guardado: "Remember
-        // this device" no funcionaba nunca y la lista salía siempre vacía.
-        // Reproducido contra el servidor real en la revisión de M4.
+
         state = SessionState(
           phase: ConnectionPhase.authenticated,
           server: connectedServer,
-          user: demoUser,
-          permissions: demoUser.permissions,
+          user: identified,
+          permissions: identified.permissions,
           security: state.security,
           rememberDevice: rememberDevice,
           errorMessage: null,
           activeSessions: const <Session>[],
-          tokens: AuthTokens(
-            accessToken: response.accessToken,
-            expiresIn: Duration(seconds: response.expiresInSeconds),
-            sessionId: response.sessionId,
-          ),
+          tokens: tokens,
         );
         state = state.copyWith(
           activeSessions: await _fetchActiveSessions(
             baseUrl: connectedServer.url,
-            user: demoUser,
+            user: identified,
           ),
         );
         // ADR-0017 punto 4 (decisión del owner, P4): el usuario marcó
@@ -787,6 +795,38 @@ class SessionController extends Notifier<SessionState>
     return true;
   }
 
+  /// Pide `GET /me/bootstrap` y lo convierte en un [User], o `null` si no
+  /// se pudo.
+  ///
+  /// **Nunca devuelve un usuario a medias.** Es toda la decisión de §11 P3:
+  /// hasta M4, un conjunto de permisos vacío se interpretaba en ocho
+  /// pantallas como "finge que es un Listener", así que un fallo aquí
+  /// producía una app que funciona, se ve bien y esconde media instancia sin
+  /// decir por qué. O sabemos quién eres, o no se entra.
+  ///
+  /// `avatarArtworkId`, `memberSince` y `trackCount` **siguen siendo datos de
+  /// demostración**, y hay que decirlo: el contrato de `/me/bootstrap`
+  /// (ADR-0011 §5) no los incluye. La foto es de M24b y el recuento de pistas
+  /// sale del catálogo, que es M6. Lo que M5 hace real es lo que decide qué
+  /// se puede hacer -- rol y permisos --, no lo decorativo.
+  Future<User?> _loadBootstrap(String baseUrl) async {
+    final BootstrapResult result = await ref
+        .read(authRepositoryProvider)
+        .bootstrap(baseUrl: baseUrl);
+    if (result is! BootstrapSuccess) {
+      return null;
+    }
+    final BootstrapResponse body = result.response;
+    return mock_users.joel.copyWith(
+      id: body.user.id,
+      username: body.user.username,
+      displayName: body.user.displayName,
+      email: body.user.email,
+      role: body.user.role,
+      permissions: body.permissions,
+    );
+  }
+
   /// Vuelve a pedir `GET /me/sessions` (§8.5: la pantalla "se rellena con
   /// `GET /me/sessions`"). Sin esto, la lista era la foto del instante del
   /// login: entrar desde otro dispositivo no aparecía nunca.
@@ -873,33 +913,46 @@ class SessionController extends Notifier<SessionState>
         .refresh(baseUrl: resumeInfo.serverUrl, refreshToken: refreshToken);
     switch (result) {
       case RefreshSuccess(:final response):
-        final User demoUser = mock_users.joel.copyWith(
-          id: resumeInfo.userId,
-          username: resumeInfo.username,
-          displayName: resumeInfo.displayName,
-        );
         await _persistRefreshToken(response.refreshToken, remember: true);
-        // Mismo orden que en `signIn`, y por el mismo motivo: la lista es una
-        // petición autenticada y el interceptor saca la credencial del estado.
-        state = SessionState(
-          phase: ConnectionPhase.authenticated,
-          server: state.server,
-          user: demoUser,
-          permissions: demoUser.permissions,
-          security: state.security,
-          rememberDevice: true,
-          errorMessage: null,
-          activeSessions: const <Session>[],
+        // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
+        // autenticada necesita que el interceptor encuentre la credencial en
+        // el estado.
+        state = state.copyWith(
           tokens: AuthTokens(
             accessToken: response.accessToken,
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
           ),
         );
+
+        final User? identified = await _loadBootstrap(resumeInfo.serverUrl);
+        if (identified == null) {
+          // §11 P3. La credencial **se conserva**: el refresco funcionó, así
+          // que la sesión está viva y lo que ha fallado es otra cosa. Borrarla
+          // aquí convertiría un tropiezo del servidor en tener que escribir
+          // la contraseña otra vez.
+          state = state.copyWith(
+            tokens: null,
+            errorMessage: AppStrings.loginProfileUnavailable,
+          );
+          return;
+        }
+
+        state = SessionState(
+          phase: ConnectionPhase.authenticated,
+          server: state.server,
+          user: identified,
+          permissions: identified.permissions,
+          security: state.security,
+          rememberDevice: true,
+          errorMessage: null,
+          activeSessions: const <Session>[],
+          tokens: state.tokens,
+        );
         state = state.copyWith(
           activeSessions: await _fetchActiveSessions(
             baseUrl: resumeInfo.serverUrl,
-            user: demoUser,
+            user: identified,
           ),
         );
       case RefreshSessionEnded():
@@ -913,17 +966,6 @@ class SessionController extends Notifier<SessionState>
           errorMessage: AppStrings.loginServerUnreachable,
         );
     }
-  }
-
-  /// Solo para el panel de demostración de M0 (`m0-client-architecture.md`
-  /// §8): recalcula `permissions` desde `rolePermissions` sin pasar por un
-  /// servidor real. Es andamiaje de M0 y desaparece en cuanto exista un
-  /// backend que asigne roles de verdad.
-  void overrideRole(Role role) {
-    state = state.copyWith(
-      user: state.user?.copyWith(role: role),
-      permissions: rolePermissions[role]!,
-    );
   }
 }
 

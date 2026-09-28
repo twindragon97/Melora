@@ -534,23 +534,6 @@ class DemoStatesScreen extends ConsumerWidget {
       children: <Widget>[
         SettingsGroup(
           shell: MeloraShell.mobile,
-          title: AppStrings.demoRoleTitle,
-          rows: <SettingsRow>[
-            for (final Role role in Role.values)
-              _choice(
-                label: role.name,
-                isActive: flags.forcedRole == role,
-                onTap: () {
-                  controller.setForcedRole(role);
-                  ref
-                      .read(sessionControllerProvider.notifier)
-                      .overrideRole(role);
-                },
-              ),
-          ],
-        ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
           title: AppStrings.demoLastFmTitle,
           rows: <SettingsRow>[
             SettingsRow.navigable(

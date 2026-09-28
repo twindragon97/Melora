@@ -4,7 +4,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/lastfm.dart';
-import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
 
 void main() {
@@ -20,21 +19,12 @@ void main() {
 
   test('el estado inicial no fuerza nada', () {
     final UiFlagsState state = container.read(uiFlagsControllerProvider);
-    expect(state.forcedRole, isNull);
     expect(state.forcedLastFmState, isNull);
     expect(state.forcedReadiness, isNull);
     expect(state.homeState, SectionLoadState.normal);
     expect(state.searchState, SectionLoadState.normal);
     expect(state.libraryState, SectionLoadState.normal);
     expect(state.downloadsState, SectionLoadState.normal);
-  });
-
-  test('fijar y limpiar el rol forzado', () {
-    controller().setForcedRole(Role.listener);
-    expect(container.read(uiFlagsControllerProvider).forcedRole, Role.listener);
-
-    controller().clearForcedRole();
-    expect(container.read(uiFlagsControllerProvider).forcedRole, isNull);
   });
 
   test('fijar y limpiar el estado de Last.fm forzado', () {
@@ -73,7 +63,6 @@ void main() {
   });
 
   test('resetAll limpia todos los interruptores a la vez', () {
-    controller().setForcedRole(Role.admin);
     controller().setForcedLastFmState(LastFmLinkState.error);
     controller().setForcedReadiness(PersonalizationReadiness.ready);
     controller().setHomeState(SectionLoadState.error);

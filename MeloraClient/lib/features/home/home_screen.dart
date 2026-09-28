@@ -556,9 +556,7 @@ List<TrackListItem> _buildItems(WidgetRef ref, List<String> trackIds) {
       .buildTrackListItems(
         trackIds: trackIds,
         viewerUserId: session.user?.id ?? '',
-        viewerPermissions: session.permissions.isEmpty
-            ? rolePermissions[Role.listener]!
-            : session.permissions,
+        viewerPermissions: session.permissions,
         likedTrackIds: library.likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,

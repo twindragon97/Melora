@@ -150,7 +150,7 @@ class CatalogController extends Notifier<CatalogState> {
     PlaybackState nowPlayingState = PlaybackState.idle,
   }) {
     final bool viewerCanSeeGlobalQueue = viewerPermissions.contains(
-      Permission.downloadsManage,
+      Permission.downloadsQueueRead,
     );
 
     final List<TrackListItem> items = <TrackListItem>[];

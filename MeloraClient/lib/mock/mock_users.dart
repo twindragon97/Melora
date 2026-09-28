@@ -9,6 +9,7 @@ import 'mock_clock.dart';
 
 import '../domain/session.dart';
 import '../domain/user.dart';
+import 'mock_permissions.dart';
 
 final User joel = User(
   id: 'user-joel',
@@ -16,7 +17,7 @@ final User joel = User(
   displayName: 'Joel',
   email: 'joel@melora.io',
   role: Role.owner,
-  permissions: rolePermissions[Role.owner]!,
+  permissions: mockRolePermissions[Role.owner]!,
   avatarArtworkId: null,
   memberSince: MockClock.daysAgo(420),
   // Contador de la biblioteca DEL USUARIO (`D-03`), no de la instancia:
@@ -31,7 +32,7 @@ final User marta = User(
   displayName: 'Marta',
   email: 'marta@melora.io',
   role: Role.admin,
-  permissions: rolePermissions[Role.admin]!,
+  permissions: mockRolePermissions[Role.admin]!,
   avatarArtworkId: null,
   memberSince: MockClock.daysAgo(300),
   trackCount: 342,
@@ -43,7 +44,7 @@ final User luis = User(
   displayName: 'Luis',
   email: 'luis@melora.io',
   role: Role.listener,
-  permissions: rolePermissions[Role.listener]!,
+  permissions: mockRolePermissions[Role.listener]!,
   avatarArtworkId: null,
   memberSince: MockClock.daysAgo(120),
   trackCount: 12,

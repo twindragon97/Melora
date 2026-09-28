@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/mock/mock_permissions.dart';
 import 'package:melora_client/state/catalog_controller.dart';
 
 void main() {
@@ -26,7 +27,7 @@ void main() {
   CatalogSearchResults searchAsJoel(String query) => controller().searchTracks(
     query,
     viewerUserId: 'user-joel',
-    viewerPermissions: rolePermissions[Role.listener]!,
+    viewerPermissions: mockRolePermissions[Role.listener]!,
     likedTrackIds: const <String>{},
   );
 
@@ -98,7 +99,7 @@ void main() {
         final CatalogSearchResults results = controller().searchTracks(
           'fade to black',
           viewerUserId: 'user-joel',
-          viewerPermissions: rolePermissions[Role.admin]!,
+          viewerPermissions: mockRolePermissions[Role.admin]!,
           likedTrackIds: const <String>{},
         );
         final TrackListItem item = results.notOnYourServerYet.firstWhere(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/mock/mock_permissions.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/state/catalog_controller.dart';
 
@@ -24,7 +25,7 @@ void main() {
         title: 'Demo',
         trackIds: trackIds,
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
+        viewerPermissions: mockRolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
 

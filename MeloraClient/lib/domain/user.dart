@@ -2,62 +2,114 @@
 /// Flutter en `domain/`.
 library;
 
-/// Rol asignado a un usuario. Es solo una etiqueta administrativa: la UI
-/// nunca compara contra `Role`, siempre consulta [Permission] a través de
-/// `User.permissions.contains(...)`.
-enum Role { owner, admin, listener }
+/// Rol asignado a un usuario. Es **solo una etiqueta para pintar**: ni la
+/// interfaz ni el servidor deciden nada comparando contra `Role` (ADR-0006
+/// §1). Lo que decide es [Permission].
+enum Role {
+  owner('owner'),
+  admin('admin'),
+  listener('listener');
 
-/// Los doce permisos de `m0-client-architecture.md` §5. Cada capacidad de
-/// la app se protege con uno de estos, nunca con una comparación de rol.
-enum Permission {
-  usersRead,
-  usersInvite,
-  usersDisable,
-  downloadsManage,
-  downloadsRequest,
-  serverSettingsRead,
-  serverSettingsWrite,
-  ownerOnly,
-  libraryRead,
-  playlistManageOwn,
-  playbackUse,
-  profileManageOwn,
+  const Role(this.wireValue);
+
+  /// El valor que usa la API. Se fija aquí para que renombrar un miembro de
+  /// Dart no cambie en silencio lo que se compara con el servidor.
+  final String wireValue;
+
+  static Role? fromWire(String value) {
+    for (final Role role in Role.values) {
+      if (role.wireValue == value) {
+        return role;
+      }
+    }
+    return null;
+  }
 }
 
-/// Permisos propios de cualquier usuario autenticado, sin capacidades
-/// administrativas.
-const Set<Permission> _listenerPermissions = <Permission>{
-  Permission.downloadsRequest,
-  Permission.libraryRead,
-  Permission.playlistManageOwn,
-  Permission.playbackUse,
-  Permission.profileManageOwn,
-};
+/// El catálogo de permisos de ADR-0006 §1, **congelado por el contrato de
+/// API**: estos 25 identificadores son los que llegan en `permissions[]` de
+/// `GET /api/v1/me/bootstrap`, y renombrar uno cuesta una mayor de API.
+///
+/// Hasta M4 el cliente tenía su propio catálogo de doce permisos inventados
+/// en M0 (`usersInvite`, `serverSettingsWrite`, `ownerOnly`...), ninguno de
+/// los cuales existe en el ADR. Servía mientras los permisos se los
+/// inventaba la propia app; en cuanto llegan del servidor, un nombre que no
+/// coincide es un permiso que nunca se cumple, y en la interfaz eso se ve
+/// como una función que desaparece sin motivo.
+enum Permission {
+  // Biblioteca y reproducción
+  libraryRead('library.read'),
+  libraryManageOwn('library.manage.own'),
+  playlistsManageOwn('playlists.manage.own'),
+  playbackUse('playback.use'),
+  profileManageOwn('profile.manage.own'),
 
-/// Permisos de administración, sin las capacidades exclusivas del Owner.
-const Set<Permission> _adminPermissions = <Permission>{
-  ..._listenerPermissions,
-  Permission.usersRead,
-  Permission.usersInvite,
-  Permission.usersDisable,
-  Permission.downloadsManage,
-  Permission.serverSettingsRead,
-  Permission.serverSettingsWrite,
-};
+  // Descargas
+  downloadsRequest('downloads.request'),
+  downloadsManageOwn('downloads.manage.own'),
+  downloadsQueueRead('downloads.queue.read'),
+  downloadsQueueManage('downloads.queue.manage'),
+  downloadsSettingsManage('downloads.settings.manage'),
 
-/// Todos los permisos, incluido `ownerOnly`.
-const Set<Permission> _ownerPermissions = <Permission>{
-  ..._adminPermissions,
-  Permission.ownerOnly,
-};
+  // Catálogo y medios
+  catalogCorrect('catalog.correct'),
+  mediaDelete('media.delete'),
 
-/// El rol es un conjunto de permisos, no una jerarquía implícita: este mapa
-/// es la única fuente de verdad de qué permisos trae cada rol.
-const Map<Role, Set<Permission>> rolePermissions = <Role, Set<Permission>>{
-  Role.owner: _ownerPermissions,
-  Role.admin: _adminPermissions,
-  Role.listener: _listenerPermissions,
-};
+  // Usuarios
+  usersRead('users.read'),
+  usersManage('users.manage'),
+  usersDelete('users.delete'),
+  usersRolesAssign('users.roles.assign'),
+  usersRolesAssignAdmin('users.roles.assign.admin'),
+
+  // Invitaciones
+  invitationsManage('invitations.manage'),
+
+  // Servidor
+  serverSettingsRead('server.settings.read'),
+  serverSettingsManage('server.settings.manage'),
+  serverStatusRead('server.status.read'),
+  providersCredentialsManage('providers.credentials.manage'),
+  serverMaintenanceRun('server.maintenance.run'),
+  auditRead('audit.read'),
+
+  // Propietario
+  ownerTransfer('owner.transfer');
+
+  const Permission(this.wireValue);
+
+  final String wireValue;
+
+  /// El permiso con ese identificador, o `null` si no se reconoce.
+  ///
+  /// Devolver `null` en vez de lanzar lo exige ADR-0011 §1: un servidor más
+  /// nuevo puede anunciar permisos que esta versión de la app no conoce, y
+  /// romperse al verlos convertiría cada función añadida en el servidor en
+  /// una actualización obligatoria del cliente.
+  static Permission? fromWire(String value) {
+    for (final Permission permission in Permission.values) {
+      if (permission.wireValue == value) {
+        return permission;
+      }
+    }
+    return null;
+  }
+
+  /// Traduce la lista que llega en `permissions[]`, ignorando lo desconocido.
+  static Set<Permission> setFromWire(Iterable<Object?> values) {
+    final Set<Permission> permissions = <Permission>{};
+    for (final Object? value in values) {
+      if (value is! String) {
+        continue;
+      }
+      final Permission? permission = Permission.fromWire(value);
+      if (permission != null) {
+        permissions.add(permission);
+      }
+    }
+    return permissions;
+  }
+}
 
 /// Un usuario de la instancia de Melora.
 class User {

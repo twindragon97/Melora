@@ -22,7 +22,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
-import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
@@ -205,9 +204,7 @@ class QueueScreen extends ConsumerWidget {
         .buildTrackListItems(
           trackIds: trackIds,
           viewerUserId: session.user?.id ?? '',
-          viewerPermissions: session.permissions.isEmpty
-              ? rolePermissions[Role.listener]!
-              : session.permissions,
+          viewerPermissions: session.permissions,
           likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
           nowPlayingTrackId: playback.currentTrackId,
           nowPlayingState: playback.playbackState,

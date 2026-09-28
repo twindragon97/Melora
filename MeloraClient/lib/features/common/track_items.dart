@@ -5,7 +5,6 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/track_list.dart';
-import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
@@ -23,9 +22,7 @@ List<TrackListItem> watchTrackItems(WidgetRef ref, List<String> trackIds) {
       .buildTrackListItems(
         trackIds: trackIds,
         viewerUserId: session.user?.id ?? '',
-        viewerPermissions: session.permissions.isEmpty
-            ? rolePermissions[Role.listener]!
-            : session.permissions,
+        viewerPermissions: session.permissions,
         likedTrackIds: library.likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,

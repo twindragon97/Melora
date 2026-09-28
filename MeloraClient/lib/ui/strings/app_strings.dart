@@ -272,6 +272,14 @@ abstract final class AppStrings {
   static const String loginSessionEnded =
       'Your session ended. Sign in again.';
 
+  /// M5 §4.4 y §11 P3 (decisión del owner, 2026-09-28): si el servidor no
+  /// puede decir quién eres justo después de un login correcto, **no se
+  /// entra**. Antes la app fingía que eras un oyente y escondía la
+  /// administración sin explicar nada, que es peor: parecía que faltaban
+  /// funciones en vez de que faltaba una respuesta.
+  static const String loginProfileUnavailable =
+      "Signed in, but your profile couldn't be loaded. Try again.";
+
   /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
   /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
   static String loginRateLimitedMessage(int retryAfterSeconds) {

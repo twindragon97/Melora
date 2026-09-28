@@ -4,11 +4,15 @@
 // servidor levantado.
 
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/bootstrap_response.dart';
+import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/data/api/session_management_result.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/mock/mock_permissions.dart';
 
 typedef LoginHandler =
     Future<LoginResult> Function({
@@ -30,6 +34,10 @@ typedef LogoutHandler = Future<void> Function({required String baseUrl});
 
 typedef ListSessionsHandler =
     Future<SessionListResult> Function({required String baseUrl});
+
+typedef BootstrapHandler = Future<BootstrapResult> Function({
+  required String baseUrl,
+});
 
 typedef RevokeSessionHandler =
     Future<RevokeSessionResult> Function({
@@ -65,6 +73,13 @@ Future<SessionListResult> _emptySessionList({required String baseUrl}) async {
   );
 }
 
+/// Bootstrap por defecto: el Owner con **los 25 permisos del catálogo
+/// real**. Antes de M5 las pruebas heredaban los permisos del usuario de
+/// demostración; ahora vienen de donde vienen en producción, que es una
+/// respuesta del servidor.
+Future<BootstrapResult> _ownerBootstrap({required String baseUrl}) async =>
+    BootstrapSuccess(buildBootstrapResponse());
+
 Future<RevokeSessionResult> _succeedingRevokeSession({
   required String baseUrl,
   required String sessionId,
@@ -80,11 +95,13 @@ class FakeAuthRepository implements AuthRepository {
     this._loginHandler, {
     RefreshHandler? refreshHandler,
     LogoutHandler? logoutHandler,
+    BootstrapHandler? bootstrapHandler,
     ListSessionsHandler? listSessionsHandler,
     RevokeSessionHandler? revokeSessionHandler,
     RevokeSessionsHandler? revokeSessionsHandler,
   }) : _refreshHandler = refreshHandler ?? _unexpectedRefresh,
        _logoutHandler = logoutHandler ?? _noopLogout,
+       _bootstrapHandler = bootstrapHandler ?? _ownerBootstrap,
        _listSessionsHandler = listSessionsHandler ?? _emptySessionList,
        _revokeSessionHandler = revokeSessionHandler ?? _succeedingRevokeSession,
        _revokeSessionsHandler =
@@ -93,6 +110,7 @@ class FakeAuthRepository implements AuthRepository {
   final LoginHandler _loginHandler;
   final RefreshHandler _refreshHandler;
   final LogoutHandler _logoutHandler;
+  final BootstrapHandler _bootstrapHandler;
   final ListSessionsHandler _listSessionsHandler;
   final RevokeSessionHandler _revokeSessionHandler;
   final RevokeSessionsHandler _revokeSessionsHandler;
@@ -123,6 +141,10 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> logout({required String baseUrl}) =>
       _logoutHandler(baseUrl: baseUrl);
+
+  @override
+  Future<BootstrapResult> bootstrap({required String baseUrl}) =>
+      _bootstrapHandler(baseUrl: baseUrl);
 
   @override
   Future<SessionListResult> listSessions({required String baseUrl}) =>
@@ -191,8 +213,40 @@ LoginHandler alwaysReturning(LoginResult result) {
 /// identidad de `mock_users.joel`. Para las pruebas que solo necesitan una
 /// sesión iniciada, no el mapeo de resultados del login: se usa como
 /// `authRepositoryProvider.overrideWithValue(alwaysSucceedingAuthRepository())`.
-AuthRepository alwaysSucceedingAuthRepository() {
+AuthRepository alwaysSucceedingAuthRepository({Role role = Role.owner}) {
   return FakeAuthRepository(
     alwaysReturning(LoginSuccess(buildLoginResponse())),
+    bootstrapHandler: ({required String baseUrl}) async =>
+        BootstrapSuccess(buildBootstrapResponse(role: role)),
+  );
+}
+
+
+/// Respuesta de `/me/bootstrap` para pruebas.
+///
+/// Por defecto, el Owner con el catálogo entero. `permissions` se pasa
+/// explícito cuando la prueba quiere comprobar que **con menos permisos se
+/// ve menos**, que es la mitad de M5 que importa.
+BootstrapResponse buildBootstrapResponse({
+  String userId = 'user-joel',
+  String username = 'joel',
+  String displayName = 'Joel',
+  String email = 'joel@melora.io',
+  Role role = Role.owner,
+  Set<Permission>? permissions,
+  int permissionsVersion = 1,
+  Set<String> serverFeatures = const <String>{},
+}) {
+  return BootstrapResponse(
+    user: BootstrapUserResponse(
+      id: userId,
+      username: username,
+      displayName: displayName,
+      email: email,
+      role: role,
+    ),
+    permissions: permissions ?? mockRolePermissions[role]!,
+    permissionsVersion: permissionsVersion,
+    serverFeatures: serverFeatures,
   );
 }

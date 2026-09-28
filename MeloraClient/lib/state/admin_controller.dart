@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/admin.dart';
 import '../domain/download.dart';
 import '../domain/user.dart';
+import '../mock/mock_permissions.dart';
 import '../mock/mock_admin.dart' as mock_admin;
 import '../mock/mock_clock.dart';
 
@@ -245,7 +246,7 @@ class AdminController extends Notifier<AdminState> {
       target.copyWith(
         user: target.user.copyWith(
           role: newRole,
-          permissions: rolePermissions[newRole]!,
+          permissions: mockRolePermissions[newRole]!,
         ),
       ),
     );
@@ -276,13 +277,13 @@ class AdminController extends Notifier<AdminState> {
     final ManagedUser newOwner = target.copyWith(
       user: target.user.copyWith(
         role: Role.owner,
-        permissions: rolePermissions[Role.owner]!,
+        permissions: mockRolePermissions[Role.owner]!,
       ),
     );
     final ManagedUser formerOwner = acting.copyWith(
       user: acting.user.copyWith(
         role: Role.admin,
-        permissions: rolePermissions[Role.admin]!,
+        permissions: mockRolePermissions[Role.admin]!,
       ),
     );
 
@@ -301,7 +302,7 @@ class AdminController extends Notifier<AdminState> {
   }
 
   /// Crea una invitación. La UI ya oculta este control a quien no tenga
-  /// `Permission.usersInvite`; este controlador no repite esa comprobación
+  /// `Permission.invitationsManage`; este controlador no repite esa comprobación
   /// porque no forma parte de las reglas de `D-24` sobre modificar a otros
   /// usuarios.
   Invitation createInvitation({required Role role, String? inviteeEmail}) {

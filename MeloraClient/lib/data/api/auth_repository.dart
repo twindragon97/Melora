@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/layout_resolver.dart';
 import 'api_client.dart';
 import 'login_request.dart';
+import 'bootstrap_response.dart';
+import 'bootstrap_result.dart';
 import 'login_response.dart';
 import 'login_result.dart';
 import 'refresh_request.dart';
@@ -48,6 +50,9 @@ abstract class AuthRepository {
   Future<void> logout({required String baseUrl});
 
   /// `GET /api/v1/me/sessions` (§7.4), autenticado.
+  /// Quién eres y qué puedes hacer, en una sola llamada (M5 §4).
+  Future<BootstrapResult> bootstrap({required String baseUrl});
+
   Future<SessionListResult> listSessions({required String baseUrl});
 
   /// `DELETE /api/v1/me/sessions/{sessionId}` (§7.5), autenticado.
@@ -221,6 +226,28 @@ class DioAuthRepository implements AuthRepository {
   }
 
   String _logoutUrl(String baseUrl) => '${_trim(baseUrl)}/api/v1/auth/logout';
+
+  @override
+  Future<BootstrapResult> bootstrap({required String baseUrl}) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/me/bootstrap',
+      );
+      final Map<String, dynamic>? body = _asJsonMap(response.data);
+      if (body == null) {
+        return const BootstrapFailure();
+      }
+      final BootstrapResponse parsed = BootstrapResponse.fromJson(body);
+      // Un `200` que no trae identidad no es medio bootstrap: es un servidor
+      // que no cumple el contrato, y seguir con él significaría pintar la app
+      // con huecos sin saber de quién son.
+      return parsed.isWellFormed
+          ? BootstrapSuccess(parsed)
+          : const BootstrapFailure();
+    } catch (_) {
+      return const BootstrapFailure();
+    }
+  }
 
   @override
   Future<SessionListResult> listSessions({required String baseUrl}) async {

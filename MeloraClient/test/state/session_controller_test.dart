@@ -1,7 +1,7 @@
 // Pruebas de `SessionController` (bloque B3a): mapeo del handshake real
 // (M2, `docs/specifications/m2-handshake.md` §3.2), `detectSecurity` (D-48),
 // login correcto/incorrecto, `signOut` y gestión de sesiones activas (D-28),
-// `overrideRole`.
+// el panel de demostración (retirado en M5).
 //
 // `connect` habla con `HandshakeRepository`, así que todas estas pruebas le
 // inyectan un doble (`FakeHandshakeRepository`, `test/support/`): nunca
@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/api_error.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
+import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/refresh_response.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
@@ -136,6 +137,7 @@ ProviderContainer _containerWith(
   TokenStore? tokenStore,
   RefreshHandler? refreshHandler,
   LogoutHandler? logoutHandler,
+  BootstrapHandler? bootstrapHandler,
   ListSessionsHandler? sessionsHandler,
   RevokeSessionHandler? revokeSessionHandler,
   RevokeSessionsHandler? revokeSessionsHandler,
@@ -159,6 +161,7 @@ ProviderContainer _containerWith(
               }) async => LoginSuccess(buildLoginResponse()),
           refreshHandler: refreshHandler,
           logoutHandler: logoutHandler,
+          bootstrapHandler: bootstrapHandler,
           listSessionsHandler: sessionsHandler ?? sessionServer.list,
           revokeSessionHandler: revokeSessionHandler ?? sessionServer.revokeOne,
           revokeSessionsHandler:
@@ -1089,26 +1092,6 @@ void main() {
     );
   });
 
-  group('overrideRole (panel M0 demo states)', () {
-    test('recalcula los permisos efectivos desde rolePermissions', () async {
-      await notifier().connect(_serverUrl);
-      await notifier().signIn(
-        username: _username,
-        password: _password,
-        rememberDevice: false,
-      );
-      expect(
-        container.read(sessionControllerProvider).permissions,
-        rolePermissions[Role.owner],
-      );
-
-      notifier().overrideRole(Role.listener);
-
-      final SessionState state = container.read(sessionControllerProvider);
-      expect(state.permissions, rolePermissions[Role.listener]);
-      expect(state.user?.role, Role.listener);
-    });
-  });
 
   group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {
     // El mock ya trae "me gusta" de fábrica, así que la huella no es "está
@@ -1366,5 +1349,125 @@ void main() {
       // contarle.
       expect(c.read(toastControllerProvider).message, isNull);
     });
+  });
+
+  group('§4 los permisos vienen del servidor, no del usuario de demostración', () {
+    test('un oyente entra con siete permisos y ninguno de administración', () async {
+      // Hasta M4, **cualquiera** que iniciara sesión heredaba los permisos
+      // de Owner del usuario de demostración: la app copiaba `mock_users.joel`
+      // y le cambiaba tres campos. No era explotable porque el servidor no
+      // autorizaba nada todavía, pero dejaba de ser inofensivo en cuanto
+      // hubiera un segundo usuario.
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        bootstrapHandler: ({required String baseUrl}) async =>
+            BootstrapSuccess(buildBootstrapResponse(role: Role.listener)),
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.authenticated);
+      expect(state.user?.role, Role.listener);
+      expect(state.permissions, hasLength(7));
+      for (final Permission prohibido in <Permission>[
+        Permission.usersRead,
+        Permission.invitationsManage,
+        Permission.serverSettingsRead,
+        Permission.downloadsQueueRead,
+        Permission.auditRead,
+      ]) {
+        expect(state.permissions.contains(prohibido), isFalse, reason: prohibido.name);
+      }
+    });
+
+    test('la identidad se toma del bootstrap, no de la respuesta del login', () async {
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        bootstrapHandler: ({required String baseUrl}) async => BootstrapSuccess(
+          buildBootstrapResponse(
+            username: 'marta',
+            displayName: 'Marta',
+            email: 'marta@example.test',
+            role: Role.admin,
+          ),
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.user?.username, 'marta');
+      expect(state.user?.email, 'marta@example.test');
+      expect(state.user?.role, Role.admin);
+    });
+
+    test(
+      'si el bootstrap falla no se entra: error visible y sin sesión (P3)',
+      () async {
+        // La decisión del owner del 2026-09-28. La alternativa era adivinar,
+        // y adivinar aquí producía una app que funciona, se ve bien y
+        // esconde media instancia sin explicar por qué -- la misma forma del
+        // fallo de M4.
+        final FakeTokenStore store = FakeTokenStore();
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          tokenStore: store,
+          bootstrapHandler: ({required String baseUrl}) async =>
+              const BootstrapFailure(),
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: true);
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.tokens, isNull);
+        expect(state.permissions, isEmpty);
+        expect(state.errorMessage, AppStrings.loginProfileUnavailable);
+        // Y no se guarda credencial de una sesión en la que no se ha
+        // llegado a entrar.
+        expect(store.hasRefreshToken, isFalse);
+      },
+    );
+
+    test(
+      'un conjunto de permisos vacío es vacío, no "finge que eres oyente"',
+      () async {
+        // Ocho pantallas hacían esa suposición hasta M5. Con permisos de
+        // mentira no se notaba; con permisos reales, convertía un usuario
+        // sin permisos en uno que parece tenerlos.
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          bootstrapHandler: ({required String baseUrl}) async => BootstrapSuccess(
+            buildBootstrapResponse(
+              role: Role.listener,
+              permissions: const <Permission>{},
+            ),
+          ),
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: false);
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authenticated);
+        expect(state.permissions, isEmpty);
+      },
+    );
   });
 }

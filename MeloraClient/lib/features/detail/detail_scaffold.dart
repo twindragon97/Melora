@@ -28,7 +28,6 @@ import '../../domain/artwork.dart';
 import '../../domain/playlist.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
-import '../../domain/user.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
@@ -77,9 +76,7 @@ TrackList buildDetailTrackList(
         artworkId: artworkId,
         trackIds: trackIds,
         viewerUserId: session.user?.id ?? '',
-        viewerPermissions: session.permissions.isEmpty
-            ? rolePermissions[Role.listener]!
-            : session.permissions,
+        viewerPermissions: session.permissions,
         likedTrackIds: library.likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,

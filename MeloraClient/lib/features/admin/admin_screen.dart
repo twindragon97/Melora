@@ -181,7 +181,7 @@ class _UsersView extends ConsumerWidget {
                 ),
             ],
           ),
-        if (session.permissions.contains(Permission.usersInvite))
+        if (session.permissions.contains(Permission.invitationsManage))
           SubPageAction(
             label: AppStrings.adminUsersInvite,
             onPressed: () {

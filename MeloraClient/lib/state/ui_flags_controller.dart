@@ -14,7 +14,6 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/lastfm.dart';
-import '../domain/user.dart';
 
 /// Estado de carga forzable de una sección de pantalla.
 enum SectionLoadState { normal, loading, empty, error }
@@ -22,7 +21,6 @@ enum SectionLoadState { normal, loading, empty, error }
 /// Estado inmutable del panel de demostración.
 class UiFlagsState {
   const UiFlagsState({
-    this.forcedRole,
     this.forcedLastFmState,
     this.forcedReadiness,
     this.homeState = SectionLoadState.normal,
@@ -31,7 +29,6 @@ class UiFlagsState {
     this.downloadsState = SectionLoadState.normal,
   });
 
-  final Role? forcedRole;
   final LastFmLinkState? forcedLastFmState;
   final PersonalizationReadiness? forcedReadiness;
   final SectionLoadState homeState;
@@ -45,7 +42,6 @@ class UiFlagsState {
       return true;
     }
     return other is UiFlagsState &&
-        other.forcedRole == forcedRole &&
         other.forcedLastFmState == forcedLastFmState &&
         other.forcedReadiness == forcedReadiness &&
         other.homeState == homeState &&
@@ -56,7 +52,6 @@ class UiFlagsState {
 
   @override
   int get hashCode => Object.hash(
-    forcedRole,
     forcedLastFmState,
     forcedReadiness,
     homeState,
@@ -66,16 +61,14 @@ class UiFlagsState {
   );
 
   @override
-  String toString() => 'UiFlagsState(forcedRole: $forcedRole)';
+  String toString() => 'UiFlagsState()';
 }
 
 class UiFlagsController extends Notifier<UiFlagsState> {
   @override
   UiFlagsState build() => const UiFlagsState();
 
-  void setForcedRole(Role role) => state = _replace(forcedRole: role);
 
-  void clearForcedRole() => state = _replace(clearRole: true);
 
   void setForcedLastFmState(LastFmLinkState value) =>
       state = _replace(forcedLastFmState: value);
@@ -103,8 +96,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
   void resetAll() => state = const UiFlagsState();
 
   UiFlagsState _replace({
-    bool clearRole = false,
-    Role? forcedRole,
     bool clearLastFmState = false,
     LastFmLinkState? forcedLastFmState,
     bool clearReadiness = false,
@@ -115,7 +106,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
     SectionLoadState? downloadsState,
   }) {
     return UiFlagsState(
-      forcedRole: clearRole ? null : (forcedRole ?? state.forcedRole),
       forcedLastFmState: clearLastFmState
           ? null
           : (forcedLastFmState ?? state.forcedLastFmState),

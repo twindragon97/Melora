@@ -33,7 +33,7 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
 
-Future<ProviderContainer> _signedIn() async {
+Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
@@ -46,7 +46,7 @@ Future<ProviderContainer> _signedIn() async {
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
       ),
       authRepositoryProvider.overrideWithValue(
-        alwaysSucceedingAuthRepository(),
+        alwaysSucceedingAuthRepository(role: role),
       ),
       // M4 paso 8: `signIn` ahora persiste el refresh token en `TokenStore`.
       // Sin este doble, `testWidgets` enruta la llamada real a
@@ -213,10 +213,11 @@ void main() {
   testWidgets('un oyente no ve el bloque de administración del perfil', (
     WidgetTester tester,
   ) async {
-    final ProviderContainer container = await _signedIn();
-    container
-        .read(sessionControllerProvider.notifier)
-        .overrideRole(Role.listener);
+    // Los permisos llegan de `/me/bootstrap`, como en producción. Antes
+    // esta prueba forzaba el rol por detrás con `overrideRole`, que era
+    // andamiaje de M0: comprobaba que la pantalla reacciona a un estado que
+    // la app se inventaba, no al que le manda el servidor.
+    final ProviderContainer container = await _signedIn(role: Role.listener);
     await _pump(tester, container, const ProfileScreen());
     expect(find.text(AppStrings.profileAdminTitle), findsNothing);
   });

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/mock/mock_permissions.dart';
 import 'package:melora_client/state/catalog_controller.dart';
 
 void main() {
@@ -26,7 +27,7 @@ void main() {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-fade-to-black'],
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
+        viewerPermissions: mockRolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
 
@@ -40,7 +41,7 @@ void main() {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-fade-to-black'],
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.admin]!,
+        viewerPermissions: mockRolePermissions[Role.admin]!,
         likedTrackIds: const <String>{},
       );
 
@@ -54,7 +55,7 @@ void main() {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-stairway-to-heaven'],
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
+        viewerPermissions: mockRolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
 
@@ -74,7 +75,7 @@ void main() {
           'track-back-in-black', // available.
         ],
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
+        viewerPermissions: mockRolePermissions[Role.listener]!,
         likedTrackIds: const <String>{},
       );
 
@@ -95,7 +96,7 @@ void main() {
       final List<TrackListItem> items = controller().buildTrackListItems(
         trackIds: const <String>['track-back-in-black'],
         viewerUserId: 'user-joel',
-        viewerPermissions: rolePermissions[Role.listener]!,
+        viewerPermissions: mockRolePermissions[Role.listener]!,
         likedTrackIds: const <String>{'track-back-in-black'},
       );
 
@@ -109,7 +110,7 @@ void main() {
         final List<TrackListItem> items = controller().buildTrackListItems(
           trackIds: const <String>['track-back-in-black', 'track-hells-bells'],
           viewerUserId: 'user-joel',
-          viewerPermissions: rolePermissions[Role.listener]!,
+          viewerPermissions: mockRolePermissions[Role.listener]!,
           likedTrackIds: const <String>{},
           nowPlayingTrackId: 'track-back-in-black',
           nowPlayingState: PlaybackState.playing,
