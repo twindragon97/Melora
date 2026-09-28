@@ -1059,7 +1059,7 @@ Las dos salen de las pruebas del owner sobre la app real, no de un análisis
 previo. Ninguna bloquea M4, que quedó aprobado el 2026-09-28; las dos son
 entrada para M5.
 
-### D-96 · Una sola sesión por dispositivo (pendiente de decisión)
+### D-96 · Una sola sesión por dispositivo (**resuelta el 2026-09-28**)
 
 **Lo que observó el owner.** Su lista de dispositivos mostraba dos entradas del
 mismo PC. La segunda era la sesión que había abierto **sin** marcar "Remember
@@ -1088,11 +1088,15 @@ login. El servidor revoca la sesión anterior del mismo identificador al entrar.
 Da el comportamiento de Discord sin tocar hardware, no sirve para rastrear fuera
 de Melora y se puede tirar reinstalando.
 
-**Lo que implica si se acepta:** columna nueva en `session`, migración, cambio
-aditivo en el contrato del login, y una nota en ADR-0006 y ADR-0017. Por eso no
-entró en M4.
+**Lo que implica:** columna nueva en `session`, migración, cambio aditivo en el
+contrato del login, y una nota en ADR-0006 y ADR-0017. Por eso no entró en M4.
 
-### D-97 · Recordar la dirección del servidor (pendiente de decisión)
+**Decisión del owner (2026-09-28): aceptada la alternativa y entra en M5.** Se
+adelanta a propósito: si el identificador de dispositivo va a existir, es mucho
+más barato introducirlo antes de que haya varios usuarios con sesiones que
+después.
+
+### D-97 · Recordar la dirección del servidor (**resuelta el 2026-09-28**)
 
 **Lo que observó el owner.** Tras entrar **sin** "Remember this device", cerrar
 la app y volver a abrirla, la app no le pidió la contraseña: le pidió **la
@@ -1108,3 +1112,5 @@ servidor **siempre**, al margen de la casilla, y arrancar la pantalla de conexi�
 con ella ya escrita. Afecta al punto 2 de ADR-0017 ("solo el refresh token se
 persiste"), que habría que matizar: lo que ese punto protege es que no se
 persistan **credenciales** de más, no que no se recuerde una URL.
+
+**Decisión del owner (2026-09-28): aceptada y entra en M5.**
