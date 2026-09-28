@@ -39,9 +39,42 @@ siguen vacías de contenido real.
 
 ---
 
-## B. Lo que he ejecutado yo
+## B. Lo que he ejecutado yo (2026-09-28)
 
-<!-- PENDIENTE: se rellena tras ejecutar las puertas de infraestructura. -->
+Contra el stack levantado y, donde se dice, contra tu instancia real.
+
+| # | Qué comprueba | Resultado |
+|---|---|---|
+| 1 | Batería del servidor | **364 pruebas**, sin una sola omisión |
+| 2 | Batería del cliente | **567 pruebas**, `flutter analyze` limpio |
+| 3 | Cliente real contra servidor real | **15 pruebas en vivo**, en cinco ficheros |
+| 4 | **Tu cuenta contra tu servidor** | 25 permisos, rol `owner` |
+| 5 | **La cuenta de oyente contra tu servidor** | 7 permisos y **ninguno de administración**, comprobados uno a uno |
+| 6 | La app con una cuenta de oyente | No recibe ni un permiso administrativo por el camino real, no por un doble |
+| 7 | Dos arranques del mismo aparato | La sesión anterior queda cerrada con motivo `superseded_by_same_device` |
+| 8 | Dos usuarios en el mismo aparato | **No se expulsan**: comprobado que la prueba falla si se quita el usuario de la condición |
+| 9 | Identificador de aparato vacío o larguísimo | Se ignora y se entra igual; no bloquea el login |
+| 10 | La cuenta creada por consola | **Puede iniciar sesión de verdad**: sin eso, el comando produciría usuarios que no entran |
+| 11 | Un segundo Owner por consola | Rechazado por tres vías distintas |
+| 12 | La contraseña en el alta | No aparece en la línea de comandos, ni en el log, ni en ningún mensaje de error |
+| 13 | Lo que devuelve `/me/bootstrap` | Ni hash, ni tokens, ni datos de nadie más; seis campos y ninguno de sobra |
+| 14 | Pedir el bootstrap de otra persona | **Imposible**: el endpoint no acepta ningún identificador |
+| 15 | Una concesión que intenta dar permisos de Owner | Ignorada |
+| 16 | Dos rutas en el mismo camino | Violación detectada por las tres comprobaciones de arquitectura |
+| 17 | Burlar la comprobación de permisos | Cinco intentos, incluido falsificar la procedencia; todos detectados |
+| 18 | El rol que descarga música | No puede ni leer la tabla de permisos |
+| 19 | Tu base real tras la migración | Revisión `0005`, tu Owner intacto |
+
+Los casos 15 a 17 salen de las revisiones de este milestone y estaban rotos:
+se incluyen para que conste que se verificaron después de corregirlos, no solo
+que se arreglaron.
+
+> **Dos revisiones encontraron cinco cosas serias, y una la había dejado yo a
+> medias.** La más grave: se podían registrar dos rutas en el mismo camino y
+> las **tres** comprobaciones de arquitectura daban verde mientras la que de
+> verdad respondía no comprobaba ningún permiso. Es la sexta vez en este
+> proyecto que una de esas comprobaciones aprueba estando ciega. Todas
+> corregidas, con su prueba, antes de pasarte esto.
 
 ---
 
