@@ -1162,18 +1162,33 @@ fuente de datos verdadera en M6:
 | "Similar artists" | No hay fuente de similitud hasta que exista el proveedor o Last.fm. |
 
 **Decisión del owner (2026-09-28): la página de artista de M6 es hero circular +
-nombre + una lista de pistas del artista etiquetada de forma honesta + el grid
-de Albums.**
+nombre + la lista de pistas del artista + el grid de Albums, y nada que no tenga
+dato real detrás.**
 
-- Los oyentes mensuales **desaparecen**, en aplicación directa de D-32.
-- La lista de pistas **no se llama "Top tracks"**, porque no lo son: es un
-  subconjunto del catálogo local sin ningún criterio de popularidad.
-- "Similar artists" **no se dibuja** en M6 y vuelve, con datos reales, en el
-  milestone que traiga su fuente.
+**Corrección sobre la pregunta tal como la planteé (2026-09-28).** Al ir a
+implementarla comprobé el código y **dos de los tres elementos ya estaban
+resueltos en M0**, así que la pregunta era más grande de lo que el trabajo
+real es:
 
-**Desviación consciente del diseño aprobado en M0**, del mismo tipo que
-"Member since" en M5: se anota y se revisa cuando exista el dato, no se rellena
-con un valor plausible.
+- **Los oyentes mensuales ya no existen.** `artist_screen.dart` los retiró en
+  M0 citando D-52 y D-32, y la meta del hero dice "N albums · M songs". No hay
+  nada que quitar.
+- **"Popular" no se dibuja en ninguna parte.** `AppStrings.artistTopTracks`
+  (`'Popular'`) está definida y **no la usa ninguna pantalla**: es la tercera
+  cadena muerta que aparece en este proyecto, después de `profileMemberSince` y
+  `ownerOnly`. Se retira. La lista de pistas del artista no lleva título de
+  sección, así que no promete popularidad alguna.
+- **"Similar artists" ya se oculta sola** cuando la lista viene vacía
+  (`SizedBox.shrink()`), así que un artista real del servidor simplemente no
+  muestra la sección. No hay código que tocar.
+
+**Lo que sí queda por hacer, y no salió en la pregunta:** los dos botones de
+dato privado del hero —**Follow artist** (D-12) y **Save album** (D-18)— sí
+escriben hoy en la biblioteca simulada. Sobre una entidad **real** del servidor
+escribirían un identificador real en un almacén de mentira. Se **deshabilitan**
+sobre datos reales, con la misma regla que los controles de descarga
+(`m6-catalog.md` §6.3), y se habilitan en el milestone que les dé un productor:
+M10 para follow y álbumes guardados.
 
 ### D-100 · Los mocks del cliente mueren pantalla a pantalla, no de golpe (**resuelta el 2026-09-28**)
 

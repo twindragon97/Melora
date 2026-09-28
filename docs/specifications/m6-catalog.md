@@ -306,6 +306,11 @@ funciona.
   andamiaje que borrar después.
 - **Download all** del hero: deshabilitado cuando
   `supports_bulk_download == false`. Misma regla, mismo destino (M14).
+- **Follow artist** (D-12) y **Save album** (D-18): los dos botones de dato
+  privado del hero. Hoy escriben en la biblioteca simulada; sobre una entidad
+  **real** del servidor escribirían un identificador real en un almacén de
+  mentira. Deshabilitados sobre datos reales hasta M10. Sobre las entidades de
+  ejemplo siguen funcionando igual que hoy (D-100).
 
 ### 6.4 Qué mocks se retiran y cuáles no
 
@@ -416,6 +421,15 @@ Tres cosas del diseño de M0 no se pueden llenar con datos verdaderos:
   el grid de **Albums**. Los oyentes mensuales desaparecen, y "Similar
   artists" no se dibuja en M6: vuelve con datos reales en el milestone que los
   traiga.
+
+> **Corrección al implementar (2026-09-28).** Planteé esta pregunta más grande
+> de lo que el trabajo es. Verificado en el código: los oyentes mensuales **ya
+> se retiraron en M0** (`artist_screen.dart`, citando D-52 y D-32), la sección
+> "Similar artists" **ya se oculta sola** con la lista vacía, y el título
+> "Popular" (`AppStrings.artistTopTracks`) **no lo dibuja ninguna pantalla** —
+> es la tercera cadena muerta del proyecto, y se retira. La decisión no cambia;
+> el trabajo que implica es casi nulo. Lo que sí queda es deshabilitar los dos
+> botones de dato privado (§6.3). Registrado así en D-99.
 - **B:** dibujar las secciones vacías con un texto que explique por qué.
 - **C:** dejar la pantalla como en M0, con los datos de ejemplo conviviendo con
   los reales.
