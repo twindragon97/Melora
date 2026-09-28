@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -38,6 +37,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.data.advisory_lock import acquire_owner_bootstrap_lock
 from melora.data.engine import create_app_engine
+from melora.identity.account_rules import (
+    InvalidAccountFieldError,
+    validate_email,
+    validate_username,
+)
 from melora.identity.passwords import (
     Argon2PasswordHasher,
     load_password_hashing_settings,
@@ -57,9 +61,6 @@ OWNER_ACCOUNT_USERNAME_ENV = "MELORA_OWNER_USERNAME"
 OWNER_ACCOUNT_EMAIL_ENV = "MELORA_OWNER_EMAIL"
 OWNER_ACCOUNT_PASSWORD_ENV = "MELORA_OWNER_PASSWORD"
 
-_USERNAME_MAX_LENGTH = 64
-_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
-_EMAIL_MAX_LENGTH = 254
 
 _OWNER_ROLE = "owner"
 _ACTIVE_STATUS = "active"
@@ -100,33 +101,20 @@ def _read_secret(variable_name: str) -> str | None:
 
 
 def _validate_owner_username(username: str) -> None:
-    if not (1 <= len(username) <= _USERNAME_MAX_LENGTH):
-        raise ConfigurationError(
-            f"{OWNER_ACCOUNT_USERNAME_ENV} debe tener entre 1 y "
-            f"{_USERNAME_MAX_LENGTH} caracteres tras recortar espacios."
-        )
-    if not _USERNAME_PATTERN.fullmatch(username):
-        raise ConfigurationError(
-            f"{OWNER_ACCOUNT_USERNAME_ENV} solo admite letras, dígitos, "
-            "`.`, `_` y `-`, sin espacios."
-        )
-    if username.isdigit():
-        raise ConfigurationError(f"{OWNER_ACCOUNT_USERNAME_ENV} no puede ser solo dígitos.")
+    # Las reglas viven en `account_rules` porque el comando de creación de
+    # usuarios (M5) crea cuentas por otro camino y tiene que aplicar
+    # exactamente las mismas. Aquí solo se les antepone de dónde vino el dato.
+    try:
+        validate_username(username)
+    except InvalidAccountFieldError as exc:
+        raise ConfigurationError(f"{OWNER_ACCOUNT_USERNAME_ENV} {exc}") from exc
 
 
 def _validate_owner_email(email: str) -> None:
-    if len(email) > _EMAIL_MAX_LENGTH:
-        raise ConfigurationError(
-            f"{OWNER_ACCOUNT_EMAIL_ENV} supera los {_EMAIL_MAX_LENGTH} caracteres."
-        )
-    if email.count("@") != 1:
-        raise ConfigurationError(f"{OWNER_ACCOUNT_EMAIL_ENV} debe contener exactamente un `@`.")
-    local_part, _, domain_part = email.partition("@")
-    if not local_part or not domain_part:
-        raise ConfigurationError(
-            f"{OWNER_ACCOUNT_EMAIL_ENV} debe tener una parte local y un "
-            "dominio no vacíos."
-        )
+    try:
+        validate_email(email)
+    except InvalidAccountFieldError as exc:
+        raise ConfigurationError(f"{OWNER_ACCOUNT_EMAIL_ENV} {exc}") from exc
 
 
 def _validate_owner_password(password: str) -> None:

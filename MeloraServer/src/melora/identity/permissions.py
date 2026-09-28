@@ -132,6 +132,17 @@ ROLE_PACKAGES: Mapping[Role, frozenset[Permission]] = {
     Role.OWNER: _OWNER_PACKAGE,
 }
 
+#: Los roles que `melora create-user` puede crear (M5 §11, P1). El Owner
+#: queda fuera: nace en el arranque (ADR-0006 §7) y hay como mucho uno,
+#: garantizado por un índice único parcial.
+#:
+#: Vive aquí y no junto al comando porque este módulo solo importa de la
+#: librería estándar, y la CLI la necesita para construir su ayuda. Tenerla en
+#: `user_provisioning` obligaba a importar SQLAlchemy y el hasheo de
+#: contraseñas en cada arranque de `melora worker`, que no usa ninguna de las
+#: dos cosas (la misma clase de fuga que corrigió AT-2b en M1).
+CREATABLE_ROLES: tuple["Role", ...] = (Role.LISTENER, Role.ADMIN)
+
 #: Exclusivos del Owner por ADR-0006 §1 y §2. Se nombran aparte porque la
 #: regla "un Admin no se concede permisos superiores" necesita saber cuáles
 #: son, no solo que el Owner los tenga.
