@@ -134,6 +134,37 @@ matching (M11) y **subirá `normalizer_version`**, que es exactamente para lo
 que ese campo existe. Media normalización repartida en dos módulos sería la
 forma más rápida de acabar con dos implementaciones divergentes.
 
+### 2.2.1 AT-8: `variant_key` no puede seguir al normalizador vigente
+
+Encontrado revisando el primer bloque de M6, y es la trampa más silenciosa de
+este milestone. La fórmula de ADR-0001 §3 aplica `normalize` a `version_label`,
+así que la implementación obvia es llamar a `normalize_title`. Pero
+`normalize_title` **va a cambiar en M11**, y `variant_key` **no puede cambiar
+nunca**: el día que M11 añada la extracción de variante, todas las claves ya
+emitidas para las etiquetas afectadas cambiarían, la misma grabación tendría dos
+identidades de variante y dos jobs que no convergen — sin error, sin aviso, y
+sin ninguna razón para que una prueba de M11 mirase aquí.
+
+Por eso la normalización se publica en **dos nombres**: `normalize_v1`,
+congelada para siempre, y `normalize_title`/`normalize_name`, que apuntan a la
+versión vigente. `variant_key` usa la congelada, y **AT-8** lo comprueba por
+análisis estático del propio fichero.
+
+Estática, y no de comportamiento, por un motivo que merece quedar escrito: el
+primer intento sustituía `normalize_title` en tiempo de ejecución y comprobaba
+que la clave no se movía. **Pasaba igual con el acoplamiento puesto**, porque
+`variant.py` importa el nombre a su propio espacio de módulo y sustituir el
+atributo del módulo de origen no toca la referencia ya copiada. Era la séptima
+comprobación ciega del proyecto, y esta vez la escribí yo, en la misma sesión en
+que cerré el milestone cuya lección era justo esa. Las dos versiones de AT-8 se
+ejecutaron contra el código acoplado: la de comportamiento aprobaba, la estática
+falla con el mensaje correcto.
+
+Decidido también aquí, porque dentro de una clave congelada no se puede decidir
+después: el plegado de caja es **`casefold`**, no `lower` (es lo que usa el
+baseline al que ADR-0001 §4 se compara, `matching-baseline.md` §2.1, y es la
+diferencia entre que "Straße" y "Strasse" sean la misma variante o dos).
+
 ### 2.3 Medios: las tablas existen y se quedan vacías
 
 `audio_asset` y `track_asset` con los campos de ADR-0001 §2.

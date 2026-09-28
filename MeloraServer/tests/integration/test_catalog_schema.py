@@ -1,0 +1,330 @@
+"""Migración `0006_catalog` contra PostgreSQL real (M6 §7 paso 2).
+
+Lo que no se puede fingir con un motor falso: las restricciones `CHECK`, la
+clave primaria de `album_track` (`(album_id, track_id)` + `UNIQUE
+(album_id, disc_no, track_no)`, ver el docstring de la migración) y los
+permisos reales de los tres roles. Mismo estilo que `test_permissions_schema.py`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.platform.config import Settings
+
+_INSUFFICIENT_PRIVILEGE = "42501"
+_CHECK_VIOLATION = "23514"
+_UNIQUE_VIOLATION = "23505"
+
+_CATALOG_TABLES = (
+    "artist",
+    "album",
+    "track",
+    "album_track",
+    "track_artist",
+    "audio_asset",
+    "track_asset",
+    "demo_catalog_row",
+)
+
+
+async def _truncate_catalog_tables(settings: Settings) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    text(
+                        "TRUNCATE demo_catalog_row, track_asset, audio_asset, "
+                        "track_artist, album_track, track, album, artist"
+                    )
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+async def _migrated_database(test_db_env: Settings):
+    await apply_migrations()
+    await _truncate_catalog_tables(test_db_env)
+    yield
+    await _truncate_catalog_tables(test_db_env)
+
+
+async def _insert_artist(connection: AsyncConnection, *, name: str = "Test Artist") -> uuid.UUID:
+    artist_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO artist (id, name, name_normalized, disambiguation, "
+            "normalizer_version, created_at) "
+            "VALUES (:id, :name, :name_normalized, NULL, 1, :now)"
+        ),
+        {
+            "id": artist_id,
+            "name": name,
+            "name_normalized": name.lower(),
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return artist_id
+
+
+async def _insert_album(
+    connection: AsyncConnection, artist_id: uuid.UUID, *, title: str = "Test Album"
+) -> uuid.UUID:
+    album_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+            "release_date, release_type, edition, total_tracks, normalizer_version, created_at) "
+            "VALUES (:id, :title, :title_normalized, :artist_id, :release_date, "
+            "'album', 'standard', NULL, 1, :now)"
+        ),
+        {
+            "id": album_id,
+            "title": title,
+            "title_normalized": title.lower(),
+            "artist_id": artist_id,
+            "release_date": date(2020, 1, 1),
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return album_id
+
+
+async def _insert_track(
+    connection: AsyncConnection, artist_id: uuid.UUID, *, title: str = "Test Track"
+) -> uuid.UUID:
+    track_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+            "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
+            "remaster_year, is_official_audio, variant_key, normalizer_version, "
+            "merged_into_id, created_at) "
+            "VALUES (:id, :title, :title_normalized, :artist_id, 200000, NULL, "
+            "'original', 'explicit', '', NULL, true, :variant_key, 1, NULL, :now)"
+        ),
+        {
+            "id": track_id,
+            "title": title,
+            "title_normalized": title.lower(),
+            "artist_id": artist_id,
+            "variant_key": uuid.uuid4().hex,
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return track_id
+
+
+async def test_las_ocho_tablas_existen(test_db_env: Settings) -> None:
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            for table in _CATALOG_TABLES:
+                exists = await connection.scalar(
+                    text("SELECT to_regclass(:name) IS NOT NULL"), {"name": f"public.{table}"}
+                )
+                assert exists is True, f"falta la tabla {table}"
+    finally:
+        await engine.dispose()
+
+
+async def test_album_track_permite_la_misma_pista_en_dos_albumes(
+    test_db_env: Settings,
+) -> None:
+    """La relación N:M deliberada de ADR-0001 §2: original + recopilatorio."""
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection)
+                original = await _insert_album(connection, artist_id, title="Original")
+                recopilatorio = await _insert_album(connection, artist_id, title="Greatest Hits")
+                track_id = await _insert_track(connection, artist_id)
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album_id, :track_id, 1, 1)"
+                    ),
+                    {"album_id": original, "track_id": track_id},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album_id, :track_id, 1, 5)"
+                    ),
+                    {"album_id": recopilatorio, "track_id": track_id},
+                )
+            count = await connection.scalar(
+                text("SELECT count(*) FROM album_track WHERE track_id = :track_id"),
+                {"track_id": track_id},
+            )
+    finally:
+        await engine.dispose()
+
+    assert count == 2
+
+
+async def test_album_track_no_permite_la_misma_pista_dos_veces_en_el_mismo_album(
+    test_db_env: Settings,
+) -> None:
+    """La clave primaria `(album_id, track_id)`: como mucho una posición por álbum."""
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection)
+                album_id = await _insert_album(connection, artist_id)
+                track_id = await _insert_track(connection, artist_id)
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album_id, :track_id, 1, 1)"
+                    ),
+                    {"album_id": album_id, "track_id": track_id},
+                )
+            with pytest.raises(DBAPIError) as excinfo:
+                async with connection.begin():
+                    await connection.execute(
+                        text(
+                            "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                            "VALUES (:album_id, :track_id, 1, 2)"
+                        ),
+                        {"album_id": album_id, "track_id": track_id},
+                    )
+            assert excinfo.value.orig.sqlstate == _UNIQUE_VIOLATION
+    finally:
+        await engine.dispose()
+
+
+async def test_album_track_no_permite_dos_pistas_en_la_misma_posicion(
+    test_db_env: Settings,
+) -> None:
+    """`UNIQUE (album_id, disc_no, track_no)`: como mucho una pista por posición."""
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection)
+                album_id = await _insert_album(connection, artist_id)
+                primera = await _insert_track(connection, artist_id, title="Primera")
+                segunda = await _insert_track(connection, artist_id, title="Segunda")
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album_id, :track_id, 1, 1)"
+                    ),
+                    {"album_id": album_id, "track_id": primera},
+                )
+            with pytest.raises(DBAPIError) as excinfo:
+                async with connection.begin():
+                    await connection.execute(
+                        text(
+                            "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                            "VALUES (:album_id, :track_id, 1, 1)"
+                        ),
+                        {"album_id": album_id, "track_id": segunda},
+                    )
+            assert excinfo.value.orig.sqlstate == _UNIQUE_VIOLATION
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("release_type", "not_a_real_type"),
+        ("edition", "not_a_real_edition"),
+    ],
+)
+async def test_album_rechaza_enumeraciones_fuera_del_check(
+    test_db_env: Settings, column: str, value: str
+) -> None:
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection)
+            release_type = value if column == "release_type" else "album"
+            edition = value if column == "edition" else "standard"
+            with pytest.raises(DBAPIError) as excinfo:
+                async with connection.begin():
+                    await connection.execute(
+                        text(
+                            "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+                            "release_date, release_type, edition, total_tracks, "
+                            "normalizer_version, created_at) "
+                            "VALUES (:id, 'x', 'x', :artist_id, NULL, :release_type, :edition, "
+                            "NULL, 1, :now)"
+                        ),
+                        {
+                            "id": uuid.uuid4(),
+                            "artist_id": artist_id,
+                            "release_type": release_type,
+                            "edition": edition,
+                            "now": datetime.now(timezone.utc),
+                        },
+                    )
+            assert excinfo.value.orig.sqlstate == _CHECK_VIOLATION
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("table", _CATALOG_TABLES)
+async def test_melora_app_puede_leer_todas_las_tablas_de_catalogo(
+    test_db_env: Settings, table: str
+) -> None:
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(text(f"SELECT count(*) FROM {table}"))
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> None:
+    """M6 §2.4: en M6 el único escritor de catálogo es la semilla, con
+    `melora_owner`. `melora_app` sirve, no siembra.
+    """
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(
+                        text(
+                            "INSERT INTO artist (id, name, name_normalized, disambiguation, "
+                            "normalizer_version, created_at) "
+                            "VALUES (:id, 'x', 'x', NULL, 1, now())"
+                        ),
+                        {"id": uuid.uuid4()},
+                    )
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("table", _CATALOG_TABLES)
+async def test_melora_worker_no_puede_ni_leer_catalogo(
+    test_db_env: Settings, table: str
+) -> None:
+    """ADR-0004 §7.1: en M6 el worker no toca catálogo, ni para leer."""
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text(f"SELECT 1 FROM {table}"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()

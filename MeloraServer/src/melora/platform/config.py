@@ -7,8 +7,10 @@ presente en el entorno del proceso siempre gana sobre el fichero.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 
 from sqlalchemy.engine import URL
@@ -17,6 +19,8 @@ from melora.platform.errors import ConfigurationError
 
 _ENV_FILE_NAME = ".env"
 _ENV_PREFIX = "MELORA_"
+
+_logger = logging.getLogger(__name__)
 
 # Nombres de las variables de contraseña de cada rol. Se exportan para que
 # nadie los vuelva a escribir a mano (F6 de la revisión de M1): un literal
@@ -71,6 +75,58 @@ _DEFAULT_REFRESH_TTL_SESSION_HOURS = 24
 # ese caso, la propia tabla de §5 los fija iguales.
 SESSION_ABSOLUTE_MAX_DAYS_ENV = f"{_ENV_PREFIX}SESSION_ABSOLUTE_MAX_DAYS"
 _DEFAULT_SESSION_ABSOLUTE_MAX_DAYS = 180
+
+# Entorno declarado del proceso (M6 §7 paso 1, `implementation-plan.md` §8
+# guarda 1 de `melora seed --demo-catalog`). Vive aquí y no como un booleano
+# suelto porque el nombre "development"/"production" es lo que aparece en el
+# `.env` que alguien escribe a mano, y un booleano invita a la ambigüedad
+# de qué significa `True`.
+ENVIRONMENT_ENV = f"{_ENV_PREFIX}ENVIRONMENT"
+
+
+class Environment(StrEnum):
+    """Los dos valores reconocidos de `MELORA_ENVIRONMENT`.
+
+    `PRODUCTION` es el valor de reserva de todo lo que no sea exactamente
+    `"development"` (ver `parse_environment`): es el que hace que
+    `melora seed --demo-catalog` se niegue a escribir.
+    """
+
+    DEVELOPMENT = "development"
+    PRODUCTION = "production"
+
+
+def parse_environment(raw: str | None) -> Environment:
+    """`MELORA_ENVIRONMENT` -> `Environment`, sin lanzar nunca por un valor desconocido.
+
+    La comparación es exacta y sensible a mayúsculas: solo la cadena literal
+    `"development"` produce `Environment.DEVELOPMENT`. Cualquier otra cosa
+    -- ausente, cadena vacía, mal escrita, o `"Development"` con mayúscula --
+    se resuelve a `Environment.PRODUCTION`. Es la regla dura de M6 §5.1 guarda
+    1: un `.env` sin esta variable, o con una errata, tiene que comportarse
+    como una instancia real, nunca como un entorno de desarrollo que deja
+    sembrar datos de demostración.
+
+    Deliberadamente no lanza `ConfigurationError` como el resto de este
+    módulo: hacerlo tumbaría un servidor en producción ya en marcha por una
+    errata de configuración con solo reiniciar el proceso, que es justo el
+    accidente que esta función existe para no agravar. En su lugar, un valor
+    no reconocido queda registrado con el nombre de la variable, para que el
+    olvido sea visible sin ser fatal.
+    """
+    if raw == Environment.DEVELOPMENT.value:
+        return Environment.DEVELOPMENT
+    if raw != Environment.PRODUCTION.value:
+        _logger.warning(
+            "%s=%r no es un valor reconocido (%s/%s); se trata como %s.",
+            ENVIRONMENT_ENV,
+            raw,
+            Environment.DEVELOPMENT.value,
+            Environment.PRODUCTION.value,
+            Environment.PRODUCTION.value,
+        )
+    return Environment.PRODUCTION
+
 
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
@@ -234,6 +290,25 @@ class Settings:
     migration_lock_timeout_ms: int
     worker_heartbeat_interval_seconds: float
 
+    # Con valor por defecto y al final a propósito: es el único campo de
+    # `Settings` que ya existía antes de M6 en la práctica (todo `.env` sin
+    # `MELORA_ENVIRONMENT` era, de hecho, indistinguible de producción) y
+    # varias pruebas unitarias construyen `Settings(...)` a mano sin conocer
+    # este campo. Que el propio tipo por defecto sea `PRODUCTION` -- no
+    # `DEVELOPMENT` -- es la misma guarda de `parse_environment` aplicada
+    # también a quien construye `Settings` sin pasar por `load_settings()`.
+    environment: Environment = Environment.PRODUCTION
+
+    @property
+    def is_development(self) -> bool:
+        """Predicado legible en el punto de uso (M6 §5.1 guarda 1).
+
+        `melora seed --demo-catalog` y el registro del subcomando en el
+        parser de la CLI lo consultan en vez de comparar `self.environment`
+        contra `Environment.DEVELOPMENT` en cada sitio.
+        """
+        return self.environment is Environment.DEVELOPMENT
+
     def _database_url(
         self,
         credentials: DatabaseRoleCredentials,
@@ -310,6 +385,7 @@ def load_settings() -> Settings:
         worker_heartbeat_interval_seconds=float(
             _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
         ),
+        environment=parse_environment(os.environ.get(ENVIRONMENT_ENV)),
     )
 
 
