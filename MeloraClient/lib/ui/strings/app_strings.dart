@@ -598,7 +598,6 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String profileTitle = 'Profile';
-  static String profileMemberSince(int year) => 'Listener since $year';
   static const String profileServerCardTitle = 'Your server';
   static String profileServerVersion(String version) => 'Version $version';
   static const String profileEditProfile = 'Edit profile';
@@ -616,8 +615,20 @@ abstract final class AppStrings {
 
   /// Línea bajo el nombre (M:L466). Cuenta lo **del usuario** (`D-03`), no
   /// las pistas de la instancia.
+  /// **Desviación consciente del diseño aprobado**, decidida por el owner el
+  /// 2026-09-28 al probar M5.
+  ///
+  /// El prototipo pone "Listener since 2023" como texto fijo, y así estuvo
+  /// hasta M4. Desde M5, "Listener" es además el nombre de un **rol real**,
+  /// así que un Owner leía "Listener since 2026" en su propio perfil y lo
+  /// entendía como su rol: le pasó al owner a la primera, probando su propio
+  /// producto. La palabra no describía nada en 2023; hoy describe algo falso.
+  ///
+  /// "Member" no colisiona con ningún rol del catálogo y dice lo mismo que el
+  /// diseño quería decir. Es una palabra, no un rediseño: la fila, su sitio y
+  /// su forma no cambian.
   static String profileMeta(int year, int likedCount) =>
-      'Listener since $year · '
+      'Member since $year · '
       '${likedCount == 1 ? '1 liked song' : '$likedCount liked songs'}';
   static const String profileOnline = 'Online';
   static const String profileStatTracks = 'tracks';

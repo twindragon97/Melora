@@ -7,7 +7,13 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 void main() {
   test('los textos interpolados conservan su variable', () {
-    expect(AppStrings.profileMemberSince(2023), 'Listener since 2023');
+    // `profileMeta` es la que se pinta de verdad. Había además una
+    // `profileMemberSince` con el mismo texto que no usaba ninguna
+    // pantalla: se retiró en M5 al cambiar la etiqueta, en vez de
+    // arrastrar una cadena muerta con el texto viejo.
+    expect(AppStrings.profileMeta(2023, 12), 'Member since 2023 · 12 liked songs');
+    // Y el singular, que es donde se cuela una 's' de más.
+    expect(AppStrings.profileMeta(2023, 1), 'Member since 2023 · 1 liked song');
     expect(AppStrings.profileServerVersion('1.6.2'), 'Version 1.6.2');
     expect(AppStrings.needsPickConfidenceLabel('High'), 'High match');
     expect(

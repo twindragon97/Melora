@@ -200,10 +200,12 @@ identificador, que no dice nada de tu máquina y desaparece si reinstalas.
 real de alta de tu cuenta**, no uno inventado. Antes salía el del usuario de
 ejemplo.
 
-**Ojo con esa etiqueta:** la palabra "Listener" ahí **no es tu rol**. Es texto
-fijo del diseño aprobado, que lo escribe así desde el prototipo. Como desde M5
-"Listener" es además el nombre de un rol de verdad, la etiqueta se ha vuelto
-confusa — lo notaste tú a la primera. Está anotado para decidirlo aparte.
+**La etiqueta cambió el 2026-09-28.** Antes decía "Listener since ####", texto
+fijo del diseño aprobado. Desde M5, "Listener" es además el nombre de un rol de
+verdad, así que un Owner leía su propio perfil y entendía que era oyente — te
+pasó a ti a la primera. Ahora pone **"Member since ####"**, que no colisiona
+con ningún rol y dice lo mismo que el diseño quería decir. Es una palabra: la
+fila, su sitio y su forma no cambian.
 
 **Falla si:** el año no es el de alta de tu cuenta.
 
@@ -276,10 +278,10 @@ enumerarle lo que le falta sería describirle la instancia.
    **quién llega** a esas pantallas, no qué hay dentro.
 5. **El rol del usuario actual no se muestra en ninguna parte.** La interfaz
    aprobada no tiene ese elemento. El servidor ya lo envía y lo usará M24a.
-6. **La etiqueta "Listener since ####" no es tu rol**, aunque lo parezca: es
-   texto fijo del diseño aprobado. Desde M5, "Listener" es además el nombre de
-   un rol de verdad, así que la palabra colisiona. Pendiente de decidir si se
-   cambia.
+6. **La cabecera dice "Member since ####", no "Listener since"**, que es lo
+   que pone el diseño aprobado. Desviación consciente decidida por el owner el
+   2026-09-28: la palabra colisionaba con el nombre de un rol real y él mismo
+   la confundió con el suyo al probar.
 7. **La foto de perfil y el recuento de pistas siguen siendo de ejemplo.** No
    se pintan en ninguna pantalla que dependa de ellos, así que no engañan; la
    fecha de alta, que sí se pinta, ya es la real.
