@@ -1,0 +1,489 @@
+"""Los tres endpoints de catálogo contra PostgreSQL real (M6 §7 paso 5,
+ADR-0011 §8, §10.1, §10.5 y §10.6).
+
+Sigue el mismo patrón que `test_me_bootstrap.py` y `test_device_sessions.py`:
+cuenta real, login por HTTP, y la ruta bajo prueba con el token recibido. Las
+filas de catálogo se insertan a mano con el rol `melora_owner` (como
+`test_catalog_queries.py` y `test_catalog_availability.py`), porque la
+semilla de M6 §5 no es parte de este paso y `melora_app` solo tiene `SELECT`
+sobre estas tablas (M6 §2.4).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.identity.permissions import Role
+from melora.identity.user_provisioning import NewUser, create_user
+from melora.interfaces.http.app import create_app
+from melora.platform.config import Settings
+
+_LOGIN_PATH = "/api/v1/auth/login"
+_PASSWORD = "correcaminos-azul-42"
+
+
+async def _truncate_catalog_tables(settings: Settings) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    text(
+                        "TRUNCATE demo_catalog_row, track_asset, audio_asset, "
+                        "track_artist, album_track, track, album, artist"
+                    )
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+async def _migrated_database(test_db_env: Settings):
+    await apply_migrations()
+    await _truncate_catalog_tables(test_db_env)
+    yield
+    await _truncate_catalog_tables(test_db_env)
+
+
+def _client(app: object) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    )
+
+
+async def _cuenta(settings: Settings) -> NewUser:
+    nombre = f"user-{uuid.uuid4().hex[:12]}"
+    nueva = NewUser(
+        username=nombre,
+        email=f"{nombre}@example.test",
+        password=_PASSWORD,
+        role=Role.LISTENER,
+    )
+    await create_user(settings, nueva)
+    return nueva
+
+
+async def _entrar(client: httpx.AsyncClient, cuenta: NewUser) -> str:
+    respuesta = await client.post(
+        _LOGIN_PATH,
+        json={"username": cuenta.username, "password": _PASSWORD, "remember_device": False},
+    )
+    assert respuesta.status_code == 200, respuesta.json().get("code")
+    return respuesta.json()["access_token"]
+
+
+def _cabecera(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+# --- Inserción directa de filas de catálogo (rol `melora_owner`) ------------
+
+
+async def _insert_artist(connection: AsyncConnection, name: str) -> uuid.UUID:
+    artist_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO artist (id, name, name_normalized, disambiguation, "
+            "normalizer_version, created_at) "
+            "VALUES (:id, :name, :name_normalized, NULL, 1, :now)"
+        ),
+        {
+            "id": artist_id,
+            "name": name,
+            "name_normalized": name.lower(),
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return artist_id
+
+
+async def _insert_album(
+    connection: AsyncConnection, artist_id: uuid.UUID, *, title: str
+) -> uuid.UUID:
+    album_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+            "release_date, release_type, edition, total_tracks, normalizer_version, created_at) "
+            "VALUES (:id, :title, :title_normalized, :artist_id, :release_date, "
+            "'album', 'standard', NULL, 1, :now)"
+        ),
+        {
+            "id": album_id,
+            "title": title,
+            "title_normalized": title.lower(),
+            "artist_id": artist_id,
+            "release_date": date(2021, 6, 1),
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return album_id
+
+
+async def _insert_track(
+    connection: AsyncConnection, artist_id: uuid.UUID, *, title: str
+) -> uuid.UUID:
+    track_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+            "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
+            "remaster_year, is_official_audio, variant_key, normalizer_version, "
+            "merged_into_id, created_at) "
+            "VALUES (:id, :title, :title_normalized, :artist_id, 200000, NULL, "
+            "'original', 'explicit', '', NULL, true, :variant_key, 1, NULL, :now)"
+        ),
+        {
+            "id": track_id,
+            "title": title,
+            "title_normalized": title.lower(),
+            "artist_id": artist_id,
+            "variant_key": uuid.uuid4().hex,
+            "now": datetime.now(timezone.utc),
+        },
+    )
+    return track_id
+
+
+async def _link_album_track(
+    connection: AsyncConnection, album_id: uuid.UUID, track_id: uuid.UUID
+) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+            "VALUES (:album_id, :track_id, 1, 1)"
+        ),
+        {"album_id": album_id, "track_id": track_id},
+    )
+
+
+async def _link_track_artist(
+    connection: AsyncConnection, track_id: uuid.UUID, artist_id: uuid.UUID
+) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO track_artist (track_id, artist_id, role, position) "
+            "VALUES (:track_id, :artist_id, 'primary', 0)"
+        ),
+        {"track_id": track_id, "artist_id": artist_id},
+    )
+
+
+async def _insert_available_asset_for(connection: AsyncConnection, track_id: uuid.UUID) -> None:
+    """Un `audio_asset` `available` enlazado a `track_id` (M6 §2.3)."""
+    asset_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO audio_asset (id, content_sha256, storage_ref, byte_size, "
+            "container, codec, bitrate_bps, sample_rate_hz, channels, "
+            "duration_ms_measured, source_kind, source_ref, acquired_at, "
+            "acquired_by_source_id, state) "
+            "VALUES (:id, :sha256, 'ref', 1000, 'm4a', 'aac', 128000, 44100, 2, "
+            "200000, 'youtube_music', 'video-id', :now, NULL, 'available')"
+        ),
+        {"id": asset_id, "sha256": uuid.uuid4().hex, "now": datetime.now(timezone.utc)},
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO track_asset (track_id, asset_id, is_primary, bound_by, bound_at) "
+            "VALUES (:track_id, :asset_id, true, 'auto', :now)"
+        ),
+        {"track_id": track_id, "asset_id": asset_id, "now": datetime.now(timezone.utc)},
+    )
+
+
+async def _seed_album_con_una_pista(
+    test_db_env: Settings, *, con_asset_disponible: bool = False
+) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """Un artista, un álbum y una pista dentro; opcionalmente con audio ya disponible."""
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection, "Artista de Prueba")
+                album_id = await _insert_album(connection, artist_id, title="Álbum de Prueba")
+                track_id = await _insert_track(connection, artist_id, title="Pista de Prueba")
+                await _link_album_track(connection, album_id, track_id)
+                await _link_track_artist(connection, track_id, artist_id)
+                if con_asset_disponible:
+                    await _insert_available_asset_for(connection, track_id)
+    finally:
+        await engine.dispose()
+    return artist_id, album_id, track_id
+
+
+# --- Sesión obligatoria en los tres --------------------------------------
+
+
+async def test_listar_artistas_sin_token_falla_como_cualquier_ruta_autenticada(
+    test_db_env: Settings,
+) -> None:
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        respuesta = await client.get("/api/v1/artists")
+    assert respuesta.status_code == 401
+    assert respuesta.json()["code"].startswith("auth.")
+
+
+async def test_ver_artista_sin_token_falla_como_cualquier_ruta_autenticada(
+    test_db_env: Settings,
+) -> None:
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        respuesta = await client.get(f"/api/v1/artists/{uuid.uuid4()}")
+    assert respuesta.status_code == 401
+    assert respuesta.json()["code"].startswith("auth.")
+
+
+async def test_ver_album_sin_token_falla_como_cualquier_ruta_autenticada(
+    test_db_env: Settings,
+) -> None:
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        respuesta = await client.get(f"/api/v1/albums/{uuid.uuid4()}")
+    assert respuesta.status_code == 401
+    assert respuesta.json()["code"].startswith("auth.")
+
+
+# --- Paginación de artistas, por HTTP ----------------------------------------
+
+
+async def test_paginacion_con_limit_2_visita_cada_artista_una_vez(
+    test_db_env: Settings,
+) -> None:
+    nombres = ["Björk", "ABBA", "Zeta Band", "Muse", "Air"]
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                esperados = {await _insert_artist(connection, nombre) for nombre in nombres}
+    finally:
+        await engine.dispose()
+
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        cabecera = _cabecera(token)
+
+        vistos: list[str] = []
+        cursor: str | None = None
+        paginas = 0
+        ultimo_next_cursor: str | None = "sin-inicializar"
+        while True:
+            parametros: dict[str, object] = {"limit": 2}
+            if cursor is not None:
+                parametros["cursor"] = cursor
+            respuesta = await client.get(
+                "/api/v1/artists", params=parametros, headers=cabecera
+            )
+            assert respuesta.status_code == 200
+            cuerpo = respuesta.json()
+            assert len(cuerpo["items"]) <= 2
+            vistos.extend(item["id"] for item in cuerpo["items"])
+            paginas += 1
+            ultimo_next_cursor = cuerpo["next_cursor"]
+            if ultimo_next_cursor is None:
+                break
+            cursor = ultimo_next_cursor
+            assert paginas <= len(nombres) + 1
+
+    assert {uuid.UUID(v) for v in vistos} == esperados
+    assert len(vistos) == len(set(vistos))
+    assert ultimo_next_cursor is None
+
+
+async def test_un_cursor_manipulado_da_400_no_500(test_db_env: Settings) -> None:
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(
+            "/api/v1/artists",
+            params={"cursor": "no-es-base64url-valido-!!"},
+            headers=_cabecera(token),
+        )
+
+    assert respuesta.status_code == 400
+    cuerpo = respuesta.json()
+    assert cuerpo["status"] == 400
+    assert cuerpo["code"]
+    assert respuesta.headers["content-type"].startswith("application/problem+json")
+
+
+async def test_limit_500_se_recorta_y_no_da_error(test_db_env: Settings) -> None:
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await _insert_artist(connection, "Solo Artist")
+    finally:
+        await engine.dispose()
+
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(
+            "/api/v1/artists", params={"limit": 500}, headers=_cabecera(token)
+        )
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert len(cuerpo["items"]) == 1
+    assert cuerpo["next_cursor"] is None
+
+
+# --- El álbum: forma exacta de `TrackListItem` -------------------------------
+
+
+async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
+    test_db_env: Settings,
+) -> None:
+    _artist_id, album_id, track_id = await _seed_album_con_una_pista(test_db_env)
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+
+    assert cuerpo["artwork"] is None
+    assert cuerpo["track_list"] == {
+        "kind": "album",
+        "id": str(album_id),
+        "supports_bulk_download": False,
+        "revision": None,
+    }
+    assert cuerpo["download_summary"] == {
+        "total": 1,
+        "available": 0,
+        "downloading": 0,
+        "queued": 0,
+        "needs_pick": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
+
+    assert len(cuerpo["items"]) == 1
+    item = cuerpo["items"][0]
+    assert set(item) == {
+        "item_id",
+        "position",
+        "track",
+        "user_state",
+        "availability",
+        "playback_state",
+        "download_progress",
+        "pick_ref",
+        "failure",
+        "available_actions",
+    }
+    # ADR-0011 §10.1: la identidad de la fila es su **posición**, y
+    # explícitamente **no** el `track_id`. Se afirma la desigualdad además de
+    # la forma: publicar el id de la pista aquí funcionaría en un álbum y se
+    # rompería en M9, donde una playlist puede repetir la misma pista.
+    assert item["item_id"] == "1-1"
+    assert item["item_id"] != str(track_id)
+    assert item["position"] == 1
+    assert item["availability"] == "not_available"
+    assert item["playback_state"] == "idle"
+    assert item["download_progress"] is None
+    assert item["pick_ref"] is None
+    assert item["failure"] is None
+    assert item["available_actions"] == []
+    assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+    assert item["track"]["availability"] == "metadata_only"
+    assert item["track"]["artwork"] is None
+    assert item["track"]["album"]["artwork"] is None
+    assert item["track"]["isrc"] is None
+
+
+async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
+    test_db_env: Settings,
+) -> None:
+    _artist_id, album_id, _track_id = await _seed_album_con_una_pista(
+        test_db_env, con_asset_disponible=True
+    )
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    item = respuesta.json()["items"][0]
+    assert item["track"]["availability"] == "available"
+    assert item["availability"] == "available"
+    assert respuesta.json()["download_summary"]["available"] == 1
+
+
+# --- Artista y álbum desconocidos --------------------------------------------
+
+
+async def test_artista_desconocido_da_404_problem_json(test_db_env: Settings) -> None:
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(
+            f"/api/v1/artists/{uuid.uuid4()}", headers=_cabecera(token)
+        )
+
+    assert respuesta.status_code == 404
+    cuerpo = respuesta.json()
+    assert cuerpo["status"] == 404
+    assert cuerpo["code"] == "not_found"
+    assert respuesta.headers["content-type"].startswith("application/problem+json")
+
+
+async def test_album_desconocido_da_404_problem_json(test_db_env: Settings) -> None:
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(
+            f"/api/v1/albums/{uuid.uuid4()}", headers=_cabecera(token)
+        )
+
+    assert respuesta.status_code == 404
+    cuerpo = respuesta.json()
+    assert cuerpo["status"] == 404
+    assert cuerpo["code"] == "not_found"
+    assert respuesta.headers["content-type"].startswith("application/problem+json")
+
+
+# --- Nada que huela a atribución ni a matching (ADR-0011 §8) ----------------
+
+
+async def test_ninguna_respuesta_de_catalogo_menciona_atribucion_ni_matching(
+    test_db_env: Settings,
+) -> None:
+    artist_id, album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        cabecera = _cabecera(token)
+        respuestas = [
+            await client.get("/api/v1/artists", headers=cabecera),
+            await client.get(f"/api/v1/artists/{artist_id}", headers=cabecera),
+            await client.get(f"/api/v1/albums/{album_id}", headers=cabecera),
+        ]
+
+    for respuesta in respuestas:
+        assert respuesta.status_code == 200
+        crudo = respuesta.text
+        assert "requested_by" not in crudo
+        assert "external_identit" not in crudo
+        assert "match" not in crudo

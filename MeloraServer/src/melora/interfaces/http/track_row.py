@@ -1,0 +1,223 @@
+"""Proyección de fila de `TrackList` por usuario (ADR-0011 §10.1-§10.2, §10.5-§10.6).
+
+Vive en `interfaces/http/`, no en `catalog/`, a propósito: ADR-0003 asigna
+esta composición al **read model de `melora-api`, por petición y por
+usuario** (frontera 3), no al módulo Catalog. Catalog solo sabe de metadatos
+y de disponibilidad compartida (`catalog/availability.py`, derivada
+únicamente de `audio_asset`/`track_asset`); no debe aprender nunca nada de
+adquisición en vuelo, picks o intentos fallidos -- eso es Acquisition
+(ADR-0005), y mezclarlo aquí sería exactamente la fuga que la frontera 3
+existe para impedir. Este módulo es el punto donde ambas piezas se combinan
+para un solicitante concreto, y por eso es HTTP/API, no Catalog.
+
+Sin ningún import de FastAPI ni de SQL: es dominio puro sobre los valores que
+el llamador ya resolvió, para que se pueda probar entero sin base de datos
+ni framework web (ADR-0010 §1.4).
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from melora.catalog.availability import TrackAvailability
+from melora.identity.permissions import Permission
+
+
+class RowAvailability(StrEnum):
+    """Los siete valores de `track_list_item.availability` (ADR-0011 §10.2).
+
+    Proyección **por usuario**, derivada y nunca editable -- distinta de
+    `TrackAvailability` (`catalog/availability.py`), que es la compartida e
+    idéntica para todos. `metadata_only`/`available`/`unavailable` no
+    aparecen aquí: son el vocabulario del `track` compartido, no el de la
+    fila.
+    """
+
+    NOT_AVAILABLE = "not_available"
+    MATCHING = "matching"
+    NEEDS_PICK = "needs_pick"
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+    AVAILABLE = "available"
+    FAILED = "failed"
+
+
+class OwnJobPhase(StrEnum):
+    """La fase de un job de adquisición sobre el que el solicitante tiene una
+    solicitud propia **activa** (ADR-0011 §10.2, columna "Se deriva de").
+
+    Los valores coinciden a propósito con los tres `RowAvailability` que
+    representan: quien construye `RowAvailabilityInputs` ya ha proyectado el
+    estado interno de ADR-0005 (`requested`/`resolving` -> `matching`,
+    `queued`/`paused` -> `queued`, `downloading`/`validating` -> `downloading`,
+    revisión de ADR-0011 citada en su cabecera) antes de llegar aquí. Este
+    módulo no interpreta la máquina de estados del job -- eso es Acquisition
+    -- solo aplica la precedencia una vez que ya le llega resuelta.
+    """
+
+    MATCHING = "matching"
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+
+
+@dataclass(frozen=True, slots=True)
+class RowAvailabilityInputs:
+    """Todo lo que exige la escalera de cinco pasos de ADR-0011 §10.2.
+
+    Un registro explícito y no argumentos sueltos: cada campo corresponde a
+    un peldaño distinto de la precedencia, y una prueba tiene que poder
+    rellenar cada uno a mano sin ambigüedad sobre qué representa. En M6 las
+    tres últimas entradas llegan siempre en su valor "ninguna"
+    (`has_own_pending_pick=False`, `own_active_job_phase=None`,
+    `own_last_attempt_failed=False`): no existen todavía el matching (M11)
+    ni la descarga (M13), pero son parámetros reales del contrato, no un
+    hueco que se omite.
+    """
+
+    #: Paso 1: disponibilidad compartida (ADR-0001 §7 / ADR-0011 §8). Nunca
+    #: se deriva de jobs -- eso ya lo garantiza `catalog/availability.py`.
+    shared_availability: TrackAvailability
+
+    #: Paso 2: pick pendiente **del propio solicitante**, de identidad o de
+    #: fuente (ADR-0005 §10, D-33). Nunca el pick de otro usuario.
+    has_own_pending_pick: bool
+
+    #: Paso 3: solicitud propia activa y, si la hay, en qué fase está su job.
+    #: `None` cuando no hay solicitud propia activa -- lo que incluye el
+    #: caso en que exista un job global activo cuyos únicos solicitantes son
+    #: otros usuarios (D-83): esa situación no se representa aquí más que
+    #: por la ausencia de solicitud propia.
+    own_active_job_phase: OwnJobPhase | None
+
+    #: Paso 4: el último intento propio terminó en error, sin asset y sin
+    #: solicitud propia activa (ADR-0011 §10.2, fila `failed`).
+    own_last_attempt_failed: bool
+
+
+def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
+    """La precedencia de cinco pasos de ADR-0011 §10.2, en orden y sin excepciones.
+
+    Es una regla de privacidad, no una conveniencia (D-83): el paso 5 --sin
+    solicitud propia y sin audio, `not_available` sea cual sea el estado
+    global del job-- es lo que impide que un usuario deduzca que otro está
+    descargando algo. Por eso se escribe la escalera entera, evaluada en
+    este orden exacto, y no un atajo que solo produzca el resultado final.
+    """
+    if inputs.shared_availability is TrackAvailability.AVAILABLE:
+        return RowAvailability.AVAILABLE
+    if inputs.has_own_pending_pick:
+        return RowAvailability.NEEDS_PICK
+    if inputs.own_active_job_phase is not None:
+        return RowAvailability(inputs.own_active_job_phase.value)
+    if inputs.own_last_attempt_failed:
+        return RowAvailability.FAILED
+    return RowAvailability.NOT_AVAILABLE
+
+
+#: Acciones que **este servidor puede servir de verdad hoy**. M6 no tiene
+#: ningún `POST` de descarga ni de biblioteca, así que está vacío a
+#: propósito: la tabla de ADR-0011 §10.6 dice que `not_available` ofrece
+#: `download`, pero emitir esa acción cuando el endpoint no existe sería
+#: mentir en el contrato (m6-catalog.md §4, §6.3) y el cliente dibujaría un
+#: botón habilitado sobre nada. M13 añade `"download"` a este conjunto (una
+#: sola línea, el día que `POST /me/downloads` exista); M14 añade las
+#: acciones de bulk. La tabla de abajo (`_ACTIONS_BY_AVAILABILITY`) es el
+#: contrato completo y real; este conjunto es lo único que M6 recorta.
+SERVED_ACTIONS: frozenset[str] = frozenset()
+
+# La tabla íntegra de ADR-0011 §10.6. `matching` no tiene fila en el ADR --a
+# diferencia de los otros seis valores de `RowAvailability`-- así que no
+# ofrece ninguna acción: mientras la resolución está en curso no hay nada
+# que el usuario pueda hacer sobre esa fila todavía.
+_ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
+    RowAvailability.NOT_AVAILABLE: ("download",),
+    RowAvailability.MATCHING: (),
+    RowAvailability.NEEDS_PICK: ("choose_version",),
+    RowAvailability.QUEUED: ("cancel_own_request", "reprioritize_own"),
+    RowAvailability.DOWNLOADING: ("cancel_own_request",),
+    RowAvailability.FAILED: ("try_again",),
+    RowAvailability.AVAILABLE: ("play", "add_to_queue", "like", "add_to_playlist"),
+}
+
+# ADR-0011 §10.6 solo ata un permiso concreto a cuatro acciones: sin
+# `downloads.request` no aparece `download`, y `cancel_own_request` /
+# `reprioritize_own` / `try_again` dependen de `downloads.manage.own`. El
+# resto (`choose_version`, `play`, `add_to_queue`, `like`,
+# `add_to_playlist`) no tiene permiso documentado en el ADR -- su gobierno,
+# si lo necesita, es de los módulos que las sirven de verdad (Acquisition,
+# Playback, Library) y no se inventa aquí. `None` significa "sin permiso
+# adicional exigido por este contrato".
+_ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | None] = {
+    "download": Permission.DOWNLOADS_REQUEST,
+    "cancel_own_request": Permission.DOWNLOADS_MANAGE_OWN,
+    "reprioritize_own": Permission.DOWNLOADS_MANAGE_OWN,
+    "try_again": Permission.DOWNLOADS_MANAGE_OWN,
+    "choose_version": None,
+    "play": None,
+    "add_to_queue": None,
+    "like": None,
+    "add_to_playlist": None,
+}
+
+
+def available_actions(
+    availability: RowAvailability,
+    *,
+    permissions: frozenset[Permission],
+    served_actions: frozenset[str] = SERVED_ACTIONS,
+) -> tuple[str, ...]:
+    """`available_actions[]` de ADR-0011 §10.6: estado + permisos + lo servible.
+
+    Tres filtros en cascada, ninguno opcional: (1) la tabla de estado decide
+    qué acciones *significan* algo para esta fila; (2) `served_actions` --
+    `SERVED_ACTIONS` en producción -- recorta a lo que este servidor puede
+    ejecutar de verdad hoy; (3) `permissions` aplica la regla dura de D-05
+    ("sin `downloads.request` no aparece `download`"). Quitar cualquiera de
+    los tres cambia el contrato: sin (2), M6 mentiría sobre `download`; sin
+    (3), un Listener sin `downloads.request` vería un botón que el `POST`
+    rechazaría con `403`.
+    """
+    required_permission_for = _ACTION_REQUIRED_PERMISSION
+    candidates = _ACTIONS_BY_AVAILABILITY.get(availability, ())
+    return tuple(
+        action
+        for action in candidates
+        if action in served_actions
+        and (
+            (required := required_permission_for.get(action)) is None
+            or required in permissions
+        )
+    )
+
+
+def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:
+    """`TrackListDownloadSummary` de ADR-0011 §10.5, sobre la lista entera.
+
+    Se calcula **sobre la proyección ya enmascarada del usuario** (los
+    `RowAvailability` de cada fila tal como ese usuario los ve), nunca sobre
+    el estado global de los jobs: es la misma regla que hace que D-83 se
+    cumpla en un único punto -- si la fila es correcta, el resumen no puede
+    filtrar, porque no tiene otra fuente (rationale de ADR-0011).
+
+    `matching` no tiene contador propio en v1 (§10.5: "ninguna pantalla lo
+    pide"), igual que `not_available`, que solo suma en `total`.
+
+    `cancelled` siempre vale `0` aquí: es bookkeeping del `BulkDownloadRequest`
+    de M14 ("ítems cuya solicitud en el bulk vigente fue cancelada"), un dato
+    que no existe en `RowAvailability` y que en M6 no tiene ninguna fuente --
+    no hay bulk todavía. El día que exista, esta función necesitará una
+    entrada más; no se puede derivar de la disponibilidad de la fila.
+    """
+    counts = Counter(rows)
+    return {
+        "total": len(rows),
+        "available": counts[RowAvailability.AVAILABLE],
+        "downloading": counts[RowAvailability.DOWNLOADING],
+        "queued": counts[RowAvailability.QUEUED],
+        "needs_pick": counts[RowAvailability.NEEDS_PICK],
+        "failed": counts[RowAvailability.FAILED],
+        "cancelled": 0,
+    }

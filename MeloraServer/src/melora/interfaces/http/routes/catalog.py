@@ -1,0 +1,368 @@
+"""`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`, `GET
+/api/v1/albums/{album_id}` (M6 §4, ADR-0011 §8 y §10.1).
+
+Los tres son **session-only** (`requires_session_only()`): ADR-0006 §1 no
+tiene ningún permiso `catalog.*` en su catálogo congelado de 25, y M6 no
+inventa uno paralelo (m6-catalog.md §4). `AuthenticatedSession` solo sirve
+aquí para exigir sesión -- ninguna de las tres rutas filtra ni personaliza su
+contenido por usuario, y así se queda hasta que exista biblioteca privada
+(M8) o matching (M11).
+
+Traduce HTTP puro: parseo de query/ruta, mapeo de `CatalogStore` (lecturas
+de dominio) y `track_row.py` (proyección por fila) a la forma exacta de
+ADR-0011, y los cuatro errores de dominio a `problem+json`. Ninguna lógica
+de disponibilidad ni de acciones vive aquí -- ambas ya llegan resueltas de
+`catalog/availability.py` y de `track_row.py`.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from melora.catalog.queries import (
+    AlbumDetail,
+    AlbumSummary,
+    AlbumTrack,
+    ArtistDetail,
+    ArtistSummary,
+    CatalogStore,
+    DEFAULT_LIMIT,
+    InvalidCursorError,
+    UnknownAlbumError,
+    UnknownArtistError,
+)
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_session_only
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.track_row import (
+    SERVED_ACTIONS,
+    RowAvailabilityInputs,
+    available_actions,
+    derive_row_availability,
+    download_summary,
+)
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+# Igual que en `routes/me.py` y `routes/sessions.py`: no es parte del
+# contrato, es el margen que esta implementación da tras un fallo de base de
+# datos, y las tres rutas comparten el mismo valor que el resto del servidor.
+_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+
+# En M6 nadie tiene permisos de descarga porque no hay ninguna acción
+# servible (`SERVED_ACTIONS` está vacío): `available_actions()` recorta por
+# `served_actions` antes de mirar permisos, así que el resultado es `()`
+# tanto si aquí hay un permiso real como si no. Pedir los permisos
+# verdaderos del solicitante -- otra consulta más, en cada fila de cada
+# página -- sería trabajo pagado para un resultado que ya está decidido.
+# M13, cuando añada `"download"` a `SERVED_ACTIONS`, es también el momento de
+# resolver los permisos reales aquí (`PermissionStore`, como hace
+# `routes/me.py`).
+_NO_PERMISSIONS: frozenset = frozenset()
+
+
+def _request_id(request: Request) -> str | None:
+    return getattr(request.state, "request_id", None)
+
+
+def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo completar la operación: la base de datos no está disponible.",
+        request_id=request_id,
+        retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
+def _not_found_response(request_id: str | None, detail: str) -> JSONResponse:
+    # Mismo `code` que `routes/sessions.py:_not_found_response` (ADR-0011
+    # §2): un catálogo con id inexistente y una sesión con id inexistente son
+    # el mismo tipo de error de contrato, y no hace falta un segundo nombre.
+    return problem_response(
+        status_code=404,
+        title="No encontrado",
+        code="not_found",
+        detail=detail,
+        request_id=request_id,
+    )
+
+
+def _invalid_cursor_response(request_id: str | None) -> JSONResponse:
+    # Un cursor manipulado es entrada del cliente, no un fallo del servidor
+    # (ADR-0011 §3): `400`, nunca `500` ni un escaneo completo silencioso.
+    return problem_response(
+        status_code=400,
+        title="Solicitud incorrecta",
+        code="validation.invalid_cursor",
+        detail="El cursor de paginación no es válido.",
+        request_id=request_id,
+    )
+
+
+def _format_date(value: date | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+class ListArtistsQuery(BaseModel):
+    """Parámetros de `GET /api/v1/artists` (ADR-0011 §3).
+
+    Sin `le=` en `limit` a propósito: el tope de 200 ya lo aplica
+    `catalog/queries.py:_clamp_limit`, en el dominio. Repetirlo aquí -- con
+    el mismo número o, peor, con uno distinto por descuido -- es la clase de
+    divergencia que una sola fuente de verdad evita.
+    """
+
+    limit: int = Field(default=DEFAULT_LIMIT, ge=1)
+    cursor: str | None = None
+
+
+def _artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
+    return {
+        "id": str(artist.id),
+        "name": artist.name,
+        "disambiguation": artist.disambiguation,
+    }
+
+
+def _album_summary_body(album: AlbumSummary) -> dict[str, object]:
+    return {
+        "id": str(album.id),
+        "title": album.title,
+        "release_date": _format_date(album.release_date),
+        "release_type": album.release_type,
+        "edition": album.edition,
+        "total_tracks": album.total_tracks,
+        # Sin tabla de carátulas en M6 (D-98): el campo existe y viaja
+        # honestamente vacío, igual que en `track.album.artwork` (§8).
+        "artwork": None,
+    }
+
+
+def _artist_detail_body(detail: ArtistDetail) -> dict[str, object]:
+    return {
+        "id": str(detail.id),
+        "name": detail.name,
+        "disambiguation": detail.disambiguation,
+        "albums": [_album_summary_body(album) for album in detail.albums],
+    }
+
+
+def _track_object_body(track: AlbumTrack, album: AlbumDetail) -> dict[str, object]:
+    """El recurso `track` compartido de ADR-0011 §8, idéntico para cualquier
+    usuario que lo pida -- nada de este cuerpo depende del solicitante.
+    """
+    return {
+        "id": str(track.id),
+        "title": track.title,
+        "artists": [
+            {
+                "artist_id": str(artist.artist_id),
+                "name": artist.name,
+                "role": artist.role,
+                "position": artist.position,
+            }
+            for artist in track.artists
+        ],
+        "album": {
+            "album_id": str(album.id),
+            "title": album.title,
+            "artwork": None,
+        },
+        "duration_ms": track.duration_ms,
+        # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
+        "isrc": None,
+        "variant": {
+            "version_type": track.variant.version_type,
+            "explicitness": track.variant.explicitness,
+            "version_label": track.variant.version_label,
+            "remaster_year": track.variant.remaster_year,
+            "is_official_audio": track.variant.is_official_audio,
+        },
+        "variant_key": track.variant_key,
+        "availability": track.availability.value,
+        "artwork": None,
+    }
+
+
+def _track_list_item_body(
+    track: AlbumTrack, album: AlbumDetail, *, position: int
+) -> dict[str, object]:
+    row_inputs = RowAvailabilityInputs(
+        shared_availability=track.availability,
+        # M6 §3.2: las tres últimas entradas de la precedencia valen siempre
+        # "ninguna" -- no existen todavía el matching (M11) ni la descarga
+        # (M13) -- pero se rellenan como parámetros reales, no se omiten.
+        has_own_pending_pick=False,
+        own_active_job_phase=None,
+        own_last_attempt_failed=False,
+    )
+    row_availability = derive_row_availability(row_inputs)
+    actions = available_actions(
+        row_availability, permissions=_NO_PERMISSIONS, served_actions=SERVED_ACTIONS
+    )
+    return {
+        # ADR-0011 §10.1 dice literalmente "posición estable, **no el
+        # track_id**", y se respeta al pie de la letra aunque en un álbum el
+        # id de la pista serviría: `album_track` no tiene clave sustituta y
+        # una grabación aparece a lo sumo una vez por álbum.
+        #
+        # El motivo de la regla se ve en M9. Playlist, mix y liked songs
+        # comparten este mismo tipo de fila, y una playlist **sí** puede
+        # contener dos veces la misma pista. Si M6 publicara
+        # `item_id == track_id`, cualquier cliente que use `item_id` como
+        # clave de fila -- o para deduplicar -- funcionaría durante tres
+        # milestones y se rompería en silencio el día que apareciera la
+        # primera playlist con un duplicado. La posición dentro del álbum es
+        # estable, es la identidad de la fila, y no es el id de nada más.
+        "item_id": f"{track.disc_no}-{track.track_no}",
+        "position": position,
+        "track": _track_object_body(track, album),
+        # Sin biblioteca privada en M6 (D-03, m6-catalog.md §4): nada está
+        # en ella todavía, para nadie.
+        "user_state": {"is_liked": False, "in_library": False, "added_at": None},
+        "availability": row_availability.value,
+        "playback_state": "idle",
+        "download_progress": None,
+        "pick_ref": None,
+        "failure": None,
+        "available_actions": list(actions),
+    }
+
+
+def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
+    items = [
+        _track_list_item_body(track, detail, position=position)
+        for position, track in enumerate(detail.tracks, start=1)
+    ]
+    row_availabilities = [
+        derive_row_availability(
+            RowAvailabilityInputs(
+                shared_availability=track.availability,
+                has_own_pending_pick=False,
+                own_active_job_phase=None,
+                own_last_attempt_failed=False,
+            )
+        )
+        for track in detail.tracks
+    ]
+    return {
+        "id": str(detail.id),
+        "title": detail.title,
+        "primary_artist_id": str(detail.primary_artist_id),
+        "release_date": _format_date(detail.release_date),
+        "release_type": detail.release_type,
+        "edition": detail.edition,
+        "total_tracks": detail.total_tracks,
+        "artwork": None,
+        "items": items,
+        "track_list": {
+            "kind": "album",
+            "id": str(detail.id),
+            # M14 (§10.8 ADR-0011): la descarga masiva no existe todavía.
+            "supports_bulk_download": False,
+            "revision": None,
+        },
+        "download_summary": download_summary(row_availabilities),
+    }
+
+
+def build_catalog_router(catalog_store: CatalogStore) -> APIRouter:
+    router = APIRouter()
+
+    @router.get(
+        "/api/v1/artists",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def list_artists(
+        request: Request,
+        params: Annotated[ListArtistsQuery, Query()],
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        try:
+            page = await catalog_store.list_artists(limit=params.limit, cursor=params.cursor)
+        except InvalidCursorError:
+            return _invalid_cursor_response(request_id)
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.artists.list: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "items": [_artist_summary_body(artist) for artist in page.items],
+                "next_cursor": page.next_cursor,
+            },
+        )
+
+    @router.get(
+        "/api/v1/artists/{artist_id}",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def get_artist(
+        artist_id: UUID,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        try:
+            detail = await catalog_store.get_artist_with_albums(artist_id)
+        except UnknownArtistError:
+            return _not_found_response(
+                request_id, "No existe un artista con ese identificador."
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.artist.get: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(status_code=200, content=_artist_detail_body(detail))
+
+    @router.get(
+        "/api/v1/albums/{album_id}",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def get_album(
+        album_id: UUID,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        try:
+            detail = await catalog_store.get_album_with_tracks(album_id)
+        except UnknownAlbumError:
+            return _not_found_response(
+                request_id, "No existe un álbum con ese identificador."
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.album.get: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(status_code=200, content=_album_detail_body(detail))
+
+    return router

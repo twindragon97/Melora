@@ -5,12 +5,15 @@ Los routers son `/healthz`, el handshake público `GET /api/v1/server`
 §3), `POST /api/v1/auth/refresh` (M4 §4 y §7.2) y, desde el paso 5 de M4 §9,
 `POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
 `DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
-(M4 §6-7.5). Los tres primeros están en la lista pública cerrada y no exigen
-sesión; los cinco últimos sí -- AT-6 (`session_enforcement.py`) falla la build
-si a alguno se le olvida `require_session`. AT-1..AT-3 (confinamiento de
-importaciones) están en `tests/architecture/`; AT-4 (declaración de capacidad
-por ruta) y AT-6 se aplican aquí mismo, al construir la aplicación, además de
-en sus propias pruebas.
+(M4 §6-7.5), y desde M6 §7 paso 5 los tres de navegación de catálogo
+(`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`,
+`GET /api/v1/albums/{album_id}`, `routes/catalog.py`). Los tres primeros
+están en la lista pública cerrada y no exigen sesión; todos los demás sí --
+AT-6 (`session_enforcement.py`) falla la build si a alguno se le olvida
+`require_session`. AT-1..AT-3 (confinamiento de importaciones) están en
+`tests/architecture/`; AT-4 (declaración de capacidad por ruta) y AT-6 se
+aplican aquí mismo, al construir la aplicación, además de en sus propias
+pruebas.
 
 **Numeración**: esta comprobación es **AT-6**. La especificación de M4 la
 llamó "AT-5", pero ADR-0010 §1.5 ya tenía ese número asignado a otra prueba
@@ -32,6 +35,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.queries import CatalogStore
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
@@ -47,6 +51,7 @@ from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
+from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
@@ -216,6 +221,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     session_service = _build_session_service(app_engine)
     permission_store = PermissionStore(app_engine)
     profile_reader = ProfileReader(app_engine)
+    # `melora_app` solo tiene `SELECT` sobre catálogo y medios (M6 §2.4): un
+    # motor compartido con el resto de servicios de este proceso, igual que
+    # ellos (ver el docstring de `_build_login_service`).
+    catalog_store = CatalogStore(app_engine)
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
     # no tiene nada específico de refresh salvo el nombre): aquí la clave es
@@ -228,6 +237,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
+    app.include_router(build_catalog_router(catalog_store))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.

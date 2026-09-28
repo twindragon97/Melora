@@ -1,0 +1,292 @@
+"""`interfaces/http/track_row.py`: proyección de fila por usuario (M6 §7 paso 4,
+ADR-0011 §10.2, §10.5, §10.6).
+
+Dominio puro -- sin FastAPI ni SQL -- así que se prueba entero aquí, sin
+PostgreSQL. Cubre los siete resultados de la precedencia y su orden, la
+tabla de `available_actions[]` recortada por lo servible y por permisos, y
+`download_summary` sobre la proyección ya enmascarada.
+"""
+
+from __future__ import annotations
+
+from melora.catalog.availability import TrackAvailability
+from melora.identity.permissions import Permission
+from melora.interfaces.http import track_row
+from melora.interfaces.http.track_row import (
+    OwnJobPhase,
+    RowAvailability,
+    RowAvailabilityInputs,
+    available_actions,
+    derive_row_availability,
+    download_summary,
+)
+
+_NADA = RowAvailabilityInputs(
+    shared_availability=TrackAvailability.METADATA_ONLY,
+    has_own_pending_pick=False,
+    own_active_job_phase=None,
+    own_last_attempt_failed=False,
+)
+
+
+def _con(**cambios: object) -> RowAvailabilityInputs:
+    base = {
+        "shared_availability": _NADA.shared_availability,
+        "has_own_pending_pick": _NADA.has_own_pending_pick,
+        "own_active_job_phase": _NADA.own_active_job_phase,
+        "own_last_attempt_failed": _NADA.own_last_attempt_failed,
+    }
+    base.update(cambios)
+    return RowAvailabilityInputs(**base)
+
+
+# --- Los siete resultados, uno a uno -----------------------------------------
+
+
+def test_metadata_only_sin_nada_propio_es_not_available() -> None:
+    assert derive_row_availability(_NADA) is RowAvailability.NOT_AVAILABLE
+
+
+def test_asset_available_es_available() -> None:
+    entradas = _con(shared_availability=TrackAvailability.AVAILABLE)
+    assert derive_row_availability(entradas) is RowAvailability.AVAILABLE
+
+
+def test_asset_unavailable_sin_nada_propio_es_not_available() -> None:
+    entradas = _con(shared_availability=TrackAvailability.UNAVAILABLE)
+    assert derive_row_availability(entradas) is RowAvailability.NOT_AVAILABLE
+
+
+def test_pick_propio_pendiente_es_needs_pick() -> None:
+    entradas = _con(has_own_pending_pick=True)
+    assert derive_row_availability(entradas) is RowAvailability.NEEDS_PICK
+
+
+def test_solicitud_propia_en_fase_matching_es_matching() -> None:
+    entradas = _con(own_active_job_phase=OwnJobPhase.MATCHING)
+    assert derive_row_availability(entradas) is RowAvailability.MATCHING
+
+
+def test_solicitud_propia_en_fase_queued_es_queued() -> None:
+    entradas = _con(own_active_job_phase=OwnJobPhase.QUEUED)
+    assert derive_row_availability(entradas) is RowAvailability.QUEUED
+
+
+def test_solicitud_propia_en_fase_downloading_es_downloading() -> None:
+    entradas = _con(own_active_job_phase=OwnJobPhase.DOWNLOADING)
+    assert derive_row_availability(entradas) is RowAvailability.DOWNLOADING
+
+
+def test_ultimo_intento_propio_fallido_es_failed() -> None:
+    entradas = _con(own_last_attempt_failed=True)
+    assert derive_row_availability(entradas) is RowAvailability.FAILED
+
+
+# --- El orden de la precedencia, no solo el resultado final -----------------
+
+
+def test_audio_disponible_domina_sobre_una_solicitud_propia_activa() -> None:
+    """Paso 1 antes que el paso 3: tener audio ya listo prevalece aunque el
+    usuario tenga además una solicitud propia activa (por ejemplo, la pidió
+    y otro proceso terminó de traerla mientras tanto).
+    """
+    entradas = _con(
+        shared_availability=TrackAvailability.AVAILABLE,
+        own_active_job_phase=OwnJobPhase.DOWNLOADING,
+    )
+    assert derive_row_availability(entradas) is RowAvailability.AVAILABLE
+
+
+def test_pick_pendiente_domina_sobre_una_solicitud_propia_activa() -> None:
+    """Paso 2 antes que el paso 3."""
+    entradas = _con(has_own_pending_pick=True, own_active_job_phase=OwnJobPhase.QUEUED)
+    assert derive_row_availability(entradas) is RowAvailability.NEEDS_PICK
+
+
+def test_solicitud_propia_activa_domina_sobre_un_fallo_previo() -> None:
+    """Paso 3 antes que el paso 4: un reintento en curso no es un fallo."""
+    entradas = _con(
+        own_active_job_phase=OwnJobPhase.MATCHING, own_last_attempt_failed=True
+    )
+    assert derive_row_availability(entradas) is RowAvailability.MATCHING
+
+
+def test_sin_solicitud_propia_y_sin_audio_es_not_available_pase_lo_que_pase_global() -> None:
+    """D-83, escrito como prueba: esta función no tiene ningún dato del
+    estado global del job -- ni lo recibe -- así que no hay forma de que la
+    precedencia lo filtre. `RowAvailabilityInputs` es la prueba de que la
+    privacidad no depende de que el llamador "se acuerde" de no mirar el
+    job de otro: no hay ningún campo por el que colarlo.
+    """
+    assert derive_row_availability(_NADA) is RowAvailability.NOT_AVAILABLE
+
+
+# --- `available_actions[]` ---------------------------------------------------
+
+
+def test_con_served_actions_vacio_ninguna_fila_ofrece_ninguna_accion() -> None:
+    for disponibilidad in RowAvailability:
+        assert (
+            available_actions(
+                disponibilidad, permissions=frozenset(), served_actions=frozenset()
+            )
+            == ()
+        )
+
+
+def test_con_download_servido_not_available_ofrece_download_si_hay_permiso() -> None:
+    resultado = available_actions(
+        RowAvailability.NOT_AVAILABLE,
+        permissions=frozenset({Permission.DOWNLOADS_REQUEST}),
+        served_actions=frozenset({"download"}),
+    )
+    assert resultado == ("download",)
+
+
+def test_con_download_servido_pero_sin_permiso_no_aparece() -> None:
+    resultado = available_actions(
+        RowAvailability.NOT_AVAILABLE,
+        permissions=frozenset(),
+        served_actions=frozenset({"download"}),
+    )
+    assert resultado == ()
+
+
+def test_matching_no_ofrece_ninguna_accion_aunque_todo_este_servido() -> None:
+    """La tabla de ADR-0011 §10.6 no tiene fila para `matching`."""
+    todas_las_acciones = frozenset(
+        {
+            "download",
+            "cancel_own_request",
+            "reprioritize_own",
+            "choose_version",
+            "try_again",
+            "play",
+            "add_to_queue",
+            "like",
+            "add_to_playlist",
+        }
+    )
+    resultado = available_actions(
+        RowAvailability.MATCHING,
+        permissions=frozenset(Permission),
+        served_actions=todas_las_acciones,
+    )
+    assert resultado == ()
+
+
+def test_queued_exige_downloads_manage_own_para_cancelar_y_reordenar() -> None:
+    servidas = frozenset({"cancel_own_request", "reprioritize_own"})
+    sin_permiso = available_actions(
+        RowAvailability.QUEUED, permissions=frozenset(), served_actions=servidas
+    )
+    con_permiso = available_actions(
+        RowAvailability.QUEUED,
+        permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+        served_actions=servidas,
+    )
+    assert sin_permiso == ()
+    assert con_permiso == ("cancel_own_request", "reprioritize_own")
+
+
+# --- `download_summary` ------------------------------------------------------
+
+
+def test_una_fila_not_available_solo_suma_en_total() -> None:
+    resumen = download_summary([RowAvailability.NOT_AVAILABLE])
+    assert resumen["total"] == 1
+    assert resumen["available"] == 0
+    assert resumen["downloading"] == 0
+    assert resumen["queued"] == 0
+    assert resumen["needs_pick"] == 0
+    assert resumen["failed"] == 0
+    assert resumen["cancelled"] == 0
+
+
+def test_matching_tampoco_tiene_contador_propio() -> None:
+    resumen = download_summary([RowAvailability.MATCHING, RowAvailability.MATCHING])
+    assert resumen["total"] == 2
+    assert sum(v for k, v in resumen.items() if k != "total") == 0
+
+
+def test_resumen_cuenta_cada_estado_con_su_propia_clave() -> None:
+    filas = [
+        RowAvailability.AVAILABLE,
+        RowAvailability.AVAILABLE,
+        RowAvailability.DOWNLOADING,
+        RowAvailability.QUEUED,
+        RowAvailability.NEEDS_PICK,
+        RowAvailability.FAILED,
+        RowAvailability.NOT_AVAILABLE,
+        RowAvailability.MATCHING,
+    ]
+    resumen = download_summary(filas)
+    assert resumen == {
+        "total": 8,
+        "available": 2,
+        "downloading": 1,
+        "queued": 1,
+        "needs_pick": 1,
+        "failed": 1,
+        "cancelled": 0,
+    }
+
+
+def test_lista_vacia_da_todo_a_cero() -> None:
+    resumen = download_summary([])
+    assert resumen == {
+        "total": 0,
+        "available": 0,
+        "downloading": 0,
+        "queued": 0,
+        "needs_pick": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
+
+
+def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> None:
+    """La guarda que hace que M13 y M14 no puedan colarse sin decidir.
+
+    `_ACTION_REQUIRED_PERMISSION` admite `None` como valor legítimo ("este
+    contrato no exige permiso adicional"), y eso es útil pero peligroso: una
+    acción **ausente** del mapa también se comporta como `None` en
+    `available_actions`, porque `.get()` devuelve `None` para lo que no está.
+    Es decir, olvidarse de decidir el permiso de una acción nueva y decidir
+    deliberadamente que no lleva permiso son indistinguibles en tiempo de
+    ejecución.
+
+    Mientras `SERVED_ACTIONS` esté vacío nada de esto se puede explotar --
+    ninguna acción se emite--, pero M13 añade `download` y M14 las de bulk, y
+    ese es exactamente el momento en que un olvido se convierte en un botón
+    sin autorización. Esta prueba obliga a que la entrada exista.
+    """
+    sin_decidir = sorted(
+        action
+        for actions in track_row._ACTIONS_BY_AVAILABILITY.values()
+        for action in actions
+        if action not in track_row._ACTION_REQUIRED_PERMISSION
+    )
+
+    assert not sin_decidir, (
+        "estas acciones de _ACTIONS_BY_AVAILABILITY no tienen entrada en "
+        f"_ACTION_REQUIRED_PERMISSION: {', '.join(sin_decidir)}. Una entrada "
+        "ausente se comporta como `None` sin haberlo decidido nadie."
+    )
+
+
+def test_el_conjunto_servible_no_contiene_acciones_que_la_tabla_no_conozca() -> None:
+    """El recíproco: `SERVED_ACTIONS` no puede anunciar algo que la tabla de
+    estados no sepa ofrecer en ninguna fila. Sería una acción servible que
+    ninguna fila llega a listar, o sea, un endpoint sin puerta de entrada.
+    """
+    conocidas = {
+        action
+        for actions in track_row._ACTIONS_BY_AVAILABILITY.values()
+        for action in actions
+    }
+
+    assert track_row.SERVED_ACTIONS <= conocidas, (
+        "SERVED_ACTIONS contiene acciones que ninguna fila puede ofrecer: "
+        f"{sorted(track_row.SERVED_ACTIONS - conocidas)}"
+    )
