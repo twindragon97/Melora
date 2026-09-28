@@ -19,7 +19,8 @@ from starlette.routing import Host, Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from melora.interfaces.http.app import create_app
-from melora.interfaces.http.capability import requires_capability
+from melora.identity.permissions import Permission
+from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.capability_audit import (
     assert_all_routes_declare_capability,
     find_routes_without_capability,
@@ -71,10 +72,17 @@ def test_at4_detects_a_route_that_forgot_to_declare_its_capability() -> None:
 
 
 def test_at4_accepts_a_route_that_declares_its_capability() -> None:
-    """Con `requires_capability`, la misma ruta deja de ser una violación."""
+    """Con `requires_permission`, la misma ruta deja de ser una violación.
+
+    Desde M5 la declaración es un identificador del catálogo congelado
+    (ADR-0006 §1) y no una cadena inventada, y viene acompañada de la
+    dependencia que lo exige: salen de la misma llamada.
+    """
     router = APIRouter()
 
-    @router.get("/api/v1/library/tracks", **requires_capability("library.read"))
+    @router.get(
+        "/api/v1/library/tracks", **requires_permission(Permission.LIBRARY_READ)
+    )
     async def _covered_route() -> dict[str, str]:  # pragma: no cover - nunca se ejecuta
         return {}
 

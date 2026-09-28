@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
+from melora.interfaces.http.authorization import PermissionDeniedError
 from melora.interfaces.http.authentication import (
     SessionAuthenticationError,
     SessionValidationUnavailableError,
@@ -172,6 +173,31 @@ async def _handle_session_authentication_error(
     )
 
 
+async def _handle_permission_denied(
+    request: Request, exc: PermissionDeniedError
+) -> Response:
+    """M5 §5: autenticado, pero sin el permiso que la ruta exige.
+
+    El `403` **no dice qué permiso falta**. ADR-0006 §2 exige que una
+    denegación no revele de más, y enumerarle a quien no puede ver algo el
+    permiso exacto que le falta es dibujarle el mapa de la instancia: qué
+    existe, cómo se llama y qué tendría que conseguir. El permiso sí va al
+    log, con el `request_id`, que es donde lo necesita el operador.
+    """
+    logger.warning(
+        "authz.denied permiso=%s request_id=%s",
+        exc.permission.value,
+        _request_id(request),
+    )
+    return problem_response(
+        status_code=403,
+        title="Prohibido",
+        code="auth.permission_denied",
+        detail="Tu cuenta no puede hacer esto.",
+        request_id=_request_id(request),
+    )
+
+
 async def _handle_session_validation_unavailable(
     request: Request, exc: SessionValidationUnavailableError
 ) -> Response:
@@ -247,6 +273,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(SessionAuthenticationError, _handle_session_authentication_error)
+    app.add_exception_handler(PermissionDeniedError, _handle_permission_denied)
     app.add_exception_handler(
         SessionValidationUnavailableError, _handle_session_validation_unavailable
     )

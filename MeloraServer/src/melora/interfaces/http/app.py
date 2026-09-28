@@ -41,6 +41,8 @@ from melora.identity.sessions import SessionService
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.identity.permission_store import PermissionStore
+from melora.identity.profile import ProfileReader
 from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
@@ -48,6 +50,7 @@ from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
+from melora.interfaces.http.routes.me import build_me_router
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -211,6 +214,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     session_validator = _build_session_validator(app_engine)
     refresh_service = _build_refresh_service(app_engine)
     session_service = _build_session_service(app_engine)
+    permission_store = PermissionStore(app_engine)
+    profile_reader = ProfileReader(app_engine)
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
     # no tiene nada específico de refresh salvo el nombre): aquí la clave es
@@ -222,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_auth_router(login_service))
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
+    app.include_router(build_me_router(permission_store, profile_reader))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.
@@ -229,6 +235,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_validator = session_validator
     app.state.refresh_service = refresh_service
     app.state.session_service = session_service
+    # Lo lee la guarda de permisos (`authorization.require_permission`),
+    # que es una dependencia genérica y no puede recibirlo por closure
+    # como los demás servicios.
+    app.state.permission_store = permission_store
 
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:

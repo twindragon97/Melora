@@ -44,7 +44,7 @@ from melora.identity.sessions import (
     SessionSummary,
 )
 from melora.interfaces.http.authentication import AuthenticatedSession, require_session
-from melora.interfaces.http.capability import requires_capability
+from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -138,7 +138,7 @@ def build_sessions_router(
         "/api/v1/auth/logout",
         include_in_schema=False,
         status_code=204,
-        **requires_capability("session.logout"),
+        **requires_session_only(),
     )
     async def logout(
         request: Request, session: AuthenticatedSession = Depends(require_session)
@@ -155,7 +155,7 @@ def build_sessions_router(
     @router.get(
         "/api/v1/me/sessions",
         include_in_schema=False,
-        **requires_capability("session.list"),
+        **requires_session_only(),
     )
     async def list_sessions(
         request: Request, session: AuthenticatedSession = Depends(require_session)
@@ -177,7 +177,7 @@ def build_sessions_router(
         "/api/v1/me/sessions/{session_id}",
         include_in_schema=False,
         status_code=204,
-        **requires_capability("session.revoke_one"),
+        **requires_session_only(),
     )
     async def revoke_one_session(
         session_id: UUID,
@@ -210,7 +210,7 @@ def build_sessions_router(
     @router.post(
         "/api/v1/me/sessions/revoke",
         include_in_schema=False,
-        **requires_capability("session.revoke_scope"),
+        **requires_session_only(),
     )
     async def revoke_sessions(
         body: RevokeSessionsRequestBody,
