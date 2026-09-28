@@ -1,6 +1,11 @@
 # M4 — OWNER TEST PACKAGE
 
-Fecha: 2026-09-26 · `M4.status` = `READY_FOR_OWNER_TEST` · `owner_approval` = `PENDING`
+Fecha: 2026-09-26 · Probado por el owner el 2026-09-27 · `M4.status` = `COMPLETE` · `owner_approval` = **`APPROVED`** (2026-09-28)
+
+> En su primera ronda el owner encontró un fallo real: cerrar otra sesión no
+> revocaba nada y hacía desaparecer toda la lista. Corregido, verificado contra
+> el servidor real y vuelto a probar por él. El detalle está en
+> `docs/quality/milestones.md`, en la entrada de M4.
 
 Mismo formato que M2 y M3, partido en dos: los casos de infraestructura los
 ejecuto y te los reporto yo; tu parte es lo que solo tú puedes juzgar usando la

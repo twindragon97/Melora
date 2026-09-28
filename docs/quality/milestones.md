@@ -323,19 +323,22 @@ sobre datos ya inservibles.
 ## M4 — Sesión, refresh rotatorio, "Remember this device" y logout
 
 ```
-status               READY_FOR_OWNER_TEST
-automated_tests      PASS   (295 MeloraServer · 553 MeloraClient · 11 en vivo
-                             cliente↔servidor, en tres ficheros; sin omisiones)
+status               COMPLETE
+automated_tests      PASS   (295 MeloraServer · 556 MeloraClient · 12 en vivo
+                             cliente↔servidor, en cuatro ficheros; sin omisiones)
 code_review          PASS   (dos revisiones, servidor y cliente, las dos con
                              veredicto BLOCK inicial: 1 bloqueante, 1 crítica,
                              1 alta de servidor, 4 altas de cliente, 6 medias
                              y 3 bajas. Todas corregidas o anotadas)
 security_review      PASS   (6 hallazgos: 1 alta -- bypass verificado de AT-6
                              y AT-4 --, 2 medias y 3 bajas)
-manual_acceptance    PENDING  (docs/specifications/m4-owner-test-package.md;
-                             los 16 casos de infraestructura los ejecuté yo,
-                             §B. La parte del owner son seis, en la app.)
-owner_approval       PENDING
+manual_acceptance    PASS   (docs/specifications/m4-owner-test-package.md;
+                             los 17 casos de infraestructura los ejecuté yo,
+                             §B. La parte del owner son seis, en la app.
+                             Ejecutados por el owner el 2026-09-27: encontró
+                             un fallo real, corregido y verificado; repitió
+                             las pruebas el 2026-09-28.)
+owner_approval       APPROVED  (2026-09-28)
 known_issues         1. Sin caché de sesiones en proceso: cada petición
                         autenticada hace una lectura indexada. Decisión
                         medida (§3.3), con disparador de revisión.
@@ -372,6 +375,15 @@ known_issues         1. Sin caché de sesiones en proceso: cada petición
                         de cada sistema operativo (ADR-0017).
                     15. Un solo usuario: el aislamiento multiusuario sigue sin
                         poder probarse.
+                    16. Una sesión abierta **sin** "Remember this device" deja
+                        un fantasma: el cliente la olvida al cerrar la app,
+                        pero el servidor la mantiene sus 24 h y sigue
+                        apareciendo en la lista de dispositivos. Lo notó el
+                        owner al probar. **D-96** propone resolverlo con un
+                        identificador de dispositivo generado por la app.
+                    17. La dirección del servidor se olvida junto con la
+                        credencial, así que sin "recordar" la app vuelve a
+                        pedirla en cada arranque. **D-97**.
 ```
 
 ### El hallazgo que define este milestone (2026-09-26)
@@ -459,6 +471,50 @@ visto en pantalla y cuatro pruebas que no podían fallar:
 7. Las peticiones en cola seguían adelante tras la muerte de la sesión, sin
    token, y cada una repetía el borrado del almacén.
 
+### El fallo que encontró el owner probando (2026-09-27)
+
+Tocó una sesión de su lista para cerrarla, **desaparecieron las dos filas** y en
+el servidor no se revocó nada. Los registros lo dicen entero:
+
+```
+DELETE /api/v1/me/sessions/3d7d6668-... 401 Unauthorized
+```
+
+Un rechazo y **ni un reintento**, mientras los `GET` de al lado muestran el
+patrón sano de `401` seguido de `200`. Ninguna fila de `session` quedó con
+motivo `user_revoked`.
+
+Causa, reproducida contra el servidor real antes de tocar nada: **cada rotación
+sustituye el access token de la sesión**, así que una petición que ya iba de
+camino cuando otra refrescó llega con una credencial que no ha caducado pero ya
+no existe, y el servidor responde `auth.token_invalid`. El interceptor trataba
+cualquier `401` que no fuera `token_expired` como sesión muerta: llamaba a
+`onSessionEnded`, que borra la credencial guardada y vacía la lista. De ahí las
+dos filas desaparecidas sin revocar nada.
+
+Desde el cliente, "tu token caducó" y "tu token no existe" piden lo mismo: un
+refresco. Y refrescar no tapa nada, porque si el refresh token tampoco vale ese
+refresco devuelve `401` y la sesión se da por terminada por el camino correcto.
+`auth.session_revoked` sigue siendo terminal.
+
+**Lo importante no es el defecto, es que estaba avisado.** La auditoría de
+seguridad de este mismo milestone lo señaló como duda de robustez —"puede serlo
+si el interceptor reacciona a `token_invalid` con otro refresco"— y **lo archivé
+porque el auditor no había podido verificarlo**. El owner lo encontró en una
+hora de uso. Una duda de robustez que un auditor no puede verificar hay que
+verificarla, no anotarla.
+
+Se cubre con tres pruebas de doble y una en vivo que **fuerza la rotación por
+fuera del controlador** para dejarlo con el token sustituido: sin ese paso la
+prueba pasa con el defecto dentro, y sin la corrección la revocación devuelve
+`false`. Comprobadas las dos direcciones.
+
+**Efecto colateral del mismo día:** la batería en vivo iniciaba sesión de verdad
+y no cerraba nada, así que llevaba semanas llenando la lista de dispositivos del
+owner de sesiones mías — cuando fue a probar su lista, la mayoría de las filas
+no eran suyas. Ahora cada prueba cierra la suya; comprobado con el recuento
+antes y después.
+
 ### El caso que dejé de comprobar, y que encontró el owner (2026-09-27)
 
 M3 verificaba que la app de Windows compila. **M4 perdió ese caso, justo en el
@@ -491,3 +547,16 @@ Un almacén que no contesta congelaba la app entera. En Windows es improbable;
 en Linux, `libsecret` puede abrir un diálogo y bloquear hasta que alguien lo
 atienda. Cinco segundos, y agotarlos se tratan como "no disponible", que es la
 degradación que ADR-0017 ya había decidido para este caso sin saber que existía.
+
+### Dos decisiones de producto que M4 deja abiertas
+
+Salen de las pruebas del owner, no de un análisis previo, y son entrada para M5:
+
+- **D-96 — una sola sesión por dispositivo.** Su referencia fue Discord.
+  Propuso la dirección MAC; se descartó porque Android e iOS no la dan, porque
+  hay una por interfaz y se aleatoriza por red (produciría *más* duplicados), y
+  porque es un identificador de hardware rastreable que ADR-0006 §5 ya excluye
+  por principio. La alternativa propuesta es un identificador generado por la
+  propia app y guardado en el almacén seguro.
+- **D-97 — recordar la dirección del servidor** al margen de la casilla, porque
+  no es un secreto y olvidarla no protege nada.

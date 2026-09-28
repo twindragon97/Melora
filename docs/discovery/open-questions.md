@@ -1050,3 +1050,61 @@ Repaso de D-01 a D-48 al cerrar el gate. **No se ha encontrado ninguna contradic
 - **No bloqueantes:** UI-Q11, Q12, Q15, Q17, Q22–Q25, Q27–Q29, Q36, Q37, Q46, Q47 (parcial · D-15), Q55, Q56, Q61–Q63, Q66, Q67; DT-Q9 y DT-Q10. DT-Q7 quedó cerrada por ADR-0001 y DT-Q11 por ADR-0003 (fase de arquitectura, 2026-09-12). DT-Q8 está fusionada con UI-Q41 (bloqueante).
 - **Respondidas por evidencia:** UI-Q57.
 - **Cruce con Downtify:** completado (UI-Q39–Q42, Q49, Q51, Q52, Q54, Q57, Q67).
+
+---
+
+## Preguntas abiertas nuevas, levantadas al probar M4 (2026-09-27)
+
+Las dos salen de las pruebas del owner sobre la app real, no de un análisis
+previo. Ninguna bloquea M4, que quedó aprobado el 2026-09-28; las dos son
+entrada para M5.
+
+### D-96 · Una sola sesión por dispositivo (pendiente de decisión)
+
+**Lo que observó el owner.** Su lista de dispositivos mostraba dos entradas del
+mismo PC. La segunda era la sesión que había abierto **sin** marcar "Remember
+this device": al cerrar la app, el cliente la olvida, pero el servidor la
+mantiene viva sus 24 horas (`m4-sessions.md` §5). Queda un fantasma visible,
+inservible e indistinguible de un dispositivo real. Su referencia explícita fue
+Discord: una fila por aparato.
+
+**Propuesta del owner:** registrar la dirección MAC para detectar duplicados.
+**Descartada, con tres motivos:**
+
+1. **No está disponible.** Android la bloquea desde la versión 6 y devuelve un
+   valor constante falso; iOS igual. Justo en las plataformas donde más
+   importaría, no existe.
+2. **Empeoraría el problema que quiere resolver.** Hay una MAC por interfaz
+   —Wi-Fi, cable, VPN— y tanto Windows como Android las aleatorizan por red: un
+   mismo portátil aparecería como varios dispositivos según dónde se conecte.
+3. **Es un identificador de hardware permanente y rastreable entre
+   aplicaciones.** ADR-0006 §5 ya prohíbe IP y geolocalización, y sus
+   derivadas, por exactamente esta razón.
+
+**Alternativa propuesta, pendiente de aprobación:** un **identificador de
+dispositivo generado por la propia app** —un valor aleatorio creado en el primer
+arranque y guardado en el mismo almacén seguro que la credencial—, enviado en el
+login. El servidor revoca la sesión anterior del mismo identificador al entrar.
+Da el comportamiento de Discord sin tocar hardware, no sirve para rastrear fuera
+de Melora y se puede tirar reinstalando.
+
+**Lo que implica si se acepta:** columna nueva en `session`, migración, cambio
+aditivo en el contrato del login, y una nota en ADR-0006 y ADR-0017. Por eso no
+entró en M4.
+
+### D-97 · Recordar la dirección del servidor (pendiente de decisión)
+
+**Lo que observó el owner.** Tras entrar **sin** "Remember this device", cerrar
+la app y volver a abrirla, la app no le pidió la contraseña: le pidió **la
+dirección del servidor**. Hoy la dirección se guarda junto a la credencial, así
+que sin credencial se pierde también.
+
+No es una regresión —es el comportamiento desde M2— pero **la dirección del
+servidor no es un secreto**, y olvidarla no protege nada mientras obliga a
+reescribirla en cada arranque.
+
+**Propuesta, pendiente de aprobación:** persistir la dirección del último
+servidor **siempre**, al margen de la casilla, y arrancar la pantalla de conexión
+con ella ya escrita. Afecta al punto 2 de ADR-0017 ("solo el refresh token se
+persiste"), que habría que matizar: lo que ese punto protege es que no se
+persistan **credenciales** de más, no que no se recuerde una URL.
