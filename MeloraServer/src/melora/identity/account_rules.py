@@ -41,11 +41,15 @@ def validate_username(username: str) -> None:
     sin distinguir mayúsculas (`ux_app_user_username` es sobre
     `lower(username)`), y admitir espacios o caracteres invisibles haría que
     dos cuentas distintas se vieran iguales en pantalla.
+
+    **No recorta.** Quien llama decide si recortar antes: el endpoint HTTP lo
+    hace y el comando de consola también. El mensaje decía "tras recortar
+    espacios" y era mentira -- lo señaló la revisión de M5 --, y una regla
+    que describe mal lo que hace es peor que una regla estricta.
     """
     if not (1 <= len(username) <= USERNAME_MAX_LENGTH):
         raise InvalidAccountFieldError(
-            f"debe tener entre 1 y {USERNAME_MAX_LENGTH} caracteres tras "
-            "recortar espacios."
+            f"debe tener entre 1 y {USERNAME_MAX_LENGTH} caracteres."
         )
     if not _USERNAME_PATTERN.fullmatch(username):
         raise InvalidAccountFieldError(

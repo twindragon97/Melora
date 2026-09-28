@@ -275,3 +275,52 @@ def test_una_denegacion_trae_motivo_y_una_autorizacion_no() -> None:
 
     assert permitido.allowed is True
     assert permitido.reason is None
+
+
+def test_una_concesion_no_puede_dar_un_permiso_exclusivo_del_owner() -> None:
+    """El hallazgo de la auditoría de M5, reproducido y cerrado.
+
+    Una sola fila en `user_permission_grant` convertía a un Listener en dueño
+    del servidor: `owner.transfer` y `users.roles.assign.admin` son
+    exactamente las dos llaves que ADR-0006 §1 y §2 reservan al Owner.
+    `OWNER_ONLY_PERMISSIONS` existía desde el principio y **nadie la
+    consultaba**.
+
+    Hacía falta ya acceso de escritura a la base para llegar ahí -- en M5 no
+    hay ningún escritor y `melora_app` solo tiene `SELECT` --, pero la
+    palanca estaba puesta esperando al primer `INSERT` de M24a.
+    """
+    efectivos = resolve_permissions(
+        Role.LISTENER,
+        [
+            PermissionGrant(Permission.OWNER_TRANSFER, granted=True),
+            PermissionGrant(Permission.USERS_ROLES_ASSIGN_ADMIN, granted=True),
+        ],
+    )
+
+    assert not (efectivos & OWNER_ONLY_PERMISSIONS)
+
+
+def test_un_admin_tampoco_puede_recibirlos_por_concesion() -> None:
+    """"Solo el Owner concede Admin" no vale de nada si un Admin puede
+    concedérselo a sí mismo por la puerta de al lado."""
+    efectivos = resolve_permissions(
+        Role.ADMIN,
+        [PermissionGrant(Permission.USERS_ROLES_ASSIGN_ADMIN, granted=True)],
+    )
+
+    assert Permission.USERS_ROLES_ASSIGN_ADMIN not in efectivos
+
+
+def test_una_concesion_normal_sigue_funcionando() -> None:
+    """La lista blanca no puede convertirse en "ninguna concesión sirve"."""
+    efectivos = resolve_permissions(
+        Role.LISTENER,
+        [PermissionGrant(Permission.DOWNLOADS_QUEUE_READ, granted=True)],
+    )
+
+    assert Permission.DOWNLOADS_QUEUE_READ in efectivos
+
+
+def test_al_owner_no_se_le_quita_nada() -> None:
+    assert resolve_permissions(Role.OWNER) == frozenset(Permission)

@@ -117,7 +117,26 @@ _MAX_DEVICE_ID_LENGTH = 128
 
 _REVOKE_SAME_DEVICE_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
-    "WHERE user_id = :user_id AND device_id = :device_id AND revoked_at IS NULL"
+    "WHERE user_id = :user_id AND device_id = :device_id AND revoked_at IS NULL "
+    "RETURNING id"
+)
+
+# Revocar una sesión son **dos** escrituras, siempre juntas: la sesión y su
+# familia de refresh tokens. `identity/sessions.py` lo declara invariante del
+# módulo y lo centraliza; `identity/refresh.py` replica la misma pareja.
+# Esta era la cuarta revocación del sistema y la única que hacía solo una
+# mitad -- lo encontró la revisión de M5.
+#
+# No era un agujero de acceso: el refresco comprueba que la sesión siga viva
+# y la rechaza igual. Lo que quedaba roto era el **estado**: filas con
+# `status='active'` colgando de sesiones muertas, para siempre, y sin el
+# motivo que explica por qué murieron. Quien confíe luego en `status` como
+# fuente de verdad -- la auditoría de M5b, una limpieza, una consulta de
+# operador -- leería tokens vivos de sesiones que no existen.
+_REVOKE_SAME_DEVICE_FAMILY_SQL = text(
+    "UPDATE refresh_token SET status = 'revoked', revoked_at = :now, "
+    "revoke_reason = :reason "
+    "WHERE session_id = ANY(:session_ids) AND status <> 'revoked'"
 )
 
 
@@ -473,15 +492,26 @@ class LoginService:
                     # entrar, que en un servidor doméstico compartido -- el
                     # caso de uso del producto -- es un fallo de aislamiento
                     # multiusuario, no una molestia.
-                    await connection.execute(
-                        _REVOKE_SAME_DEVICE_SQL,
-                        {
-                            "now": now,
-                            "reason": _REASON_SUPERSEDED_BY_SAME_DEVICE,
-                            "user_id": row["id"],
-                            "device_id": credentials.device_id,
-                        },
-                    )
+                    superseded = (
+                        await connection.execute(
+                            _REVOKE_SAME_DEVICE_SQL,
+                            {
+                                "now": now,
+                                "reason": _REASON_SUPERSEDED_BY_SAME_DEVICE,
+                                "user_id": row["id"],
+                                "device_id": credentials.device_id,
+                            },
+                        )
+                    ).scalars().all()
+                    if superseded:
+                        await connection.execute(
+                            _REVOKE_SAME_DEVICE_FAMILY_SQL,
+                            {
+                                "now": now,
+                                "reason": _REASON_SUPERSEDED_BY_SAME_DEVICE,
+                                "session_ids": list(superseded),
+                            },
+                        )
                 await connection.execute(
                     _INSERT_SESSION_SQL,
                     {

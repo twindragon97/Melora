@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 
 from melora.interfaces.http._route_registry import (
+    DUPLICATE_PATH_REASON,
+    find_duplicate_routes,
     OPAQUE_MOUNT_METHOD,
     OpaqueMount,
     walk_routes,
@@ -85,7 +87,10 @@ def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
     como violación y **eso es lo correcto**: obliga a decidirlo a mano en vez
     de heredar una exención que nadie recuerda.
     """
-    violations: list[UndeclaredRoute] = []
+    violations: list[UndeclaredRoute] = [
+        UndeclaredRoute(method=method, path=path, reason=DUPLICATE_PATH_REASON)
+        for method, path in find_duplicate_routes(app.routes)
+    ]
     for walked in walk_routes(app.routes, prefix=""):
         if isinstance(walked, OpaqueMount):
             violations.append(

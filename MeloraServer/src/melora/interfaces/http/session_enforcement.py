@@ -49,6 +49,8 @@ from typing import Any, Callable
 from fastapi import FastAPI
 
 from melora.interfaces.http._route_registry import (
+    DUPLICATE_PATH_REASON,
+    find_duplicate_routes,
     OPAQUE_MOUNT_METHOD,
     OpaqueMount,
     walk_routes,
@@ -117,7 +119,10 @@ def find_routes_without_session_guard(app: FastAPI) -> list[UnprotectedRoute]:
     `openapi_extra`, se exige `require_session` en el árbol de dependencias
     real de la ruta.
     """
-    violations: list[UnprotectedRoute] = []
+    violations: list[UnprotectedRoute] = [
+        UnprotectedRoute(method=method, path=path, reason=DUPLICATE_PATH_REASON)
+        for method, path in find_duplicate_routes(app.routes)
+    ]
     for walked in walk_routes(app.routes, prefix=""):
         if isinstance(walked, OpaqueMount):
             violations.append(

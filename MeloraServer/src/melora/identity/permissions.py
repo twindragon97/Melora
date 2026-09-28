@@ -150,6 +150,11 @@ OWNER_ONLY_PERMISSIONS: frozenset[Permission] = frozenset(
     {Permission.USERS_ROLES_ASSIGN_ADMIN, Permission.OWNER_TRANSFER}
 )
 
+#: Los identificadores del catálogo, como cadenas. Vive aquí y no repetido en
+#: cada consumidor: había dos copias, y dos copias de "qué nombres son
+#: válidos" es cómo empiezan los desajustes que nadie ve.
+CATALOGUE_VALUES: frozenset[str] = frozenset(p.value for p in Permission)
+
 
 @dataclass(frozen=True, slots=True)
 class PermissionGrant:
@@ -177,13 +182,35 @@ def resolve_permissions(
     guardado hay que reescribirlo en cada usuario al cambiar un paquete, y un
     duplicado que se mantiene a mano se desincroniza en silencio -- dando
     acceso de más o de menos sin producir ningún error.
+
+    Dos precisiones que la auditoría de M5 pidió dejar escritas:
+
+    - "La revocación gana" es cierto **frente al paquete del rol**, no entre
+      filas. Con dos filas del mismo permiso ganaría la última, y la consulta
+      no lleva `ORDER BY`. Hoy es inalcanzable: la clave primaria
+      `(user_id, permission)` impide que existan dos.
+    - **Una concesión nunca otorga un permiso exclusivo del Owner** a quien
+      no lo es. Es la única lista blanca que hay aquí, y hace falta.
     """
     effective = set(ROLE_PACKAGES[role])
     for grant in grants:
-        if grant.granted:
-            effective.add(grant.permission)
-        else:
+        if not grant.granted:
             effective.discard(grant.permission)
+            continue
+        if role is not Role.OWNER and grant.permission in OWNER_ONLY_PERMISSIONS:
+            # Una concesión **no puede** dar lo que solo el Owner tiene
+            # (ADR-0006 §1 y §2). Sin esto, una sola fila en
+            # `user_permission_grant` convertía a un Listener en dueño del
+            # servidor: `owner.transfer` y `users.roles.assign.admin` son
+            # exactamente las dos llaves que el ADR reserva.
+            #
+            # `OWNER_ONLY_PERMISSIONS` existía desde el principio y **nadie
+            # la consultaba**. Lo encontró la auditoría de M5, ejecutándolo.
+            # Hoy hace falta acceso de escritura a la base para llegar aquí
+            # -- `melora_app` solo tiene SELECT y no hay escritor -- pero la
+            # palanca estaba puesta esperando al primer `INSERT` de M24a.
+            continue
+        effective.add(grant.permission)
     return frozenset(effective)
 
 

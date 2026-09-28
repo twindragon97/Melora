@@ -14,9 +14,21 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/server"),
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/refresh"),
-        ("POST", "/api/v1/auth/register"),
-        ("POST", "/api/v1/invitations/preview"),
-        ("GET", "/api/v1/integrations/lastfm/callback"),
         ("GET", "/healthz"),
     }
 )
+
+
+# Los tres caminos que estaban aquí por adelantado -- `/auth/register`,
+# `/invitations/preview` y el callback de Last.fm -- **se retiraron en M5**
+# (§5.4). Los copiaba el ADR y ninguno existe todavía.
+#
+# El problema no era tenerlos de más: era que AT-4 y AT-6 eximen **por
+# pertenencia a esta lista**, así que el día que alguien registrara una ruta
+# en cualquiera de esos caminos habría quedado exenta de declarar capacidad y
+# de exigir sesión, sin que nadie lo decidiera y sin que ninguna comprobación
+# protestara. "Deniega por defecto" debe ser cierto, no una intención.
+#
+# Cada uno vuelve cuando se escriba su endpoint, que es cuando hay alguien
+# que puede decidir si de verdad debe ser público: `/auth/register` e
+# `/invitations/preview` con M24a, y el callback de Last.fm con M21.

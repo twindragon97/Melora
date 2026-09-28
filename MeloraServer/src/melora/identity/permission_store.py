@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.identity.permissions import (
+    CATALOGUE_VALUES,
     Permission,
     PermissionGrant,
     Role,
@@ -96,13 +97,10 @@ class PermissionStore:
             # ignorarla, y concederle algo que no sabemos interpretar sería
             # peor todavía. M24a, que será quien las escriba, tendrá que
             # validarlas al escribirlas.
-            and row["permission"] in _CATALOGUE_VALUES
+            and row["permission"] in CATALOGUE_VALUES
         ]
 
         return EffectivePermissions(
             permissions=resolve_permissions(role, grants),
             version=int(rows[0]["permissions_version"]),
         )
-
-
-_CATALOGUE_VALUES: frozenset[str] = frozenset(p.value for p in Permission)

@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from starlette.routing import Host, Mount, Route
 
 from melora.interfaces.http.app import create_app
+from melora.interfaces.http.public_endpoints import PUBLIC_ENDPOINTS
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.session_enforcement import (
     assert_all_routes_require_session,
@@ -237,3 +238,26 @@ def test_at6_un_host_es_montaje_no_auditable() -> None:
     assert [(v.method, v.path, v.reason) for v in find_routes_without_session_guard(app)] == [
         ("MOUNT", "Host(admin.melora.local)", "montaje_no_auditable")
     ]
+
+
+def test_la_lista_publica_contiene_solo_endpoints_que_existen() -> None:
+    """Fija el conjunto exacto, y por qué es corto.
+
+    AT-4 y AT-6 eximen **por pertenencia** a esta lista. Tres caminos que aún
+    no existen estuvieron ahí por adelantado, copiados del ADR: el día que
+    alguien registrara una ruta en cualquiera de ellos habría quedado exenta
+    de declarar capacidad y de exigir sesión, sin que nadie lo decidiera y
+    sin que ninguna comprobación protestara.
+
+    Esta prueba no comprueba una lista bonita: comprueba que "deniega por
+    defecto" sea cierto. Cada entrada nueva obliga a pasar por aquí, que es
+    donde alguien tiene que decidir si de verdad debe ser pública.
+    """
+    assert PUBLIC_ENDPOINTS == frozenset(
+        {
+            ("GET", "/api/v1/server"),
+            ("POST", "/api/v1/auth/login"),
+            ("POST", "/api/v1/auth/refresh"),
+            ("GET", "/healthz"),
+        }
+    )

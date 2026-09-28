@@ -194,3 +194,72 @@ def test_at7_session_only_no_es_un_permiso_y_no_se_le_exige_guarda() -> None:
     app.include_router(router)
 
     assert find_routes_declaring_unenforced_permissions(app) == []
+
+
+def test_at7_dos_rutas_en_el_mismo_camino_son_una_violacion() -> None:
+    """El bypass que la auditoría de M5 demostró ejecutando.
+
+    Se registran dos rutas en el mismo camino: la primera declara
+    `session-only` y la segunda declara **y exige** `users.read`. Starlette
+    despacha la primera -- gana la que se registró antes --, así que quien
+    responde no comprueba ningún permiso, y la auditada es código muerto que
+    sirve de coartada.
+
+    Antes, las tres auditorías daban verde a la vez: ninguna razonaba sobre
+    el par `(método, camino)`, solo ruta a ruta. Es la sexta comprobación de
+    arquitectura de este proyecto que aprueba estando ciega, y la primera que
+    engañaba a tres al mismo tiempo.
+    """
+
+    async def _sombra() -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    async def _coartada() -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    router = APIRouter()
+    router.add_api_route(
+        "/api/v1/admin/users", _sombra, methods=["GET"], **requires_session_only()
+    )
+    router.add_api_route(
+        "/api/v1/admin/users",
+        _coartada,
+        methods=["GET"],
+        **requires_permission(Permission.USERS_READ),
+    )
+    app = _app()
+    app.include_router(router)
+
+    violaciones = find_routes_declaring_unenforced_permissions(app)
+
+    assert [(v.path, v.reason) for v in violaciones] == [
+        ("/api/v1/admin/users", "camino_duplicado")
+    ]
+
+
+def test_at7_recoge_todos_los_permisos_exigidos_no_el_primero() -> None:
+    """Con dos guardas, lo que importa es si el declarado está entre ellas.
+
+    Antes se devolvía el primer permiso hallado recorriendo el árbol con una
+    pila, y ese orden no es estable: la misma ruta podía reportarse como
+    violación o pasar según qué rama se visitara antes.
+    """
+    # `requires_permission` ya aporta su propia dependencia, así que no se
+    # puede pasar otra con `dependencies=` sin chocar: hay que fusionarlas a
+    # mano, como aquí. Es una arista del ayudante, y conviene que quede vista
+    # en una prueba en lugar de descubrirla el día que haga falta.
+    kwargs = requires_permission(Permission.USERS_READ)
+    dependencias = list(kwargs["dependencies"])  # type: ignore[arg-type]
+    dependencias.append(Depends(require_permission(Permission.SERVER_STATUS_READ)))
+    kwargs["dependencies"] = dependencias
+
+    router = APIRouter()
+
+    @router.get("/api/v1/admin/users", **kwargs)
+    async def _dos_guardas() -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    app = _app()
+    app.include_router(router)
+
+    assert find_routes_declaring_unenforced_permissions(app) == []

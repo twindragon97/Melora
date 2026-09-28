@@ -25,7 +25,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
-from melora.interfaces.http.authorization import PermissionDeniedError
+from melora.interfaces.http.authorization import (
+    PermissionCheckUnavailableError,
+    PermissionDeniedError,
+)
 from melora.interfaces.http.authentication import (
     SessionAuthenticationError,
     SessionValidationUnavailableError,
@@ -173,6 +176,30 @@ async def _handle_session_authentication_error(
     )
 
 
+async def _handle_permission_check_unavailable(
+    request: Request, exc: PermissionCheckUnavailableError
+) -> Response:
+    """No se pudo **decidir**, que no es lo mismo que denegar.
+
+    Un `500` aquí sería mentirle al cliente sobre la naturaleza del fallo y
+    sugerirle que el problema es suyo. Mismo trato que la indisponibilidad
+    en la validación de sesión.
+    """
+    logger.error(
+        "authz: base de datos no disponible (request_id=%s)", _request_id(request)
+    )
+    return problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail=(
+            "No se pudo completar la operación: la base de datos no está "
+            "disponible."
+        ),
+        request_id=_request_id(request),
+    )
+
+
 async def _handle_permission_denied(
     request: Request, exc: PermissionDeniedError
 ) -> Response:
@@ -274,6 +301,9 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(SessionAuthenticationError, _handle_session_authentication_error)
     app.add_exception_handler(PermissionDeniedError, _handle_permission_denied)
+    app.add_exception_handler(
+        PermissionCheckUnavailableError, _handle_permission_check_unavailable
+    )
     app.add_exception_handler(
         SessionValidationUnavailableError, _handle_session_validation_unavailable
     )

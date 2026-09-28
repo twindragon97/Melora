@@ -24,6 +24,7 @@ from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role, has_permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
+from melora.platform.errors import DatabaseUnavailableError
 
 #: Guardas creadas por `require_permission`, indexadas por el objeto función.
 #:
@@ -31,9 +32,29 @@ from melora.interfaces.http.authentication import require_session
 #: permiso lo **exige** de verdad. La búsqueda es por identidad del objeto, no
 #: por un atributo con su nombre: la auditoría de M4 burló la exención de AT-4
 #: escribiendo `__module__`, y cualquier comprobación basada en comparar una
-#: cadena que el código puede asignar tiene ese mismo agujero. Aquí no se
-#: puede entrar en este registro sin haber llamado a `require_permission`.
+#: cadena que el código puede asignar tiene ese mismo agujero.
+#:
+#: **Lo que esto sí y no garantiza**, corregido tras la auditoría de M5, que
+#: señaló que el texto anterior afirmaba de más: este diccionario es privado
+#: por convenio, no por construcción, y cualquier módulo del proceso puede
+#: escribir en él. La diferencia con `__module__` no es que sea inviolable,
+#: es que violarlo exige un acto inequívocamente deliberado en vez de un
+#: descuido: `__module__` lo pone un decorador sin querer, esto hay que
+#: escribirlo a mano y con nombre privado.
+#:
+#: Una comprobación de arquitectura defiende de equivocaciones, no de alguien
+#: que ya puede editar el código. Decir lo contrario era el mismo error que
+#: estas comprobaciones existen para cazar.
 _GUARD_PERMISSIONS: dict[Callable[..., object], Permission] = {}
+
+
+class PermissionCheckUnavailableError(Exception):
+    """No se pudieron leer los permisos porque la base no respondió.
+
+    Distinta de `PermissionDeniedError`: aquí no se ha denegado nada, no se
+    ha podido decidir. El cliente debe reintentar, no concluir que le falta
+    un permiso.
+    """
 
 
 class PermissionDeniedError(Exception):
@@ -66,6 +87,13 @@ def require_permission(
         store: PermissionStore = request.app.state.permission_store
         try:
             effective = await store.load(session.user_id, Role(session.role))
+        except DatabaseUnavailableError as exc:
+            # 503 y no 500: es la misma indisponibilidad que ya traduce la
+            # validación de sesión, y salía como error inesperado solo
+            # porque nadie la capturaba aquí. Falla cerrado en los dos
+            # casos, así que no era una escalada -- era ruido de
+            # diagnóstico y una incoherencia de contrato.
+            raise PermissionCheckUnavailableError from exc
         except UnknownUserError as exc:
             # La cuenta desapareció entre validar la sesión y leer sus
             # permisos. No es una denegación de permiso: es que el sujeto ya

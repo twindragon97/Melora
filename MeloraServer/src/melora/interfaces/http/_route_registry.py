@@ -118,3 +118,42 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
         if not path:
             continue
         yield AuditedRoute(path=prefix + path, route=route)
+
+
+#: Motivo con el que las tres auditorías reportan un camino servido por más
+#: de una ruta.
+DUPLICATE_PATH_REASON = "camino_duplicado"
+
+
+def find_duplicate_routes(routes: object) -> list[tuple[str, str]]:
+    """Pares `(método, camino)` servidos por **más de una** ruta.
+
+    Es una violación por sí misma, y de las peores, porque rompe a las tres
+    auditorías a la vez sin disparar ninguna. La auditoría de seguridad de M5
+    lo demostró ejecutando: se registran dos rutas en el mismo camino, la
+    primera declarando `session-only` y la segunda declarando y exigiendo
+    `users.read`. Starlette despacha **la primera** -- gana la que se
+    registró antes --, así que quien responde no comprueba ningún permiso,
+    mientras AT-4, AT-6 y AT-7 auditan felizmente las dos y no ven nada malo:
+    ninguna razonaba sobre el par `(método, camino)`, solo ruta a ruta.
+
+    La ruta auditada es, literalmente, código muerto que sirve de coartada.
+
+    Hoy no hay ningún camino duplicado en la aplicación real, y el daño
+    llegaría en M24a: basta una fusión descuidada que duplique un camino
+    administrativo para dejarlo abierto con las tres puertas en verde.
+    """
+    seen: set[tuple[str, str]] = set()
+    duplicates: list[tuple[str, str]] = []
+    for walked in walk_routes(routes, prefix=""):
+        if not isinstance(walked, AuditedRoute):
+            continue
+        methods = sorted(getattr(walked.route, "methods", None) or ()) or [
+            "WEBSOCKET"
+        ]
+        for method in methods:
+            key = (method, walked.path)
+            if key in seen and key not in duplicates:
+                duplicates.append(key)
+            seen.add(key)
+    return duplicates

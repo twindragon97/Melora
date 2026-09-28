@@ -1,0 +1,247 @@
+# M5 — OWNER TEST PACKAGE
+
+Fecha: 2026-09-28 · `M5.status` = `READY_FOR_OWNER_TEST` · `owner_approval` = `PENDING`
+
+Mismo formato que M2, M3 y M4, partido en dos: los casos de infraestructura los
+ejecuto y te los reporto yo; tu parte es lo que solo tú puedes juzgar usando la
+app.
+
+---
+
+## A. Summary
+
+M5 es **la primera vez que el servidor dice "esto tú no puedes hacerlo"**.
+
+Hasta ahora tu servidor sabía quién eras y no sabía qué podías hacer. Peor: la
+app **se lo inventaba**. Cualquiera que iniciara sesión se convertía en Owner
+dentro del programa, porque el cliente copiaba un usuario de ejemplo con todos
+los permisos y le cambiaba el nombre. Con una sola cuenta daba igual. Desde hoy
+hay dos.
+
+Lo que cambia para ti:
+
+- **Tu app pregunta al servidor quién eres** nada más entrar, y pinta lo que ese
+  usuario puede hacer, ni más ni menos.
+- **Hay una segunda cuenta**, `marta`, de tipo *oyente*. Sirve para comprobar lo
+  único que de verdad demuestra que la autorización funciona: que alguien vea
+  **menos** que tú.
+- **La pantalla de conexión arranca con la dirección de tu servidor escrita.** No
+  vuelves a teclearla.
+- **Una sola sesión por aparato.** Entrar otra vez desde el mismo dispositivo
+  cierra la anterior, en vez de acumular filas en tu lista de dispositivos.
+
+Qué **no** entra, y no es un fallo: crear, invitar, desactivar o cambiarle el rol
+a alguien desde la app. Eso es M24a. M5 construye el mecanismo de permisos; las
+pantallas que lo usan llegan después. Las cuatro secciones de administración
+siguen vacías de contenido real.
+
+**Sigues viendo la app con datos de ejemplo.** El catálogo es M6.
+
+---
+
+## B. Lo que he ejecutado yo
+
+<!-- PENDIENTE: se rellena tras ejecutar las puertas de infraestructura. -->
+
+---
+
+## C. Lo que tienes que probar tú
+
+Cinco casos. El segundo es el milestone entero.
+
+### Preparación
+
+Con el stack levantado, desde `MeloraServer/`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+Y la app, desde `MeloraClient/`:
+
+```bash
+$env:VCToolsVersion = "14.44.35207"; flutter run -d windows
+```
+
+(Lo del `VCToolsVersion` es el asunto de la ATL de Visual Studio que ya conoces;
+está explicado en `MeloraClient/README.md`. Si ya lo arreglaste de forma
+permanente en el instalador, basta con `flutter run -d windows`.)
+
+**La segunda cuenta ya existe en tu servidor:**
+
+| Usuario | Contraseña | Rol |
+|---|---|---|
+| `joel` | la tuya | Owner |
+| `marta` | `bicicleta-verde-77` | Oyente |
+
+`marta` es una cuenta de prueba que creé con el comando del servidor. Cuando
+apruebes M5, bórrala o cámbiale la contraseña.
+
+### Un paso previo que hace falta: limpiar las sesiones viejas
+
+Tu instancia arrastra **cuatro sesiones vivas sin identificador de aparato**:
+son de antes de que D-96 existiera y de mis comprobaciones contra el servidor.
+Si las dejas, el TEST M5-D contaría filas que no son tuyas y no probaría nada.
+
+Lo más limpio es que lo hagas desde la app: entra con tu cuenta y usa
+**Ajustes → Account → Sign out of all**. Eso las cierra todas, incluida la
+tuya; vuelve a entrar y la lista arranca con una sola fila, la de este PC.
+
+Si prefieres el atajo, desde `MeloraServer/`:
+
+```bash
+docker compose exec postgres psql -U postgres -d melora -c "update session set revoked_at = now(), revoke_reason = 'user_revoked_all' where revoked_at is null"
+```
+
+No puedo hacerlo yo: no tengo permiso de escritura sobre tu base de datos, y me
+parece correcto no tenerlo.
+
+### TEST M5-A — La dirección del servidor ya está escrita
+
+**Pasos:** abre la app.
+
+**Lo que debe pasar:** la pantalla de conexión aparece **con la dirección de tu
+servidor ya puesta**. Solo tienes que darle a conectar.
+
+**Por qué:** lo pediste tú al probar M4. La dirección no es un secreto y
+olvidarla no protegía nada, solo te obligaba a teclearla cada vez.
+
+**Falla si:** el campo sale vacío.
+
+### TEST M5-B — Un oyente ve menos que tú
+
+**Este es el caso que demuestra M5.** Hazlo con calma.
+
+**Pasos:**
+1. Entra con **tu cuenta**. Ve a Ajustes (o a tu Perfil en móvil) y fíjate en que
+   **está el bloque de administración**.
+2. Cierra sesión.
+3. Entra con **`marta`**. Mira en el mismo sitio.
+
+**Lo que debe pasar:** con `marta`, **el bloque de administración no está**. No
+aparece atenuado ni da error: sencillamente no existe para ella.
+
+**Falla si:** `marta` ve el bloque de administración, o si tú dejas de verlo.
+
+### TEST M5-C — Y si intenta entrar igualmente
+
+**Pasos:** con la sesión de `marta` abierta, intenta llegar a una sección de
+administración. Si no encuentras cómo —justamente porque el acceso no se le
+muestra—, **sáltatelo y dímelo**: esa comprobación la hago yo contra el
+servidor, que es donde de verdad importa.
+
+**Lo que debe pasar:** una pantalla que dice que no tienes acceso, **sin
+explicar qué hay detrás**.
+
+**Por qué es escueta a propósito:** decirle a quien no puede entrar qué es
+exactamente lo que se está perdiendo es darle el mapa de tu instancia.
+
+### TEST M5-D — Una sola sesión por aparato
+
+**Pasos:**
+1. Entra con tu cuenta.
+2. Mira Ajustes → Account → **Active sessions** y cuenta las filas.
+3. Cierra la app del todo y vuelve a abrirla, entrando otra vez.
+4. Vuelve a mirar la lista.
+
+**Lo que debe pasar:** **no crece**. Este PC sigue apareciendo una sola vez.
+
+**Por qué:** es lo que pediste tras ver dos entradas del mismo ordenador. Tu
+propuesta era registrar la MAC; no se puede —Android e iOS no la dan, y cambia
+según te conectes por cable o por wifi—, así que la app genera su propio
+identificador, que no dice nada de tu máquina y desaparece si reinstalas.
+
+**Falla si:** cada vez que entras aparece una fila nueva.
+
+### TEST M5-E — Tu rol y tu antigüedad
+
+**Pasos:** mira tu perfil.
+
+**Lo que debe pasar:** aparece tu rol (Owner) y el año en que se creó tu cuenta
+de verdad.
+
+**Falla si:** el rol está mal, o el año no es el que te corresponde.
+
+---
+
+## D. Si algo se queda a medias
+
+Salir y volver a entrar resuelve casi todo: Ajustes → Sign out.
+
+Si quieres empezar de cero con las sesiones, desde `MeloraServer/`:
+
+```bash
+docker compose exec postgres psql -U postgres -d melora -c "update session set revoked_at = now(), revoke_reason = 'user_revoked_all' where revoked_at is null"
+```
+
+Y para borrar la cuenta de prueba cuando ya no la necesites:
+
+```bash
+docker compose exec postgres psql -U postgres -d melora -c "delete from app_user where username = 'marta'"
+```
+
+---
+
+## E. Critical Regression
+
+**MeloraServer:** M1 a M4 intactos — arranque, migraciones bajo bloqueo, los
+tres roles de PostgreSQL, handshake, modelo de error, límites, login, sesiones y
+rotación de refresh. El login cambia de forma **aditiva**: acepta un campo nuevo
+opcional y sigue funcionando sin él.
+
+**MeloraClient:** ninguna pantalla se rediseña. Cambia lo que deciden por dentro
+el bloque de administración, la pantalla de administración, las cifras de
+instancia y la pantalla de conexión. Lo que ves con tu cuenta debería ser casi
+idéntico a ayer — y esa es justamente la señal de que los permisos reales
+coinciden con los que la app se inventaba para ti.
+
+Se retiró el **selector de rol** del panel *M0 demo states*. El resto del panel
+sigue ahí: otros milestones lo necesitan.
+
+---
+
+## F. Logs / Diagnostics
+
+| Qué | Dónde |
+|---|---|
+| Permisos denegados | `docker compose logs api` (línea `authz.denied`) |
+| Tus cuentas y sus roles | `docker compose exec postgres psql -U postgres -d melora -c "select username, role, status from app_user"` |
+| Tus sesiones y su aparato | `docker compose exec postgres psql -U postgres -d melora -c "select device_name, device_id is not null as con_aparato, revoked_at is null as viva, revoke_reason from session order by created_at desc limit 10"` |
+| Qué envía la app | la consola de `flutter run` |
+
+El registro de una denegación dice **qué permiso faltaba**, porque eso lo
+necesitas tú como operador. La respuesta que recibe el usuario **no lo dice**:
+enumerarle lo que le falta sería describirle la instancia.
+
+---
+
+## G. Known Issues
+
+1. **Los cambios de permisos no se auditan.** El diario de auditoría es M5b y no
+   se puede rellenar hacia atrás.
+2. **No hay forma de conceder o quitar un permiso suelto.** La tabla existe y se
+   usa, pero quien la escriba es M24a.
+3. **Cambiar el rol de alguien no se refleja hasta que reinicie la app.** No hay
+   caché de sesiones ni canal de avisos todavía.
+4. **Las cuatro secciones de administración siguen vacías**: usuarios (M24a),
+   almacenamiento y proveedores (M24b), cola (M24c). M5 decide **quién llega**,
+   no qué hay dentro.
+5. **La foto de perfil y el recuento de pistas siguen siendo de ejemplo.** No se
+   pintan en ninguna pantalla, así que no engañan a nadie; la fecha de alta, que
+   sí se pinta, ya es la real.
+6. **Un cliente sin almacén seguro no puede tener identificador de aparato**, así
+   que volvería a acumular una sesión por arranque. No te afecta en Windows.
+7. **Ninguna ruta del servidor exige todavía un permiso concreto**, porque no hay
+   endpoints administrativos. El mecanismo está construido y probado, y una
+   prueba de arquitectura impide que el primero que llegue pueda declarar una
+   cosa y comprobar otra.
+8. **Sigue habiendo solo dos usuarios**, y uno es de prueba.
+
+---
+
+## H. Approval Request
+
+M5 está listo para tu validación: cinco casos, y el segundo es el que importa.
+
+No avanzaré a M6 —el catálogo, donde por fin aparece música de verdad— hasta que
+respondas **APROBADO**.

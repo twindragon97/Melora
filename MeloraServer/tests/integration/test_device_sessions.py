@@ -244,3 +244,47 @@ async def test_un_identificador_demasiado_largo_no_impide_entrar(
     ]
     assert len(vivas) == 1
     assert vivas[0]["device_id"] is None, "un identificador ilegible no se guarda"
+
+
+async def test_la_sesion_suplantada_se_lleva_su_familia_de_tokens(
+    test_db_env: Settings,
+) -> None:
+    """Revocar una sesión son **dos** escrituras, siempre juntas.
+
+    Esta era la cuarta revocación del sistema y la única que hacía solo una
+    mitad: la sesión quedaba muerta y sus `refresh_token` seguían con
+    `status='active'` para siempre. No era un agujero de acceso -- el
+    refresco comprueba que la sesión siga viva y la rechaza igual --, pero
+    dejaba tokens vivos colgando de sesiones que ya no existen, y quien
+    confiara después en `status` como fuente de verdad (la auditoría de M5b,
+    una limpieza, una consulta de operador) leería algo falso.
+
+    Encontrado en la revisión de M5.
+    """
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    aparato = "device-" + uuid.uuid4().hex
+
+    async with _client(app) as client:
+        primera = await _entrar(client, cuenta, aparato)
+        await _entrar(client, cuenta, aparato)
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            filas = (
+                await connection.execute(
+                    text(
+                        "SELECT status, revoke_reason FROM refresh_token "
+                        "WHERE session_id = :session_id"
+                    ),
+                    {"session_id": uuid.UUID(primera)},
+                )
+            ).mappings().all()
+    finally:
+        await engine.dispose()
+
+    assert filas, "la sesión suplantada tenía que tener al menos un token"
+    for fila in filas:
+        assert fila["status"] == "revoked"
+        assert fila["revoke_reason"] == "superseded_by_same_device"

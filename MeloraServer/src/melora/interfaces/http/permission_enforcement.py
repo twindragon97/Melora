@@ -17,13 +17,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from melora.identity.permissions import Permission
-from melora.interfaces.http._route_registry import AuditedRoute, walk_routes
+from melora.identity.permissions import CATALOGUE_VALUES, Permission
+from melora.interfaces.http._route_registry import (
+    DUPLICATE_PATH_REASON,
+    AuditedRoute,
+    find_duplicate_routes,
+    walk_routes,
+)
 from melora.interfaces.http.authorization import declared_permission_of
 from melora.interfaces.http.capability import CAPABILITY_MARKER, SESSION_ONLY
-
-_CATALOGUE_VALUES: frozenset[str] = frozenset(p.value for p in Permission)
-
 
 @dataclass(frozen=True, slots=True)
 class UnenforcedPermission:
@@ -33,34 +35,46 @@ class UnenforcedPermission:
     enforced: str | None = None
 
 
-def _enforced_permission(route: Any) -> Permission | None:
-    """El permiso que la ruta comprueba de verdad, si comprueba alguno.
+def _enforced_permissions(route: Any) -> set[Permission]:
+    """**Todos** los permisos que la ruta comprueba, no el primero que aparezca.
 
-    Busca en el árbol de dependencias ya resuelto por FastAPI la guarda
-    concreta que devolvió `authorization.require_permission`, **por
-    identidad del objeto**. Comparar un atributo con nombre de permiso sería
-    repetir el fallo que la auditoría de M4 encontró en AT-4: `__module__` es
-    una cadena y se puede escribir.
+    Antes devolvía el primero que encontrara recorriendo el árbol con una
+    pila, y el orden de esa pila no es estable ni evidente. Una ruta con dos
+    guardas -- caso legítimo el día que un router aporte una y la ruta otra --
+    podía reportarse como "comprueba otro distinto del declarado" o pasar,
+    según qué rama se visitara antes. Señalado en la revisión de M5: hoy no
+    ocurre porque ninguna ruta tiene dos, y AT-7 nace precisamente para el
+    día que sí.
     """
     dependant = getattr(route, "dependant", None)
     if dependant is None:
-        return None
+        return set()
 
+    found: set[Permission] = set()
     pendientes = [dependant]
     while pendientes:
         actual = pendientes.pop()
         permiso = declared_permission_of(getattr(actual, "call", None))
         if permiso is not None:
-            return permiso
+            found.add(permiso)
         pendientes.extend(getattr(actual, "dependencies", ()) or ())
-    return None
+    return found
 
 
 def find_routes_declaring_unenforced_permissions(
     app: Any,
 ) -> list[UnenforcedPermission]:
     """Rutas cuya declaración y cuya comprobación no dicen lo mismo."""
-    violations: list[UnenforcedPermission] = []
+    # Un camino servido por dos rutas rompe a las tres auditorías a la vez:
+    # responde la primera registrada y la auditada nunca se ejecuta. Se
+    # reporta antes que nada porque, mientras exista, lo que digan las
+    # declaraciones de esas rutas no significa nada.
+    violations: list[UnenforcedPermission] = [
+        UnenforcedPermission(
+            path=path, declared=method, reason=DUPLICATE_PATH_REASON
+        )
+        for method, path in find_duplicate_routes(app.routes)
+    ]
     for walked in walk_routes(app.routes, prefix=""):
         if not isinstance(walked, AuditedRoute):
             # Un montaje opaco ya es violación para AT-4 y AT-6; repetirlo
@@ -76,7 +90,7 @@ def find_routes_declaring_unenforced_permissions(
             # ninguno de los 25 del catálogo, y no debe serlo.
             continue
 
-        if declared not in _CATALOGUE_VALUES:
+        if declared not in CATALOGUE_VALUES:
             violations.append(
                 UnenforcedPermission(
                     path=walked.path,
@@ -86,8 +100,9 @@ def find_routes_declaring_unenforced_permissions(
             )
             continue
 
-        enforced = _enforced_permission(walked.route)
-        if enforced is None:
+        enforced_set = _enforced_permissions(walked.route)
+        enforced = next(iter(sorted(enforced_set, key=lambda p: p.value)), None)
+        if not enforced_set:
             violations.append(
                 UnenforcedPermission(
                     path=walked.path,
@@ -95,12 +110,14 @@ def find_routes_declaring_unenforced_permissions(
                     reason="permiso_declarado_sin_comprobar",
                 )
             )
-        elif enforced.value != declared:
+        elif declared not in {p.value for p in enforced_set}:
             violations.append(
                 UnenforcedPermission(
                     path=walked.path,
                     declared=declared,
-                    enforced=enforced.value,
+                    enforced=", ".join(
+                        sorted(p.value for p in enforced_set)
+                    ),
                     reason="permiso_comprobado_distinto_del_declarado",
                 )
             )
