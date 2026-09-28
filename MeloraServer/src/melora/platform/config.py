@@ -116,7 +116,20 @@ def parse_environment(raw: str | None) -> Environment:
     """
     if raw == Environment.DEVELOPMENT.value:
         return Environment.DEVELOPMENT
-    if raw != Environment.PRODUCTION.value:
+    if raw is None:
+        # Ausente no es lo mismo que mal escrita, y el aviso lo dice: con
+        # `%r` sobre `None` el operador leía `MELORA_ENVIRONMENT=None` y podía
+        # entender que el valor literal era "None" y que el problema estaba en
+        # lo que había escrito, cuando el problema es que no había escrito
+        # nada. Es un nivel más bajo a propósito: no definirla es el caso
+        # normal de una instancia real.
+        _logger.info(
+            "%s no está definida; se asume %s (la semilla de demostración no "
+            "se registra ni se ejecuta).",
+            ENVIRONMENT_ENV,
+            Environment.PRODUCTION.value,
+        )
+    elif raw != Environment.PRODUCTION.value:
         _logger.warning(
             "%s=%r no es un valor reconocido (%s/%s); se trata como %s.",
             ENVIRONMENT_ENV,

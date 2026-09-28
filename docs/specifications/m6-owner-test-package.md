@@ -113,5 +113,188 @@ sin forma soportada de quitarlos.
 
 ## 2. Casos de prueba
 
-*(Se completan cuando la interfaz esté verificada; cada caso indica por dónde
-entrar, los pasos y el resultado esperado de cada paso.)*
+Seis casos. Los dos últimos son los que de verdad demuestran M6: que el
+catálogo sale del servidor y no del código, y que la semilla es reversible.
+
+---
+
+### M6-A · La entrada Catálogo lista los artistas del servidor
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-A |
+| `Name` | Biblioteca → Catálogo |
+| `Purpose` | Comprobar que existe el camino nuevo y que lo que lista sale del servidor. Es la puerta de entrada a todo lo demás: si esto falla, los otros cinco casos no se pueden ejecutar. |
+| `Preconditions` | Servicios en marcha, semilla aplicada (§1.3), sesión iniciada en la app con tu cuenta. |
+
+**Steps y Expected:**
+
+1. Abre **Biblioteca**.
+   → Entre las filas aparece **Catálogo**, con su icono y su subtítulo.
+2. Toca **Catálogo**.
+   → Se abre una pantalla titulada **Catalogue** con **4 artistas**, en
+   círculos, ordenados por nombre: **Coral Static**, **Iron Larkspur**,
+   **Midnight Ferris** y **Nebula Choir**.
+3. Fíjate en que no hay ningún indicador de carga permanente ni mensaje de
+   error.
+   → La lista aparece cargada; los cuatro nombres son inventados y no coinciden
+   con ningún artista de los datos de ejemplo (AC/DC, Metallica, Guns N' Roses).
+
+`Pass criteria`: la fila existe, se abre, y los artistas son los sembrados, no
+los de ejemplo.
+
+---
+
+### M6-B · La página de artista, con su discografía
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-B |
+| `Name` | Artista real |
+| `Purpose` | Comprobar la página de artista con datos del servidor, y que **no** enseña nada que no tenga dato detrás (D-99). |
+| `Preconditions` | M6-A superado. |
+
+**Steps y Expected:**
+
+1. Desde Catálogo, toca el primer artista.
+   → Se abre su página, con la portada circular y su nombre.
+2. Mira la línea bajo el nombre.
+   → Dice **"N albums · M songs"**. **No** dice oyentes mensuales: se
+   retiraron en M0 y D-99 lo confirmó.
+3. Baja hasta el final de la página.
+   → Hay una sección **Albums** con sus álbumes. **No** hay sección
+   "Similar artists": no existe ninguna fuente real de similitud todavía, así
+   que la sección no se dibuja en vez de salir vacía.
+4. Mira el botón de seguir del hero.
+   → Se ve, y está **deshabilitado**. Seguir a un artista es un dato privado
+   tuyo y su milestone es M10 (D-99).
+
+`Pass criteria`: los tres puntos de arriba, y ninguna cifra o sección que no
+tenga dato real detrás.
+
+---
+
+### M6-C · El álbum y su lista de canciones
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-C |
+| `Name` | Álbum real y controles deshabilitados |
+| `Purpose` | El corazón de M6: pista a pista, con su disponibilidad, y con los controles de funciones que aún no existen visibles pero apagados (tu regla del 2026-09-16). |
+| `Preconditions` | M6-B superado. |
+
+**Steps y Expected:**
+
+1. Toca uno de los álbumes del artista.
+   → Se abre el álbum. La cabecera dice el tipo (**Album**, **Single** o
+   **EP**) y debajo **"Artista · Año · N songs · M min"**.
+2. Mira la lista de canciones.
+   → Salen todas, con su título y su duración, en el orden del disco.
+3. Mira el control de descarga de una canción cualquiera.
+   → Se ve la píldora **Download**, **apagada**. No se puede pulsar. La
+   descarga es M13.
+4. Mira el botón **Download all** de la cabecera.
+   → Se ve y está **deshabilitado**. La descarga masiva es M14.
+5. Mira el botón de guardar álbum.
+   → Se ve y está **deshabilitado**. Guardar es un dato privado tuyo, M10.
+6. Pulsa **Play**.
+   → Aparece un aviso de que no hay nada que reproducir todavía. **Esto es
+   correcto**: ninguna pista tiene audio, y reproducir no descarga (D-09). No
+   es un fallo ni un botón roto: te lo dice en vez de no hacer nada.
+7. Vuelve atrás y entra en **otro** álbum. Tres de los cuatro artistas tienen
+   más de uno; si has caído en el que tiene uno solo (**Iron Larkspur**), vuelve
+   a Catálogo y elige otro artista.
+   → Sus canciones son distintas. (Si las dos listas fueran idénticas,
+   estaríamos mirando datos de ejemplo.)
+
+`Pass criteria`: los siete puntos. En particular, que **ningún** control
+parezca operativo y no haga nada.
+
+---
+
+### M6-D · La semilla es determinista e idempotente
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-D |
+| `Name` | Sembrar dos veces |
+| `Purpose` | Que el catálogo de prueba sea reproducible: la misma orden produce siempre el mismo resultado, y repetirla no duplica nada. Sin esto, cualquier prueba futura sobre el catálogo sería irrepetible. |
+| `Preconditions` | Semilla ya aplicada. |
+
+**Steps y Expected:**
+
+1. Apunta cuántos artistas ves en Catálogo y los títulos de los álbumes del
+   primero.
+2. Ejecuta otra vez `docker compose exec api melora seed --demo-catalog`.
+   → Imprime el mismo resumen: 4 artistas, 7 álbumes, 45 pistas.
+3. Vuelve a Catálogo en la app y recarga (sal de la sección y entra).
+   → **Exactamente** los mismos 4 artistas, sin duplicados, y los mismos
+   álbumes con los mismos títulos.
+
+`Pass criteria`: nada se duplica y nada cambia.
+
+---
+
+### M6-E · La semilla se puede retirar y la app lo dice bien
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-E |
+| `Name` | Reset del catálogo de demostración |
+| `Purpose` | Que puedas dejar tu instancia como estaba, y que un catálogo vacío se vea como **vacío** y no como un error. La diferencia importa: un estado vacío mal dibujado es un fallo que ya me has encontrado dos veces. |
+| `Preconditions` | Semilla aplicada. |
+
+**Steps y Expected:**
+
+1. Ejecuta `docker compose exec api melora seed --reset-demo-catalog`.
+   → Imprime lo que ha retirado.
+2. En la app, entra en Biblioteca → Catálogo (sal y entra si ya estabas).
+   → Sale un estado **vacío** que dice que este servidor no tiene catálogo
+   sembrado. **No** un mensaje de error, **no** una pantalla en blanco y **no**
+   un cargando eterno.
+3. Vuelve a sembrar con `melora seed --demo-catalog`.
+   → El catálogo vuelve, igual que antes (es el mismo lote fijo).
+
+`Pass criteria`: el reset deja la instancia limpia, el vacío se ve como vacío,
+y sembrar otra vez lo devuelve idéntico.
+
+---
+
+### M6-F · Los datos vienen del servidor, no de la app
+
+| Campo | Contenido |
+|---|---|
+| `Test ID` | M6-F |
+| `Name` | Apagar el servidor y mirar la diferencia |
+| `Purpose` | **El caso que demuestra el milestone.** El plan exige comprobar que lo que ves sale del servidor real y no de los datos de ejemplo de M0 (§8). La forma limpia de demostrarlo es quitar el servidor de en medio y ver qué deja de funcionar y qué no. |
+| `Preconditions` | Semilla aplicada, app abierta y con sesión. |
+
+**Steps y Expected:**
+
+1. Entra en Biblioteca → Catálogo y comprueba que ves los 4 artistas.
+2. Sin cerrar la app, para la API: `docker compose stop api`.
+3. Sal de Catálogo y vuelve a entrar.
+   → Ahora sale un mensaje de que **el servidor no está disponible**, con
+   opción de reintentar. Es un mensaje distinto del de "no hay catálogo" del
+   caso M6-E: uno es transitorio y el otro no.
+4. Ve a **Inicio**.
+   → Sigue enseñando sus tarjetas de siempre, porque son datos de ejemplo y no
+   dependen del servidor. **Esa diferencia es la prueba**: si el catálogo
+   viniera de los mocks, seguiría funcionando igual que Inicio.
+5. Arranca la API otra vez: `docker compose start api`. Espera unos segundos y
+   reintenta en Catálogo.
+   → Los artistas vuelven.
+
+`Pass criteria`: el catálogo falla cuando el servidor no está y vuelve cuando
+vuelve, mientras las pantallas de ejemplo siguen igual.
+
+---
+
+## 3. Qué te pido que me digas
+
+- Si los seis casos pasan: **APROBADO**, y cierro M6.
+- Si algo no cuadra, dime **qué caso** y **qué viste**, aunque no estés seguro
+  de que sea un fallo. En M5 el caso que estaba mal escrito era mío, no tuyo, y
+  lo encontraste tú diciendo exactamente eso.
+
+No voy a avanzar a M7 —la búsqueda— hasta que me des tu aprobado.
