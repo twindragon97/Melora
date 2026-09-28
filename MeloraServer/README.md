@@ -60,16 +60,37 @@ uv run melora worker   # en otra terminal: comprueba el esquema y late
 
 ## Cómo arrancar con `docker compose`
 
-**Sin probar.** El Dockerfile y el `docker-compose.yml` de este repositorio
-se escribieron sin acceso a Docker en el entorno de desarrollo: ninguna de
-las dos imágenes se ha construido ni se ha ejecutado `docker compose up`.
-Revísense antes de confiar en ellos en producción.
+**Probado desde M1** (esta nota decía "sin probar" hasta el 2026-09-28, y
+era cierta cuando se escribió). El stack se levanta a diario en la máquina
+del owner; lo que sigue sin probarse es un despliegue **de producción**, con
+TLS delante y sin la superposición de desarrollo.
 
 ```sh
 # En el mismo directorio que docker-compose.yml, crear un .env con al
 # menos las variables obligatorias de la tabla de abajo (incluidas las de
 # la fila "solo compose"). No se distribuye ninguna plantilla.
 docker compose up --build
+```
+
+### Al cambiar de milestone: reconstruir **los dos** servicios
+
+Cuando un milestone trae una migración, `api` la aplica al arrancar y el
+esquema avanza. El `worker` comprueba la revisión al arrancar y **se niega a
+funcionar contra un esquema que su código no conoce** (M1): si solo se
+reconstruye `api`, el worker se queda reiniciándose en bucle con este
+mensaje, que en Docker Desktop parece que "está pensando":
+
+```
+Esquema de base de datos desalineado: el código espera la revisión
+'0004_sessions', la base de datos tiene '0005_permissions'.
+```
+
+No es un fallo: es la guarda haciendo su trabajo. El error es haber
+reconstruido medio stack. Ocurrió el 2026-09-28 cerrando M5, por reconstruir
+con `--build api` varias veces seguidas.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build api worker
 ```
 
 `docker-compose.yml` define tres servicios:
