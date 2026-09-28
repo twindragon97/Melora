@@ -21,6 +21,7 @@ import '../data/api/refresh_result.dart';
 import '../data/api/session_interceptor.dart';
 import '../data/api/session_list_response.dart';
 import '../data/api/session_management_result.dart';
+import '../data/auth/device_id.dart';
 import '../data/auth/token_store.dart';
 import '../domain/auth_tokens.dart';
 import '../domain/semver.dart';
@@ -315,6 +316,14 @@ class SessionController extends Notifier<SessionState>
           .read(handshakeRepositoryProvider)
           .fetchHandshake(url);
       final _HandshakeOutcome outcome = _resolveOutcome(result, url);
+      if (outcome.server != null) {
+        // D-97: la dirección se recuerda **siempre**, al margen de "Remember
+        // this device". No es un secreto, olvidarla no protege nada, y
+        // obligaba a reescribirla en cada arranque. Solo se guarda si el
+        // handshake llegó a un servidor utilizable: recordar una dirección
+        // que no responde sería recordar un error.
+        await ref.read(tokenStoreProvider).writeLastServerUrl(url);
+      }
       state = SessionState(
         phase: outcome.phase,
         server: outcome.server,
@@ -520,6 +529,7 @@ class SessionController extends Notifier<SessionState>
           // arrancaría inútil sobre datos ya guardados.
           deviceName: _defaultDeviceName(platformName),
           platform: platformName,
+          deviceId: await _deviceIdentifier(),
         );
 
     switch (result) {
@@ -752,8 +762,12 @@ class SessionController extends Notifier<SessionState>
   }
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
-  void changeServer() {
+  Future<void> changeServer() async {
     _clearUserScopedState();
+    // D-97: cambiar de servidor es decir explícitamente "ya no es ese", así
+    // que la dirección recordada se olvida. El identificador del aparato
+    // **no**: sigue siendo el mismo aparato.
+    await ref.read(tokenStoreProvider).clearLastServerUrl();
     state = const SessionState.initial();
   }
 
@@ -793,6 +807,29 @@ class SessionController extends Notifier<SessionState>
     // distinta de la del servidor.
     await refreshActiveSessions();
     return true;
+  }
+
+  /// El identificador de este aparato (D-96), creándolo la primera vez.
+  ///
+  /// Lo genera el cliente con un CSPRNG y **no se deriva de nada del
+  /// dispositivo**: la propuesta de usar la dirección MAC se descartó porque
+  /// Android e iOS no la dan, porque hay una por interfaz y se aleatoriza
+  /// por red -- produciría *más* duplicados, no menos -- y porque es un
+  /// identificador de hardware rastreable entre aplicaciones que ADR-0006 §5
+  /// excluye por principio.
+  ///
+  /// Devuelve `null` si no se pudo guardar. En ese caso **no se manda**: un
+  /// identificador distinto en cada arranque no arregla nada y convertiría
+  /// cada inicio de sesión en la revocación de una sesión que no es la misma.
+  Future<String?> _deviceIdentifier() async {
+    final TokenStore store = ref.read(tokenStoreProvider);
+    final String? existing = await store.readDeviceId();
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+    final String generated = generateDeviceId();
+    final TokenStoreWriteResult result = await store.writeDeviceId(generated);
+    return result == TokenStoreWriteResult.saved ? generated : null;
   }
 
   /// Pide `GET /me/bootstrap` y lo convierte en un [User], o `null` si no

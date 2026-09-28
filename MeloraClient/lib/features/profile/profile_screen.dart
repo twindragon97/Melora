@@ -170,10 +170,14 @@ class ProfileScreen extends ConsumerWidget {
           title: AppStrings.profileChangeServer,
           subtitle: AppStrings.profileChangeServerSub,
           destructive: true,
-          onTap: () {
+          onTap: () async {
             closeMeloraSheet(context);
-            ref.read(sessionControllerProvider.notifier).changeServer();
-            context.go(Routes.connect);
+            // Esperar antes de navegar: ver el comentario equivalente en
+            // `login_screen.dart`.
+            await ref.read(sessionControllerProvider.notifier).changeServer();
+            if (context.mounted) {
+              context.go(Routes.connect);
+            }
           },
         ),
       ],

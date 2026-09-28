@@ -449,6 +449,7 @@ void main() {
                 required bool rememberDevice,
                 String? deviceName,
                 String? platform,
+                String? deviceId,
               }) {
                 loginCalls++;
                 return pendingLogin.future;

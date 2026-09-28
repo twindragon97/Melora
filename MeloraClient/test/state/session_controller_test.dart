@@ -158,6 +158,7 @@ ProviderContainer _containerWith(
                 required bool rememberDevice,
                 String? deviceName,
                 String? platform,
+                String? deviceId,
               }) async => LoginSuccess(buildLoginResponse()),
           refreshHandler: refreshHandler,
           logoutHandler: logoutHandler,
@@ -675,6 +676,7 @@ void main() {
               required bool rememberDevice,
               String? deviceName,
               String? platform,
+              String? deviceId,
             }) async {
               repositoryCalled = true;
               return LoginSuccess(buildLoginResponse());
@@ -771,6 +773,7 @@ void main() {
                 required bool rememberDevice,
                 String? deviceName,
                 String? platform,
+                String? deviceId,
               }) async => nextResult,
         );
         addTearDown(c.dispose);
@@ -1166,7 +1169,7 @@ void main() {
     test('changeServer limpia lo mismo', () async {
       await leaveTracesOfCurrentUser();
 
-      notifier().changeServer();
+      await notifier().changeServer();
 
       expectNothingPrivateLeft();
       expect(
@@ -1469,5 +1472,159 @@ void main() {
         expect(state.permissions, isEmpty);
       },
     );
+  });
+
+  group('D-96: un identificador de aparato, estable entre arranques', () {
+    test('el login lo manda, y el segundo login manda el mismo', () async {
+      // Que sea **el mismo** es toda la función: un identificador nuevo en
+      // cada arranque no agruparía nada, y convertiría cada inicio de sesión
+      // en la revocación de una sesión que no es la misma.
+      final List<String?> enviados = <String?>[];
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        loginHandler:
+            ({
+              required String baseUrl,
+              required String username,
+              required String password,
+              required bool rememberDevice,
+              String? deviceName,
+              String? platform,
+              String? deviceId,
+            }) async {
+              enviados.add(deviceId);
+              return LoginSuccess(buildLoginResponse());
+            },
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+
+      expect(enviados, hasLength(2));
+      expect(enviados.first, isNotNull);
+      expect(enviados.first, isNotEmpty);
+      expect(enviados[1], enviados.first);
+      expect(store.deviceId, enviados.first);
+    });
+
+    test('sin almacén disponible no se manda ninguno', () async {
+      // Mandar uno recién generado que no se ha podido guardar sería peor
+      // que no mandar nada: cada arranque parecería un aparato distinto y
+      // el servidor revocaría sesiones que no son la misma.
+      final List<String?> enviados = <String?>[];
+      final FakeTokenStore store = FakeTokenStore()..storageUnavailable = true;
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        loginHandler:
+            ({
+              required String baseUrl,
+              required String username,
+              required String password,
+              required bool rememberDevice,
+              String? deviceName,
+              String? platform,
+              String? deviceId,
+            }) async {
+              enviados.add(deviceId);
+              return LoginSuccess(buildLoginResponse());
+            },
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: false);
+
+      expect(enviados.single, isNull);
+    });
+
+    test('cerrar sesión no borra el identificador del aparato', () async {
+      // No es un dato de la sesión, es del dispositivo. Borrarlo al salir
+      // haría que el mismo aparato contara como uno nuevo cada vez, que es
+      // exactamente el problema que D-96 resuelve.
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: true);
+      final String? antes = store.deviceId;
+      expect(antes, isNotNull);
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(store.deviceId, antes);
+      expect(store.hasRefreshToken, isFalse);
+    });
+  });
+
+  group('D-97: la dirección del servidor se recuerda', () {
+    test('conectar con éxito la guarda, aunque no se marque "recordar"', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      expect(store.lastServerUrl, _serverUrl);
+    });
+
+    test('una dirección que no responde no se recuerda', () async {
+      // Recordar un servidor inalcanzable sería recordar un error, y
+      // dejaría la pantalla de conexión arrancando con una dirección que ya
+      // se sabe que falla.
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        (String baseUrl) async => const HandshakeResult.failure(
+          ApiError(code: kApiErrorCodeNetwork),
+        ),
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+      expect(store.lastServerUrl, isNull);
+    });
+
+    test('cerrar sesión la conserva; cambiar de servidor la olvida', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: _username, password: _password, rememberDevice: true);
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+      expect(
+        store.lastServerUrl,
+        _serverUrl,
+        reason: 'salir de la cuenta no es cambiar de servidor',
+      );
+
+      await c.read(sessionControllerProvider.notifier).changeServer();
+      expect(store.lastServerUrl, isNull);
+    });
   });
 }

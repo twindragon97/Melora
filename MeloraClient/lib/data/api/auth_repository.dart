@@ -29,6 +29,8 @@ abstract class AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+    /// D-96. Opcional: un cliente que no pueda guardarlo sigue entrando.
+    String? deviceId,
   });
 
   /// `POST /api/v1/auth/refresh` (`docs/specifications/m4-sessions.md`
@@ -96,6 +98,7 @@ class DioAuthRepository implements AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+    String? deviceId,
   }) async {
     try {
       return await _login(
@@ -104,6 +107,7 @@ class DioAuthRepository implements AuthRepository {
           username: username,
           password: password,
           rememberDevice: rememberDevice,
+          deviceId: deviceId,
           deviceName: deviceName,
           platform: platform,
         ),

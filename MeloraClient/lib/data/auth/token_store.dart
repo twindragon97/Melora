@@ -34,6 +34,8 @@ enum TokenStoreWriteResult {
 
 const String _refreshTokenKey = 'melora.refresh_token';
 const String _resumeInfoKey = 'melora.session_resume_info';
+const String _deviceIdKey = 'melora.device_id';
+const String _lastServerUrlKey = 'melora.last_server_url';
 
 /// Lo que hace falta, además del refresh token, para reanudar la sesión al
 /// arrancar la app sin pasar por `/me/bootstrap` (M5): la URL del servidor
@@ -108,6 +110,41 @@ abstract class TokenStore {
   /// el almacén no está disponible, o si lo guardado no se puede
   /// interpretar. Nunca lanza.
   Future<SessionResumeInfo?> readResumeInfo();
+
+  // -------------------------------------------------------------------
+  // Lo que sigue **no son secretos**, y viven aquí por una razón que
+  // conviene dejar escrita (M5 §6.3 y §7).
+  //
+  // La especificación decía al principio que fueran a un almacenamiento
+  // normal, separado, porque no son credenciales. Llevarlo a cabo exigía
+  // **una dependencia nueva** (`shared_preferences` o `path_provider`) y
+  // **abrir la prueba de confinamiento** a un segundo fichero con permiso
+  // para escribir a disco. El beneficio de ese precio solo aparece en Linux
+  // sin `libsecret`, que no es plataforma de v1 (D-07: Android y Windows).
+  //
+  // Pagar una dependencia y un agujero en una comprobación de seguridad por
+  // una plataforma que no soportamos es mal negocio, así que comparten
+  // almacén. Queda anotado como limitación: el día que Linux sea plataforma
+  // de verdad, esto se revisa junto con el punto 4 de ADR-0017.
+  // -------------------------------------------------------------------
+
+  /// Identificador del aparato (D-96). Lo genera el cliente, no se deriva de
+  /// nada del dispositivo y no identifica a nadie fuera de Melora.
+  Future<String?> readDeviceId();
+
+  Future<TokenStoreWriteResult> writeDeviceId(String deviceId);
+
+  /// La dirección del último servidor al que se conectó (D-97).
+  ///
+  /// Se guarda **siempre**, al margen de "Remember this device": no es un
+  /// secreto y olvidarla no protege nada, mientras que obliga a escribirla
+  /// en cada arranque. La borra `changeServer()`, que es decir
+  /// explícitamente "ya no es ese".
+  Future<String?> readLastServerUrl();
+
+  Future<TokenStoreWriteResult> writeLastServerUrl(String serverUrl);
+
+  Future<void> clearLastServerUrl();
 }
 
 /// Implementación real, respaldada por `flutter_secure_storage`: Keystore en
@@ -175,6 +212,11 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> clear() async {
     try {
+      // Solo credenciales. El identificador del aparato y la última
+      // dirección **sobreviven** a cerrar sesión: no son de la sesión, son
+      // del dispositivo. Borrar el identificador al salir haría que el mismo
+      // aparato se contara como uno nuevo cada vez, que es justo el problema
+      // que D-96 resuelve.
       await _storage.delete(key: _refreshTokenKey).timeout(_operationTimeout);
       await _storage.delete(key: _resumeInfoKey).timeout(_operationTimeout);
     } catch (_) {
@@ -188,6 +230,48 @@ class SecureTokenStore implements TokenStore {
       await _storage
           .write(key: _resumeInfoKey, value: jsonEncode(info.toJson()))
           .timeout(_operationTimeout);
+      return TokenStoreWriteResult.saved;
+    } catch (_) {
+      return TokenStoreWriteResult.unavailable;
+    }
+  }
+
+  @override
+  Future<String?> readDeviceId() => _readKey(_deviceIdKey);
+
+  @override
+  Future<TokenStoreWriteResult> writeDeviceId(String deviceId) =>
+      _writeKey(_deviceIdKey, deviceId);
+
+  @override
+  Future<String?> readLastServerUrl() => _readKey(_lastServerUrlKey);
+
+  @override
+  Future<TokenStoreWriteResult> writeLastServerUrl(String serverUrl) =>
+      _writeKey(_lastServerUrlKey, serverUrl);
+
+  @override
+  Future<void> clearLastServerUrl() async {
+    try {
+      await _storage
+          .delete(key: _lastServerUrlKey)
+          .timeout(_operationTimeout);
+    } catch (_) {
+      // Nada que borrar si el almacén no está disponible.
+    }
+  }
+
+  Future<String?> _readKey(String key) async {
+    try {
+      return await _storage.read(key: key).timeout(_operationTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<TokenStoreWriteResult> _writeKey(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value).timeout(_operationTimeout);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       return TokenStoreWriteResult.unavailable;

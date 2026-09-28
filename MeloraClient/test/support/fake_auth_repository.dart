@@ -22,6 +22,7 @@ typedef LoginHandler =
       required bool rememberDevice,
       String? deviceName,
       String? platform,
+      String? deviceId,
     });
 
 typedef RefreshHandler =
@@ -123,6 +124,7 @@ class FakeAuthRepository implements AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+    String? deviceId,
   }) => _loginHandler(
     baseUrl: baseUrl,
     username: username,
@@ -130,6 +132,7 @@ class FakeAuthRepository implements AuthRepository {
     rememberDevice: rememberDevice,
     deviceName: deviceName,
     platform: platform,
+    deviceId: deviceId,
   );
 
   @override
@@ -206,6 +209,7 @@ LoginHandler alwaysReturning(LoginResult result) {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+    String? deviceId,
   }) async => result;
 }
 

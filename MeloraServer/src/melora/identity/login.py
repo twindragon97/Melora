@@ -92,9 +92,11 @@ _UPDATE_PASSWORD_HASH_SQL = text(
 _INSERT_SESSION_SQL = text(
     "INSERT INTO session "
     "(id, user_id, access_token_hash, access_token_expires_at, device_name, "
-    "platform, remember_device, created_at, last_seen_at, expires_at, absolute_expires_at) "
+    "platform, device_id, remember_device, created_at, last_seen_at, expires_at, "
+    "absolute_expires_at) "
     "VALUES (:id, :user_id, :access_token_hash, :access_token_expires_at, "
-    ":device_name, :platform, :remember_device, :now, :now, :expires_at, :absolute_expires_at)"
+    ":device_name, :platform, :device_id, :remember_device, :now, :now, "
+    ":expires_at, :absolute_expires_at)"
 )
 
 # El primer `refresh_token` de la familia (M4 §4.2 paso 3, aplicado a la
@@ -104,6 +106,34 @@ _INSERT_REFRESH_TOKEN_SQL = text(
     "INSERT INTO refresh_token (id, session_id, token_hash, status, created_at, expires_at) "
     "VALUES (:id, :session_id, :token_hash, 'active', :now, :expires_at)"
 )
+
+
+#: D-96. Se revoca la sesión anterior **del mismo usuario en el mismo
+#: aparato** al entrar: una fila por dispositivo, que es lo que el owner pidió
+#: tras ver dos entradas de su mismo PC en la lista.
+_REASON_SUPERSEDED_BY_SAME_DEVICE = "superseded_by_same_device"
+
+_MAX_DEVICE_ID_LENGTH = 128
+
+_REVOKE_SAME_DEVICE_SQL = text(
+    "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
+    "WHERE user_id = :user_id AND device_id = :device_id AND revoked_at IS NULL"
+)
+
+
+def normalize_device_id(device_id: str | None) -> str | None:
+    """El identificador tal cual, o `None` si no vino o no es utilizable.
+
+    No se valida su forma más allá de la longitud: lo genera el cliente y
+    cualquier cadena estable sirve. Lo que **no** puede es venir vacía, porque
+    una cadena vacía compartida por todos los clientes que "no tienen"
+    identificador los convertiría a todos en el mismo aparato -- y entonces
+    cada login de cualquier plataforma cerraría la sesión de las demás.
+    """
+    trimmed = (device_id or "").strip()
+    if not trimmed or len(trimmed) > _MAX_DEVICE_ID_LENGTH:
+        return None
+    return trimmed
 
 
 def normalize_device_name(device_name: str | None) -> str:
@@ -238,6 +268,12 @@ class LoginCredentials:
     remember_device: bool
     device_name: str
     platform: str
+    #: D-96: identificador que **genera el cliente**, no derivado del
+    #: aparato. `None` cuando el cliente no lo manda -- uno antiguo, o uno
+    #: que no pudo guardarlo. Es opcional por obligación: ADR-0011 §5
+    #: prohíbe convertir un campo opcional en obligatorio dentro de una
+    #: mayor de API.
+    device_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +462,26 @@ class LoginService:
 
         async with self._engine.connect() as connection:
             async with connection.begin():
+                if credentials.device_id is not None:
+                    # D-96, dentro de la **misma transacción** que el alta:
+                    # si se hiciera antes y el alta fallara, el usuario se
+                    # quedaría sin la sesión vieja y sin la nueva.
+                    #
+                    # La condición lleva `user_id` además de `device_id`, y
+                    # esa es la decisión que importa: con la clave simple,
+                    # dos usuarios del mismo PC se expulsarían mutuamente al
+                    # entrar, que en un servidor doméstico compartido -- el
+                    # caso de uso del producto -- es un fallo de aislamiento
+                    # multiusuario, no una molestia.
+                    await connection.execute(
+                        _REVOKE_SAME_DEVICE_SQL,
+                        {
+                            "now": now,
+                            "reason": _REASON_SUPERSEDED_BY_SAME_DEVICE,
+                            "user_id": row["id"],
+                            "device_id": credentials.device_id,
+                        },
+                    )
                 await connection.execute(
                     _INSERT_SESSION_SQL,
                     {
@@ -435,6 +491,7 @@ class LoginService:
                         "access_token_expires_at": access_token_expires_at,
                         "device_name": credentials.device_name,
                         "platform": credentials.platform,
+                        "device_id": credentials.device_id,
                         "remember_device": credentials.remember_device,
                         "now": now,
                         "expires_at": session_expires_at,

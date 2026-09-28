@@ -219,11 +219,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: GestureDetector(
-                            onTap: () {
-                              ref
+                            onTap: () async {
+                              // Se espera antes de navegar: `changeServer`
+                              // pasó a ser asíncrono al olvidar también la
+                              // dirección recordada (D-97), y navegar antes
+                              // llevaría a la pantalla de conexión con el
+                              // estado del servidor anterior todavía puesto.
+                              await ref
                                   .read(sessionControllerProvider.notifier)
                                   .changeServer();
-                              context.go(Routes.connect);
+                              if (context.mounted) {
+                                context.go(Routes.connect);
+                              }
                             },
                             child: Text(
                               '$serverHost · ${AppStrings.loginChangeServer}',

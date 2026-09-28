@@ -26,6 +26,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
+import '../../data/auth/token_store.dart';
 import '../../state/session_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/ghost_button.dart';
@@ -42,10 +43,34 @@ class ConnectScreen extends ConsumerStatefulWidget {
 }
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
-  /// El prototipo enseña la dirección ya escrita (M:L68); M2 ya no finge
-  /// hablar con un servidor de demostración, así que el campo empieza vacío
-  /// y el usuario escribe la dirección real.
+  /// El prototipo enseña la dirección ya escrita (M:L68). M2 lo dejó vacío
+  /// porque no había ninguna dirección real que recordar; desde M5 (D-97) sí
+  /// la hay: la del último servidor al que te conectaste.
   final TextEditingController _urlController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // D-97: la dirección del servidor **no es un secreto**, y olvidarla no
+    // protegía nada mientras obligaba a reescribirla en cada arranque. Lo
+    // notó el owner probando M4: entrar sin marcar "Remember this device" y
+    // volver a abrir la app no le pedía la contraseña, le pedía la
+    // dirección.
+    //
+    // Se rellena solo si el campo sigue vacío: si el usuario ya empezó a
+    // escribir, pisarle lo escrito sería peor que no recordar nada.
+    Future<void>.microtask(() async {
+      final String? remembered = await ref
+          .read(tokenStoreProvider)
+          .readLastServerUrl();
+      if (!mounted || remembered == null || remembered.isEmpty) {
+        return;
+      }
+      if (_urlController.text.isEmpty) {
+        setState(() => _urlController.text = remembered);
+      }
+    });
+  }
 
   @override
   void dispose() {

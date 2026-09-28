@@ -27,6 +27,7 @@ from melora.identity.login import (
     LoginFailed,
     LoginService,
     LoginSuccess,
+    normalize_device_id,
     normalize_device_name,
     normalize_platform,
 )
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 _USERNAME_MAX_LENGTH = 64
 _PASSWORD_MAX_LENGTH = 256
 _DEVICE_NAME_MAX_LENGTH = 64
+_DEVICE_ID_MAX_LENGTH = 128
 
 # §3.3: la especificación fija el código y el `code`, no un valor de
 # `Retry-After` concreto para "base de datos no disponible". Se elige un
@@ -62,6 +64,11 @@ class LoginRequestBody(BaseModel):
     remember_device: bool = False
     device_name: str | None = Field(default=None, max_length=_DEVICE_NAME_MAX_LENGTH)
     platform: str | None = None
+    # D-96: lo genera el cliente en su primer arranque. **Opcional por
+    # obligación**, no por comodidad: ADR-0011 §5 prohíbe convertir un campo
+    # opcional en obligatorio dentro de una mayor, así que un cliente que no
+    # lo mande tiene que seguir entrando.
+    device_id: str | None = Field(default=None, max_length=_DEVICE_ID_MAX_LENGTH)
 
     @field_validator("username")
     @classmethod
@@ -137,6 +144,7 @@ def build_auth_router(login_service: LoginService) -> APIRouter:
             remember_device=body.remember_device,
             device_name=normalize_device_name(body.device_name),
             platform=normalize_platform(body.platform),
+            device_id=normalize_device_id(body.device_id),
         )
 
         try:
