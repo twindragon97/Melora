@@ -1,6 +1,7 @@
 # M6 — Catálogo: artista, álbum, pista
 
-Fecha: 2026-09-28 · Estado: **ALCANCE PROPUESTO — §9 pendiente del owner**
+Fecha: 2026-09-28 · Estado: **ALCANCE CONFIRMADO** · §9 respondido por el owner
+el 2026-09-28 (D-98, D-99, D-100)
 
 Formato de `docs/implementation-plan.md` §9, igual que `m2-handshake.md`,
 `m3-login.md`, `m4-sessions.md` y `m5-bootstrap-permissions.md`.
@@ -109,6 +110,11 @@ del catálogo, D-23).
 
 `release_type` ∈ `album`/`single`/`ep`/`compilation`. `edition` ∈
 `standard`/`deluxe`/`remaster`/…
+
+**Sin `artwork` ni `artwork_id` (D-98).** No hay tabla de carátulas ni claves
+ajenas hacia ella: una tabla vacía sin productor y tres columnas que nadie
+rellena son peor que la migración de tres líneas que hará falta el día que las
+imágenes entren. El campo `artwork` del contrato viaja a `null`.
 
 **`variant_key` se calcula exactamente como ADR-0001 §3**:
 `sha1(version_type + "|" + normalize(version_label) + "|" + explicitness + "|" + remaster_year)`.
@@ -359,13 +365,19 @@ la capa de datos **no** los rellena desde el catálogo.
 7. **`isrc` siempre `NULL`** (ADR-0001 §5 R1) y `merged_into_id` sin productor
    hasta que existan las correcciones administrativas de ADR-0001 §9.
 8. **`title_normalized` no tiene consumidor todavía**: lo leerán M7 y M11.
-9. Lo que se decida en §9 P1 sobre artwork.
+9. **Sin carátulas reales** (D-98): las portadas son el degradado con iniciales
+   de M0, y no existe la tabla `artwork`.
+10. **La página de artista pierde los oyentes mensuales y "Similar artists"**
+    (D-99): desviación consciente del diseño aprobado en M0.
 
 ---
 
-## 9. Preguntas para el owner
+## 9. Preguntas para el owner — **respondidas el 2026-09-28**
 
-### P1 — ¿Las carátulas reales entran en M6?
+Las tres se registran en `docs/discovery/open-questions.md` como **D-98**,
+**D-99** y **D-100**. El owner aceptó las tres recomendaciones.
+
+### P1 — ¿Las carátulas reales entran en M6? · **Respuesta: A (D-98)**
 
 En el plan escribiste que la semilla carga el catálogo "con artwork" y que
 compruebas en pantalla que "artista, álbum y pista se ven con sus datos y su
@@ -389,7 +401,7 @@ Recomiendo **A** porque el MediaTicket es una credencial de acceso a bytes y
 preferiría no construirla de paso, dentro de un milestone cuyo objetivo es
 otro.
 
-### P2 — ¿Qué muestra la página de artista en M6?
+### P2 — ¿Qué muestra la página de artista en M6? · **Respuesta: A (D-99)**
 
 Tres cosas del diseño de M0 no se pueden llenar con datos verdaderos:
 
@@ -412,7 +424,7 @@ Recomiendo **A**. **C** es la que menos código toca y la peor: es literalmente
 el fallo que encontraste probando M5, una pantalla que enseña datos de ejemplo
 al lado de datos reales sin distinguirlos.
 
-### P3 — Durante M6, ¿qué pasa si abres un álbum desde Inicio?
+### P3 — Durante M6, ¿qué pasa si abres un álbum desde Inicio? · **Respuesta: A (D-100)**
 
 La entrada Catálogo da datos reales. Las tarjetas de Inicio y de Búsqueda
 siguen siendo de ejemplo hasta M7 y M23.

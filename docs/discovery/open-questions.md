@@ -1114,3 +1114,85 @@ persiste"), que habría que matizar: lo que ese punto protege es que no se
 persistan **credenciales** de más, no que no se recuerde una URL.
 
 **Decisión del owner (2026-09-28): aceptada y entra en M5.**
+
+## Preguntas abiertas nuevas, levantadas al especificar M6 (2026-09-28)
+
+Las tres salen del descubrimiento de M6 (`docs/specifications/m6-catalog.md`
+§9), al cruzar el diseño aprobado en M0 con lo que el catálogo puede sostener
+de verdad en este milestone. Ninguna es un hallazgo de prueba: son huecos que
+aparecen la primera vez que una pantalla de música se llena con datos del
+servidor.
+
+### D-98 · Las carátulas reales no entran en M6 (**resuelta el 2026-09-28**)
+
+**El conflicto.** `implementation-plan.md` §8 dice que la semilla carga el
+catálogo "con artwork" y que el owner comprueba en pantalla que artista, álbum y
+pista "se ven con sus datos y su artwork". Servir imágenes de verdad exige la
+tabla `artwork`, ingesta de ficheros, derivados por perfil (ADR-0007 §4), el
+endpoint `GET /api/v1/media/artwork/{id}/{profile}` y el **MediaTicket** de
+ADR-0006 §9 — la misma credencial de acceso a bytes que después servirá el
+audio.
+
+**Decisión del owner (2026-09-28): M6 sin bytes de imagen.** Las portadas se
+siguen dibujando con el degradado y las iniciales aprobados en M0 (D-41 deja las
+iniciales como *fallback*, y en M6 el *fallback* es el único camino). El campo
+`artwork` del contrato viaja a `null`, que es literalmente la verdad: no existe
+ninguna fila de artwork.
+
+**Lo que implica:**
+
+- M6 **no** crea la tabla `artwork` ni las columnas `artwork_id` de
+  `artist`/`album`/`track`. Una tabla vacía sin productor y tres claves ajenas
+  que nadie rellena son peor que una migración posterior de tres líneas.
+- El MediaTicket se estrena en el trozo de trabajo que traiga las imágenes o el
+  audio, con su propia auditoría de seguridad. **No se construye de refilón**
+  dentro de un milestone cuyo objetivo es el catálogo.
+- CAP-123 y D-41 no cambian: el estado final sigue siendo artwork real servido
+  por MeloraServer. Lo que se decide aquí es **cuándo**, no **si**.
+
+### D-99 · Qué muestra la página de artista mientras no haya proveedor (**resuelta el 2026-09-28**)
+
+**El conflicto.** Tres elementos del diseño aprobado (CAP-055) no tienen ninguna
+fuente de datos verdadera en M6:
+
+| Elemento | Por qué no hay dato |
+|---|---|
+| "1.4M monthly listeners" | Estadística social que YouTube Music no da de forma fiable. **D-32 ya decidió** que eso se elimina o se sustituye por datos reales, nunca se inventa. |
+| "Top tracks" | No hay fuente de popularidad: ni reproducciones propias (M8), ni datos del proveedor (M7), ni Last.fm (M21). |
+| "Similar artists" | No hay fuente de similitud hasta que exista el proveedor o Last.fm. |
+
+**Decisión del owner (2026-09-28): la página de artista de M6 es hero circular +
+nombre + una lista de pistas del artista etiquetada de forma honesta + el grid
+de Albums.**
+
+- Los oyentes mensuales **desaparecen**, en aplicación directa de D-32.
+- La lista de pistas **no se llama "Top tracks"**, porque no lo son: es un
+  subconjunto del catálogo local sin ningún criterio de popularidad.
+- "Similar artists" **no se dibuja** en M6 y vuelve, con datos reales, en el
+  milestone que traiga su fuente.
+
+**Desviación consciente del diseño aprobado en M0**, del mismo tipo que
+"Member since" en M5: se anota y se revisa cuando exista el dato, no se rellena
+con un valor plausible.
+
+### D-100 · Los mocks del cliente mueren pantalla a pantalla, no de golpe (**resuelta el 2026-09-28**)
+
+**El conflicto.** En M6 la entrada Catálogo da datos del servidor, pero las
+tarjetas de Inicio y de Búsqueda siguen siendo de ejemplo hasta M7 y M23. La
+**misma** pantalla de álbum puede recibir por tanto datos reales o datos de
+ejemplo según por dónde se llegue.
+
+**Decisión del owner (2026-09-28): las tarjetas de ejemplo siguen abriendo el
+detalle de ejemplo.** Nada de lo aprobado en M0 deja de funcionar, y el camino
+real es el que sale de Catálogo. Cada mock se retira en el milestone que le da
+un productor real.
+
+**Descartada explícitamente** la alternativa de montar Inicio sobre el catálogo
+real ya en M6, con secciones ("Recently played", "Made for you") que no tienen
+detrás ni historial ni personalización: sería inventar secciones sobre datos
+verdaderos, que se detecta **peor** que un mock y es el mismo error que el owner
+encontró probando M5.
+
+**Consecuencia que se asume y se escribe en el Owner Test Package:** durante M6
+conviven dos fuentes detrás de las pantallas de detalle. Es la razón por la que
+los casos de prueba de M6 indican siempre **por dónde entrar**.
