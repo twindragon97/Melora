@@ -186,14 +186,26 @@ identificador, que no dice nada de tu máquina y desaparece si reinstalas.
 
 **Falla si:** cada vez que entras aparece una fila nueva.
 
-### TEST M5-E — Tu rol y tu antigüedad
+### TEST M5-E — El año de alta de tu cuenta
 
-**Pasos:** mira tu perfil.
+> **Corregido el 2026-09-28 tras la primera vuelta del owner.** Este caso
+> decía "aparece tu rol (Owner)" y estaba **mal escrito por mí**: el rol del
+> usuario actual **no se pinta en ninguna pantalla** de la interfaz aprobada.
+> Lo di por hecho sin comprobarlo. Lo único que muestra roles es la lista de
+> usuarios de administración, que hoy son datos de ejemplo.
 
-**Lo que debe pasar:** aparece tu rol (Owner) y el año en que se creó tu cuenta
-de verdad.
+**Pasos:** mira la cabecera de tu perfil o de Ajustes.
 
-**Falla si:** el rol está mal, o el año no es el que te corresponde.
+**Lo que debe pasar:** el año que aparece en "Listener since ####" es **el año
+real de alta de tu cuenta**, no uno inventado. Antes salía el del usuario de
+ejemplo.
+
+**Ojo con esa etiqueta:** la palabra "Listener" ahí **no es tu rol**. Es texto
+fijo del diseño aprobado, que lo escribe así desde el prototipo. Como desde M5
+"Listener" es además el nombre de un rol de verdad, la etiqueta se ha vuelto
+confusa — lo notaste tú a la primera. Está anotado para decidirlo aparte.
+
+**Falla si:** el año no es el de alta de tu cuenta.
 
 ---
 
@@ -250,25 +262,37 @@ enumerarle lo que le falta sería describirle la instancia.
 
 ## G. Known Issues
 
-1. **Los cambios de permisos no se auditan.** El diario de auditoría es M5b y no
-   se puede rellenar hacia atrás.
-2. **No hay forma de conceder o quitar un permiso suelto.** La tabla existe y se
-   usa, pero quien la escriba es M24a.
-3. **Cambiar el rol de alguien no se refleja hasta que reinicie la app.** No hay
-   caché de sesiones ni canal de avisos todavía.
-4. **Las cuatro secciones de administración siguen vacías**: usuarios (M24a),
-   almacenamiento y proveedores (M24b), cola (M24c). M5 decide **quién llega**,
-   no qué hay dentro.
-5. **La foto de perfil y el recuento de pistas siguen siendo de ejemplo.** No se
-   pintan en ninguna pantalla, así que no engañan a nadie; la fecha de alta, que
-   sí se pinta, ya es la real.
-6. **Un cliente sin almacén seguro no puede tener identificador de aparato**, así
-   que volvería a acumular una sesión por arranque. No te afecta en Windows.
-7. **Ninguna ruta del servidor exige todavía un permiso concreto**, porque no hay
-   endpoints administrativos. El mecanismo está construido y probado, y una
-   prueba de arquitectura impide que el primero que llegue pueda declarar una
-   cosa y comprobar otra.
-8. **Sigue habiendo solo dos usuarios**, y uno es de prueba.
+1. **Los cambios de permisos no se auditan.** El diario de auditoría es M5b y
+   no se puede rellenar hacia atrás.
+2. **No hay forma de conceder o quitar un permiso suelto.** La tabla existe y
+   se usa, pero quien la escriba es M24a.
+3. **Cambiar el rol de alguien no se refleja hasta que reinicie la app.** No
+   hay caché de sesiones ni canal de avisos todavía.
+4. **Las cuatro secciones de administración enseñan datos de ejemplo**, no
+   están vacías, y eso confunde más: la lista de usuarios muestra tres cuentas
+   inventadas con roles inventados —`Marta` sale como *Admin* cuando en tu
+   servidor es oyente— y unas invitaciones que no existen. Son usuarios
+   (M24a), almacenamiento y proveedores (M24b) y cola (M24c). M5 decide
+   **quién llega** a esas pantallas, no qué hay dentro.
+5. **El rol del usuario actual no se muestra en ninguna parte.** La interfaz
+   aprobada no tiene ese elemento. El servidor ya lo envía y lo usará M24a.
+6. **La etiqueta "Listener since ####" no es tu rol**, aunque lo parezca: es
+   texto fijo del diseño aprobado. Desde M5, "Listener" es además el nombre de
+   un rol de verdad, así que la palabra colisiona. Pendiente de decidir si se
+   cambia.
+7. **La foto de perfil y el recuento de pistas siguen siendo de ejemplo.** No
+   se pintan en ninguna pantalla que dependa de ellos, así que no engañan; la
+   fecha de alta, que sí se pinta, ya es la real.
+8. **Las cifras de la instancia** (12.480 pistas, 186 álbumes, 1,2 TB) son de
+   ejemplo: el catálogo es M6 y el uso de disco real es M24b.
+9. **Un cliente sin almacén seguro no puede tener identificador de aparato**,
+   así que volvería a acumular una sesión por arranque. No te afecta en
+   Windows.
+10. **Ninguna ruta del servidor exige todavía un permiso concreto**, porque no
+    hay endpoints administrativos. El mecanismo está construido y probado, y
+    una comprobación de arquitectura impide que el primero que llegue pueda
+    declarar una cosa y comprobar otra.
+11. **Sigue habiendo solo dos usuarios**, y uno es de prueba.
 
 ---
 
