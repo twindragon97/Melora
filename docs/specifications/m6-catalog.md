@@ -1,0 +1,439 @@
+# M6 — Catálogo: artista, álbum, pista
+
+Fecha: 2026-09-28 · Estado: **ALCANCE PROPUESTO — §9 pendiente del owner**
+
+Formato de `docs/implementation-plan.md` §9, igual que `m2-handshake.md`,
+`m3-login.md`, `m4-sessions.md` y `m5-bootstrap-permissions.md`.
+
+M6 es el milestone en el que el servidor deja de no tener contenido. Es la
+primera vez que el cliente pinta **datos del servidor** en una pantalla de
+música, y por eso es también la primera vez que se puede comprobar si el
+contrato de catálogo de ADR-0011 §8 y §10 aguanta contra una pantalla real.
+
+---
+
+## 0. De dónde parte M6
+
+M5 quedó aprobado el 2026-09-28. Estado verificado en el árbol el 2026-09-28:
+
+- **No existe ninguna tabla de catálogo.** Las migraciones llegan a `0005` y
+  cubren extensiones, identidad, Owner único, sesiones y permisos. No hay
+  `artist`, `album`, `track`, `album_track`, `track_artist`, `artwork`,
+  `audio_asset` ni `track_asset`.
+- **No existe el módulo `catalog/`.** El servidor tiene `identity/`, `data/`,
+  `platform/`, `worker/`, `entrypoints/` e `interfaces/http/`.
+- **No existe el concepto de entorno.** `Settings` no tiene ningún campo de
+  entorno ni hay `MELORA_ENVIRONMENT`. La guarda 1 del plan
+  (`implementation-plan.md` §8: "si el entorno declarado no es `development`,
+  el comando se niega a ejecutarse") **no se puede implementar hoy**: M6 tiene
+  que introducir el concepto.
+- **El cliente tiene el catálogo entero simulado**: `lib/mock/mock_catalog.dart`
+  → 814 líneas, consumidas por home, biblioteca, búsqueda, detalle
+  (artista/álbum/playlist), descargas, sidebar y el panel de administración.
+- Los modelos de dominio del cliente ya existen y son razonables
+  (`domain/artist.dart`, `album.dart`, `track.dart`, `track_list.dart`), pero
+  llevan **campos privados mezclados con el catálogo compartido**
+  (`isFollowedByUser`, `isSavedByUser`, `isLiked`), que el propio
+  `mock_catalog.dart` documenta como hueco conocido de M0.
+- **No hay ninguna ruta de catálogo** ni un repositorio de catálogo en
+  `lib/data/api/`.
+
+### 0.1 Lo que ya está decidido y M6 no vuelve a decidir
+
+M6 llega con una cantidad inusual de contrato ya escrito. **Nada de esto se
+rediscute**:
+
+| Qué | Dónde |
+|---|---|
+| Los tres planos separados (identidad lógica / asset / metadata externa) | ADR-0001 §1 |
+| El modelo canónico completo, campo por campo | ADR-0001 §2 |
+| `VariantDescriptor` y `variant_key` | ADR-0001 §3 |
+| `availability` compartida: `metadata_only` · `available` · `unavailable`, derivada solo de assets | ADR-0001 §7, ADR-0011 §8 |
+| La forma del recurso `track` | ADR-0011 §8 |
+| `TrackListItem`, `track_list`, `download_summary`, `available_actions[]` | ADR-0011 §10 |
+| Paginación por cursor opaco, sin totales globales | ADR-0011 §3 |
+| Las páginas de artista y álbum muestran discografía y distinguen qué tiene audio | D-08 |
+| La fuente de metadatos de v1 es YouTube Music, y **lo que no dé de forma fiable se elimina, no se inventa** | D-32 |
+| La biblioteca es privada; el catálogo no es la biblioteca | D-03 |
+| Cómo se prueba el catálogo antes de que exista la búsqueda, y las cuatro guardas de la semilla | `implementation-plan.md` §8 |
+
+---
+
+## 1. Qué es M6
+
+Cuatro cosas:
+
+1. **Esquema de catálogo real**: artista, álbum, pista, sus dos relaciones y la
+   variante, más las tablas de medios de las que **se deriva** la
+   disponibilidad.
+2. **Tres endpoints de navegación** —listar artistas, ver un artista con sus
+   álbumes, ver un álbum con sus pistas—, con la forma exacta del contrato ya
+   fijado, incluido `TrackListItem`.
+3. **`melora seed --demo-catalog`** y su inverso, con las cuatro guardas del
+   plan y las cinco propiedades exigidas.
+4. **En el cliente, la primera pantalla con datos del servidor**: una entrada
+   **Catálogo** en Biblioteca que lleva a artista → álbum → lista de pistas.
+
+### 1.1 Qué **no** es M6, dicho explícitamente
+
+- **No es búsqueda.** M7. Los endpoints de M6 son lectura pura: sin texto de
+  consulta, sin ranking, sin proveedor.
+- **No es matching.** M11. M6 no parsea títulos, no puntúa candidatos y no
+  consulta YouTube Music. El `VariantDescriptor` de cada pista sembrada es
+  **explícito en la semilla**, no inferido.
+- **No es descarga.** M13. No hay `POST` de descarga, no hay jobs y no hay
+  audio. Toda pista del catálogo de M6 está **sin audio**.
+- **No es biblioteca privada.** M8. No hay likes, ni guardados, ni follows, ni
+  historial.
+- **No es el proveedor de metadatos.** M6 no ingiere nada de YouTube Music: el
+  único productor de filas de catálogo es la semilla de desarrollo.
+- **No retira los mocks del cliente**, salvo en el camino nuevo (§6.4).
+
+---
+
+## 2. Esquema: migración `0006`
+
+Tablas nuevas, con los campos de ADR-0001 §2. Todos los identificadores
+expuestos son UUID opacos (ADR-0004 §6: nada secuencial que revele el tamaño
+del catálogo, D-23).
+
+### 2.1 Catálogo
+
+| Tabla | Contenido |
+|---|---|
+| `artist` | `id`, `name`, `name_normalized`, `disambiguation?`, `normalizer_version`, `created_at` |
+| `album` | `id`, `title`, `title_normalized`, `primary_artist_id`, `release_date?`, `release_type`, `edition`, `total_tracks?`, `normalizer_version`, `created_at` |
+| `track` | `id`, `title`, `title_normalized`, `primary_artist_id`, `duration_ms_canonical`, `isrc` (**siempre `NULL` en v1**, ADR-0001 §5 R1), `version_type`, `explicitness`, `version_label`, `remaster_year?`, `is_official_audio`, `variant_key`, `normalizer_version`, `merged_into_id?`, `created_at` |
+| `album_track` | `album_id`, `track_id`, `disc_no`, `track_no` — **N:M deliberado** (ADR-0001 §2) |
+| `track_artist` | `track_id`, `artist_id`, `role` ∈ `primary`/`featured`/`remixer`/`performer`, `position` |
+
+`release_type` ∈ `album`/`single`/`ep`/`compilation`. `edition` ∈
+`standard`/`deluxe`/`remaster`/…
+
+**`variant_key` se calcula exactamente como ADR-0001 §3**:
+`sha1(version_type + "|" + normalize(version_label) + "|" + explicitness + "|" + remaster_year)`.
+Es parte pública del contrato y clave de convergencia de las descargas
+(ADR-0011 §8), así que su valor **no puede cambiar nunca** para la misma
+variante. Se implementa una vez, con vectores de prueba fijos.
+
+### 2.2 Normalización: solo la parte determinista que M6 necesita
+
+`title_normalized` y `name_normalized` se calculan con **el paso 1 y el paso 5
+de ADR-0001 §4**: NFKC, minúsculas, colapso de espacios, comillas y guiones
+unificados. Se guarda `normalizer_version = 1`.
+
+**Lo que M6 deliberadamente no hace**: extraer variantes del título, separar
+`feat.`, aplicar el léxico negativo ni generar `title_tokens`. Todo eso es
+matching (M11) y **subirá `normalizer_version`**, que es exactamente para lo
+que ese campo existe. Media normalización repartida en dos módulos sería la
+forma más rápida de acabar con dos implementaciones divergentes.
+
+### 2.3 Medios: las tablas existen y se quedan vacías
+
+`audio_asset` y `track_asset` con los campos de ADR-0001 §2.
+
+**Por qué se crean en M6 si no hay audio.** Porque `track.availability` es
+**derivada de ellas** (ADR-0001 §7). La alternativa —devolver
+`metadata_only` fijo y dejar la derivación para M13— es exactamente el patrón
+que este proyecto lleva seis veces cazando: una comprobación que aprueba
+porque no mira nada. La derivación se escribe de verdad, consulta esas tablas
+de verdad, y las pruebas insertan assets en los tres estados para comprobar
+los tres resultados. **La semilla no inserta ningún asset.**
+
+### 2.4 Permisos de los roles de base de datos
+
+`melora_app` recibe `SELECT` sobre las tablas de catálogo y de medios, y nada
+más. No escribe catálogo: en M6 el único escritor es la semilla, que corre con
+`melora_owner` (ADR-0004 §7.1).
+
+---
+
+## 3. La disponibilidad, que es donde está la privacidad
+
+### 3.1 `track.availability` — compartida, idéntica para todos
+
+Derivada **solo de assets, nunca de jobs** (ADR-0001 §7, ADR-0011 §8, D-83):
+
+| Valor | Condición |
+|---|---|
+| `available` | hay un `track_asset` cuyo asset está `available` |
+| `unavailable` | el asset enlazado está `missing` o `quarantined` |
+| `metadata_only` | cualquier otro caso |
+
+En M6 **siempre sale `metadata_only`**, porque no hay assets. Eso no es un
+error: es el estado normal de D-38, D-41 y D-44.
+
+### 3.2 `track_list_item.availability` — por usuario, enmascarada
+
+Las siete posiciones y **la precedencia de cinco pasos** de ADR-0011 §10.2 se
+implementan enteras, sobre un registro de entradas explícito (audio en la
+pool, solicitud propia, pick propio, último intento propio). En M6 las tres
+últimas entradas valen siempre "ninguna", así que toda fila sale
+`not_available`.
+
+**Se implementa la precedencia completa, no el resultado.** El paso 5 —"sin
+solicitud propia y sin audio ⇒ `not_available`, sea cual sea el estado global
+del job"— es la regla que impide que un usuario deduzca que otro está
+descargando algo (D-83). Es una regla de privacidad, y M13 no debería ser el
+milestone que la escriba por primera vez con prisa. Las pruebas de M6 rellenan
+esas entradas a mano y comprueban los siete resultados y el orden.
+
+---
+
+## 4. Endpoints
+
+Tres, de lectura pura. **Ninguno declara permiso del catálogo**, porque
+ADR-0006 §1 no tiene ninguno para leer catálogo: los 25 identificadores están
+congelados y ahí no hay `catalog.read`. Declaran `session-only`
+(`requires_session_only()`, M5 §5), así que AT-4, AT-6 y AT-7 los cubren tal
+como están.
+
+| Método y ruta | Devuelve |
+|---|---|
+| `GET /api/v1/artists` | `items[]` de artistas · `next_cursor` |
+| `GET /api/v1/artists/{artist_id}` | artista + `albums[]` |
+| `GET /api/v1/albums/{album_id}` | álbum + `items[]` de `TrackListItem` + `track_list` + `download_summary` |
+
+- **Paginación por cursor opaco** (ADR-0011 §3), orden `name_normalized asc`
+  con el id como desempate, `limit` 50 por defecto y 200 máximo. **Sin
+  `total`**: un total de catálogo es una estadística de instancia y D-23 lo
+  prohíbe.
+- **La lista de pistas de un álbum es una TrackList compatible**: mismo
+  `TrackListItem` que playlist, mix, liked songs y búsqueda (ADR-0011 §10.1).
+  El descriptor es `{ kind: "album", id, supports_bulk_download: false,
+  revision: null }` — `false` porque la descarga masiva es M14.
+- `user_state` viaja con `is_liked: false`, `in_library: false`,
+  `added_at: null`. No es un hueco: en M6 no existe biblioteca privada, así
+  que nada está en ella.
+- `available_actions[]` es **`[]`** para toda fila. No hay ninguna acción
+  servible: el `POST` de descarga es M13. Emitir `download` cuando el endpoint
+  no existe sería mentir en el contrato.
+- **`external_identities` no se expone** (ADR-0011 §8) — y en M6 no existe.
+- `match` no aparece: no hay candidatos hasta M11.
+
+### 4.1 Lo que M6 devuelve de menos que D-08, dicho ahora
+
+D-08 dice que la página de artista muestra **la discografía completa que da la
+fuente de metadatos**. En M6 no hay fuente de metadatos: la discografía es la
+que haya en el catálogo local. La forma de la respuesta es la definitiva; el
+**contenido** es un subconjunto hasta que M7 traiga el proveedor.
+
+Se escribe aquí porque en M7, cuando la misma pantalla empiece a mostrar
+álbumes que antes no salían, va a parecer que algo cambió de comportamiento.
+No cambió: M6 nunca lo tuvo.
+
+---
+
+## 5. `melora seed --demo-catalog`
+
+### 5.1 Las cuatro guardas del plan
+
+1. **Guarda de entorno.** Si el entorno declarado no es `development`, el
+   comando **se niega y no escribe nada**. No hay bandera que lo fuerce.
+   - M6 introduce `MELORA_ENVIRONMENT`, con valores `development` · `production`.
+   - **El valor por defecto, y el de cualquier valor no reconocido, es el que
+     hace fallar el comando.** Un `.env` sin esa variable es un servidor que
+     **no** siembra. Lo contrario —ausente significa desarrollo— convierte un
+     olvido de configuración en datos de demostración dentro de una instancia
+     real, y eso no se deshace con una disculpa.
+2. **Guarda de contenido.** Si existe **cualquier fila de catálogo que no esté
+   registrada como demo**, el comando se niega. Los datos demo nunca se mezclan
+   con catálogo real.
+3. **Marcado explícito.** Una tabla `demo_catalog_row (entity_type, entity_id,
+   batch_id, created_at)` registra cada fila sembrada. Va en una tabla aparte y
+   no como columna en `track`/`album`/`artist` a propósito: el catálogo
+   canónico no lleva encima un concepto de desarrollo, y el día que la semilla
+   desaparezca se borra una tabla en vez de tocar cinco.
+4. **No se registra en producción.** El subcomando solo se añade al parser
+   cuando el entorno es `development`; con `MELORA_ENVIRONMENT=production`,
+   `melora seed` **no existe** y `melora --help` no lo menciona.
+
+### 5.2 Las cinco propiedades exigidas
+
+| Propiedad | Cómo se consigue | Cómo se prueba |
+|---|---|---|
+| Determinista | UUID **fijos escritos en la semilla**, sin `uuid4()`; ningún `now()` en los datos | sembrar dos veces en bases limpias y comparar volcados |
+| Idempotente | `INSERT … ON CONFLICT DO NOTHING` sobre los ids fijos | sembrar dos veces seguidas: mismo recuento, mismos ids, misma respuesta de la API |
+| Solo desarrollo | guardas 1 y 4 | pruebas que fijan el entorno y esperan fallo y **cero escrituras** |
+| Identificable | `demo_catalog_row` | consulta directa |
+| Reversible | `melora seed --reset-demo-catalog` borra **exactamente** el lote | sembrar → resetear → comprobar que no queda ninguna fila de catálogo ni de `demo_catalog_row` |
+
+### 5.3 Qué contiene
+
+Propuesta: **4 artistas · 7 álbumes** (5 álbumes, 1 single, 1 EP) · **~45
+pistas**. Dentro, a propósito:
+
+- una pista que aparece en **dos** álbumes —el original y un recopilatorio—
+  para que la relación N:M de `album_track` esté ejercitada de verdad y no solo
+  declarada;
+- una pista con artista `featured`, para ejercitar `track_artist.role`;
+- dos variantes de la misma grabación (`explicit` y `clean`) con
+  `variant_key` distinto, que es la regla dura de ADR-0001 §3 hecha visible en
+  pantalla;
+- **ninguna** pista con audio.
+
+---
+
+## 6. El cliente
+
+### 6.1 La entrada Catálogo
+
+Biblioteca gana una fila **Catálogo** (`implementation-plan.md` §8.3), que
+lista los artistas del servidor. Es una **desviación temporal y autorizada**
+del diseño de M0: la sección Biblioteca es privada por D-03, y el catálogo no
+es biblioteca. En M7 esa entrada la sustituye la búsqueda real, y desaparece.
+
+### 6.2 Artista → álbum → pistas, con las pantallas ya aprobadas
+
+Se reutilizan `artist_screen.dart` y `album_screen.dart`, no se hacen pantallas
+nuevas: son las que el owner aprobó en M0 y la fidelidad visual es requisito.
+Lo que cambia es de dónde salen los datos.
+
+### 6.3 Los dos controles de funciones que todavía no existen
+
+Regla del owner (2026-09-16): visible pero deshabilitado, sin simular que
+funciona.
+
+- **Download de una pista**: se dibuja deshabilitado cuando la fila es
+  `not_available` y `download` **no** está en `available_actions[]`. Cuando
+  M13 empiece a emitir la acción, el mismo control se habilita solo: no hay
+  andamiaje que borrar después.
+- **Download all** del hero: deshabilitado cuando
+  `supports_bulk_download == false`. Misma regla, mismo destino (M14).
+
+### 6.4 Qué mocks se retiran y cuáles no
+
+Solo se retira el mock **del camino nuevo**: Catálogo → artista → álbum.
+Home, búsqueda, playlists, descargas y administración siguen con
+`mock_catalog.dart` hasta su milestone.
+
+Consecuencia que hay que ver de frente: durante M6 la **misma** pantalla de
+álbum muestra datos del servidor si se llega desde Catálogo, y datos de
+ejemplo si se llega desde Inicio. Es fea, y las alternativas son peores:
+apuntar las tarjetas de Inicio al servidor deja media pantalla en "no
+encontrado", y montar Inicio sobre el catálogo real significa inventar
+secciones de personalización (M23) sobre datos verdaderos, que es la misma
+mentira de siempre pero más difícil de detectar. Es §9 P3.
+
+### 6.5 Los modelos de dominio del cliente
+
+`Artist`, `Album` y `Track` llevan hoy campos privados (`isFollowedByUser`,
+`isSavedByUser`, `isLiked`) dentro del objeto de catálogo. El contrato los
+separa en `user_state` a propósito (ADR-0011 §10.4: ningún endpoint deriva
+pertenencia privada de disponibilidad global ni al revés). M6 **no** rehace los
+modelos de M0 —eso es trabajo de M8, cuando esos campos tengan por fin un
+productor real—, pero el mapeo de las respuestas nuevas los deja en `false` y
+la capa de datos **no** los rellena desde el catálogo.
+
+---
+
+## 7. Orden de trabajo
+
+1. `MELORA_ENVIRONMENT` en `Settings`, con el valor por defecto que no siembra.
+2. Migración `0006` + `GRANT`s.
+3. `catalog/`: modelo, `variant_key`, normalizador versionado, derivación de
+   `track.availability`, consultas de navegación con cursor.
+4. Proyección de fila (`TrackListItem`) con la precedencia de ADR-0011 §10.2.
+5. Los tres endpoints en `interfaces/http/routes/catalog.py`.
+6. La semilla, sus dos subcomandos y sus cuatro guardas.
+7. Cliente: repositorio de catálogo, controlador, entrada Catálogo, conexión de
+   artista y álbum a datos reales, controles deshabilitados.
+8. Pruebas en vivo cliente↔servidor del camino completo.
+9. Revisión de código, auditoría de seguridad, Owner Test Package.
+
+---
+
+## 8. Limitaciones que M6 va a dejar
+
+1. **Todo el catálogo está sin audio.** El owner no va a poder comparar una
+   pista disponible con otra que no lo está: en M6 todas son
+   `not_available`. El contraste llega en M13.
+2. **`unavailable` no se puede ver en pantalla.** Requeriría sembrar un asset
+   falso apuntando a un fichero que no existe, o sea, mentir en la pool de
+   medios. Se prueba en los tests, no en la app.
+3. **La discografía es local, no completa** (§4.1).
+4. **Sin biblioteca privada**: `user_state` siempre en `false`.
+5. **`available_actions[]` siempre vacío**, luego los dos controles de descarga
+   están deshabilitados.
+6. **Doble fuente de datos en las pantallas de detalle** durante M6 (§6.4).
+7. **`isrc` siempre `NULL`** (ADR-0001 §5 R1) y `merged_into_id` sin productor
+   hasta que existan las correcciones administrativas de ADR-0001 §9.
+8. **`title_normalized` no tiene consumidor todavía**: lo leerán M7 y M11.
+9. Lo que se decida en §9 P1 sobre artwork.
+
+---
+
+## 9. Preguntas para el owner
+
+### P1 — ¿Las carátulas reales entran en M6?
+
+En el plan escribiste que la semilla carga el catálogo "con artwork" y que
+compruebas en pantalla que "artista, álbum y pista se ven con sus datos y su
+artwork". Servir imágenes de verdad es bastante más de lo que parece: hace
+falta la tabla `artwork`, ingerir ficheros, generar los derivados por perfil
+(ADR-0007 §4), el endpoint `GET /api/v1/media/artwork/{id}/{profile}` y el
+**MediaTicket** de ADR-0006 §9, que es la misma maquinaria de autorización que
+después servirá el audio.
+
+- **A (recomendada): M6 sin bytes de imagen.** Las portadas se siguen
+  dibujando con el degradado y las iniciales que aprobaste en M0, que es
+  exactamente lo que ves hoy. El campo `artwork` del contrato viaja a `null`,
+  que es la verdad: no hay ninguna. Las imágenes reales entran con su propio
+  trozo de trabajo, junto a la maquinaria de tickets que el audio necesita de
+  todas formas, y con su propia auditoría de seguridad.
+- **B: M6 con carátulas reales.** Ves imágenes de verdad en artista y álbum al
+  cerrar M6, a cambio de un milestone sensiblemente más largo y de estrenar el
+  MediaTicket aquí.
+
+Recomiendo **A** porque el MediaTicket es una credencial de acceso a bytes y
+preferiría no construirla de paso, dentro de un milestone cuyo objetivo es
+otro.
+
+### P2 — ¿Qué muestra la página de artista en M6?
+
+Tres cosas del diseño de M0 no se pueden llenar con datos verdaderos:
+
+| Elemento | Por qué |
+|---|---|
+| "1.4M monthly listeners" | **Ya lo decidiste tú en D-32**: lo que YouTube Music no da de forma fiable se elimina o se sustituye por datos reales, no se inventa. Los oyentes mensuales son una estadística social que no tenemos. |
+| "Top tracks" | No hay ninguna fuente de popularidad: ni reproducciones (M8), ni datos del proveedor (M7), ni Last.fm (M21). |
+| "Similar artists" | No hay fuente de similitud hasta que exista el proveedor o Last.fm. |
+
+- **A (recomendada):** hero circular + nombre + **una lista de pistas del
+  artista, etiquetada de forma honesta** (no "Top tracks", porque no lo son) +
+  el grid de **Albums**. Los oyentes mensuales desaparecen, y "Similar
+  artists" no se dibuja en M6: vuelve con datos reales en el milestone que los
+  traiga.
+- **B:** dibujar las secciones vacías con un texto que explique por qué.
+- **C:** dejar la pantalla como en M0, con los datos de ejemplo conviviendo con
+  los reales.
+
+Recomiendo **A**. **C** es la que menos código toca y la peor: es literalmente
+el fallo que encontraste probando M5, una pantalla que enseña datos de ejemplo
+al lado de datos reales sin distinguirlos.
+
+### P3 — Durante M6, ¿qué pasa si abres un álbum desde Inicio?
+
+La entrada Catálogo da datos reales. Las tarjetas de Inicio y de Búsqueda
+siguen siendo de ejemplo hasta M7 y M23.
+
+- **A (recomendada):** las tarjetas de ejemplo siguen abriendo el álbum de
+  ejemplo, igual que hoy. Nada de lo que aprobaste deja de funcionar, y el
+  camino real es el que sale de Catálogo. Los mocks mueren pantalla a pantalla,
+  cada uno en su milestone.
+- **B:** las pantallas de detalle pasan a ser siempre del servidor; las
+  tarjetas de ejemplo llevarían a "no encontrado".
+- **C:** montar Inicio sobre el catálogo real ya en M6, con secciones
+  ("Recently played", "Made for you") que **no** tienen detrás ni historial ni
+  personalización.
+
+Recomiendo **A**, y descarto **C** explícitamente: sería inventar secciones
+sobre datos verdaderos, que es más difícil de detectar que un mock.
+
+---
+
+## 10. Gate de M6
+
+Los mismos siete pasos: tests automáticos en verde y ejecutados, revisión de
+código, auditoría de seguridad, Owner Test Package con navegación real
+artista → álbum → pistas desde el cliente, y **APROBADO** del owner.
