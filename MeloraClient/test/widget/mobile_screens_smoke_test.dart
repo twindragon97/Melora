@@ -268,4 +268,55 @@ void main() {
     );
     expect(find.text(AppStrings.notificationsDownloadFinished), findsOneWidget);
   });
+
+  group('M5 §5: a quien no puede, la pantalla no le cuenta qué hay detrás', () {
+    // Es el TEST M5-C del paquete del owner, que él no pudo ejecutar
+    // precisamente porque a un oyente **no se le muestra el acceso**. La
+    // comprobación tenía que existir igual: que no haya puerta visible no
+    // significa que no haya puerta.
+    //
+    // Y no se puede comprobar contra el servidor, porque en M5 **ninguna
+    // ruta exige todavía un permiso**: los endpoints administrativos son
+    // M24a en adelante. Lo que hay que verificar hoy es la pantalla.
+    for (final String section in <String>['users', 'queue', 'storage', 'providers']) {
+      testWidgets('un oyente que llega a /admin/$section ve la pantalla '
+          'restringida', (WidgetTester tester) async {
+        final ProviderContainer container = await _signedIn(role: Role.listener);
+
+        await _pump(tester, container, AdminScreen(section: section));
+
+        expect(find.text(AppStrings.restrictedStateTitle), findsOneWidget);
+      });
+    }
+
+    testWidgets('y el texto no nombra lo que hay al otro lado', (
+      WidgetTester tester,
+    ) async {
+      // ADR-0006 §2: una denegación no revela de más. Decirle a quien no
+      // puede entrar qué se está perdiendo es darle el mapa de la
+      // instancia.
+      final ProviderContainer container = await _signedIn(role: Role.listener);
+
+      await _pump(tester, container, const AdminScreen(section: 'users'));
+
+      for (final String filtrado in <String>[
+        'Users and access',
+        'Invite a user',
+        'Storage',
+        'Providers',
+      ]) {
+        expect(find.textContaining(filtrado), findsNothing, reason: filtrado);
+      }
+    });
+
+    testWidgets('y el Owner sí entra', (WidgetTester tester) async {
+      // Sin esto, la prueba de arriba pasaría igual con la pantalla rota
+      // para todo el mundo.
+      final ProviderContainer container = await _signedIn(role: Role.owner);
+
+      await _pump(tester, container, const AdminScreen(section: 'users'));
+
+      expect(find.text(AppStrings.restrictedStateTitle), findsNothing);
+    });
+  });
 }

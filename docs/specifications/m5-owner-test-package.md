@@ -64,6 +64,7 @@ Contra el stack levantado y, donde se dice, contra tu instancia real.
 | 17 | Burlar la comprobación de permisos | Cinco intentos, incluido falsificar la procedencia; todos detectados |
 | 18 | El rol que descarga música | No puede ni leer la tabla de permisos |
 | 19 | Tu base real tras la migración | Revisión `0005`, tu Owner intacto |
+| 20 | **La pantalla restringida** (tu TEST M5-C) | Un oyente ve la pantalla de acceso denegado en las cuatro secciones, sin que el texto nombre lo que hay detrás; el Owner entra. Comprobado que fallan si se rompe el control |
 
 Los casos 15 a 17 salen de las revisiones de este milestone y estaban rotos:
 se incluyen para que conste que se verificaron después de corregirlos, no solo
@@ -156,12 +157,21 @@ aparece atenuado ni da error: sencillamente no existe para ella.
 
 **Falla si:** `marta` ve el bloque de administración, o si tú dejas de verlo.
 
-### TEST M5-C — Y si intenta entrar igualmente
+### TEST M5-C — Y si intenta entrar igualmente · **ya cubierto, no lo pruebes**
 
-**Pasos:** con la sesión de `marta` abierta, intenta llegar a una sección de
-administración. Si no encuentras cómo —justamente porque el acceso no se le
-muestra—, **sáltatelo y dímelo**: esa comprobación la hago yo contra el
-servidor, que es donde de verdad importa.
+> **El owner no pudo ejecutarlo** (2026-09-28) porque a un oyente **no se le
+> muestra el acceso**, que es precisamente el comportamiento correcto. Y le
+> dije que lo comprobaría contra el servidor: **me equivoqué al decirlo**. En
+> M5 ninguna ruta del servidor exige todavía un permiso —los endpoints
+> administrativos son M24a en adelante—, así que ahí no hay nada que denegar.
+> Lo que había que verificar es la pantalla.
+>
+> Cubierto con cuatro pruebas de interfaz, una por sección: un oyente que
+> llega a `/admin/users`, `/admin/queue`, `/admin/storage` o
+> `/admin/providers` ve la pantalla restringida, su texto **no nombra** lo que
+> hay al otro lado, y el Owner sí entra —esto último para que las otras tres
+> no pudieran pasar con la pantalla rota para todo el mundo—. Comprobado
+> además que las cuatro se ponen en rojo si se rompe el control de acceso.
 
 **Lo que debe pasar:** una pantalla que dice que no tienes acceso, **sin
 explicar qué hay detrás**.
