@@ -1,0 +1,188 @@
+// Doble de transporte para pruebas de `ServerCatalogController` (M6):
+// implementa `CatalogRepository` sin tocar la red, así que estas pruebas
+// nunca dependen de que haya un servidor levantado. Mismo patrón que
+// `FakeAuthRepository`.
+
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
+
+typedef ListArtistsHandler =
+    Future<ArtistListResult> Function({
+      required String baseUrl,
+      int? limit,
+      String? cursor,
+    });
+
+typedef GetArtistHandler =
+    Future<ArtistDetailResult> Function({
+      required String baseUrl,
+      required String artistId,
+    });
+
+typedef GetAlbumHandler =
+    Future<AlbumDetailResult> Function({
+      required String baseUrl,
+      required String albumId,
+    });
+
+Future<ArtistListResult> _emptyArtistList({
+  required String baseUrl,
+  int? limit,
+  String? cursor,
+}) async {
+  return const ArtistListSuccess(
+    ArtistListResponse(items: <ArtistSummaryResponse>[], nextCursor: null),
+  );
+}
+
+Future<ArtistDetailResult> _unexpectedGetArtist({
+  required String baseUrl,
+  required String artistId,
+}) {
+  throw UnimplementedError(
+    'FakeCatalogRepository.getArtist() no tiene handler: pásale uno si la '
+    'prueba lo necesita.',
+  );
+}
+
+Future<AlbumDetailResult> _unexpectedGetAlbum({
+  required String baseUrl,
+  required String albumId,
+}) {
+  throw UnimplementedError(
+    'FakeCatalogRepository.getAlbum() no tiene handler: pásale uno si la '
+    'prueba lo necesita.',
+  );
+}
+
+class FakeCatalogRepository implements CatalogRepository {
+  FakeCatalogRepository({
+    ListArtistsHandler? listArtistsHandler,
+    GetArtistHandler? getArtistHandler,
+    GetAlbumHandler? getAlbumHandler,
+  }) : _listArtistsHandler = listArtistsHandler ?? _emptyArtistList,
+       _getArtistHandler = getArtistHandler ?? _unexpectedGetArtist,
+       _getAlbumHandler = getAlbumHandler ?? _unexpectedGetAlbum;
+
+  final ListArtistsHandler _listArtistsHandler;
+  final GetArtistHandler _getArtistHandler;
+  final GetAlbumHandler _getAlbumHandler;
+
+  @override
+  Future<ArtistListResult> listArtists({
+    required String baseUrl,
+    int? limit,
+    String? cursor,
+  }) => _listArtistsHandler(baseUrl: baseUrl, limit: limit, cursor: cursor);
+
+  @override
+  Future<ArtistDetailResult> getArtist({
+    required String baseUrl,
+    required String artistId,
+  }) => _getArtistHandler(baseUrl: baseUrl, artistId: artistId);
+
+  @override
+  Future<AlbumDetailResult> getAlbum({
+    required String baseUrl,
+    required String albumId,
+  }) => _getAlbumHandler(baseUrl: baseUrl, albumId: albumId);
+}
+
+/// Un `ArtistSummaryResponse` de prueba, con valores por defecto legibles.
+ArtistSummaryResponse buildArtistSummary({
+  String id = 'artist-1',
+  String name = 'Test Artist',
+  String? disambiguation,
+}) {
+  return ArtistSummaryResponse(
+    id: id,
+    name: name,
+    disambiguation: disambiguation,
+  );
+}
+
+/// Cuerpo `200` completo de `GET /api/v1/albums/{album_id}`, con un único
+/// ítem, para las pruebas que solo necesitan un `AlbumDetailResponse`
+/// válido de punta a punta.
+AlbumDetailResponse buildAlbumDetailResponse({
+  String id = 'album-1',
+  String title = 'Test Album',
+  String primaryArtistId = 'artist-1',
+  String primaryArtistName = 'Test Artist',
+}) {
+  return AlbumDetailResponse(
+    id: id,
+    title: title,
+    primaryArtistId: primaryArtistId,
+    primaryArtistName: primaryArtistName,
+    releaseDate: DateTime.utc(2020, 1, 1),
+    releaseType: 'album',
+    edition: 'standard',
+    totalTracks: 1,
+    artwork: null,
+    items: <TrackListItemResponse>[
+      TrackListItemResponse(
+        itemId: '1-1',
+        position: 1,
+        track: TrackResponse(
+          id: 'track-1',
+          title: 'Test Track',
+          artists: <TrackArtistResponse>[
+            TrackArtistResponse(
+              artistId: primaryArtistId,
+              name: 'Test Artist',
+              role: 'primary',
+              position: 0,
+            ),
+          ],
+          album: TrackAlbumRefResponse(
+            albumId: id,
+            title: title,
+            artwork: null,
+          ),
+          durationMs: 200000,
+          isrc: null,
+          variant: const TrackVariantResponse(
+            versionType: 'original',
+            explicitness: 'clean',
+            versionLabel: null,
+            remasterYear: null,
+            isOfficialAudio: true,
+          ),
+          variantKey: 'variant-key-1',
+          availability: SharedTrackAvailability.metadataOnly,
+          artwork: null,
+        ),
+        userState: const UserStateResponse(
+          isLiked: false,
+          inLibrary: false,
+          addedAt: null,
+        ),
+        availability: Availability.notAvailable,
+        playbackState: PlaybackState.idle,
+        downloadProgress: null,
+        pickRef: null,
+        failure: null,
+        availableActions: const <TrackAction>[],
+      ),
+    ],
+    trackList: TrackListDescriptorResponse(
+      kind: 'album',
+      id: id,
+      supportsBulkDownload: false,
+      revision: null,
+    ),
+    downloadSummary: const DownloadSummaryResponse(
+      total: 1,
+      available: 0,
+      downloading: 0,
+      queued: 0,
+      needsPick: 0,
+      failed: 0,
+      cancelled: 0,
+    ),
+  );
+}

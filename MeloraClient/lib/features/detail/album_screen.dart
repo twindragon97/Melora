@@ -69,7 +69,9 @@ class AlbumScreen extends ConsumerWidget {
       },
       meta: <String>[
         album.artistName,
-        '${album.year}',
+        // Sin año conocido el segmento desaparece, en vez de escribir
+        // un cero que se lee como si fuera una fecha.
+        if (album.year case final int year) '$year',
         ...songsAndMinutes(catalog, album.trackIds),
       ].join(' · '),
       coverArtwork: catalog.artworkOf(album.artworkId),

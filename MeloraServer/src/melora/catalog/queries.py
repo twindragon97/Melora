@@ -166,6 +166,7 @@ class AlbumDetail:
     id: UUID
     title: str
     primary_artist_id: UUID
+    primary_artist_name: str
     release_date: date | None
     release_type: str
     edition: str
@@ -196,9 +197,16 @@ _SELECT_ALBUMS_BY_ARTIST_SQL = text(
     "ORDER BY release_date ASC NULLS LAST, title_normalized ASC, id ASC"
 )
 
+# Se une con `artist` para traer el **nombre** del artista principal, no solo
+# su id. La cabecera del álbum lo muestra ("AC/DC · 1980 · 10 songs"), y sin
+# este join el cliente tendría que deducirlo rebuscando en los artistas de las
+# pistas -- que falla justo en el caso de un álbum sin pistas, y deja la
+# cabecera con el nombre en blanco.
 _SELECT_ALBUM_SQL = text(
-    "SELECT id, title, primary_artist_id, release_date, release_type, edition, total_tracks "
-    "FROM album WHERE id = :album_id"
+    "SELECT al.id, al.title, al.primary_artist_id, ar.name AS primary_artist_name, "
+    "al.release_date, al.release_type, al.edition, al.total_tracks "
+    "FROM album al JOIN artist ar ON ar.id = al.primary_artist_id "
+    "WHERE al.id = :album_id"
 )
 _SELECT_ALBUM_TRACKS_SQL = text(
     "SELECT at.disc_no, at.track_no, t.id, t.title, t.duration_ms_canonical, "
@@ -379,6 +387,7 @@ class CatalogStore:
             id=album_row["id"],
             title=album_row["title"],
             primary_artist_id=album_row["primary_artist_id"],
+            primary_artist_name=album_row["primary_artist_name"],
             release_date=album_row["release_date"],
             release_type=album_row["release_type"],
             edition=album_row["edition"],

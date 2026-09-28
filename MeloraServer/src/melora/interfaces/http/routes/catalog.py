@@ -135,6 +135,12 @@ def _artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
         "id": str(artist.id),
         "name": artist.name,
         "disambiguation": artist.disambiguation,
+        # Igual que `_album_summary_body` y `track.album.artwork`: sin tabla de
+        # carátulas en M6 (D-98) el campo viaja vacío, pero **existe**. Faltaba
+        # solo aquí, y esa asimetría es la que hace que un cliente escriba dos
+        # rutas de lectura distintas para el mismo concepto y que una de las
+        # dos se olvide el día que las imágenes lleguen de verdad.
+        "artwork": None,
     }
 
 
@@ -263,6 +269,7 @@ def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
         "id": str(detail.id),
         "title": detail.title,
         "primary_artist_id": str(detail.primary_artist_id),
+        "primary_artist_name": detail.primary_artist_name,
         "release_date": _format_date(detail.release_date),
         "release_type": detail.release_type,
         "edition": detail.edition,

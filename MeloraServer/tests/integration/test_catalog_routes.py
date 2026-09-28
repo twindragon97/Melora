@@ -348,7 +348,8 @@ async def test_limit_500_se_recorta_y_no_da_error(test_db_env: Settings) -> None
 async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     test_db_env: Settings,
 ) -> None:
-    _artist_id, album_id, track_id = await _seed_album_con_una_pista(test_db_env)
+    artist_id, album_id, track_id = await _seed_album_con_una_pista(test_db_env)
+    _artist_id = artist_id
     cuenta = await _cuenta(test_db_env)
     app = create_app(settings=test_db_env)
     async with _client(app) as client:
@@ -359,6 +360,11 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     cuerpo = respuesta.json()
 
     assert cuerpo["artwork"] is None
+    # El nombre del artista principal viaja en el cuerpo, no se deduce.
+    # Sin este campo el cliente lo rebuscaba entre los artistas de las pistas,
+    # que deja la cabecera en blanco justo en un álbum sin pistas.
+    assert cuerpo["primary_artist_id"] == str(_artist_id)
+    assert cuerpo["primary_artist_name"] == "Artista de Prueba"
     assert cuerpo["track_list"] == {
         "kind": "album",
         "id": str(album_id),
@@ -487,3 +493,25 @@ async def test_ninguna_respuesta_de_catalogo_menciona_atribucion_ni_matching(
         assert "requested_by" not in crudo
         assert "external_identit" not in crudo
         assert "match" not in crudo
+
+
+async def test_una_fila_de_artista_lleva_su_referencia_de_caratula(
+    test_db_env: Settings
+) -> None:
+    """El campo existe y viaja vacío, igual que en álbum y en pista (D-98).
+
+    Faltaba solo en la fila de artista, y esa asimetría es la que hace que un
+    cliente escriba dos rutas de lectura para el mismo concepto y que una de
+    las dos se quede sin imagen el día que las carátulas lleguen de verdad.
+    """
+    await _seed_album_con_una_pista(test_db_env)
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get("/api/v1/artists", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    fila = respuesta.json()["items"][0]
+    assert set(fila) == {"id", "name", "disambiguation", "artwork"}
+    assert fila["artwork"] is None

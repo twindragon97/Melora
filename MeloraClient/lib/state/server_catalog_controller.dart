@@ -1,0 +1,569 @@
+/// Controlador del catálogo **del servidor** (M6 §6, §7 paso 7): la entrada
+/// Catálogo → artista → álbum, la primera pantalla que pinta datos reales
+/// (`docs/specifications/m6-catalog.md`).
+///
+/// **Deliberadamente separado** de `catalog_controller.dart` (el mock de
+/// M0). D-100 mantiene el camino simulado vivo hasta que cada pantalla
+/// tenga su propio milestone, y un único controlador con dos fuentes --
+/// "real si vengo de Catálogo, mock si vengo de Inicio" -- es exactamente
+/// la clase de rama que en M5 acabó enseñando datos de la sesión
+/// equivocada. Dos controladores, cada uno con una sola fuente, hacen ese
+/// error imposible de escribir por accidente.
+///
+/// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/catalog_repository.dart';
+import '../data/api/catalog_responses.dart';
+import '../data/api/catalog_result.dart';
+import '../domain/album.dart';
+import '../domain/artist.dart';
+import '../domain/artwork.dart';
+import '../domain/session.dart';
+import '../domain/track.dart';
+import '../domain/track_list.dart';
+import 'session_controller.dart';
+
+/// `limit` por defecto de `GET /api/v1/artists` (M6 §4: 50 por defecto, 200
+/// máximo). Repetido aquí como constante del cliente -- el servidor ya
+/// aplica su propio tope si este valor cambiara -- para que cada llamada de
+/// paginación pida el mismo tamaño de página sin escribirlo dos veces.
+const int kCatalogDefaultPageSize = 50;
+
+/// Estado de una lista paginada: `idle` antes de la primera carga,
+/// `loading` mientras llega la primera página, `loaded` con al menos un
+/// ítem, `empty` con cero ítems (`200` legítimo, no un error) y `error` si
+/// la carga falló sin tener nada previo. Son estados **distintos**, no un
+/// campo de datos que pueda ser `null` por más de un motivo a la vez.
+enum CatalogListStatus { idle, loading, loaded, empty, error }
+
+/// Estado de un detalle (artista o álbum): no existe un `empty` propio --
+/// un `200` siempre trae el recurso pedido; su ausencia es `404`, que cae
+/// en `error`.
+enum CatalogDetailStatus { idle, loading, loaded, error }
+
+/// El artista de una fila de `GET /api/v1/artists`, ya como dominio.
+/// `Artist.isFollowedByUser`/`topTrackIds`/`similarArtistIds`/
+/// `monthlyListeners` no tienen productor en el catálogo del servidor
+/// (M6 §6.5, D-99): siempre `false`/vacío/`null`, nunca derivados de aquí.
+Artist _artistFromSummary(ArtistSummaryResponse response) {
+  return Artist(
+    id: response.id,
+    name: response.name,
+    // Sin tabla de carátulas en M6 (D-98): se usa el id propio como clave
+    // estable del degradado de reserva determinista
+    // (`domain/artwork.dart ArtworkFallback.derive`), igual que hace
+    // `CatalogController` cuando no encuentra artwork en el mock.
+    artworkId: response.id,
+    isFollowedByUser: false,
+    albumIds: const <String>[],
+    topTrackIds: const <String>[],
+    similarArtistIds: const <String>[],
+    monthlyListeners: null,
+  );
+}
+
+Artist _artistFromDetail(ArtistDetailResponse response) {
+  return Artist(
+    id: response.id,
+    name: response.name,
+    artworkId: response.id,
+    isFollowedByUser: false,
+    albumIds: response.albums
+        .map((AlbumSummaryResponse album) => album.id)
+        .toList(growable: false),
+    topTrackIds: const <String>[],
+    similarArtistIds: const <String>[],
+    monthlyListeners: null,
+  );
+}
+
+/// `AlbumKind` de M0 solo distingue `album`/`single`/`ep` -- no se reescribe
+/// el modelo aquí (m6-catalog.md §6.5) --, así que `release_type` del
+/// servidor se recorta a esos tres. `compilation` (la semilla de M6 incluye
+/// uno a propósito, §5.3) y cualquier valor no reconocido caen en `album`,
+/// el más genérico de los tres: nunca un valor más específico que el
+/// servidor no confirmó.
+AlbumKind _albumKindFromReleaseType(String releaseType) {
+  switch (releaseType) {
+    case 'single':
+      return AlbumKind.single;
+    case 'ep':
+      return AlbumKind.ep;
+    default:
+      return AlbumKind.album;
+  }
+}
+
+/// Sin `release_date` no hay año que enseñar, y M6 no lo inventa (D-32).
+///
+/// `Album.year` es anulable justamente por esto: la versión anterior
+/// devolvía `0` como "hueco explícito", y un cero no es un hueco en
+/// pantalla -- la cabecera del álbum lo pintaba como si fuera un año.
+int? _albumYearFrom(DateTime? releaseDate) => releaseDate?.year;
+
+Album _albumFromSummary(
+  AlbumSummaryResponse response, {
+  required String artistId,
+  required String artistName,
+}) {
+  return Album(
+    id: response.id,
+    title: response.title,
+    artistId: artistId,
+    artistName: artistName,
+    year: _albumYearFrom(response.releaseDate),
+    artworkId: response.id,
+    // La ficha de álbum dentro de un artista no trae `items[]` (solo
+    // `GET /api/v1/albums/{id}` los trae): sin pistas que enumerar aquí, se
+    // deja vacía en vez de inventar ids.
+    trackIds: const <String>[],
+    isSavedByUser: false,
+    kind: _albumKindFromReleaseType(response.releaseType),
+  );
+}
+
+Album _albumFromDetail(AlbumDetailResponse response) {
+  return Album(
+    id: response.id,
+    title: response.title,
+    artistId: response.primaryArtistId,
+    artistName: response.primaryArtistName,
+    year: _albumYearFrom(response.releaseDate),
+    artworkId: response.id,
+    trackIds: response.items
+        .map((TrackListItemResponse item) => item.track.id)
+        .toList(growable: false),
+    isSavedByUser: false,
+    kind: _albumKindFromReleaseType(response.releaseType),
+  );
+}
+
+TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
+  for (final TrackArtistResponse artist in artists) {
+    if (artist.role == 'primary') {
+      return artist;
+    }
+  }
+  return artists.isEmpty ? null : artists.first;
+}
+
+/// Traduce una fila de `AlbumDetailResponse.items` al `TrackListItem` de
+/// dominio. El servidor ya resolvió la precedencia de siete estados y las
+/// acciones (ADR-0011 §10.2, §10.6) -- esta función solo copia, no
+/// recalcula nada de eso.
+TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
+  final TrackResponse track = item.track;
+  final TrackArtistResponse? primaryArtist = _primaryTrackArtist(track.artists);
+  final Duration duration = Duration(milliseconds: track.durationMs);
+
+  final Track domainTrack = Track(
+    id: track.id,
+    title: track.title,
+    artistId: primaryArtist?.artistId ?? '',
+    artistName: primaryArtist?.name ?? '',
+    albumId: track.album.albumId,
+    albumName: track.album.title,
+    duration: duration,
+    artworkId: track.id,
+    // `Track.isLiked` es biblioteca privada (M8): nunca se deriva de
+    // `user_state` aquí, aunque el contrato ya lo traiga en `false`
+    // (m6-catalog.md §6.5).
+    isLiked: false,
+    trackNumber: item.position,
+    isExplicit: track.variant.explicitness == 'explicit',
+    format: null,
+  );
+
+  return TrackListItem(
+    track: domainTrack,
+    artwork: Artwork(id: track.id),
+    availability: item.availability,
+    downloadProgress: item.downloadProgress,
+    playbackState: item.playbackState,
+    duration: duration,
+    availableActions: item.availableActions,
+  );
+}
+
+TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
+  final List<TrackListItem> items = response.items
+      .map(_trackListItemFromResponse)
+      .toList(growable: false);
+  return TrackList(
+    id: response.id,
+    kind: TrackListKind.album,
+    title: response.title,
+    subtitle: null,
+    artworkId: response.id,
+    items: items,
+    summary: TrackListDownloadSummary(
+      total: response.downloadSummary.total,
+      available: response.downloadSummary.available,
+      downloading: response.downloadSummary.downloading,
+      queued: response.downloadSummary.queued,
+      needsPick: response.downloadSummary.needsPick,
+      failed: response.downloadSummary.failed,
+      cancelled: response.downloadSummary.cancelled,
+    ),
+  );
+}
+
+/// Estado inmutable del catálogo del servidor. Ningún campo de datos se
+/// interpreta sin mirar el `status` que lo acompaña: `loading`/`loaded`/
+/// `empty`/`error` son estados distintos, nunca inferidos de si un campo es
+/// `null` o una lista está vacía.
+class ServerCatalogState {
+  const ServerCatalogState({
+    required this.artistListStatus,
+    required this.artists,
+    required this.artistListCursor,
+    required this.isLoadingMoreArtists,
+    required this.artistListError,
+    required this.artistDetailStatus,
+    this.artistDetailArtist,
+    this.artistDetailAlbums,
+    required this.artistDetailError,
+    required this.albumDetailStatus,
+    this.albumDetailAlbum,
+    this.albumDetailTrackList,
+    required this.albumDetailError,
+  });
+
+  const ServerCatalogState.initial()
+    : artistListStatus = CatalogListStatus.idle,
+      artists = const <Artist>[],
+      artistListCursor = null,
+      isLoadingMoreArtists = false,
+      artistListError = null,
+      artistDetailStatus = CatalogDetailStatus.idle,
+      artistDetailArtist = null,
+      artistDetailAlbums = null,
+      artistDetailError = null,
+      albumDetailStatus = CatalogDetailStatus.idle,
+      albumDetailAlbum = null,
+      albumDetailTrackList = null,
+      albumDetailError = null;
+
+  final CatalogListStatus artistListStatus;
+  final List<Artist> artists;
+  final String? artistListCursor;
+  final bool isLoadingMoreArtists;
+  final CatalogErrorCode? artistListError;
+
+  final CatalogDetailStatus artistDetailStatus;
+  final Artist? artistDetailArtist;
+  final List<Album>? artistDetailAlbums;
+  final CatalogErrorCode? artistDetailError;
+
+  final CatalogDetailStatus albumDetailStatus;
+  final Album? albumDetailAlbum;
+  final TrackList? albumDetailTrackList;
+  final CatalogErrorCode? albumDetailError;
+
+  ServerCatalogState copyWith({
+    CatalogListStatus? artistListStatus,
+    List<Artist>? artists,
+    String? artistListCursor,
+    bool clearArtistListCursor = false,
+    bool? isLoadingMoreArtists,
+    CatalogErrorCode? artistListError,
+    bool clearArtistListError = false,
+    CatalogDetailStatus? artistDetailStatus,
+    Artist? artistDetailArtist,
+    List<Album>? artistDetailAlbums,
+    CatalogErrorCode? artistDetailError,
+    bool clearArtistDetailError = false,
+    CatalogDetailStatus? albumDetailStatus,
+    Album? albumDetailAlbum,
+    TrackList? albumDetailTrackList,
+    CatalogErrorCode? albumDetailError,
+    bool clearAlbumDetailError = false,
+  }) {
+    return ServerCatalogState(
+      artistListStatus: artistListStatus ?? this.artistListStatus,
+      artists: artists ?? this.artists,
+      artistListCursor: clearArtistListCursor
+          ? null
+          : (artistListCursor ?? this.artistListCursor),
+      isLoadingMoreArtists: isLoadingMoreArtists ?? this.isLoadingMoreArtists,
+      artistListError: clearArtistListError
+          ? null
+          : (artistListError ?? this.artistListError),
+      artistDetailStatus: artistDetailStatus ?? this.artistDetailStatus,
+      artistDetailArtist: artistDetailArtist ?? this.artistDetailArtist,
+      artistDetailAlbums: artistDetailAlbums ?? this.artistDetailAlbums,
+      artistDetailError: clearArtistDetailError
+          ? null
+          : (artistDetailError ?? this.artistDetailError),
+      albumDetailStatus: albumDetailStatus ?? this.albumDetailStatus,
+      albumDetailAlbum: albumDetailAlbum ?? this.albumDetailAlbum,
+      albumDetailTrackList: albumDetailTrackList ?? this.albumDetailTrackList,
+      albumDetailError: clearAlbumDetailError
+          ? null
+          : (albumDetailError ?? this.albumDetailError),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is ServerCatalogState &&
+        other.artistListStatus == artistListStatus &&
+        _listEquals(other.artists, artists) &&
+        other.artistListCursor == artistListCursor &&
+        other.isLoadingMoreArtists == isLoadingMoreArtists &&
+        other.artistListError == artistListError &&
+        other.artistDetailStatus == artistDetailStatus &&
+        other.artistDetailArtist == artistDetailArtist &&
+        _nullableListEquals(other.artistDetailAlbums, artistDetailAlbums) &&
+        other.artistDetailError == artistDetailError &&
+        other.albumDetailStatus == albumDetailStatus &&
+        other.albumDetailAlbum == albumDetailAlbum &&
+        other.albumDetailTrackList == albumDetailTrackList &&
+        other.albumDetailError == albumDetailError;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    artistListStatus,
+    Object.hashAll(artists),
+    artistListCursor,
+    isLoadingMoreArtists,
+    artistListError,
+    artistDetailStatus,
+    artistDetailArtist,
+    artistDetailAlbums == null ? null : Object.hashAll(artistDetailAlbums!),
+    artistDetailError,
+    albumDetailStatus,
+    albumDetailAlbum,
+    albumDetailTrackList,
+    albumDetailError,
+  );
+
+  @override
+  String toString() =>
+      'ServerCatalogState(artistListStatus: $artistListStatus, '
+      'artists: ${artists.length}, artistDetailStatus: $artistDetailStatus, '
+      'albumDetailStatus: $albumDetailStatus)';
+}
+
+class ServerCatalogController extends Notifier<ServerCatalogState> {
+  @override
+  ServerCatalogState build() {
+    // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
+    // catálogo no es secreto (D-03), pero el estado sí debe vaciarse: un
+    // proceso de app de larga vida donde un usuario cierra sesión y otro
+    // entra no debe arrancar la pantalla de Catálogo mostrando ya lo que
+    // cargó el anterior. Mismo mecanismo que
+    // `SessionController.onSessionEnded` limpia el suyo (borra el token,
+    // vuelve a `authRequired`): aquí se limpia el propio en cuanto esa
+    // transición ocurre, sin duplicar la lógica que decide *cuándo* la
+    // sesión terminó.
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      final bool wasAuthenticated =
+          previous?.phase == ConnectionPhase.authenticated;
+      final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
+      if (wasAuthenticated && !isAuthenticated) {
+        state = const ServerCatalogState.initial();
+      }
+    });
+    return const ServerCatalogState.initial();
+  }
+
+  String? _baseUrl() => ref.read(sessionControllerProvider).server?.url;
+
+  /// Primera página de `GET /api/v1/artists`. Reemplaza la lista entera --
+  /// para "cargar más" está [loadMoreArtists].
+  Future<void> loadArtists() async {
+    final String? baseUrl = _baseUrl();
+    if (baseUrl == null ||
+        state.artistListStatus == CatalogListStatus.loading) {
+      return;
+    }
+
+    state = state.copyWith(
+      artistListStatus: CatalogListStatus.loading,
+      clearArtistListError: true,
+    );
+
+    final ArtistListResult result = await ref
+        .read(catalogRepositoryProvider)
+        .listArtists(baseUrl: baseUrl, limit: kCatalogDefaultPageSize);
+
+    switch (result) {
+      case ArtistListSuccess(:final response):
+        final List<Artist> items = response.items
+            .map(_artistFromSummary)
+            .toList(growable: false);
+        state = state.copyWith(
+          artistListStatus: items.isEmpty
+              ? CatalogListStatus.empty
+              : CatalogListStatus.loaded,
+          artists: items,
+          artistListCursor: response.nextCursor,
+          clearArtistListCursor: response.nextCursor == null,
+          clearArtistListError: true,
+        );
+      case ArtistListFailure(:final code):
+        state = state.copyWith(
+          artistListStatus: CatalogListStatus.error,
+          artistListError: code,
+        );
+    }
+  }
+
+  /// Página siguiente, con el cursor opaco que dejó la anterior. Los ítems
+  /// ya cargados **nunca se pierden**: si esta página falla, se quedan tal
+  /// como estaban y solo se expone el error (M6 §7 paso 7, requisito de
+  /// pruebas). Tampoco se duplican: un artista que ya esté en la lista no
+  /// se vuelve a añadir, aunque el servidor lo repitiera entre páginas.
+  Future<void> loadMoreArtists() async {
+    final String? baseUrl = _baseUrl();
+    final String? cursor = state.artistListCursor;
+    if (baseUrl == null ||
+        cursor == null ||
+        state.isLoadingMoreArtists ||
+        state.artistListStatus != CatalogListStatus.loaded) {
+      return;
+    }
+
+    state = state.copyWith(isLoadingMoreArtists: true);
+
+    final ArtistListResult result = await ref
+        .read(catalogRepositoryProvider)
+        .listArtists(
+          baseUrl: baseUrl,
+          limit: kCatalogDefaultPageSize,
+          cursor: cursor,
+        );
+
+    switch (result) {
+      case ArtistListSuccess(:final response):
+        final Set<String> knownIds = <String>{
+          for (final Artist artist in state.artists) artist.id,
+        };
+        final List<Artist> appended = <Artist>[
+          ...state.artists,
+          for (final ArtistSummaryResponse summary in response.items)
+            if (knownIds.add(summary.id)) _artistFromSummary(summary),
+        ];
+        state = state.copyWith(
+          artists: appended,
+          artistListCursor: response.nextCursor,
+          clearArtistListCursor: response.nextCursor == null,
+          isLoadingMoreArtists: false,
+          clearArtistListError: true,
+        );
+      case ArtistListFailure(:final code):
+        state = state.copyWith(
+          isLoadingMoreArtists: false,
+          artistListError: code,
+        );
+    }
+  }
+
+  /// `GET /api/v1/artists/{artist_id}`.
+  Future<void> loadArtist(String artistId) async {
+    final String? baseUrl = _baseUrl();
+    if (baseUrl == null) {
+      return;
+    }
+
+    state = state.copyWith(
+      artistDetailStatus: CatalogDetailStatus.loading,
+      clearArtistDetailError: true,
+    );
+
+    final ArtistDetailResult result = await ref
+        .read(catalogRepositoryProvider)
+        .getArtist(baseUrl: baseUrl, artistId: artistId);
+
+    switch (result) {
+      case ArtistDetailSuccess(:final response):
+        state = state.copyWith(
+          artistDetailStatus: CatalogDetailStatus.loaded,
+          artistDetailArtist: _artistFromDetail(response),
+          artistDetailAlbums: response.albums
+              .map(
+                (AlbumSummaryResponse album) => _albumFromSummary(
+                  album,
+                  artistId: response.id,
+                  artistName: response.name,
+                ),
+              )
+              .toList(growable: false),
+          clearArtistDetailError: true,
+        );
+      case ArtistDetailFailure(:final code):
+        state = state.copyWith(
+          artistDetailStatus: CatalogDetailStatus.error,
+          artistDetailError: code,
+        );
+    }
+  }
+
+  /// `GET /api/v1/albums/{album_id}`.
+  Future<void> loadAlbum(String albumId) async {
+    final String? baseUrl = _baseUrl();
+    if (baseUrl == null) {
+      return;
+    }
+
+    state = state.copyWith(
+      albumDetailStatus: CatalogDetailStatus.loading,
+      clearAlbumDetailError: true,
+    );
+
+    final AlbumDetailResult result = await ref
+        .read(catalogRepositoryProvider)
+        .getAlbum(baseUrl: baseUrl, albumId: albumId);
+
+    switch (result) {
+      case AlbumDetailSuccess(:final response):
+        state = state.copyWith(
+          albumDetailStatus: CatalogDetailStatus.loaded,
+          albumDetailAlbum: _albumFromDetail(response),
+          albumDetailTrackList: _trackListFromAlbumDetail(response),
+          clearAlbumDetailError: true,
+        );
+      case AlbumDetailFailure(:final code):
+        state = state.copyWith(
+          albumDetailStatus: CatalogDetailStatus.error,
+          albumDetailError: code,
+        );
+    }
+  }
+}
+
+final NotifierProvider<ServerCatalogController, ServerCatalogState>
+serverCatalogControllerProvider =
+    NotifierProvider<ServerCatalogController, ServerCatalogState>(
+      ServerCatalogController.new,
+    );
+
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _nullableListEquals<T>(List<T>? a, List<T>? b) {
+  if (a == null || b == null) {
+    return a == b;
+  }
+  return _listEquals(a, b);
+}

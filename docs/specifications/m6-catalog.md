@@ -332,9 +332,18 @@ Regla del owner (2026-09-16): visible pero deshabilitado, sin simular que
 funciona.
 
 - **Download de una pista**: se dibuja deshabilitado cuando la fila es
-  `not_available` y `download` **no** está en `available_actions[]`. Cuando
-  M13 empiece a emitir la acción, el mismo control se habilita solo: no hay
-  andamiaje que borrar después.
+  `not_available` y `download` **no** está en `available_actions[]`.
+
+  > **Corrección (2026-09-28).** Escribí aquí que "el mismo control se habilita
+  > solo: no hay andamiaje que borrar después". **Es falso**, y conviene no
+  > dejarlo escrito. ADR-0011 §10.6 dice que la ausencia de una acción *oculta*
+  > un botón, y el cliente no puede distinguir desde el contrato dos ausencias
+  > que significan cosas distintas: "no la tienes porque te falta el permiso"
+  > —donde ocultar es correcto— y "no la tienes porque este servidor todavía no
+  > la sirve" —donde el owner quiere verla deshabilitada—. Así que sí hay
+  > andamiaje: una marca explícita en el cliente, solo para el camino real de
+  > M6, que M13 retira cuando el servidor empiece a emitir `download`. Queda
+  > anotada como tal en las limitaciones (§8).
 - **Download all** del hero: deshabilitado cuando
   `supports_bulk_download == false`. Misma regla, mismo destino (M14).
 - **Follow artist** (D-12) y **Save album** (D-18): los dos botones de dato
@@ -398,6 +407,9 @@ la capa de datos **no** los rellena desde el catálogo.
 5. **`available_actions[]` siempre vacío**, luego los dos controles de descarga
    están deshabilitados.
 6. **Doble fuente de datos en las pantallas de detalle** durante M6 (§6.4).
+6b. **Andamiaje en el cliente para el control Download deshabilitado** (§6.3):
+   una marca explícita en el camino real, porque el contrato no distingue "no
+   tienes permiso" de "este servidor aún no sirve esa acción". La retira M13.
 7. **`isrc` siempre `NULL`** (ADR-0001 §5 R1) y `merged_into_id` sin productor
    hasta que existan las correcciones administrativas de ADR-0001 §9.
 8. **`title_normalized` no tiene consumidor todavía**: lo leerán M7 y M11.

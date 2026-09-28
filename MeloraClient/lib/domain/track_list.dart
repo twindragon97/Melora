@@ -20,7 +20,59 @@ enum TrackAction {
   cancelDownload,
   retryDownload,
   choosePick,
-  reprioritise,
+  reprioritise;
+
+  /// Traduce un identificador de `available_actions[]` (ADR-0011 §10.6,
+  /// `interfaces/http/track_row.py:_ACTIONS_BY_AVAILABILITY`) a la acción de
+  /// dominio equivalente, o `null` si el servidor manda algo que este
+  /// cliente no reconoce todavía. Sin lanzar (ADR-0011 §1): una acción
+  /// nueva del servidor se ignora, no rompe el parseo de la fila.
+  ///
+  /// Cubre solo las nueve acciones que el contrato define hoy.
+  /// `playNext`, `unlike`, `goToAlbum` y `goToArtist` son navegación/estado
+  /// que decide el cliente y no tienen wire value todavía -- ninguna fila
+  /// de servidor las produce, así que no aparecen en este mapa.
+  static TrackAction? fromWire(String value) {
+    switch (value) {
+      case 'download':
+        return TrackAction.download;
+      case 'cancel_own_request':
+        return TrackAction.cancelDownload;
+      case 'reprioritize_own':
+        return TrackAction.reprioritise;
+      case 'choose_version':
+        return TrackAction.choosePick;
+      case 'try_again':
+        return TrackAction.retryDownload;
+      case 'play':
+        return TrackAction.play;
+      case 'add_to_queue':
+        return TrackAction.addToQueue;
+      case 'like':
+        return TrackAction.like;
+      case 'add_to_playlist':
+        return TrackAction.addToPlaylist;
+      default:
+        return null;
+    }
+  }
+
+  /// Traduce `available_actions[]` entero, ignorando lo que no reconoce
+  /// (§10.6: "el cliente... dibuja lo que llega y, si no reconoce una
+  /// acción, la ignora"). Mismo patrón que `Permission.setFromWire`.
+  static List<TrackAction> listFromWire(Iterable<Object?> values) {
+    final List<TrackAction> actions = <TrackAction>[];
+    for (final Object? value in values) {
+      if (value is! String) {
+        continue;
+      }
+      final TrackAction? action = TrackAction.fromWire(value);
+      if (action != null) {
+        actions.add(action);
+      }
+    }
+    return List.unmodifiable(actions);
+  }
 }
 
 /// Una pista dentro de una lista concreta, con su estado ya resuelto

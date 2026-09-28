@@ -148,7 +148,7 @@ class _Albums extends ConsumerWidget {
               for (final Album album in albums)
                 DesktopAlbumTile(
                   album: album,
-                  subtitle: '${album.year}',
+                  subtitle: albumYearLabel(album),
                   onTap: () => context.go(Routes.album(album.id)),
                 ),
             ],
@@ -169,7 +169,7 @@ class _Albums extends ConsumerWidget {
             for (final Album album in albums)
               AlbumCard(
                 title: album.title,
-                subtitle: '${album.year}',
+                subtitle: albumYearLabel(album),
                 artwork: catalog.artworkOf(album.artworkId),
                 size: 126,
                 initialsFontSize: 27,

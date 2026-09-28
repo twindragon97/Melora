@@ -4,14 +4,45 @@ library;
 /// Estado de disponibilidad **global** de una pista en la pool de audio
 /// compartida. Es un eje independiente de la biblioteca privada del usuario
 /// (likes, guardados, seguidos) y del estado de reproducción.
+///
+/// Sus siete miembros son también el vocabulario de
+/// `track_list_item.availability` (ADR-0011 §10.2, M6 §4): `wireValue`
+/// fija esa correspondencia. **No** es el vocabulario del recurso
+/// compartido `track.availability` (ADR-0011 §8: `metadata_only` /
+/// `available` / `unavailable`, tres valores distintos, sin estado en
+/// vuelo) -- ese vive en `data/api/catalog_responses.dart`, porque ningún
+/// modelo de dominio de M0 tiene un campo para él.
 enum Availability {
-  notAvailable,
-  matching,
-  needsPick,
-  queued,
-  downloading,
-  available,
-  failed,
+  notAvailable('not_available'),
+  matching('matching'),
+  needsPick('needs_pick'),
+  queued('queued'),
+  downloading('downloading'),
+  available('available'),
+  failed('failed');
+
+  const Availability(this.wireValue);
+
+  /// El valor que usa la API para la fila de `TrackListItem`.
+  final String wireValue;
+
+  /// El valor de fila que le corresponde a [value], o `null` si el
+  /// servidor manda algo que este cliente no reconoce todavía.
+  ///
+  /// Mismo patrón que `Role.fromWire`/`Permission.fromWire`
+  /// (`domain/user.dart`): quien llama decide el valor por defecto. En
+  /// `catalog_responses.dart` ese valor es siempre [notAvailable], nunca
+  /// [available] -- ADR-0011 §1 exige tolerar valores futuros sin
+  /// romperse, y la dirección segura aquí es "no hay audio", porque lo
+  /// contrario le daría por hecho a una fila un estado que nadie confirmó.
+  static Availability? fromWire(String value) {
+    for (final Availability availability in Availability.values) {
+      if (availability.wireValue == value) {
+        return availability;
+      }
+    }
+    return null;
+  }
 }
 
 /// Estado de reproducción de una pista. Eje independiente de [Availability].

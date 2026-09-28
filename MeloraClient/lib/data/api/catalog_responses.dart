@@ -1,0 +1,693 @@
+/// Modelos de los tres endpoints de catálogo de M6
+/// (`docs/specifications/m6-catalog.md` §4,
+/// `MeloraServer/src/melora/interfaces/http/routes/catalog.py`). Parseo
+/// tolerante a mano, sin generación de código (ADR-0016 punto 9): cada
+/// modelo lee exactamente lo que el servidor manda hoy, campo por campo,
+/// incluidos los que M6 siempre deja en `null`/vacío (`artwork`,
+/// `download_progress`, `pick_ref`, `failure`, `available_actions`) --
+/// omitirlos aquí sería perder parte del contrato sin ningún error que lo
+/// señale, justo lo que M6 §6.5 pide evitar.
+///
+/// **Dos niveles de tolerancia, a propósito.** Los campos que dan
+/// identidad y estructura a un objeto (`id`, `title`, `track`,
+/// `availability`, `item_id`, `position`...) usan los `_requireX` de más
+/// abajo: si faltan o llegan con otro tipo, el `fromJson` lanza
+/// `FormatException` en vez de construir un objeto a medias -- el mismo
+/// "catch de último recurso" que ya usa `auth_repository.dart` (B1,
+/// revisión M2) atrapa esa excepción una capa más arriba, en
+/// `catalog_repository.dart`, y la traduce a un resultado de fallo. Los
+/// campos que M6 declara "siempre null/vacío hoy" (`artwork`, `pick_ref`,
+/// `download_progress`...) usan los `_optionalX`, que devuelven `null` si
+/// el valor no está o no es del tipo esperado, sin tirar el objeto entero
+/// por una hoja que ni siquiera tiene productor todavía.
+library;
+
+import '../../domain/track.dart';
+import '../../domain/track_list.dart';
+
+/// `track.availability` del recurso compartido (ADR-0011 §8, ADR-0001 §7):
+/// **no** es el mismo vocabulario que `track_list_item.availability`
+/// (`domain/track.dart Availability`, ADR-0011 §10.2) -- tres valores
+/// contra siete, de significado distinto (compartido y sin estado en
+/// vuelo, frente a la proyección por usuario). Vive aquí y no en
+/// `domain/`, porque ningún modelo de dominio de M0 tiene un campo para la
+/// disponibilidad compartida del recurso `track` en sí
+/// (`TrackListItem.availability` ya cubre la fila, no el recurso).
+enum SharedTrackAvailability {
+  metadataOnly,
+  available,
+  unavailable;
+
+  static SharedTrackAvailability? fromWire(String value) {
+    switch (value) {
+      case 'metadata_only':
+        return SharedTrackAvailability.metadataOnly;
+      case 'available':
+        return SharedTrackAvailability.available;
+      case 'unavailable':
+        return SharedTrackAvailability.unavailable;
+      default:
+        return null;
+    }
+  }
+}
+
+class ArtistSummaryResponse {
+  const ArtistSummaryResponse({
+    required this.id,
+    required this.name,
+    this.disambiguation,
+  });
+
+  factory ArtistSummaryResponse.fromJson(Map<String, dynamic> json) {
+    return ArtistSummaryResponse(
+      id: _requireString(json, 'id', 'ArtistSummaryResponse'),
+      name: _requireString(json, 'name', 'ArtistSummaryResponse'),
+      disambiguation: _optionalString(json['disambiguation']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String? disambiguation;
+}
+
+/// Cuerpo `200` de `GET /api/v1/artists`. **Sorpresa frente al resumen de la
+/// tarea:** el item de esta lista **no** trae `artwork` -- solo
+/// `_artist_detail_body`/`_album_summary_body` lo llevan. Se verificó
+/// contra `catalog.py:_artist_summary_body`, que es la única función que
+/// construye estos items, y no tiene esa clave.
+class ArtistListResponse {
+  const ArtistListResponse({required this.items, required this.nextCursor});
+
+  factory ArtistListResponse.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawItems = _requireList(
+      json,
+      'items',
+      'ArtistListResponse',
+    );
+    return ArtistListResponse(
+      items: rawItems
+          .map(
+            (Object? item) => ArtistSummaryResponse.fromJson(
+              _requireMapValue(item, 'ArtistListResponse.items[]'),
+            ),
+          )
+          .toList(growable: false),
+      // Cursor opaco (ADR-0011 §3): se copia tal cual, nunca se interpreta.
+      nextCursor: _optionalString(json['next_cursor']),
+    );
+  }
+
+  final List<ArtistSummaryResponse> items;
+  final String? nextCursor;
+}
+
+class AlbumSummaryResponse {
+  const AlbumSummaryResponse({
+    required this.id,
+    required this.title,
+    required this.releaseDate,
+    required this.releaseType,
+    required this.edition,
+    required this.totalTracks,
+    required this.artwork,
+  });
+
+  factory AlbumSummaryResponse.fromJson(Map<String, dynamic> json) {
+    return AlbumSummaryResponse(
+      id: _requireString(json, 'id', 'AlbumSummaryResponse'),
+      title: _requireString(json, 'title', 'AlbumSummaryResponse'),
+      releaseDate: _optionalDate(json['release_date']),
+      releaseType: _requireString(json, 'release_type', 'AlbumSummaryResponse'),
+      edition: _requireString(json, 'edition', 'AlbumSummaryResponse'),
+      totalTracks: _optionalInt(json['total_tracks']),
+      // D-98: sin tabla de carátulas en M6; el campo viaja `null` siempre.
+      // Se modela igual para no perder parte del contrato el día que deje
+      // de estarlo.
+      artwork: _optionalString(json['artwork']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final DateTime? releaseDate;
+  final String releaseType;
+  final String edition;
+  final int? totalTracks;
+  final String? artwork;
+}
+
+/// Cuerpo `200` de `GET /api/v1/artists/{artist_id}`.
+class ArtistDetailResponse {
+  const ArtistDetailResponse({
+    required this.id,
+    required this.name,
+    this.disambiguation,
+    required this.albums,
+  });
+
+  factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawAlbums = _requireList(
+      json,
+      'albums',
+      'ArtistDetailResponse',
+    );
+    return ArtistDetailResponse(
+      id: _requireString(json, 'id', 'ArtistDetailResponse'),
+      name: _requireString(json, 'name', 'ArtistDetailResponse'),
+      disambiguation: _optionalString(json['disambiguation']),
+      albums: rawAlbums
+          .map(
+            (Object? album) => AlbumSummaryResponse.fromJson(
+              _requireMapValue(album, 'ArtistDetailResponse.albums[]'),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String? disambiguation;
+  final List<AlbumSummaryResponse> albums;
+}
+
+class TrackArtistResponse {
+  const TrackArtistResponse({
+    required this.artistId,
+    required this.name,
+    required this.role,
+    required this.position,
+  });
+
+  factory TrackArtistResponse.fromJson(Map<String, dynamic> json) {
+    return TrackArtistResponse(
+      artistId: _requireString(json, 'artist_id', 'TrackArtistResponse'),
+      name: _requireString(json, 'name', 'TrackArtistResponse'),
+      role: _requireString(json, 'role', 'TrackArtistResponse'),
+      position: _requireInt(json, 'position', 'TrackArtistResponse'),
+    );
+  }
+
+  final String artistId;
+  final String name;
+
+  /// `primary` / `featured` / `remixer` / `performer` (ADR-0001 §2).
+  final String role;
+  final int position;
+}
+
+class TrackAlbumRefResponse {
+  const TrackAlbumRefResponse({
+    required this.albumId,
+    required this.title,
+    required this.artwork,
+  });
+
+  factory TrackAlbumRefResponse.fromJson(Map<String, dynamic> json) {
+    return TrackAlbumRefResponse(
+      albumId: _requireString(json, 'album_id', 'TrackAlbumRefResponse'),
+      title: _requireString(json, 'title', 'TrackAlbumRefResponse'),
+      artwork: _optionalString(json['artwork']),
+    );
+  }
+
+  final String albumId;
+  final String title;
+  final String? artwork;
+}
+
+class TrackVariantResponse {
+  const TrackVariantResponse({
+    required this.versionType,
+    required this.explicitness,
+    this.versionLabel,
+    this.remasterYear,
+    required this.isOfficialAudio,
+  });
+
+  factory TrackVariantResponse.fromJson(Map<String, dynamic> json) {
+    return TrackVariantResponse(
+      versionType: _requireString(json, 'version_type', 'TrackVariantResponse'),
+      explicitness: _requireString(
+        json,
+        'explicitness',
+        'TrackVariantResponse',
+      ),
+      versionLabel: _optionalString(json['version_label']),
+      remasterYear: _optionalInt(json['remaster_year']),
+      isOfficialAudio: _requireBool(
+        json,
+        'is_official_audio',
+        'TrackVariantResponse',
+      ),
+    );
+  }
+
+  final String versionType;
+
+  /// `explicit` / `clean` / `unknown` (ADR-0001 §2).
+  final String explicitness;
+  final String? versionLabel;
+  final int? remasterYear;
+  final bool isOfficialAudio;
+}
+
+/// El recurso `track` compartido (ADR-0011 §8), idéntico para cualquier
+/// usuario que lo pida.
+class TrackResponse {
+  const TrackResponse({
+    required this.id,
+    required this.title,
+    required this.artists,
+    required this.album,
+    required this.durationMs,
+    required this.isrc,
+    required this.variant,
+    required this.variantKey,
+    required this.availability,
+    required this.artwork,
+  });
+
+  factory TrackResponse.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawArtists = _requireList(
+      json,
+      'artists',
+      'TrackResponse',
+    );
+    final String availabilityWire = _requireString(
+      json,
+      'availability',
+      'TrackResponse',
+    );
+    return TrackResponse(
+      id: _requireString(json, 'id', 'TrackResponse'),
+      title: _requireString(json, 'title', 'TrackResponse'),
+      artists: rawArtists
+          .map(
+            (Object? artist) => TrackArtistResponse.fromJson(
+              _requireMapValue(artist, 'TrackResponse.artists[]'),
+            ),
+          )
+          .toList(growable: false),
+      album: TrackAlbumRefResponse.fromJson(
+        _requireMap(json, 'album', 'TrackResponse'),
+      ),
+      durationMs: _requireInt(json, 'duration_ms', 'TrackResponse'),
+      // ADR-0001 §5 R1: siempre `null` en v1, sin productor todavía.
+      isrc: _optionalString(json['isrc']),
+      variant: TrackVariantResponse.fromJson(
+        _requireMap(json, 'variant', 'TrackResponse'),
+      ),
+      variantKey: _requireString(json, 'variant_key', 'TrackResponse'),
+      // Un valor que este cliente no reconoce cae a `unavailable`: es el
+      // extremo "no hay audio" de este vocabulario de tres valores
+      // (ADR-0011 §8). `metadataOnly` también significa "sin audio", pero
+      // como estado *normal*; caer ahí para un valor no reconocido
+      // afirmaría más de lo que el dato puede sostener sobre si hubo o no
+      // un intento, así que se prefiere el extremo más conservador.
+      availability:
+          SharedTrackAvailability.fromWire(availabilityWire) ??
+          SharedTrackAvailability.unavailable,
+      artwork: _optionalString(json['artwork']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final List<TrackArtistResponse> artists;
+  final TrackAlbumRefResponse album;
+  final int durationMs;
+  final String? isrc;
+  final TrackVariantResponse variant;
+  final String variantKey;
+  final SharedTrackAvailability availability;
+  final String? artwork;
+}
+
+class UserStateResponse {
+  const UserStateResponse({
+    required this.isLiked,
+    required this.inLibrary,
+    this.addedAt,
+  });
+
+  factory UserStateResponse.fromJson(Map<String, dynamic> json) {
+    return UserStateResponse(
+      isLiked: _requireBool(json, 'is_liked', 'UserStateResponse'),
+      inLibrary: _requireBool(json, 'in_library', 'UserStateResponse'),
+      addedAt: _optionalDate(json['added_at']),
+    );
+  }
+
+  final bool isLiked;
+  final bool inLibrary;
+  final DateTime? addedAt;
+}
+
+/// `{ failure_class, reason_code }` de ADR-0011 §10.1. Nunca aparece en M6
+/// (`failed` no es alcanzable sin descargas, M13), pero se modela igual.
+class TrackFailureResponse {
+  const TrackFailureResponse({
+    required this.failureClass,
+    required this.reasonCode,
+  });
+
+  factory TrackFailureResponse.fromJson(Map<String, dynamic> json) {
+    return TrackFailureResponse(
+      failureClass: _requireString(
+        json,
+        'failure_class',
+        'TrackFailureResponse',
+      ),
+      reasonCode: _requireString(json, 'reason_code', 'TrackFailureResponse'),
+    );
+  }
+
+  final String failureClass;
+  final String reasonCode;
+}
+
+/// `download_progress` de ADR-0011 §10.7. Nunca aparece en M6, pero
+/// reutiliza el `DownloadProgress` de dominio: sus campos ya coinciden
+/// nombre a nombre con los del contrato (`percent`, `downloaded_bytes`...).
+DownloadProgress? _downloadProgressFromJson(Object? value) {
+  if (value is! Map<String, dynamic>) {
+    return null;
+  }
+  final Object? percent = value['percent'];
+  final Object? downloadedBytes = value['downloaded_bytes'];
+  final Object? totalBytes = value['total_bytes'];
+  final Object? bytesPerSecond = value['bytes_per_second'];
+  final Object? etaSeconds = value['eta_seconds'];
+  return DownloadProgress(
+    percent: percent is num ? percent.toDouble() : null,
+    downloadedBytes: downloadedBytes is int ? downloadedBytes : null,
+    totalBytes: totalBytes is int ? totalBytes : null,
+    bytesPerSecond: bytesPerSecond is num ? bytesPerSecond.toDouble() : null,
+    etaSeconds: etaSeconds is int ? etaSeconds : null,
+  );
+}
+
+/// Una fila de `TrackList` (ADR-0011 §10.1), idéntica en forma a la que
+/// devolverán playlist, mix, liked songs y búsqueda.
+class TrackListItemResponse {
+  const TrackListItemResponse({
+    required this.itemId,
+    required this.position,
+    required this.track,
+    required this.userState,
+    required this.availability,
+    required this.playbackState,
+    this.downloadProgress,
+    this.pickRef,
+    this.failure,
+    required this.availableActions,
+  });
+
+  factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
+    final String availabilityWire = _requireString(
+      json,
+      'availability',
+      'TrackListItemResponse',
+    );
+    final List<dynamic> rawActions = _requireList(
+      json,
+      'available_actions',
+      'TrackListItemResponse',
+    );
+    final Object? failureJson = json['failure'];
+    return TrackListItemResponse(
+      itemId: _requireString(json, 'item_id', 'TrackListItemResponse'),
+      position: _requireInt(json, 'position', 'TrackListItemResponse'),
+      track: TrackResponse.fromJson(
+        _requireMap(json, 'track', 'TrackListItemResponse'),
+      ),
+      userState: UserStateResponse.fromJson(
+        _requireMap(json, 'user_state', 'TrackListItemResponse'),
+      ),
+      // §10.2: un valor que este cliente no reconoce cae a `notAvailable`,
+      // nunca a `available` -- mismo razonamiento que
+      // `Availability.fromWire` documenta en `domain/track.dart`.
+      availability:
+          Availability.fromWire(availabilityWire) ?? Availability.notAvailable,
+      playbackState: _playbackStateFromWire(
+        _requireString(json, 'playback_state', 'TrackListItemResponse'),
+      ),
+      downloadProgress: _downloadProgressFromJson(json['download_progress']),
+      pickRef: _optionalString(json['pick_ref']),
+      failure: failureJson is Map<String, dynamic>
+          ? TrackFailureResponse.fromJson(failureJson)
+          : null,
+      // §10.6: acciones que este cliente no reconoce se ignoran, nunca
+      // hacen fallar el parseo de la fila entera.
+      availableActions: TrackAction.listFromWire(rawActions),
+    );
+  }
+
+  final String itemId;
+  final int position;
+  final TrackResponse track;
+  final UserStateResponse userState;
+  final Availability availability;
+  final PlaybackState playbackState;
+  final DownloadProgress? downloadProgress;
+  final String? pickRef;
+  final TrackFailureResponse? failure;
+  final List<TrackAction> availableActions;
+}
+
+/// `idle` / `loading` / `playing` / `paused` / `error` (ADR-0011 §10.3):
+/// los nombres del wire coinciden letra a letra con `PlaybackState.name`,
+/// así que no hace falta una tabla explícita como la de `Availability`.
+/// Un valor no reconocido cae a `idle`, el estado inerte.
+PlaybackState _playbackStateFromWire(String value) {
+  for (final PlaybackState state in PlaybackState.values) {
+    if (state.name == value) {
+      return state;
+    }
+  }
+  return PlaybackState.idle;
+}
+
+/// `track_list` de ADR-0011 §10.1: el descriptor que declara si esta lista
+/// admite `Download all`.
+class TrackListDescriptorResponse {
+  const TrackListDescriptorResponse({
+    required this.kind,
+    this.id,
+    required this.supportsBulkDownload,
+    this.revision,
+  });
+
+  factory TrackListDescriptorResponse.fromJson(Map<String, dynamic> json) {
+    return TrackListDescriptorResponse(
+      kind: _requireString(json, 'kind', 'TrackListDescriptorResponse'),
+      id: _optionalString(json['id']),
+      supportsBulkDownload: _requireBool(
+        json,
+        'supports_bulk_download',
+        'TrackListDescriptorResponse',
+      ),
+      revision: _optionalInt(json['revision']),
+    );
+  }
+
+  /// Enumeración abierta por la regla aditiva del ADR-0011 §1: en M6
+  /// siempre es `"album"`.
+  final String kind;
+  final String? id;
+  final bool supportsBulkDownload;
+  final int? revision;
+}
+
+/// `download_summary` de ADR-0011 §10.5.
+class DownloadSummaryResponse {
+  const DownloadSummaryResponse({
+    required this.total,
+    required this.available,
+    required this.downloading,
+    required this.queued,
+    required this.needsPick,
+    required this.failed,
+    required this.cancelled,
+  });
+
+  factory DownloadSummaryResponse.fromJson(Map<String, dynamic> json) {
+    return DownloadSummaryResponse(
+      total: _requireInt(json, 'total', 'DownloadSummaryResponse'),
+      available: _requireInt(json, 'available', 'DownloadSummaryResponse'),
+      downloading: _requireInt(json, 'downloading', 'DownloadSummaryResponse'),
+      queued: _requireInt(json, 'queued', 'DownloadSummaryResponse'),
+      needsPick: _requireInt(json, 'needs_pick', 'DownloadSummaryResponse'),
+      failed: _requireInt(json, 'failed', 'DownloadSummaryResponse'),
+      cancelled: _requireInt(json, 'cancelled', 'DownloadSummaryResponse'),
+    );
+  }
+
+  final int total;
+  final int available;
+  final int downloading;
+  final int queued;
+  final int needsPick;
+  final int failed;
+  final int cancelled;
+}
+
+/// Cuerpo `200` de `GET /api/v1/albums/{album_id}`.
+class AlbumDetailResponse {
+  const AlbumDetailResponse({
+    required this.id,
+    required this.title,
+    required this.primaryArtistId,
+    required this.primaryArtistName,
+    required this.releaseDate,
+    required this.releaseType,
+    required this.edition,
+    required this.totalTracks,
+    required this.artwork,
+    required this.items,
+    required this.trackList,
+    required this.downloadSummary,
+  });
+
+  factory AlbumDetailResponse.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawItems = _requireList(
+      json,
+      'items',
+      'AlbumDetailResponse',
+    );
+    return AlbumDetailResponse(
+      id: _requireString(json, 'id', 'AlbumDetailResponse'),
+      title: _requireString(json, 'title', 'AlbumDetailResponse'),
+      primaryArtistId: _requireString(
+        json,
+        'primary_artist_id',
+        'AlbumDetailResponse',
+      ),
+      primaryArtistName: _requireString(
+        json,
+        'primary_artist_name',
+        'AlbumDetailResponse',
+      ),
+      releaseDate: _optionalDate(json['release_date']),
+      releaseType: _requireString(json, 'release_type', 'AlbumDetailResponse'),
+      edition: _requireString(json, 'edition', 'AlbumDetailResponse'),
+      totalTracks: _optionalInt(json['total_tracks']),
+      artwork: _optionalString(json['artwork']),
+      items: rawItems
+          .map(
+            (Object? item) => TrackListItemResponse.fromJson(
+              _requireMapValue(item, 'AlbumDetailResponse.items[]'),
+            ),
+          )
+          .toList(growable: false),
+      trackList: TrackListDescriptorResponse.fromJson(
+        _requireMap(json, 'track_list', 'AlbumDetailResponse'),
+      ),
+      downloadSummary: DownloadSummaryResponse.fromJson(
+        _requireMap(json, 'download_summary', 'AlbumDetailResponse'),
+      ),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String primaryArtistId;
+
+  /// Nombre del artista principal, servido en el cuerpo del álbum.
+  ///
+  /// El servidor lo une desde `artist` a propósito: deducirlo recorriendo
+  /// `items[].track.artists[]` fallaba justo en un álbum sin pistas y dejaba
+  /// la cabecera con el nombre en blanco.
+  final String primaryArtistName;
+  final DateTime? releaseDate;
+
+  /// `album` / `single` / `ep` / `compilation` (M6 §2.1).
+  final String releaseType;
+  final String edition;
+  final int? totalTracks;
+  final String? artwork;
+  final List<TrackListItemResponse> items;
+  final TrackListDescriptorResponse trackList;
+  final DownloadSummaryResponse downloadSummary;
+}
+
+// --- Helpers de parseo, compartidos por todos los modelos de arriba -------
+
+String _requireString(Map<String, dynamic> json, String field, String context) {
+  final Object? value = json[field];
+  if (value is String) {
+    return value;
+  }
+  throw FormatException('$context: falta o no es texto ($field)');
+}
+
+int _requireInt(Map<String, dynamic> json, String field, String context) {
+  final Object? value = json[field];
+  if (value is int) {
+    return value;
+  }
+  throw FormatException('$context: falta o no es entero ($field)');
+}
+
+bool _requireBool(Map<String, dynamic> json, String field, String context) {
+  final Object? value = json[field];
+  if (value is bool) {
+    return value;
+  }
+  throw FormatException('$context: falta o no es booleano ($field)');
+}
+
+Map<String, dynamic> _requireMap(
+  Map<String, dynamic> json,
+  String field,
+  String context,
+) {
+  final Object? value = json[field];
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  throw FormatException('$context: falta o no es un objeto ($field)');
+}
+
+List<dynamic> _requireList(
+  Map<String, dynamic> json,
+  String field,
+  String context,
+) {
+  final Object? value = json[field];
+  if (value is List) {
+    return value;
+  }
+  throw FormatException('$context: falta o no es una lista ($field)');
+}
+
+Map<String, dynamic> _requireMapValue(Object? value, String context) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  throw FormatException('$context: elemento que no es un objeto');
+}
+
+String? _optionalString(Object? value) => value is String ? value : null;
+
+int? _optionalInt(Object? value) => value is int ? value : null;
+
+/// `DateTime.tryParse` interpreta una fecha sin componente de hora
+/// (`release_date`, `"2020-05-15"`, tal como la manda `_format_date` en
+/// `catalog.py` vía `date.isoformat()`) como **hora local**, no UTC: en una
+/// máquina con huso horario distinto de UTC, dos clientes que parseen el
+/// mismo `"2020-05-15"` obtendrían instantes distintos. Para una fecha de
+/// calendario eso es ambiguo y evitable, así que una cadena sin `T` se
+/// ancla a medianoche UTC antes de parsear. `added_at` (M6: siempre
+/// `null`, pero un timestamp completo con hora y zona cuando exista) pasa
+/// sin tocar.
+DateTime? _optionalDate(Object? value) {
+  if (value is! String) {
+    return null;
+  }
+  final String normalized = value.contains('T') ? value : '${value}T00:00:00Z';
+  return DateTime.tryParse(normalized);
+}

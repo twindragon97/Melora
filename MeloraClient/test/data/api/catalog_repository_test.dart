@@ -1,0 +1,206 @@
+// Pruebas de `DioCatalogRepository`: traduce HTTP y `problem+json` a los
+// resultados de `catalog_result.dart` (M6 §4, §7 paso 7). Mismo doble de
+// transporte que `auth_repository_test.dart`: un `HttpClientAdapter` de
+// `dio` que nunca abre un socket real.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/api_client.dart';
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
+
+class _FakeAdapter implements HttpClientAdapter {
+  _FakeAdapter(this._handler);
+
+  final FutureOr<ResponseBody> Function(RequestOptions options) _handler;
+
+  RequestOptions? lastRequest;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    lastRequest = options;
+    return _handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(int statusCode, Map<String, dynamic> body) {
+  return ResponseBody.fromString(
+    jsonEncode(body),
+    statusCode,
+    headers: <String, List<String>>{
+      Headers.contentTypeHeader: <String>['application/problem+json'],
+    },
+  );
+}
+
+ResponseBody _problem(int statusCode, String code) {
+  return _jsonResponse(statusCode, <String, dynamic>{
+    'type': 'about:blank',
+    'title': 'error de prueba',
+    'code': code,
+    'detail': 'detalle de prueba',
+  });
+}
+
+DioCatalogRepository _repositoryWith(_FakeAdapter adapter) {
+  final Dio dio = createMeloraDio(platformName: 'windows');
+  dio.httpClientAdapter = adapter;
+  return DioCatalogRepository(dio);
+}
+
+Map<String, dynamic> _validArtistListBody() {
+  return <String, dynamic>{
+    'items': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'artist-1',
+        'name': 'Test Artist',
+        'disambiguation': null,
+      },
+    ],
+    'next_cursor': null,
+  };
+}
+
+void main() {
+  group('GET /api/v1/artists', () {
+    test('200 bien formado -> ArtistListSuccess', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validArtistListBody()),
+      );
+      final ArtistListResult result = await _repositoryWith(
+        adapter,
+      ).listArtists(baseUrl: 'https://music.melora.io');
+
+      expect(result, isA<ArtistListSuccess>());
+      final ArtistListSuccess success = result as ArtistListSuccess;
+      expect(success.response.items, hasLength(1));
+      expect(success.response.items.single.id, 'artist-1');
+    });
+
+    test('limit y cursor viajan como query parameters', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validArtistListBody()),
+      );
+      await _repositoryWith(adapter).listArtists(
+        baseUrl: 'https://music.melora.io',
+        limit: 25,
+        cursor: 'opaque-cursor-xyz',
+      );
+
+      expect(adapter.lastRequest?.queryParameters['limit'], 25);
+      // El cursor se reenvía tal cual: nunca se interpreta ni se reconstruye.
+      expect(
+        adapter.lastRequest?.queryParameters['cursor'],
+        'opaque-cursor-xyz',
+      );
+    });
+
+    test('404 not_found -> ArtistListFailure(notFound)', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _problem(404, 'not_found'),
+      );
+      final ArtistListResult result = await _repositoryWith(
+        adapter,
+      ).listArtists(baseUrl: 'https://music.melora.io');
+
+      expect((result as ArtistListFailure).code, CatalogErrorCode.notFound);
+    });
+
+    test(
+      '400 validation.invalid_cursor -> ArtistListFailure(invalidCursor)',
+      () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _problem(400, 'validation.invalid_cursor'),
+        );
+        final ArtistListResult result = await _repositoryWith(
+          adapter,
+        ).listArtists(baseUrl: 'https://music.melora.io');
+
+        expect(
+          (result as ArtistListFailure).code,
+          CatalogErrorCode.invalidCursor,
+        );
+      },
+    );
+
+    test('503 unavailable -> ArtistListFailure(unavailable)', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _problem(503, 'unavailable'),
+      );
+      final ArtistListResult result = await _repositoryWith(
+        adapter,
+      ).listArtists(baseUrl: 'https://music.melora.io');
+
+      expect((result as ArtistListFailure).code, CatalogErrorCode.unavailable);
+    });
+
+    test('sin respuesta (fallo de transporte) -> network', () async {
+      final _FakeAdapter adapter = _FakeAdapter((options) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'sin conexión',
+        );
+      });
+      final ArtistListResult result = await _repositoryWith(
+        adapter,
+      ).listArtists(baseUrl: 'https://music.melora.io');
+
+      expect((result as ArtistListFailure).code, CatalogErrorCode.network);
+    });
+
+    test('200 con forma inesperada -> invalidResponse, no lanza', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, <String, dynamic>{'not_items': true}),
+      );
+      final ArtistListResult result = await _repositoryWith(
+        adapter,
+      ).listArtists(baseUrl: 'https://music.melora.io');
+
+      expect(
+        (result as ArtistListFailure).code,
+        CatalogErrorCode.invalidResponse,
+      );
+    });
+  });
+
+  group(
+    'GET /api/v1/artists/{id} y /api/v1/albums/{id}: mismos tres códigos',
+    () {
+      test('getArtist: 404 -> ArtistDetailFailure(notFound)', () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _problem(404, 'not_found'),
+        );
+        final ArtistDetailResult result = await _repositoryWith(
+          adapter,
+        ).getArtist(baseUrl: 'https://music.melora.io', artistId: 'nope');
+
+        expect((result as ArtistDetailFailure).code, CatalogErrorCode.notFound);
+      });
+
+      test('getAlbum: 503 -> AlbumDetailFailure(unavailable)', () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _problem(503, 'unavailable'),
+        );
+        final AlbumDetailResult result = await _repositoryWith(
+          adapter,
+        ).getAlbum(baseUrl: 'https://music.melora.io', albumId: 'nope');
+
+        expect(
+          (result as AlbumDetailFailure).code,
+          CatalogErrorCode.unavailable,
+        );
+      });
+    },
+  );
+}

@@ -1,0 +1,261 @@
+// Pruebas de `ServerCatalogController` (M6 §6, §7 paso 7): estados
+// distintos para loading/loaded/empty/error, paginación que añade sin
+// duplicar, una página fallida que conserva lo ya cargado, y limpieza del
+// estado al cerrar sesión. Usa `FakeCatalogRepository` (`test/support/`):
+// ninguna de estas pruebas depende de que haya un servidor levantado.
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/bootstrap_result.dart';
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/api/handshake_result.dart';
+import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+
+import '../support/fake_auth_repository.dart';
+import '../support/fake_catalog_repository.dart';
+import '../support/fake_handshake_repository.dart';
+import '../support/fake_token_store.dart';
+
+const String _serverUrl = 'https://music.melora.io';
+
+ProviderContainer _containerWith({
+  ListArtistsHandler? listArtistsHandler,
+  GetArtistHandler? getArtistHandler,
+  GetAlbumHandler? getAlbumHandler,
+}) {
+  return ProviderContainer(
+    overrides: [
+      handshakeRepositoryProvider.overrideWithValue(
+        FakeHandshakeRepository(
+          (_) async => HandshakeResult.success(buildHandshakeResponse()),
+        ),
+      ),
+      authRepositoryProvider.overrideWithValue(
+        FakeAuthRepository(
+          ({
+            required String baseUrl,
+            required String username,
+            required String password,
+            required bool rememberDevice,
+            String? deviceName,
+            String? platform,
+            String? deviceId,
+          }) async => LoginSuccess(buildLoginResponse()),
+          bootstrapHandler: ({required String baseUrl}) async =>
+              BootstrapSuccess(buildBootstrapResponse()),
+        ),
+      ),
+      tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      catalogRepositoryProvider.overrideWithValue(
+        FakeCatalogRepository(
+          listArtistsHandler: listArtistsHandler,
+          getArtistHandler: getArtistHandler,
+          getAlbumHandler: getAlbumHandler,
+        ),
+      ),
+    ],
+  );
+}
+
+/// Deja la sesión en `authenticated`, para que `_baseUrl()` del controlador
+/// de catálogo tenga de dónde leer.
+Future<void> _signIn(ProviderContainer container) async {
+  final SessionController session = container.read(
+    sessionControllerProvider.notifier,
+  );
+  await session.connect(_serverUrl);
+  await session.signIn(
+    username: 'joel',
+    password: 'irrelevant',
+    rememberDevice: true,
+  );
+  expect(
+    container.read(sessionControllerProvider).phase,
+    ConnectionPhase.authenticated,
+  );
+}
+
+ArtistListResult _page(List<ArtistSummaryResponse> items, String? nextCursor) {
+  return ArtistListSuccess(
+    ArtistListResponse(items: items, nextCursor: nextCursor),
+  );
+}
+
+void main() {
+  group('loadArtists: estados distintos', () {
+    test('éxito con ítems -> loaded, con el cursor de la página', () async {
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async =>
+                _page(<ArtistSummaryResponse>[
+                  buildArtistSummary(id: 'a1', name: 'Artist One'),
+                ], 'cursor-page-2'),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state.artistListStatus, CatalogListStatus.loaded);
+      expect(state.artists.map((a) => a.id), <String>['a1']);
+      expect(state.artistListCursor, 'cursor-page-2');
+      expect(state.artistListError, isNull);
+    });
+
+    test('cero ítems -> empty, no error', () async {
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async =>
+                _page(const <ArtistSummaryResponse>[], null),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtists();
+
+      expect(
+        container.read(serverCatalogControllerProvider).artistListStatus,
+        CatalogListStatus.empty,
+      );
+    });
+
+    test('503 unavailable -> error, con el código expuesto', () async {
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async =>
+                const ArtistListFailure(CatalogErrorCode.unavailable),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state.artistListStatus, CatalogListStatus.error);
+      expect(state.artistListError, CatalogErrorCode.unavailable);
+    });
+  });
+
+  group('loadMoreArtists: paginación', () {
+    test('dos páginas se añaden en orden, sin duplicados', () async {
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async {
+              calls++;
+              if (cursor == null) {
+                return _page(<ArtistSummaryResponse>[
+                  buildArtistSummary(id: 'a1', name: 'Artist One'),
+                  buildArtistSummary(id: 'a2', name: 'Artist Two'),
+                ], 'cursor-2');
+              }
+              expect(cursor, 'cursor-2');
+              // El servidor repite `a2` entre páginas (empate en el orden, o un
+              // reintento): no debe duplicarse en el estado.
+              return _page(<ArtistSummaryResponse>[
+                buildArtistSummary(id: 'a2', name: 'Artist Two'),
+                buildArtistSummary(id: 'a3', name: 'Artist Three'),
+              ], null);
+            },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      await controller.loadMoreArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(calls, 2);
+      expect(state.artists.map((a) => a.id), <String>['a1', 'a2', 'a3']);
+      // `next_cursor: null` termina la paginación.
+      expect(state.artistListCursor, isNull);
+      expect(state.isLoadingMoreArtists, isFalse);
+    });
+
+    test('página fallida conserva lo ya cargado y expone el error', () async {
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async {
+              if (cursor == null) {
+                return _page(<ArtistSummaryResponse>[
+                  buildArtistSummary(id: 'a1', name: 'Artist One'),
+                ], 'cursor-2');
+              }
+              return const ArtistListFailure(CatalogErrorCode.network);
+            },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      await controller.loadMoreArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state.artists.map((a) => a.id), <String>['a1']);
+      expect(state.artistListStatus, CatalogListStatus.loaded);
+      expect(state.artistListError, CatalogErrorCode.network);
+      expect(state.isLoadingMoreArtists, isFalse);
+    });
+  });
+
+  group('cierre de sesión', () {
+    test('signOut vacía el catálogo del servidor cargado', () async {
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler:
+            ({required String baseUrl, int? limit, String? cursor}) async =>
+                _page(<ArtistSummaryResponse>[
+                  buildArtistSummary(id: 'a1', name: 'Artist One'),
+                ], null),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      expect(
+        container.read(serverCatalogControllerProvider).artistListStatus,
+        CatalogListStatus.loaded,
+      );
+
+      await container.read(sessionControllerProvider.notifier).signOut();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state, const ServerCatalogState.initial());
+      expect(state.artists, isEmpty);
+      expect(state.artistListStatus, CatalogListStatus.idle);
+    });
+  });
+}

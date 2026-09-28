@@ -242,7 +242,7 @@ class LibraryAlbumsScreen extends ConsumerWidget {
         albums.sort(
           (Album a, Album b) => sort == LibrarySort.alphabetical
               ? a.title.compareTo(b.title)
-              : b.year.compareTo(a.year),
+              : compareAlbumsByYearDesc(a, b),
         );
         return <Widget>[
           GridView.count(
