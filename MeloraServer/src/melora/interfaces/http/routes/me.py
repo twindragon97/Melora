@@ -14,6 +14,7 @@ nada.
 from __future__ import annotations
 
 import logging
+from datetime import timezone
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -92,6 +93,10 @@ def build_me_router(
                     # etiqueta. El servidor no lee este campo para decidir
                     # nada: la autorización va por `permissions`.
                     "role": profile.role.value,
+                    # RFC 3339 en UTC (ADR-0011 §1).
+                    "created_at": profile.created_at.astimezone(
+                        timezone.utc
+                    ).isoformat().replace("+00:00", "Z"),
                 },
                 # Ordenados para que la respuesta sea estable entre llamadas:
                 # un conjunto de Python no lo es, y una respuesta que cambia

@@ -238,6 +238,7 @@ BootstrapResponse buildBootstrapResponse({
   String email = 'joel@melora.io',
   Role role = Role.owner,
   Set<Permission>? permissions,
+  DateTime? createdAt,
   int permissionsVersion = 1,
   Set<String> serverFeatures = const <String>{},
 }) {
@@ -248,6 +249,7 @@ BootstrapResponse buildBootstrapResponse({
       displayName: displayName,
       email: email,
       role: role,
+      createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
     ),
     permissions: permissions ?? mockRolePermissions[role]!,
     permissionsVersion: permissionsVersion,

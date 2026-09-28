@@ -209,3 +209,38 @@ async def test_un_identificador_vacio_cuenta_como_ausente(
     ]
     assert len(vivas) == 2
     assert all(f["device_id"] is None for f in vivas)
+
+
+async def test_un_identificador_demasiado_largo_no_impide_entrar(
+    test_db_env: Settings,
+) -> None:
+    """Se ignora, no se rechaza.
+
+    El tope semántico estaba en la validación del cuerpo, así que un
+    identificador más largo del que este servidor entiende producía un `422`
+    y **dejaba al cliente fuera**. Un cliente futuro con identificadores más
+    largos no podría iniciar sesión, cuando el servidor ya sabe tratar
+    perfectamente el caso "sin identificador".
+    """
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        respuesta = await client.post(
+            _LOGIN_PATH,
+            json={
+                "username": cuenta.username,
+                "password": _PASSWORD,
+                "remember_device": False,
+                "device_id": "d" * 500,
+            },
+        )
+
+    assert respuesta.status_code == 200, respuesta.json().get("code")
+    vivas = [
+        f
+        for f in await _sesiones_vivas(test_db_env, cuenta.username)
+        if f["revoked_at"] is None
+    ]
+    assert len(vivas) == 1
+    assert vivas[0]["device_id"] is None, "un identificador ilegible no se guarda"

@@ -559,6 +559,17 @@ class SessionController extends Notifier<SessionState>
           // quién eres, **no se entra**. La alternativa era adivinar, y
           // adivinar aquí producía una app que funciona, se ve bien y
           // esconde media instancia sin explicar por qué.
+          //
+          // Y se cierra la sesión que el login acaba de abrir. Sin esto, el
+          // servidor se queda con una sesión viva que nadie va a usar --
+          // este cliente ya la descartó -- y cada reintento deja otra: el
+          // usuario acaba viendo una lista de dispositivos llena de
+          // fantasmas suyos. Es la misma basura que el owner encontró en
+          // M4, entrando por otra puerta.
+          //
+          // Es un intento, no un requisito: si lo que falló fue la red,
+          // esto fallará también, y no debe impedir volver al login.
+          await _bestEffortLogout(connectedServer.url);
           _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
           return result;
         }
@@ -832,6 +843,19 @@ class SessionController extends Notifier<SessionState>
     return result == TokenStoreWriteResult.saved ? generated : null;
   }
 
+  /// Cierra en el servidor una sesión que el cliente va a descartar.
+  ///
+  /// Nunca lanza y nunca bloquea: quien llama ya ha decidido que no se
+  /// entra, y un fallo aquí solo significa que quedará una sesión viva que
+  /// caducará sola. Mismo criterio que `signOut` (§7.3).
+  Future<void> _bestEffortLogout(String baseUrl) async {
+    try {
+      await ref.read(authRepositoryProvider).logout(baseUrl: baseUrl);
+    } catch (_) {
+      // Intencionado: ver el docstring.
+    }
+  }
+
   /// Pide `GET /me/bootstrap` y lo convierte en un [User], o `null` si no
   /// se pudo.
   ///
@@ -841,11 +865,15 @@ class SessionController extends Notifier<SessionState>
   /// producía una app que funciona, se ve bien y esconde media instancia sin
   /// decir por qué. O sabemos quién eres, o no se entra.
   ///
-  /// `avatarArtworkId`, `memberSince` y `trackCount` **siguen siendo datos de
-  /// demostración**, y hay que decirlo: el contrato de `/me/bootstrap`
-  /// (ADR-0011 §5) no los incluye. La foto es de M24b y el recuento de pistas
-  /// sale del catálogo, que es M6. Lo que M5 hace real es lo que decide qué
-  /// se puede hacer -- rol y permisos --, no lo decorativo.
+  /// `avatarArtworkId` y `trackCount` **siguen siendo datos de
+  /// demostración**, y hay que decirlo: el contrato de `/me/bootstrap` no
+  /// los incluye. La foto es de M24b y el recuento de pistas sale del
+  /// catálogo, que es M6. Ninguno de los dos se pinta hoy en ninguna
+  /// pantalla, así que no engañan a nadie.
+  ///
+  /// `memberSince` **sí** viene del servidor desde la revisión de M5. Antes
+  /// se tomaba del usuario de demostración, y eso sí se pintaba: una cuenta
+  /// recién creada veía en su perfil el año de alta de otra.
   Future<User?> _loadBootstrap(String baseUrl) async {
     final BootstrapResult result = await ref
         .read(authRepositoryProvider)
@@ -861,6 +889,9 @@ class SessionController extends Notifier<SessionState>
       email: body.user.email,
       role: body.user.role,
       permissions: body.permissions,
+      // Si el servidor no la manda -- uno anterior a este campo -- se deja
+      // la que hubiera, que es preferible a inventar una fecha.
+      memberSince: body.user.createdAt,
     );
   }
 

@@ -15,6 +15,7 @@ donde este proyecto ha encontrado ya dos fallos.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -245,4 +246,26 @@ async def test_el_bootstrap_no_devuelve_nada_que_huela_a_credencial(
         "display_name",
         "email",
         "role",
+        "created_at",
     }
+
+
+async def test_la_fecha_de_alta_es_la_de_la_cuenta_que_pregunta(
+    test_db_env: Settings,
+) -> None:
+    """Se añadió porque el cliente la estaba tomando del usuario de
+    demostración: a una cuenta nueva le enseñaba la fecha de otra en su
+    propio perfil ("member since"). Un hueco es honesto; un dato de otra
+    persona, no.
+    """
+    cuenta = await _cuenta(test_db_env, Role.LISTENER)
+    app = create_app(settings=test_db_env)
+
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(_BOOTSTRAP_PATH, headers=_cabecera(token))
+
+    creada = respuesta.json()["user"]["created_at"]
+    # RFC 3339 en UTC (ADR-0011 §1), y de hoy: la cuenta se acaba de crear.
+    assert creada.endswith("Z")
+    assert creada.startswith(datetime.now(timezone.utc).strftime("%Y-%m-%d"))

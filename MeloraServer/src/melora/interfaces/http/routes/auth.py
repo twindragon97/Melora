@@ -40,7 +40,14 @@ logger = logging.getLogger(__name__)
 _USERNAME_MAX_LENGTH = 64
 _PASSWORD_MAX_LENGTH = 256
 _DEVICE_NAME_MAX_LENGTH = 64
-_DEVICE_ID_MAX_LENGTH = 128
+# Tope del **cuerpo**, solo para acotar la memoria de una petición absurda.
+# Deliberadamente mucho más alto que el que decide de verdad
+# (`normalize_device_id`, 128): un identificador más largo del que este
+# servidor entiende **no puede impedir iniciar sesión**. Con el tope
+# semántico aquí, un cliente futuro con identificadores más largos recibía
+# `422` y se quedaba fuera, cuando el servidor ya sabe tratar perfectamente
+# el caso "sin identificador" -- lo ignora y sigue.
+_DEVICE_ID_BODY_MAX_LENGTH = 4096
 
 # §3.3: la especificación fija el código y el `code`, no un valor de
 # `Retry-After` concreto para "base de datos no disponible". Se elige un
@@ -68,7 +75,9 @@ class LoginRequestBody(BaseModel):
     # obligación**, no por comodidad: ADR-0011 §5 prohíbe convertir un campo
     # opcional en obligatorio dentro de una mayor, así que un cliente que no
     # lo mande tiene que seguir entrando.
-    device_id: str | None = Field(default=None, max_length=_DEVICE_ID_MAX_LENGTH)
+    device_id: str | None = Field(
+        default=None, max_length=_DEVICE_ID_BODY_MAX_LENGTH
+    )
 
     @field_validator("username")
     @classmethod

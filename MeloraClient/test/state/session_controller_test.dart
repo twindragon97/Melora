@@ -1446,6 +1446,65 @@ void main() {
     );
 
     test(
+      'si el bootstrap falla, se cierra en el servidor la sesión recién abierta',
+      () async {
+        // Sin esto, el servidor se queda con una sesión viva que nadie va a
+        // usar -- este cliente ya la descartó -- y **cada reintento deja
+        // otra**. El usuario acaba viendo su lista de dispositivos llena de
+        // fantasmas suyos: la misma basura que el owner encontró en M4,
+        // entrando por otra puerta.
+        int logouts = 0;
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          bootstrapHandler: ({required String baseUrl}) async =>
+              const BootstrapFailure(),
+          logoutHandler: ({required String baseUrl}) async {
+            logouts++;
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: false);
+
+        expect(logouts, 1);
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+      },
+    );
+
+    test(
+      'y si ese cierre también falla, se vuelve al login igualmente',
+      () async {
+        // Lo normal cuando el bootstrap falló por la red: el logout fallará
+        // por lo mismo. Quedarse atascado aquí sería cambiar una sesión
+        // huérfana por una app que no responde.
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          bootstrapHandler: ({required String baseUrl}) async =>
+              const BootstrapFailure(),
+          logoutHandler: ({required String baseUrl}) async {
+            throw Exception('sin red');
+          },
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(username: _username, password: _password, rememberDevice: false);
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.errorMessage, AppStrings.loginProfileUnavailable);
+      },
+    );
+
+    test(
       'un conjunto de permisos vacío es vacío, no "finge que eres oyente"',
       () async {
         // Ocho pantallas hacían esa suposición hasta M5. Con permisos de

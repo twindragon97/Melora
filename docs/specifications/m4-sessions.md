@@ -563,7 +563,10 @@ cláusula `WHERE` de diferencia; la interfaz no se toca. Ver **P1**.
 ### 6.3 Conjunto cerrado de `revoke_reason`
 
 `user_logout` · `user_revoked` · `user_revoked_others` · `user_revoked_all` ·
-`refresh_reuse` · `expired` · `account_disabled`.
+`refresh_reuse` · `expired` · `account_disabled` ·
+**`superseded_by_same_device`** (añadido en M5 por D-96: el mismo usuario
+vuelve a entrar desde el mismo aparato, y su sesión anterior en ese aparato
+se cierra. Ver `m5-bootstrap-permissions.md` §6).
 
 Es una columna interna: **no se expone en ninguna respuesta de la API** en M4.
 Sirve para diagnóstico del operador y para que M5b tenga qué auditar.

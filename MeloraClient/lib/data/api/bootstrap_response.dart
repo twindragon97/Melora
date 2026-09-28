@@ -21,6 +21,7 @@ class BootstrapUserResponse {
     required this.displayName,
     required this.email,
     required this.role,
+    required this.createdAt,
   });
 
   factory BootstrapUserResponse.fromJson(Map<String, dynamic> json) {
@@ -35,6 +36,7 @@ class BootstrapUserResponse {
       // de asumir lo contrario. Y da igual para la autorización, porque
       // quien decide qué se enseña es `permissions`, no esto.
       role: Role.fromWire(_stringOr(json['role'], '')) ?? Role.listener,
+      createdAt: DateTime.tryParse(_stringOr(json['created_at'], '')),
     );
   }
 
@@ -43,6 +45,13 @@ class BootstrapUserResponse {
   final String displayName;
   final String email;
   final Role role;
+
+  /// Cuándo se creó la cuenta. `null` si el servidor no la manda -- uno más
+  /// antiguo que este campo -- o si no se puede interpretar. La pantalla de
+  /// perfil la usa para "member since"; sin ella, **no se inventa**: antes
+  /// se tomaba la del usuario de demostración y una cuenta nueva veía la
+  /// fecha de otra.
+  final DateTime? createdAt;
 }
 
 class BootstrapResponse {
@@ -66,6 +75,7 @@ class BootstrapResponse {
               displayName: '',
               email: '',
               role: Role.listener,
+              createdAt: null,
             ),
       permissions: permissionsJson is List
           ? Permission.setFromWire(permissionsJson)

@@ -9,6 +9,7 @@ entero cada vez que se comprueba un permiso.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
@@ -20,7 +21,8 @@ from melora.identity.permissions import Role
 from melora.platform.errors import DatabaseUnavailableError
 
 _SELECT_PROFILE_SQL = text(
-    "SELECT id, username, display_name, email, role FROM app_user WHERE id = :user_id"
+    "SELECT id, username, display_name, email, role, created_at "
+    "FROM app_user WHERE id = :user_id"
 )
 
 
@@ -38,6 +40,12 @@ class UserProfile:
     display_name: str
     email: str
     role: Role
+    #: Cuándo se creó la cuenta. Lo pinta la pantalla de perfil ("member
+    #: since"), y **se añade porque el dato existe**: sin él, el cliente
+    #: tenía que tomar la fecha del usuario de demostración, así que a una
+    #: cuenta nueva le enseñaba la fecha de otra. Un hueco es honesto; un
+    #: dato de otra persona, no.
+    created_at: datetime
 
 
 class ProfileReader:
@@ -66,4 +74,5 @@ class ProfileReader:
             display_name=row["display_name"],
             email=row["email"],
             role=Role(row["role"]),
+            created_at=row["created_at"],
         )

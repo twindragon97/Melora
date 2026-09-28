@@ -175,13 +175,20 @@ resincronización.
     "username": "joel",
     "display_name": "Joel",
     "email": "…",
-    "role": "owner"
+    "role": "owner",
+    "created_at": "2026-09-01T10:00:00Z"
   },
   "permissions": ["library.read", "playback.use", "…"],
   "permissions_version": 1,
   "server_features": []
 }
 ```
+
+**`created_at` viaja porque el dato existe.** No estaba en el diseño
+original de este endpoint, y su ausencia obligaba al cliente a tomar la fecha
+de alta del usuario de demostración: una cuenta recién creada veía en su propio
+perfil el año de alta de otra. Un hueco es honesto; un dato de otra persona, no.
+Añadirlo es aditivo y por tanto legal dentro de `/api/v1` (ADR-0011 §5).
 
 **`role` viaja, y solo para pintar.** ADR-0006 §1 prohíbe *autorizar* por rol;
 no prohíbe *mostrarlo*. La interfaz aprobada enseña la etiqueta del rol
@@ -330,14 +337,24 @@ sesión con `device_id` nulo y **no revoca nada**. El campo es opcional por
 obligación: ADR-0011 §5 prohíbe convertir un opcional en obligatorio dentro de
 una mayor.
 
-**Y si el almacén seguro no está disponible, el identificador se guarda igual,
-en un fichero normal.** Esto es una divergencia consciente de ADR-0017 punto 2
-("solo el refresh token se persiste") y hay que justificarla: **el identificador
-de dispositivo no es una credencial**. No autentica nada, no da acceso a nada, y
-conocerlo no sirve para suplantar a nadie. El razonamiento del ADR —no escribir
-una credencial de larga duración en un fichero sin cifrar— no aplica, porque
-aquí no hay credencial. Guardarlo solo en memoria, en cambio, lo regeneraría en
-cada arranque y reintroduciría exactamente los duplicados que D-96 elimina.
+**Dónde se guarda: corregido al implementarlo (2026-09-28).** Esta
+especificación decía que el identificador fuera a un almacenamiento normal,
+separado del almacén seguro, porque no es una credencial. El razonamiento sigue
+siendo cierto y aun así **la decisión era mala**, y conviene dejar por qué:
+
+- Llevarla a cabo exigía **una dependencia nueva** (`shared_preferences` o
+  `path_provider`) y **abrir la prueba de confinamiento** a un segundo fichero
+  con permiso para escribir a disco — la misma comprobación que la revisión de
+  M4 acababa de reforzar tras encontrarla vigilando el nombre del paquete en
+  vez del invariante.
+- El beneficio de ese precio solo aparece en **Linux sin `libsecret`**, que no
+  es plataforma de v1 (D-07: Android y Windows).
+
+Pagar una dependencia y un agujero en una comprobación de seguridad por una
+plataforma que no soportamos es mal negocio. **El identificador y la dirección
+del servidor (§7) comparten el almacén seguro**, con el motivo escrito en
+`token_store.dart`. Queda como limitación (§10): el día que Linux sea
+plataforma de verdad, esto se revisa junto con el punto 4 de ADR-0017.
 
 ### 6.4 Interacción con "Remember this device"
 
@@ -356,9 +373,10 @@ casilla, y la pantalla de conexión arranca con ella escrita. Hoy vive dentro de
 `SessionResumeInfo`, que solo se guarda si se marcó "recordar"
 (`session_controller.dart:541-549`), así que sin credencial se pierde también.
 
-**No va al almacén seguro.** No es un secreto, y meterla ahí la ataría a la
-disponibilidad de un almacén que puede no existir — para nada. Va a un
-almacenamiento local normal, separado.
+**Va al almacén seguro**, junto al identificador de aparato y por el mismo
+motivo (§6.3): la alternativa costaba una dependencia nueva y un agujero en la
+prueba de confinamiento, y solo compensaba en una plataforma que no es de v1.
+No es un secreto y no se trata como tal; comparte guardián por no tener otro.
 
 Consecuencias:
 
