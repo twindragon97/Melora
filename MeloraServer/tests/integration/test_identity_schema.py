@@ -79,6 +79,8 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
     assert app_user_column_names == {
         "id", "username", "email", "display_name", "password_hash",
         "role", "status", "created_at", "updated_at",
+        # M5 §2.1 (migración 0005_permissions).
+        "permissions_version",
     }
     assert session_column_names == {
         "id", "user_id", "access_token_hash", "access_token_expires_at",
@@ -87,6 +89,9 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
         # M4 §2.1 (migración 0004_sessions): cuándo muere la sesión entera
         # (no solo el access token) y el tope duro fijado al iniciar sesión.
         "expires_at", "absolute_expires_at",
+        # M5 §2.3 (D-96): el aparato que abrió la sesión, según lo que diga
+        # el cliente. Anulable: un cliente que no lo mande sigue entrando.
+        "device_id",
     }
 
 
