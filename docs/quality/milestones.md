@@ -560,3 +560,165 @@ Salen de las pruebas del owner, no de un análisis previo, y son entrada para M5
   propia app y guardado en el almacén seguro.
 - **D-97 — recordar la dirección del servidor** al margen de la casilla, porque
   no es un secreto y olvidarla no protege nada.
+
+---
+
+## M5 — Bootstrap, permisos y roles
+
+```
+status               COMPLETE
+automated_tests      PASS   (364 MeloraServer · 573 MeloraClient · 15 en vivo
+                             cliente↔servidor, en cinco ficheros; sin omisiones)
+code_review          PASS   (2 bloqueantes, 2 mayores y 2 menores; todas
+                             corregidas. Una de las bloqueantes era un
+                             requisito de la propia especificación que no
+                             llegué a implementar)
+security_review      PASS   (1 alta con prueba de concepto ejecutada -- tres
+                             comprobaciones de arquitectura burladas a la vez
+                             --, 1 media de escalada de privilegios, 1 baja;
+                             todas corregidas)
+manual_acceptance    PASS   (docs/specifications/m5-owner-test-package.md;
+                             los 20 casos de infraestructura los ejecuté yo,
+                             §B. La parte del owner son cinco, en la app.
+                             Ejecutados el 2026-09-28: cuatro correctos, y el
+                             quinto estaba mal escrito por mí -- ver abajo.)
+owner_approval       APPROVED  (2026-09-28)
+known_issues         1. Los cambios de permisos no se auditan: `audit_event`
+                        es M5b y no se puede rellenar hacia atrás.
+                     2. No hay forma de conceder o retirar un permiso
+                        individual: la tabla existe y se resuelve, pero quien
+                        la escriba es M24a.
+                     3. `permissions_version` no tiene consumidor: sin caché
+                        de sesiones ni canal de eventos, un cambio de permisos
+                        no se refleja hasta que la app vuelva a arrancar.
+                     4. `canActOn` queda implementada y probada sin llamador
+                        de producción hasta M24a.
+                     5. Las cuatro secciones de `/admin/*` enseñan **datos de
+                        ejemplo**, no están vacías, y eso confunde más: en la
+                        lista de usuarios `Marta` figura como Admin cuando en
+                        la instancia real era oyente.
+                     6. El rol del usuario actual **no se muestra en ninguna
+                        pantalla**: la interfaz aprobada no tiene ese
+                        elemento. El servidor ya lo envía; lo usará M24a.
+                     7. La cabecera dice "Member since", no "Listener since"
+                        como el diseño aprobado: desviación consciente
+                        decidida por el owner (ver abajo).
+                     8. La foto de perfil y el recuento de pistas del usuario
+                        siguen siendo de demostración; no se pintan en
+                        ninguna pantalla que dependa de ellos.
+                     9. Un cliente sin almacén seguro no puede conservar su
+                        identificador de aparato, así que vuelve a acumular
+                        una sesión por arranque. No afecta a Windows ni a
+                        Android.
+                    10. Ninguna ruta de producción exige todavía un permiso
+                        del catálogo: no hay endpoints administrativos. El
+                        mecanismo está construido, probado y protegido por
+                        AT-7.
+                    11. Un solo usuario en la instancia tras borrar la cuenta
+                        de prueba.
+```
+
+### El hallazgo que define este milestone (2026-09-28)
+
+**Tres comprobaciones de arquitectura burladas a la vez, con prueba de
+concepto ejecutada** por la auditoría de seguridad y reproducida por mí antes
+de aceptarla.
+
+Se registran dos rutas en el **mismo camino**: la primera declara
+`session-only` y la segunda declara **y exige** un permiso. Starlette despacha
+la primera —gana la que se registró antes—, así que quien responde no
+comprueba ningún permiso, y la auditada es código muerto que sirve de
+coartada. AT-4, AT-6 y AT-7 daban verde las tres, porque **ninguna razonaba
+sobre el par `(método, camino)`**: todas miraban ruta a ruta.
+
+Es la **sexta** comprobación de arquitectura de este proyecto que aprueba
+estando ciega, y la primera que engaña a tres de una vez. Ahora un camino
+duplicado es violación por sí mismo, reportada por las tres antes de evaluar
+ninguna declaración.
+
+La lección acumulada, ya sin excusas: **una comprobación de arquitectura no
+vale nada hasta que alguien intenta burlarla**. Las cinco anteriores fueron
+WebSockets, rutas Starlette crudas, `Mount("/")`, la exención por nombre de
+`/docs` y la exención por `__module__`. Desde M5, cada una nace con sus casos
+negativos escritos a la vez que la comprobación.
+
+### Hallazgos de la auditoría de seguridad (2026-09-28)
+
+| # | Gravedad | Qué estaba mal |
+|---|---|---|
+| 1 | Alta | **Caminos duplicados burlan AT-4, AT-6 y AT-7 simultáneamente** (arriba). Verificado ejecutando. |
+| 2 | Media | **Una fila de concesión convertía a un oyente en dueño del servidor.** `owner.transfer` y `users.roles.assign.admin` son las dos llaves que ADR-0006 reserva al Owner; `OWNER_ONLY_PERMISSIONS` existía desde el primer día y **nadie la consultaba**. No era explotable hoy —hace falta escritura en la base, y `melora_app` solo tiene `SELECT`— pero la palanca estaba puesta esperando al primer `INSERT` de M24a. Verificado ejecutando. |
+| 3 | Baja | La base caída durante la comprobación de permisos salía como `500` en vez de `503`. Falla cerrado, así que no era escalada; era ruido de diagnóstico y una incoherencia de contrato. |
+| 4 | Informativo | **No se puede revocar la sesión de otro con D-96**: el `user_id` sale de la fila autenticada, nunca del cuerpo. Conocer un `device_id` ajeno no sirve de nada sin la contraseña. |
+
+Y un docstring que **mentía**: afirmaba que no se podía entrar en el registro
+de guardas sin llamar a la función, y se entra escribiendo en el diccionario.
+Un diccionario privado por convenio no es inviolable; lo que cambia frente al
+`__module__` de M4 es que violarlo exige un acto deliberado en vez de un
+descuido. Afirmar de más sobre una comprobación es exactamente el error que
+estas comprobaciones existen para cazar.
+
+### Hallazgos de la revisión de código (2026-09-28)
+
+1. **§5.4 de la especificación sin implementar.** Mandaba recortar
+   `PUBLIC_ENDPOINTS` a los endpoints que existen y no lo hice. Los tres
+   caminos de adelanto (`/auth/register`, `/invitations/preview`, el callback
+   de Last.fm) eximían de declarar capacidad **y** de exigir sesión a
+   cualquier ruta futura que aterrizara en ellos. El revisor lo cazó viendo
+   que el fichero ni siquiera aparecía en el diff.
+2. **Una revocación a medias.** La del mismo aparato dejaba la sesión muerta y
+   sus `refresh_token` con `status='active'` para siempre. No era un agujero
+   de acceso —el refresco comprueba que la sesión siga viva— pero rompía el
+   invariante que el propio módulo declara, y quien confiara luego en `status`
+   leería tokens vivos de sesiones que no existen.
+3. **AT-7 devolvía el primer permiso hallado** en un recorrido de orden
+   inestable. Con dos guardas, la misma ruta podía reportarse como violación o
+   pasar según qué rama se visitara antes.
+4. **El cliente reintroducía una caída silenciosa a Listener** al traducir un
+   rol desconocido. Documentado y acotado: los tres roles están congelados y
+   la caída es al paquete más pequeño.
+5. Dos menores: un mensaje de validación que decía recortar espacios sin
+   recortarlos, y una constante de catálogo duplicada en dos módulos.
+
+### Lo que encontré yo revisando, antes que los revisores
+
+Cuatro cosas que ninguna prueba podía cazar, halladas leyendo el diff mientras
+el entorno no dejaba escribir:
+
+1. **Sesiones huérfanas**: si el bootstrap fallaba tras un login correcto, la
+   app descartaba los tokens sin avisar al servidor, y cada reintento dejaba
+   otra sesión viva. La misma basura que el owner encontró en M4, por otra
+   puerta.
+2. **Un identificador de aparato largo impedía entrar** (`422`), cuando el
+   servidor ya sabe tratar el caso "sin identificador".
+3. **Una cuenta veía la fecha de alta de otra**: `/me/bootstrap` no traía
+   `created_at`, así que el cliente la tomaba del usuario de demostración.
+4. Un motivo de revocación nuevo fuera del conjunto que la documentación
+   declaraba cerrado.
+
+### Lo que encontró el owner probando (2026-09-28)
+
+**Mi caso de prueba M5-E estaba mal escrito.** Decía "aparece tu rol (Owner)",
+y el rol del usuario actual **no se pinta en ninguna pantalla**. Lo di por
+hecho apoyándome en que un revisor mencionó unas etiquetas de rol, que
+resultaron ser las de la lista de usuarios simulada. El owner lo detectó a la
+primera: "solo puedo ver mi tipo de usuario en el menú de administración".
+
+De ahí salió una coincidencia desafortunada que el prototipo no podía prever:
+la cabecera decía **"Listener since 2026"** como texto fijo, y desde M5
+"Listener" es además el nombre de un rol real. El owner, que es Owner, lo leyó
+como su rol. Decidió cambiarlo a **"Member since"**: una palabra, sin tocar la
+fila ni su forma, anotada como desviación consciente del diseño aprobado.
+
+Al cambiarla apareció una **segunda cadena muerta** con el mismo texto que no
+usaba ninguna pantalla, retirada igual que `ownerOnly`.
+
+### Un tropiezo de operación, no de código
+
+Al borrar la cuenta de prueba, el owner vio el worker reiniciándose en bucle y
+creyó haberlo roto. No fue eso: yo llevaba varias reconstrucciones seguidas
+haciendo `--build api` y solo `api`, así que la API migró la base a `0005` y
+el worker se quedó con la imagen que esperaba `0004`. **El worker hizo lo
+correcto**: negarse a arrancar contra un esquema que su código no conoce, que
+es la guarda de M1. Documentado en `MeloraServer/README.md` con el mensaje
+literal y el comando que reconstruye los dos servicios.

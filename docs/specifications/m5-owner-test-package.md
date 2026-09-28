@@ -1,6 +1,11 @@
 # M5 — OWNER TEST PACKAGE
 
-Fecha: 2026-09-28 · `M5.status` = `READY_FOR_OWNER_TEST` · `owner_approval` = `PENDING`
+Fecha: 2026-09-28 · `M5.status` = `COMPLETE` · `owner_approval` = **`APPROVED`** (2026-09-28)
+
+> El owner ejecutó los casos A, B, D y E. El C no pudo ejecutarlo —a un
+> oyente no se le muestra el acceso, que es el comportamiento correcto— y
+> quedó cubierto con pruebas de interfaz. El caso E estaba **mal escrito
+> por mí** y él lo detectó: ver `docs/quality/milestones.md`, entrada de M5.
 
 Mismo formato que M2, M3 y M4, partido en dos: los casos de infraestructura los
 ejecuto y te los reporto yo; tu parte es lo que solo tú puedes juzgar usando la
