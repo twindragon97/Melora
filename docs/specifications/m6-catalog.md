@@ -506,3 +506,35 @@ sobre datos verdaderos, que es más difícil de detectar que un mock.
 Los mismos siete pasos: tests automáticos en verde y ejecutados, revisión de
 código, auditoría de seguridad, Owner Test Package con navegación real
 artista → álbum → pistas desde el cliente, y **APROBADO** del owner.
+
+---
+
+## 11. Hallazgos de revisión pendientes (2026-09-28)
+
+La revisión de código devolvió **seis** defectos reales. **R1 está corregido**
+(commit `2e5a7e1`). Los cinco restantes están abiertos y M6 **no se cierra**
+hasta resolverlos:
+
+| # | Dónde | Qué está mal |
+|---|---|---|
+| R2 | `interfaces/http/routes/catalog.py` `_album_detail_body` | `download_summary` **vuelve a derivar** la disponibilidad de cada fila en un segundo bloque, en vez de agregar las que `_track_list_item_body` acaba de calcular. Hoy los dos literales son idénticos, así que el resultado es correcto. Pero ADR-0011 §10.5 define el resumen como la agregación de las filas *tal como las ve ese usuario*, y el docstring de `download_summary` se apoya en que no tiene otra fuente. Con dos sitios de construcción **sí la tiene**: M13 rellenará `own_active_job_phase` donde se construye la fila y se dejará el segundo bloque, y entonces las filas dirán `downloading` mientras el contador diga `0`. La garantía de punto único en la que descansa D-83 desaparece. |
+| R3 | `migrations/versions/0006_catalog.py` | `melora_app` recibe `SELECT` sobre `demo_catalog_row`, que no es tabla de catálogo ni de medios. §2.4 dice "y nada más", y el propio docstring de la migración argumenta que un privilegio sin consumidor no se concede -- y luego concede este. No es explotable hoy (nada lo lee), pero es el rol alcanzable desde HTTP y la tabla de la que depende la guarda 2. |
+| R4 | `catalog/demo_seed.py` + `entrypoints/cli.py` | El resumen de la semilla imprime `len(_TRACKS)`, no filas escritas. Sembrar dos veces escribe cero filas (idempotencia funcionando) y **dice lo mismo**: "45 pistas". Un operador no puede distinguir "sembrado" de "ya estaba". |
+| R5 | `tests/unit/test_variant_key.py` | Un docstring dice que `version_label` pasa por `normalize_title`. Pasa por `normalize_v1`, y que **no** pase por `normalize_title` es justamente lo que AT-8 protege. Una mentira dentro del fichero donde el siguiente lector irá a buscar la regla. |
+| R6 | `tests/architecture/test_variant_key_normalizer_pin.py` | AT-8 **sí** caza el error que ocurrió, pero es más estrecha de lo que su docstring promete: solo mira `ast.Name` e `ast.ImportFrom`, así que `import ... as normalization` + `normalization.normalize_title(...)` (un `ast.Import` más un `ast.Attribute`) pasaría verde. Y la prueba complementaria solo exige que exista *alguna* llamada llamada `normalize_v1`, sin comprobar de dónde viene. |
+
+Además, dos anotaciones menores: `AlbumKind` colapsa `compilation` en `album`,
+así que el recopilatorio sembrado enseña el rótulo "Album" (consecuencia
+consciente de no rehacer los modelos de M0, §6.5, pero merece estar en §8); y
+`_NO_PERMISSIONS` en `routes/catalog.py` es un `frozenset` sin parametrizar.
+
+**Cobertura de la revisión, dicha explícitamente porque importa:** el revisor
+**no llegó** a `catalog_repository.dart`, `catalog_result.dart`, las cuatro
+pantallas de `features/catalog/`, `artist_sections.dart`, los diffs de rutas y
+de `app_strings.dart`, ni a **ningún fichero de pruebas** salvo los dos de
+`variant_key`. Es decir, el hueco más grande es precisamente el que en M5 dejó
+pasar la §5.4 sin implementar: comprobar que cada requisito de esta
+especificación tiene código detrás. Falta una segunda pasada sobre esa parte.
+
+La auditoría de seguridad quedó lanzada y su informe no llegó antes de agotar
+la sesión.
