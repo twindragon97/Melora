@@ -30,4 +30,9 @@ from __future__ import annotations
 # día que exista, en vez de una columna.
 USER_SCOPED_TABLES: dict[str, str] = {
     "session": "user_id",
+    # M5 §2.2: las excepciones de permisos de un usuario son datos **suyos**.
+    # Sí entran aquí, a diferencia de `refresh_token`: tienen columna
+    # `user_id` directa, y al borrar un usuario deben irse con él -- una
+    # concesión huérfana sería un privilegio sin dueño.
+    "user_permission_grant": "user_id",
 }

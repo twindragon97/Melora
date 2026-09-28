@@ -93,7 +93,12 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # controla). Se lista explícitamente en vez de usar `CASCADE`
                 # para que una tabla nueva con FK hacia `session` en el futuro
                 # vuelva a romper esta prueba en vez de vaciarse en silencio.
-                await connection.execute(text("TRUNCATE refresh_token, session, app_user"))
+                await connection.execute(
+                    text(
+                        "TRUNCATE user_permission_grant, refresh_token, session, "
+                        "app_user"
+                    )
+                )
     finally:
         await engine.dispose()
 
