@@ -538,3 +538,51 @@ especificación tiene código detrás. Falta una segunda pasada sobre esa parte.
 
 La auditoría de seguridad quedó lanzada y su informe no llegó antes de agotar
 la sesión.
+
+## 12. Auditoría de seguridad (2026-09-28) — **sin veredicto**
+
+La auditoría devolvió **NO VERIFICADO**, no PASS, y por un motivo que hay que
+respetar: **no ejecutó ni una prueba de concepto**. Todo lo que sigue es
+inferido leyendo. En este proyecto eso no basta para cerrar un milestone.
+
+| # | Gravedad | Qué dice |
+|---|---|---|
+| S-A | Media | **AT-8 se puede burlar con `import ... as n` + `n.normalize_title(...)`**: el recorrido solo mira `ast.Name` e `ast.ImportFrom`, nunca `ast.Import` ni `ast.Attribute`. Es la misma clase de comprobación ciega, por tercera vez en este milestone. Coincide con R6 de la revisión. |
+| S-B | Media | **Nada fija el comportamiento de `normalize_v1`**, que es lo que no puede cambiar nunca. Los siete vectores de `variant_key` no ejercitan **ninguna** entrada de `_QUOTE_TRANSLATION`, ni seis de las siete de `_DASH_TRANSLATION`, ni el colapso de espacios. Borrar la tabla de comillas dejaría la batería en verde y cambiaría claves ya emitidas. Su docstring dice "congelada para siempre"; la batería no sostiene esa afirmación. |
+| S-C | Media-baja | Las cinco acciones con permiso `None` en `_ACTION_REQUIRED_PERMISSION` **fallan abiertas** en cuanto entren en `SERVED_ACTIONS`, mientras las cuatro de descarga fallan cerradas. Y mi guarda nueva comprueba que **existe la clave**, nunca que el **valor** sea correcto: poner `try_again` a `None` deja todo en verde. El docstring de esa guarda promete más de lo que verifica. |
+| S-D | Baja hoy, media con M11/M13 | **`--reset-demo-catalog` sí borra filas que no creó**, por cascada: una pista real colocada en un álbum demo pierde su `album_track`, un artista real acreditado en una pista demo pierde su `track_artist`, y con M13 un `audio_asset` real pierde su `track_asset` y queda huérfano con su fichero. Y el reset **no** tiene guarda de entorno, así que es alcanzable en producción. |
+
+**S-D contradice algo que yo afirmé.** En el commit de la semilla escribí que el
+reset "borra exactamente el lote y nada más", y la revisión de código lo dio por
+bueno. Es verdad para las filas de `artist`/`album`/`track`; es falso para las
+relaciones, en cuanto exista cualquier otro escritor de catálogo. Hoy no hay
+ninguno —la semilla es el único— así que no es explotable, pero la frase estaba
+mal y el arreglo no es reescribir la frase.
+
+**Residuo por diseño, no defecto:** la guarda mira el entorno declarado, nunca
+el nombre de la base. `MELORA_ENVIRONMENT=development` con el DSN de producción
+siembra producción.
+
+### Lo que la auditoría **no** miró
+
+- **Ninguna prueba de concepto ejecutada** (`python` no estaba en el PATH y se
+  agotó su presupuesto antes de usar el venv). S-A y S-B son un script cada una.
+- **Los cinco ficheros de pruebas de integración nuevos, sin auditar** (1.835
+  líneas). En concreto: si `test_catalog_schema.py` comprueba los `GRANT` de
+  verdad o solo repite el docstring, y si `test_catalog_routes.py` afirma la
+  **ausencia** de `requested_by` y de estado en vuelo o solo la presencia de lo
+  esperado.
+- **El diff del cliente, apenas tocado**: `catalog_responses.dart` (693 líneas
+  parseando JSON no confiable), `server_catalog_controller.dart` y las tres
+  pantallas, sin auditar. Informativo y sin verificar:
+  `catalog_repository.dart` interpola `$artistId`/`$albumId` en la ruta sin
+  codificar URI.
+- **Hipótesis abierta sin resolver:** `_decode_cursor` no acota la longitud ni
+  rechaza caracteres de control en la mitad `name_normalized`. Un cursor con
+  `\x00` podría acabar en un `503` mal clasificado o en un `500` sin manejar.
+  Endurecerlo es barato y no depende de resolver la hipótesis.
+
+### Coincidencias entre las dos revisiones
+
+S-A = R6, y el `SELECT` sobre `demo_catalog_row` = R3. Que dos revisores
+independientes den con lo mismo sube su prioridad.
