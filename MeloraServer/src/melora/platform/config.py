@@ -128,6 +128,27 @@ def parse_environment(raw: str | None) -> Environment:
     return Environment.PRODUCTION
 
 
+def load_declared_environment() -> Environment:
+    """El entorno declarado, leído antes de que exista un `Settings` completo.
+
+    `_build_parser()` (`entrypoints/cli.py`, M6 §5.1 guarda 4) tiene que saber
+    si registra `melora seed` **antes** de llamar a `load_settings()`, porque
+    `melora --help` sigue teniendo que funcionar sin credenciales de base de
+    datos configuradas -- el mismo motivo que ya obligaba a
+    `load_handshake_settings()` y al resto de "configuraciones parciales" de
+    este módulo a ser independientes de `Settings`. Misma forma que esas:
+    carga `.env` primero y lee solo lo que necesita.
+
+    `load_settings()` vuelve a leer `MELORA_ENVIRONMENT` por su cuenta para
+    construir el `Settings` completo; las dos lecturas ven el mismo valor
+    porque `load_dotenv_into_environ()` solo mete una variable en
+    `os.environ` la primera vez que se la encuentra (`setdefault`), así que
+    la segunda llamada no la puede pisar con otra cosa.
+    """
+    load_dotenv_into_environ()
+    return parse_environment(os.environ.get(ENVIRONMENT_ENV))
+
+
 # Claves descartadas con `discard_env_variable`: `load_dotenv_into_environ`
 # no debe reinyectarlas. Registro de módulo, no por instancia: el descarte
 # es una propiedad del proceso, no de una llamada concreta a `load_settings`.

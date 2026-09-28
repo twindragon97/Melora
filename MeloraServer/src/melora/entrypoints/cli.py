@@ -8,12 +8,22 @@ import getpass
 import sys
 
 from melora.identity.permissions import CREATABLE_ROLES, Role
-from melora.platform.config import load_settings
+from melora.platform.config import Environment, Settings, load_declared_environment, load_settings
 from melora.platform.errors import ConfigurationError
 from melora.platform.logging import configure_logging
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _build_parser(environment: Environment) -> argparse.ArgumentParser:
+    """Construye el parser de `melora`.
+
+    `environment` decide si `seed` existe como subcomando (M6 §5.1 guarda 4).
+    Se recibe ya resuelto -- en vez de leerlo aquí dentro -- porque quien
+    llama (`main`) lo obtiene con `load_declared_environment()`, que es una
+    lectura parcial independiente de `Settings`: `_build_parser()` se sigue
+    pudiendo invocar (y `melora --help` sigue funcionando) sin que existan
+    credenciales de base de datos válidas, la misma razón por la que ya se
+    llamaba antes de `load_settings()`.
+    """
     parser = argparse.ArgumentParser(prog="melora", description="Servidor autohospedado de Melora")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("api", help="Arranca la API HTTP (migra, luego sirve)")
@@ -35,11 +45,38 @@ def _build_parser() -> argparse.ArgumentParser:
     # comandos queda en el historial del terminal y lo ve cualquiera que
     # liste los procesos de la máquina mientras corre. Se pide por entrada
     # estándar, sin eco.
+
+    if environment is Environment.DEVELOPMENT:
+        # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
+        # sea development, este bloque no se ejecuta y `seed` no existe como
+        # subcomando -- ni `melora --help` lo menciona ni `melora seed ...`
+        # se puede invocar, porque argparse ni siquiera sabe que la palabra
+        # existe. Es una medida de usabilidad, no la guarda real: la guarda
+        # real se repite en tiempo de ejecución dentro de `_seed` contra
+        # `Settings.is_development`, para el caso de un parser construido en
+        # un momento distinto al de la ejecución.
+        seed = subparsers.add_parser(
+            "seed",
+            help="Siembra o retira el catálogo de demostración (M6 §5, solo desarrollo)",
+        )
+        seed_target = seed.add_mutually_exclusive_group(required=True)
+        seed_target.add_argument(
+            "--demo-catalog",
+            action="store_true",
+            help="Siembra el catálogo de demostración fijo y determinista",
+        )
+        seed_target.add_argument(
+            "--reset-demo-catalog",
+            action="store_true",
+            help="Retira exactamente el lote sembrado, y nada más",
+        )
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    declared_environment = load_declared_environment()
+    args = _build_parser(declared_environment).parse_args(argv)
 
     try:
         settings = load_settings()
@@ -64,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         return worker_entrypoint.run(settings)
     if args.command == "create-user":
         return _create_user(settings, args)
+    if args.command == "seed":
+        return _seed(settings, args)
 
     raise AssertionError(f"Subcomando no manejado: {args.command}")
 
@@ -99,6 +138,59 @@ def _create_user(settings: object, args: argparse.Namespace) -> int:
         return 2
 
     print(f"Cuenta creada: {new_user.username} ({new_user.role.value}) · {user_id}")
+    return 0
+
+
+def _seed(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora seed --demo-catalog` / `--reset-demo-catalog` (M6 §7 paso 6).
+
+    **Esta es la guarda de entorno real (M6 §5.1 guarda 1), no la de
+    `_build_parser`.** Aquella es una medida de usabilidad -- evita que
+    alguien vea o escriba `seed` en producción -- pero no es lo que impide
+    escribir: un `Settings` construido en otro momento, o una prueba que
+    llame a esta función directamente sin pasar por el parser, tienen que
+    seguir sin poder sembrar nada. Se comprueba aquí, contra
+    `settings.is_development`, **antes** de importar el módulo de la semilla
+    y antes de abrir ninguna conexión a la base de datos.
+    """
+    if not settings.is_development:
+        print(
+            "melora seed: el entorno declarado no es development; no se escribe nada.",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Import perezoso, mismo motivo que `create-user`: este módulo lo carga
+    # también `melora api`/`melora worker` a través de este mismo fichero, y
+    # arrastrarle el motor async de la semilla (y los ~45 registros de datos
+    # de ejemplo) en cada arranque sería pagar por algo que ninguno de los
+    # dos usa.
+    from melora.catalog.demo_seed import (
+        NonDemoCatalogRowsExistError,
+        reset_demo_catalog,
+        seed_demo_catalog,
+    )
+
+    if args.demo_catalog:
+        try:
+            summary = asyncio.run(seed_demo_catalog(settings))
+        except NonDemoCatalogRowsExistError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(
+            "Catálogo de demostración sembrado: "
+            f"{summary.artists} artistas, {summary.albums} álbumes, "
+            f"{summary.tracks} pistas, {summary.album_tracks} posiciones "
+            f"álbum-pista, {summary.track_artists} asociaciones pista-artista."
+        )
+        return 0
+
+    reset_summary = asyncio.run(reset_demo_catalog(settings))
+    print(
+        "Catálogo de demostración retirado: "
+        f"{reset_summary.artists} artistas, {reset_summary.albums} álbumes, "
+        f"{reset_summary.tracks} pistas eliminados."
+    )
     return 0
 
 

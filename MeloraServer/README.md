@@ -139,6 +139,7 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_API_HOST` | No (por defecto `127.0.0.1`) | Interfaz donde escucha Uvicorn |
 | `MELORA_API_PORT` | No (por defecto `8000`) | Puerto donde escucha Uvicorn |
 | `MELORA_LOG_LEVEL` | No (por defecto `INFO`) | Nivel de logging del proceso |
+| `MELORA_ENVIRONMENT` | No (por defecto **`production`**) | Entorno declarado: `development` o `production`. **Cualquier otro valor —ausente, vacío, mal escrito, o `Development` con mayúscula— se trata como `production`**, y se registra un aviso. Solo con `development` existe `melora seed` (M6 §5.1) |
 | `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | No (por defecto `5000`) | `lock_timeout` al tomar el advisory lock de migraciones (clave 1, `docs/specifications/advisory-lock-keys.md`) |
 | `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
 
