@@ -398,7 +398,6 @@ abstract final class AppStrings {
 
   static const String artistFollow = 'Follow';
   static const String artistFollowingState = 'Following';
-  static const String artistTopTracks = 'Popular';
   static const String artistDiscography = 'Discography';
   static const String artistSimilarArtists = 'Fans also like';
   static const String artistNotFound = 'This artist could not be found';
@@ -455,6 +454,44 @@ abstract final class AppStrings {
   static const String libraryAlbums = 'Albums';
   static const String libraryArtists = 'Artists';
   static const String libraryRecentlyAdded = 'Recently added';
+
+  /// M6 §6.1: entrada temporal y autorizada (D-100) mientras no existe la
+  /// búsqueda real (M7).
+  static const String libraryCatalog = 'Catalogue';
+  static const String libraryCatalogSub = 'Browse everything on this server';
+
+  // ---------------------------------------------------------------------
+  // 9b. Catálogo del servidor (M6, `docs/specifications/m6-catalog.md` §6).
+  // ---------------------------------------------------------------------
+
+  static const String catalogTitle = 'Catalogue';
+  static const String catalogArtistsEmptyTitle = 'No artists yet';
+  static const String catalogArtistsEmptySub =
+      'This server has not been seeded with any catalogue data yet.';
+  static const String catalogLoadError = 'The catalogue could not be loaded';
+
+  /// `503 unavailable` (M6 §4): la base de datos del servidor no responde.
+  /// Distinta a propósito de "no encontrado" -- una es transitoria y se
+  /// puede reintentar, la otra no.
+  static const String catalogServerUnavailable =
+      'The server is unavailable right now. Try again later';
+  static const String catalogLoadMore = 'Load more';
+
+  /// M6 §6.3: los dos botones de dato privado del hero, deshabilitados sobre
+  /// una entidad real hasta M10 -- escriben en la biblioteca simulada, y
+  /// sobre un id real eso sería un id de verdad en un almacén de mentira.
+  static const String catalogFollowDisabledHint =
+      'Coming soon: follow artists from the real catalogue';
+  static const String catalogSaveAlbumDisabledHint =
+      'Coming soon: save albums from the real catalogue';
+
+  /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
+  /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este
+  /// servidor no sirve la acción todavía" (se enseña apagada).
+  static const String catalogDownloadDisabledHint =
+      'Coming soon: downloads from the real catalogue';
+  static const String catalogDownloadAllDisabledHint =
+      'Coming soon: bulk downloads for this list';
 
   // ---------------------------------------------------------------------
   // 10-12. Índices de Playlists / Albums / Artists.

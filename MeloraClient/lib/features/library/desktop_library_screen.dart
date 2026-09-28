@@ -83,12 +83,27 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
       children: <Widget>[
         DesktopPageTitle(
           title: AppStrings.libraryTitle,
-          trailing: Text(
-            AppStrings.sectionOnlyYours,
-            style: AppTypography.chip.copyWith(
-              fontSize: 12,
-              color: AppColors.textFaint,
-            ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // M6 §6.1: desviación temporal y autorizada del diseño de M0
+              // (D-100). Biblioteca es privada (D-03); el catálogo del
+              // servidor no lo es. M7 sustituye esta entrada por la
+              // búsqueda real y desaparece.
+              _OutlineButton(
+                icon: Icons.travel_explore_rounded,
+                label: AppStrings.libraryCatalog,
+                onTap: () => context.go(Routes.catalog),
+              ),
+              const SizedBox(width: 14),
+              Text(
+                AppStrings.sectionOnlyYours,
+                style: AppTypography.chip.copyWith(
+                  fontSize: 12,
+                  color: AppColors.textFaint,
+                ),
+              ),
+            ],
           ),
         ),
         Row(

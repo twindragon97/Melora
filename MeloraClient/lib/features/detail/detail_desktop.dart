@@ -41,6 +41,7 @@ class DesktopDetailView extends ConsumerWidget {
     required this.extraButtons,
     required this.extraSections,
     required this.emptyMessage,
+    this.showDisabledDownloadScaffold = false,
     super.key,
   });
 
@@ -54,6 +55,10 @@ class DesktopDetailView extends ConsumerWidget {
   final List<Widget> extraButtons;
   final List<Widget> extraSections;
   final String? emptyMessage;
+
+  /// M6 §6.3: opción aditiva, apagada por defecto -- ver
+  /// `track_row.dart shouldShowDisabledDownloadScaffold`.
+  final bool showDisabledDownloadScaffold;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -95,7 +100,12 @@ class DesktopDetailView extends ConsumerWidget {
               HeroSquareButton(
                 icon: Icons.download_rounded,
                 tooltip: AppStrings.albumDownloadAll,
-                onPressed: () => downloadAll(ref, list),
+                onPressed: list.supportsBulkDownload
+                    ? () => downloadAll(ref, list)
+                    : null,
+                disabledReason: list.supportsBulkDownload
+                    ? null
+                    : AppStrings.catalogDownloadAllDisabledHint,
               ),
             ...extraButtons,
           ],
@@ -129,6 +139,8 @@ class DesktopDetailView extends ConsumerWidget {
                       item: list.items[i],
                       isNowPlaying:
                           list.items[i].track.id == playback.currentTrackId,
+                      showDisabledDownloadScaffold:
+                          showDisabledDownloadScaffold,
                       onTap: () => handleTrackAction(
                         context,
                         ref,

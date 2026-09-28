@@ -208,6 +208,10 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
       failed: response.downloadSummary.failed,
       cancelled: response.downloadSummary.cancelled,
     ),
+    // M6 §6.3: la descarga masiva es M14, así que el descriptor del servidor
+    // trae siempre `false` -- se lee del contrato, no se infiere de las
+    // filas.
+    supportsBulkDownload: response.trackList.supportsBulkDownload,
   );
 }
 

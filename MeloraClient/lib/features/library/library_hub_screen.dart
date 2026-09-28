@@ -151,6 +151,17 @@ class _HubContent extends ConsumerWidget {
           ),
           route: Routes.libraryArtists,
         ),
+        // M6 §6.1: desviación temporal y autorizada del diseño de M0
+        // (`implementation-plan.md` §8.3, D-100). Biblioteca es privada
+        // (D-03); el catálogo del servidor no lo es. M7 sustituye esta fila
+        // por la búsqueda real y desaparece.
+        const _LibraryRow(
+          icon: Icons.travel_explore_rounded,
+          gradientKey: 'queen',
+          label: AppStrings.libraryCatalog,
+          sub: AppStrings.libraryCatalogSub,
+          route: Routes.catalog,
+        ),
         const SizedBox(height: 22),
         if (empty || state.recentlyAdded.isEmpty)
           const EmptyState(

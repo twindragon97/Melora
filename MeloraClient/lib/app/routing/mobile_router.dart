@@ -9,6 +9,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/login_screen.dart';
+import '../../features/catalog/catalog_album_screen.dart';
+import '../../features/catalog/catalog_artist_list_screen.dart';
+import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
 import '../../features/detail/artist_screen.dart';
 import '../../features/detail/playlist_screen.dart';
@@ -55,6 +58,26 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
     path: Routes.mixPattern,
     builder: (_, GoRouterState state) =>
         MixScreen(mixId: state.pathParameters['id']!),
+  ),
+];
+
+/// Catálogo → artista → álbum (M6 §6.1, D-100): solo alcanzable desde
+/// Biblioteca, así que vive únicamente en esa rama y no en `_detailRoutes()`
+/// (que las cuatro ramas duplican).
+List<RouteBase> _catalogRoutes() => <RouteBase>[
+  GoRoute(
+    path: Routes.catalog,
+    builder: (_, _) => const CatalogArtistListScreen(),
+  ),
+  GoRoute(
+    path: Routes.catalogArtistPattern,
+    builder: (_, GoRouterState state) =>
+        CatalogArtistScreen(artistId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.catalogAlbumPattern,
+    builder: (_, GoRouterState state) =>
+        CatalogAlbumScreen(albumId: state.pathParameters['id']!),
   ),
 ];
 
@@ -155,6 +178,7 @@ GoRouter buildMobileRouter() {
                 path: Routes.libraryHistory,
                 builder: (_, _) => const HistoryScreen(),
               ),
+              ..._catalogRoutes(),
               ..._detailRoutes(),
             ],
           ),

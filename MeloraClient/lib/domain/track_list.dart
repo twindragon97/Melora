@@ -275,6 +275,7 @@ class TrackList {
     this.artworkId,
     required this.items,
     required this.summary,
+    this.supportsBulkDownload = true,
   });
 
   final String id;
@@ -285,6 +286,13 @@ class TrackList {
   final List<TrackListItem> items;
   final TrackListDownloadSummary summary;
 
+  /// `track_list.supports_bulk_download` (ADR-0011 §10.1). El mock nunca lo
+  /// tuvo: por defecto es `true`, que es el comportamiento de siempre --
+  /// "Download all" se deshabilita solo cuando quien construye la lista dice
+  /// explícitamente que el servidor no lo sirve todavía (M6 §6.3, álbum del
+  /// catálogo real: siempre `false` hasta M14).
+  final bool supportsBulkDownload;
+
   TrackList copyWith({
     String? id,
     TrackListKind? kind,
@@ -293,6 +301,7 @@ class TrackList {
     String? artworkId,
     List<TrackListItem>? items,
     TrackListDownloadSummary? summary,
+    bool? supportsBulkDownload,
   }) {
     return TrackList(
       id: id ?? this.id,
@@ -302,6 +311,7 @@ class TrackList {
       artworkId: artworkId ?? this.artworkId,
       items: items ?? this.items,
       summary: summary ?? this.summary,
+      supportsBulkDownload: supportsBulkDownload ?? this.supportsBulkDownload,
     );
   }
 
@@ -317,7 +327,8 @@ class TrackList {
         other.subtitle == subtitle &&
         other.artworkId == artworkId &&
         _listEquals(other.items, items) &&
-        other.summary == summary;
+        other.summary == summary &&
+        other.supportsBulkDownload == supportsBulkDownload;
   }
 
   @override
@@ -329,6 +340,7 @@ class TrackList {
     artworkId,
     Object.hashAll(items),
     summary,
+    supportsBulkDownload,
   );
 
   @override

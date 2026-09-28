@@ -174,6 +174,7 @@ class DetailScaffold extends ConsumerWidget {
     this.extraSections = const <Widget>[],
     this.emptyMessage,
     this.rowSubtitle,
+    this.showDisabledDownloadScaffold = false,
     super.key,
   });
 
@@ -201,6 +202,11 @@ class DetailScaffold extends ConsumerWidget {
   /// Segunda línea de cada fila; por defecto, el artista.
   final String Function(Track track)? rowSubtitle;
 
+  /// M6 §6.3: opción aditiva, apagada por defecto -- solo la activan las
+  /// pantallas del catálogo real (`features/catalog/`). Ver
+  /// `track_row.dart shouldShowDisabledDownloadScaffold`.
+  final bool showDisabledDownloadScaffold;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
@@ -215,6 +221,7 @@ class DetailScaffold extends ConsumerWidget {
         extraButtons: extraButtons,
         extraSections: extraSections,
         emptyMessage: emptyMessage,
+        showDisabledDownloadScaffold: showDisabledDownloadScaffold,
       );
     }
     final String? nowPlaying = ref
@@ -265,7 +272,12 @@ class DetailScaffold extends ConsumerWidget {
                 HeroSquareButton(
                   icon: Icons.download_rounded,
                   tooltip: AppStrings.albumDownloadAll,
-                  onPressed: () => downloadAll(ref, list),
+                  onPressed: list.supportsBulkDownload
+                      ? () => downloadAll(ref, list)
+                      : null,
+                  disabledReason: list.supportsBulkDownload
+                      ? null
+                      : AppStrings.catalogDownloadAllDisabledHint,
                 ),
               ],
               for (final Widget button in extraButtons) ...<Widget>[
@@ -300,6 +312,8 @@ class DetailScaffold extends ConsumerWidget {
                         item: item,
                         isNowPlaying: item.track.id == nowPlaying,
                         subtitle: rowSubtitle?.call(item.track),
+                        showDisabledDownloadScaffold:
+                            showDisabledDownloadScaffold,
                         onTap: () => handleTrackAction(
                           context,
                           ref,

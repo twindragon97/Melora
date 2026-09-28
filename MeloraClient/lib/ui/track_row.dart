@@ -52,6 +52,19 @@ TrackAction? primaryTrackActionFor(TrackListItem item) {
 String trackActionLabel(TrackAction action) =>
     _primaryActionLabels[action] ?? '';
 
+/// M6 §6.3 (andamiaje del cliente, corrección 2026-09-28, retirado en M13):
+/// si una fila puede dibujar el control Download **apagado** en vez de
+/// ocultarlo. El contrato de M6 no distingue "no tienes permiso" (se oculta,
+/// [primaryTrackActionFor] ya lo hace bien) de "este servidor no sirve la
+/// acción todavía" (el owner quiere verla apagada) -- así que quien
+/// construye la fila tiene que decírselo explícitamente. Solo aplica cuando
+/// no hay ya una píldora real que mostrar: una fila `notAvailable` con
+/// `download` en `available_actions[]` sigue dibujando el botón que
+/// funciona.
+bool shouldShowDisabledDownloadScaffold(TrackListItem item) =>
+    item.availability == Availability.notAvailable &&
+    !item.availableActions.contains(TrackAction.download);
+
 /// Acciones que el prototipo enseña como **píldora** dentro de la fila.
 ///
 /// El prototipo solo pone botón en dos casos: "Download" en una pista que no
@@ -91,6 +104,7 @@ class TrackRow extends StatelessWidget {
     this.onMore,
     this.subtitle,
     this.queuePosition,
+    this.showDisabledDownloadScaffold = false,
     super.key,
   });
 
@@ -108,6 +122,11 @@ class TrackRow extends StatelessWidget {
   /// Posición en la cola de descargas, para enseñar "#2" en una pista en cola.
   final int? queuePosition;
 
+  /// M6 §6.3: opción aditiva, apagada por defecto -- el camino simulado no
+  /// cambia de aspecto. Solo la activan las pantallas del catálogo real
+  /// (`features/catalog/`); ver [shouldShowDisabledDownloadScaffold].
+  final bool showDisabledDownloadScaffold;
+
   @override
   Widget build(BuildContext context) {
     final Availability availability = item.availability;
@@ -115,6 +134,10 @@ class TrackRow extends StatelessWidget {
     final TrackAction? pill = primary != null && _pillActions.contains(primary)
         ? primary
         : null;
+    final bool disabledDownload =
+        pill == null &&
+        showDisabledDownloadScaffold &&
+        shouldShowDisabledDownloadScaffold(item);
 
     return Material(
       type: MaterialType.transparency,
@@ -145,7 +168,7 @@ class TrackRow extends StatelessWidget {
                 const SizedBox(width: 13),
                 Expanded(child: _texts()),
                 const SizedBox(width: 10),
-                ..._trailing(pill),
+                ..._trailing(pill, disabledDownload),
               ],
             ),
           ),
@@ -230,16 +253,19 @@ class TrackRow extends StatelessWidget {
     );
   }
 
-  List<Widget> _trailing(TrackAction? pill) {
+  List<Widget> _trailing(TrackAction? pill, bool disabledDownload) {
     final String? value = _trailingValue();
     return <Widget>[
       if (value != null) Text(value, style: AppTypography.rowTrailing),
-      if (value != null && pill != null) const SizedBox(width: 10),
+      if (value != null && (pill != null || disabledDownload))
+        const SizedBox(width: 10),
       if (pill != null)
         _ActionPill(
           action: pill,
           onPressed: onAction == null ? null : () => onAction!(pill),
-        ),
+        )
+      else if (disabledDownload)
+        const _DisabledDownloadPill(),
       if (onMore != null)
         IconButton(
           onPressed: onMore,
@@ -267,6 +293,38 @@ class TrackRow extends StatelessWidget {
       case Availability.notAvailable:
         return null;
     }
+  }
+}
+
+/// Píldora "Download" apagada (M6 §6.3): mismas medidas que [_ActionPill],
+/// sin `onTap` y con los colores neutros de un control deshabilitado. Nunca
+/// se confunde visualmente con la píldora que sí funciona.
+class _DisabledDownloadPill extends StatelessWidget {
+  const _DisabledDownloadPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: trackActionLabel(TrackAction.download),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 34),
+        padding: const EdgeInsets.symmetric(horizontal: 15),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.ghostFillStrong,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: AppColors.ghostBorder),
+        ),
+        child: Text(
+          trackActionLabel(TrackAction.download),
+          style: AppTypography.buttonSmall.copyWith(
+            color: AppColors.textDisabled,
+          ),
+        ),
+      ),
+    );
   }
 }
 

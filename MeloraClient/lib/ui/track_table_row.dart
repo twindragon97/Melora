@@ -10,7 +10,8 @@ import 'artwork_image.dart';
 import 'hoverable.dart';
 import 'state_chip.dart';
 import 'strings/app_strings.dart';
-import 'track_row.dart' show primaryTrackActionFor;
+import 'track_row.dart'
+    show primaryTrackActionFor, shouldShowDisabledDownloadScaffold;
 
 /// Columnas de la fila de pista de escritorio.
 ///
@@ -55,6 +56,7 @@ class TrackTableRow extends StatelessWidget {
     this.onAction,
     this.onContextMenu,
     this.onCancel,
+    this.showDisabledDownloadScaffold = false,
     super.key,
   });
 
@@ -77,6 +79,10 @@ class TrackTableRow extends StatelessWidget {
 
   /// `null` oculta la columna ✕: solo la pantalla de descargas la pasa.
   final VoidCallback? onCancel;
+
+  /// M6 §6.3: opción aditiva, apagada por defecto -- ver
+  /// `track_row.dart shouldShowDisabledDownloadScaffold`.
+  final bool showDisabledDownloadScaffold;
 
   bool get _isCompact => layout == TrackTableLayout.compact;
 
@@ -285,6 +291,17 @@ class TrackTableRow extends StatelessWidget {
       ),
       _ => null,
     };
+    if (pill == null &&
+        showDisabledDownloadScaffold &&
+        shouldShowDisabledDownloadScaffold(item)) {
+      return SizedBox(
+        width: width,
+        child: const Align(
+          alignment: Alignment.centerRight,
+          child: _DisabledPill(),
+        ),
+      );
+    }
     if (pill != null) {
       return SizedBox(
         width: width,
@@ -340,6 +357,40 @@ class TrackTableRow extends StatelessWidget {
             Icons.close,
             size: 13,
             color: hovered ? AppColors.errorLight : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Píldora "Download" apagada de la tabla de escritorio (M6 §6.3): mismas
+/// medidas que [_Pill], sin `onTap` y con los colores neutros de un control
+/// deshabilitado.
+class _DisabledPill extends StatelessWidget {
+  const _DisabledPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: AppStrings.actionDownload,
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: AppColors.ghostFillStrong,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            AppStrings.actionDownload,
+            style: AppTypography.buttonSmall.copyWith(
+              fontSize: 11,
+              color: AppColors.textDisabled,
+            ),
           ),
         ),
       ),

@@ -10,13 +10,16 @@
 ///   botón cuadrado más en el hero.
 /// - `D-08`: la discografía es la completa que da la fuente de metadatos, y
 ///   cada fila dice si su pista está en el servidor o hay que descargarla.
+///
+/// M6 §6.2/§6.5 (D-100): este es el artista **simulado**. El del catálogo
+/// real vive en `features/catalog/catalog_artist_screen.dart` y comparte con
+/// este las secciones de `artist_sections.dart` y las cadenas de
+/// `detail_meta.dart`, para que las dos rutas no puedan pintarse distinto.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
@@ -27,14 +30,10 @@ import '../../domain/track_list.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/toast_controller.dart';
-import '../../ui/album_card.dart';
-import '../../ui/artist_card.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
-import '../common/desktop_page.dart';
-import '../common/desktop_tiles.dart';
-import '../common/page_layout.dart';
+import 'artist_sections.dart';
+import 'detail_meta.dart';
 import 'detail_scaffold.dart';
 
 class ArtistScreen extends ConsumerWidget {
@@ -77,13 +76,19 @@ class ArtistScreen extends ConsumerWidget {
       trackIds: artist.topTrackIds,
     );
 
+    final List<Album> albums = <Album>[
+      for (final String id in artist.albumIds)
+        if (catalog.albumById(id) case final Album album) album,
+    ];
+    final List<Artist> similarArtists = <Artist>[
+      for (final String id in artist.similarArtistIds)
+        if (catalog.artistById(id) case final Artist other) other,
+    ];
+
     return DetailScaffold(
       list: list,
       kicker: AppStrings.detailKindArtist,
-      meta: <String>[
-        AppStrings.artistAlbumCount(artist.albumIds.length),
-        AppStrings.playlistTrackCountLabel(songCount),
-      ].join(' · '),
+      meta: artistHeroMeta(albumCount: artist.albumIds.length, songCount: songCount),
       coverArtwork: catalog.artworkOf(artist.artworkId),
       circleCover: true,
       rowSubtitle: (Track track) => track.albumName,
@@ -111,134 +116,15 @@ class ArtistScreen extends ConsumerWidget {
         ),
       ],
       extraSections: <Widget>[
-        _Albums(artist: artist, catalog: catalog),
-        _SimilarArtists(artist: artist, catalog: catalog),
-      ],
-    );
-  }
-}
-
-/// Carrusel "Albums" (M:L365-378): tarjetas de 126 px con el año debajo.
-class _Albums extends ConsumerWidget {
-  const _Albums({required this.artist, required this.catalog});
-
-  final Artist artist;
-  final CatalogController catalog;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<Album> albums = <Album>[
-      for (final String id in artist.albumIds)
-        if (catalog.albumById(id) != null) catalog.albumById(id)!,
-    ];
-    if (albums.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    // Escritorio (D:L510-521): rejilla de 160 px con el año debajo.
-    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.artistDiscography),
-          const SizedBox(height: 14),
-          DesktopGrid(
-            minTileWidth: 160,
-            gap: 16,
-            children: <Widget>[
-              for (final Album album in albums)
-                DesktopAlbumTile(
-                  album: album,
-                  subtitle: albumYearLabel(album),
-                  onTap: () => context.go(Routes.album(album.id)),
-                ),
-            ],
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: pageSideGap),
-          child: SectionHeader(title: AppStrings.artistDiscography),
+        DiscographySection(
+          albums: albums,
+          artworkFor: catalog.artworkOf,
+          routeFor: Routes.album,
         ),
-        const SizedBox(height: 13),
-        Rail(
-          children: <Widget>[
-            for (final Album album in albums)
-              AlbumCard(
-                title: album.title,
-                subtitle: albumYearLabel(album),
-                artwork: catalog.artworkOf(album.artworkId),
-                size: 126,
-                initialsFontSize: 27,
-                compactText: true,
-                onTap: () => context.push(Routes.album(album.id)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Carrusel "Similar artists" (M:L380-392): círculos de 96 px.
-class _SimilarArtists extends ConsumerWidget {
-  const _SimilarArtists({required this.artist, required this.catalog});
-
-  final Artist artist;
-  final CatalogController catalog;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<Artist> similar = <Artist>[
-      for (final String id in artist.similarArtistIds)
-        if (catalog.artistById(id) != null) catalog.artistById(id)!,
-    ];
-    if (similar.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    // Escritorio (D:L524-536): círculos de 108 px.
-    if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.artistSimilarArtists),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 18,
-            runSpacing: 18,
-            children: <Widget>[
-              for (final Artist other in similar)
-                DesktopArtistTile(
-                  name: other.name,
-                  artworkId: other.artworkId,
-                  onTap: () => context.go(Routes.artist(other.id)),
-                ),
-            ],
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: pageSideGap),
-          child: SectionHeader(title: AppStrings.artistSimilarArtists),
-        ),
-        const SizedBox(height: 13),
-        Rail(
-          gap: 14,
-          children: <Widget>[
-            for (final Artist other in similar)
-              ArtistCard(
-                name: other.name,
-                artwork: catalog.artworkOf(other.artworkId),
-                onTap: () => context.push(Routes.artist(other.id)),
-              ),
-          ],
+        SimilarArtistsSection(
+          artists: similarArtists,
+          artworkFor: catalog.artworkOf,
+          routeFor: Routes.artist,
         ),
       ],
     );

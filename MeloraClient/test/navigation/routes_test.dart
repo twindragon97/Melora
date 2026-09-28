@@ -19,6 +19,9 @@ import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -26,8 +29,33 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
+import '../support/fake_catalog_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+
+/// Devuelve un artista de prueba con el mismo id que se pidió: así cualquier
+/// ruta `/catalog/artist/:id` de la lista de abajo se resuelve sin tener que
+/// mantener una tabla de ids válidos aparte.
+Future<ArtistDetailResult> _echoArtist({
+  required String baseUrl,
+  required String artistId,
+}) async {
+  return ArtistDetailSuccess(
+    ArtistDetailResponse(
+      id: artistId,
+      name: 'Test Artist',
+      albums: const <AlbumSummaryResponse>[],
+    ),
+  );
+}
+
+/// Mismo eco que [_echoArtist], pero para `/catalog/album/:id`.
+Future<AlbumDetailResult> _echoAlbum({
+  required String baseUrl,
+  required String albumId,
+}) async {
+  return AlbumDetailSuccess(buildAlbumDetailResponse(id: albumId));
+}
 
 /// Rutas comunes a los dos shells, con ids reales del mock.
 const List<String> _sharedRoutes = <String>[
@@ -46,6 +74,9 @@ const List<String> _sharedRoutes = <String>[
   Routes.playlistNew,
   '/album/album-acdc-back-in-black',
   '/artist/artist-acdc',
+  Routes.catalog,
+  '/catalog/artist/artist-acdc',
+  '/catalog/album/album-acdc-back-in-black',
   '/playlist/playlist-rock-classics',
   '/playlist/playlist-rock-classics/edit',
   '/mix/mix-daily-1',
@@ -105,6 +136,15 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // `testWidgets` sin mock no falla rápido y deja el spinner de sesión
       // girando para siempre.
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      // M6: las tres rutas de catálogo piden datos al montar. Sin este
+      // doble, `/catalog/...` dispararía una petición HTTP real contra
+      // `https://melora.test`, que ni existe.
+      catalogRepositoryProvider.overrideWithValue(
+        FakeCatalogRepository(
+          getArtistHandler: _echoArtist,
+          getAlbumHandler: _echoAlbum,
+        ),
+      ),
     ],
   );
   // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).

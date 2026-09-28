@@ -34,6 +34,17 @@ abstract final class Routes {
   static const String mixPattern = '/mix/:id';
   static String mix(String id) => '/mix/$id';
 
+  // M6 §6.1: entrada temporal y autorizada (D-100). El catálogo real vive
+  // fuera de `/artist/:id` y `/album/:id` a propósito -- esas siguen
+  // sirviendo al mock hasta su propio milestone.
+  static const String catalog = '/catalog';
+
+  static const String catalogArtistPattern = '/catalog/artist/:id';
+  static String catalogArtist(String id) => '/catalog/artist/$id';
+
+  static const String catalogAlbumPattern = '/catalog/album/:id';
+  static String catalogAlbum(String id) => '/catalog/album/$id';
+
   static const String libraryPlaylists = '/library/playlists';
   static const String libraryAlbums = '/library/albums';
   static const String libraryArtists = '/library/artists';

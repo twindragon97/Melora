@@ -62,18 +62,12 @@ class AlbumScreen extends ConsumerWidget {
 
     return DetailScaffold(
       list: list,
-      kicker: switch (album.kind) {
-        AlbumKind.album => AppStrings.albumKindAlbum,
-        AlbumKind.single => AppStrings.albumKindSingle,
-        AlbumKind.ep => AppStrings.albumKindEp,
-      },
-      meta: <String>[
-        album.artistName,
-        // Sin año conocido el segmento desaparece, en vez de escribir
-        // un cero que se lee como si fuera una fecha.
-        if (album.year case final int year) '$year',
-        ...songsAndMinutes(catalog, album.trackIds),
-      ].join(' · '),
+      kicker: albumKindKicker(album.kind),
+      meta: albumHeroMeta(
+        artistName: album.artistName,
+        year: album.year,
+        songsAndMinutesSegments: songsAndMinutes(catalog, album.trackIds),
+      ),
       coverArtwork: catalog.artworkOf(album.artworkId),
       extraButtons: <Widget>[
         HeroSquareButton(
