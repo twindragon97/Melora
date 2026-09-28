@@ -88,3 +88,35 @@ nativo:
 ```bash
 flutter build windows --debug
 ```
+
+### Pruebas en vivo del catálogo (M6)
+
+`test_live/catalog_live_test.dart` necesita un servidor **con catálogo
+sembrado**, y la semilla solo corre en un entorno declarado `development`
+(M6 §5.1). Para no tocar la instancia real ni su `.env`, se levanta una
+segunda API contra la base de pruebas, con las variables pasadas en la propia
+línea de comandos:
+
+```sh
+cd MeloraServer
+MELORA_DB_NAME=melora_ci MELORA_ENVIRONMENT=development MELORA_API_PORT=8100 \
+  MELORA_OWNER_USERNAME=<owner-de-prueba> MELORA_OWNER_PASSWORD=<contraseña-de-prueba> \
+  ./.venv/Scripts/python.exe -m melora.entrypoints.cli api
+```
+
+`MELORA_OWNER_PASSWORD` hace falta porque una base vacía no tiene Owner y el
+arranque lo crea; tiene que cumplir la política (entre otras cosas, **no puede
+contener `melora`**, así que la contraseña de la instancia real no sirve aquí).
+
+Con eso en marcha, se siembra y se crea la cuenta de oyente contra esa misma
+base, y después:
+
+```sh
+cd MeloraClient
+flutter test test_live/catalog_live_test.dart \
+  --dart-define=MELORA_LIVE_SERVER_URL=http://localhost:8100 \
+  --dart-define=MELORA_LIVE_LISTENER_USERNAME=<oyente> \
+  --dart-define=MELORA_LIVE_LISTENER_PASSWORD=<contraseña>
+```
+
+Un fichero por ejecución: el servidor corta en el sexto login por minuto.
