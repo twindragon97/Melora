@@ -120,3 +120,20 @@ flutter test test_live/catalog_live_test.dart \
 ```
 
 Un fichero por ejecución: el servidor corta en el sexto login por minuto.
+
+**Trampa que costó un falso rojo (2026-09-29).** Arrancar una API contra
+`melora_ci` **crea un Owner** en esa base, porque el arranque bootstrapea el
+Owner único si no hay ninguno. Y `tests/integration/test_identity_schema.py`
+comprueba justamente que **solo puede existir un Owner**: con el Owner de las
+pruebas en vivo dentro, cinco de sus casos fallan en la siguiente ejecución de
+la batería... y esos mismos casos lo borran como efecto colateral, así que a la
+tercera vuelve a estar verde. Un fallo que desaparece al repetir es peor que uno
+que se queda.
+
+Después de una sesión de pruebas en vivo, hay que dejar la base como estaba:
+
+
+
+y borrar las cuentas creadas para la ocasión. Lo correcto a medio plazo es una
+base aparte para las pruebas en vivo, en vez de compartir la de integración;
+mientras no exista, esta nota es la guarda.

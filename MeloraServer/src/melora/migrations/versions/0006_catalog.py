@@ -81,7 +81,9 @@ sin consulta.
 
 ### Permisos
 
-`melora_app` recibe `SELECT` sobre las ocho tablas y nada más: en M6 el único
+`melora_app` recibe `SELECT` sobre **siete** de las ocho -- todas menos
+`demo_catalog_row`, que es la marca de desarrollo y no catálogo ni medios
+(`_APP_READABLE_TABLES`) --, y nada más: en M6 el único
 escritor de catálogo es la semilla de desarrollo, que corre como
 `melora_owner` (ADR-0004 §7.1, M6 §2.4). **Nada en absoluto para
 `melora_worker`**: en M6 el worker no toca catálogo -- no hay descarga
@@ -106,10 +108,10 @@ down_revision: Union[str, None] = "0005_permissions"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# Tablas de catálogo, en orden de creación (padres antes que hijos) para que
-# las FK se puedan declarar dentro de `create_table` sin forward-reference.
-# `downgrade()` las recorre al revés.
-_CATALOG_TABLES: tuple[str, ...] = (
+# Todas las tablas que crea esta migración, en orden de creación (padres antes
+# que hijos) para que las FK se puedan declarar dentro de `create_table` sin
+# forward-reference. `downgrade()` las recorre al revés.
+_CREATED_TABLES: tuple[str, ...] = (
     "artist",
     "album",
     "track",
@@ -118,6 +120,22 @@ _CATALOG_TABLES: tuple[str, ...] = (
     "audio_asset",
     "track_asset",
     "demo_catalog_row",
+)
+
+# Las que `melora_app` puede leer: catálogo y medios, y **nada más**
+# (m6-catalog.md §2.4). `demo_catalog_row` queda fuera a propósito y es la
+# única diferencia con `_CREATED_TABLES`.
+#
+# Estaba dentro, y era un privilegio sin consumidor -- exactamente lo que el
+# docstring de esta migración presume de evitar con `melora_worker`, dos
+# párrafos más abajo. No es explotable hoy porque ningún endpoint la lee, pero
+# `melora_app` es el rol alcanzable desde HTTP, y la tabla es la marca de la
+# que depende la guarda 2 de la semilla: dar lectura al rol que sirve
+# peticiones no aporta nada y permitiría enumerar qué filas del catálogo son
+# datos de demostración. Lo encontraron por separado la revisión de código y
+# la auditoría de seguridad de M6.
+_APP_READABLE_TABLES: tuple[str, ...] = tuple(
+    table for table in _CREATED_TABLES if table != "demo_catalog_row"
 )
 
 
@@ -311,12 +329,12 @@ def upgrade() -> None:
     )
 
     app_role = validate_role_name(load_settings().db_app.user)
-    for table in _CATALOG_TABLES:
+    for table in _APP_READABLE_TABLES:
         op.execute(f'GRANT SELECT ON {table} TO "{app_role}"')
     # Deliberadamente nada para melora_worker (ADR-0004 §7.1): ver docstring
     # del módulo.
 
 
 def downgrade() -> None:
-    for table in reversed(_CATALOG_TABLES):
+    for table in reversed(_CREATED_TABLES):
         op.drop_table(table)

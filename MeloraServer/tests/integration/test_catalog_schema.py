@@ -35,6 +35,13 @@ _CATALOG_TABLES = (
     "demo_catalog_row",
 )
 
+# Lo que `melora_app` puede leer: las siete de catálogo y medios, **no** la
+# marca de desarrollo (m6-catalog.md §2.4). La diferencia entre las dos tuplas
+# es exactamente el privilegio que sobraba.
+_APP_READABLE_TABLES = tuple(
+    table for table in _CATALOG_TABLES if table != "demo_catalog_row"
+)
+
 
 async def _truncate_catalog_tables(settings: Settings) -> None:
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
@@ -279,8 +286,8 @@ async def test_album_rechaza_enumeraciones_fuera_del_check(
         await engine.dispose()
 
 
-@pytest.mark.parametrize("table", _CATALOG_TABLES)
-async def test_melora_app_puede_leer_todas_las_tablas_de_catalogo(
+@pytest.mark.parametrize("table", _APP_READABLE_TABLES)
+async def test_melora_app_puede_leer_el_catalogo_y_los_medios(
     test_db_env: Settings, table: str
 ) -> None:
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
@@ -308,6 +315,32 @@ async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> N
                             "VALUES (:id, 'x', 'x', NULL, 1, now())"
                         ),
                         {"id": uuid.uuid4()},
+                    )
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_app_no_puede_leer_la_marca_de_demostracion(
+    test_db_env: Settings,
+) -> None:
+    """`demo_catalog_row` no es catálogo ni medios, y el rol que sirve
+    peticiones no la lee (m6-catalog.md §2.4).
+
+    Estuvo concedida, y era un privilegio sin consumidor: ningún endpoint la
+    lee, `melora_app` es el rol alcanzable desde HTTP, y la tabla es la marca
+    de la que depende la guarda 2 de la semilla. Con lectura, cualquier
+    consulta demasiado amplia desde ese rol podría enumerar qué filas del
+    catálogo son datos de demostración. Lo encontraron por separado la revisión
+    de código y la auditoría de seguridad de M6.
+    """
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(
+                        text("SELECT 1 FROM demo_catalog_row")
                     )
         assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
     finally:

@@ -38,6 +38,12 @@ MAX_LIMIT = 200
 # que el propio servidor pueda deshacer la codificación sin ambigüedad.
 _CURSOR_FIELD_SEPARATOR = "\x1f"
 
+# Tope de la mitad `name_normalized` del cursor. Generoso frente a lo que el
+# esquema admite de verdad en `artist.name`, porque el cursor no es el sitio
+# donde se valida un nombre: solo acota lo que un cliente puede hacer que el
+# servidor mande a la base.
+_CURSOR_NAME_MAX_LENGTH = 1024
+
 
 class InvalidCursorError(MeloraError):
     """Un `cursor` de paginación no se pudo decodificar (ADR-0011 §3).
@@ -84,6 +90,28 @@ def _decode_cursor(cursor: str) -> tuple[str, UUID]:
     name_normalized, separator_found, raw_id = payload.partition(_CURSOR_FIELD_SEPARATOR)
     if not separator_found:
         raise InvalidCursorError("El cursor de paginación no trae desempate de id.")
+
+    # La mitad `name_normalized` venía sin acotar y sin filtrar, y es la única
+    # parte del cursor que no tiene forma fija. Dos consecuencias concretas,
+    # las dos de entrada del cliente:
+    #
+    # - un `\x00` no se puede comparar como `text` en PostgreSQL, así que el
+    #   error habría subido como fallo de base de datos: o un `503` con
+    #   `logger.error` clasificando entrada del cliente como avería del
+    #   servidor, o un `500` sin manejar;
+    # - una cadena arbitrariamente larga se manda a la base sin motivo.
+    #
+    # `name_normalized` sale de `normalize_v1`, que no puede producir
+    # caracteres de control (colapsa todo `\s` en espacio) ni nada que se
+    # parezca a esto, así que rechazarlo no descarta ningún cursor legítimo.
+    if len(name_normalized) > _CURSOR_NAME_MAX_LENGTH:
+        raise InvalidCursorError(
+            "El cursor de paginación trae una clave de orden demasiado larga."
+        )
+    if any(character < " " or character == "\x7f" for character in name_normalized):
+        raise InvalidCursorError(
+            "El cursor de paginación trae caracteres de control en la clave de orden."
+        )
     try:
         artist_id = UUID(raw_id)
     except ValueError as exc:

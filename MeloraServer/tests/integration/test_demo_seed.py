@@ -30,6 +30,7 @@ from melora.catalog.demo_seed import (
     TRACK_SALT_LANTERN_TITLE,
     ALBUM_GLASS_ORBIT,
     DemoSeedNotAllowedError,
+    ResetWouldTouchForeignRowsError as DemoSeedResetWouldTouchForeignRowsError,
     NonDemoCatalogRowsExistError,
     reset_demo_catalog,
     seed_demo_catalog,
@@ -430,3 +431,85 @@ async def test_el_reset_si_funciona_fuera_de_desarrollo(
 
     counts = await _catalog_row_counts(test_db_env)
     assert all(count == 0 for count in counts.values()), counts
+
+
+async def test_sembrar_dos_veces_informa_de_que_no_escribio_nada(
+    test_db_env: Settings, dev_env: Settings
+) -> None:
+    """La segunda ejecución no escribe nada, y lo dice (revisión de M6, R4).
+
+    El resumen imprimía `len(_TRACKS)` siempre, así que sembrar dos veces
+    anunciaba "45 pistas sembradas" las dos veces. La idempotencia funcionaba;
+    el mensaje mentía. Un operador no podía distinguir "sembrado" de "ya
+    estaba", ni notaría el día que un conflicto se tragase el lote entero.
+    """
+    primero = await seed_demo_catalog(dev_env)
+    assert primero.wrote_rows is True
+
+    segundo = await seed_demo_catalog(dev_env)
+    assert segundo.wrote_rows is False
+
+    # Los recuentos describen el lote y no cambian; lo que cambia es la
+    # afirmación sobre si se escribió.
+    assert segundo.tracks == primero.tracks
+
+
+async def test_el_reset_se_niega_si_la_cascada_tocaria_filas_ajenas(
+    test_db_env: Settings, dev_env: Settings
+) -> None:
+    """Hallazgo D de la auditoría de seguridad de M6.
+
+    El reset borra por marca, pero las relaciones caen por `ON DELETE CASCADE`.
+    Una pista **real** colocada en un álbum de demostración perdía su fila de
+    `album_track` sin que nadie la hubiera sembrado -- y el reset no tiene
+    guarda de entorno, así que es alcanzable en una instancia real.
+
+    Se construye exactamente ese cruce: una pista propia, no marcada como demo,
+    puesta en un álbum del lote.
+    """
+    await seed_demo_catalog(dev_env)
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    pista_ajena = uuid.uuid4()
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artista_demo = (
+                    await connection.execute(
+                        text(
+                            "SELECT entity_id FROM demo_catalog_row "
+                            "WHERE entity_type = 'artist' AND batch_id = :batch_id "
+                            "LIMIT 1"
+                        ),
+                        {"batch_id": BATCH_ID},
+                    )
+                ).scalar_one()
+                await connection.execute(
+                    text(
+                        "INSERT INTO track (id, title, title_normalized, "
+                        "primary_artist_id, duration_ms_canonical, isrc, "
+                        "version_type, explicitness, version_label, "
+                        "remaster_year, is_official_audio, variant_key, "
+                        "normalizer_version, merged_into_id, created_at) "
+                        "VALUES (:id, 'Ajena', 'ajena', :artist, 180000, NULL, "
+                        "'original', 'unknown', '', NULL, true, :vk, 1, NULL, now())"
+                    ),
+                    {"id": pista_ajena, "artist": artista_demo, "vk": "vk-ajena"},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album, :track, 9, 99)"
+                    ),
+                    {"album": ALBUM_GLASS_ORBIT, "track": pista_ajena},
+                )
+    finally:
+        await engine.dispose()
+
+    with pytest.raises(DemoSeedResetWouldTouchForeignRowsError):
+        await reset_demo_catalog(test_db_env)
+
+    # Y no ha borrado nada: la negativa es antes del primer DELETE.
+    counts = await _catalog_row_counts(test_db_env)
+    assert counts["track"] > 1
+    assert counts["demo_catalog_row"] > 0

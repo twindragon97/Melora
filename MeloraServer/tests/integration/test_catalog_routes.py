@@ -515,3 +515,47 @@ async def test_una_fila_de_artista_lleva_su_referencia_de_caratula(
     fila = respuesta.json()["items"][0]
     assert set(fila) == {"id", "name", "disambiguation", "artwork"}
     assert fila["artwork"] is None
+
+
+@pytest.mark.parametrize("con_asset_disponible", [False, True])
+async def test_el_resumen_es_exactamente_la_agregacion_de_las_filas(
+    test_db_env: Settings, con_asset_disponible: bool
+) -> None:
+    """`download_summary` no puede discrepar de `items[]` (ADR-0011 §10.5).
+
+    El resumen se define como la agregación de `track_list_item.availability`
+    **tal como la ve ese usuario**, y de ahí sale la garantía de privacidad de
+    D-83: si la fila está bien enmascarada, el contador no puede filtrar,
+    porque no tiene otra fuente.
+
+    Esta prueba comprueba esa propiedad **desde la respuesta**, no desde el
+    código: recuenta `items[]` y exige que cuadre con `download_summary`. Así
+    no depende de cómo esté implementado por dentro, y caza la divergencia que
+    existía cuando el resumen derivaba la disponibilidad por segunda vez en su
+    propio bloque -- dos literales idénticos hoy, y una fila `downloading` con
+    un contador a `0` el día que M13 rellenara solo uno de los dos.
+    """
+    _artist_id, album_id, _track_id = await _seed_album_con_una_pista(
+        test_db_env, con_asset_disponible=con_asset_disponible
+    )
+    cuenta = await _cuenta(test_db_env)
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(
+            f"/api/v1/albums/{album_id}", headers=_cabecera(token)
+        )
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    resumen = cuerpo["download_summary"]
+    filas = [item["availability"] for item in cuerpo["items"]]
+
+    assert resumen["total"] == len(filas)
+    # Las claves del resumen son las mismas de §10.2, más `cancelled`, que no
+    # tiene fuente en la fila (es bookkeeping del bulk de M14).
+    for clave in ("available", "downloading", "queued", "needs_pick", "failed"):
+        assert resumen[clave] == filas.count(clave), (
+            f"el contador `{clave}` no cuadra con las filas: "
+            f"resumen={resumen[clave]}, filas={filas.count(clave)}"
+        )

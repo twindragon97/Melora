@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Annotated
+from typing import Annotated, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -204,9 +204,32 @@ def _track_object_body(track: AlbumTrack, album: AlbumDetail) -> dict[str, objec
     }
 
 
+class _BuiltRow(NamedTuple):
+    """Una fila ya construida **y** la disponibilidad con la que se construyó.
+
+    Las dos salen juntas de `_track_list_item_body` a propósito. La versión
+    anterior devolvía solo el cuerpo, así que `_album_detail_body` volvía a
+    derivar la disponibilidad de cada pista en un segundo bloque para poder
+    contar el resumen. Los dos literales eran idénticos y el resultado era
+    correcto, pero ADR-0011 §10.5 define el resumen como la agregación de las
+    filas **tal como las ve ese usuario**, y el docstring de `download_summary`
+    se apoya en que no tiene otra fuente que la fila.
+
+    Con dos sitios de construcción sí la tenía. El día que M13 rellene
+    `own_active_job_phase` donde se construye la fila -- que es el sitio obvio
+    -- y se deje el segundo bloque, las filas dirían `downloading` mientras el
+    contador dijera `0`, y la garantía de punto único sobre la que descansa
+    D-83 desaparecería sin que nada fallara. Una derivación por fila, y el
+    resumen no puede discrepar porque no tiene de dónde.
+    """
+
+    body: dict[str, object]
+    availability: RowAvailability
+
+
 def _track_list_item_body(
     track: AlbumTrack, album: AlbumDetail, *, position: int
-) -> dict[str, object]:
+) -> _BuiltRow:
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
         # M6 §3.2: las tres últimas entradas de la precedencia valen siempre
@@ -220,7 +243,7 @@ def _track_list_item_body(
     actions = available_actions(
         row_availability, permissions=_NO_PERMISSIONS, served_actions=SERVED_ACTIONS
     )
-    return {
+    body: dict[str, object] = {
         # ADR-0011 §10.1 dice literalmente "posición estable, **no el
         # track_id**", y se respeta al pie de la letra aunque en un álbum el
         # id de la pista serviría: `album_track` no tiene clave sustituta y
@@ -247,23 +270,13 @@ def _track_list_item_body(
         "failure": None,
         "available_actions": list(actions),
     }
+    return _BuiltRow(body=body, availability=row_availability)
 
 
 def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
-    items = [
+    rows = [
         _track_list_item_body(track, detail, position=position)
         for position, track in enumerate(detail.tracks, start=1)
-    ]
-    row_availabilities = [
-        derive_row_availability(
-            RowAvailabilityInputs(
-                shared_availability=track.availability,
-                has_own_pending_pick=False,
-                own_active_job_phase=None,
-                own_last_attempt_failed=False,
-            )
-        )
-        for track in detail.tracks
     ]
     return {
         "id": str(detail.id),
@@ -275,7 +288,7 @@ def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
         "edition": detail.edition,
         "total_tracks": detail.total_tracks,
         "artwork": None,
-        "items": items,
+        "items": [row.body for row in rows],
         "track_list": {
             "kind": "album",
             "id": str(detail.id),
@@ -283,7 +296,7 @@ def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
             "supports_bulk_download": False,
             "revision": None,
         },
-        "download_summary": download_summary(row_availabilities),
+        "download_summary": download_summary([row.availability for row in rows]),
     }
 
 

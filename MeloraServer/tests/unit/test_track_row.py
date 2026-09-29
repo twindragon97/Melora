@@ -270,8 +270,10 @@ def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> No
 
     assert not sin_decidir, (
         "estas acciones de _ACTIONS_BY_AVAILABILITY no tienen entrada en "
-        f"_ACTION_REQUIRED_PERMISSION: {', '.join(sin_decidir)}. Una entrada "
-        "ausente se comporta como `None` sin haberlo decidido nadie."
+        f"_ACTION_REQUIRED_PERMISSION: {', '.join(sin_decidir)}. Sin entrada "
+        "la acción no se emite (falla cerrado), así que el síntoma sería un "
+        "botón que no aparece nunca en vez de uno sin autorización -- pero "
+        "sigue siendo una decisión que nadie tomó."
     )
 
 
@@ -289,4 +291,74 @@ def test_el_conjunto_servible_no_contiene_acciones_que_la_tabla_no_conozca() -> 
     assert track_row.SERVED_ACTIONS <= conocidas, (
         "SERVED_ACTIONS contiene acciones que ninguna fila puede ofrecer: "
         f"{sorted(track_row.SERVED_ACTIONS - conocidas)}"
+    )
+
+
+def test_el_permiso_de_cada_accion_esta_fijado_uno_a_uno() -> None:
+    """La guarda anterior comprobaba que **existe la clave**, nunca el valor.
+
+    La auditoría de M6 lo dijo con un ejemplo concreto: poner `try_again` a
+    `None` dejaba toda la batería en verde, porque nada afirmaba cuál era su
+    permiso. Comprobar que hay una entrada y comprobar que la entrada es la
+    correcta no son lo mismo, y el docstring de la guarda prometía lo segundo.
+
+    Los pares se escriben a mano a propósito: derivarlos del propio mapa sería
+    tautológico y no protegería de nada.
+    """
+    esperado: dict[str, Permission] = {
+        "download": Permission.DOWNLOADS_REQUEST,
+        "cancel_own_request": Permission.DOWNLOADS_MANAGE_OWN,
+        "reprioritize_own": Permission.DOWNLOADS_MANAGE_OWN,
+        "try_again": Permission.DOWNLOADS_MANAGE_OWN,
+        "choose_version": Permission.DOWNLOADS_MANAGE_OWN,
+        "play": Permission.PLAYBACK_USE,
+        "add_to_queue": Permission.PLAYBACK_USE,
+        "like": Permission.LIBRARY_MANAGE_OWN,
+        "add_to_playlist": Permission.PLAYLISTS_MANAGE_OWN,
+    }
+
+    assert track_row._ACTION_REQUIRED_PERMISSION == esperado
+
+
+def test_ninguna_accion_se_emite_sin_decision_de_permiso() -> None:
+    """El comportamiento, no solo la tabla.
+
+    Una acción sin entrada en `_ACTION_REQUIRED_PERMISSION` **no se emite**,
+    aunque esté servida y el solicitante tenga todos los permisos del catálogo.
+    Antes valía lo contrario: una ausencia se comportaba como "no exige
+    permiso", así que la acción salía para cualquiera -- y cinco de las nueve
+    entradas eran exactamente eso.
+    """
+    inventada = "accion_que_nadie_ha_decidido"
+
+    assert track_row._is_permitted(inventada, frozenset(Permission)) is False
+
+
+def test_las_cinco_acciones_que_fallaban_abiertas_ahora_exigen_su_permiso() -> None:
+    """Regresión de la dirección del fallo (auditoría de M6, hallazgo C).
+
+    `play`, `add_to_queue`, `like`, `add_to_playlist` y `choose_version`
+    valían `None`, así que el día que entraran en `SERVED_ACTIONS` se habrían
+    anunciado a cualquier sesión, incluida una a la que se le hubiera retirado
+    `playback.use` o `library.manage.own`. Se comprueba con la acción servida
+    y el permiso ausente, que es el caso que importaba.
+    """
+    servidas = frozenset({"play", "add_to_queue", "like", "add_to_playlist"})
+    sin_permisos: frozenset[Permission] = frozenset()
+
+    acciones = available_actions(
+        RowAvailability.AVAILABLE,
+        permissions=sin_permisos,
+        served_actions=servidas,
+    )
+
+    assert acciones == ()
+
+    con_reproduccion = available_actions(
+        RowAvailability.AVAILABLE,
+        permissions=frozenset({Permission.PLAYBACK_USE}),
+        served_actions=servidas,
+    )
+    assert set(con_reproduccion) == {"play", "add_to_queue"}, (
+        "con playback.use salen las dos de reproducción y ninguna de biblioteca"
     )

@@ -49,6 +49,31 @@ class DemoSeedNotAllowedError(MeloraError):
     """
 
 
+class ResetWouldTouchForeignRowsError(MeloraError):
+    """El reset arrastraría por cascada filas que la semilla no creó.
+
+    Lo encontró la auditoría de seguridad de M6, y contradice lo que yo había
+    escrito ("retira exactamente el lote y nada más"). Es verdad para las filas
+    de `artist`/`album`/`track`, que se borran por su marca; **es falso para
+    las relaciones**, que caen por `ON DELETE CASCADE`:
+
+    - una pista real colocada en un álbum de demostración pierde su fila de
+      `album_track`;
+    - un artista real acreditado en una pista de demostración pierde su fila de
+      `track_artist`;
+    - desde M13, un `audio_asset` real enlazado a una pista de demostración
+      pierde su `track_asset` y se queda huérfano, con su fichero en disco y
+      sin nada que lo referencie.
+
+    Hoy no es alcanzable porque la semilla es el único escritor de catálogo.
+    Deja de serlo en cuanto exista otro (M11, M13, M20), y el reset **no** tiene
+    guarda de entorno -- a propósito, para que siempre se pueda limpiar --, así
+    que se puede ejecutar contra una instancia real. Antes de borrar se
+    comprueba, y si la cascada se llevaría algo ajeno se para en vez de dejar
+    un rastro silencioso.
+    """
+
+
 class NonDemoCatalogRowsExistError(MeloraError):
     """Guarda de contenido (M6 §5.1 guarda 2): hay catálogo real sin marcar.
 
@@ -421,6 +446,44 @@ _TRACK_ARTISTS: tuple[_DemoTrackArtist, ...] = tuple(
 # la siembra entera (guarda 2), y contar filas no distinguiría "todo es
 # demo" de "hay una fila real de más" tan barato como esto. `LIMIT 1` porque
 # solo hace falta saber si existe, no cuántas.
+# ¿Está ya este lote? Se pregunta por sus **marcas**, no por el contenido del
+# catálogo: es la marca la que define el lote (guarda 3), y es lo que permite
+# distinguir "sembrado ahora" de "ya estaba y no se ha escrito nada". Sin esta
+# distinción el comando imprimía las mismas 45 pistas en los dos casos.
+_BATCH_ALREADY_PRESENT_SQL = text(
+    "SELECT 1 FROM demo_catalog_row WHERE batch_id = :batch_id LIMIT 1"
+)
+
+# ¿Se llevaría el borrado alguna fila que no pertenece al lote?
+#
+# Tres casos, uno por cada cascada que sale de `track`/`album` (migración
+# `0006_catalog`). Cada rama busca una relación que **cruza** la frontera del
+# lote: un lado marcado como demo y el otro no. `track_asset` no necesita
+# comparar nada: ningún asset es demo (la semilla no inserta ninguno), así que
+# cualquier binding sobre una pista del lote es ajeno por definición.
+_RESET_WOULD_TOUCH_FOREIGN_ROWS_SQL = text(
+    "SELECT 'album_track' AS relacion FROM album_track at "
+    "WHERE (at.album_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                       WHERE entity_type = 'album' AND batch_id = :batch_id) "
+    "   OR at.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'track' AND batch_id = :batch_id)) "
+    "  AND NOT (at.album_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                           WHERE entity_type = 'album' AND batch_id = :batch_id) "
+    "       AND at.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                           WHERE entity_type = 'track' AND batch_id = :batch_id)) "
+    "UNION ALL "
+    "SELECT 'track_artist' FROM track_artist ta "
+    "WHERE ta.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'track' AND batch_id = :batch_id) "
+    "  AND ta.artist_id NOT IN (SELECT entity_id FROM demo_catalog_row "
+    "                           WHERE entity_type = 'artist' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'track_asset' FROM track_asset tas "
+    "WHERE tas.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                       WHERE entity_type = 'track' AND batch_id = :batch_id) "
+    "LIMIT 1"
+)
+
 _NON_DEMO_CATALOG_ROW_EXISTS_SQL = text(
     "SELECT 1 FROM artist ar WHERE NOT EXISTS ("
     "  SELECT 1 FROM demo_catalog_row d WHERE d.entity_type = 'artist' AND d.entity_id = ar.id"
@@ -580,6 +643,16 @@ class SeedSummary:
     album_tracks: int
     track_artists: int
 
+    #: `False` cuando el lote ya estaba y la ejecución no escribió ni una fila.
+    #:
+    #: Los recuentos de arriba describen **el lote**, no el trabajo hecho, y
+    #: eso era una afirmación falsa cuando el comando se ejecutaba dos veces:
+    #: la segunda inserta cero filas (`ON CONFLICT DO NOTHING`, la propiedad de
+    #: idempotencia funcionando) e imprimía igualmente "45 pistas sembradas".
+    #: Con esto, quien lo ejecuta puede distinguir las dos cosas -- y también
+    #: notaría el día que un conflicto inesperado se tragase el lote entero.
+    wrote_rows: bool
+
 
 @dataclass(frozen=True, slots=True)
 class ResetSummary:
@@ -643,6 +716,15 @@ async def seed_demo_catalog(settings: Settings) -> SeedSummary:
                         "(m6-catalog.md §5.1 guarda 2)."
                     )
 
+                # Dentro de la misma transacción que las inserciones: el
+                # estado que se informa tiene que ser el que había cuando se
+                # decidió escribir, no uno leído antes o después.
+                batch_already_present = (
+                    await connection.execute(
+                        _BATCH_ALREADY_PRESENT_SQL, {"batch_id": BATCH_ID}
+                    )
+                ).first() is not None
+
                 await connection.execute(
                     _INSERT_ARTIST_SQL, [_artist_params(artist) for artist in _ARTISTS]
                 )
@@ -676,20 +758,42 @@ async def seed_demo_catalog(settings: Settings) -> SeedSummary:
         tracks=len(_TRACKS),
         album_tracks=len(_ALBUM_TRACKS),
         track_artists=len(_TRACK_ARTISTS),
+        wrote_rows=not batch_already_present,
     )
 
 
 async def reset_demo_catalog(settings: Settings) -> ResetSummary:
-    """Retira exactamente el lote `BATCH_ID` y deja la instancia como estaba.
+    """Retira el lote `BATCH_ID`, o se niega si la cascada tocaría algo ajeno.
 
     Los ids a borrar se leen de `demo_catalog_row`, no de las constantes de
     este módulo: es la marca, y no el contenido actual del fichero, la que
     define qué es "el lote" (m6-catalog.md §5.1 guarda 3).
+
+    **No dice ya "y nada más" sin comprobarlo.** Esa frase era falsa para las
+    relaciones -- ver `ResetWouldTouchForeignRowsError` -- y la comprobación
+    está ahora antes del borrado, dentro de la misma transacción. Sigue **sin**
+    guarda de entorno: negarse a limpiar dejaría a alguien con datos de ejemplo
+    dentro y sin forma soportada de quitarlos, y prohibir escribir y prohibir
+    limpiar no son la misma decisión.
     """
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
             async with connection.begin():
+                foreign_row = (
+                    await connection.execute(
+                        _RESET_WOULD_TOUCH_FOREIGN_ROWS_SQL, {"batch_id": BATCH_ID}
+                    )
+                ).first()
+                if foreign_row is not None:
+                    raise ResetWouldTouchForeignRowsError(
+                        "El reset arrastraría por cascada filas de "
+                        f"{foreign_row[0]} que no pertenecen al lote "
+                        f"{BATCH_ID}; melora seed --reset-demo-catalog se "
+                        "niega a borrar datos que no sembró. Deshaz esa "
+                        "relación primero."
+                    )
+
                 track_ids = (
                     await connection.execute(
                         _SELECT_MARKED_IDS_SQL, {"entity_type": "track", "batch_id": BATCH_ID}

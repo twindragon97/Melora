@@ -59,8 +59,15 @@ def test_remix_con_etiqueta_ascii_y_remaster_year() -> None:
 
 
 def test_etiqueta_no_ascii_con_acentos_y_raya_tipografica() -> None:
-    """`version_label` pasa por `normalize_title`: NFKC, minúsculas y el
-    em dash unificado a guion ASCII antes del hash.
+    """`version_label` pasa por `normalize_v1` -- la versión **congelada**, no
+    `normalize_title` --: NFKC, plegado de caja y el em dash unificado a guion
+    ASCII antes del hash.
+
+    El nombre importa aquí más que en ningún otro sitio: que **no** pase por
+    `normalize_title` es justo lo que AT-8 protege
+    (`tests/architecture/test_variant_key_normalizer_pin.py`), porque esa
+    función cambia en M11. Este docstring decía lo contrario, dentro del
+    fichero al que el siguiente lector vendrá a buscar la regla.
     """
     descriptor = VariantDescriptor(
         version_type="live",

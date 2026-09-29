@@ -142,24 +142,42 @@ _ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
     RowAvailability.AVAILABLE: ("play", "add_to_queue", "like", "add_to_playlist"),
 }
 
-# ADR-0011 §10.6 solo ata un permiso concreto a cuatro acciones: sin
-# `downloads.request` no aparece `download`, y `cancel_own_request` /
-# `reprioritize_own` / `try_again` dependen de `downloads.manage.own`. El
-# resto (`choose_version`, `play`, `add_to_queue`, `like`,
-# `add_to_playlist`) no tiene permiso documentado en el ADR -- su gobierno,
-# si lo necesita, es de los módulos que las sirven de verdad (Acquisition,
-# Playback, Library) y no se inventa aquí. `None` significa "sin permiso
-# adicional exigido por este contrato".
-_ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | None] = {
+#: Decisión explícita de que una acción **no** exige permiso adicional.
+#:
+#: Existe como valor propio, y no como `None`, por un motivo que la auditoría
+#: de M6 dejó claro: con `None`, una acción **ausente** del mapa se comportaba
+#: igual que una marcada deliberadamente como libre, porque `.get()` devuelve
+#: `None` para lo que no está. Olvidarse de decidir y decidir eran
+#: indistinguibles, **y los dos emitían la acción**. Ahora una ausencia no
+#: emite nada: falla cerrado.
+NO_PERMISSION_REQUIRED = "sin-permiso-adicional"
+
+# El permiso que exige cada acción de `_ACTIONS_BY_AVAILABILITY`.
+#
+# ADR-0011 §10.6 solo ata explícitamente cuatro: `download` a
+# `downloads.request`, y `cancel_own_request` / `reprioritize_own` /
+# `try_again` a `downloads.manage.own`. Las otras cinco **no** están atadas en
+# el ADR, y antes valían `None` -- lo que las hacía fallar **abiertas** en
+# cuanto entraran en `SERVED_ACTIONS`: cualquier sesión habría visto `play` o
+# `like` anunciadas, incluida una a la que se le hubiera retirado
+# `playback.use` o `library.manage.own`.
+#
+# No se inventa una taxonomía nueva (ADR-0006 §1 lo prohíbe, y el catálogo de
+# 25 está congelado): se usan los permisos del propio catálogo cuyo nombre
+# nombra exactamente esa capacidad. `choose_version` es el único juicio -- §10.6
+# lo agrupa con la gestión de descargas propias, así que va a
+# `downloads.manage.own` --, y M11/M13 deberían confirmarlo cuando lo sirvan de
+# verdad.
+_ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | str] = {
     "download": Permission.DOWNLOADS_REQUEST,
     "cancel_own_request": Permission.DOWNLOADS_MANAGE_OWN,
     "reprioritize_own": Permission.DOWNLOADS_MANAGE_OWN,
     "try_again": Permission.DOWNLOADS_MANAGE_OWN,
-    "choose_version": None,
-    "play": None,
-    "add_to_queue": None,
-    "like": None,
-    "add_to_playlist": None,
+    "choose_version": Permission.DOWNLOADS_MANAGE_OWN,
+    "play": Permission.PLAYBACK_USE,
+    "add_to_queue": Permission.PLAYBACK_USE,
+    "like": Permission.LIBRARY_MANAGE_OWN,
+    "add_to_playlist": Permission.PLAYLISTS_MANAGE_OWN,
 }
 
 
@@ -179,18 +197,32 @@ def available_actions(
     los tres cambia el contrato: sin (2), M6 mentiría sobre `download`; sin
     (3), un Listener sin `downloads.request` vería un botón que el `POST`
     rechazaría con `403`.
+
+    **Una acción sin entrada en `_ACTION_REQUIRED_PERMISSION` no se emite.**
+    Es el cambio que la auditoría de M6 pidió: el valor por defecto de "nadie
+    ha decidido qué permiso exige esto" tiene que ser no anunciarla, no
+    anunciarla a todo el mundo.
     """
-    required_permission_for = _ACTION_REQUIRED_PERMISSION
     candidates = _ACTIONS_BY_AVAILABILITY.get(availability, ())
     return tuple(
         action
         for action in candidates
-        if action in served_actions
-        and (
-            (required := required_permission_for.get(action)) is None
-            or required in permissions
-        )
+        if action in served_actions and _is_permitted(action, permissions)
     )
+
+
+def _is_permitted(action: str, permissions: frozenset[Permission]) -> bool:
+    """`True` solo si alguien decidió explícitamente qué exige `action`.
+
+    Sin entrada en el mapa -> `False`. Con `NO_PERMISSION_REQUIRED` -> `True`.
+    Con un `Permission` -> solo si el solicitante lo tiene.
+    """
+    required = _ACTION_REQUIRED_PERMISSION.get(action)
+    if required is None:
+        return False
+    if required is NO_PERMISSION_REQUIRED:
+        return True
+    return required in permissions
 
 
 def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:

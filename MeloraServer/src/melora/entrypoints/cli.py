@@ -167,6 +167,7 @@ def _seed(settings: Settings, args: argparse.Namespace) -> int:
     # dos usa.
     from melora.catalog.demo_seed import (
         NonDemoCatalogRowsExistError,
+        ResetWouldTouchForeignRowsError,
         reset_demo_catalog,
         seed_demo_catalog,
     )
@@ -177,15 +178,29 @@ def _seed(settings: Settings, args: argparse.Namespace) -> int:
         except NonDemoCatalogRowsExistError as exc:
             print(str(exc), file=sys.stderr)
             return 2
+        # Dos frases distintas a propósito. La versión anterior imprimía
+        # "sembrado: 45 pistas" también cuando el lote ya estaba y la
+        # ejecución no había escrito ni una fila, así que quien lo ejecutaba no
+        # podía distinguir las dos cosas -- ni notaría el día que un conflicto
+        # inesperado se tragase el lote entero.
+        estado = (
+            "Catálogo de demostración sembrado"
+            if summary.wrote_rows
+            else "El catálogo de demostración ya estaba; no se ha escrito nada"
+        )
         print(
-            "Catálogo de demostración sembrado: "
+            f"{estado}: "
             f"{summary.artists} artistas, {summary.albums} álbumes, "
             f"{summary.tracks} pistas, {summary.album_tracks} posiciones "
             f"álbum-pista, {summary.track_artists} asociaciones pista-artista."
         )
         return 0
 
-    reset_summary = asyncio.run(reset_demo_catalog(settings))
+    try:
+        reset_summary = asyncio.run(reset_demo_catalog(settings))
+    except ResetWouldTouchForeignRowsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     print(
         "Catálogo de demostración retirado: "
         f"{reset_summary.artists} artistas, {reset_summary.albums} álbumes, "

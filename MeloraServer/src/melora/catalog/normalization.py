@@ -93,7 +93,22 @@ def normalize_v1(value: str) -> str:
     colapso de espacios va al final porque unificar comillas/guiones nunca
     introduce espacio nuevo, pero conviene no asumirlo silenciosamente.
     """
-    normalized = unicodedata.normalize("NFKC", value)
+    # Las comillas y los guiones se unifican **a los dos lados** de NFKC, y no
+    # es precaución: NFKC hace las dos cosas, comprobado sobre todo Unicode.
+    #
+    # - **Consume** caracteres que la tabla traduce: `U+00B4` (acento agudo
+    #   usado como apóstrofo) se descompone en espacio + acento combinante, así
+    #   que con la traducción solo después, esa entrada de la tabla era código
+    #   muerto y `´live´` acababa como `́live ́` en vez de `'live'`.
+    # - **Produce** caracteres que la tabla traduce, desde 8 puntos de código:
+    #   `U+FE31` y `U+FE58` dan em dash, `U+FE32` en dash, `U+207B`/`U+208B`
+    #   el signo menos, y `U+1FEF`/`U+FF40` el acento grave. Con la traducción
+    #   solo antes, esos se quedaban sin unificar.
+    #
+    # Una sola pasada deja un hueco en una dirección o en la otra. Las dos
+    # pasadas son idempotentes entre sí (traducen a ASCII, que NFKC no toca).
+    normalized = value.translate(_QUOTE_TRANSLATION).translate(_DASH_TRANSLATION)
+    normalized = unicodedata.normalize("NFKC", normalized)
     normalized = normalized.translate(_QUOTE_TRANSLATION)
     normalized = normalized.translate(_DASH_TRANSLATION)
     # `casefold`, no `lower`: es el plegado de caja para *comparar*, y es lo
