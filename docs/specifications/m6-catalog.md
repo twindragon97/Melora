@@ -586,3 +586,63 @@ siembra producción.
 
 S-A = R6, y el `SELECT` sobre `demo_catalog_row` = R3. Que dos revisores
 independientes den con lo mismo sube su prioridad.
+
+---
+
+## 13. Cierre de las dos revisiones (2026-09-29)
+
+**Las diez cosas están resueltas.** R1 en `2e5a7e1`, R2–R6 y las cuatro de
+seguridad en `231ab2e`, más el hueco de cobertura que las dos revisiones
+dejaron abierto.
+
+### Lo que faltaba comprobar, comprobado
+
+Las dos revisiones se quedaron sin leer **los cinco ficheros de pruebas de
+integración nuevos** (1.835 líneas) y buena parte del cliente. Era el hueco más
+grande, y el mismo por el que en M5 se colaron dos secciones de especificación
+sin implementar. Revisado:
+
+| Duda que quedó abierta | Resultado |
+|---|---|
+| ¿`test_catalog_routes.py` afirma la **ausencia** de `requested_by` / `external_identities` / estado en vuelo, o solo la presencia de lo esperado? | **Afirma la ausencia**, sobre el texto crudo de las tres respuestas. No es ciega. |
+| ¿`test_catalog_schema.py` comprueba los `GRANT` de verdad o repite el docstring? | **De verdad**: un `SELECT` real por tabla con cada rol. Fue esa prueba la que se puso roja al recortar el privilegio de `demo_catalog_row`, que es la señal de que miraba. |
+| ¿`test_catalog_availability.py` inserta assets en los tres estados? | Sí, y además el caso de precedencia y el colapso de `downloading`/`validating`. |
+| ¿El recorrido de cursor visita cada artista una vez? | Sí: igualdad exacta de conjuntos, sin duplicados y con tope de vueltas. |
+| ¿El tope de `limit` se comprueba de verdad? | La prueba de integración **no puede** distinguir 200 de 500 con un artista, y **lo dice en un comentario**, remitiendo a la prueba de dominio que sí lo fija. Es la postura correcta: no afirma más de lo que verifica. |
+| ¿El cliente rellena algún campo privado desde el catálogo? | No: `isLiked`, `isSavedByUser` e `isFollowedByUser` son `false` literales, y el camino real **no importa ningún mock**. |
+| ¿Los botones deshabilitados lo están de verdad? | Sí: `onPressed: null` en Follow y en Save, y las dos pantallas reales pasan el andamiaje del control Download. |
+| ¿Se retiró la cadena muerta `artistTopTracks`? | Sí, no queda ninguna referencia. |
+
+### AT-4/AT-6/AT-7 **sí** ven las tres rutas nuevas
+
+Era el único punto que la auditoría dejó abierto sobre estas rutas, y merecía
+comprobarse porque **una ruta que no está registrada no puede violar nada**:
+"cero violaciones" se cumple igual de bien con la app vacía. El registro
+auditado devuelve las doce rutas, incluidas las tres de catálogo, y hay una
+prueba nueva que las nombra y exige que declaren `session-only`.
+
+**Su primera versión estuvo ciega, y conviene que quede escrito.** Filtraba por
+`isinstance(route, APIRoute)` sobre `app.routes` y encontraba **cero rutas**: en
+esta versión de FastAPI los routers incluidos aparecen como `_IncludedRouter`.
+La prueba que iba a demostrar que nada estaba ciego pasó su primera ejecución
+mirando una lista vacía. Ahora recorre con `walk_routes`, **la misma maquinaria
+que usan las tres comprobaciones**, y se verificó que se pone roja al dejar el
+router de catálogo sin registrar mientras las otras catorce de AT-4 siguen en
+verde.
+
+Van **nueve** comprobaciones ciegas en este proyecto, tres de ellas en M6 y las
+tres escritas por mí. La lección ya no es "escribe la comprobación": es que una
+comprobación nueva no cuenta hasta haberla ejecutado contra el fallo que dice
+cazar, y que afirmar sobre un registro distinto del que recorre la comprobación
+real no demuestra nada sobre la comprobación real.
+
+### Un falso rojo que causé yo
+
+La primera batería completa tras estos arreglos dio **cinco fallos** en
+`test_identity_schema.py` que desaparecieron al repetir. No era flaky del
+código: arrancar una API contra `melora_ci` para las pruebas en vivo
+**bootstrapea un Owner**, y esas pruebas comprueban que solo puede existir uno
+-- y lo borran como efecto colateral, así que a la tercera vuelve el verde. Un
+fallo que se cura repitiendo es peor que uno que se queda. Documentado en
+`MeloraClient/README.md` con el paso de limpieza; el arreglo de fondo es una
+base aparte para las pruebas en vivo.
