@@ -1294,3 +1294,62 @@ entrada guarda `retention_days_at_insert` y caduca con
 `max(retention_days_at_insert, audit.retention_days)`. Esa es la regla que
 impide usar el ajuste como borrador de rastro reciente; el mínimo duro es la
 segunda línea, no la primera.
+
+### D-104 · El diario se construye en M24a, con su primer escritor (**resuelta el 2026-09-30**) — **revisa D-102**
+
+**D-102, decidida esa misma mañana, decía que M5b escribe el diario y M25 lo
+reaplica.** Mi argumento fue que lo escrito no se puede rellenar hacia atrás.
+Al empezar a implementarlo apareció el hecho que lo invalida:
+
+**Hoy no puede ocurrir ninguno de los eventos que el diario registra.** D-88
+enumera siete —eliminar usuario, desactivar, reactivar, cambiar rol, transferir
+Owner, cambiar contraseña o credencial, y desvincular una cuenta externa— y
+**ninguno existe**: son M24a o posteriores. Un diario construido en M5b no
+tendría ni un solo escritor, así que no hay nada que rellenar porque no hay
+nada que registrar. El argumento de D-102 era correcto en general y **no se
+aplicaba aquí**.
+
+**Decisión del owner (2026-09-30): el diario nace en M24a, junto a la primera
+operación que lo escribe.**
+
+Lo que M5b sí construye es lo que el borrado necesita y **no se puede
+improvisar después**:
+
+- `user_tombstone` y `pseudonymize_audit`, porque el digest depende de
+  `k_tombstone` y un `user_id` borrado no se puede recalcular (ADR-0006 §10);
+- `audit_event` con sus disparadores y su retención, que **sí** tiene
+  escritores hoy (reutilización de refresh, revocaciones de sesión, alta de
+  cuentas).
+
+**Consecuencia que se asume por el mismo criterio:** `app_user.credential_state`
+(el estado `CREDENTIAL_RESET_REQUIRED`) **también sale de M5b**. Quien lo activa
+es la reconciliación tras restaurar, que es M25; en M5b no hay nada que lo
+escriba. Se construye donde esté su escritor.
+
+**Lo que esto no cambia:** D-101 sigue en pie y el *break-glass* se construye en
+M5b. No depende del diario ni del estado de credencial: es un procedimiento de
+operador en el host que restablece la credencial del Owner, con un solo uso,
+confirmación explícita y rastro en la auditoría — que para entonces ya existe.
+
+### D-105 · Los tipos de registro del diario se deciden con sus eventos delante (**resuelta el 2026-09-30**)
+
+**La contradicción.** D-88 dice que el diario cubre siete tipos de evento.
+ADR-0004 §8.2 define tres (`journal_initialized`, `user_deleted`,
+`tombstones_overridden`) y dice literalmente que los tipos adicionales **"no
+están decididos"** ("Qué queda abierto" 12).
+
+**Decisión del owner (2026-09-30): cada tipo se define en el milestone que crea
+la operación que lo genera.** No se fija ahora el formato de siete registros de
+los que seis no existen: un formato decidido a ciegas sobre operaciones que
+todavía no se han diseñado se fija mal, y el diario es append-only — cambiar un
+formato ya escrito es caro.
+
+D-88 no se contradice: enumera el **alcance** que el diario debe acabar
+teniendo, no el formato de cada registro ni el momento de escribirlo. ADR-0004
+§8.2 conserva los tres tipos que sí están decididos, y su "Qué queda abierto"
+12 deja de ser un residuo para pasar a ser un procedimiento: quien añade la
+operación, añade su registro.
+
+Coherente con D-104: si el diario nace en M24a con `user_deleted`, los demás
+tipos llegan con `users.deactivate`, `users.roles.assign`, `owner.transfer` y la
+desvinculación de Last.fm, cada uno en el suyo.

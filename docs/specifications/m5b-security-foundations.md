@@ -60,11 +60,14 @@ y los disparadores de integridad. Nada de eso se rediscute.
    integridad y `GET /api/v1/admin/audit` con `audit.read`.
 2. **`user_tombstone` y `pseudonymize_audit`**: el vínculo de un solo sentido
    entre una cuenta eliminada y su seudónimo.
-3. **El Security Reconciliation Journal**, con su `security_sequence`
-   monotónica y su escritura atómica junto a cada cambio de seguridad.
-4. **`POST /auth/reauth`** y la comprobación de frescura de 5 minutos.
-5. **`CREDENTIAL_RESET_REQUIRED`** como estado de cuenta que bloquea el login
-   por contraseña.
+3. **`POST /auth/reauth`** y la comprobación de frescura de 5 minutos.
+4. **El *break-glass* del Owner** (D-101): procedimiento de operador en el host,
+   de un solo uso, con confirmación explícita y auditado.
+
+**Fuera, por D-104 y D-105:** el diario de seguridad y el estado
+`CREDENTIAL_RESET_REQUIRED`. Ninguno de los dos tiene un escritor en M5b -- el
+primero nace en M24a con la primera operación que lo escribe, el segundo en M25
+con la reconciliación que lo activa.
 
 ### 1.1 Qué **no** es M5b, y por qué (propuesta, §9 P2)
 
