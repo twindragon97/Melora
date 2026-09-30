@@ -258,4 +258,123 @@ void main() {
       expect(state.artistListStatus, CatalogListStatus.idle);
     });
   });
+
+  group('refresco (M6-E, encontrado por el owner el 2026-09-30)', () {
+    test('una segunda carga refleja que el catálogo se ha vaciado', () async {
+      // El fallo exacto: el owner retiró la semilla del servidor, volvió a
+      // entrar en Catálogo y seguía viendo los cuatro artistas. La lista se
+      // pedía una sola vez por arranque, así que no había forma de ver un
+      // catálogo que había cambiado sin cerrar y abrir la app.
+      int llamadas = 0;
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
+          llamadas += 1;
+          if (llamadas == 1) {
+            return ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            );
+          }
+          return const ArtistListSuccess(
+            ArtistListResponse(
+              items: <ArtistSummaryResponse>[],
+              nextCursor: null,
+            ),
+          );
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+
+      await controller.loadArtists();
+      expect(
+        container.read(serverCatalogControllerProvider).artistListStatus,
+        CatalogListStatus.loaded,
+      );
+
+      await controller.loadArtists();
+
+      expect(
+        container.read(serverCatalogControllerProvider).artistListStatus,
+        CatalogListStatus.empty,
+        reason: 'el catálogo retirado tiene que verse como vacío, no cacheado',
+      );
+      expect(container.read(serverCatalogControllerProvider).artists, isEmpty);
+    });
+
+    test('refrescar con datos ya cargados no vuelve a `loading`', () async {
+      // Sin esto, entrar y salir de Catálogo parpadearía con el esqueleto de
+      // carga cada vez. La lista solo se vacía cuando de verdad no hay nada.
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
+            ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            ),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+
+      final List<CatalogListStatus> vistos = <CatalogListStatus>[];
+      container.listen(serverCatalogControllerProvider, (previous, next) {
+        vistos.add(next.artistListStatus);
+      });
+
+      await controller.loadArtists();
+
+      expect(
+        vistos,
+        isNot(contains(CatalogListStatus.loading)),
+        reason: 'con artistas en pantalla, refrescar no enseña el esqueleto',
+      );
+    });
+
+    test('si el refresco falla, se dice; no se enseña la copia anterior', () async {
+      // M6-F depende de esto: con el servidor parado, volver a entrar tiene
+      // que decir que no está disponible. Enseñar en silencio una copia que no
+      // se ha podido confirmar sería peor que el error.
+      int llamadas = 0;
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
+          llamadas += 1;
+          if (llamadas == 1) {
+            return ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            );
+          }
+          return const ArtistListFailure(CatalogErrorCode.unavailable);
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      await controller.loadArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state.artistListStatus, CatalogListStatus.error);
+      expect(state.artistListError, CatalogErrorCode.unavailable);
+    });
+  });
 }

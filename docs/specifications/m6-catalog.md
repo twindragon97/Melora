@@ -647,3 +647,35 @@ código: arrancar una API contra `melora_ci` para las pruebas en vivo
 fallo que se cura repitiendo es peor que uno que se queda. Documentado en
 `MeloraClient/README.md` con el paso de limpieza; el arreglo de fondo es una
 base aparte para las pruebas en vivo.
+
+---
+
+## 14. Lo que encontró el owner probando (2026-09-30)
+
+**El catálogo se pedía una sola vez por arranque de la app.** Probando M6-E,
+retiró la semilla del servidor, volvió a entrar en Catálogo y seguía viendo los
+cuatro artistas; hacía falta cerrar y abrir la app para ver el estado vacío.
+
+La pantalla solo cargaba cuando el estado era `idle`, y ese estado vive en un
+provider global que sobrevive a salir de la pantalla. Así que **no había
+ninguna forma de ver un catálogo que había cambiado**, que en un milestone cuyo
+objetivo es enseñar datos del servidor es un fallo de fondo, no un detalle de
+refresco.
+
+No lo cazó ninguna prueba porque todas cargaban una vez y comprobaban el
+resultado. Ninguna cargaba **dos veces con datos distintos**, que es justo lo
+que hace un usuario al salir y volver a entrar. Ahora hay tres: el catálogo
+vaciado se ve vacío, refrescar con datos en pantalla no parpadea con el
+esqueleto de carga, y un refresco fallido lo dice en vez de enseñar una copia
+que no se ha podido confirmar (de lo que depende M6-F).
+
+El refresco se comporta a propósito distinto de `loadMoreArtists` ante un
+fallo: allí falló *una página más* y lo ya mostrado sigue siendo válido; aquí
+el usuario ha pedido ver el catálogo otra vez.
+
+**La entrada Catálogo estaba descrita solo para móvil.** El caso M6-A decía
+"entre las filas", y en escritorio es un botón de la cabecera; el owner tuvo
+que preguntar si se refería a eso. Segunda vez que un caso mío describe algo
+que no coincide con lo que la app enseña, después de M5-E. Melora tiene dos
+shells deliberadamente distintos: un caso que nombra un elemento de interfaz
+tiene que decir su forma en los dos.

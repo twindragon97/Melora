@@ -393,10 +393,23 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       return;
     }
 
-    state = state.copyWith(
-      artistListStatus: CatalogListStatus.loading,
-      clearArtistListError: true,
-    );
+    // Solo se pasa a `loading` cuando no hay nada que enseñar. Si la lista ya
+    // tiene artistas, esto es un **refresco**: se vuelve a pedir sin vaciar la
+    // pantalla, para que volver a entrar no parpadee con el esqueleto de carga
+    // cada vez.
+    //
+    // Si el refresco falla, el estado **sí** pasa a `error` y los artistas de
+    // antes dejan de verse. Es deliberado y distinto de `loadMoreArtists`, que
+    // conserva lo cargado: allí el fallo es de *una página más*, y lo ya
+    // mostrado sigue siendo válido; aquí el usuario ha pedido ver el catálogo
+    // otra vez, y enseñarle en silencio una copia que no se ha podido
+    // confirmar es peor que decirle que no se ha podido confirmar.
+    if (state.artists.isEmpty) {
+      state = state.copyWith(
+        artistListStatus: CatalogListStatus.loading,
+        clearArtistListError: true,
+      );
+    }
 
     final ArtistListResult result = await ref
         .read(catalogRepositoryProvider)

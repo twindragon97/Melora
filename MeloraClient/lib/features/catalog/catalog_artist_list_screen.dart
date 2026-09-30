@@ -46,17 +46,23 @@ class _CatalogArtistListScreenState
     // Se pide tras el primer frame, no en `build()`: disparar una carga
     // desde dentro de `build` reentraría en el árbol de widgets a medio
     // construir la primera vez que Riverpod notifica el resultado.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadIfNeeded());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  void _loadIfNeeded() {
-    final CatalogListStatus status = ref
-        .read(serverCatalogControllerProvider)
-        .artistListStatus;
-    if (status == CatalogListStatus.idle) {
+  /// Pide el catálogo **cada vez que se entra**, no solo la primera.
+  ///
+  /// Antes solo cargaba si el estado era `idle`, y el estado vive en un
+  /// provider global que sobrevive a salir de la pantalla: el catálogo se
+  /// pedía **una sola vez por arranque de la app**. El owner lo encontró
+  /// probando M6-E (2026-09-30): retiró la semilla del servidor, volvió a
+  /// entrar y seguía viendo los cuatro artistas; hacía falta cerrar y abrir la
+  /// app para ver el estado vacío. No había ninguna forma de ver un catálogo
+  /// que había cambiado.
+  ///
+  /// `loadArtists` no vacía la lista mientras refresca (ver su comentario), así
+  /// que entrar y salir no parpadea.
+  void _load() =>
       ref.read(serverCatalogControllerProvider.notifier).loadArtists();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
