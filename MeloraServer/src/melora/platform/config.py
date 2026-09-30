@@ -252,7 +252,23 @@ def _require(name: str) -> str:
 
 
 def _optional(name: str, default: str) -> str:
-    return os.environ.get(name, default)
+    """El valor de `name`, o `default` si **no hay valor**.
+
+    Una variable presente pero **vacía** cuenta como ausente, igual que en
+    `_require` (que trata `""` como falta) y que en `server_name`
+    (`os.environ.get(...) or None`). No era así, y rompió el arranque en
+    producción: `docker-compose.yml` pasa los ajustes opcionales como
+    `${VAR:-}`, porque un contenedor no puede recibir "esta variable no
+    existe" desde una plantilla -- lo más parecido es la cadena vacía. Con
+    `os.environ.get(name, default)`, esa cadena vacía llegaba como valor
+    presente y `parse_int_env` la rechazaba: `MELORA_PASSWORD_ARGON2_MEMORY_KIB=''
+    no es un entero válido`, y el contenedor entraba en bucle de reinicio.
+
+    Tratar vacío como ausente es además lo que espera quien edita un `.env` a
+    mano: dejar una línea sin valor es la forma natural de decir "usa el
+    valor por defecto", no de pedir un entero vacío.
+    """
+    return os.environ.get(name) or default
 
 
 def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:

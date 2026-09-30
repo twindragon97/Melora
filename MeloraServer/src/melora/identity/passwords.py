@@ -113,19 +113,26 @@ def load_password_hashing_settings() -> PasswordHashingSettings:
     # el camino equivocado, con un mensaje que no dice nada del porqué. Solo
     # `max_concurrency` no tiene otro validador después: ese sí lleva su
     # propio mínimo aquí.
+    # `or` y no el segundo argumento de `get`: una variable **presente pero
+    # vacía** tiene que contar como ausente. `docker-compose.yml` pasa estos
+    # cuatro como "${VAR:-}", porque una plantilla no puede expresar "esta
+    # variable no existe", y con `get(name, default)` esa cadena vacía llegaba
+    # como valor y `parse_int_env` la rechazaba: el contenedor entraba en bucle
+    # de reinicio con "no es un entero válido" (2026-09-30). Mismo criterio que
+    # `platform/config.py:_optional`.
     settings = PasswordHashingSettings(
         memory_kib=parse_int_env(
-            MEMORY_KIB_ENV, os.environ.get(MEMORY_KIB_ENV, str(_DEFAULT_MEMORY_KIB))
+            MEMORY_KIB_ENV, os.environ.get(MEMORY_KIB_ENV) or str(_DEFAULT_MEMORY_KIB)
         ),
         time_cost=parse_int_env(
-            TIME_COST_ENV, os.environ.get(TIME_COST_ENV, str(_DEFAULT_TIME_COST))
+            TIME_COST_ENV, os.environ.get(TIME_COST_ENV) or str(_DEFAULT_TIME_COST)
         ),
         parallelism=parse_int_env(
-            PARALLELISM_ENV, os.environ.get(PARALLELISM_ENV, str(_DEFAULT_PARALLELISM))
+            PARALLELISM_ENV, os.environ.get(PARALLELISM_ENV) or str(_DEFAULT_PARALLELISM)
         ),
         max_concurrency=parse_int_env(
             MAX_CONCURRENCY_ENV,
-            os.environ.get(MAX_CONCURRENCY_ENV, str(_DEFAULT_MAX_CONCURRENCY)),
+            os.environ.get(MAX_CONCURRENCY_ENV) or str(_DEFAULT_MAX_CONCURRENCY),
             minimum=1,
         ),
     )

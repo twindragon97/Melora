@@ -63,6 +63,23 @@ def dev_env(test_db_env: Settings) -> Settings:
     return dataclasses.replace(test_db_env, environment=Environment.DEVELOPMENT)
 
 
+@pytest.fixture
+def prod_env(test_db_env: Settings) -> Settings:
+    """El `Settings` del fixture de test, pero declarando **producción**.
+
+    Explícito, y no "el fixture tal cual", porque `test_db_env` hereda el
+    entorno declarado de la máquina: `load_settings()` lee el `.env` real. Este
+    fichero tenía una prueba que afirmaba `test_db_env.is_development is False`
+    y pasaba **solo mientras ese `.env` no tuviera `MELORA_ENVIRONMENT`**. En
+    cuanto el owner añadió la línea para poder probar M6, la afirmación se
+    invirtió y la prueba se puso roja (2026-09-30).
+
+    Una prueba no puede depender de cómo esté configurada la máquina donde
+    corre. Las dos direcciones se fuerzan aquí, y ninguna se hereda.
+    """
+    return dataclasses.replace(test_db_env, environment=Environment.PRODUCTION)
+
+
 async def _truncate_catalog_tables(settings: Settings) -> None:
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
@@ -300,7 +317,8 @@ async def test_determinista_sembrar_en_dos_bases_limpias_produce_el_mismo_volcad
     await seed_demo_catalog(dev_env)
     primer_volcado = await _dump_catalog(test_db_env)
 
-    await reset_demo_catalog(test_db_env)
+    # El reset aquí es solo para vaciar entre los dos volcados.
+    await reset_demo_catalog(dev_env)
     assert await _catalog_row_counts(test_db_env) == {
         key: 0 for key in await _catalog_row_counts(test_db_env)
     }
@@ -389,7 +407,7 @@ async def test_endpoint_de_album_coincide_con_lo_que_sembro_la_semilla(
 
 
 async def test_la_semilla_se_niega_aunque_no_se_pase_por_la_cli(
-    test_db_env: Settings
+    test_db_env: Settings, prod_env: Settings
 ) -> None:
     """La guarda de entorno también protege la **escritura**, no solo el comando.
 
@@ -400,21 +418,24 @@ async def test_la_semilla_se_niega_aunque_no_se_pase_por_la_cli(
     hacían con el `Settings` del fixture, cuyo `environment` es `PRODUCTION`
     por defecto, y sembraban sin protestar.
 
-    `test_db_env` a propósito, **no** `dev_env`: se llama con un entorno que no
-    es desarrollo, sin pasar por el parser ni por `_seed`, y no debe escribir
-    una sola fila.
+    `prod_env` a propósito, **no** `dev_env`: se llama con un entorno que no es
+    desarrollo, sin pasar por el parser ni por `_seed`, y no debe escribir una
+    sola fila. Y `prod_env` fuerza el valor en vez de dar por hecho que el
+    fixture lo trae -- ver su docstring: dar por hecho que la máquina declara
+    producción es lo que puso esta prueba en rojo el día que el owner configuró
+    la suya.
     """
-    assert test_db_env.is_development is False
+    assert prod_env.is_development is False
 
     with pytest.raises(DemoSeedNotAllowedError):
-        await seed_demo_catalog(test_db_env)
+        await seed_demo_catalog(prod_env)
 
     counts = await _catalog_row_counts(test_db_env)
     assert all(count == 0 for count in counts.values()), counts
 
 
 async def test_el_reset_si_funciona_fuera_de_desarrollo(
-    test_db_env: Settings, dev_env: Settings
+    test_db_env: Settings, dev_env: Settings, prod_env: Settings
 ) -> None:
     """El reverso deliberado: limpiar **no** lleva la guarda de entorno.
 
@@ -427,7 +448,9 @@ async def test_el_reset_si_funciona_fuera_de_desarrollo(
     await seed_demo_catalog(dev_env)
     assert (await _catalog_row_counts(test_db_env))["track"] > 0
 
-    await reset_demo_catalog(test_db_env)
+    # Entorno **forzado** a producción, no el que traiga la máquina: es la 
+    # afirmación de la prueba, no una consecuencia de cómo esté el `.env`.
+    await reset_demo_catalog(prod_env)
 
     counts = await _catalog_row_counts(test_db_env)
     assert all(count == 0 for count in counts.values()), counts

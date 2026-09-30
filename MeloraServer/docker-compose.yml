@@ -28,6 +28,16 @@ x-melora-database-env: &melora-database-env
   MELORA_DB_APP_USER: ${MELORA_DB_APP_USER}
   MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER}
   MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
+  # Entorno declarado de la instancia (M6 §5.1). Se pasa a los **dos**
+  # procesos: es una propiedad de la instancia, no de un servicio.
+  #
+  # El valor por defecto es `production` aquí igual que en el código, y por el
+  # mismo motivo: lo que no sea exactamente `development` no siembra datos de
+  # demostración. Un `.env` sin esta línea describe una instancia real.
+  MELORA_ENVIRONMENT: ${MELORA_ENVIRONMENT:-production}
+  # `api` migra y el worker comprueba el esquema: los dos tocan el advisory
+  # lock de migraciones.
+  MELORA_MIGRATION_LOCK_TIMEOUT_MS: ${MELORA_MIGRATION_LOCK_TIMEOUT_MS:-5000}
 
 services:
   postgres:
@@ -81,6 +91,35 @@ services:
       MELORA_OWNER_USERNAME: ${MELORA_OWNER_USERNAME:-}
       MELORA_OWNER_EMAIL: ${MELORA_OWNER_EMAIL:-}
       MELORA_OWNER_PASSWORD: ${MELORA_OWNER_PASSWORD:-}
+      # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
+      # handshake. El worker no emite tokens ni hashea contraseñas, así que no
+      # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).
+      #
+      # **Todos estaban documentados en README.md y ninguno llegaba al
+      # contenedor.** Compose solo lee `.env` para sustituir aquí dentro; lo
+      # que el proceso recibe es exactamente lo que diga este bloque. Así que
+      # ponerlos en `.env` no hacía nada, y no se notaba porque todos tienen
+      # valor por defecto en el código: la configuración parecía existir y no
+      # existía. Lo descubrió el owner al no poder ejecutar `melora seed`
+      # (2026-09-30), con `MELORA_ENVIRONMENT`, que es el único de la lista sin
+      # cuyo paso una función entera del producto es inalcanzable.
+      #
+      # Sin valor por defecto en la sustitución: se pasa vacío cuando el
+      # operador no lo define, y el código aplica su propio defecto. Duplicar
+      # aquí los números del código crearía dos fuentes de verdad que se
+      # desincronizan en silencio.
+      MELORA_SERVER_NAME: ${MELORA_SERVER_NAME:-}
+      MELORA_MINIMUM_CLIENT_VERSION: ${MELORA_MINIMUM_CLIENT_VERSION:-}
+      MELORA_ACCESS_TOKEN_TTL_SECONDS: ${MELORA_ACCESS_TOKEN_TTL_SECONDS:-}
+      MELORA_SESSION_LAST_SEEN_THROTTLE_SECONDS: ${MELORA_SESSION_LAST_SEEN_THROTTLE_SECONDS:-}
+      MELORA_SESSION_ABSOLUTE_MAX_DAYS: ${MELORA_SESSION_ABSOLUTE_MAX_DAYS:-}
+      MELORA_REFRESH_REUSE_GRACE_SECONDS: ${MELORA_REFRESH_REUSE_GRACE_SECONDS:-}
+      MELORA_REFRESH_TTL_REMEMBERED_DAYS: ${MELORA_REFRESH_TTL_REMEMBERED_DAYS:-}
+      MELORA_REFRESH_TTL_SESSION_HOURS: ${MELORA_REFRESH_TTL_SESSION_HOURS:-}
+      MELORA_PASSWORD_ARGON2_MEMORY_KIB: ${MELORA_PASSWORD_ARGON2_MEMORY_KIB:-}
+      MELORA_PASSWORD_ARGON2_TIME_COST: ${MELORA_PASSWORD_ARGON2_TIME_COST:-}
+      MELORA_PASSWORD_ARGON2_PARALLELISM: ${MELORA_PASSWORD_ARGON2_PARALLELISM:-}
+      MELORA_PASSWORD_HASH_MAX_CONCURRENCY: ${MELORA_PASSWORD_HASH_MAX_CONCURRENCY:-}
     ports:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:

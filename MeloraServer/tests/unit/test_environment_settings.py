@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from melora.platform.config import Environment, parse_environment
+from melora.identity.passwords import load_password_hashing_settings
+from melora.platform.config import Environment, _optional, parse_environment
 
 
 def test_ausente_no_es_development() -> None:
@@ -86,3 +87,42 @@ def test_settings_is_development_es_el_predicado_legible() -> None:
 
     assert desarrollo.is_development is True
     assert produccion.is_development is False
+
+
+def test_una_variable_vacia_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rompió el arranque en producción, así que tiene su regresión.
+
+    `docker-compose.yml` pasa los ajustes opcionales como `${VAR:-}`: una
+    plantilla no puede expresar "esta variable no existe", y lo más parecido es
+    la cadena vacía. Con `os.environ.get(name, default)` esa cadena llegaba
+    como **valor presente**, y `parse_int_env` la rechazaba con
+    "MELORA_PASSWORD_ARGON2_MEMORY_KIB='' no es un entero válido": el
+    contenedor `api` entró en bucle de reinicio en cuanto pasé los catorce
+    ajustes que faltaban (2026-09-30).
+
+    Es también lo que espera quien edita un `.env` a mano: una línea sin valor
+    significa "usa el valor por defecto".
+    """
+    monkeypatch.setenv("MELORA_MIGRATION_LOCK_TIMEOUT_MS", "")
+
+    assert _optional("MELORA_MIGRATION_LOCK_TIMEOUT_MS", "5000") == "5000"
+
+
+def test_los_parametros_de_argon2_vacios_usan_su_valor_por_defecto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El mismo caso en el módulo que lo sufrió de verdad."""
+    for name in (
+        "MELORA_PASSWORD_ARGON2_MEMORY_KIB",
+        "MELORA_PASSWORD_ARGON2_TIME_COST",
+        "MELORA_PASSWORD_ARGON2_PARALLELISM",
+        "MELORA_PASSWORD_HASH_MAX_CONCURRENCY",
+    ):
+        monkeypatch.setenv(name, "")
+
+    ajustes = load_password_hashing_settings()
+
+    assert ajustes.memory_kib > 0
+    assert ajustes.time_cost > 0
+    assert ajustes.parallelism > 0
+    assert ajustes.max_concurrency >= 1

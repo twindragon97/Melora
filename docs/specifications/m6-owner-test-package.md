@@ -80,6 +80,19 @@ declararla `development` es lo correcto.
 
 Cuando el catálogo venga de verdad de YouTube Music, esta línea se quita.
 
+> **Corrección (2026-09-30).** La primera vez que intentaste sembrar, el
+> comando no existía: `invalid choice: 'seed'`. **Tu `.env` estaba bien.** Lo
+> que faltaba era mío: añadí `MELORA_ENVIRONMENT` al código y **no** a
+> `docker-compose.yml`, y Compose lee `.env` solo para sustituir dentro de su
+> propio fichero, así que la variable no llegaba nunca al contenedor. Para el
+> proceso el entorno era siempre `production`, y el subcomando solo se
+> registra en desarrollo: la guarda hacía lo correcto con la información que
+> tenía.
+>
+> Al comprobarlo aparecieron **trece variables más** en el mismo estado, todas
+> documentadas en el README y ninguna configurable de verdad. Arregladas las
+> catorce, con una comprobación nueva (AT-9) que no deja repetirlo.
+
 ### 1.2 Reconstruir **los dos** servicios
 
 Hay migración nueva (`0006`), así que vale la misma lección que te costó un

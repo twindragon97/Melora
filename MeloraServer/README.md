@@ -143,6 +143,23 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | No (por defecto `5000`) | `lock_timeout` al tomar el advisory lock de migraciones (clave 1, `docs/specifications/advisory-lock-keys.md`) |
 | `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
 
+**Todas las variables de la tabla anterior las pasa `docker-compose.yml` a su
+servicio.** No siempre fue así, y el fallo es fácil de repetir: Compose lee
+`.env` **solo para sustituir dentro de su propio fichero**, así que lo que el
+proceso recibe es exactamente lo que diga su bloque `environment:`. Añadir un
+ajuste al código y no a ese bloque lo deja documentado aquí y silenciosamente
+inconfigurable.
+
+Pasó con catorce a la vez, y lo destapó `MELORA_ENVIRONMENT` el 2026-09-30,
+porque es el único cuyo no-paso deja una función entera inalcanzable (`melora
+seed` no llegaba a registrarse). Lo vigila ahora **AT-9**
+(`tests/architecture/test_settings_reach_the_container.py`).
+
+Los ajustes opcionales se pasan como `${VAR:-}`: una plantilla no puede
+expresar "esta variable no existe", así que una variable **vacía cuenta como
+ausente** y el código aplica su propio valor por defecto. Duplicar los números
+del código en el compose crearía dos fuentes de verdad que se desincronizan.
+
 Solo para `docker-compose.yml` (no las lee `melora api`/`melora worker` directamente):
 
 | Variable | Obligatoria | Descripción |
