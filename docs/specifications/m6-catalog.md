@@ -693,6 +693,7 @@ petición está en vuelo, en los dos shells. Es la diferencia entre enseñar dat
 sin confirmar y enseñarlos diciendo que no están confirmados.
 
 Al implementarlo rompí el layout de escritorio envolviendo la cabecera en un
-: su primer hijo es un , que no puede vivir dentro de un ancho
+`Row`: su primer hijo es un `Expanded`, que no puede vivir dentro de un ancho
 sin acotar. **Lo cazó la prueba de rutas**, que construye cada pantalla -- la
-misma prueba que en su día solo comprobaba que no lanzara.
+misma prueba que en su día solo comprobaba que no lanzara. `DesktopPageTitle`
+ya tenía un hueco `trailing` para esto, y ahora lo usa.
