@@ -1,0 +1,297 @@
+# M5b — Bases de seguridad: auditoría, tombstones, journal y seudonimización
+
+Fecha: 2026-09-30 · Estado: **ALCANCE PROPUESTO — §9 pendiente del owner**
+
+Formato de `docs/implementation-plan.md` §9.
+
+M5b no añade ni una pantalla. Es el milestone que hace que, a partir de él,
+**quede rastro de lo que pasa** — y la mitad de lo que construye no se puede
+rellenar hacia atrás.
+
+---
+
+## 0. De dónde parte M5b
+
+M6 quedó aprobado el 2026-09-30. Estado verificado en el árbol:
+
+- **No existe ninguna tabla de auditoría, tombstone ni journal.** Las
+  migraciones llegan a `0006` (catálogo).
+- **`session.reauth_at` sí existe** desde la migración `0002`, y **nadie la
+  escribe**: `POST /auth/reauth` (ADR-0006 §8) no está implementado. La columna
+  se adelantó en M3 y lleva desde entonces esperando a su endpoint.
+- No hay ningún `security_sequence`, ni estado `CREDENTIAL_RESET_REQUIRED`, ni
+  derivación de `k_tombstone` desde la clave maestra.
+
+### 0.1 Lo que milestones anteriores dirigieron aquí
+
+| Deuda | De dónde viene |
+|---|---|
+| El Owner creado en el bootstrap **no tiene entrada de auditoría**, y una instancia que actualice a M5b nunca la tendrá | `m3-login.md`:79-82, 454 |
+| `security.refresh_reuse_detected` — la revocación de una familia por reutilización — hoy solo es un log | `m4-sessions.md`:91, 460 |
+| Los cambios de permisos **no se auditan**, y "eso no se puede rellenar hacia atrás" | `m5-bootstrap-permissions.md`:65, `m4-sessions.md`:904 |
+| `POST /auth/reauth` protege operaciones críticas "que todavía no existen" | `m5-bootstrap-permissions.md`:68 |
+| El *break-glass* del Owner, **pendiente de confirmación** y bloqueante de cerrar M5b | ADR-0006 §"Reconciliación", `implementation-plan.md`:403 |
+
+### 0.2 Lo que ya está decidido y M5b no vuelve a decidir
+
+Este milestone llega con **más contrato escrito que ninguno hasta ahora**.
+ADR-0006 §13 especifica la auditoría campo por campo, el tombstone, la
+operación de seudonimización y sus tres propiedades garantizadas, la retención
+y los disparadores de integridad. Nada de eso se rediscute.
+
+| Qué | Dónde |
+|---|---|
+| Qué se audita, la estructura de `audit_event` y las cinco reglas de contenido | ADR-0006 §13.1 |
+| `user_tombstone`: campos, unicidad, y que el vínculo solo se recorre en un sentido y con la clave | ADR-0006 §13.2 |
+| `pseudonymize_audit`: pasos, orden en la transacción, y por qué las FK son `RESTRICT` | ADR-0006 §13.3 |
+| Retención propia, `retention_days_at_insert` y por qué acortar no acorta lo ya escrito | ADR-0006 §13.5 |
+| Append-only, el disparador que rechaza cualquier `UPDATE` que no sea el de §13.3, y el modelo de amenaza (frente a la API, no frente al operador del host) | ADR-0006 §13.6 |
+| Emisión atómica al journal: misma transacción que el cambio | ADR-0006, D-88 |
+| `CREDENTIAL_RESET_REQUIRED` y por qué avisar no basta | D-88 |
+| Los tres flujos de recuperación sin email | D-88 a D-94 |
+| Categoría `InstanceState`: la auditoría **no** se borra con el usuario | D-85 |
+
+---
+
+## 1. Qué es M5b
+
+1. **`audit_event`**: la tabla, el escritor, la retención, los disparadores de
+   integridad y `GET /api/v1/admin/audit` con `audit.read`.
+2. **`user_tombstone` y `pseudonymize_audit`**: el vínculo de un solo sentido
+   entre una cuenta eliminada y su seudónimo.
+3. **El Security Reconciliation Journal**, con su `security_sequence`
+   monotónica y su escritura atómica junto a cada cambio de seguridad.
+4. **`POST /auth/reauth`** y la comprobación de frescura de 5 minutos.
+5. **`CREDENTIAL_RESET_REQUIRED`** como estado de cuenta que bloquea el login
+   por contraseña.
+
+### 1.1 Qué **no** es M5b, y por qué (propuesta, §9 P2)
+
+- **No es la reconciliación tras restaurar.** Su único disparador es una
+  restauración, y la restauración es **M25**. Lo que M5b sí hace es **dejar
+  escrito el journal** desde ahora, que es la parte que no se puede rellenar.
+- **No son las pantallas de administración.** Crear usuarios, eliminarlos,
+  cambiar roles y generar tokens de reset son **M24a**. M5b construye el rastro
+  y el mecanismo; M24a construye quien los usa.
+- **No es el backup.** M25.
+
+---
+
+## 2. Esquema: migración `0007`
+
+### 2.1 `audit_event`
+
+Los campos exactos de ADR-0006 §13.1, con `retention_days_at_insert` de §13.5.
+Las claves ajenas a `app_user` son **`ON DELETE RESTRICT`** a propósito: si la
+seudonimización no se hubiera ejecutado, el borrado del usuario **falla**, en
+vez de dejar referencias colgantes o —mucho peor— borrar auditoría en cascada.
+
+Restricción de fila de §13.1 regla 5: `actor_user_id` y `actor_pseudonym` no
+pueden ser ambos no nulos; ídem para el objetivo.
+
+### 2.2 `user_tombstone`
+
+`subject_digest` = `HMAC-SHA256(k_tombstone, user_id)`, **único**. `pseudonym`
+= `deleted-user:<128 bits de CSPRNG en base32 Crockford>`, **único**. Sin
+`user_id` en claro, sin nombre, sin email, sin rol.
+
+### 2.3 `security_journal_entry`
+
+Orden monotónico inequívoco (`security_sequence`). Cubre lo que D-88 enumera:
+eliminación, desactivación, reactivación, cambio de rol, transferencia de
+Owner, cambio de credencial y desvinculación de cuentas externas. **Nunca**
+contraseñas, hashes ni secretos.
+
+### 2.4 `app_user.credential_state`
+
+`active` | `credential_reset_required`. El login por contraseña se bloquea en
+el segundo, con su propio `code` de `problem+json` distinguible de credenciales
+incorrectas y de cuenta desactivada.
+
+### 2.5 Disparadores de integridad (§13.6)
+
+Un disparador rechaza todo `UPDATE` sobre `audit_event` que no sea exactamente
+la transición de §13.3, **incluida la inversa** (devolver identidad a una fila
+ya seudonimizada), y todo `DELETE` de una entrada no caducada. El rol de
+aplicación no puede desactivar disparadores.
+
+**Y aquí hay que decir con precisión de qué protege.** El modelo de amenaza de
+§13.6 es **frente a la API y frente a la aplicación**, no frente a quien
+administra la máquina: quien tiene superusuario de PostgreSQL puede hacer lo
+que quiera. Escribirlo importa porque un disparador da sensación de
+inviolabilidad que no tiene, y esa sensación es exactamente el tipo de
+afirmación de más que este proyecto lleva persiguiendo.
+
+---
+
+## 3. La auditoría empieza a escribirse: qué queda registrado desde M5b
+
+Con lo que existe hoy, los escritores reales son pocos y conviene nombrarlos,
+porque la diferencia entre "hay auditoría" y "hay auditoría de algo" es justo
+lo que se comprueba:
+
+| Evento | De dónde sale | Existe hoy |
+|---|---|---|
+| `security.refresh_reuse_detected` | M4, revocación de familia | **Sí**, hoy solo es un log |
+| `auth.session.revoked` (por el propio usuario, por aparato, por alcance) | M4 | **Sí** |
+| `users.create` | bootstrap del Owner (M3) y `melora create-user` (M5) | **Sí** |
+| `audit.retention.purged` | el propio mantenimiento de M5b | nace aquí |
+| `settings.audit_retention.changed` | el ajuste de §13.5 | nace aquí |
+| Cambios de rol, permisos, invitaciones, credenciales de proveedor | **M24a y M24b** | no |
+
+**El Owner ya creado no tendrá su entrada** (`m3-login.md`:82). ADR-0006 deja a
+M5b decidir si se escribe una entrada `system` de "auditoría iniciada". La
+propuesta es **sí**: una entrada `audit.started` con actor `system` que diga
+desde cuándo hay rastro. Sin ella, un diario que empieza en blanco es
+indistinguible de uno al que le han borrado el principio.
+
+---
+
+## 4. `POST /auth/reauth`
+
+Contraseña de la sesión actual → actualiza `session.reauth_at`. Una operación
+crítica exige `now() - reauth_at <= 5 min`, comprobado en el servidor y **por
+petición** (ADR-0006 §8).
+
+En M5b **una sola operación crítica existe de verdad**: cambiar
+`audit.retention_days`. Las demás (transferir Owner, eliminar usuario, conceder
+Admin, credenciales de proveedor, borrar medios) llegan con M24a y M24b.
+
+Se implementa igualmente, y con la misma disciplina que M6 aplicó a
+`available_actions[]`: la comprobación de frescura se escribe entera y se prueba
+entera, aunque hoy la use un solo llamador. Una guarda de reautenticación
+estrenada con prisa el día que haya cinco operaciones críticas es peor que una
+estrenada con una.
+
+---
+
+## 5. `GET /api/v1/admin/audit`
+
+Solo lectura, paginada por cursor opaco (ADR-0011 §3), filtrable por acción,
+recurso, intervalo y actor —usuario existente **o seudónimo**—. Exige
+`audit.read`, que tienen Admin y Owner.
+
+**No existe ninguna operación que resuelva un seudónimo a un usuario**, y no la
+habrá: es la propiedad que hace que la seudonimización sirva de algo.
+
+Es la primera ruta del proyecto que declara un permiso real del catálogo
+congelado. Hasta ahora todas eran `session-only`, así que **AT-7 nunca ha
+comprobado su caso positivo contra una ruta de producción**: existe, tiene sus
+casos negativos, y nunca ha visto una ruta que declare un permiso y lo exija de
+verdad. M5b es donde eso deja de ser teórico.
+
+---
+
+## 6. Orden de trabajo
+
+1. Derivación de `k_tombstone` desde la clave maestra (ADR-0006 §10).
+2. Migración `0007`: las cuatro tablas/columnas, las FK `RESTRICT`, los
+   disparadores y los `GRANT`.
+3. `audit/`: el escritor, las reglas de contenido de §13.1, la retención.
+4. `pseudonymize_audit` y el tombstone, con sus tres propiedades probadas.
+5. El journal y `security_sequence`, con emisión atómica.
+6. Conectar los escritores que ya existen (M3, M4, M5).
+7. `POST /auth/reauth` y la frescura de 5 minutos.
+8. `GET /api/v1/admin/audit`.
+9. `CREDENTIAL_RESET_REQUIRED` en el login.
+10. Revisión de código, auditoría de seguridad, Owner Test Package.
+
+---
+
+## 7. Cómo se prueba un milestone sin pantallas
+
+`implementation-plan.md` §5 lo dice para los milestones técnicos: **operativo o
+de seguridad — arrancar, inspeccionar, provocar fallos, verificar garantías**, y
+**no se inventa una integración Flutter artificial**.
+
+La parte del owner será, en esencia: provocar un evento de seguridad real
+(reutilizar un refresh token), comprobar que queda registrado, comprobar que
+**no** puede borrarlo ni editarlo, y comprobar que acortar la retención no
+borra lo ya escrito. Nada de eso necesita interfaz.
+
+---
+
+## 8. Limitaciones que M5b va a dejar
+
+1. **El Owner original no tiene entrada de creación** y no se puede rellenar.
+2. **La reconciliación tras restaurar no existe** (si se acepta §9 P2): el
+   journal se escribe y nadie lo reaplica todavía.
+3. **Los tres flujos de recuperación no tienen interfaz**: M24a.
+4. **Casi nada escribe auditoría todavía**, porque casi ninguna operación
+   administrativa existe (§3).
+5. **El disparador no protege frente al superusuario de la base** (§2.5).
+6. **`audit.retention_days` no tiene pantalla**: se cambia por API o por CLI.
+
+---
+
+## 9. Preguntas para el owner
+
+### P1 — El *break-glass* del Owner
+
+ADR-0006 lo diseñó y lo dejó **"pendiente de confirmación del owner"**, y
+`implementation-plan.md` dice que **bloquea cerrar M5b**. Es el procedimiento
+para cuando el Owner pierde el acceso y no hay nadie por encima que pueda
+autorizarle un reset.
+
+El diseño, tal cual está escrito: lo ejecuta **el operador en el host**, con
+acceso al servidor y al keyring; **nunca se expone por la API**; es de **un
+solo uso**; exige **confirmación explícita**; y queda **auditado** con actor
+`system` y marca `break_glass`.
+
+- **A (recomendada): confirmarlo tal cual y construirlo en M5b.** Hoy tu única
+  salida documentada si pierdes la contraseña es la de M3: borrar la fila del
+  Owner y reiniciar, que lo recrea desde el `.env`. Funciona, pero **no deja
+  rastro de nada** y depende de que el `.env` siga teniendo la contraseña.
+  El break-glass la sustituye por algo explícito, de un solo uso y auditado.
+- **B: confirmarlo y construirlo en M25**, que es donde aparece el caso que lo
+  hace imprescindible (tras una restauración, el único Owner bloqueado). Cerrar
+  M5b con esto pendiente contradice el plan, así que habría que anotarlo como
+  desviación consciente.
+
+Recomiendo **A**: es una tarde de trabajo, y la alternativa que tienes hoy es
+un borrado a mano sin rastro.
+
+### P2 — ¿M5b construye también la reconciliación tras restaurar?
+
+El plan dice que `Delete User` no puede existir antes de "auditoría, tombstone,
+Security Reconciliation Journal, seudonimización **y reconciliación**".
+
+Mi lectura es que esa frase mezcla dos cosas con urgencias distintas:
+
+- **Escribir** el journal no puede esperar: lo que no se registre entre hoy y
+  M25 no se puede rellenar.
+- **Reaplicarlo** solo ocurre al restaurar un backup, y el backup es M25.
+
+- **A (recomendada): M5b escribe el journal; M25 lo reaplica.** La lógica de
+  reconciliación es de lo más intrincado del proyecto —determinista,
+  idempotente, con invariante de un solo Owner— y construirla ahora significa
+  escribirla **sin ninguna forma de ejercitarla de punta a punta**, porque no
+  hay restauración que la dispare. M6 acaba de enseñarme lo que cuesta el
+  código sin quien lo ejercite.
+- **B: construirla entera ahora**, lectura literal del plan. Queda escrita y
+  probada con dobles, y M25 la estrena.
+
+Recomiendo **A**, y lo digo sabiendo que es una lectura más estrecha que la
+frase del plan.
+
+### P3 — Los valores de retención de la auditoría
+
+ADR-0006 §13.5 propone **730 días** por defecto y un **mínimo duro de 180**, y
+los deja "pendientes de calibración". Es tu instancia y es tu rastro.
+
+- **A (recomendada): 730 / 180 tal cual.** Dos años de historial en un servidor
+  doméstico no es nada de espacio, y el mínimo duro impide que un administrador
+  futuro acorte la retención para tapar algo reciente.
+- **B: otros valores.** Dime cuáles.
+
+Recuerda que, decidas lo que decidas, **acortar la retención nunca acorta la
+vida de lo ya escrito** (§13.5): esa es la regla que impide usar el ajuste como
+borrador.
+
+---
+
+## 10. Gate de M5b
+
+Los siete pasos de siempre, más lo que el plan añade: el *break-glass*
+resuelto (§9 P1) y la revisión de seguridad obligatoria, que en este milestone
+no es un trámite — es el milestone entero.
