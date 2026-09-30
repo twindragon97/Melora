@@ -96,12 +96,41 @@ pueden ser ambos no nulos; ídem para el objetivo.
 = `deleted-user:<128 bits de CSPRNG en base32 Crockford>`, **único**. Sin
 `user_id` en claro, sin nombre, sin email, sin rol.
 
-### 2.3 `security_journal_entry`
+### 2.3 El diario — **corregido el 2026-09-30, antes de implementarlo**
 
-Orden monotónico inequívoco (`security_sequence`). Cubre lo que D-88 enumera:
-eliminación, desactivación, reactivación, cambio de rol, transferencia de
-Owner, cambio de credencial y desvinculación de cuentas externas. **Nunca**
-contraseñas, hashes ni secretos.
+Escribí aquí una tabla `security_journal_entry` con un `security_sequence`.
+**Las dos cosas estaban mal**, y conviene que quede el rastro:
+
+- **El nombre no es ése.** ADR-0004 §8.2 lo llama `tombstone_journal_entry`.
+  Inventar un tercer vocabulario para algo ya nombrado es exactamente lo que
+  acabo de corregir en ADR-0006 §10.
+- **Y sobre todo, el medio no es una tabla.** La copia **autoritativa** del
+  diario es un fichero JSON Lines en
+  `/data/instance/security-journal/journal.jsonl`, en un volumen que ninguna
+  restauración sobrescribe. Eso es justo lo que lo hace servir: un diario que
+  viviera solo en PostgreSQL **volvería atrás con el volcado** y no podría
+  saber que un usuario se eliminó después del backup (ADR-0004 §8.2, el
+  ejemplo de los días 1, 5 y 10). Lo que sí hay en la base es un **espejo
+  transaccional**: `user_tombstone`, `tombstone_journal_entry(generation PK,
+  tombstone_id, journaled_at)` y un contador `deletion_generation` en una fila
+  única de instancia.
+
+El orden lo decide `generation`, un entero monótono de instancia que **no
+retrocede con una restauración**, nunca `deleted_at`: los relojes mienten.
+
+### 2.3.1 Y una contradicción entre ADR que hay que resolver (§9 P4)
+
+**D-88 dice que el diario cubre siete tipos de evento** —eliminación,
+desactivación, reactivación, cambio de rol, transferencia de Owner, cambio de
+credencial y desvinculación de cuentas externas—. **ADR-0004 §8.2 define tres**
+(`journal_initialized`, `user_deleted`, `tombstones_overridden`) y dice
+literalmente que los tipos adicionales **"no están decididos"**.
+
+Y hay un hecho que decide la urgencia: **hoy no puede ocurrir ninguno de los
+siete**. No existe eliminar usuario, ni desactivar, ni cambiar rol, ni
+transferir Owner, ni cambiar contraseña, ni Last.fm. Todas esas operaciones
+son M24a o posteriores. El diario que M5b escribiera no tendría **ni un solo
+escritor**.
 
 ### 2.4 `app_user.credential_state`
 
