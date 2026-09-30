@@ -55,7 +55,9 @@ RUN uv sync --frozen --no-dev --no-editable
 
 # ---------------------------------------------------------------------------
 # Etapa "runtime-base": común a las dos imágenes finales. Python 3.12 slim,
-# usuario no root, /data como único punto escribible.
+# usuario no root, /data y /keyring (el llavero, D-91: fuera de /data a
+# propósito para que ningún backup de /data lo recoja) como únicos puntos
+# escribibles.
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim AS runtime-base
 
@@ -66,7 +68,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system melora \
     && useradd --system --gid melora --home-dir /app --no-create-home melora \
     && mkdir -p /data/media /data/cache /data/instance /data/tmp \
-    && chown -R melora:melora /data
+    && chown -R melora:melora /data \
+    && mkdir -p /keyring \
+    && chown melora:melora /keyring \
+    && chmod 700 /keyring
 
 WORKDIR /app
 COPY --from=builder --chown=melora:melora /app/.venv /app/.venv

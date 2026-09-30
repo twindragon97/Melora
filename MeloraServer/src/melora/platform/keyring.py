@@ -1,0 +1,459 @@
+"""Clave maestra, llavero y derivación de claves por propósito (ADR-0006 §10, M5b §6 paso 1).
+
+Qué hace este módulo, y solo esto:
+
+1. Obtiene la clave maestra (fichero, variable de entorno, o la genera en el
+   primer arranque y la guarda con permisos `0600`).
+2. La mantiene en un llavero `{versión: clave}` con una versión activa.
+3. Deriva de ella, con HKDF-SHA256, una subclave por propósito.
+
+**Qué no hace, a propósito:** cifrado AEAD de campos, rotación de claves y
+recifrado. No tienen consumidor hasta M13/M21, y este proyecto ya pagó una vez
+por código sin consumidor (los catorce ajustes que nunca llegaban al
+contenedor, AT-9). El llavero ya tiene la **forma** que la rotación necesitará
+(`{versión: clave}` con una activa, porque ADR-0006 §10 prohíbe retirar una
+versión que referencie un `user_tombstone.digest_key_version`), pero nada
+añade una segunda versión todavía.
+
+La clave maestra nunca sale de este módulo: `Keyring` no tiene ningún accesor
+que la devuelva, su `repr` no la muestra, y solo se usa como entrada de HKDF.
+Lo que sí se devuelve es una subclave derivada, porque quien la pide la
+necesita para trabajar.
+
+Formato del fichero de clave (hoy): **una línea, 32 bytes en base64**, que es
+la versión 1, activa. El formato de varias versiones lo fijará el encargo de
+rotación; se distinguirá sin ambigüedad porque base64 estándar no contiene `:`
+y un fichero con `:` se rechaza hoy en vez de interpretarse a medias.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import logging
+import os
+import secrets
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from collections.abc import Callable
+from enum import StrEnum
+from pathlib import Path
+from types import MappingProxyType
+
+from melora.platform.config import (
+    SECRET_KEY_ENV,
+    SECRET_KEY_FILE_ENV,
+    KeyringSettings,
+)
+from melora.platform.errors import ConfigurationError, KeyringUnavailableError
+
+_logger = logging.getLogger(__name__)
+
+KEY_LENGTH_BYTES = 32
+
+# El llavero de M5b tiene una sola versión. Existe como constante con nombre y
+# no como un `1` suelto porque es el valor que acabará grabado en cada
+# ciphertext y en cada `digest_key_version`: no debe poder cambiar por
+# descuido.
+INITIAL_KEY_VERSION = 1
+
+# Permisos que se niegan: cualquier bit de grupo u otros (`0o077`). Con `0o640`
+# el grupo puede leer la clave; con `0o604`, cualquiera. El propietario puede
+# tener lo que quiera.
+_GROUP_AND_OTHERS_MODE_BITS = 0o077
+_KEY_FILE_MODE = 0o600
+
+
+class KeyPurpose(StrEnum):
+    """Los cinco propósitos de ADR-0006 §10, uno por subclave.
+
+    **Los valores son etiquetas congeladas.** Cada valor es el `info` de HKDF
+    (con `_INFO_PREFIX` delante): cambiar una sola letra cambia **todo lo que
+    se haya derivado con ella**. Con `INSTANCE_SECRETS` o `USER_SECRETS` eso
+    dejaría sin descifrar los secretos guardados; con `TOMBSTONE` es peor, porque
+    un digest de tombstone no se puede recalcular (el `user_id` ya no existe)
+    y quedaría inservible para siempre. Los nombres de los miembros de Python sí
+    se pueden renombrar; los valores, nunca. `tests/unit/test_keyring.py` fija
+    los cinco con vectores.
+
+    Cada propósito tiene su subclave para que una fuga de una no comprometa las
+    demás, y para que los secretos de instancia y los personales estén
+    separados como exige D-29.
+    """
+
+    INSTANCE_SECRETS = "k_instance_secrets"
+    USER_SECRETS = "k_user_secrets"
+    MEDIA = "k_media"
+    TOMBSTONE = "k_tombstone"
+    MISC = "k_misc"
+
+
+# Prefijo del `info` de HKDF. También congelado. Da un espacio de nombres a
+# Melora: la misma clave maestra usada por otro software con HKDF y una
+# etiqueta como `k_media` no produciría el mismo valor.
+_INFO_PREFIX = "melora.keyring.purpose."
+
+
+def _hkdf_sha256(
+    input_key_material: bytes, *, info: bytes, length: int, salt: bytes = b""
+) -> bytes:
+    """HKDF-SHA256 (RFC 5869), con la biblioteca estándar.
+
+    Se escribe aquí en vez de añadir `cryptography` porque son doce líneas y
+    aún no hay otro uso de esa biblioteca (`.claude/rules/code-style.md`,
+    "no introducir una dependencia para una funcionalidad trivial"). La
+    corrección no descansa en la confianza: `tests/unit/test_keyring.py` la
+    comprueba contra los vectores oficiales del RFC 5869.
+
+    `salt` vacío equivale a `HashLen` ceros (RFC 5869 §2.2). Melora lo deja
+    vacío porque la entrada ya es una clave aleatoria uniforme, y en ese caso
+    la sal no aporta seguridad; una sal fija además sería otro valor congelado
+    más que mantener.
+    """
+    hash_length = hashlib.sha256().digest_size
+    if length > 255 * hash_length:
+        raise ValueError("HKDF no puede producir tanto material de una sola vez")
+
+    effective_salt = salt or bytes(hash_length)
+    pseudorandom_key = hmac.new(effective_salt, input_key_material, hashlib.sha256).digest()
+
+    output = b""
+    previous_block = b""
+    counter = 1
+    while len(output) < length:
+        previous_block = hmac.new(
+            pseudorandom_key,
+            previous_block + info + bytes([counter]),
+            hashlib.sha256,
+        ).digest()
+        output += previous_block
+        counter += 1
+    return output[:length]
+
+
+@dataclass(frozen=True, slots=True)
+class Keyring:
+    """`{versión: clave maestra}` con una versión activa.
+
+    Un valor guardado (ciphertext, digest de tombstone) anota la `key_version`
+    que lo produjo, y por eso el llavero puede guardar varias: leer un valor
+    antiguo exige la versión con la que se hizo. ADR-0006 §10 añade que una
+    versión referenciada por un `user_tombstone.digest_key_version` no se retira
+    mientras ese tombstone exista.
+
+    `keys_by_version` lleva `repr=False` y `compare=False`: el `repr` de una
+    `dataclass` imprimiría las claves en cualquier volcado de locals o log de
+    depuración (mismo motivo que `DatabaseRoleCredentials.password`), y `==`
+    sobre secretos no es de tiempo constante.
+    """
+
+    active_version: int
+    keys_by_version: Mapping[int, bytes] = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.active_version not in self.keys_by_version:
+            raise ConfigurationError(
+                f"La versión activa del llavero ({self.active_version}) no está en el llavero."
+            )
+        for version, key in self.keys_by_version.items():
+            if version < 1:
+                raise ConfigurationError(f"Versión de clave inválida: {version} (mínimo 1).")
+            if len(key) != KEY_LENGTH_BYTES:
+                raise ConfigurationError(
+                    f"La clave de la versión {version} no mide {KEY_LENGTH_BYTES} bytes."
+                )
+        # Copia de solo lectura: quien construyó el llavero conservaría, si no,
+        # un diccionario con el que añadir o cambiar claves después.
+        object.__setattr__(self, "keys_by_version", MappingProxyType(dict(self.keys_by_version)))
+
+    @property
+    def versions(self) -> frozenset[int]:
+        """Las versiones presentes. Las claves no se exponen, solo su existencia."""
+        return frozenset(self.keys_by_version)
+
+    def derive(self, purpose: KeyPurpose, *, key_version: int | None = None) -> bytes:
+        """La subclave de `purpose`, calculada al momento con HKDF-SHA256.
+
+        Sin `key_version` usa la activa: es lo que se necesita para **producir**
+        un valor nuevo. Un valor ya guardado se **lee** con la `key_version`
+        que anotó al escribirse.
+
+        Se deriva a cada llamada y no se guarda en caché: la subclave vive en
+        memoria mientras la usa quien la pidió, no durante toda la vida del
+        proceso en un atributo que un volcado o un `repr` pudieran alcanzar.
+        HKDF cuesta microsegundos; la caché no compraría nada que importe.
+
+        Una versión que falta es el mismo fallo cerrado que un llavero perdido
+        (ADR-0004 §6.1, S5): con una clave equivocada no se descifra mal, no se
+        descifra.
+        """
+        version = self.active_version if key_version is None else key_version
+        master_key = self.keys_by_version.get(version)
+        if master_key is None:
+            raise KeyringUnavailableError(
+                f"El llavero no tiene la versión de clave {version}, y hay estado guardado "
+                "que la necesita. Recupere el llavero de la copia del operador (D-91); "
+                "no se genera una clave nueva porque no descifraría nada de lo existente."
+            )
+        return _hkdf_sha256(
+            master_key,
+            info=f"{_INFO_PREFIX}{purpose.value}".encode("ascii"),
+            length=KEY_LENGTH_BYTES,
+        )
+
+
+def load_keyring(
+    settings: KeyringSettings,
+    *,
+    read_versions_in_use: Callable[[], frozenset[int]],
+) -> Keyring:
+    """Obtiene la clave maestra y devuelve el llavero, o se niega a arrancar.
+
+    `key_versions_in_use` es lo que decide si una clave ausente es un primer
+    arranque o una pérdida, y por eso es **obligatorio y sin valor por
+    defecto**: es el conjunto de versiones de clave de las que **depende ya algo
+    guardado** en la base de datos (la `key_version` de cada valor cifrado, la
+    `digest_key_version` de cada tombstone). Quien llama lo lee de PostgreSQL.
+
+    Por qué esa señal y no otra (la decisión importante de este módulo):
+
+    - Una clave perdida es peligrosa **solo si algo depende de ella**. Si nada
+      guardado necesita ninguna versión, generar una clave nueva no destruye
+      nada: no había nada que descifrar. Ése es un primer arranque de verdad,
+      y también lo es una instancia de antes de M5b que actualiza (tiene Owner
+      y usuarios, pero ningún secreto cifrado ni tombstones).
+    - Si algo depende de una versión y el llavero no está, generar otra clave
+      **arrancaría sin quejarse** y dejaría inservibles los secretos de
+      instancia, las sesiones de Last.fm y, sobre todo, los `digest_key_version`
+      de los tombstones, que no se pueden recalcular porque el `user_id` ya no
+      existe (ADR-0006 §10). Un servidor que "funciona" con una clave que no
+      descifra nada es peor que uno que no arranca: por eso falla cerrado
+      (D-91, ADR-0004 §6.1 punto 4).
+    - La señal vive en la base de datos, que es lo que se restaura, y no junto
+      a la clave. Una marca de "ya arrancó" guardada al lado del llavero (un
+      fichero `.initialized`) desaparecería con él, que es exactamente el caso
+      que hay que detectar. Y restaurar un backup en un anfitrión nuevo sin el
+      llavero es el escenario canónico: la base trae los ciphertexts, el
+      llavero no viene, y esta señal lo ve.
+    Se recibe como **función y no como conjunto** por esto último. La versión
+    anterior tomaba el conjunto ya calculado y documentaba la obligación de no
+    pasar el vacío cuando la base no respondiera -- porque vacío significa
+    "seguro generar". Una obligación escrita en un docstring es justo lo que
+    este proyecto lleva pagando caro: basta un
+    `versiones = consultar() if base_ok else frozenset()` para convertir una
+    base caída en una clave nueva generada en silencio. Con una función, una
+    consulta que falla **lanza**, y esa excepción llega hasta aquí y para el
+    arranque. El caso peligroso deja de ser representable en vez de estar
+    prohibido.
+
+    También falla cerrado si el llavero existe pero le falta una de esas
+    versiones (S5): una versión retirada mientras algo la usa.
+
+    Errores: `KeyringUnavailableError` para "falta lo que hace falta"; el resto
+    de problemas (formato, permisos, fichero ilegible) son `ConfigurationError`.
+    """
+    # Antes de nada: si esto lanza, el servidor no arranca, que es lo
+    # correcto. No se captura aquí a propósito.
+    key_versions_in_use = read_versions_in_use()
+    key = _obtain_master_key(settings, key_versions_in_use=key_versions_in_use)
+    keyring = Keyring(
+        active_version=INITIAL_KEY_VERSION, keys_by_version={INITIAL_KEY_VERSION: key}
+    )
+
+    missing_versions = key_versions_in_use - keyring.versions
+    if missing_versions:
+        raise KeyringUnavailableError(
+            f"El llavero cargado no tiene las versiones de clave {sorted(missing_versions)}, "
+            "de las que depende estado ya guardado. Se niega a arrancar (D-91): "
+            "recupere el llavero completo de la copia del operador."
+        )
+    return keyring
+
+
+def _obtain_master_key(settings: KeyringSettings, *, key_versions_in_use: frozenset[int]) -> bytes:
+    explicit_file = settings.secret_key_file
+    inline_key = settings.inline_secret_key
+
+    if explicit_file is not None:
+        if _key_file_exists(explicit_file):
+            if inline_key is not None:
+                # El fichero gana por orden de ADR-0006 §10 (es la forma
+                # preferida). Se avisa para que la variable sobrante no se
+                # confunda con la clave que se está usando.
+                _logger.warning(
+                    "%s y %s están definidas a la vez; se usa el fichero y se ignora la variable.",
+                    SECRET_KEY_FILE_ENV,
+                    SECRET_KEY_ENV,
+                )
+            return _read_key_file(explicit_file)
+        if inline_key is not None:
+            # Un fichero configurado que no existe, con otra clave a mano, no se
+            # resuelve solo: caer en silencio a la variable usaría una clave que
+            # quizá no es la que el operador cree, y decidir por él cuál de las
+            # dos es la buena no nos corresponde.
+            raise ConfigurationError(
+                f"{SECRET_KEY_FILE_ENV} apunta a {explicit_file}, que no existe, y "
+                f"{SECRET_KEY_ENV} también está definida. Deje solo una de las dos."
+            )
+        return _handle_missing_key_file(explicit_file, key_versions_in_use)
+
+    if inline_key is not None:
+        return _decode_key(inline_key, origin=SECRET_KEY_ENV)
+
+    default_file = settings.default_key_file
+    if _key_file_exists(default_file):
+        return _read_key_file(default_file)
+    return _handle_missing_key_file(default_file, key_versions_in_use)
+
+
+def _key_file_exists(path: Path) -> bool:
+    if path.is_dir():
+        # Docker crea un **directorio** cuando se monta un fichero del anfitrión
+        # que no existe. Tratarlo como "no hay clave" llevaría a generar una
+        # dentro de un montaje que el operador cree que es un fichero.
+        raise ConfigurationError(
+            f"{path} es un directorio, no un fichero de clave. Si es un montaje de "
+            "Docker, el fichero del anfitrión no existía cuando se creó el contenedor."
+        )
+    return path.is_file()
+
+
+def _handle_missing_key_file(path: Path, key_versions_in_use: frozenset[int]) -> bytes:
+    """No hay clave en `path`: primer arranque (se genera) o llavero perdido (se falla)."""
+    if key_versions_in_use:
+        raise KeyringUnavailableError(
+            f"No hay fichero de clave en {path}, pero hay estado guardado que depende de "
+            f"las versiones de clave {sorted(key_versions_in_use)}. No es un primer arranque: "
+            "el llavero se ha perdido, y generar uno nuevo dejaría ese estado indescifrable "
+            "(y los digests de tombstone, irrecalculables). El servidor no arranca. "
+            "Restaure el llavero desde la copia segura que el operador debe conservar "
+            "aparte de los backups (D-91); un backup de Melora no lo contiene."
+        )
+    return _generate_and_write_key(path)
+
+
+def _generate_and_write_key(path: Path) -> bytes:
+    key = secrets.token_bytes(KEY_LENGTH_BYTES)
+    encoded_key = base64.b64encode(key) + b"\n"
+
+    # Se escribe a un fichero temporal `0600` y se publica con `os.link`, que
+    # falla si el destino ya existe. Dos motivos: (1) nunca hay un instante en
+    # que `path` exista a medio escribir, y un arranque interrumpido no deja
+    # una clave truncada que después se leería como "clave mal formada";
+    # (2) si otro proceso generó la suya entre tanto, se pierde la carrera sin
+    # pisar su clave, que es la única que descifrará lo que ese proceso cifre.
+    temporary_path = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        file_descriptor = os.open(
+            temporary_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _KEY_FILE_MODE
+        )
+        with os.fdopen(file_descriptor, "wb") as key_file:
+            key_file.write(encoded_key)
+            key_file.flush()
+            # Sin fsync, un corte de luz justo tras el primer arranque podría
+            # dejar la clave sin escribir mientras la base ya guardó algo
+            # cifrado con ella: exactamente el "llavero perdido" que este
+            # módulo existe para evitar.
+            os.fsync(key_file.fileno())
+        try:
+            os.link(temporary_path, path)
+        except FileExistsError:
+            _logger.info("Otro proceso generó la clave maestra a la vez; se usa la suya.")
+            return _read_key_file(path)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo escribir la clave maestra en {path} "
+            f"({exc.strerror or type(exc).__name__}). Monte un volumen escribible ahí, "
+            f"o defina {SECRET_KEY_FILE_ENV} o {SECRET_KEY_ENV}."
+        ) from exc
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    _logger.warning(
+        "PRIMER ARRANQUE: se ha generado la clave maestra y se ha guardado en %s. "
+        "Haga ahora una copia de ese fichero, por un canal y un soporte DISTINTOS de los "
+        "backups de Melora: los backups no la contienen (D-91) y, si se pierde, no se "
+        "podrán descifrar los secretos de instancia ni reaplicar la seudonimización tras "
+        "restaurar un backup. Su valor no se registra.",
+        path,
+    )
+    return key
+
+
+def _permissions_are_checkable() -> bool:
+    """`True` si el sistema tiene permisos POSIX que se puedan comprobar.
+
+    Función aparte para que un test pueda simular ambos casos: es lo único
+    que distingue el camino de Windows del de POSIX.
+    """
+    return os.name == "posix"
+
+
+def mode_exposes_key_to_group_or_others(mode: int) -> bool:
+    """`True` si `mode` da algún acceso a grupo u otros. Pura, para poder probarla en cualquier SO."""
+    return bool(mode & _GROUP_AND_OTHERS_MODE_BITS)
+
+
+def _read_key_file(path: Path) -> bytes:
+    _refuse_if_readable_by_others(path)
+    try:
+        raw_content = path.read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError):
+        # `from None`: el contenido de un fichero de clave no debe acabar en
+        # una traza, ni siquiera dentro de la excepción original.
+        raise ConfigurationError(f"No se pudo leer el fichero de clave {path}.") from None
+    return _decode_key(raw_content, origin=str(path))
+
+
+def _refuse_if_readable_by_others(path: Path) -> None:
+    if not _permissions_are_checkable():
+        # No se finge que pasó. En Windows, `st_mode` no refleja las ACL que
+        # de verdad protegen el fichero, así que cualquier comprobación
+        # basada en él daría un "todo bien" sin significado. Se dice en el log
+        # y la protección queda en manos del operador.
+        _logger.warning(
+            "No se puede comprobar que %s solo sea legible por su propietario: este "
+            "sistema no tiene permisos POSIX. La comprobación NO se ha hecho. "
+            "Restrinja el acceso al fichero con las ACL del sistema.",
+            path,
+        )
+        return
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        raise ConfigurationError(f"No se pudo leer el fichero de clave {path}.") from None
+    if mode_exposes_key_to_group_or_others(mode):
+        # Se niega en vez de corregir con `chmod`: si otro usuario pudo leerla
+        # hasta ahora, la clave ya está comprometida y arreglar el permiso en
+        # silencio ocultaría que hay que rotarla.
+        raise ConfigurationError(
+            f"El fichero de clave {path} es legible por grupo u otros "
+            f"(modo {mode & 0o777:04o}). Se niega a arrancar: restrinja el acceso "
+            "(`chmod 600`) y valore si la clave debe considerarse comprometida."
+        )
+
+
+def _decode_key(text: str, *, origin: str) -> bytes:
+    # `origin` es el nombre de la variable o la ruta, nunca el contenido: un
+    # mensaje de error es un log, y la clave no se registra ni truncada.
+    stripped = text.strip()
+    if ":" in stripped:
+        raise ConfigurationError(
+            f"{origin} parece un fichero de llavero con varias versiones, que este "
+            "servidor aún no soporta: solo acepta una línea con la clave en base64."
+        )
+    try:
+        key = base64.b64decode(stripped, validate=True)
+    except (binascii.Error, ValueError):
+        raise ConfigurationError(
+            f"La clave maestra de {origin} no es base64 válido "
+            f"(se esperan {KEY_LENGTH_BYTES} bytes codificados)."
+        ) from None
+    if len(key) != KEY_LENGTH_BYTES:
+        raise ConfigurationError(
+            f"La clave maestra de {origin} mide {len(key)} bytes; debe medir {KEY_LENGTH_BYTES}."
+        )
+    return key

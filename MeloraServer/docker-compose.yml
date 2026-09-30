@@ -8,13 +8,13 @@
 # nombre en README.md. Compose lee automáticamente un `.env` en este mismo
 # directorio si el operador lo crea; ese fichero nunca se versiona.
 #
-# Deliberadamente ausente de este compose (llegan con milestones
-# posteriores, ADR-0010 §3.2): `MELORA_SECRET_KEY_FILE` (llavero por
-# fichero montado) y el volumen `instance` en modo lectura/escritura
-# distinto entre `api` y `worker`. M1 no tiene bootstrap del Owner ni
-# reconciliación de restauración, así que ese reparto de privilegios de
-# fichero todavía no aplica; el volumen `instance` se declara aquí solo
-# como marcador de espacio.
+# Llavero (M5b, ADR-0006 §10, D-91): el volumen `keyring` es **propio** y no
+# es `instance` ni ninguna ruta bajo `/data`. Ver el comentario junto a su
+# montaje en `api`.
+#
+# Deliberadamente ausente todavía (ADR-0010 §3.2): el reparto de privilegios
+# de fichero del volumen `instance` entre `api` y `worker`. Sigue declarado
+# aquí solo como marcador de espacio.
 
 # Lo que comparten los dos procesos: dónde está la base y **los nombres** de
 # los tres roles, que no son secretos y que las migraciones necesitan para
@@ -120,12 +120,25 @@ services:
       MELORA_PASSWORD_ARGON2_TIME_COST: ${MELORA_PASSWORD_ARGON2_TIME_COST:-}
       MELORA_PASSWORD_ARGON2_PARALLELISM: ${MELORA_PASSWORD_ARGON2_PARALLELISM:-}
       MELORA_PASSWORD_HASH_MAX_CONCURRENCY: ${MELORA_PASSWORD_HASH_MAX_CONCURRENCY:-}
+      # Clave maestra (ADR-0006 §10). Ambas opcionales: sin ninguna, el primer
+      # arranque genera una en `/keyring/secret.key` y avisa en el log de que
+      # hay que respaldarla. `MELORA_SECRET_KEY_FILE` gana si están las dos.
+      # Sin valor por defecto en la sustitución, por la razón de arriba.
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
     ports:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:
       - media:/data/media:ro
       - cache:/data/cache
       - instance:/data/instance
+      # El llavero vive en su propio volumen, FUERA de `/data` (D-91): un
+      # backup ingenuo de `/data`, o una restauración que lo sobrescriba, no
+      # debe llevárselo ni pisarlo. Un volumen con nombre sobrevive a
+      # reinicios, a la recreación del contenedor y a las actualizaciones. El
+      # operador debe además guardar una copia aparte; si prefiere un secreto
+      # del anfitrión, basta montarlo y apuntar `MELORA_SECRET_KEY_FILE` a él.
+      - keyring:/keyring
     healthcheck:
       # Definido también en el Dockerfile; se repite aquí por claridad y
       # para que start_period quede documentado junto al resto del
@@ -155,10 +168,18 @@ services:
       # necesitara otro rol, el reparto está mal (ADR-0010 §2.3).
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
       MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+      # Mismas variables de clave que `api`: el worker descifrará secretos de
+      # instancia (credenciales de YouTube) cuando llegue quien los use.
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
     volumes:
       - media:/data/media
       - cache:/data/cache
       - instance:/data/instance:ro
+      # Solo lectura: quien **genera** la clave es `api`, que arranca antes
+      # (el worker depende de su healthcheck). Un worker que pudiera generarla
+      # podría fabricar una segunda clave en un volumen vacío.
+      - keyring:/keyring:ro
     # Sin HEALTHCHECK: ver el comentario en el Dockerfile (etapa
     # melora-worker). M1 no tiene todavía un mecanismo de heartbeat
     # consultable desde fuera del proceso.
@@ -168,3 +189,4 @@ volumes:
   media:
   cache:
   instance:
+  keyring:

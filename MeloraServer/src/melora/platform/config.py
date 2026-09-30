@@ -83,6 +83,21 @@ _DEFAULT_SESSION_ABSOLUTE_MAX_DAYS = 180
 # de qué significa `True`.
 ENVIRONMENT_ENV = f"{_ENV_PREFIX}ENVIRONMENT"
 
+# Clave maestra (M5b §6 paso 1, ADR-0006 §10). Nombres exportados por el mismo
+# motivo que los de arriba.
+SECRET_KEY_FILE_ENV = f"{_ENV_PREFIX}SECRET_KEY_FILE"
+SECRET_KEY_ENV = f"{_ENV_PREFIX}SECRET_KEY"
+# Ruta por defecto del llavero, elegida a propósito FUERA de `/data` (D-91,
+# ADR-0004 §6.1 punto 2). ADR-0006 §10 decía `/data/secret.key`, pero `/data`
+# es justo lo que un backup ingenuo del volumen recoge: la clave viajaría junto
+# a los secretos que cifra, que es lo que ADR-0004 §6.1 rechaza (alternativa D).
+# `/keyring` es un volumen propio de `docker-compose.yml`, que sobrevive a
+# reinicios, a la recreación del contenedor y a las actualizaciones, y que
+# ninguna restauración de Melora toca (Melora solo restaura la base de datos y
+# `/data/media`). Se puede sustituir con `MELORA_SECRET_KEY_FILE` para montar
+# un secreto del anfitrión en su lugar.
+DEFAULT_SECRET_KEY_FILE = "/keyring/secret.key"
+
 
 class Environment(StrEnum):
     """Los dos valores reconocidos de `MELORA_ENVIRONMENT`.
@@ -581,4 +596,42 @@ def load_session_lifetime_settings() -> SessionLifetimeSettings:
             ),
             minimum=1,
         )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class KeyringSettings:
+    """De dónde sale la clave maestra (ADR-0006 §10).
+
+    Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
+    cargar la clave no depende de que las credenciales de base de datos estén
+    configuradas, y `melora --help` tiene que seguir funcionando sin ellas.
+
+    `secret_key_file` es `None` cuando el operador **no** la configuró, y no la
+    ruta por defecto: quien carga el llavero necesita distinguir "el operador
+    apuntó aquí y no hay nada" (una errata que no se debe tapar generando otra
+    clave en su lugar) de "nadie configuró nada" (el primer arranque normal).
+    La ruta por defecto la aplica `default_key_file`.
+
+    `inline_secret_key` lleva `repr=False` por lo mismo que
+    `DatabaseRoleCredentials.password`: es la clave maestra en base64, y el
+    `repr` de una `dataclass` la imprimiría en cualquier volcado de locals.
+    """
+
+    secret_key_file: Path | None
+    inline_secret_key: str | None = field(repr=False)
+    default_key_file: Path = Path(DEFAULT_SECRET_KEY_FILE)
+
+
+def load_keyring_settings() -> KeyringSettings:
+    """Construye `KeyringSettings`, cargando `.env` antes si hace falta.
+
+    Vacío cuenta como ausente (como en `_optional`): `docker-compose.yml` pasa
+    ambas variables como `${VAR:-}`, así que "sin configurar" llega como `""`.
+    """
+    load_dotenv_into_environ()
+    key_file = os.environ.get(SECRET_KEY_FILE_ENV) or None
+    return KeyringSettings(
+        secret_key_file=Path(key_file) if key_file else None,
+        inline_secret_key=os.environ.get(SECRET_KEY_ENV) or None,
     )

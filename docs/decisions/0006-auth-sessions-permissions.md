@@ -277,7 +277,18 @@ Motivo de fondo: D-25 obliga a autenticar los bytes, pero un access token de 15 
 
 ### 10. Gestión de la clave maestra (cierra D-29 y ADR-0004 §6)
 
-- **Origen**: `MELORA_SECRET_KEY` (32 bytes en base64) o `MELORA_SECRET_KEY_FILE`, preferida esta última por compatibilidad con secretos de fichero. Si no existe ninguna en el primer arranque, el servidor **genera una** y la escribe en `/data/secret.key` con permisos `0600`, avisando en el log de que debe respaldarse.
+> **Corrección de ruta (2026-09-30, M5b).** Este apartado decía
+> `/data/secret.key`, y **contradecía a ADR-0004**: su §196 dice que
+> `/data/instance` *no* aloja el llavero, y su §6.1 eligió la opción A --
+> llavero fuera de cualquier volumen que una restauración sobrescriba. `/data`
+> es precisamente lo que recoge un backup ingenuo de volúmenes. La ruta real,
+> implementada en `platform/keyring.py`, es **`/keyring/secret.key`**, en su
+> propio volumen, y el operador puede cambiarla con `MELORA_SECRET_KEY_FILE`.
+> Se corrige aquí porque un ADR que contradice al código es peor que un ADR
+> incompleto (`.claude/rules/architecture.md`: la documentación describe la
+> realidad actual).
+
+- **Origen**: `MELORA_SECRET_KEY` (32 bytes en base64) o `MELORA_SECRET_KEY_FILE`, preferida esta última por compatibilidad con secretos de fichero. Si no existe ninguna en el primer arranque, el servidor **genera una** y la escribe en `/keyring/secret.key` con permisos `0600`, avisando en el log de que debe respaldarse.
 - **Comprobación de permisos**: si el fichero es legible por grupo u otros en un sistema POSIX, el servidor **se niega a arrancar**.
 - **Derivación por propósito (HKDF-SHA256)**, nunca uso directo de la clave maestra:
   `k_instance_secrets` (credenciales de YouTube, D-29; API key y shared secret de Last.fm, D-42) · `k_user_secrets` (session key de Last.fm por usuario) · `k_media` (tickets del §9) · `k_tombstone` (digest del tombstone de usuario eliminado, §13.3) · `k_misc`.

@@ -17,6 +17,17 @@ class ConfigurationError(MeloraError):
     """Falta una variable de entorno obligatoria o su valor es inválido."""
 
 
+class KeyringUnavailableError(ConfigurationError):
+    """Falta el llavero, o le falta una versión de clave de la que depende el estado guardado.
+
+    Subclase de `ConfigurationError` para que los entrypoints, que ya la
+    traducen a una salida distinta de cero, la traten igual sin código nuevo.
+    Tiene tipo propio para que un test pueda afirmar **este** fallo cerrado
+    (D-91) y no cualquier otro error de configuración: un test que aceptara
+    `ConfigurationError` a secas aprobaría también con una clave mal escrita.
+    """
+
+
 class DatabaseUnavailableError(MeloraError):
     """No fue posible conectar con PostgreSQL."""
 
