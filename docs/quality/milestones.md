@@ -722,3 +722,172 @@ el worker se quedó con la imagen que esperaba `0004`. **El worker hizo lo
 correcto**: negarse a arrancar contra un esquema que su código no conoce, que
 es la guarda de M1. Documentado en `MeloraServer/README.md` con el mensaje
 literal y el comando que reconstruye los dos servicios.
+
+---
+
+## M6 — Catálogo: artista, álbum, pista
+
+```
+status               COMPLETE
+automated_tests      PASS   (552 MeloraServer · 627 MeloraClient · 3 en vivo
+                             cliente↔servidor; analizador limpio; sin omisiones)
+code_review          PASS   (6 defectos reales, todos corregidos. Uno era un
+                             acoplamiento que habría partido en dos la clave de
+                             convergencia de las descargas en M11)
+security_review      NO VERIFICADO -> PASS tras cerrarlo yo
+                            (4 hallazgos, ninguno ejecutado por el auditor:
+                             devolvió "no verificado", no "aprobado". Los cuatro
+                             corregidos y las dos pruebas de concepto que le
+                             faltaban, ejecutadas)
+manual_acceptance    PASS   (docs/specifications/m6-owner-test-package.md, seis
+                             casos, ejecutados por el owner el 2026-09-30.
+                             Encontró dos fallos reales y una imprecisión mía)
+owner_approval       APPROVED  (2026-09-30)
+known_issues         1. **Sin carátulas** (D-98): las portadas son el degradado
+                        con iniciales de M0. La tabla `artwork` no existe y el
+                        campo del contrato viaja a `null`. El MediaTicket se
+                        estrena con el audio.
+                     2. **Todo el catálogo está sin audio**: toda fila sale
+                        `not_available` y no hay contraste posible con una
+                        pista disponible hasta M13.
+                     3. **`unavailable` no se puede ver en pantalla**: exigiría
+                        sembrar un asset falso, o sea mentir en la pool. Se
+                        prueba en los tests.
+                     4. **La discografía es local, no completa**: D-08 pide la
+                        que dé la fuente de metadatos, y en M6 no hay ninguna.
+                        La forma de la respuesta sí es la definitiva.
+                     5. **Sin biblioteca privada**: `user_state` siempre en
+                        `false`; Follow y Save deshabilitados hasta M10.
+                     6. **`available_actions[]` siempre vacío**: los dos
+                        controles de descarga se ven apagados. `SERVED_ACTIONS`
+                        crece en M13 y M14.
+                     7. **Andamiaje en el cliente** para dibujar Download
+                        apagado: el contrato no distingue "no tienes permiso"
+                        (se oculta) de "este servidor aún no lo sirve". Lo
+                        retira M13.
+                     8. **Doble fuente en las pantallas de detalle** durante
+                        M6 (D-100): desde Catálogo, datos reales; desde Inicio,
+                        de ejemplo.
+                     9. **`title_normalized` sin consumidor** hasta M7/M11, y
+                        `isrc` siempre `NULL` (ADR-0001 §5 R1).
+                    10. **`compilation` se dibuja como "Album"**: el modelo de
+                        M0 no tiene ese tipo y no se rehace en M6 (§6.5).
+                    11. **La semilla y las pruebas en vivo comparten base con
+                        la de integración**: arrancar una API contra `melora_ci`
+                        crea un Owner y rompe las pruebas de Owner único hasta
+                        que ellas mismas lo borran. Hace falta una base aparte.
+```
+
+### El hallazgo que define este milestone
+
+**Un ajuste que el código lee y el despliegue no le pasa.** M6 añadió
+`MELORA_ENVIRONMENT` a `platform/config.py` y **no** a `docker-compose.yml`.
+Compose lee `.env` solo para sustituir dentro de su propio fichero, así que la
+variable no llegaba nunca al contenedor: para el proceso el entorno era siempre
+`production`, y `melora seed` -- que solo se registra en desarrollo -- no
+existía. La guarda hacía lo correcto con la información que tenía.
+
+Lo encontró el owner al intentar sembrar. Y al comprobar el resto aparecieron
+**trece más en el mismo estado**: todos los ajustes añadidos desde M1 -- TTL del
+access token, ventanas de refresco, límites de sesión, parámetros de Argon2,
+nombre del servidor, versión mínima de cliente -- documentados en el README y
+silenciosamente inconfigurables desde que se añadieron. No se notaba porque
+todos tienen valor por defecto en el código: **la configuración parecía existir
+y no existía**. `MELORA_ENVIRONMENT` fue el primero cuyo no-paso deja una
+función entera inalcanzable, y por eso salió a la luz.
+
+Lo vigila ahora **AT-9**: deriva los nombres de los dos módulos de ajustes y
+falla si el compose no pasa alguno.
+
+Dos cosas rotas arreglándolo, las dos encontradas ejecutando y no razonando:
+pasar los opcionales como `${VAR:-}` mandaba cadena vacía y el código la leía
+como valor presente (`api` en bucle de reinicio con "no es un entero válido");
+y levanté el stack sin `docker-compose.dev.yml`, que publica el puerto de
+PostgreSQL, y 200 pruebas de integración se cayeron -- con el mensaje del
+fixture nombrando la causa y el comando, porque **ya había pasado en M5**.
+
+### Nueve comprobaciones ciegas, tres de ellas aquí
+
+Este proyecto lleva nueve comprobaciones que aprobaban sin mirar nada. Las seis
+primeras fueron de M1 a M5. **Las tres de M6 las escribí yo, en la misma sesión
+en que cerré el milestone cuya lección era justo esa:**
+
+1. **AT-8 de comportamiento**: sustituía `normalization.normalize_title` en
+   tiempo de ejecución y pasaba con el acoplamiento puesto, porque `variant.py`
+   ya había copiado la referencia a su propio espacio de módulo.
+2. **AT-8 estática, primera versión**: recorría solo `ast.Name` e
+   `ast.ImportFrom`, así que `import ... as n` + `n.normalize_title(...)` la
+   burlaba entera. La encontraron **por separado** la revisión de código y la
+   auditoría de seguridad.
+3. **La prueba de registro de rutas**: filtraba por `isinstance(route,
+   APIRoute)` sobre `app.routes` y encontraba **cero rutas** -- en esta versión
+   de FastAPI los routers incluidos son `_IncludedRouter`. La prueba que iba a
+   demostrar que nada estaba ciego pasó su primera ejecución mirando una lista
+   vacía.
+
+La lección ya no es "escribe la comprobación". Es que **una comprobación nueva
+no cuenta hasta haberla ejecutado contra el fallo que dice cazar**, y que
+afirmar sobre un registro distinto del que recorre la comprobación real no
+demuestra nada sobre la comprobación real. Desde M6 las tres se verificaron
+rompiendo el código a propósito.
+
+### Hallazgos de la revisión de código
+
+| # | Qué estaba mal |
+|---|---|
+| R1 | **El cliente leía dos nombres inventados de `download_progress`.** No lanzaba: dejaba `progress_percent` y `speed_bytes_per_second` a `null`, que §10.7 define como valor legítimo. En M13 habría sido una barra indeterminada y sin velocidad en **todas** las descargas, con aspecto de limitación del proveedor. |
+| R2 | **`download_summary` derivaba la disponibilidad por segunda vez.** Los dos literales eran idénticos, pero la garantía de privacidad de D-83 se apoya en que el contador no tenga otra fuente que la fila. El día que M13 rellenara solo uno de los dos sitios, las filas dirían `downloading` y el contador `0`. |
+| R3 | `melora_app` con `SELECT` sobre `demo_catalog_row`: privilegio sin consumidor sobre el rol alcanzable desde HTTP. Lo encontraron las dos revisiones. |
+| R4 | La semilla imprimía `len(_TRACKS)` siempre: sembrar dos veces escribía cero filas y anunciaba "45 pistas" las dos veces. |
+| R5 | Un docstring dentro del fichero de la clave congelada decía que `version_label` pasa por `normalize_title`. Pasa por `normalize_v1`, y que **no** pase por la otra es lo que AT-8 protege. |
+| R6 | AT-8 demasiado estrecha (arriba). |
+
+### Hallazgos de la auditoría de seguridad
+
+Devolvió **"no verificado"**, no "aprobado", y por un motivo que había que
+respetar: **no ejecutó ni una prueba de concepto**. Las dos que le faltaban las
+ejecuté yo.
+
+| # | Qué |
+|---|---|
+| A | AT-8 burlable con alias de módulo (= R6). |
+| B | **Nada fijaba `normalize_v1`**, la función que no puede cambiar nunca. Los siete vectores de `variant_key` no ejercitaban **ninguna** entrada de la tabla de comillas, ni seis de siete de la de guiones, ni el colapso de espacios: borrar la tabla entera dejaba la batería en verde y cambiaba claves ya emitidas. Al escribir los pares congelados apareció un error real -- NFKC descompone `´` **antes** de que la tabla actúe, así que ese mapeo era código muerto. Comprobado sobre **todo Unicode**: NFKC también *produce* caracteres traducibles desde 8 puntos de código, así que una sola pasada deja hueco en un sentido o en el otro. Ahora corre a los dos lados. |
+| C | **Cinco de las nueve acciones fallaban abiertas.** Con permiso `None`, olvidarse de decidir y decidir eran indistinguibles y las dos emitían la acción; las cuatro de descarga fallaban cerradas. Ausente ahora no emite, y la guarda comprueba el **valor**, no solo que exista la clave. |
+| D | **El reset borraba filas que no creó**, por cascada (`album_track`, `track_artist`, y desde M13 `track_asset` dejando un `audio_asset` huérfano), y **no tiene guarda de entorno**. Contradecía algo que yo había escrito: "borra exactamente el lote y nada más". Verdad para las pistas, falso para las relaciones. Ahora se niega antes de borrar. |
+
+Residuo por diseño, escrito para que no se descubra: la guarda mira el **entorno
+declarado**, nunca el nombre de la base. `MELORA_ENVIRONMENT=development` con el
+DSN de producción siembra producción.
+
+### Lo que encontró el owner probando (2026-09-30)
+
+1. **El catálogo se pedía una sola vez por arranque.** Retiró la semilla, volvió
+   a entrar y seguía viendo los cuatro artistas; hacía falta cerrar y abrir la
+   app. La pantalla solo cargaba con el estado en `idle`, y ese estado vive en
+   un provider global que sobrevive a salir. **No había ninguna forma de ver un
+   catálogo que había cambiado**, en el milestone cuyo objetivo es enseñar datos
+   del servidor. No lo cazó ninguna prueba porque todas cargaban **una vez**;
+   ninguna cargaba dos veces con datos distintos, que es lo que hace un usuario
+   al salir y volver.
+2. **El contenido anterior se enseñaba como confirmado.** Al arreglar lo
+   anterior conservé la lista para no parpadear, sin decir que la estaba
+   recomprobando: con la API parada vio los artistas un par de segundos -- y
+   pulsables -- antes del error. Preguntó si debía ser así. Ahora la lista se
+   conserva **y se anuncia** con un indicador *Checking…*.
+3. **La entrada Catálogo estaba descrita solo para móvil.** El caso decía "entre
+   las filas" y en escritorio es un botón de cabecera; tuvo que preguntar si se
+   refería a eso. **Segunda vez** que un caso mío describe algo que no coincide
+   con lo que la app enseña, después de M5-E. Melora tiene dos shells
+   deliberadamente distintos: un caso que nombra un elemento tiene que decir su
+   forma en los dos.
+
+### Lo que encontré yo integrando
+
+Tres huecos del contrato que el trabajo de cliente destapó y que se arreglaron
+en el servidor, no rodeándolos en el cliente: la fila de artista no llevaba
+`artwork` mientras álbum y pista sí (asimetría que produce dos caminos de
+lectura para un concepto); el cuerpo del álbum no mandaba el **nombre** de su
+artista, así que el cliente lo deducía rebuscando en las pistas -- y eso deja la
+cabecera en blanco en un álbum sin pistas; y una fecha de publicación ausente se
+convertía en `year: 0`, que el hero pinta como si fuera un año. Los tres pasaban
+la batería sin que nada los mirara.

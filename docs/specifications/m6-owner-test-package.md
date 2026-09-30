@@ -1,11 +1,11 @@
 # M6 — Owner Test Package: el catálogo
 
-Fecha: 2026-09-28 · Estado: **LISTO PARA EJECUTAR** (2026-09-29)
+Fecha: 2026-09-28 · Estado: **COMPLETO** · **APROBADO (2026-09-30)**
 
 Antes de dártelo he cerrado los dos gates: la revisión de código encontró seis
 defectos y la auditoría de seguridad cuatro, y están todos resueltos
 (`docs/specifications/m6-catalog.md` §11 a §13). Verificado por mí:
-**548 pruebas de servidor, 621 de cliente, 3 en vivo**, analizador limpio.
+**552 pruebas de servidor, 627 de cliente, 3 en vivo**, analizador limpio.
 
 Formato de `docs/implementation-plan.md` §9, igual que los de M0 a M5.
 

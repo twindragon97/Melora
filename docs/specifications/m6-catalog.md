@@ -1,7 +1,7 @@
 # M6 — Catálogo: artista, álbum, pista
 
-Fecha: 2026-09-28 (revisiones cerradas el 2026-09-29) · Estado: **LISTO PARA
-PRUEBAS DEL OWNER** · §9 respondido por el owner el 2026-09-28 (D-98, D-99,
+Fecha: 2026-09-28 · Estado: **COMPLETO** · **APROBADO por el owner el
+2026-09-30** · §9 respondido por él el 2026-09-28 (D-98, D-99,
 D-100) · revisión de código y auditoría de seguridad cerradas: §11, §12 y §13
 
 Formato de `docs/implementation-plan.md` §9, igual que `m2-handshake.md`,
