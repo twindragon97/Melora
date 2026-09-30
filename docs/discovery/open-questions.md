@@ -1211,3 +1211,86 @@ encontró probando M5.
 **Consecuencia que se asume y se escribe en el Owner Test Package:** durante M6
 conviven dos fuentes detrás de las pantallas de detalle. Es la razón por la que
 los casos de prueba de M6 indican siempre **por dónde entrar**.
+
+## Preguntas abiertas nuevas, levantadas al especificar M5b (2026-09-30)
+
+Las tres salen del descubrimiento de M5b
+(`docs/specifications/m5b-security-foundations.md` §9). La primera no es nueva:
+ADR-0006 la dejó escrita y **pendiente de confirmación del owner** desde el
+2026-09-16, y `implementation-plan.md` §19 la marca como bloqueante de cerrar
+M5b.
+
+### D-101 · El *break-glass* del Owner se confirma y se construye en M5b (**resuelta el 2026-09-30**)
+
+**El problema.** Si el Owner pierde el acceso, no hay nadie por encima que
+pueda autorizarle un reset. Los otros dos flujos de recuperación de D-88 se
+apoyan en alguien con más autoridad —un usuario con `users.manage` para un
+Listener, el Owner para un Admin—, y ahí se acaba la cadena.
+
+**El diseño, tal y como ADR-0006 lo dejó escrito y el owner lo confirma:**
+
+- lo ejecuta **el operador en el host**, con acceso al servidor y al keyring;
+- **nunca se expone por la API**, y el contrato de ADR-0011 no lo insinúa;
+- es de **un solo uso**;
+- exige **confirmación explícita**;
+- queda **auditado** con actor `system` y marca `break_glass`.
+
+**No contradice D-06:** el `.env` sigue sin poder resetear al Owner. Esto es
+una acción de operador separada, explícita y con rastro.
+
+**Decisión del owner (2026-09-30): confirmado, y se construye en M5b.** No se
+difiere a M25. El motivo es que la alternativa vigente ya existe y es peor: el
+Owner Test Package de M3 documenta borrar a mano la fila del Owner y reiniciar
+para que el `.env` lo recree. Funciona, pero **no deja rastro de nada** y
+depende de que el `.env` conserve la contraseña. Construirlo ahora sustituye un
+borrado silencioso por un procedimiento explícito y auditado, y de paso
+desbloquea el cierre de M5b sin desviaciones.
+
+**Caso límite que lo hace imprescindible más adelante** (ADR-0006): si tras una
+restauración el **único Owner** queda en `CREDENTIAL_RESET_REQUIRED`, el
+break-glass es la única vía de entrada. Por eso no puede depender de una sesión
+previa ni de un endpoint autenticado.
+
+### D-102 · M5b **escribe** el journal; M25 lo reaplica (**resuelta el 2026-09-30**)
+
+**El conflicto.** `implementation-plan.md` §6 dice que `Delete User` no puede
+existir antes de "auditoría, tombstone, Security Reconciliation Journal,
+seudonimización **y reconciliación**". Esa frase junta dos cosas con urgencias
+distintas:
+
+- **Escribir** el journal no puede esperar: cada cambio de seguridad que ocurra
+  entre hoy y M25 y no quede registrado **no se puede rellenar hacia atrás**.
+- **Reaplicarlo** solo ocurre al restaurar un backup, y la restauración es
+  **M25**.
+
+**Decisión del owner (2026-09-30): M5b construye la escritura; M25 construye la
+reaplicación.**
+
+El motivo es el que M6 acaba de dejar caro: la reconciliación es de lo más
+intrincado del proyecto —determinista, idempotente, con invariante de
+exactamente un Owner durante toda su ejecución— y construirla ahora significa
+escribirla **sin ninguna forma de ejercitarla de punta a punta**, porque no hay
+restauración que la dispare. Código sin quien lo ejercite es exactamente lo que
+este proyecto lleva pagando caro.
+
+**Lectura más estrecha que la frase del plan, y se anota como tal.** Lo que la
+frase protege de verdad —que `Delete User` no ocurra sin rastro ni sin
+seudonimización— queda cubierto: tombstone, `pseudonymize_audit` y la escritura
+del journal entran en M5b. Lo único que se mueve a M25 es reaplicar lo escrito.
+
+### D-103 · Retención de la auditoría: 730 días, mínimo duro 180 (**resuelta el 2026-09-30**)
+
+ADR-0006 §13.5 propuso estos valores y los dejó "pendientes de calibración"
+("Qué queda abierto" 7).
+
+**Decisión del owner (2026-09-30): se confirman tal cual.** Dos años de
+historial en un servidor doméstico no supone espacio apreciable, y el mínimo
+duro impide que un administrador futuro acorte la retención por debajo de medio
+año.
+
+**Lo que el mínimo no hace falta que haga, porque ya lo hace otra regla:**
+acortar la retención **nunca acorta la vida de las entradas ya escritas**. Cada
+entrada guarda `retention_days_at_insert` y caduca con
+`max(retention_days_at_insert, audit.retention_days)`. Esa es la regla que
+impide usar el ajuste como borrador de rastro reciente; el mínimo duro es la
+segunda línea, no la primera.

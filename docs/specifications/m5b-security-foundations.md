@@ -1,6 +1,7 @@
 # M5b — Bases de seguridad: auditoría, tombstones, journal y seudonimización
 
-Fecha: 2026-09-30 · Estado: **ALCANCE PROPUESTO — §9 pendiente del owner**
+Fecha: 2026-09-30 · Estado: **ALCANCE CONFIRMADO** · §9 respondido por el owner
+el 2026-09-30 (D-101, D-102, D-103)
 
 Formato de `docs/implementation-plan.md` §9.
 
@@ -224,9 +225,12 @@ borra lo ya escrito. Nada de eso necesita interfaz.
 
 ---
 
-## 9. Preguntas para el owner
+## 9. Preguntas para el owner — **respondidas el 2026-09-30**
 
-### P1 — El *break-glass* del Owner
+Las tres se registran en `docs/discovery/open-questions.md` como **D-101**,
+**D-102** y **D-103**. El owner aceptó las tres recomendaciones.
+
+### P1 — El *break-glass* del Owner · **Respuesta: A (D-101)**
 
 ADR-0006 lo diseñó y lo dejó **"pendiente de confirmación del owner"**, y
 `implementation-plan.md` dice que **bloquea cerrar M5b**. Es el procedimiento
@@ -251,7 +255,7 @@ solo uso**; exige **confirmación explícita**; y queda **auditado** con actor
 Recomiendo **A**: es una tarde de trabajo, y la alternativa que tienes hoy es
 un borrado a mano sin rastro.
 
-### P2 — ¿M5b construye también la reconciliación tras restaurar?
+### P2 — ¿M5b construye también la reconciliación tras restaurar? · **Respuesta: A (D-102)**
 
 El plan dice que `Delete User` no puede existir antes de "auditoría, tombstone,
 Security Reconciliation Journal, seudonimización **y reconciliación**".
@@ -274,7 +278,7 @@ Mi lectura es que esa frase mezcla dos cosas con urgencias distintas:
 Recomiendo **A**, y lo digo sabiendo que es una lectura más estrecha que la
 frase del plan.
 
-### P3 — Los valores de retención de la auditoría
+### P3 — Los valores de retención de la auditoría · **Respuesta: A (D-103)**
 
 ADR-0006 §13.5 propone **730 días** por defecto y un **mínimo duro de 180**, y
 los deja "pendientes de calibración". Es tu instancia y es tu rastro.
