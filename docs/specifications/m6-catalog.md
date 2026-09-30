@@ -679,3 +679,20 @@ que preguntar si se refería a eso. Segunda vez que un caso mío describe algo
 que no coincide con lo que la app enseña, después de M5-E. Melora tiene dos
 shells deliberadamente distintos: un caso que nombra un elemento de interfaz
 tiene que decir su forma en los dos.
+
+**El contenido anterior se enseñaba como si estuviera confirmado.** Probando
+M6-F con la API parada, el owner vio los cuatro artistas un par de segundos y
+luego el error, y preguntó si debía ser así. No: el arreglo del refresco
+conservaba lo visible para no parpadear, pero sin decir que lo estaba
+recomprobando -- y durante esos segundos esos artistas eran pulsables.
+
+La respuesta no era volver a vaciar la pantalla en cada entrada, que parpadea
+con el esqueleto cada vez que vuelves de un artista. Ahora la lista se conserva
+**y se anuncia**: un indicador **Checking…** junto al título mientras la
+petición está en vuelo, en los dos shells. Es la diferencia entre enseñar datos
+sin confirmar y enseñarlos diciendo que no están confirmados.
+
+Al implementarlo rompí el layout de escritorio envolviendo la cabecera en un
+: su primer hijo es un , que no puede vivir dentro de un ancho
+sin acotar. **Lo cazó la prueba de rutas**, que construye cada pantalla -- la
+misma prueba que en su día solo comprobaba que no lanzara.

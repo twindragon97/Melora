@@ -377,4 +377,110 @@ void main() {
       expect(state.artistListError, CatalogErrorCode.unavailable);
     });
   });
+
+  group('aviso de recomprobación (owner, 2026-09-30)', () {
+    test('refrescar con artistas en pantalla marca isRefreshingArtists', () async {
+      // Con la API parada, el owner vio los cuatro artistas un par de segundos
+      // y luego el error, y preguntó si debía ser así. No: conservar lo
+      // anterior evita el parpadeo, pero sin avisar lo presenta como
+      // confirmado. La bandera es lo que deja a la pantalla decir la verdad.
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
+            ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            ),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      expect(
+        container.read(serverCatalogControllerProvider).isRefreshingArtists,
+        isFalse,
+      );
+
+      final List<bool> vistos = <bool>[];
+      container.listen(serverCatalogControllerProvider, (previous, next) {
+        vistos.add(next.isRefreshingArtists);
+      });
+
+      await controller.loadArtists();
+
+      expect(vistos, contains(true), reason: 'tiene que anunciarse en vuelo');
+      expect(
+        container.read(serverCatalogControllerProvider).isRefreshingArtists,
+        isFalse,
+        reason: 'y apagarse al terminar',
+      );
+    });
+
+    test('la primera carga no se marca como recomprobación', () async {
+      // Sin artistas en pantalla no hay nada que presentar como confirmado:
+      // ahí el estado correcto es `loading`, no "comprobando".
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
+            ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            ),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final List<bool> vistos = <bool>[];
+      container.listen(serverCatalogControllerProvider, (previous, next) {
+        vistos.add(next.isRefreshingArtists);
+      });
+
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtists();
+
+      expect(vistos, isNot(contains(true)));
+    });
+
+    test('un refresco fallido apaga el aviso', () async {
+      int llamadas = 0;
+      final ProviderContainer container = _containerWith(
+        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
+          llamadas += 1;
+          if (llamadas == 1) {
+            return ArtistListSuccess(
+              ArtistListResponse(
+                items: <ArtistSummaryResponse>[buildArtistSummary()],
+                nextCursor: null,
+              ),
+            );
+          }
+          return const ArtistListFailure(CatalogErrorCode.unavailable);
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtists();
+      await controller.loadArtists();
+
+      final ServerCatalogState state = container.read(
+        serverCatalogControllerProvider,
+      );
+      expect(state.artistListStatus, CatalogListStatus.error);
+      expect(
+        state.isRefreshingArtists,
+        isFalse,
+        reason: 'un aviso de "comprobando" que no se apaga es peor que ninguno',
+      );
+    });
+  });
 }

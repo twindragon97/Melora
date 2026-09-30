@@ -225,6 +225,7 @@ class ServerCatalogState {
     required this.artists,
     required this.artistListCursor,
     required this.isLoadingMoreArtists,
+    required this.isRefreshingArtists,
     required this.artistListError,
     required this.artistDetailStatus,
     this.artistDetailArtist,
@@ -241,6 +242,7 @@ class ServerCatalogState {
       artists = const <Artist>[],
       artistListCursor = null,
       isLoadingMoreArtists = false,
+      isRefreshingArtists = false,
       artistListError = null,
       artistDetailStatus = CatalogDetailStatus.idle,
       artistDetailArtist = null,
@@ -255,6 +257,16 @@ class ServerCatalogState {
   final List<Artist> artists;
   final String? artistListCursor;
   final bool isLoadingMoreArtists;
+
+  /// Hay una recarga en vuelo **con artistas ya visibles en pantalla**.
+  ///
+  /// Distinto de `artistListStatus == loading`, que significa "no hay nada que
+  /// enseñar todavía". Existe porque mantener el contenido anterior mientras se
+  /// refresca evita el parpadeo, pero **presenta como confirmado algo que aún
+  /// no lo está**: con la API parada, el owner vio los cuatro artistas un par
+  /// de segundos y después el error (2026-09-30). La respuesta no es volver a
+  /// parpadear, es que la pantalla pueda decir que está comprobando.
+  final bool isRefreshingArtists;
   final CatalogErrorCode? artistListError;
 
   final CatalogDetailStatus artistDetailStatus;
@@ -273,6 +285,7 @@ class ServerCatalogState {
     String? artistListCursor,
     bool clearArtistListCursor = false,
     bool? isLoadingMoreArtists,
+    bool? isRefreshingArtists,
     CatalogErrorCode? artistListError,
     bool clearArtistListError = false,
     CatalogDetailStatus? artistDetailStatus,
@@ -293,6 +306,7 @@ class ServerCatalogState {
           ? null
           : (artistListCursor ?? this.artistListCursor),
       isLoadingMoreArtists: isLoadingMoreArtists ?? this.isLoadingMoreArtists,
+      isRefreshingArtists: isRefreshingArtists ?? this.isRefreshingArtists,
       artistListError: clearArtistListError
           ? null
           : (artistListError ?? this.artistListError),
@@ -321,6 +335,7 @@ class ServerCatalogState {
         _listEquals(other.artists, artists) &&
         other.artistListCursor == artistListCursor &&
         other.isLoadingMoreArtists == isLoadingMoreArtists &&
+        other.isRefreshingArtists == isRefreshingArtists &&
         other.artistListError == artistListError &&
         other.artistDetailStatus == artistDetailStatus &&
         other.artistDetailArtist == artistDetailArtist &&
@@ -338,6 +353,7 @@ class ServerCatalogState {
     Object.hashAll(artists),
     artistListCursor,
     isLoadingMoreArtists,
+    isRefreshingArtists,
     artistListError,
     artistDetailStatus,
     artistDetailArtist,
@@ -409,6 +425,10 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
         artistListStatus: CatalogListStatus.loading,
         clearArtistListError: true,
       );
+    } else {
+      // Se conserva lo visible **y se anuncia** que se está comprobando. Sin
+      // el aviso, los artistas de antes se leen como recién confirmados.
+      state = state.copyWith(isRefreshingArtists: true);
     }
 
     final ArtistListResult result = await ref
@@ -428,11 +448,13 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           artistListCursor: response.nextCursor,
           clearArtistListCursor: response.nextCursor == null,
           clearArtistListError: true,
+          isRefreshingArtists: false,
         );
       case ArtistListFailure(:final code):
         state = state.copyWith(
           artistListStatus: CatalogListStatus.error,
           artistListError: code,
+          isRefreshingArtists: false,
         );
     }
   }

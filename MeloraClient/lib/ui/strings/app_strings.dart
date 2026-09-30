@@ -477,6 +477,11 @@ abstract final class AppStrings {
       'The server is unavailable right now. Try again later';
   static const String catalogLoadMore = 'Load more';
 
+  /// Mientras se recomprueba el catálogo con artistas ya en pantalla
+  /// (M6, hallazgo del owner del 2026-09-30): conservar lo anterior evita
+  /// el parpadeo, pero sin decirlo lo presenta como confirmado.
+  static const String catalogRefreshing = 'Checking...';
+
   /// M6 §6.3: los dos botones de dato privado del hero, deshabilitados sobre
   /// una entidad real hasta M10 -- escriben en la biblioteca simulada, y
   /// sobre un id real eso sería un id de verdad en un almacén de mentira.

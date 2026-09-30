@@ -99,7 +99,14 @@ class _CatalogArtistListScreenState
     if (isDesktop) {
       return DesktopPage(
         children: <Widget>[
-          const DesktopPageTitle(title: AppStrings.catalogTitle),
+          // Con `trailing`, el hueco que la propia cabecera de escritorio ya
+          // tiene para esto. Envolverla en otro `Row` rompía el layout: su
+          // primer hijo es un `Expanded`, que no puede vivir dentro de un
+          // ancho sin acotar.
+          DesktopPageTitle(
+            title: AppStrings.catalogTitle,
+            trailing: state.isRefreshingArtists ? const _RefreshingHint() : null,
+          ),
           body,
         ],
       );
@@ -126,6 +133,10 @@ class _CatalogArtistListScreenState
                     AppStrings.catalogTitle,
                     style: AppTypography.screenTitle(MeloraShell.mobile),
                   ),
+                  if (state.isRefreshingArtists) ...<Widget>[
+                    const SizedBox(width: 12),
+                    const _RefreshingHint(),
+                  ],
                 ],
               ),
               const SizedBox(height: 22),
@@ -216,6 +227,43 @@ class _ArtistGrid extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+
+/// "Comprobando..." mientras se refresca con artistas ya en pantalla.
+///
+/// Mantener el contenido anterior evita el parpadeo, pero sin este aviso lo
+/// presenta como confirmado: con la API parada, el owner vio los cuatro
+/// artistas un par de segundos y luego el error (2026-09-30), y preguntó -- con
+/// razón -- si eso debía funcionar así. Con el aviso, lo que se ve es "esto es
+/// lo que tenía, lo estoy comprobando", que es la verdad.
+class _RefreshingHint extends StatelessWidget {
+  const _RefreshingHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const SizedBox(
+          width: 13,
+          height: 13,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          AppStrings.catalogRefreshing,
+          style: AppTypography.chip.copyWith(
+            fontSize: 12,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
     );
   }
 }

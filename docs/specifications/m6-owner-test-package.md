@@ -309,9 +309,21 @@ y sembrar otra vez lo devuelve idéntico.
 1. Entra en Biblioteca → Catálogo y comprueba que ves los 4 artistas.
 2. Sin cerrar la app, para la API: `docker compose stop api`.
 3. Sal de Catálogo y vuelve a entrar.
-   → Ahora sale un mensaje de que **el servidor no está disponible**, con
-   opción de reintentar. Es un mensaje distinto del de "no hay catálogo" del
-   caso M6-E: uno es transitorio y el otro no.
+   → Primero ves **los artistas que ya tenías**, con un **Checking…** al lado
+   del título: la app conserva lo último que sabía mientras vuelve a
+   preguntar, y te dice que lo está comprobando en vez de dártelo por bueno.
+   → Cuando la petición falla, esos artistas **desaparecen** y sale el mensaje
+   de que **el servidor no está disponible**, con opción de reintentar. Es un
+   mensaje distinto del de "no hay catálogo" del caso M6-E: uno es transitorio
+   y el otro no.
+
+   > **Por qué se ve así, y no en blanco desde el principio (2026-09-30).** El
+   > owner vio el contenido un par de segundos antes del error y preguntó si
+   > debía funcionar así. La primera versión conservaba lo anterior **sin**
+   > avisar, y eso presentaba como confirmado algo que no lo estaba. La
+   > respuesta no era volver a vaciar la pantalla en cada entrada -- eso
+   > parpadea con el esqueleto de carga cada vez que vuelves de un artista --,
+   > sino decir la verdad: esto es lo que tenía, lo estoy comprobando.
 4. Ve a **Inicio**.
    → Sigue enseñando sus tarjetas de siempre, porque son datos de ejemplo y no
    dependen del servidor. **Esa diferencia es la prueba**: si el catálogo
