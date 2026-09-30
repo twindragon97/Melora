@@ -138,6 +138,14 @@ catálogo sale del servidor y no del código, y que la semilla es reversible.
 
 ### M6-A · La entrada Catálogo lista los artistas del servidor
 
+> **Corregido el 2026-09-30.** El paso 1 decía solo *"entre las filas"*, que
+> es la forma de **móvil**, y el owner estaba en escritorio, donde es un botón
+> de la cabecera. Tuvo que preguntar si se refería a eso. Es la segunda vez que
+> un caso mío describe algo que no coincide con lo que la app enseña -- la
+> primera fue M5-E, que afirmaba que la app mostraba el rol del usuario y no lo
+> mostraba. Melora tiene dos shells deliberadamente distintos, así que un caso
+> que nombra un elemento de interfaz **tiene que decir su forma en los dos**.
+
 | Campo | Contenido |
 |---|---|
 | `Test ID` | M6-A |
@@ -148,8 +156,11 @@ catálogo sale del servidor y no del código, y que la semilla es reversible.
 **Steps y Expected:**
 
 1. Abre **Biblioteca**.
-   → Entre las filas aparece **Catálogo**, con su icono y su subtítulo.
-2. Toca **Catálogo**.
+   → Aparece la entrada **Catalogue**, y **su forma depende del shell**:
+   en **escritorio** es un botón con borde en la cabecera, a la izquierda de
+   *Only yours*; en **móvil** es una fila más de la lista, con su icono y su
+   subtítulo. Las dos llevan al mismo sitio.
+2. Pulsa **Catalogue**.
    → Se abre una pantalla titulada **Catalogue** con **4 artistas**, en
    círculos, ordenados por nombre: **Coral Static**, **Iron Larkspur**,
    **Midnight Ferris** y **Nebula Choir**.
@@ -183,9 +194,10 @@ los de ejemplo.
    → Hay una sección **Albums** con sus álbumes. **No** hay sección
    "Similar artists": no existe ninguna fuente real de similitud todavía, así
    que la sección no se dibuja en vez de salir vacía.
-4. Mira el botón de seguir del hero.
+4. Mira el botón de seguir del hero (el del icono de persona).
    → Se ve, y está **deshabilitado**. Seguir a un artista es un dato privado
-   tuyo y su milestone es M10 (D-99).
+   tuyo y su milestone es M10 (D-99). En escritorio, el ratón encima te dice
+   el motivo.
 
 `Pass criteria`: los tres puntos de arriba, y ninguna cifra o sección que no
 tenga dato real detrás.
@@ -208,13 +220,18 @@ tenga dato real detrás.
    **EP**) y debajo **"Artista · Año · N songs · M min"**.
 2. Mira la lista de canciones.
    → Salen todas, con su título y su duración, en el orden del disco.
-3. Mira el control de descarga de una canción cualquiera.
+3. Mira el control de descarga de una canción cualquiera. En **escritorio**
+   está en la última columna de la tabla; en **móvil**, a la derecha de la
+   fila.
    → Se ve la píldora **Download**, **apagada**. No se puede pulsar. La
    descarga es M13.
 4. Mira el botón **Download all** de la cabecera.
-   → Se ve y está **deshabilitado**. La descarga masiva es M14.
-5. Mira el botón de guardar álbum.
+   → Se ve y está **deshabilitado**. La descarga masiva es M14. En
+   escritorio, si dejas el ratón encima, te dice por qué.
+5. Mira el botón de guardar álbum, el del icono de biblioteca en la
+   cabecera.
    → Se ve y está **deshabilitado**. Guardar es un dato privado tuyo, M10.
+   Igual que el anterior: en escritorio el motivo sale al pasar el ratón.
 6. Pulsa **Play**.
    → Aparece un aviso de que no hay nada que reproducir todavía. **Esto es
    correcto**: ninguna pista tiene audio, y reproducir no descarga (D-09). No
