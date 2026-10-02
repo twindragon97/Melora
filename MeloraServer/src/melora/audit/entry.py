@@ -74,6 +74,7 @@ class AuditAction(StrEnum):
     AUDIT_RETENTION_PURGED = "audit.retention.purged"
     AUTH_SESSION_REVOKED = "auth.session.revoked"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
+    SETTINGS_AUDIT_RETENTION_CHANGED = "settings.audit_retention.changed"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
 
@@ -98,6 +99,7 @@ class AuditResourceType(StrEnum):
     """
 
     SESSION = "session"
+    SETTING = "setting"
 
 
 class PersonalField(StrEnum):
@@ -130,6 +132,8 @@ class SummaryKey(StrEnum):
     DELETED_COUNT = "deleted_count"
     OLDEST_OCCURRED_AT = "oldest_occurred_at"
     NEWEST_OCCURRED_AT = "newest_occurred_at"
+    RETENTION_DAYS_BEFORE = "retention_days_before"
+    RETENTION_DAYS_AFTER = "retention_days_after"
 
 
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
@@ -216,6 +220,19 @@ class ChangeSummary:
         return cls(facts=((SummaryKey.AFFECTED_USER_COUNT, count),))
 
     @classmethod
+    def retention_days_changed(cls, before: int, after: int) -> ChangeSummary:
+        """Un ajuste de instancia, no un dato personal: se registra el valor, no
+        solo el hecho. Es lo que permite reconstruir quién acortó la retención y
+        desde cuánto.
+        """
+        return cls(
+            facts=(
+                (SummaryKey.RETENTION_DAYS_BEFORE, before),
+                (SummaryKey.RETENTION_DAYS_AFTER, after),
+            )
+        )
+
+    @classmethod
     def purge(cls, deleted_count: int, oldest: datetime, newest: datetime) -> ChangeSummary:
         return cls(
             facts=(
@@ -273,10 +290,12 @@ class AuditTargetUser:
 class AuditResource:
     """`resource_type` y `resource_id` de §13.1. El id es opcional: una acción
     sobre un conjunto de recursos (todas las sesiones de alguien) no tiene uno.
+    Una sesión se identifica por `UUID`; un ajuste de instancia, por su nombre
+    estable (`audit.retention_days`), que no es un dato personal.
     """
 
     type: AuditResourceType
-    id: UUID | None = None
+    id: UUID | str | None = None
 
 
 @dataclass(frozen=True, slots=True)

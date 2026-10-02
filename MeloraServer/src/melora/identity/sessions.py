@@ -55,7 +55,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.entry import (
     AuditAction,
-    AuditActor,
     AuditEntry,
     AuditOutcome,
     AuditResource,
@@ -63,8 +62,8 @@ from melora.audit.entry import (
     ChangeSummary,
     SessionRevokeScope,
 )
+from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.store import best_effort_audit, record
-from melora.identity.permissions import Role
 from melora.platform.errors import DatabaseUnavailableError
 
 # Conjunto cerrado de `revoke_reason` (§6.3). Columna interna: no se expone
@@ -142,8 +141,6 @@ _SELECT_SESSION_OWNERSHIP_SQL = text(
 )
 
 # La instantánea del actor de §13.1 (`actor_display_name`, `actor_role_at_time`).
-_SELECT_ACTOR_SNAPSHOT_SQL = text("SELECT display_name, role FROM app_user WHERE id = :user_id")
-
 _REVOKE_SESSION_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
     "WHERE id = :session_id AND revoked_at IS NULL"
@@ -191,20 +188,6 @@ async def _revoke_session_and_family(
     return revoked_session.rowcount > 0
 
 
-async def _load_actor(
-    connection: AsyncConnection, *, user_id: UUID, session_id: UUID
-) -> AuditActor:
-    snapshot = (
-        await connection.execute(_SELECT_ACTOR_SNAPSHOT_SQL, {"user_id": user_id})
-    ).mappings().one()
-    return AuditActor.user(
-        user_id=user_id,
-        display_name=snapshot["display_name"],
-        role=Role(snapshot["role"]),
-        session_id=session_id,
-    )
-
-
 async def _audit_user_revocation(
     connection: AsyncConnection,
     *,
@@ -218,7 +201,7 @@ async def _audit_user_revocation(
     `audit/store.py`: cerrar una sesión no falla porque falle su rastro.
     """
     async with best_effort_audit(connection, AuditAction.AUTH_SESSION_REVOKED):
-        actor = await _load_actor(
+        actor = await load_audit_actor(
             connection, user_id=user_id, session_id=requester_session_id
         )
         await record(

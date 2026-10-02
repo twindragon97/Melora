@@ -55,7 +55,7 @@ SESSION_REVOKED = "auth.session_revoked"
 
 _SELECT_SESSION_BY_ACCESS_TOKEN_SQL = text(
     "SELECT s.id AS session_id, s.user_id, s.access_token_expires_at, "
-    "s.revoked_at, s.expires_at, s.remember_device, u.role, u.status "
+    "s.revoked_at, s.expires_at, s.remember_device, s.reauth_at, u.role, u.status "
     "FROM session s JOIN app_user u ON u.id = s.user_id "
     "WHERE s.access_token_hash = :access_token_hash"
 )
@@ -82,6 +82,9 @@ class AuthenticatedSession:
     session_id: UUID
     role: str
     remember_device: bool
+    #: Cuándo introdujo la contraseña por última vez (`POST /auth/reauth`);
+    #: `None` si nunca. Solo lo lee la guarda de operaciones críticas.
+    reauth_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +159,7 @@ class SessionValidator:
             session_id=row["session_id"],
             role=row["role"],
             remember_device=row["remember_device"],
+            reauth_at=row["reauth_at"],
         )
 
     async def touch_last_seen(self, session_id: UUID) -> None:

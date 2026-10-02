@@ -34,6 +34,7 @@ from melora.interfaces.http.authentication import (
     SessionValidationUnavailableError,
 )
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.recent_reauth import REAUTH_REQUIRED, RecentReauthRequiredError
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.interfaces.http.routes.server import API_VERSION
@@ -225,6 +226,24 @@ async def _handle_permission_denied(
     )
 
 
+async def _handle_recent_reauth_required(
+    request: Request, exc: RecentReauthRequiredError
+) -> Response:
+    """ADR-0006 §8: la sesión y el permiso valen, pero la contraseña no es reciente.
+
+    El cliente debe pedirla otra vez (`POST /auth/reauth`) **sin** cerrar la
+    sesión, por eso no es `401` ni comparte `code` con `auth.permission_denied`.
+    El texto no dice cuánto hace de la última reautenticación ni el límite.
+    """
+    return problem_response(
+        status_code=403,
+        title="Reautenticación necesaria",
+        code=REAUTH_REQUIRED,
+        detail="Esta operación exige confirmar tu contraseña de nuevo.",
+        request_id=_request_id(request),
+    )
+
+
 async def _handle_session_validation_unavailable(
     request: Request, exc: SessionValidationUnavailableError
 ) -> Response:
@@ -301,6 +320,7 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(SessionAuthenticationError, _handle_session_authentication_error)
     app.add_exception_handler(PermissionDeniedError, _handle_permission_denied)
+    app.add_exception_handler(RecentReauthRequiredError, _handle_recent_reauth_required)
     app.add_exception_handler(
         PermissionCheckUnavailableError, _handle_permission_check_unavailable
     )

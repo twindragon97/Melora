@@ -9,7 +9,9 @@ Los routers son `/healthz`, el handshake público `GET /api/v1/server`
 (`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`,
 `GET /api/v1/albums/{album_id}`, `routes/catalog.py`) y, desde M5b §6 paso 8,
 `GET /api/v1/admin/audit` (`routes/admin_audit.py`), la primera ruta que exige
-un permiso real (`audit.read`). Los tres primeros
+un permiso real (`audit.read`), y, desde el paso 7, `POST /api/v1/auth/reauth`
+(`routes/reauth.py`) y el ajuste de retención de la auditoría
+(`routes/admin_settings.py`), la primera operación crítica. Los tres primeros
 están en la lista pública cerrada y no exigen sesión; todos los demás sí --
 AT-6 (`session_enforcement.py`) falla la build si a alguno se le olvida
 `require_session`. AT-1..AT-3 (confinamiento de importaciones) están en
@@ -38,10 +40,12 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.audit.reading import AuditReader
+from melora.audit.retention_setting import AuditRetentionSetting
 from melora.catalog.queries import CatalogStore
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
+from melora.identity.reauth import ReauthService
 from melora.identity.refresh import RefreshService
 from melora.identity.session_validation import SessionValidator
 from melora.identity.sessions import SessionService
@@ -55,6 +59,8 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
+from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
+from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
@@ -95,6 +101,13 @@ _HEALTHZ_RATE_LIMIT = RateLimitRule(method="GET", path="/healthz", limit_per_min
 _LOGIN_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/login", limit_per_minute=5
 )
+# M5b §4: como el login, 5/min por IP. Además hay 5/min **por usuario**
+# (`routes/reauth.py`): quien ya tiene un token robado puede cambiar de IP, y lo
+# que se protege aquí es la contraseña de esa cuenta.
+_REAUTH_RATE_LIMIT = RateLimitRule(
+    method="POST", path="/api/v1/auth/reauth", limit_per_minute=5
+)
+_REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
 # `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
 # segundo contador, cambiar de prefijo en cada petición saltaría el límite
@@ -115,9 +128,10 @@ _REFRESH_RATE_LIMIT = RateLimitRule(
 _SESSION_MUTATION_RATE_LIMIT_PER_MINUTE = 30
 
 
-def _build_login_service(engine: AsyncEngine) -> LoginService:
-    """Construye el `LoginService` de este proceso, con su propio hasher de
-    Argon2id (mismo semáforo de concurrencia para todo el proceso).
+def _build_login_service(engine: AsyncEngine, hasher: Argon2PasswordHasher) -> LoginService:
+    """Construye el `LoginService` de este proceso. El hasher de Argon2id lo
+    comparte con `ReauthService` (mismo semáforo de concurrencia para todo el
+    proceso: verificar es tan caro en un sitio como en el otro).
 
     Comparte `engine` con `_build_session_validator` (M4): las dos hablan con
     las mismas tablas bajo el mismo rol `melora_app`, y un solo motor por
@@ -132,7 +146,6 @@ def _build_login_service(engine: AsyncEngine) -> LoginService:
     emitido por el login y el que emite una rotación posterior calculen la
     caducidad de la sesión con la misma fórmula.
     """
-    hasher = Argon2PasswordHasher(load_password_hashing_settings())
     access_token_settings = load_access_token_settings()
     refresh_token_settings = load_refresh_token_settings()
     session_lifetime_settings = load_session_lifetime_settings()
@@ -219,7 +232,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # `melora_app` (login, validación de sesión): ver el docstring de
     # `_build_login_service`.
     app_engine = create_app_engine(settings or load_settings())
-    login_service = _build_login_service(app_engine)
+    password_hasher = Argon2PasswordHasher(load_password_hashing_settings())
+    login_service = _build_login_service(app_engine, password_hasher)
+    reauth_service = ReauthService(engine=app_engine, hasher=password_hasher)
     session_validator = _build_session_validator(app_engine)
     refresh_service = _build_refresh_service(app_engine)
     session_service = _build_session_service(app_engine)
@@ -232,6 +247,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # `melora_app` tiene `SELECT` sobre `audit_event` (migración 0007) y este
     # servicio no hace nada más con ella que leerla.
     audit_reader = AuditReader(app_engine)
+    # `melora_app` tiene `SELECT` y `UPDATE (retention_days)` sobre
+    # `audit_retention_setting` (migración 0007), y nada más sobre ella.
+    audit_retention_setting = AuditRetentionSetting(app_engine)
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
     # no tiene nada específico de refresh salvo el nombre): aquí la clave es
@@ -241,11 +259,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit_per_minute=_SESSION_MUTATION_RATE_LIMIT_PER_MINUTE
     )
     app.include_router(build_auth_router(login_service))
+    app.include_router(
+        build_reauth_router(
+            reauth_service,
+            RefreshSessionRateLimiter(limit_per_minute=_REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
     app.include_router(build_catalog_router(catalog_store))
     app.include_router(build_admin_audit_router(audit_reader))
+    app.include_router(build_admin_settings_router(audit_retention_setting))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.
@@ -276,6 +301,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _HANDSHAKE_RATE_LIMIT,
             _HEALTHZ_RATE_LIMIT,
             _LOGIN_RATE_LIMIT,
+            _REAUTH_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
         ),
     )

@@ -21,12 +21,15 @@ obliga a una tabla de traducción entre ellos, y una tabla de traducción de
 permisos es donde se cuelan los fallos de autorización. Con cuatro rutas el
 cambio costaba una tarde.
 
-Ahora hay exactamente dos formas de declarar, y **las dos declaran y exigen a
+Ahora hay exactamente tres formas de declarar, y **las dos declaran y exigen a
 la vez**:
 
 - `requires_permission(Permission.X)` — declara `X` **y** añade la
   dependencia que comprueba `X`. Salen de la misma llamada, así que no se
   pueden desincronizar.
+- `requires_recent_reauth(Permission.X)` — lo mismo que la anterior y, además,
+  exige una contraseña introducida hace 5 minutos o menos (ADR-0006 §8). Es la
+  forma de toda operación crítica; ver `recent_reauth.py` para la escalera.
 - `requires_session_only()` — basta con estar autenticado. Es el caso de la
   autogestión de sesiones y de `/me/bootstrap`: gestionar **lo tuyo** no es
   ninguno de los 25 permisos del catálogo, y no debe serlo.
@@ -48,6 +51,7 @@ from fastapi import Depends
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.authorization import require_permission
+from melora.interfaces.http.recent_reauth import require_recent_reauth
 
 CAPABILITY_MARKER = "x-melora-capability"
 
@@ -84,3 +88,18 @@ def requires_permission(permission: Permission) -> dict[str, object]:
         "openapi_extra": {CAPABILITY_MARKER: permission.value},
         "dependencies": [Depends(require_permission(permission))],
     }
+
+
+def requires_recent_reauth(permission: Permission) -> dict[str, object]:
+    """Kwargs de una operación crítica: `permission` **y** reautenticación reciente.
+
+    El permiso va primero en `dependencies` y FastAPI las resuelve en ese orden,
+    así que quien no tiene el permiso recibe `403 auth.permission_denied` y no
+    `auth.reauth_required` (`recent_reauth.py` explica por qué ese orden).
+    Reutiliza `requires_permission` para que AT-7 siga viendo la guarda del
+    permiso como dependencia directa de la ruta.
+    """
+    declaration = requires_permission(permission)
+    guards = list(declaration["dependencies"])  # type: ignore[call-overload]
+    guards.append(Depends(require_recent_reauth))
+    return {**declaration, "dependencies": guards}

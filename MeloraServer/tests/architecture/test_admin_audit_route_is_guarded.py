@@ -28,7 +28,7 @@ def _audit_routes() -> list[AuditedRoute]:
     return [
         item
         for item in walk_routes(create_app().routes, "")
-        if isinstance(item, AuditedRoute) and item.path.startswith("/api/v1/admin/")
+        if isinstance(item, AuditedRoute) and item.path.startswith(_AUDIT_PATH)
     ]
 
 
