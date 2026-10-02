@@ -93,10 +93,14 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # controla). Se lista explícitamente en vez de usar `CASCADE`
                 # para que una tabla nueva con FK hacia `session` en el futuro
                 # vuelva a romper esta prueba en vez de vaciarse en silencio.
+                # `audit_event` (0007) referencia `app_user` con `ON DELETE
+                # RESTRICT`: por la misma regla debe ir en la sentencia. El
+                # propietario puede truncarla; `TRUNCATE` no dispara los
+                # disparadores de fila.
                 await connection.execute(
                     text(
                         "TRUNCATE user_permission_grant, refresh_token, session, "
-                        "app_user"
+                        "audit_event, app_user"
                     )
                 )
     finally:
