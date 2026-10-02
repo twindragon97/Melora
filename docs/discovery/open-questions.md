@@ -1353,3 +1353,41 @@ operación, añade su registro.
 Coherente con D-104: si el diario nace en M24a con `user_deleted`, los demás
 tipos llegan con `users.deactivate`, `users.roles.assign`, `owner.transfer` y la
 desvinculación de Last.fm, cada uno en el suyo.
+
+### D-106 · Qué significa "de un solo uso" en el break-glass (**resuelta el 2026-10-02**)
+
+D-101 confirmó el break-glass y lo describió como **de un solo uso**, sin
+definir qué consume ese uso. La primera implementación lo consumió **al
+ejecutarlo**: una ventana de 24 horas desde el comando. Tenía un fallo que el
+owner señaló: si el operador teclea mal la contraseña nueva **igual las dos
+veces**, el Owner se queda fuera y sin poder repetir durante un día entero --
+en la herramienta cuyo propósito es entrar.
+
+**Consultada la práctica establecida** (varias guías de *break-glass accounts*,
+coincidentes): el acceso de emergencia es **acotado en el tiempo**, y la
+credencial se considera **comprometida en cuanto se usa**, con rotación
+inmediata que vuelve a sellar la cuenta. El ciclo es emergencia → acceso
+acotado → rastro → rotación.
+
+**Decisión del owner (2026-10-02): el uso se consume al *entrar*, no al
+ejecutar, con tope de un reset efectivo cada 24 horas.**
+
+- Mientras el Owner **no** haya entrado con la contraseña que puso el
+  break-glass, se puede volver a ejecutar **de inmediato**. Ése es el caso del
+  error de tecleo, y ahí no debe haber espera.
+- En cuanto el Owner entra, ese break-glass queda consumido y el siguiente
+  espera 24 horas **desde ese momento**.
+- Resultado: reintentos ilimitados mientras estás fuera, un solo reset efectivo
+  al día.
+
+**Cómo se observa**, sin estado nuevo que pueda desincronizarse: la primera
+fila de  del Owner posterior al último  de la
+auditoría. Una sesión solo nace tras una contraseña correcta, y el propio
+break-glass revoca todas las anteriores, así que cualquier sesión posterior
+viene de la contraseña nueva.
+
+**La mitad que todavía no se cumple:** la rotación que vuelve a sellar. Hoy el
+comando **avisa** de que esa contraseña debe cambiarse en cuanto el Owner
+entre, pero no lo obliga. Obligarlo es , que D-105
+situó en M25. Queda dicho como consejo, no como garantía, y en el docstring
+también.

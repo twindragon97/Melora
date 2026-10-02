@@ -235,8 +235,9 @@ def _break_glass(settings: Settings) -> int:
 
     print(
         f"Se va a RESTABLECER la contraseña del Owner `{owner.username}` y a cerrar todas "
-        "sus sesiones. Queda registrado como `owner.break_glass`. Solo puede hacerse una "
-        f"vez cada {int(BREAK_GLASS_COOLDOWN.total_seconds() // 3600)} horas.",
+        "sus sesiones. Queda registrado como `owner.break_glass`. Puede repetirse mientras "
+        "el Owner no haya iniciado sesión con la contraseña nueva; en cuanto lo haga, no "
+        f"podrá hacerse otro hasta pasadas {int(BREAK_GLASS_COOLDOWN.total_seconds() // 3600)} horas.",
         file=sys.stderr,
     )
     try:
@@ -258,8 +259,11 @@ def _break_glass(settings: Settings) -> int:
         print(str(exc), file=sys.stderr)
         return 2
 
+    print(f"Contraseña del Owner restablecida. Sesiones cerradas: {result.revoked_sessions}.")
     print(
-        f"Contraseña del Owner restablecida. Sesiones cerradas: {result.revoked_sessions}."
+        "Cambie esta contraseña en cuanto el Owner haya vuelto a entrar: se fijó desde la "
+        "consola y debe tratarse como comprometida. Hoy es un consejo; el servidor no "
+        "obliga a cambiarla."
     )
     return 0
 

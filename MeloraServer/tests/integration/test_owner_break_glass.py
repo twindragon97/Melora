@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
 from typing import Any
 
 import pytest
@@ -19,9 +19,17 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.entrypoints import cli
 from melora.identity import owner_break_glass
+from melora.identity.login import (
+    LoginCredentials,
+    LoginFailed,
+    LoginResult,
+    LoginService,
+    LoginSuccess,
+)
 from melora.identity.owner_break_glass import (
     BreakGlassError,
     NewOwnerPassword,
@@ -30,7 +38,7 @@ from melora.identity.owner_break_glass import (
     reset_owner_password,
 )
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
-from melora.platform.config import Settings
+from melora.platform.config import RefreshTokenSettings, Settings
 
 _OLD_PASSWORD = "contrasena-vieja-del-owner-1927"
 _NEW_PASSWORD = "tendedero-azul-lluvia-4471"
@@ -367,17 +375,69 @@ def test_without_an_audit_entry_nothing_happens(
     assert asyncio.run(_break_glass_entries(test_db_env)) == []
 
 
-# -- Un solo uso --------------------------------------------------------------
+# -- Un solo uso: se consume al tener éxito, no al intentarlo -------------------
 
 
-def test_a_second_run_inside_the_window_is_refused_loudly_and_changes_nothing(
+async def _login(settings: Settings, username: str, password: str) -> LoginResult:
+    """Un login real contra la base: es lo que consume un break-glass."""
+    service = LoginService(
+        engine=create_app_engine(settings),
+        hasher=Argon2PasswordHasher(load_password_hashing_settings()),
+        access_token_ttl_seconds=900,
+        refresh_token_settings=RefreshTokenSettings(
+            grace_seconds=10, remembered_ttl_days=90, session_ttl_hours=24
+        ),
+        session_absolute_max_days_remembered=180,
+    )
+    try:
+        return await service.attempt_login(
+            LoginCredentials(
+                username=username,
+                password=password,
+                remember_device=False,
+                device_name="Test device",
+                platform="unknown",
+            )
+        )
+    finally:
+        await service.aclose()
+
+
+def _break_glass_through_the_cli(
+    monkeypatch: pytest.MonkeyPatch, password: str = _NEW_PASSWORD
+) -> int:
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[password, password])
+    return cli.main(["break-glass"])
+
+
+def test_a_second_run_without_an_owner_login_succeeds_at_once(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El operador que teclea mal la contraseña (igual en los dos avisos) reintenta ya."""
+    mistyped_password = "tendedero-azul-lluvia-0000"
+    assert _break_glass_through_the_cli(monkeypatch, mistyped_password) == 0
+
+    assert _break_glass_through_the_cli(monkeypatch, _NEW_PASSWORD) == 0
+
+    final_hash = asyncio.run(_password_hash(test_db_env, owner_id))
+    assert asyncio.run(_verifies(_NEW_PASSWORD, final_hash))
+    assert not asyncio.run(_verifies(mistyped_password, final_hash))
+    # Cada ejecución deja su rastro, consumida o no.
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 2
+
+
+def test_after_the_owner_logs_in_a_further_run_is_refused_loudly_and_says_when(
     test_db_env: Settings,
     owner_id: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[_NEW_PASSWORD, _NEW_PASSWORD])
-    assert cli.main(["break-glass"]) == 0
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+    assert isinstance(
+        asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD)), LoginSuccess
+    )
     hash_after_first = asyncio.run(_password_hash(test_db_env, owner_id))
     capsys.readouterr()
 
@@ -386,9 +446,16 @@ def test_a_second_run_inside_the_window_is_refused_loudly_and_changes_nothing(
     assert cli.main(["break-glass"]) == 2
 
     error = capsys.readouterr().err
-    # No es un no-op silencioso: dice por qué y cuándo vuelve a estar disponible.
-    assert "Ya se ejecutó un break-glass" in error
-    assert "Volverá a estar disponible" in error
+    # No es un no-op silencioso: dice por qué y cuándo vuelve a estar disponible,
+    # contado desde el inicio de sesión (no desde la ejecución del comando).
+    (login_row,) = asyncio.run(
+        _fetch(test_db_env, "SELECT created_at FROM session WHERE user_id = :id", {"id": owner_id})
+    )
+    available_at = (login_row["created_at"] + owner_break_glass.BREAK_GLASS_COOLDOWN).astimezone(
+        timezone.utc
+    )
+    assert "ya se usó" in error
+    assert f"{available_at:%Y-%m-%d %H:%M} UTC" in error
     assert asyncio.run(_password_hash(test_db_env, owner_id)) == hash_after_first
     assert len(asyncio.run(_break_glass_entries(test_db_env))) == 1
 
@@ -399,9 +466,10 @@ def test_the_refusal_also_holds_inside_the_transaction_not_only_at_the_prompt(
     """`find_resettable_owner` es cortesía; la guarda que cuenta es la de dentro."""
     owner = asyncio.run(find_resettable_owner(test_db_env))
     asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
     hash_after_first = asyncio.run(_password_hash(test_db_env, owner_id))
 
-    with pytest.raises(BreakGlassError, match="Ya se ejecutó un break-glass"):
+    with pytest.raises(BreakGlassError, match="ya se usó"):
         asyncio.run(
             reset_owner_password(test_db_env, owner, NewOwnerPassword("otra-clave-distinta-5518"))
         )
@@ -410,12 +478,17 @@ def test_the_refusal_also_holds_inside_the_transaction_not_only_at_the_prompt(
     assert len(asyncio.run(_break_glass_entries(test_db_env))) == 1
 
 
-def test_it_is_available_again_once_the_window_has_passed(
+def test_it_is_available_again_once_the_window_since_the_login_has_passed(
     test_db_env: Settings, owner_id: uuid.UUID
 ) -> None:
-    """No es "una vez en la vida": el Owner puede perder el acceso dos veces."""
+    """No es "una vez en la vida": el Owner puede perder el acceso dos veces.
+
+    La ventana de 24 h se acorta a cero en lugar de envejecer filas: la auditoría
+    es de solo anexado y la sesión debe seguir siendo posterior al break-glass.
+    """
     owner = asyncio.run(find_resettable_owner(test_db_env))
     asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
 
     second_password = "otra-clave-distinta-5518"
     asyncio.run(
@@ -426,6 +499,73 @@ def test_it_is_available_again_once_the_window_has_passed(
 
     assert asyncio.run(_verifies(second_password, asyncio.run(_password_hash(test_db_env, owner_id))))
     assert len(asyncio.run(_break_glass_entries(test_db_env))) == 2
+
+
+def test_a_new_break_glass_is_unconsumed_even_though_an_older_login_exists(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    """El inicio de sesión que consumió el anterior no consume el nuevo."""
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
+    asyncio.run(
+        reset_owner_password(
+            test_db_env,
+            owner,
+            NewOwnerPassword("otra-clave-distinta-5518"),
+            cooldown=timedelta(0),
+        )
+    )
+
+    third_password = "tercera-clave-distinta-7730"
+    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(third_password)))
+
+    assert asyncio.run(_verifies(third_password, asyncio.run(_password_hash(test_db_env, owner_id))))
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 3
+
+
+def test_a_failed_owner_login_does_not_consume_it(
+    test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+
+    assert isinstance(
+        asyncio.run(_login(test_db_env, _OWNER_USERNAME, "contrasena-equivocada-3318")),
+        LoginFailed,
+    )
+    # La contraseña vieja ya no vale, y tampoco consume.
+    assert isinstance(asyncio.run(_login(test_db_env, _OWNER_USERNAME, _OLD_PASSWORD)), LoginFailed)
+
+    assert _break_glass_through_the_cli(monkeypatch, "otra-clave-distinta-5518") == 0
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 2
+
+
+def test_a_login_by_a_different_user_does_not_consume_it(
+    test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other_username = f"bgother-{uuid.uuid4().hex[:8]}"
+    asyncio.run(_insert_user(test_db_env, role="listener", username=other_username))
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+
+    assert isinstance(asyncio.run(_login(test_db_env, other_username, _OLD_PASSWORD)), LoginSuccess)
+
+    assert _break_glass_through_the_cli(monkeypatch, "otra-clave-distinta-5518") == 0
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 2
+
+
+def test_the_final_message_advises_changing_the_password_without_echoing_it(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+
+    output = capsys.readouterr()
+    assert "Cambie esta contraseña en cuanto el Owner haya vuelto a entrar" in output.out
+    # Sin M25 es un consejo, y el mensaje no finge lo contrario.
+    assert "no obliga" in output.out
+    assert _NEW_PASSWORD not in output.out + output.err
 
 
 def test_a_reset_for_an_owner_that_is_no_longer_the_active_one_touches_nobody(

@@ -20,19 +20,59 @@ No puede significar "una vez en la vida de la instancia": el Owner puede perder
 el acceso dos veces. Tampoco puede ser un reset libre y repetible, ni uno cuya
 segunda ejecución sea un no-op silencioso.
 
-Se define así: **cada ejecución consume el derecho a otra durante
-`BREAK_GLASS_COOLDOWN` (24 h)**. La entrada de auditoría `owner.break_glass` es
-el testigo: no hay tabla ni estado nuevos, y por tanto nada que pueda
-desincronizarse del rastro. Dentro de la ventana, una segunda ejecución se
-**niega con un error (código 2) que dice cuándo vuelve a estar disponible**;
-pasada la ventana, funciona de nuevo. Por qué así:
+El derecho se consume **al tener éxito, no al intentarlo**: un break-glass está
+*sin consumir* hasta que el Owner inicia sesión con la contraseña que fijó. Es
+lo que dice la práctica establecida de acceso de emergencia: es temporal, y la
+credencial se da por comprometida en cuanto se usa. Las reglas:
 
-- *No es un no-op*: el operador ve la negativa y su motivo, no un "hecho" falso.
-- *No es ilimitado*: como mucho un reset al día, y cada uno queda registrado.
-- *Cubre lo que de verdad puede salir mal*: una ejecución repetida por error,
-  un guion en bucle o una terminal ajena que lo relance.
-- *Coste conocido*: si el operador teclea mal la contraseña nueva (se pide
-  dos veces para evitarlo), el Owner espera hasta 24 h para otro intento.
+- Mientras no esté consumido, ejecutar break-glass otra vez **se permite y
+  funciona al instante**. Es el caso del operador que teclea mal la contraseña
+  nueva igual en los dos avisos: no debe dejar al Owner fuera un día entero en
+  la herramienta cuyo único fin es volver a entrar.
+- Cuando el Owner inicia sesión, ese break-glass queda **consumido** y otro
+  queda sujeto a `BREAK_GLASS_COOLDOWN` (24 h) **contadas desde ese inicio de
+  sesión**. Dentro de la ventana, la ejecución se **niega con un error (código
+  2) que dice cuándo vuelve a estar disponible**; pasada, funciona de nuevo.
+- Resultado: reintentos ilimitados mientras el Owner está fuera, y como mucho
+  un reset *efectivo* cada 24 h. Cada ejecución, consumida o no, deja su
+  entrada de auditoría.
+
+**Cómo se observa "el Owner inició sesión", y por qué esa fuente.** Se deriva de
+hechos que ya se registran, sin tabla ni columna nuevas que puedan
+desincronizarse (el mismo espíritu del testigo de auditoría anterior):
+
+- *Cuándo se ejecutó*: la última entrada `owner.break_glass` cuyo objetivo es el
+  Owner actual (`audit_event`).
+- *Si se consumió y cuándo*: la primera fila de `session` del Owner con
+  `created_at` posterior. `LoginService._issue_session` es el **único** lugar
+  que inserta en `session`, y solo se llega tras verificar la contraseña de un
+  usuario activo; un intento fallido no crea fila. Como este comando revoca
+  todas las sesiones del Owner, cualquier sesión posterior solo puede venir de
+  un login con la contraseña nueva. Una sesión de otro usuario no cuenta: el
+  filtro es el `user_id` del Owner. Si algún día otro camino crea sesiones sin
+  contraseña (SSO, invitaciones), esta derivación hay que revisarla.
+- Se descartó una entrada de auditoría de login (no existe: auditar cada login
+  es otra decisión, y escribirla exigiría tocar el camino caliente del login) y
+  un contador en `app_user` (estado nuevo que `melora_app` tendría que
+  escribir: ensancharía privilegios).
+- Sobrevive a un reinicio (todo está en la base). Dos ejecuciones simultáneas
+  siguen serializándose con el `FOR UPDATE` sobre la fila del Owner; un login en
+  curso inserta una `session` con FK a esa fila, así que espera al candado o lo
+  precede, sin que nadie vea estados a medias.
+- Quien no tiene acceso al host no puede reabrir la ventana: eso exigiría
+  borrar auditoría (la base lo impide) o sesiones, y a ese atacante ya le basta
+  la base para hacer cualquier cosa.
+- **Retención de auditoría**: la entrada `owner.break_glass` es el ancla. Si se
+  purgara antes de que acabe la ventana, el último break-glass "desaparecería" y
+  el tope de 24 h se perdería (se permitiría otro). No puede ocurrir: la
+  retención mínima es de 180 días (`ck_audit_retention_setting_minimum`, D-103),
+  muy por encima de 24 h. Las filas de `session` no se purgan.
+
+**Re-sellado: hoy es un consejo, no una obligación.** La práctica pide además que
+la credencial se trate como comprometida tras usarse: el Owner debería cambiarla
+en cuanto vuelva a entrar, y el comando se lo dice al operador. Forzar ese
+cambio en el siguiente login es `CREDENTIAL_RESET_REQUIRED` (D-105, M25) y no
+existe todavía.
 
 Lo que **no** protege: a un atacante con acceso a la base de datos, que ya
 puede hacer cualquier cosa sin pasar por aquí. La ventana limita el uso
@@ -120,15 +160,23 @@ class NewOwnerPassword:
 
 
 # `FOR UPDATE`: dos break-glass simultáneos se serializan aquí, de modo que el
-# segundo ve el rastro del primero cuando comprueba la ventana.
+# segundo ve el rastro del primero cuando comprueba si está consumido.
 _SELECT_ACTIVE_OWNER_SQL = text(
     "SELECT id, username, display_name FROM app_user "
     "WHERE role = 'owner' AND status = 'active' FOR UPDATE"
 )
 
-_SELECT_LAST_BREAK_GLASS_SQL = text(
-    "SELECT max(occurred_at) AS last_at, now() AS database_now FROM audit_event "
-    "WHERE action = :action AND outcome = 'succeeded'"
+# `consumed_at` es NULL mientras el Owner no haya iniciado sesión desde el último
+# break-glass; si nunca hubo uno (`last_at` NULL) tampoco hay nada consumido.
+_SELECT_BREAK_GLASS_CONSUMPTION_SQL = text(
+    "WITH last_run AS ("
+    "SELECT max(occurred_at) AS last_at FROM audit_event "
+    "WHERE action = :action AND outcome = 'succeeded' AND target_user_id = :owner_id"
+    ") "
+    "SELECT last_run.last_at AS last_at, "
+    "(SELECT min(created_at) FROM session "
+    "WHERE user_id = :owner_id AND created_at > last_run.last_at) AS consumed_at, "
+    "now() AS database_now FROM last_run"
 )
 
 _UPDATE_PASSWORD_SQL = text(
@@ -163,20 +211,27 @@ async def _lock_active_owner(connection: AsyncConnection) -> Row:
     return row
 
 
-async def _refuse_inside_cooldown(connection: AsyncConnection, cooldown: timedelta) -> None:
-    last = (
+async def _refuse_while_consumed_inside_window(
+    connection: AsyncConnection, owner_id: uuid.UUID, cooldown: timedelta
+) -> None:
+    """Niega solo si el último break-glass ya se consumió hace menos de `cooldown`.
+
+    Uno sin consumir no se niega nunca: ver el docstring del módulo.
+    """
+    state = (
         await connection.execute(
-            _SELECT_LAST_BREAK_GLASS_SQL, {"action": AuditAction.OWNER_BREAK_GLASS.value}
+            _SELECT_BREAK_GLASS_CONSUMPTION_SQL,
+            {"action": AuditAction.OWNER_BREAK_GLASS.value, "owner_id": owner_id},
         )
     ).one()
-    if last.last_at is None or last.database_now - last.last_at >= cooldown:
+    if state.consumed_at is None or state.database_now - state.consumed_at >= cooldown:
         return
-    available_at = (last.last_at + cooldown).astimezone(timezone.utc)
+    available_at = (state.consumed_at + cooldown).astimezone(timezone.utc)
     hours = int(cooldown.total_seconds() // _SECONDS_PER_HOUR)
     raise BreakGlassError(
-        f"Ya se ejecutó un break-glass hace menos de {hours} h: cada ejecución consume el "
-        "derecho a otra durante esa ventana. Volverá a estar disponible a partir de "
-        f"{available_at:%Y-%m-%d %H:%M} UTC."
+        "El último break-glass ya se usó: el Owner inició sesión con esa contraseña hace "
+        f"menos de {hours} h, y con ello ese acceso de emergencia queda consumido. "
+        f"Volverá a estar disponible a partir de {available_at:%Y-%m-%d %H:%M} UTC."
     )
 
 
@@ -208,7 +263,7 @@ async def find_resettable_owner(
         async with engine.connect() as connection:
             async with connection.begin():
                 row = await _lock_active_owner(connection)
-                await _refuse_inside_cooldown(connection, cooldown)
+                await _refuse_while_consumed_inside_window(connection, row.id, cooldown)
     except (SQLAlchemyError, OSError) as exc:
         raise _database_failure(exc, changed_nothing=False) from None
     finally:
@@ -258,7 +313,7 @@ async def reset_owner_password(
                     raise BreakGlassError(
                         "El Owner activo ha cambiado desde que se confirmó; no se ha hecho nada."
                     )
-                await _refuse_inside_cooldown(connection, cooldown)
+                await _refuse_while_consumed_inside_window(connection, owner.id, cooldown)
 
                 await connection.execute(
                     _UPDATE_PASSWORD_SQL,
