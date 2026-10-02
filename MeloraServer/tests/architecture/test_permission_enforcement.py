@@ -38,10 +38,10 @@ def _app() -> FastAPI:
 
 
 def test_at7_la_app_real_no_declara_ningun_permiso_sin_exigirlo() -> None:
-    """Hoy pasa trivialmente y hay que decirlo: **ninguna ruta de producción
-    exige todavía un permiso del catálogo**. Los endpoints que lo harán son
-    M24a, M24b y M24c. Esta prueba existe para que el día que aparezca el
-    primero no pueda declarar una cosa y comprobar otra.
+    """Desde M5b paso 8 ya no pasa en vacío: `GET /api/v1/admin/audit` declara
+    `audit.read` (`test_admin_audit_route_is_guarded.py` lo nombra). Esta
+    prueba sigue siendo la red general: el día que otra ruta declare una cosa y
+    compruebe otra, falla aquí.
     """
     assert find_routes_declaring_unenforced_permissions(create_app()) == []
 

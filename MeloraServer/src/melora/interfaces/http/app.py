@@ -7,7 +7,9 @@ Los routers son `/healthz`, el handshake público `GET /api/v1/server`
 `DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
 (M4 §6-7.5), y desde M6 §7 paso 5 los tres de navegación de catálogo
 (`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`,
-`GET /api/v1/albums/{album_id}`, `routes/catalog.py`). Los tres primeros
+`GET /api/v1/albums/{album_id}`, `routes/catalog.py`) y, desde M5b §6 paso 8,
+`GET /api/v1/admin/audit` (`routes/admin_audit.py`), la primera ruta que exige
+un permiso real (`audit.read`). Los tres primeros
 están en la lista pública cerrada y no exigen sesión; todos los demás sí --
 AT-6 (`session_enforcement.py`) falla la build si a alguno se le olvida
 `require_session`. AT-1..AT-3 (confinamiento de importaciones) están en
@@ -35,6 +37,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.audit.reading import AuditReader
 from melora.catalog.queries import CatalogStore
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
@@ -51,6 +54,7 @@ from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
+from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
@@ -225,6 +229,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # motor compartido con el resto de servicios de este proceso, igual que
     # ellos (ver el docstring de `_build_login_service`).
     catalog_store = CatalogStore(app_engine)
+    # `melora_app` tiene `SELECT` sobre `audit_event` (migración 0007) y este
+    # servicio no hace nada más con ella que leerla.
+    audit_reader = AuditReader(app_engine)
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
     # no tiene nada específico de refresh salvo el nombre): aquí la clave es
@@ -238,6 +245,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
     app.include_router(build_catalog_router(catalog_store))
+    app.include_router(build_admin_audit_router(audit_reader))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.
