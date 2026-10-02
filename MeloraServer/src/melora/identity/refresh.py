@@ -72,7 +72,19 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.audit.entry import (
+    AuditAction,
+    AuditActor,
+    AuditEntry,
+    AuditOutcome,
+    AuditResource,
+    AuditResourceType,
+    AuditTargetUser,
+    ChangeSummary,
+)
+from melora.audit.store import best_effort_audit, record
 from melora.identity.login import generate_access_token, hash_access_token
+from melora.identity.permissions import Role
 from melora.identity.session_validation import SESSION_REVOKED
 from melora.identity.tokens import (
     build_refresh_token,
@@ -180,7 +192,8 @@ _SELECT_REFRESH_TOKEN_BY_HASH_SQL = text(
 # cuenta. Un refresh no puede resucitar ninguna de las tres.
 _SELECT_SESSION_FOR_REFRESH_SQL = text(
     "SELECT s.user_id, s.revoked_at, s.expires_at AS session_expires_at, "
-    "s.absolute_expires_at, s.remember_device, u.status AS account_status "
+    "s.absolute_expires_at, s.remember_device, u.status AS account_status, "
+    "u.role AS account_role, u.display_name AS account_display_name "
     "FROM session s JOIN app_user u ON u.id = s.user_id WHERE s.id = :session_id"
 )
 
@@ -383,16 +396,22 @@ class RefreshService:
         # debería ocurrir con la propia escritura de este servicio, que siempre
         # revoca sesión y tokens juntos -- pero si ocurriera por cualquier otra
         # vía, se trata exactamente igual: la familia entera muere).
-        await self._revoke_family(
+        family_was_revoked_now = await self._revoke_family(
             connection,
             session_id=row["session_id"],
             now=now,
             reason=_REVOKE_REASON_REFRESH_REUSE,
         )
+        if family_was_revoked_now:
+            # Solo quien revoca la familia la audita: dos presentaciones
+            # simultáneas del mismo token reutilizado pasan las dos el filtro
+            # de "familia viva" de arriba, pero la segunda `UPDATE` no afecta
+            # ninguna fila y no debe dejar una segunda entrada.
+            await self._audit_refresh_reuse(connection, row["session_id"], session_row)
         # §4.4 punto 5: log estructurado, `user_id` y `session_id` y nada
-        # más -- ni el token, ni su hash. M5b lo convierte en entrada de
-        # auditoría (ADR-0006 §13.5); hasta entonces, esto es todo lo que
-        # queda (§10, limitación 3).
+        # más -- ni el token, ni su hash. Además de la entrada de auditoría
+        # (ADR-0006 §13.5): el log es para quien opera, el rastro para quien
+        # audita.
         logger.warning(
             "security.refresh_reuse_detected user_id=%s session_id=%s",
             session_row["user_id"],
@@ -461,17 +480,45 @@ class RefreshService:
 
     async def _revoke_family(
         self, connection: object, *, session_id: UUID, now: datetime, reason: str
-    ) -> None:
+    ) -> bool:
         """§4.4 punto 1-4: revoca la sesión entera y todo su `refresh_token`
         que no esté ya `revoked`. Nunca toca otras sesiones del usuario: la
         familia es la sesión, no la cuenta.
+
+        Devuelve `True` si esta llamada fue la que revocó la sesión.
         """
-        await connection.execute(
+        revoked_session = await connection.execute(
             _REVOKE_SESSION_SQL, {"now": now, "reason": reason, "session_id": session_id}
         )
         await connection.execute(
             _REVOKE_FAMILY_TOKENS_SQL, {"now": now, "reason": reason, "session_id": session_id}
         )
+        return revoked_session.rowcount > 0
+
+    async def _audit_refresh_reuse(
+        self, connection: object, session_id: UUID, session_row: RowMapping
+    ) -> None:
+        """ADR-0006 §13.5: actor `system`, el usuario afectado como objetivo.
+
+        Tolerante (ver `audit/store.py`): la revocación es la respuesta a un
+        posible robo de token y no se deshace porque falle su rastro.
+        """
+        async with best_effort_audit(connection, AuditAction.SECURITY_REFRESH_REUSE_DETECTED):
+            await record(
+                connection,
+                AuditEntry(
+                    action=AuditAction.SECURITY_REFRESH_REUSE_DETECTED,
+                    outcome=AuditOutcome.SUCCEEDED,
+                    actor=AuditActor.system(),
+                    target_user=AuditTargetUser(
+                        user_id=session_row["user_id"],
+                        display_name=session_row["account_display_name"],
+                        role=Role(session_row["account_role"]),
+                    ),
+                    resource=AuditResource(AuditResourceType.SESSION, session_id),
+                    change_summary=ChangeSummary.empty(),
+                ),
+            )
 
     def _refresh_ttl(self, remember_device: bool) -> timedelta:
         if remember_device:

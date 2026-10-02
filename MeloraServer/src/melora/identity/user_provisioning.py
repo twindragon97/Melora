@@ -33,6 +33,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.audit.entry import (
+    AuditAction,
+    AuditActor,
+    AuditEntry,
+    AuditOutcome,
+    AuditTargetUser,
+    ChangeSummary,
+    ProvisioningOrigin,
+)
+from melora.audit.store import best_effort_audit, record
 from melora.identity.account_rules import (
     InvalidAccountFieldError,
     validate_email,
@@ -118,6 +128,7 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
     hasher = Argon2PasswordHasher(load_password_hashing_settings())
     password_hash = await hasher.hash(new_user.password)
     user_id = uuid.uuid4()
+    display_name = new_user.username
 
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
@@ -130,7 +141,7 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
                             "id": user_id,
                             "username": new_user.username,
                             "email": new_user.email,
-                            "display_name": new_user.username,
+                            "display_name": display_name,
                             "password_hash": password_hash,
                             "role": new_user.role.value,
                             "status": _ACTIVE_STATUS,
@@ -146,6 +157,22 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
                         "Ya existe una cuenta con ese nombre de usuario o ese "
                         "correo (se comparan sin distinguir mayúsculas)."
                     ) from exc
+                # Actor `system`: la consola no tiene sesión. Tolerante (ver
+                # `audit/store.py`): la cuenta ya existe y no se deshace
+                # porque falle su rastro.
+                async with best_effort_audit(connection, AuditAction.USERS_CREATE):
+                    await record(
+                        connection,
+                        AuditEntry(
+                            action=AuditAction.USERS_CREATE,
+                            outcome=AuditOutcome.SUCCEEDED,
+                            actor=AuditActor.system(),
+                            target_user=AuditTargetUser(
+                                user_id=user_id, display_name=display_name, role=new_user.role
+                            ),
+                            change_summary=ChangeSummary.user_created(ProvisioningOrigin.CONSOLE),
+                        ),
+                    )
     finally:
         await engine.dispose()
 

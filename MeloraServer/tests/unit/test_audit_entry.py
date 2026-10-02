@@ -1,0 +1,180 @@
+"""Las reglas de contenido de ADR-0006 §13.1, probadas atacándolas.
+
+Cada prueba intenta meter en una entrada de auditoría justo lo que la regla
+prohíbe, y exige que el propio tipo lo rechace. Sin base de datos: es dominio
+puro (`melora.audit.entry`).
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime, timezone
+from enum import Enum
+from pathlib import Path
+
+import pytest
+
+from melora.audit import store
+from melora.audit.entry import (
+    REASON_MAX_LENGTH,
+    ActorKind,
+    AuditAction,
+    AuditActor,
+    AuditEntry,
+    AuditOutcome,
+    AuditResourceType,
+    ChangeSummary,
+    PersonalField,
+    SessionRevokeScope,
+    SummaryKey,
+)
+from melora.identity.permissions import Role
+
+_VERSIONS = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
+
+_EMAIL = "persona@example.test"
+
+
+def _entry(**overrides: object) -> AuditEntry:
+    fields: dict[str, object] = {
+        "action": AuditAction.USERS_CREATE,
+        "outcome": AuditOutcome.SUCCEEDED,
+        "actor": AuditActor.system(),
+        "change_summary": ChangeSummary.empty(),
+    }
+    fields.update(overrides)
+    return AuditEntry(**fields)  # type: ignore[arg-type]
+
+
+# -- Reglas 1 y 2: nada personal, y los campos personales solo como hecho ----
+
+
+def test_a_personal_field_is_recorded_as_a_fact_never_a_value() -> None:
+    summary = ChangeSummary.personal_field_changed(PersonalField.EMAIL)
+
+    assert summary.as_json() == {"field": "email", "changed": True}
+
+
+def test_the_constructor_does_not_accept_a_personal_value_under_any_key() -> None:
+    with pytest.raises(TypeError) as excinfo:
+        ChangeSummary(facts=((SummaryKey.FIELD, _EMAIL),))
+
+    # El mensaje acaba en los registros: no puede llevar el valor rechazado.
+    assert _EMAIL not in str(excinfo.value)
+
+
+def test_the_constructor_does_not_accept_a_free_key() -> None:
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((_EMAIL, True),))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [_EMAIL, "joel", b"bytes", 1.5, None, uuid.uuid4(), ["lista"], {"clave": "valor"}],
+)
+def test_only_booleans_integers_instants_and_closed_enums_fit_in_a_summary(value: object) -> None:
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((SummaryKey.FIELD, value),))  # type: ignore[arg-type]
+
+
+def test_an_enum_outside_the_closed_registry_is_rejected() -> None:
+    class Sneaky(Enum):
+        EMAIL = "persona@example.test"
+
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((SummaryKey.FIELD, Sneaky.EMAIL),))
+
+
+def test_a_naive_instant_is_rejected() -> None:
+    with pytest.raises(TypeError):
+        ChangeSummary.purge(1, datetime(2026, 1, 1), datetime(2026, 1, 2, tzinfo=timezone.utc))
+
+
+def test_role_values_and_instance_facts_are_recorded() -> None:
+    # Regla 2: "los valores de roles [...] sí se registran".
+    summary = ChangeSummary(facts=((SummaryKey.FIELD, Role.ADMIN),))
+
+    assert summary.as_json() == {"field": "admin"}
+
+
+# -- Regla 3: un usuario, o actor o objetivo, nunca escondido ----------------
+
+
+def test_no_resource_type_can_stand_for_a_user() -> None:
+    assert "user" not in {member.value for member in AuditResourceType}
+    assert "users" not in {member.value for member in AuditResourceType}
+
+
+def test_a_summary_cannot_carry_an_identifier() -> None:
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((SummaryKey.AFFECTED_USER_COUNT, uuid.uuid4()),))  # type: ignore[arg-type]
+
+
+def test_an_action_on_many_users_records_how_many_not_who() -> None:
+    assert ChangeSummary.affected_users(3).as_json() == {"affected_user_count": 3}
+
+
+def test_a_system_actor_carries_no_user_identity() -> None:
+    with pytest.raises(ValueError):
+        AuditActor(kind=ActorKind.SYSTEM, user_id=uuid.uuid4())
+
+
+def test_a_user_actor_needs_an_identity() -> None:
+    with pytest.raises(ValueError):
+        AuditActor(kind=ActorKind.USER)
+
+
+# -- Regla 4: reason acotado -------------------------------------------------
+
+
+def test_reason_at_the_limit_is_accepted_and_one_more_is_not() -> None:
+    _entry(reason="x" * REASON_MAX_LENGTH)
+    with pytest.raises(ValueError):
+        _entry(reason="x" * (REASON_MAX_LENGTH + 1))
+
+
+def test_a_blank_reason_is_rejected() -> None:
+    with pytest.raises(ValueError):
+        _entry(reason="   ")
+
+
+def test_reason_limit_matches_the_migration() -> None:
+    source = (_VERSIONS / "0007_audit.py").read_text(encoding="utf-8")
+    declared = re.search(r"^_REASON_MAX_LENGTH = (\d+)$", source, re.MULTILINE)
+
+    assert declared is not None
+    assert int(declared.group(1)) == REASON_MAX_LENGTH
+
+
+# -- Lo que el escritor no manda, y los nombres que no pueden cambiar ---------
+
+
+def test_the_insert_does_not_send_what_the_database_stamps() -> None:
+    sql = str(store._INSERT_ENTRY_SQL)
+
+    for column in ("occurred_at", "retention_days_at_insert", "pseudonym", "reason_redacted"):
+        assert column not in sql
+
+
+def test_audit_action_identifiers_are_stable() -> None:
+    # Renombrar uno rompe la lectura de todo el rastro anterior.
+    assert {action.value for action in AuditAction} == {
+        "audit.started",
+        "audit.retention.purged",
+        "auth.session.revoked",
+        "security.refresh_reuse_detected",
+        "users.create",
+    }
+
+
+def test_the_migration_and_the_code_agree_on_the_started_action() -> None:
+    source = (_VERSIONS / "0008_audit_purge.py").read_text(encoding="utf-8")
+    declared = re.search(r'^_STARTED_ACTION = "([^"]+)"$', source, re.MULTILINE)
+
+    assert declared is not None
+    assert declared.group(1) == AuditAction.AUDIT_STARTED.value
+
+
+def test_session_scopes_are_the_ones_the_http_contract_names() -> None:
+    assert {scope.value for scope in SessionRevokeScope} == {"one", "others", "all"}

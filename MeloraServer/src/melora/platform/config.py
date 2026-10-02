@@ -98,6 +98,14 @@ SECRET_KEY_ENV = f"{_ENV_PREFIX}SECRET_KEY"
 # un secreto del anfitrión en su lugar.
 DEFAULT_SECRET_KEY_FILE = "/keyring/secret.key"
 
+# Intervalo entre purgas de retención de la auditoría (ADR-0006 §13.5). Una hora:
+# la retención se mide en años, así que una entrada caducada que espera unos
+# minutos más no cambia nada, y la purga es una consulta por lote que casi
+# siempre no encuentra filas, de modo que ir más despacio tampoco ahorra nada.
+# El mínimo de 1 evita un `0` que la dispararía en cada latido.
+AUDIT_PURGE_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}AUDIT_PURGE_INTERVAL_SECONDS"
+_DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS = 3600
+
 
 class Environment(StrEnum):
     """Los dos valores reconocidos de `MELORA_ENVIRONMENT`.
@@ -364,6 +372,10 @@ class Settings:
     # también a quien construye `Settings` sin pasar por `load_settings()`.
     environment: Environment = Environment.PRODUCTION
 
+    # Mismo motivo para el valor por defecto: las pruebas construyen `Settings`
+    # a mano y no tienen por qué conocer un ajuste que solo lee el worker.
+    audit_purge_interval_seconds: int = _DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS
+
     @property
     def is_development(self) -> bool:
         """Predicado legible en el punto de uso (M6 §5.1 guarda 1).
@@ -451,6 +463,13 @@ def load_settings() -> Settings:
             _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
         ),
         environment=parse_environment(os.environ.get(ENVIRONMENT_ENV)),
+        audit_purge_interval_seconds=parse_int_env(
+            AUDIT_PURGE_INTERVAL_SECONDS_ENV,
+            _optional(
+                AUDIT_PURGE_INTERVAL_SECONDS_ENV, str(_DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS)
+            ),
+            minimum=1,
+        ),
     )
 
 

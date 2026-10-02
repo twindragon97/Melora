@@ -1,9 +1,8 @@
 """Motor asíncrono de SQLAlchemy para el rol `melora_app`.
 
-El rol `melora_owner` (migraciones) y `melora_worker` construyen su propio
-motor efímero donde lo necesitan (`data/migrate.py`,
-`data/schema_version.py`); no comparten este módulo porque viven fuera del
-ciclo de vida de la aplicación HTTP.
+El rol `melora_owner` (migraciones) construye su propio motor efímero
+(`data/migrate.py`) y `data/schema_version.py` el suyo para `melora_worker`;
+`create_worker_engine` es el motor del bucle del worker.
 
 `create_app_engine` lo usa `identity/bootstrap.py` (M3): el bootstrap del
 Owner corre como `melora_app`, igual que `api` en servicio, así que
@@ -20,6 +19,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from melora.platform.config import Settings
 
@@ -42,6 +42,17 @@ def create_app_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=True,
         isolation_level="READ COMMITTED",
     )
+
+
+def create_worker_engine(settings: Settings) -> AsyncEngine:
+    """Crea el motor del worker (rol `melora_worker`, ADR-0004 §7.1).
+
+    Sin pool (`NullPool`): el worker usa la base de datos una vez por intervalo
+    de mantenimiento, y una conexión de pool ociosa durante una hora es una
+    conexión que un reinicio o un corte de red deja muerta justo cuando hace
+    falta. Abrir una nueva por ejecución es barato a esta cadencia.
+    """
+    return create_async_engine(settings.worker_database_url, poolclass=NullPool)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

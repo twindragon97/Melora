@@ -331,3 +331,70 @@ borrador.
 Los siete pasos de siempre, más lo que el plan añade: el *break-glass*
 resuelto (§9 P1) y la revisión de seguridad obligatoria, que en este milestone
 no es un trámite — es el milestone entero.
+
+---
+
+## 11. Decisiones tomadas al implementar la auditoría (2026-10-02)
+
+Cinco preguntas que la implementación levantó y que no estaban resueltas en
+ADR-0006 §13. Se deciden aquí para que nadie las vuelva a tropezar.
+
+### 11.1 `audit.started` no caduca — **desviación consciente de §13.5**
+
+§13.5 dice que la purga borra las entradas vencidas, sin excepciones, y
+`audit.started` vence a los 730 días como cualquier otra. **Se la exime.**
+
+El motivo es que, si la purga se la llevara, la siguiente entrada escribiría
+una `audit.started` nueva y el diario afirmaría haber empezado en una fecha
+falsa. La entrada existe precisamente para que un diario que empieza en blanco
+se distinga de uno al que le han borrado el principio; purgarla la convierte en
+lo contrario de lo que es. Es la letra de §13.5 contra su propósito, y manda el
+propósito.
+
+### 11.2 La purga es una transacción por ejecución, no por lote
+
+Confirmar por lotes dejaría filas borradas sin su resumen si el proceso muere
+a mitad. El resumen es lo que hace que un borrado tenga rastro, así que o se
+confirman juntos o no se confirma nada.
+
+**Coste asumido:** con un número enorme de filas vencidas, una transacción
+larga. Hoy es irrelevante —la retención es de dos años y la instancia tiene
+unas pocas entradas— y el día que deje de serlo, el arreglo es acotar la
+ejecución, no soltar el resumen.
+
+### 11.3 `display_name` sí guarda el nombre de usuario, y no contradice la regla 1
+
+La regla 1 de §13.1 dice que **nunca** se guarda el username. Y §13.1 define a
+la vez columnas de instantánea (`actor_display_name`, `target_display_name`).
+En Melora el `display_name` por defecto **es** el username, así que acaba ahí.
+
+No es una contradicción: la regla 1 habla del **contenido** —`change_summary` y
+`reason`—, que es donde un dato personal quedaría escondido en un campo que la
+seudonimización no sabe mirar. Las columnas de identidad son justo las que
+`pseudonymize_audit` pone a `null` (§13.3), así que están contempladas y tienen
+salida. Lo que la regla prohíbe es el username **fuera** de ellas.
+
+### 11.4 Qué revocación de sesión se audita
+
+Se auditan `DELETE /me/sessions/{id}` y `POST /me/sessions/revoke`, y **solo
+cuando algo se revocó de verdad** — una revocación que no encontró nada que
+revocar no es un hecho que registrar.
+
+**`/auth/logout` no se audita.** Cerrar la propia sesión es la acción más
+corriente de la aplicación y llenaría el diario de ruido sin añadir nada:
+§13.1 pide auditar acciones **sensibles**, y M5b §3 enumera la revocación por
+aparato y por alcance, no el logout ordinario.
+
+### 11.5 El actor de `users.create` es `system`
+
+Tanto el bootstrap del Owner como `melora create-user` ocurren **sin nadie
+autenticado**: no hay actor usuario que registrar, y inventarlo sería peor que
+no tenerlo. Se distinguen con `{"origin": "bootstrap"|"console"}` en el
+resumen.
+
+### 11.6 Lo que sigue sin escritor, dicho para que no parezca olvido
+
+`settings.audit_retention.changed` y el resto de eventos administrativos no
+tienen quien los escriba porque **las operaciones no existen** (M24a y M24b).
+`pseudonymize_audit` y el tombstone son los pasos 4 y 5 de §6, todavía
+pendientes.

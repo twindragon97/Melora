@@ -1,0 +1,299 @@
+"""Una entrada de auditoría y las reglas de contenido de ADR-0006 §13.1.
+
+Dominio puro: no sabe que existe una base de datos. Los cuatro grupos de la
+tabla de §13.1 (Hecho, Actor, Objetivo usuario, Detalle) son los campos de
+`AuditEntry`; `occurred_at` y `retention_days_at_insert` **no** están: los pone
+la base de datos (migración `0007`, disparador de sello) y lo que enviara quien
+escribe se ignoraría.
+
+## Cómo se hacen cumplir las reglas de contenido
+
+Las reglas de §13.1 existen para que seudonimizar nunca tenga que *interpretar*
+contenido (§13.3): si un email llega a `change_summary`, `pseudonymize_audit`
+no lo va a encontrar. Por eso no se piden por convención sino por tipo:
+
+- **Reglas 1 y 2 (nada personal, solo hechos).** `ChangeSummary` no acepta
+  cadenas, ni como clave ni como valor. Las claves son miembros de
+  `SummaryKey`; los valores son `bool`, `int`, un `datetime` o un miembro de una
+  enumeración **cerrada** (`_ALLOWED_ENUMS`). Un email, un nombre de usuario o un
+  identificador de Last.fm son cadenas, así que no caben, ni se pueden
+  *escribir* por descuido: el constructor lanza `TypeError`. Los valores que
+  sí deben registrarse (roles, ajustes) entran como miembros de su enumeración.
+  Un campo personal que cambió se registra con `personal_field_changed`, que
+  solo acepta el *nombre* del campo (`PersonalField`) y fija `changed: true`.
+- **Regla 3 (un usuario, o actor o objetivo, nunca escondido).** Ningún valor
+  de `ChangeSummary` puede ser un identificador (no hay `UUID` ni `str`), y
+  `AuditResourceType` no tiene un miembro «usuario»: el único sitio donde un
+  usuario puede aparecer es `AuditActor` o `AuditTargetUser`. Una acción sobre
+  varios usuarios usa `ChangeSummary.affected_users(n)`: cuántos, no quiénes.
+- **Regla 4.** `reason` está acotado a `REASON_MAX_LENGTH` (el mismo número que
+  la migración `0007`).
+- **Regla 5** es un `CHECK` de la fila, no de este módulo.
+
+## Lo que esto no puede impedir
+
+- Un `int` que sea personal (un contador de reproducciones, un id numérico de
+  un proveedor): el tipo comprueba la *forma* del valor, no su significado.
+- Que alguien añada a `_ALLOWED_ENUMS` una enumeración cuyos valores sean
+  personales. Es una línea en una revisión, no un descuido: no se hace sin
+  querer.
+- `reason`: es texto libre por diseño (§13.1 regla 4). Lo único que se puede
+  hacer es acotarlo, y que el cliente advierta de que no debe llevar datos
+  personales.
+- Las columnas de identidad: nada impide pasar como actor a un usuario que no
+  es el actor. `display_name` es la instantánea que §13.1 prevé para el actor y
+  el objetivo, y es donde `pseudonymize_audit` la anula.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum, StrEnum
+from typing import Union
+from uuid import UUID
+
+from melora.identity.permissions import Role
+
+# Mismo número que `_REASON_MAX_LENGTH` en la migración `0007`. La migración no
+# importa de aquí (un esquema no debe cambiar porque cambie el código), así que
+# una prueba mantiene los dos juntos.
+REASON_MAX_LENGTH = 500
+
+
+class AuditAction(StrEnum):
+    """Los identificadores estables (`action`) que M5b escribe.
+
+    Una errata en una acción de auditoría es una entrada que nadie volverá a
+    encontrar, así que son miembros de una enumeración y no cadenas en cada
+    sitio de llamada. Nombre estable: renombrar uno rompe la lectura de todo el
+    rastro anterior.
+    """
+
+    AUDIT_STARTED = "audit.started"
+    AUDIT_RETENTION_PURGED = "audit.retention.purged"
+    AUTH_SESSION_REVOKED = "auth.session.revoked"
+    SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
+    USERS_CREATE = "users.create"
+
+
+class AuditOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    DENIED = "denied"
+    FAILED = "failed"
+
+
+class ActorKind(StrEnum):
+    USER = "user"
+    SYSTEM = "system"
+
+
+class AuditResourceType(StrEnum):
+    """Qué recurso toca una acción, **sin** un miembro para usuarios.
+
+    Un usuario afectado va en `AuditTargetUser`, que es lo que la
+    seudonimización conoce. Un recurso «usuario» sería la forma de esconder un
+    identificador de usuario en un campo que no seudonimiza (§13.1 regla 3).
+    """
+
+    SESSION = "session"
+
+
+class PersonalField(StrEnum):
+    """Nombre de un campo personal cuyo *cambio* se registra, nunca su valor."""
+
+    EMAIL = "email"
+    USERNAME = "username"
+    DISPLAY_NAME = "display_name"
+    PASSWORD = "password"
+
+
+class SessionRevokeScope(StrEnum):
+    ONE = "one"
+    OTHERS = "others"
+    ALL = "all"
+
+
+class ProvisioningOrigin(StrEnum):
+    BOOTSTRAP = "bootstrap"
+    CONSOLE = "console"
+
+
+class SummaryKey(StrEnum):
+    FIELD = "field"
+    CHANGED = "changed"
+    ORIGIN = "origin"
+    SCOPE = "scope"
+    REVOKED_COUNT = "revoked_count"
+    AFFECTED_USER_COUNT = "affected_user_count"
+    DELETED_COUNT = "deleted_count"
+    OLDEST_OCCURRED_AT = "oldest_occurred_at"
+    NEWEST_OCCURRED_AT = "newest_occurred_at"
+
+
+# Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
+_ALLOWED_ENUMS: tuple[type[Enum], ...] = (
+    Role,
+    PersonalField,
+    SessionRevokeScope,
+    ProvisioningOrigin,
+)
+
+SummaryValue = Union[bool, int, datetime, Enum]
+
+
+def _check_summary_fact(key: object, value: object) -> None:
+    if not isinstance(key, SummaryKey):
+        raise TypeError(
+            f"La clave de un resumen de auditoría debe ser un SummaryKey, no {type(key).__name__}."
+        )
+    if isinstance(value, (bool, int)):
+        return
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise TypeError("Un instante de auditoría debe llevar zona horaria.")
+        return
+    if isinstance(value, _ALLOWED_ENUMS):
+        return
+    # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
+    # rechazado puede ser justo lo que no debía estar ahí.
+    raise TypeError(
+        f"El valor de `{key.value}` en un resumen de auditoría no puede ser "
+        f"{type(value).__name__}: solo bool, int, datetime o una enumeración "
+        "cerrada. Los campos personales se registran con personal_field_changed()."
+    )
+
+
+def _json_value(value: SummaryValue) -> object:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Enum):
+        return value.value
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeSummary:
+    """`change_summary` de §13.1: estructurado, solo hechos.
+
+    Se construye con los métodos de clase. El constructor directo valida lo
+    mismo, así que `ChangeSummary(facts=(("email", "a@b.c"),))` también falla;
+    pero la forma prevista son los métodos, que además dicen qué se registra.
+    """
+
+    facts: tuple[tuple[SummaryKey, SummaryValue], ...]
+
+    def __post_init__(self) -> None:
+        for key, value in self.facts:
+            _check_summary_fact(key, value)
+
+    def as_json(self) -> dict[str, object]:
+        return {key.value: _json_value(value) for key, value in self.facts}
+
+    @classmethod
+    def empty(cls) -> ChangeSummary:
+        return cls(facts=())
+
+    @classmethod
+    def personal_field_changed(cls, field: PersonalField) -> ChangeSummary:
+        """`{"field": "email", "changed": true}`: el hecho, nunca el valor."""
+        return cls(facts=((SummaryKey.FIELD, field), (SummaryKey.CHANGED, True)))
+
+    @classmethod
+    def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:
+        return cls(facts=((SummaryKey.ORIGIN, origin),))
+
+    @classmethod
+    def sessions_revoked(cls, scope: SessionRevokeScope, revoked_count: int) -> ChangeSummary:
+        return cls(
+            facts=((SummaryKey.SCOPE, scope), (SummaryKey.REVOKED_COUNT, revoked_count))
+        )
+
+    @classmethod
+    def affected_users(cls, count: int) -> ChangeSummary:
+        """§13.1 regla 3: una acción sobre varios usuarios dice cuántos, no quiénes."""
+        return cls(facts=((SummaryKey.AFFECTED_USER_COUNT, count),))
+
+    @classmethod
+    def purge(cls, deleted_count: int, oldest: datetime, newest: datetime) -> ChangeSummary:
+        return cls(
+            facts=(
+                (SummaryKey.DELETED_COUNT, deleted_count),
+                (SummaryKey.OLDEST_OCCURRED_AT, oldest),
+                (SummaryKey.NEWEST_OCCURRED_AT, newest),
+            )
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AuditActor:
+    """El grupo «Actor» de §13.1."""
+
+    kind: ActorKind
+    user_id: UUID | None = None
+    display_name: str | None = None
+    session_id: UUID | None = None
+    role: Role | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind is ActorKind.SYSTEM:
+            if any((self.user_id, self.display_name, self.session_id, self.role)):
+                raise ValueError("Un actor `system` no lleva identidad de usuario.")
+        elif self.user_id is None:
+            raise ValueError("Un actor `user` necesita `user_id`.")
+
+    @classmethod
+    def system(cls) -> AuditActor:
+        return cls(kind=ActorKind.SYSTEM)
+
+    @classmethod
+    def user(
+        cls, *, user_id: UUID, display_name: str, role: Role, session_id: UUID | None = None
+    ) -> AuditActor:
+        return cls(
+            kind=ActorKind.USER,
+            user_id=user_id,
+            display_name=display_name,
+            session_id=session_id,
+            role=role,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AuditTargetUser:
+    """El grupo «Objetivo usuario» de §13.1."""
+
+    user_id: UUID
+    display_name: str
+    role: Role
+
+
+@dataclass(frozen=True, slots=True)
+class AuditResource:
+    """`resource_type` y `resource_id` de §13.1. El id es opcional: una acción
+    sobre un conjunto de recursos (todas las sesiones de alguien) no tiene uno.
+    """
+
+    type: AuditResourceType
+    id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AuditEntry:
+    """Una entrada lista para escribir. Valida lo que puede validar sin base."""
+
+    action: AuditAction
+    outcome: AuditOutcome
+    actor: AuditActor
+    change_summary: ChangeSummary
+    resource: AuditResource | None = None
+    target_user: AuditTargetUser | None = None
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.reason is None:
+            return
+        if not self.reason.strip():
+            raise ValueError("`reason` en blanco: pasa None si no hay motivo.")
+        if len(self.reason) > REASON_MAX_LENGTH:
+            raise ValueError(f"`reason` supera los {REASON_MAX_LENGTH} caracteres.")

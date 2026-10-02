@@ -142,6 +142,7 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_ENVIRONMENT` | No (por defecto **`production`**) | Entorno declarado: `development` o `production`. **Cualquier otro valor —ausente, vacío, mal escrito, o `Development` con mayúscula— se trata como `production`**, y se registra un aviso. Solo con `development` existe `melora seed` (M6 §5.1) |
 | `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | No (por defecto `5000`) | `lock_timeout` al tomar el advisory lock de migraciones (clave 1, `docs/specifications/advisory-lock-keys.md`) |
 | `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
+| `MELORA_AUDIT_PURGE_INTERVAL_SECONDS` | No (por defecto `3600`) | Intervalo entre purgas de retención de la auditoría (ADR-0006 §13.5). Se comprueba en cada latido, así que el intervalo efectivo se redondea hacia arriba al múltiplo del latido |
 
 **Todas las variables de la tabla anterior las pasa `docker-compose.yml` a su
 servicio.** No siempre fue así, y el fallo es fácil de repetir: Compose lee
@@ -173,6 +174,19 @@ Solo para `docker-compose.yml` (no las lee `melora api`/`melora worker` directam
 ```sh
 .venv/Scripts/python.exe -m pytest tests -q
 ```
+
+### Una base de pruebas, un proceso
+
+`melora_ci` la comparten todas las pruebas de integración, y **dos ejecuciones
+simultáneas producen fallos que parecen defectos del código**: unas truncan
+tablas mientras otras leen, y la prueba de downgrade deja el esquema a medias
+para quien pase por ahí a la vez.
+
+Pasó el 2026-10-02 y costó un rato: 24 fallos, cada vez en pruebas distintas,
+imposibles de reproducir por separado. No era el código — eran dos procesos
+corriendo la batería a la vez. Antes de dar un fallo intermitente por bueno,
+comprobar que nadie más está usando esa base.
+
 
 - `tests/architecture/`: AT-1, AT-2, AT-3 (confinamiento de FastAPI por
   análisis estático de `ast`, sin importar el código bajo prueba) y AT-4

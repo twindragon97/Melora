@@ -193,7 +193,9 @@ def build_sessions_router(
 
         try:
             result = await session_service.revoke_one(
-                user_id=session.user_id, session_id=session_id
+                user_id=session.user_id,
+                session_id=session_id,
+                requester_session_id=session.session_id,
             )
         except DatabaseUnavailableError:
             logger.error(

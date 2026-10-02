@@ -189,6 +189,43 @@ async def test_camino_1_crea_el_owner_cuando_no_existe(
     assert _OWNER_PASSWORD not in caplog.text
 
 
+async def test_el_bootstrap_escribe_una_entrada_users_create_sin_valores_personales(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_valid_owner_env(monkeypatch)
+
+    await bootstrap_owner(test_db_env)
+    # Un segundo arranque con el Owner ya creado no escribe nada.
+    await bootstrap_owner(test_db_env)
+
+    owner_id = (await _fetch_owners(test_db_env))[0]["id"]
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT * FROM audit_event WHERE action = 'users.create'")
+                )
+            ).mappings().all()
+            started = await connection.scalar(
+                text("SELECT count(*) FROM audit_event WHERE action = 'audit.started'")
+            )
+    finally:
+        await engine.dispose()
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["outcome"] == "succeeded"
+    assert row["actor_kind"] == "system"
+    assert row["actor_user_id"] is None
+    assert row["target_user_id"] == owner_id
+    assert row["target_role_at_time"] == "owner"
+    assert row["change_summary"] == {"origin": "bootstrap"}
+    assert started == 1
+    assert "owner@example.test" not in str(dict(row))
+    assert _OWNER_PASSWORD not in str(dict(row))
+
+
 async def test_camino_2_ignora_las_variables_cuando_ya_hay_un_owner_activo(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

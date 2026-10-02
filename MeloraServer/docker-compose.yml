@@ -168,6 +168,7 @@ services:
       # necesitara otro rol, el reparto está mal (ADR-0010 §2.3).
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
       MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+      MELORA_AUDIT_PURGE_INTERVAL_SECONDS: ${MELORA_AUDIT_PURGE_INTERVAL_SECONDS:-}
       # Mismas variables de clave que `api`: el worker descifrará secretos de
       # instancia (credenciales de YouTube) cuando llegue quien los use.
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}

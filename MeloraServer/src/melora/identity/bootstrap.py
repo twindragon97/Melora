@@ -17,10 +17,10 @@ con el lock tomado:
    salida distinto de cero, el puerto no se abre). Si son válidas, se crea el
    Owner y se registra `users.bootstrap.owner_created`.
 
-Lo que este módulo **no** hace todavía (M5b): auditoría real, tombstones,
-Security Reconciliation Journal. La línea de log de este módulo no es
-auditoría: no es *append-only*, no tiene retención propia y no sobrevive a la
-rotación de ficheros (§4.4 de la especificación).
+Además de la línea de log, escribe la entrada de auditoría `users.create`
+(ADR-0006 §13.1) en la misma transacción. La línea de log no es auditoría: no
+es *append-only*, no tiene retención propia y no sobrevive a la rotación de
+ficheros (§4.4 de la especificación).
 """
 
 from __future__ import annotations
@@ -35,6 +35,16 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.audit.entry import (
+    AuditAction,
+    AuditActor,
+    AuditEntry,
+    AuditOutcome,
+    AuditTargetUser,
+    ChangeSummary,
+    ProvisioningOrigin,
+)
+from melora.audit.store import best_effort_audit, record
 from melora.data.advisory_lock import acquire_owner_bootstrap_lock
 from melora.data.engine import create_app_engine
 from melora.identity.account_rules import (
@@ -47,6 +57,7 @@ from melora.identity.passwords import (
     load_password_hashing_settings,
     validate_password_policy,
 )
+from melora.identity.permissions import Role
 from melora.platform.config import Settings, load_dotenv_into_environ, load_handshake_settings
 from melora.platform.errors import ConfigurationError, WeakPasswordError
 
@@ -273,6 +284,23 @@ async def bootstrap_owner(settings: Settings) -> None:
                 user_id = uuid.uuid4()
                 password_hash = await hasher.hash(config.password)
                 await _insert_owner(connection, user_id, config, password_hash)
+                # Actor `system`: todavía no existe ninguna cuenta que pueda
+                # actuar. Tolerante (ver `audit/store.py`): un fallo de
+                # auditoría no puede impedir que el servidor arranque con su
+                # Owner.
+                async with best_effort_audit(connection, AuditAction.USERS_CREATE):
+                    await record(
+                        connection,
+                        AuditEntry(
+                            action=AuditAction.USERS_CREATE,
+                            outcome=AuditOutcome.SUCCEEDED,
+                            actor=AuditActor.system(),
+                            target_user=AuditTargetUser(
+                                user_id=user_id, display_name=config.username, role=Role.OWNER
+                            ),
+                            change_summary=ChangeSummary.user_created(ProvisioningOrigin.BOOTSTRAP),
+                        ),
+                    )
 
                 logger.info(
                     "users.bootstrap.owner_created user_id=%s at=%s",

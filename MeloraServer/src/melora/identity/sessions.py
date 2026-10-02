@@ -43,6 +43,7 @@ identificador real de una sesión es su `id`.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Union
@@ -50,8 +51,20 @@ from uuid import UUID
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.audit.entry import (
+    AuditAction,
+    AuditActor,
+    AuditEntry,
+    AuditOutcome,
+    AuditResource,
+    AuditResourceType,
+    ChangeSummary,
+    SessionRevokeScope,
+)
+from melora.audit.store import best_effort_audit, record
+from melora.identity.permissions import Role
 from melora.platform.errors import DatabaseUnavailableError
 
 # Conjunto cerrado de `revoke_reason` (§6.3). Columna interna: no se expone
@@ -70,6 +83,12 @@ _REASON_USER_REVOKED_ALL = "user_revoked_all"
 _SCOPE_REASONS: dict[str, str] = {
     "others": _REASON_USER_REVOKED_OTHERS,
     "all": _REASON_USER_REVOKED_ALL,
+}
+
+# La misma traducción, hacia el valor que se audita.
+_SCOPE_AUDIT_SCOPES: dict[str, SessionRevokeScope] = {
+    "others": SessionRevokeScope.OTHERS,
+    "all": SessionRevokeScope.ALL,
 }
 
 __all__ = [
@@ -122,6 +141,9 @@ _SELECT_SESSION_OWNERSHIP_SQL = text(
     "SELECT 1 FROM session WHERE id = :session_id AND user_id = :user_id"
 )
 
+# La instantánea del actor de §13.1 (`actor_display_name`, `actor_role_at_time`).
+_SELECT_ACTOR_SNAPSHOT_SQL = text("SELECT display_name, role FROM app_user WHERE id = :user_id")
+
 _REVOKE_SESSION_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
     "WHERE id = :session_id AND revoked_at IS NULL"
@@ -152,19 +174,63 @@ _REVOKE_REFRESH_TOKENS_FOR_SESSIONS_SQL = text(
 
 async def _revoke_session_and_family(
     connection: object, *, session_id: UUID, reason: str, now: datetime
-) -> None:
+) -> bool:
     """Las dos escrituras de una revocación completa, siempre juntas.
 
     Idempotente: si la sesión ya estaba revocada, el primer `UPDATE` no
     afecta ninguna fila y el segundo no encuentra tokens que no estén ya
-    `revoked`; ninguno de los dos es un error.
+    `revoked`; ninguno de los dos es un error. Devuelve `True` si esta
+    llamada fue la que revocó la sesión (para no auditar dos veces lo mismo).
     """
-    await connection.execute(
+    revoked_session = await connection.execute(
         _REVOKE_SESSION_SQL, {"now": now, "reason": reason, "session_id": session_id}
     )
     await connection.execute(
         _REVOKE_FAMILY_TOKENS_SQL, {"now": now, "reason": reason, "session_id": session_id}
     )
+    return revoked_session.rowcount > 0
+
+
+async def _load_actor(
+    connection: AsyncConnection, *, user_id: UUID, session_id: UUID
+) -> AuditActor:
+    snapshot = (
+        await connection.execute(_SELECT_ACTOR_SNAPSHOT_SQL, {"user_id": user_id})
+    ).mappings().one()
+    return AuditActor.user(
+        user_id=user_id,
+        display_name=snapshot["display_name"],
+        role=Role(snapshot["role"]),
+        session_id=session_id,
+    )
+
+
+async def _audit_user_revocation(
+    connection: AsyncConnection,
+    *,
+    user_id: UUID,
+    requester_session_id: UUID,
+    resource: AuditResource,
+    summary: ChangeSummary,
+) -> None:
+    """`auth.session.revoked`: el propio usuario es el actor y no hay objetivo
+    usuario (§13.1 regla 3: aparece una sola vez). Tolerante, ver
+    `audit/store.py`: cerrar una sesión no falla porque falle su rastro.
+    """
+    async with best_effort_audit(connection, AuditAction.AUTH_SESSION_REVOKED):
+        actor = await _load_actor(
+            connection, user_id=user_id, session_id=requester_session_id
+        )
+        await record(
+            connection,
+            AuditEntry(
+                action=AuditAction.AUTH_SESSION_REVOKED,
+                outcome=AuditOutcome.SUCCEEDED,
+                actor=actor,
+                resource=resource,
+                change_summary=summary,
+            ),
+        )
 
 
 async def _revoke_sessions_for_user(
@@ -173,6 +239,7 @@ async def _revoke_sessions_for_user(
     reason: str,
     except_session_id: UUID | None,
     now: datetime,
+    on_revoked: Callable[[AsyncConnection, int], Awaitable[None]] | None,
 ) -> int:
     async with engine.connect() as connection:
         async with connection.begin():
@@ -195,6 +262,8 @@ async def _revoke_sessions_for_user(
                     _REVOKE_REFRESH_TOKENS_FOR_SESSIONS_SQL,
                     {"now": now, "reason": reason, "session_ids": revoked_ids},
                 )
+                if on_revoked is not None:
+                    await on_revoked(connection, len(revoked_ids))
     return len(revoked_ids)
 
 
@@ -205,6 +274,7 @@ async def revoke_sessions_for_user(
     *,
     except_session_id: UUID | None = None,
     now: datetime | None = None,
+    on_revoked: Callable[[AsyncConnection, int], Awaitable[None]] | None = None,
 ) -> int:
     """Revoca todas las sesiones vivas de `user_id`, salvo `except_session_id`
     si se da, y con ellas todo su `refresh_token` no revocado (§6.4).
@@ -217,11 +287,19 @@ async def revoke_sessions_for_user(
     Punto de entrada único, igual que `RefreshService.rotate` y
     `SessionValidator.validate`: nunca decide sin haber consultado la base, y
     un fallo de conexión se traduce a `DatabaseUnavailableError`, nunca a un
-    veredicto silencioso de "cero sesiones revocadas".
+    un veredicto silencioso de "cero sesiones revocadas".
+
+    `on_revoked(connection, revoked_count)` se ejecuta **en la misma
+    transacción**, solo si se revocó alguna sesión: es dónde quien llama escribe
+    su entrada de auditoría con su propio actor (un usuario sobre sí mismo hoy,
+    un Admin en M24a). Esta función no audita por su cuenta porque no sabe
+    quién la llama.
     """
     moment = now or datetime.now(timezone.utc)
     try:
-        return await _revoke_sessions_for_user(engine, user_id, reason, except_session_id, moment)
+        return await _revoke_sessions_for_user(
+            engine, user_id, reason, except_session_id, moment, on_revoked
+        )
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(
             "No se pudieron revocar las sesiones del usuario: la base de datos no respondió."
@@ -307,20 +385,29 @@ class SessionService:
                     connection, session_id=session_id, reason=reason, now=now
                 )
 
-    async def revoke_one(self, *, user_id: UUID, session_id: UUID) -> RevokeOneResult:
+    async def revoke_one(
+        self, *, user_id: UUID, session_id: UUID, requester_session_id: UUID
+    ) -> RevokeOneResult:
         """`DELETE /me/sessions/{session_id}` (§7.5): revoca **una** sesión
         concreta, comprobando en la misma transacción que pertenece a
         `user_id` -- nunca se revoca una sesión ajena, y "no existe" y "no es
         tuya" producen el mismo `SessionNotFound` (ADR-0011 §2).
+
+        `requester_session_id` es la sesión desde la que se pide, que puede ser
+        otra distinta de `session_id`; solo se usa para atribuir la auditoría.
         """
         try:
-            return await self._revoke_one(user_id=user_id, session_id=session_id)
+            return await self._revoke_one(
+                user_id=user_id, session_id=session_id, requester_session_id=requester_session_id
+            )
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo revocar la sesión: la base de datos no respondió."
             ) from exc
 
-    async def _revoke_one(self, *, user_id: UUID, session_id: UUID) -> RevokeOneResult:
+    async def _revoke_one(
+        self, *, user_id: UUID, session_id: UUID, requester_session_id: UUID
+    ) -> RevokeOneResult:
         now = self._now()
         async with self._engine.connect() as connection:
             async with connection.begin():
@@ -332,9 +419,17 @@ class SessionService:
                 ).first()
                 if owned is None:
                     return SessionNotFound()
-                await _revoke_session_and_family(
+                revoked_now = await _revoke_session_and_family(
                     connection, session_id=session_id, reason=_REASON_USER_REVOKED, now=now
                 )
+                if revoked_now:
+                    await _audit_user_revocation(
+                        connection,
+                        user_id=user_id,
+                        requester_session_id=requester_session_id,
+                        resource=AuditResource(AuditResourceType.SESSION, session_id),
+                        summary=ChangeSummary.sessions_revoked(SessionRevokeScope.ONE, 1),
+                    )
         return SessionRevoked()
 
     async def revoke_scope(
@@ -351,10 +446,21 @@ class SessionService:
             raise ValueError(f"scope desconocido: {scope!r}")
         reason = _SCOPE_REASONS[scope]
         except_session_id = requester_session_id if scope == "others" else None
+
+        async def audit_revocation(connection: AsyncConnection, revoked_count: int) -> None:
+            await _audit_user_revocation(
+                connection,
+                user_id=user_id,
+                requester_session_id=requester_session_id,
+                resource=AuditResource(AuditResourceType.SESSION),
+                summary=ChangeSummary.sessions_revoked(_SCOPE_AUDIT_SCOPES[scope], revoked_count),
+            )
+
         return await revoke_sessions_for_user(
             self._engine,
             user_id,
             reason,
             except_session_id=except_session_id,
             now=self._now(),
+            on_revoked=audit_revocation,
         )
