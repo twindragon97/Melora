@@ -22,7 +22,7 @@ Son cinco casos. El tercero es el que de verdad importa.
 
 ## 1. Preparación
 
-Hay migraciones nuevas (`0007` y `0008`), así que **los dos servicios**:
+Hay cuatro migraciones nuevas (`0007` a `0010`), así que **los dos servicios**:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
@@ -39,6 +39,18 @@ docker compose logs api --tail 40 | grep -i "clave maestra"
 > ella no se pueden descifrar los secretos de instancia ni reaplicar la
 > anonimización tras restaurar. Guárdala **por un canal distinto** de donde
 > guardes los backups. Vive en el volumen `keyring`, fuera de `/data`.
+
+Para sacarla del volumen y guardarla donde quieras (cambia la ruta de destino
+por la tuya):
+
+```bash
+docker compose cp api:/keyring/secret.key ./melora-clave-maestra.key
+```
+
+> Ese fichero **es** la clave. Muévelo a donde lo guardes de verdad y bórralo
+> del disco de trabajo. El `.gitignore` ignora `*.key`, así que con ese nombre
+> no se te cuela en un commit por accidente -- pero aun así no es sitio para
+> dejarla.
 
 Para leer la auditoría necesitas un token. Estos dos comandos te lo dejan en una
 variable (sustituye tu contraseña):
@@ -231,3 +243,52 @@ muertas, el segundo intento se niega, y hay una entrada de auditoría con actor
 - Si algo no cuadra, dime **qué caso** y **qué viste**, aunque no estés seguro
   de que sea un fallo. Las dos últimas veces, lo que encontraste preguntando
   "no sé si esto debe ser así" eran fallos reales.
+
+### M5b-K · La clave maestra equivocada no arranca
+
+| Campo | Contenido |
+|---|---|
+| **Qué se comprueba** | Que restaurar la base de datos con **otro** llavero se detecta, en vez de arrancar en silencio con los seudónimos roto |
+| **Por qué** | Hallazgo SEC-F4 de la auditoría. El fallo cerrado cubría la clave que *falta*; una clave *distinta* pasaba, y con ella la anonimización acuña un seudónimo nuevo para la misma persona cada vez |
+
+**Pasos**
+
+1. Reinicia los servicios y comprueba que arrancan bien (es el caso normal:
+   la clave es la misma):
+
+```bash
+docker compose restart api && sleep 10 && curl -s -o /dev/null -w "%{http_code}
+" http://localhost:8000/healthz
+```
+
+2. Ahora simula el error del operador. **Guarda primero la clave buena** con el
+   comando de la preparación, porque este paso la sustituye:
+
+```bash
+docker compose exec api sh -c 'head -c 32 /dev/urandom | base64 > /keyring/secret.key && chmod 600 /keyring/secret.key'
+```
+
+3. Reinicia e intenta usarla:
+
+```bash
+docker compose restart api && sleep 10 && docker compose logs api --tail 20 | grep -i "no es la que"
+```
+
+**Esperado**
+
+- En el paso 1, `200`: la misma clave no molesta.
+- En el paso 3, el api **no** queda sano y el log dice que la clave maestra no
+  es la que produjo el estado guardado, nombrando D-91.
+
+4. **Déjalo como estaba**: devuelve la clave que guardaste y reinicia.
+
+```bash
+docker compose cp ./melora-clave-maestra.key api:/keyring/secret.key && docker compose exec api chmod 600 /keyring/secret.key && docker compose restart api
+```
+
+> Si te quedas sin la clave buena, la instancia no arranca y hay que borrar la
+> fila de `keyring_check` como propietario. Por eso el paso 2 avisa antes.
+> **Si no te apetece tocar esto, sáltate el caso M5b-K entero**: lo cubren
+> `tests/integration/test_keyring_check.py` y
+> `test_keyring_at_startup.py::test_el_arranque_se_niega_con_una_clave_maestra_distinta`,
+> que sí se ejecutaron.
