@@ -1381,13 +1381,13 @@ ejecutar, con tope de un reset efectivo cada 24 horas.**
   al día.
 
 **Cómo se observa**, sin estado nuevo que pueda desincronizarse: la primera
-fila de  del Owner posterior al último  de la
+fila de `session` del Owner posterior al último `owner.break_glass` de la
 auditoría. Una sesión solo nace tras una contraseña correcta, y el propio
 break-glass revoca todas las anteriores, así que cualquier sesión posterior
 viene de la contraseña nueva.
 
 **La mitad que todavía no se cumple:** la rotación que vuelve a sellar. Hoy el
 comando **avisa** de que esa contraseña debe cambiarse en cuanto el Owner
-entre, pero no lo obliga. Obligarlo es , que D-105
+entre, pero no lo obliga. Obligarlo es `CREDENTIAL_RESET_REQUIRED`, que D-105
 situó en M25. Queda dicho como consejo, no como garantía, y en el docstring
 también.
