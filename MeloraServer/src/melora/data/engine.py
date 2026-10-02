@@ -41,6 +41,9 @@ def create_app_engine(settings: Settings) -> AsyncEngine:
         settings.app_database_url,
         pool_pre_ping=True,
         isolation_level="READ COMMITTED",
+        # Los parametros de las sentencias del api son datos personales y
+        # SQLAlchemy los pega al `str()` de cualquier fallo (CR-F1 de M5b).
+        hide_parameters=True,
     )
 
 
@@ -52,7 +55,9 @@ def create_worker_engine(settings: Settings) -> AsyncEngine:
     conexión que un reinicio o un corte de red deja muerta justo cuando hace
     falta. Abrir una nueva por ejecución es barato a esta cadencia.
     """
-    return create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    return create_async_engine(
+        settings.worker_database_url, poolclass=NullPool, hide_parameters=True
+    )
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

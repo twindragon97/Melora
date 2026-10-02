@@ -144,7 +144,13 @@ async def read_tombstone_key_versions(database_url: str) -> frozenset[int]:
     conjunto vacío por una base caída significaría "es seguro generar una
     clave nueva".
     """
-    engine = create_async_engine(database_url, poolclass=NullPool)
+    # `hide_parameters` por coherencia con el resto de motores que tocan datos
+    # personales (CR-F1 de M5b): esta sentencia concreta no lleva ninguno, pero
+    # el modulo si, y un motor que los oculta no tiene que acordarse de cual es
+    # cual.
+    engine = create_async_engine(
+        database_url, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with engine.connect() as connection:
             result = await connection.execute(

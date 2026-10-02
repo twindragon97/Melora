@@ -120,6 +120,15 @@ class AuditRetentionSetting:
                 # instante**. Escribir la entrada tras el cambio la sellaría con
                 # el valor nuevo, de modo que quien acorta la retención dejaría
                 # el rastro de haberlo hecho con la vida más corta de todas.
+                #
+                # En el caso simétrico (alargar) el efecto se invierte: la prueba
+                # de que alguien alargó la retención queda sellada con la vida
+                # corta. Se deja así a propósito, porque el riesgo no es
+                # simétrico -- borrar el rastro de un recorte oculta una acción
+                # que reduce evidencia; el de una ampliación, no -- y porque
+                # elegir el orden según la dirección del cambio haría que el
+                # instante de la entrada dependiera de su propio contenido
+                # (CR-F5 de M5b).
                 await record(
                     connection,
                     AuditEntry(

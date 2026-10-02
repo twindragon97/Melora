@@ -13,12 +13,41 @@ el momento.
 
 from __future__ import annotations
 
+import base64
+import os
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 from melora.entrypoints import api_entrypoint
 from melora.platform.config import Settings
+from melora.platform.errors import KeyringUnavailableError
+
+
+@pytest.fixture(autouse=True)
+async def _sin_valor_de_comprobacion(test_db_env: Settings):
+    """Cada prueba trae su propio `tmp_path`, o sea su propia clave maestra.
+
+    El valor de comprobacion de SEC-F4 es por base de datos, y `melora_ci` la
+    comparten todas: sin esto, la segunda prueba choca con la clave de la
+    primera. En produccion el llavero es estable y ese choque seria justo lo
+    que la comprobacion existe para detectar.
+    """
+    await _borrar_valor_de_comprobacion(test_db_env)
+    yield
+    await _borrar_valor_de_comprobacion(test_db_env)
+
+
+async def _borrar_valor_de_comprobacion(settings: Settings) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM keyring_check"))
+    finally:
+        await engine.dispose()
 
 
 async def test_el_arranque_crea_la_clave_maestra_si_no_existe(
@@ -53,3 +82,34 @@ async def test_el_arranque_reutiliza_la_clave_existente(
     await api_entrypoint._load_keyring_or_fail(test_db_env)
 
     assert key_file.read_bytes() == primera
+
+
+async def test_el_arranque_se_niega_con_una_clave_maestra_distinta(
+    test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hallazgo SEC-F4: esto arrancaba en silencio con la clave equivocada.
+
+    El fallo cerrado de D-91 cubre la clave que **falta**. Restaurar un backup
+    en un anfitrion nuevo y poner cualquier base64 de 32 bytes en
+    `MELORA_SECRET_KEY` pasaba: `key_versions_in_use - keyring.versions` es
+    vacio mientras el llavero tenga la version 1, sin comprobar que sea *esa*.
+    Y con la clave equivocada `compute_subject_digest` no vuelve a coincidir con
+    ningun `user_tombstone`, asi que la seudonimizacion acuna seudonimos nuevos
+    para las mismas personas.
+    """
+    primera = tmp_path / "primera" / "secret.key"
+    monkeypatch.setenv("MELORA_SECRET_KEY_FILE", str(primera))
+    monkeypatch.delenv("MELORA_SECRET_KEY", raising=False)
+    await api_entrypoint._load_keyring_or_fail(test_db_env)
+
+    # Otro anfitrion, otra clave, la misma base de datos restaurada.
+    otra = tmp_path / "otra" / "secret.key"
+    otra.parent.mkdir(parents=True)
+    otra.write_bytes(base64.b64encode(os.urandom(32)))
+    otra.chmod(0o600)
+    monkeypatch.setenv("MELORA_SECRET_KEY_FILE", str(otra))
+
+    with pytest.raises(KeyringUnavailableError) as excinfo:
+        await api_entrypoint._load_keyring_or_fail(test_db_env)
+
+    assert "D-91" in str(excinfo.value)

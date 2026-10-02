@@ -91,6 +91,19 @@ services:
       MELORA_OWNER_USERNAME: ${MELORA_OWNER_USERNAME:-}
       MELORA_OWNER_EMAIL: ${MELORA_OWNER_EMAIL:-}
       MELORA_OWNER_PASSWORD: ${MELORA_OWNER_PASSWORD:-}
+      # Y la variante `_FILE` de cada una (ADR-0006 §7): apunta a un fichero
+      # montado en el contenedor en vez de poner el valor en el entorno, que es
+      # como se usan los secretos de Docker. Definir una variable y su `_FILE`
+      # a la vez es un error explícito, no una precedencia silenciosa
+      # (`identity/bootstrap.py::_read_secret`).
+      #
+      # No llegaban al contenedor: la vía estaba implementada y documentada, y
+      # en Docker no hacía nada. Lo encontró la revisión de M5b (CR-F2) al
+      # ampliar AT-9 a `identity/bootstrap.py`, el tercer módulo que lee del
+      # entorno -- el mismo fallo que AT-9 existe para atrapar, una vez más.
+      MELORA_OWNER_USERNAME_FILE: ${MELORA_OWNER_USERNAME_FILE:-}
+      MELORA_OWNER_EMAIL_FILE: ${MELORA_OWNER_EMAIL_FILE:-}
+      MELORA_OWNER_PASSWORD_FILE: ${MELORA_OWNER_PASSWORD_FILE:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

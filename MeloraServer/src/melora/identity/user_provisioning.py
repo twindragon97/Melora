@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -130,7 +130,13 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
     user_id = uuid.uuid4()
     display_name = new_user.username
 
-    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    # Los parametros de estas sentencias son datos personales (`user_id`,
+    # `display_name`, correo, hash de contrasena) y SQLAlchemy los pega al
+    # `str()` de cualquier fallo, que acaba en una traza o en un log
+    # (hallazgo CR-F1 de M5b). `exc.orig` no se toca.
+    engine = create_async_engine(
+        settings.owner_database_url, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with engine.connect() as connection:
             async with connection.begin():
@@ -173,6 +179,14 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
                             change_summary=ChangeSummary.user_created(ProvisioningOrigin.CONSOLE),
                         ),
                     )
+    except SQLAlchemyError as exc:
+        # Solo la clase: los parametros del `INSERT INTO app_user` incluyen el
+        # hash de la contrasena, el correo y el nombre de usuario. Ver CR-F1.
+        raise UserProvisioningError(
+            "La base de datos rechazó el alta "
+            f"({type(exc).__name__}); no se ha creado la cuenta. Revise el log "
+            "del servidor."
+        ) from None
     finally:
         await engine.dispose()
 

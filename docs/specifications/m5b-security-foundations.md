@@ -436,3 +436,48 @@ comprobó que falla de verdad al devolver el privilegio, no solo que pasa sin é
 Una prueba que usa el rol de la implementación no prueba nada sobre un
 atacante, y una guarda no cuenta hasta que se ha ejecutado contra el fallo que
 dice atrapar. Los dos agujeros estaban cubiertos por pruebas verdes.
+
+## 13. Los dos gates de M5b, y lo que encontraron (2026-10-02)
+
+Ambos devolvieron **APPROVE WITH FINDINGS** tras cerrarse los agujeros de §12.
+Once hallazgos; ninguno era un bypass de autenticación o autorización
+alcanzable desde la red.
+
+| # | Hallazgo | Estado |
+|---|---|---|
+| SEC-F1 | La guarda del último Owner filtraba por `status = 'active'`, así que un Owner `disabled` no era el último Owner de nadie y `delete-user` lo borraba dejando la instancia con **cero**. Es el mismo error que `bootstrap.py` ya había corregido en M3 (`_owner_id`), repetido en otro módulo. | Cerrado |
+| SEC-F2 / CR-F3 | **Los dos gates, por separado.** El ancla del break-glass la sella PostgreSQL; el testigo (`session.created_at`) lo escribía el proceso api. El predicado comparaba dos relojes, y un desfase ordinario rompía D-106 por los dos lados: api atrasado, el consumo no se veía nunca y el tope de 24 h **no se activaba jamás**; api adelantado, una sesión anterior al reset contaba como consumo y dejaba al Owner fuera un día entero. | Cerrado: `created_at` lo sella la base |
+| SEC-F4 | El fallo cerrado de D-91 cubría la clave que **falta**, no la que es **otra**. Restaurar un backup con cualquier base64 de 32 bytes arrancaba en silencio, y con la clave equivocada la seudonimización acuña seudónimos **nuevos** para las mismas personas. | Cerrado: migración `0010` y `data/keyring_check.py` |
+| SEC-F5 | La comprobación del fichero de clave miraba los bits de permiso pero no el dueño: un `0600` de **otro** usuario pasaba. | Cerrado |
+| CR-F1 | `StatementError.__str__` pega `[SQL: ...] [parameters: ...]`, y ni `delete_user` ni `create_user` traducían `SQLAlchemyError`. Un fallo de base imprimía `user_id`, `display_name`, correo y, en el alta, el **hash de la contraseña** -- mientras `cli.py` promete en su docstring que nunca imprime el identificador de la cuenta. | Cerrado: `hide_parameters=True` en los motores **y** traducción en las dos operaciones |
+| CR-F2 | AT-9 miraba dos módulos; `identity/bootstrap.py` era ya un tercero. Sus seis variables eran invisibles, y de las seis compose pasaba tres: `MELORA_OWNER_*_FILE` -- la vía que usa un despliegue con secretos de Docker, documentada en ADR-0006 §7 -- no llegaba al contenedor. **Exactamente la clase de fallo por la que AT-9 existe.** | Cerrado: AT-9 ampliada y compose pasa las seis |
+| CR-F4 | El log del bootstrap decía "Ya existe un Owner **activo**" en un camino que también se toma con uno desactivado, y el consejo del break-glass mandaba a un arranque que en ese caso no crea nada. Es la instrucción que alguien seguirá sin acceso a la instancia. | Cerrado (solo mensajes) |
+| CR-F5 | El comentario que justifica escribir la entrada antes del `UPDATE` razonaba solo el caso de *acortar* la retención. | Cerrado (comentario) |
+| CR-F6 | Errata: "un un veredicto". | Cerrado |
+| SEC-F3 | El ancla del break-glass filtra por `target_user_id`, que la seudonimización anula. Hoy es inalcanzable (la guarda de SEC-F1 más el índice de Owner único, y un Owner nuevo tiene otro id). | **Anotado para M24a**, no cerrado: la transferencia de propiedad podría hacerlo alcanzable |
+| CR-F4b | La guarda de `_owner_id` **sí** cubre Owners no activos: el gate lo comprobó y no hay hueco ahí. | Sin acción |
+
+### 13.1 Y uno que no encontró ningún gate
+
+`scripts/verify_keyring_posix.py` llamaba a `load_keyring` con
+`key_versions_in_use=frozenset(...)`, un parámetro que dejó de existir cuando se
+convirtió en `read_versions_in_use=callable`. O sea: **el script fallaba en cada
+llamada** y no comprobaba nada desde entonces. No lo vio nadie porque es un
+script y ninguna prueba lo llama; apareció al ir a añadirle la comprobación de
+SEC-F5. Está arreglado, y las ocho comprobaciones pasan en el contenedor.
+
+La lección es la de siempre con una vuelta de tuerca: una comprobación que vive
+fuera de la batería no tiene quien la mantenga, así que se queda atrás en
+silencio. Lo mismo vale para `scripts/attack_audit_triggers.py`.
+
+### 13.2 Lo que ningún gate llegó a revisar
+
+Los dos lo dijeron explícitamente, y es la deuda que M5b deja:
+
+1. **Los ~6.000 líneas de tests nuevos.** La revisión solo leyó las tres pruebas
+   de arquitectura. Nadie ha comprobado si alguna aprueba estando ciega, ni si
+   alguna usa el rol de la implementación al afirmar algo sobre un atacante.
+   Dado el historial de este proyecto, es la pregunta abierta más importante.
+2. Las migraciones `0007` y `0008` por dentro.
+3. Las superficies HTTP, confirmadas **leyendo** y no ejecutando.
+4. Dependencias, contenedor y despliegue.

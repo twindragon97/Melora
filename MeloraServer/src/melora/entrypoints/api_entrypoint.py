@@ -23,6 +23,7 @@ from dataclasses import replace
 import uvicorn
 from sqlalchemy.exc import SQLAlchemyError
 
+from melora.data.keyring_check import verify_or_record_check_value
 from melora.data.migrate import apply_migrations
 from melora.audit.tombstone import read_tombstone_key_versions
 from melora.identity.bootstrap import bootstrap_owner
@@ -183,6 +184,17 @@ async def _load_keyring_or_fail(settings: Settings) -> None:
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
 
-    load_keyring(load_keyring_settings(), read_versions_in_use=lambda: versions_in_use)
+    keyring = load_keyring(
+        load_keyring_settings(), read_versions_in_use=lambda: versions_in_use
+    )
+
+    # Y que sea la MISMA clave, no solo una clave (SEC-F4). `load_keyring` falla
+    # cerrado si falta; esto, si es otra. Restaurar un backup con un llavero
+    # equivocado arrancaba en silencio y acunaba seudonimos nuevos para las
+    # mismas personas.
+    try:
+        await verify_or_record_check_value(settings.owner_database_url, keyring)
+    except (OSError, SQLAlchemyError) as exc:
+        raise DatabaseUnavailableError(str(exc)) from exc
 
 

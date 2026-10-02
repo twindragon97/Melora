@@ -57,7 +57,7 @@ def main() -> int:
             ruta.write_text(base64.b64encode(os.urandom(32)).decode("ascii"))
             ruta.chmod(modo)
             try:
-                load_keyring(_ajustes(ruta), key_versions_in_use=frozenset())
+                load_keyring(_ajustes(ruta), read_versions_in_use=lambda: frozenset())
             except ConfigurationError:
                 comprobar(f"modo {modo:o} rechazado", True)
             else:
@@ -72,7 +72,7 @@ def main() -> int:
         buena.write_text(base64.b64encode(os.urandom(32)).decode("ascii"))
         buena.chmod(0o600)
         try:
-            load_keyring(_ajustes(buena), key_versions_in_use=frozenset())
+            load_keyring(_ajustes(buena), read_versions_in_use=lambda: frozenset())
         except Exception as exc:  # noqa: BLE001
             comprobar("modo 0600 aceptado", False, f"-> {type(exc).__name__}: {exc}")
         else:
@@ -80,7 +80,7 @@ def main() -> int:
 
         # --- La clave generada nace en 0600.
         generada = directorio / "nueva" / "secret.key"
-        load_keyring(_ajustes(generada), key_versions_in_use=frozenset())
+        load_keyring(_ajustes(generada), read_versions_in_use=lambda: frozenset())
         modo_real = stat.S_IMODE(generada.stat().st_mode)
         comprobar(
             "la clave generada queda en 0600",
@@ -88,11 +88,41 @@ def main() -> int:
             f"-> es {modo_real:o}",
         )
 
+        # --- Un 0600 de OTRO usuario no vale (SEC-F5). Solo se puede comprobar
+        # --- corriendo como root, que es el unico que puede regalar un fichero.
+        if os.getuid() == 0:
+            comprobar(
+                "propiedad ajena: no se puede comprobar corriendo como root",
+                True,
+                "(root lee cualquier cosa; la guarda lo exime a proposito)",
+            )
+        else:
+            ajena = directorio / "ajena.key"
+            ajena.write_text(base64.b64encode(os.urandom(32)).decode("ascii"))
+            ajena.chmod(0o600)
+            uid_real = os.stat(ajena).st_uid
+            # Se simula el uid del proceso, no el del fichero: cambiar el dueno
+            # de un fichero exige privilegios que este proceso no tiene.
+            getuid_real = os.getuid
+            os.getuid = lambda: uid_real + 1  # type: ignore[assignment]
+            try:
+                load_keyring(_ajustes(ajena), read_versions_in_use=lambda: frozenset())
+            except ConfigurationError:
+                comprobar("un 0600 de otro usuario se rechaza", True)
+            else:
+                comprobar(
+                    "un 0600 de otro usuario se rechaza",
+                    False,
+                    "-> ARRANCO con una clave que pertenece a otro",
+                )
+            finally:
+                os.getuid = getuid_real  # type: ignore[assignment]
+
         # --- Y el fallo cerrado: sin llavero, con versiones en uso, no arranca
         # --- y no escribe nada.
         perdida = directorio / "perdida" / "secret.key"
         try:
-            load_keyring(_ajustes(perdida), key_versions_in_use=frozenset({1}))
+            load_keyring(_ajustes(perdida), read_versions_in_use=lambda: frozenset({1}))
         except ConfigurationError:
             comprobar("llavero perdido -> fallo cerrado", True)
             comprobar(

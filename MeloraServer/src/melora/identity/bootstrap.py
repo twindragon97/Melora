@@ -223,7 +223,11 @@ def _warn_if_owner_env_variables_are_set() -> None:
     present = [name for name in variable_names if os.environ.get(name)]
     if present:
         logger.info(
-            "Ya existe un Owner activo: se ignoran las variables %s. El "
+            # "Owner" sin "activo": `_owner_id` consulta por rol sin filtrar
+            # `status`, asi que este camino tambien se toma con un Owner
+            # desactivado. Decir "activo" mandaba a buscar algo que no existe
+            # (CR-F4 de M5b).
+            "Ya existe un Owner: se ignoran las variables %s. El "
             "`.env` no cambia al Owner ni restablece su contraseña "
             "(ADR-0006 §7, punto 1).",
             ", ".join(present),

@@ -128,6 +128,11 @@ async def _fetch(url: str, sql: Any, params: dict[str, Any] | None = None) -> li
 async def _reset(settings: Settings) -> None:
     url = settings.owner_database_url
     await _run(url, "TRUNCATE audit_event, user_tombstone")
+    # Cada prueba usa un llavero de un solo uso (`_new_keyring`), asi que el
+    # valor de comprobacion de la anterior no es el de esta (SEC-F4). En
+    # produccion el llavero es estable y que esto chocara seria justo lo que la
+    # comprobacion existe para detectar.
+    await _run(url, "DELETE FROM keyring_check")
     await _run(url, "DELETE FROM app_user WHERE username LIKE :pattern", {"pattern": "deltest-%"})
 
 
@@ -612,6 +617,46 @@ async def test_delete_user_is_all_or_nothing_when_the_trail_cannot_be_written(
     assert await _fetch(test_db_env.owner_database_url, "SELECT 1 FROM user_tombstone") == []
 
 
+async def test_a_database_failure_does_not_print_the_user_id_or_the_display_name(
+    test_db_env: Settings,
+) -> None:
+    """Hallazgo CR-F1 de M5b, confirmado leyendo; esto lo ejecuta.
+
+    `cli._delete_user` promete que "nunca imprime el identificador de la cuenta:
+    solo el seudonimo". No lo cumplia: `delete_user` no traducia
+    `SQLAlchemyError`, y el `str()` de un `StatementError` pega
+    `[SQL: ...] [parameters: ...]`. Los parametros del `INSERT` de auditoria son
+    `target_user_id` y `target_display_name`.
+
+    El fallo se provoca de verdad quitandole al propietario el `INSERT` sobre
+    `audit_event` mientras dura la prueba, que es el primer paso de la
+    transaccion de 13.3.
+    """
+    user_id, username = await _insert_user(test_db_env)
+    owner_role = test_db_env.db_owner.user
+
+    await _run(
+        test_db_env.owner_database_url,
+        f'REVOKE INSERT ON audit_event FROM "{owner_role}"',
+    )
+    try:
+        with pytest.raises(UserDeletionError) as excinfo:
+            await delete_user(test_db_env, _new_keyring(), username)
+    finally:
+        await _run(
+            test_db_env.owner_database_url,
+            f'GRANT INSERT ON audit_event TO "{owner_role}"',
+        )
+
+    message = str(excinfo.value)
+    assert str(user_id) not in message, "el mensaje lleva el user_id"
+    assert username not in message, "el mensaje lleva el display_name"
+    assert "parameters" not in message.lower(), "el mensaje lleva los parametros"
+    # Y sigue siendo util: nombra la clase del fallo y dice que no se borro nada.
+    assert "no se ha borrado nada" in message
+    assert await _user_exists(test_db_env, user_id)
+
+
 async def test_deleting_an_unknown_user_is_refused(test_db_env: Settings) -> None:
     with pytest.raises(UserDeletionError):
         await delete_user(test_db_env, _new_keyring(), "deltest-no-existe")
@@ -635,6 +680,41 @@ async def test_the_last_active_owner_cannot_be_deleted(test_db_env: Settings) ->
     assert await _user_exists(test_db_env, owner_id)
     assert await _audit_rows(test_db_env) == rows_before
     assert await _fetch(test_db_env.owner_database_url, "SELECT 1 FROM user_tombstone") == []
+
+
+async def test_the_last_owner_cannot_be_deleted_even_if_it_is_not_active(
+    test_db_env: Settings,
+) -> None:
+    """Hallazgo F1 de la auditoria de M5b, y el mismo error que `bootstrap.py`
+    ya habia corregido en M3.
+
+    La guarda filtraba por `status = 'active'`, asi que un Owner `disabled` no
+    era el ultimo Owner de nadie: `delete-user` lo borraba y la instancia se
+    quedaba con **cero**. La invariante de D-24 es "como maximo un Owner", no
+    "como maximo un Owner activo", y asi la escribe `ux_app_user_single_owner`
+    (migracion `0003`).
+    """
+    existing_owner = await _fetch(
+        test_db_env.owner_database_url,
+        "SELECT id, username FROM app_user WHERE role = 'owner'",
+    )
+    if existing_owner:
+        owner_id, owner_username = existing_owner[0]["id"], existing_owner[0]["username"]
+    else:
+        owner_id, owner_username = await _insert_user(test_db_env, role=Role.OWNER)
+    await _run(
+        test_db_env.owner_database_url,
+        "UPDATE app_user SET status = 'disabled' WHERE id = :id",
+        {"id": owner_id},
+    )
+
+    with pytest.raises(UserDeletionError) as excinfo:
+        await delete_user(test_db_env, _new_keyring(), owner_username)
+
+    assert "Owner" in str(excinfo.value)
+    assert await _user_exists(test_db_env, owner_id), (
+        "se borro al unico Owner por estar desactivado: la instancia queda con cero"
+    )
 
 
 async def test_deleting_a_restored_user_again_reuses_the_pseudonym(test_db_env: Settings) -> None:

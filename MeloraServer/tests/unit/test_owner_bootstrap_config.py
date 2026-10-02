@@ -102,6 +102,32 @@ def test_definir_la_variable_y_su_file_a_la_vez_es_un_error(
         load_owner_bootstrap_config()
 
 
+def test_una_variable_vacia_cuenta_como_ausente_y_no_choca_con_su_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Compose pasa SIEMPRE lo que declara: sin definir, llega `""`.
+
+    Es la trampa que dejo la API del owner en bucle de reinicio en M6 (un ajuste
+    numerico opcional enviado como `""` se leia como presente). Desde que las
+    tres variantes `_FILE` estan en `docker-compose.yml` (CR-F2), en un
+    despliegue normal llegan vacias las seis, y el error de "estan definidas a la
+    vez" no debe dispararse con dos cadenas vacias.
+    """
+    _set_valid_env(monkeypatch)
+    # La contrasena, por la via del fichero; su variable directa, vacia.
+    monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, "")
+    secret_file = tmp_path / "owner-password"
+    secret_file.write_text(_VALID_PASSWORD, encoding="utf-8")
+    monkeypatch.setenv(f"{OWNER_ACCOUNT_PASSWORD_ENV}_FILE", str(secret_file))
+    # Y las otras dos variantes `_FILE`, vacias, como las pasa compose.
+    monkeypatch.setenv(f"{OWNER_ACCOUNT_USERNAME_ENV}_FILE", "")
+    monkeypatch.setenv(f"{OWNER_ACCOUNT_EMAIL_ENV}_FILE", "")
+
+    config = load_owner_bootstrap_config()
+
+    assert config.password == _VALID_PASSWORD
+
+
 def test_la_variante_file_se_lee_y_se_recorta_el_salto_de_linea_final(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

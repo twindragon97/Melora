@@ -89,13 +89,26 @@ _SELECT_USER_BY_USERNAME_SQL = text(
 _UPDATE_PASSWORD_HASH_SQL = text(
     "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :id"
 )
+# `created_at` lo sella **la base**, no este proceso. Es el testigo del que
+# `owner_break_glass` deriva "el Owner ha entrado", y su ancla es
+# `audit_event.occurred_at`, que sella PostgreSQL. Mientras lo escribia Python,
+# el predicado `created_at > occurred_at` comparaba dos relojes y un desfase
+# ordinario (NTP, un contenedor pausado y restaurado) rompia la garantia por
+# los dos lados: con el api atrasado el consumo no se veia nunca y el tope de
+# 24 h no se activaba; con el api adelantado una sesion anterior al reset podia
+# contar como consumo y dejar al Owner fuera un dia entero. Hallazgo de los dos
+# gates de M5b.
+#
+# El resto de instantes de la fila siguen siendo del reloj de este proceso
+# porque son plazos que el se calcula (`expires_at`, `absolute_expires_at`) y
+# nadie los resta de `created_at`.
 _INSERT_SESSION_SQL = text(
     "INSERT INTO session "
     "(id, user_id, access_token_hash, access_token_expires_at, device_name, "
     "platform, device_id, remember_device, created_at, last_seen_at, expires_at, "
     "absolute_expires_at) "
     "VALUES (:id, :user_id, :access_token_hash, :access_token_expires_at, "
-    ":device_name, :platform, :device_id, :remember_device, :now, :now, "
+    ":device_name, :platform, :device_id, :remember_device, now(), :now, "
     ":expires_at, :absolute_expires_at)"
 )
 

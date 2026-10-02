@@ -15,10 +15,17 @@ contenedor, AT-9). El llavero ya tiene la **forma** que la rotación necesitará
 versión que referencie un `user_tombstone.digest_key_version`), pero nada
 añade una segunda versión todavía.
 
-La clave maestra nunca sale de este módulo: `Keyring` no tiene ningún accesor
-que la devuelva, su `repr` no la muestra, y solo se usa como entrada de HKDF.
-Lo que sí se devuelve es una subclave derivada, porque quien la pide la
-necesita para trabajar.
+La clave maestra no se devuelve ni se registra: ningún método la retorna, el
+`repr` de `Keyring` no la muestra, y dentro del módulo solo se usa como
+entrada de HKDF. Lo que sí se devuelve es una subclave derivada, porque quien
+la pide la necesita para trabajar.
+
+Lo que **no** se afirma, para que nadie lo lea aquí como una barrera: el campo
+`keys_by_version` es público y un llamador que tenga el llavero puede leerlo.
+Esconderlo tras un cierre o un atributo privado no compraría nada (el mismo
+llamador puede derivar lo que quiera) y costaría claridad; la protección real
+es que nada fuera de este módulo lo lee (hoy solo se pasa al construirlo en
+las pruebas) y que no aparece en ningún log ni `repr`.
 
 Formato del fichero de clave (hoy): **una línea, 32 bytes en base64**, que es
 la versión 1, activa. El formato de varias versiones lo fijará el encargo de
@@ -202,6 +209,42 @@ class Keyring:
             info=f"{_INFO_PREFIX}{purpose.value}".encode("ascii"),
             length=KEY_LENGTH_BYTES,
         )
+
+
+#: Etiqueta del valor de comprobacion de clave. **Congelada**, por el mismo
+#: motivo que las de `KeyPurpose`: si cambia, el valor guardado deja de
+#: coincidir con el que se calcula y un llavero correcto se rechazaria.
+_CHECK_VALUE_LABEL = b"melora.keyring.kcv.v1"
+
+CHECK_VALUE_LENGTH_BYTES = 32
+
+
+def check_value(keyring: Keyring, *, key_version: int | None = None) -> bytes:
+    """Un valor que demuestra que esta es **la misma** clave de siempre.
+
+    Cierra el hueco que encontro la auditoria de M5b (SEC-F4): el fallo cerrado
+    de D-91 se dispara cuando la clave **falta**, no cuando es **otra**. Restaurar
+    un backup en un anfitrion nuevo y poner cualquier base64 de 32 bytes en
+    `MELORA_SECRET_KEY` arrancaba con normalidad y con la clave equivocada, y
+    entonces `compute_subject_digest` produce digests que no coinciden con ningun
+    `user_tombstone`: la seudonimizacion tras restaurar (ADR-0006 13.4) acunaria
+    un seudonimo **nuevo** para la misma persona, rompiendo la estabilidad que
+    13.3 promete, y cualquier cifrado futuro quedaria indescifrable. Es el mismo
+    desastre que D-91 evita, un paso al lado.
+
+    No revela nada de la clave: es un HMAC de una etiqueta fija bajo la subclave
+    de `MISC`, asi que no sirve para descifrar ni para derivar nada, y se guarda
+    en la base, que es lo que se restaura (el mismo razonamiento que la senal de
+    `read_versions_in_use`: una marca junto al llavero desaparece con el).
+
+    Se usa `MISC` y no un proposito nuevo para no anadir una sexta etiqueta
+    congelada a `KeyPurpose` por una funcion que no cifra nada.
+    """
+    return hmac.new(
+        keyring.derive(KeyPurpose.MISC, key_version=key_version),
+        _CHECK_VALUE_LABEL,
+        hashlib.sha256,
+    ).digest()
 
 
 def load_keyring(
@@ -422,16 +465,28 @@ def _refuse_if_readable_by_others(path: Path) -> None:
         )
         return
     try:
-        mode = path.stat().st_mode
+        status = path.stat()
     except OSError:
         raise ConfigurationError(f"No se pudo leer el fichero de clave {path}.") from None
-    if mode_exposes_key_to_group_or_others(mode):
+
+    # `0600` solo protege la clave si el `0` de "nadie mas" incluye a quien la
+    # lee: un fichero `0600` de **otro** usuario pasaba la comprobacion de bits
+    # (SEC-F5 de M5b). Se exime a root, que puede leer cualquier cosa de todos
+    # modos, para no romper un despliegue que monte el llavero como root y
+    # corra el proceso como root.
+    if status.st_uid != os.getuid() and os.getuid() != 0:
+        raise ConfigurationError(
+            f"El fichero de clave {path} pertenece a otro usuario (uid "
+            f"{status.st_uid}, el proceso corre como {os.getuid()}). Se niega a "
+            "arrancar: sus permisos no dicen nada sobre quien mas puede leerlo."
+        )
+    if mode_exposes_key_to_group_or_others(status.st_mode):
         # Se niega en vez de corregir con `chmod`: si otro usuario pudo leerla
         # hasta ahora, la clave ya está comprometida y arreglar el permiso en
         # silencio ocultaría que hay que rotarla.
         raise ConfigurationError(
             f"El fichero de clave {path} es legible por grupo u otros "
-            f"(modo {mode & 0o777:04o}). Se niega a arrancar: restrinja el acceso "
+            f"(modo {status.st_mode & 0o777:04o}). Se niega a arrancar: restrinja el acceso "
             "(`chmod 600`) y valore si la clave debe considerarse comprometida."
         )
 

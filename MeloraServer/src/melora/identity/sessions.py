@@ -270,7 +270,7 @@ async def revoke_sessions_for_user(
     Punto de entrada único, igual que `RefreshService.rotate` y
     `SessionValidator.validate`: nunca decide sin haber consultado la base, y
     un fallo de conexión se traduce a `DatabaseUnavailableError`, nunca a un
-    un veredicto silencioso de "cero sesiones revocadas".
+    veredicto silencioso de "cero sesiones revocadas".
 
     `on_revoked(connection, revoked_count)` se ejecuta **en la misma
     transacción**, solo si se revocó alguna sesión: es dónde quien llama escribe

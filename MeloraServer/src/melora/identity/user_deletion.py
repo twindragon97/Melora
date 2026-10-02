@@ -34,6 +34,7 @@ import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -78,9 +79,15 @@ _SELECT_USER_SQL = text(
     "WHERE lower(username) = lower(:username) FOR UPDATE"
 )
 
-_COUNT_OTHER_ACTIVE_OWNERS_SQL = text(
-    "SELECT count(*) FROM app_user "
-    "WHERE role = 'owner' AND status = 'active' AND id <> :user_id"
+# Cuenta Owners **activos o no**. Filtrar por `status = 'active'` fue el
+# hallazgo F1 de la auditoria de M5b, y es el mismo error que `bootstrap.py`
+# ya habia corregido en M3 (ver `_owner_id`): la invariante de D-24 es "como
+# maximo un Owner", no "como maximo un Owner activo", y asi la escribe
+# `ux_app_user_single_owner` (migracion `0003`). Con el filtro, un Owner
+# `disabled` no era el ultimo Owner de nadie y se podia borrar dejando la
+# instancia con cero.
+_COUNT_OTHER_OWNERS_SQL = text(
+    "SELECT count(*) FROM app_user WHERE role = 'owner' AND id <> :user_id"
 )
 
 
@@ -111,10 +118,16 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
     operador. El camino por `melora_app` (el de M24a) también funciona; las
     pruebas lo ejercitan para demostrar que sus privilegios bastan.
 
-    Se niega a borrar al último Owner activo (D-24: la instancia tiene siempre
-    exactamente uno, y no hay aún transferencia).
+    Se niega a borrar al último Owner, activo o no (D-24: la instancia tiene
+    siempre exactamente uno, y no hay aún transferencia).
     """
-    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    # Los parametros de estas sentencias son datos personales (`user_id`,
+    # `display_name`, correo, hash de contrasena) y SQLAlchemy los pega al
+    # `str()` de cualquier fallo, que acaba en una traza o en un log
+    # (hallazgo CR-F1 de M5b). `exc.orig` no se toca.
+    engine = create_async_engine(
+        settings.owner_database_url, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with engine.connect() as connection:
             async with connection.begin():
@@ -126,14 +139,14 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
                 user_id: uuid.UUID = row.id
                 role = Role(row.role)
 
-                if role is Role.OWNER and row.status == "active":
-                    other_active_owners = await connection.scalar(
-                        _COUNT_OTHER_ACTIVE_OWNERS_SQL, {"user_id": user_id}
+                if role is Role.OWNER:
+                    other_owners = await connection.scalar(
+                        _COUNT_OTHER_OWNERS_SQL, {"user_id": user_id}
                     )
-                    if not other_active_owners:
+                    if not other_owners:
                         raise UserDeletionError(
-                            "Esa cuenta es el último Owner activo, y la instancia no puede "
-                            "quedarse sin uno (D-24). Transfiera antes la propiedad."
+                            "Esa cuenta es el último Owner, y la instancia no puede "
+                            "quedarse sin ninguno (D-24). Transfiera antes la propiedad."
                         )
 
                 # Actor `system`: la consola no tiene sesión. `record` y no
@@ -156,6 +169,16 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
                 await connection.execute(
                     text("DELETE FROM app_user WHERE id = :user_id"), {"user_id": user_id}
                 )
+    except SQLAlchemyError as exc:
+        # Solo la clase. Un `StatementError` sin traducir nombra la sentencia y
+        # la tabla incluso con `hide_parameters`, y el docstring de
+        # `cli._delete_user` promete no imprimir nada que identifique la
+        # cuenta. Mismo patron que `owner_break_glass._database_failure`.
+        raise UserDeletionError(
+            "La base de datos rechazó la eliminación "
+            f"({type(exc).__name__}); no se ha borrado nada. Revise el log del "
+            "servidor."
+        ) from None
     finally:
         await engine.dispose()
 

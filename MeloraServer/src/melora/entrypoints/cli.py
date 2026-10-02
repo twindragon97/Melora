@@ -170,6 +170,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
     único que queda de ella en el rastro.
     """
     from melora.audit.tombstone import read_tombstone_key_versions
+    from melora.data.keyring_check import verify_or_record_check_value
     from melora.identity.user_deletion import UserDeletionError, delete_user
     from melora.platform.config import load_keyring_settings
     from melora.platform.keyring import load_keyring
@@ -196,6 +197,12 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
             read_versions_in_use=lambda: asyncio.run(
                 read_tombstone_key_versions(settings.owner_database_url)
             ),
+        )
+        # Que sea la misma clave, no solo una clave (SEC-F4). Importa aqui
+        # especialmente: esta orden **crea** un tombstone, y hacerlo con la clave
+        # equivocada deja un digest que ya no se puede recalcular.
+        asyncio.run(
+            verify_or_record_check_value(settings.owner_database_url, keyring)
         )
         deleted = asyncio.run(delete_user(settings, keyring, username))
     except (UserDeletionError, ConfigurationError) as exc:

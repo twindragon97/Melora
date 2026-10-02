@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from datetime import timedelta, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -378,10 +379,22 @@ def test_without_an_audit_entry_nothing_happens(
 # -- Un solo uso: se consume al tener éxito, no al intentarlo -------------------
 
 
-async def _login(settings: Settings, username: str, password: str) -> LoginResult:
-    """Un login real contra la base: es lo que consume un break-glass."""
+async def _login(
+    settings: Settings,
+    username: str,
+    password: str,
+    *,
+    clock: Callable[[], datetime] | None = None,
+) -> LoginResult:
+    """Un login real contra la base: es lo que consume un break-glass.
+
+    `clock` desplaza el reloj **del proceso api**, no el de la base. Sirve para
+    comprobar que la derivación del consumo no depende de que los dos
+    coincidan.
+    """
     service = LoginService(
         engine=create_app_engine(settings),
+        clock=clock,
         hasher=Argon2PasswordHasher(load_password_hashing_settings()),
         access_token_ttl_seconds=900,
         refresh_token_settings=RefreshTokenSettings(
@@ -523,6 +536,94 @@ def test_a_new_break_glass_is_unconsumed_even_though_an_older_login_exists(
     assert asyncio.run(_verifies(third_password, asyncio.run(_password_hash(test_db_env, owner_id))))
     assert len(asyncio.run(_break_glass_entries(test_db_env))) == 3
 
+
+# Los dos instantes que deciden el consumo los sella la base: el ancla, el
+# disparador de `audit_event`; el testigo, el `INSERT` de `login.py` con
+# `now()`. Mientras `created_at` lo escribia el reloj del proceso api, el
+# predicado comparaba dos relojes y un desfase ordinario (NTP, un contenedor
+# pausado) rompia la garantia por los dos lados. Lo encontraron los dos gates
+# de M5b leyendo; ninguno lo ejecuto. Estas dos lo ejecutan, una por lado, y se
+# comprobo que cada una falla al devolver `created_at` al reloj de Python.
+
+
+def _api_clock_offset_by(skew: timedelta) -> Callable[[], datetime]:
+    """El reloj del proceso api, desplazado. El de la base no se toca."""
+    return lambda: datetime.now(timezone.utc) + skew
+
+
+def test_entering_consumes_it_even_if_the_api_clock_runs_behind_the_database(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El lado peligroso: con el api atrasado, el tope de 24 h no se activaba.
+
+    El login escribia un `created_at` anterior al ancla, `min(created_at ...)`
+    devolvia NULL, y la ventana no se cerraba **nunca**: se podia resetear la
+    contrasena del Owner en bucle sin que el tope llegara a existir.
+    """
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+    capsys.readouterr()
+
+    assert isinstance(
+        asyncio.run(
+            _login(
+                test_db_env,
+                _OWNER_USERNAME,
+                _NEW_PASSWORD,
+                clock=_api_clock_offset_by(timedelta(hours=-1)),
+            )
+        ),
+        LoginSuccess,
+    )
+
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[])
+    assert cli.main(["break-glass"]) == 2, (
+        "con el api atrasado, entrar no conto como consumo y la ventana quedo abierta"
+    )
+    assert "ya se usó" in capsys.readouterr().err
+
+
+def test_a_login_before_the_reset_does_not_consume_it_even_with_a_fast_api_clock(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El otro lado: con el api adelantado, el Owner quedaba fuera 24 h.
+
+    La sesion la crea `LoginService` **antes** del reset, que es la unica forma
+    de que su `created_at` lo escribiera el reloj adelantado del api y cayera
+    despues del ancla. El comando revoca las sesiones pero no borra las filas
+    (`_REVOKE_SESSIONS_SQL`), asi que la fila sigue ahi para ser contada. Se
+    contaba como consumo y dejaba al Owner fuera un dia entero justo en la
+    herramienta cuyo unico fin es volver a entrar.
+
+    Ojo: no vale `_insert_session` para esto. Su `created_at` es `now()` de la
+    base, asi que ningun reloj del api lo mueve -- la primera version de esta
+    prueba lo usaba y pasaba igual con el fallo puesto.
+    """
+    assert isinstance(
+        asyncio.run(
+            _login(
+                test_db_env,
+                _OWNER_USERNAME,
+                _OLD_PASSWORD,
+                clock=_api_clock_offset_by(timedelta(hours=1)),
+            )
+        ),
+        LoginSuccess,
+    )
+
+    assert _break_glass_through_the_cli(monkeypatch) == 0
+    capsys.readouterr()
+
+    # Nadie ha entrado con la contrasena nueva, asi que sigue sin consumir.
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[_NEW_PASSWORD] * 2)
+    assert cli.main(["break-glass"]) == 0, (
+        "una sesion anterior al reset se conto como consumo y cerro la ventana"
+    )
 
 def test_a_failed_owner_login_does_not_consume_it(
     test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch

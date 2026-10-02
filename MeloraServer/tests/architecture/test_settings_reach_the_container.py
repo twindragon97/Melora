@@ -18,12 +18,24 @@ entera del producto inalcanzable, y por eso salió a la luz.
 
 ### Límite de esta comprobación, dicho explícitamente
 
-Solo mira los dos módulos que hoy declaran ajustes (`platform/config.py` e
-`identity/passwords.py`), cada uno con su propio `_ENV_PREFIX`. Si un módulo
-nuevo declara un tercer prefijo, **esta prueba no lo verá**. Se escribe así, y
-se dice, en vez de insinuar una cobertura total que no tiene: la lección de las
-nueve comprobaciones ciegas de este proyecto es precisamente que una
-comprobación vale lo que cubre, no lo que promete su nombre.
+Mira los módulos de `_SETTINGS_MODULES`, hoy tres. **Un módulo nuevo que lea
+del entorno y no esté en esa lista no lo verá.** Se escribe así, y se dice, en
+vez de insinuar una cobertura total que no tiene: la lección de las nueve
+comprobaciones ciegas de este proyecto es que una comprobación vale lo que
+cubre, no lo que promete su nombre.
+
+Y el límite no era teórico. La revisión de M5b (CR-F2) encontró que
+`identity/bootstrap.py` era ya ese tercer módulo: lee seis variables -- las tres
+`MELORA_OWNER_*` de la cuenta Owner y la variante `_FILE` de cada una, que
+`_read_secret` deriva como `f"{variable_name}_FILE"` --, no declara
+`_ENV_PREFIX`, y de las seis compose pasaba tres. La vía `_FILE` es justo la
+que usa un despliegue con secretos de Docker para que la contraseña del Owner
+no esté en el entorno (ADR-0006 §7, `docs/specifications/m3-login.md`), y en
+Docker no hacía nada. Dos cosas hacían falta: que esta prueba lo mire, y que
+compose las pase.
+
+Por eso el prefijo es **opcional**: un módulo puede declarar sus nombres como
+literales completos, como hace `bootstrap.py`.
 """
 
 from __future__ import annotations
@@ -35,10 +47,28 @@ from tests.architecture._source_tree import SRC_ROOT
 
 _COMPOSE = SRC_ROOT.parents[1] / "docker-compose.yml"
 
-#: Módulos que declaran ajustes leídos del entorno, con su prefijo propio.
+#: Módulos que leen ajustes del entorno. El `_ENV_PREFIX` es opcional:
+#: `bootstrap.py` declara sus nombres como literales completos.
 _SETTINGS_MODULES = (
     SRC_ROOT / "platform" / "config.py",
     SRC_ROOT / "identity" / "passwords.py",
+    SRC_ROOT / "identity" / "bootstrap.py",
+)
+
+#: Nombres que el código **deriva** de otro en tiempo de ejecución, y que por
+#: tanto no aparecen como literal en ningún sitio.
+#:
+#: `identity/bootstrap.py::_read_secret` admite para cada variable su variante
+#: `<NOMBRE>_FILE` (ADR-0006 §7), construida con `f"{variable_name}_FILE"`. Un
+#: lector de literales no la ve, así que se declara aquí: por su nombre y una a
+#: una, nunca por patrón -- la exención por patrón fue por donde la auditoría de
+#: M4 burló AT-4.
+_DERIVED_FROM_ANOTHER_NAME = frozenset(
+    {
+        "MELORA_OWNER_USERNAME_FILE",
+        "MELORA_OWNER_EMAIL_FILE",
+        "MELORA_OWNER_PASSWORD_FILE",
+    }
 )
 
 #: Nombres que el proceso **no** lee del entorno aunque aparezcan en el fuente.
@@ -61,15 +91,18 @@ def _names_read_by_the_process() -> set[str]:
         assert path.is_file(), f"no existe {path}"
         source = path.read_text(encoding="utf-8")
         prefix = _env_prefix(source)
-        assert prefix is not None, f"{path.name} no declara _ENV_PREFIX"
 
-        # `f"{_ENV_PREFIX}NOMBRE"`, la forma que usan los dos módulos.
-        names.update(
-            prefix + suffix
-            for suffix in re.findall(r'_ENV_PREFIX\}([A-Z0-9_]+)"', source)
-        )
-        # Literales completos, para los que no pasan por el prefijo.
+        if prefix is not None:
+            # `f"{_ENV_PREFIX}NOMBRE"`, la forma de los módulos con prefijo.
+            names.update(
+                prefix + suffix
+                for suffix in re.findall(r'_ENV_PREFIX\}([A-Z0-9_]+)"', source)
+            )
+        # Literales completos: los que no pasan por el prefijo, y todo
+        # `bootstrap.py`.
         names.update(re.findall(r'"(MELORA_[A-Z0-9_]+)"', source))
+
+    names.update(_DERIVED_FROM_ANOTHER_NAME)
 
     return {
         name
@@ -111,5 +144,9 @@ def test_la_comprobacion_ve_de_verdad_los_nombres() -> None:
         "MELORA_ENVIRONMENT",
         "MELORA_DB_HOST",
         "MELORA_PASSWORD_ARGON2_MEMORY_KIB",
+        # Uno por cada módulo, y uno derivado: los dos casos que CR-F2
+        # encontró invisibles.
+        "MELORA_OWNER_USERNAME",
+        "MELORA_OWNER_PASSWORD_FILE",
     ):
         assert esperado in leidos, f"la detección no ve {esperado}"

@@ -51,6 +51,16 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
   un login con la contraseña nueva. Una sesión de otro usuario no cuenta: el
   filtro es el `user_id` del Owner. Si algún día otro camino crea sesiones sin
   contraseña (SSO, invitaciones), esta derivación hay que revisarla.
+- **Los dos instantes salen del mismo reloj, el de la base**, y eso es una
+  condición de la derivación, no un detalle: el ancla la sella el disparador de
+  `audit_event` y `created_at` lo sella el `INSERT` de `login.py` con `now()`.
+  Mientras `created_at` lo escribía el proceso api, un desfase de relojes
+  ordinario rompía esto por los dos lados -- api atrasado: el consumo no se veía
+  nunca y el tope de 24 h no se activaba; api adelantado: una sesión **anterior**
+  al reset (revocada pero no borrada, ver `_REVOKE_SESSIONS_SQL`) podía contar
+  como consumo y dejar al Owner fuera un día entero, justo lo que el párrafo de
+  abajo promete no hacer. Lo encontraron los dos gates de M5b. Si alguien mueve
+  `created_at` de vuelta al reloj de Python, esto vuelve a romperse.
 - Se descartó una entrada de auditoría de login (no existe: auditar cada login
   es otra decisión, y escribirla exigiría tocar el camino caliente del login) y
   un contador en `app_user` (estado nuevo que `melora_app` tendría que
@@ -203,10 +213,13 @@ async def _lock_active_owner(connection: AsyncConnection) -> Row:
     if row is None:
         raise BreakGlassError(
             "No hay ningún Owner activo, así que no hay credencial que restablecer. "
-            "Si la instancia se ha quedado sin Owner, arranque el servidor con "
-            "MELORA_OWNER_USERNAME, MELORA_OWNER_EMAIL y MELORA_OWNER_PASSWORD "
-            "definidas: el arranque lo crea (ADR-0006 §7). Si la cuenta existe pero "
-            "está desactivada, eso no es un problema de contraseña y esto no lo resuelve."
+            "Si la cuenta existe pero está desactivada, vuelva a activarla: "
+            "esto no es un problema de contraseña y arrancar con las variables "
+            "MELORA_OWNER_* tampoco lo resuelve, porque el arranque encuentra la "
+            "fila y no crea nada. Solo si la instancia se ha quedado **sin ninguna** "
+            "cuenta Owner, arranque el servidor con MELORA_OWNER_USERNAME, "
+            "MELORA_OWNER_EMAIL y MELORA_OWNER_PASSWORD definidas (o sus variantes "
+            "`_FILE`): ese arranque sí la crea (ADR-0006 §7)."
         )
     return row
 
@@ -258,7 +271,11 @@ async def find_resettable_owner(
     pedirle una contraseña que no se va a usar. No decide nada: la comprobación
     que cuenta se repite dentro de la transacción de `reset_owner_password`.
     """
-    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    # `hide_parameters`: ver `_database_failure`. Con el motor configurado, la
+    # garantia no depende de que cada captura se acuerde de traducir.
+    engine = create_async_engine(
+        settings.owner_database_url, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with engine.connect() as connection:
             async with connection.begin():
@@ -304,7 +321,11 @@ async def reset_owner_password(
     )
     now = datetime.now(timezone.utc)
 
-    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    # `hide_parameters`: ver `_database_failure`. Con el motor configurado, la
+    # garantia no depende de que cada captura se acuerde de traducir.
+    engine = create_async_engine(
+        settings.owner_database_url, poolclass=NullPool, hide_parameters=True
+    )
     try:
         async with engine.connect() as connection:
             async with connection.begin():
