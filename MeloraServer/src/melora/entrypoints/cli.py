@@ -54,6 +54,14 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     # No hay `--yes`: la confirmación es teclear el nombre de la cuenta, y un
     # script que de verdad lo quiera puede dárselo por entrada estándar.
 
+    subparsers.add_parser(
+        "break-glass",
+        help="Restablece la contraseña del Owner (D-101). Emergencia: solo en el host del servidor",
+    )
+    # Sin argumentos: no hay `--username` porque el Owner activo es uno solo, ni
+    # contraseña ni `--yes` por las mismas razones que en `create-user` y
+    # `delete-user`. Tampoco hay ruta HTTP equivalente, y no debe haberla.
+
     if environment is Environment.DEVELOPMENT:
         # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
@@ -111,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
         return _create_user(settings, args)
     if args.command == "delete-user":
         return _delete_user(settings, args)
+    if args.command == "break-glass":
+        return _break_glass(settings)
     if args.command == "seed":
         return _seed(settings, args)
 
@@ -196,6 +206,60 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
         f"Cuenta eliminada. Su rastro de auditoría figura ahora como {deleted.pseudonym} "
         f"({deleted.audit_rows_as_actor} entradas como actor, "
         f"{deleted.audit_rows_as_target} como objetivo)."
+    )
+    return 0
+
+
+def _break_glass(settings: Settings) -> int:
+    """`melora break-glass`, el reset de emergencia del Owner (D-101).
+
+    Import perezoso por el mismo motivo que `create-user`. La semántica de "un
+    solo uso" y la política de auditoría están en `owner_break_glass`.
+
+    No imprime la contraseña ni el hash, y la confirmación es teclear el nombre
+    de la cuenta, como en `delete-user`.
+    """
+    from melora.identity.owner_break_glass import (
+        BREAK_GLASS_COOLDOWN,
+        BreakGlassError,
+        NewOwnerPassword,
+        find_resettable_owner,
+        reset_owner_password,
+    )
+
+    try:
+        owner = asyncio.run(find_resettable_owner(settings))
+    except BreakGlassError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    print(
+        f"Se va a RESTABLECER la contraseña del Owner `{owner.username}` y a cerrar todas "
+        "sus sesiones. Queda registrado como `owner.break_glass`. Solo puede hacerse una "
+        f"vez cada {int(BREAK_GLASS_COOLDOWN.total_seconds() // 3600)} horas.",
+        file=sys.stderr,
+    )
+    try:
+        confirmation = input("Escriba el nombre de la cuenta para confirmar: ").strip()
+    except EOFError:
+        confirmation = ""
+    if confirmation != owner.username:
+        print("Confirmación distinta del nombre de la cuenta; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    password = getpass.getpass("Contraseña nueva del Owner: ")
+    if password != getpass.getpass("Repítela: "):
+        print("Las contraseñas no coinciden; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    try:
+        result = asyncio.run(reset_owner_password(settings, owner, NewOwnerPassword(password)))
+    except BreakGlassError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    print(
+        f"Contraseña del Owner restablecida. Sesiones cerradas: {result.revoked_sessions}."
     )
     return 0
 

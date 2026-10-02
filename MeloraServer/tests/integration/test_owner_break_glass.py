@@ -1,0 +1,441 @@
+"""`melora break-glass` (D-101) contra PostgreSQL real.
+
+Cada requisito del encargo tiene una prueba que fallaría sin su garantía. Lo que
+se comprueba es el estado de la base (el hash, las sesiones, el rastro), no lo
+que el comando dice de sí mismo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.entrypoints import cli
+from melora.identity import owner_break_glass
+from melora.identity.owner_break_glass import (
+    BreakGlassError,
+    NewOwnerPassword,
+    OwnerAccount,
+    find_resettable_owner,
+    reset_owner_password,
+)
+from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
+from melora.platform.config import Settings
+
+_OLD_PASSWORD = "contrasena-vieja-del-owner-1927"
+_NEW_PASSWORD = "tendedero-azul-lluvia-4471"
+_OWNER_USERNAME = "bgowner"
+
+_INSERT_USER_SQL = text(
+    "INSERT INTO app_user "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "VALUES (:id, :username, :email, :username, :password_hash, :role, :status, now(), now())"
+)
+
+_INSERT_SESSION_SQL = text(
+    "INSERT INTO session "
+    "(id, user_id, access_token_hash, access_token_expires_at, device_name, "
+    "platform, remember_device, created_at, last_seen_at, expires_at, absolute_expires_at) "
+    "VALUES (:id, :user_id, :access_token_hash, now() + interval '15 minutes', "
+    "'Test device', 'unknown', false, now(), now(), now() + interval '1 day', "
+    "'2999-01-01T00:00:00Z')"
+)
+
+_INSERT_REFRESH_TOKEN_SQL = text(
+    "INSERT INTO refresh_token "
+    "(id, session_id, token_hash, status, created_at, expires_at) "
+    "VALUES (:id, :session_id, :token_hash, 'active', now(), now() + interval '90 days')"
+)
+
+
+async def _run(settings: Settings, sql: Any, params: dict[str, Any] | None = None) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(sql if not isinstance(sql, str) else text(sql), params or {})
+    finally:
+        await engine.dispose()
+
+
+async def _fetch(settings: Settings, sql: str, params: dict[str, Any] | None = None) -> list[Any]:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return [dict(row) for row in (await connection.execute(text(sql), params or {})).mappings()]
+    finally:
+        await engine.dispose()
+
+
+async def _clear(settings: Settings) -> None:
+    # El índice de Owner único obliga a que la prueba sea dueña de *el* Owner.
+    await _run(settings, "TRUNCATE audit_event, user_tombstone")
+    await _run(settings, "DELETE FROM app_user WHERE role = 'owner' OR username LIKE 'bgother-%'")
+
+
+@pytest.fixture(autouse=True)
+async def _clean(test_db_env: Settings):
+    await apply_migrations()
+    await _clear(test_db_env)
+    yield
+    await _clear(test_db_env)
+
+
+async def _insert_user(
+    settings: Settings, *, role: str, username: str, status: str = "active"
+) -> uuid.UUID:
+    user_id = uuid.uuid4()
+    await _run(
+        settings,
+        _INSERT_USER_SQL,
+        {
+            "id": user_id,
+            "username": username,
+            "email": f"{username}@example.test",
+            "password_hash": Argon2PasswordHasher(load_password_hashing_settings()).hash_sync(
+                _OLD_PASSWORD
+            ),
+            "role": role,
+            "status": status,
+        },
+    )
+    return user_id
+
+
+async def _insert_session(settings: Settings, user_id: uuid.UUID) -> uuid.UUID:
+    session_id = uuid.uuid4()
+    await _run(
+        settings,
+        _INSERT_SESSION_SQL,
+        {"id": session_id, "user_id": user_id, "access_token_hash": os.urandom(32)},
+    )
+    await _run(
+        settings,
+        _INSERT_REFRESH_TOKEN_SQL,
+        {"id": uuid.uuid4(), "session_id": session_id, "token_hash": os.urandom(32)},
+    )
+    return session_id
+
+
+async def _password_hash(settings: Settings, user_id: uuid.UUID) -> str:
+    rows = await _fetch(settings, "SELECT password_hash FROM app_user WHERE id = :id", {"id": user_id})
+    return rows[0]["password_hash"]
+
+
+async def _break_glass_entries(settings: Settings) -> list[dict[str, Any]]:
+    return await _fetch(
+        settings, "SELECT * FROM audit_event WHERE action = 'owner.break_glass' ORDER BY occurred_at"
+    )
+
+
+async def _alive_session_count(settings: Settings, user_id: uuid.UUID) -> int:
+    rows = await _fetch(
+        settings,
+        "SELECT count(*) AS n FROM session WHERE user_id = :id AND revoked_at IS NULL",
+        {"id": user_id},
+    )
+    return rows[0]["n"]
+
+
+async def _active_refresh_token_count(settings: Settings, user_id: uuid.UUID) -> int:
+    rows = await _fetch(
+        settings,
+        "SELECT count(*) AS n FROM refresh_token r JOIN session s ON s.id = r.session_id "
+        "WHERE s.user_id = :id AND r.status != 'revoked'",
+        {"id": user_id},
+    )
+    return rows[0]["n"]
+
+
+async def _verifies(password: str, phc_hash: str) -> bool:
+    return await Argon2PasswordHasher(load_password_hashing_settings()).verify(password, phc_hash)
+
+
+@pytest.fixture
+def owner_id(test_db_env: Settings) -> uuid.UUID:
+    return asyncio.run(_insert_user(test_db_env, role="owner", username=_OWNER_USERNAME))
+
+
+def _answer(monkeypatch: pytest.MonkeyPatch, *, confirmation: str, passwords: list[str]) -> None:
+    monkeypatch.setattr("builtins.input", lambda _prompt: confirmation)
+    answers = iter(passwords)
+    monkeypatch.setattr("getpass.getpass", lambda _prompt="": next(answers))
+
+
+# -- Confirmación explícita ---------------------------------------------------
+
+
+def test_nothing_changes_unless_the_account_name_is_typed_back(
+    test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = asyncio.run(_password_hash(test_db_env, owner_id))
+    # Si la confirmación no frenara, se llegaría a pedir la contraseña: el
+    # iterador vacío haría fallar la prueba con `StopIteration`.
+    _answer(monkeypatch, confirmation="otro-nombre", passwords=[])
+
+    assert cli.main(["break-glass"]) == 2
+
+    def end_of_input(_prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", end_of_input)
+    assert cli.main(["break-glass"]) == 2
+
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []
+
+
+def test_the_command_resets_the_password_and_never_prints_it_or_a_hash(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    old_hash = asyncio.run(_password_hash(test_db_env, owner_id))
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[_NEW_PASSWORD, _NEW_PASSWORD])
+
+    assert cli.main(["break-glass"]) == 0
+
+    new_hash = asyncio.run(_password_hash(test_db_env, owner_id))
+    assert asyncio.run(_verifies(_NEW_PASSWORD, new_hash))
+    assert not asyncio.run(_verifies(_OLD_PASSWORD, new_hash))
+    output = capsys.readouterr()
+    for secret in (_NEW_PASSWORD, _OLD_PASSWORD, old_hash, new_hash, "$argon2"):
+        assert secret not in output.out + output.err
+    # Ni el identificador de la cuenta.
+    assert str(owner_id) not in output.out + output.err
+
+
+def test_mismatched_passwords_change_nothing(
+    test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = asyncio.run(_password_hash(test_db_env, owner_id))
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[_NEW_PASSWORD, "otra-distinta-9921"])
+
+    assert cli.main(["break-glass"]) == 2
+
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []
+
+
+# -- Política de contraseñas --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "weak_password",
+    [
+        "corta",  # menos de la longitud mínima
+        "melora-nueva-clave-2026",  # contiene el nombre del producto
+        "password123",  # en la lista de contraseñas triviales
+    ],
+)
+def test_a_weak_password_is_refused_and_nothing_changes(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    weak_password: str,
+) -> None:
+    asyncio.run(_insert_session(test_db_env, owner_id))
+    before = asyncio.run(_password_hash(test_db_env, owner_id))
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[weak_password, weak_password])
+
+    assert cli.main(["break-glass"]) == 2
+
+    assert "política" in capsys.readouterr().err
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
+    assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 1
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []
+
+
+# -- Sin Owner activo ---------------------------------------------------------
+
+
+def test_it_refuses_cleanly_when_there_is_no_active_owner(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _answer(monkeypatch, confirmation="", passwords=[])
+
+    assert cli.main(["break-glass"]) == 2
+
+    error = capsys.readouterr().err
+    assert "No hay ningún Owner activo" in error
+    # Dice qué hacer en su lugar.
+    assert "MELORA_OWNER_USERNAME" in error
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []
+
+
+def test_a_disabled_owner_is_not_an_active_owner(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asyncio.run(_insert_user(test_db_env, role="owner", username=_OWNER_USERNAME, status="disabled"))
+    _answer(monkeypatch, confirmation="", passwords=[])
+
+    assert cli.main(["break-glass"]) == 2
+
+    assert "No hay ningún Owner activo" in capsys.readouterr().err
+
+
+# -- Sesiones y refresh tokens ------------------------------------------------
+
+
+def test_every_session_and_refresh_token_of_the_owner_is_revoked_and_nobody_elses(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    other_id = asyncio.run(
+        _insert_user(test_db_env, role="listener", username=f"bgother-{uuid.uuid4().hex[:8]}")
+    )
+    asyncio.run(_insert_session(test_db_env, owner_id))
+    asyncio.run(_insert_session(test_db_env, owner_id))
+    asyncio.run(_insert_session(test_db_env, other_id))
+    assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 2
+
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+    result = asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+
+    assert result.revoked_sessions == 2
+    assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 0
+    assert asyncio.run(_active_refresh_token_count(test_db_env, owner_id)) == 0
+    # El aislamiento entre usuarios sigue en pie: la cuenta de otro no se toca.
+    assert asyncio.run(_alive_session_count(test_db_env, other_id)) == 1
+    assert asyncio.run(_active_refresh_token_count(test_db_env, other_id)) == 1
+
+
+# -- Auditoría estricta -------------------------------------------------------
+
+
+def test_the_audit_entry_is_system_actor_with_the_break_glass_mark(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    asyncio.run(_insert_session(test_db_env, owner_id))
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+
+    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+
+    (entry,) = asyncio.run(_break_glass_entries(test_db_env))
+    assert entry["outcome"] == "succeeded"
+    assert entry["actor_kind"] == "system"
+    assert entry["actor_user_id"] is None
+    assert entry["target_user_id"] == owner_id
+    assert entry["target_role_at_time"] == "owner"
+    assert entry["change_summary"] == {
+        "field": "password",
+        "changed": True,
+        "break_glass": True,
+        "revoked_count": 1,
+    }
+    # Distinguible de un cambio de contraseña ordinario: el hecho `field` no basta.
+    assert "break_glass" in entry["change_summary"]
+    # El rastro nunca contiene la contraseña ni el hash.
+    assert _NEW_PASSWORD not in str(entry)
+    assert "$argon2" not in str(entry)
+
+
+def test_without_an_audit_entry_nothing_happens(
+    test_db_env: Settings, owner_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Modo estricto: si el rastro no se puede escribir, la acción se deshace entera."""
+    asyncio.run(_insert_session(test_db_env, owner_id))
+    before = asyncio.run(_password_hash(test_db_env, owner_id))
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+
+    async def failing_record(*_args: object, **_kwargs: object) -> None:
+        raise SQLAlchemyError("parametros: " + _NEW_PASSWORD)
+
+    monkeypatch.setattr(owner_break_glass, "record", failing_record)
+
+    with pytest.raises(BreakGlassError) as raised:
+        asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+
+    # Ni contraseña nueva ni cambios a medias: ni hash, ni sesiones revocadas.
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
+    assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 1
+    assert asyncio.run(_active_refresh_token_count(test_db_env, owner_id)) == 1
+    # El mensaje del error de la base de datos (que lleva los parámetros) no se propaga.
+    assert _NEW_PASSWORD not in str(raised.value)
+    assert "SQLAlchemyError" in str(raised.value)
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []
+
+
+# -- Un solo uso --------------------------------------------------------------
+
+
+def test_a_second_run_inside_the_window_is_refused_loudly_and_changes_nothing(
+    test_db_env: Settings,
+    owner_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[_NEW_PASSWORD, _NEW_PASSWORD])
+    assert cli.main(["break-glass"]) == 0
+    hash_after_first = asyncio.run(_password_hash(test_db_env, owner_id))
+    capsys.readouterr()
+
+    # La segunda ejecución ni siquiera llega a pedir una contraseña.
+    _answer(monkeypatch, confirmation=_OWNER_USERNAME, passwords=[])
+    assert cli.main(["break-glass"]) == 2
+
+    error = capsys.readouterr().err
+    # No es un no-op silencioso: dice por qué y cuándo vuelve a estar disponible.
+    assert "Ya se ejecutó un break-glass" in error
+    assert "Volverá a estar disponible" in error
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == hash_after_first
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 1
+
+
+def test_the_refusal_also_holds_inside_the_transaction_not_only_at_the_prompt(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    """`find_resettable_owner` es cortesía; la guarda que cuenta es la de dentro."""
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    hash_after_first = asyncio.run(_password_hash(test_db_env, owner_id))
+
+    with pytest.raises(BreakGlassError, match="Ya se ejecutó un break-glass"):
+        asyncio.run(
+            reset_owner_password(test_db_env, owner, NewOwnerPassword("otra-clave-distinta-5518"))
+        )
+
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == hash_after_first
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 1
+
+
+def test_it_is_available_again_once_the_window_has_passed(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    """No es "una vez en la vida": el Owner puede perder el acceso dos veces."""
+    owner = asyncio.run(find_resettable_owner(test_db_env))
+    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+
+    second_password = "otra-clave-distinta-5518"
+    asyncio.run(
+        reset_owner_password(
+            test_db_env, owner, NewOwnerPassword(second_password), cooldown=timedelta(0)
+        )
+    )
+
+    assert asyncio.run(_verifies(second_password, asyncio.run(_password_hash(test_db_env, owner_id))))
+    assert len(asyncio.run(_break_glass_entries(test_db_env))) == 2
+
+
+def test_a_reset_for_an_owner_that_is_no_longer_the_active_one_touches_nobody(
+    test_db_env: Settings, owner_id: uuid.UUID
+) -> None:
+    before = asyncio.run(_password_hash(test_db_env, owner_id))
+    stale_owner = OwnerAccount(user_id=uuid.uuid4(), username=_OWNER_USERNAME)
+
+    with pytest.raises(BreakGlassError, match="ha cambiado"):
+        asyncio.run(reset_owner_password(test_db_env, stale_owner, NewOwnerPassword(_NEW_PASSWORD)))
+
+    assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
+    assert asyncio.run(_break_glass_entries(test_db_env)) == []

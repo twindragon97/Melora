@@ -73,6 +73,7 @@ class AuditAction(StrEnum):
     AUDIT_STARTED = "audit.started"
     AUDIT_RETENTION_PURGED = "audit.retention.purged"
     AUTH_SESSION_REVOKED = "auth.session.revoked"
+    OWNER_BREAK_GLASS = "owner.break_glass"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
     SETTINGS_AUDIT_RETENTION_CHANGED = "settings.audit_retention.changed"
     USERS_CREATE = "users.create"
@@ -125,6 +126,7 @@ class ProvisioningOrigin(StrEnum):
 class SummaryKey(StrEnum):
     FIELD = "field"
     CHANGED = "changed"
+    BREAK_GLASS = "break_glass"
     ORIGIN = "origin"
     SCOPE = "scope"
     REVOKED_COUNT = "revoked_count"
@@ -212,6 +214,21 @@ class ChangeSummary:
     def sessions_revoked(cls, scope: SessionRevokeScope, revoked_count: int) -> ChangeSummary:
         return cls(
             facts=((SummaryKey.SCOPE, scope), (SummaryKey.REVOKED_COUNT, revoked_count))
+        )
+
+    @classmethod
+    def owner_break_glass(cls, revoked_count: int) -> ChangeSummary:
+        """La marca `break_glass: true` es lo que distingue este cambio de contraseña
+        de uno ordinario: sin ella, `field=password` + `changed=true` sería
+        indistinguible de lo que un usuario hace con su propia cuenta.
+        """
+        return cls(
+            facts=(
+                (SummaryKey.FIELD, PersonalField.PASSWORD),
+                (SummaryKey.CHANGED, True),
+                (SummaryKey.BREAK_GLASS, True),
+                (SummaryKey.REVOKED_COUNT, revoked_count),
+            )
         )
 
     @classmethod

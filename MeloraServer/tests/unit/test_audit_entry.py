@@ -163,6 +163,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "audit.started",
         "audit.retention.purged",
         "auth.session.revoked",
+        "owner.break_glass",
         "security.refresh_reuse_detected",
         "settings.audit_retention.changed",
         "users.create",
