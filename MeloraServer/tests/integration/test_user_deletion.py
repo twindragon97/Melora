@@ -49,6 +49,7 @@ from melora.platform.config import SECRET_KEY_ENV, SECRET_KEY_FILE_ENV, Settings
 from melora.platform.keyring import Keyring
 
 _FOREIGN_KEY_VIOLATION = "23503"
+_INSUFFICIENT_PRIVILEGE = "42501"
 _USERNAME_PREFIX = "deltest-"
 
 _INSERT_USER_SQL = text(
@@ -462,20 +463,47 @@ async def test_pseudonymizing_keeps_the_facts_and_never_adds_or_removes_rows(
             assert after[row_id][column] == original[column], column
 
 
-async def test_pseudonymizing_works_with_the_application_role_privileges(
+async def test_the_application_role_cannot_pseudonymize_at_all(
     test_db_env: Settings,
 ) -> None:
-    """El camino de M24a corre como `melora_app`: sus privilegios bastan, sin ampliarlos."""
+    """Esta prueba afirmaba lo contrario, y afirmarlo era el agujero.
+
+    Mientras `melora_app` tuvo `UPDATE` sobre `audit_event` e `INSERT` sobre
+    `user_tombstone`, una aplicacion comprometida podia fabricarse un tombstone
+    con cualquier digest y aplicar su seudonimo a las filas de un usuario
+    **vivo**: la fila se queda, el recuento no cambia, la atribucion
+    desaparece. Y como el disparador obliga a poner `reason` a `NULL` al mover
+    el bloque de objetivo, el unico efecto garantizado del ataque es destruir
+    evidencia. Se confirmo ejecutandolo
+    (`scripts/attack_audit_triggers.py`), no leyendo el disparador.
+
+    La migracion `0009` le quito los dos privilegios. El unico camino de
+    produccion que seudonimiza corre como propietario
+    (`identity/user_deletion.py`), asi que no pierde nada.
+
+    **Para M24a:** ADR-0004 8.4 pone la reconciliacion tras restaurar en manos
+    de `melora_app`, y necesitara seudonimizar. La forma correcta es una
+    funcion `SECURITY DEFINER` -- el patron de `audit_retention_days()` y de la
+    purga de `0008` --, no devolverle el privilegio directo. Esta prueba esta
+    aqui para que ese milestone no reabra el boquete sin darse cuenta.
+    """
     scenario = await _Scenario.create(test_db_env)
     victim_id = scenario.victim[0]
 
-    pseudonym = await _pseudonymize_as(
-        test_db_env, _new_keyring(), victim_id, url=test_db_env.app_database_url
-    )
+    with pytest.raises(DBAPIError) as excinfo:
+        await _pseudonymize_as(
+            test_db_env, _new_keyring(), victim_id, url=test_db_env.app_database_url
+        )
 
+    assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+
+    # Y la atribucion de la victima sigue en su sitio: el ataque no deja rastro
+    # a medias.
     rows = await _audit_rows(test_db_env)
-    assert all(row["actor_user_id"] != victim_id and row["target_user_id"] != victim_id for row in rows)
-    assert pseudonym in {row["actor_pseudonym"] for row in rows}
+    assert any(
+        row["actor_user_id"] == victim_id or row["target_user_id"] == victim_id
+        for row in rows
+    )
 
 
 # --- El orden: lo impone el esquema, no el código ----------------------------

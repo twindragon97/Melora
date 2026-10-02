@@ -108,6 +108,21 @@ def _event_params(**overrides: Any) -> dict[str, Any]:
     return params
 
 
+# Quien ejecuta la transicion de 13.3 en produccion es **el propietario**
+# (`identity/user_deletion.py`), no la aplicacion. La migracion `0009` le
+# quito a `melora_app` el `UPDATE` sobre `audit_event` y el `INSERT` sobre
+# `user_tombstone`, porque con ellos una aplicacion comprometida podia
+# fabricarse un tombstone y aplicar su seudonimo a las filas de un usuario
+# **vivo**, borrandole la atribucion. Se confirmo ejecutando, no leyendo
+# (`scripts/attack_audit_triggers.py`).
+#
+# Las pruebas que afirman que la aplicacion **no puede** algo siguen usando
+# su rol: eso es justo lo que afirman.
+def _pseudonymizer(settings: Settings) -> str:
+    """El rol que puede anonimizar: el propietario del esquema."""
+    return settings.owner_database_url
+
+
 async def _execute(url: str, sql: str, params: dict[str, Any] | None = None) -> None:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
@@ -203,7 +218,7 @@ async def _create_event(url: str, **overrides: Any) -> uuid.UUID:
 async def _create_tombstone(settings: Settings) -> str:
     pseudonym = _new_pseudonym()
     await _execute(
-        settings.app_database_url,
+        _pseudonymizer(settings),
         _INSERT_TOMBSTONE_SQL,
         {"id": uuid.uuid4(), "subject_digest": secrets.token_bytes(32), "pseudonym": pseudonym},
     )
@@ -334,23 +349,23 @@ async def test_tombstone_rechaza_digest_y_seudonimo_repetidos_o_mal_formados(
     digest = secrets.token_bytes(32)
     pseudonym = _new_pseudonym()
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         _INSERT_TOMBSTONE_SQL,
         {"id": uuid.uuid4(), "subject_digest": digest, "pseudonym": pseudonym},
     )
 
     same_digest = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         _INSERT_TOMBSTONE_SQL,
         {"id": uuid.uuid4(), "subject_digest": digest, "pseudonym": _new_pseudonym()},
     )
     same_pseudonym = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         _INSERT_TOMBSTONE_SQL,
         {"id": uuid.uuid4(), "subject_digest": secrets.token_bytes(32), "pseudonym": pseudonym},
     )
     malformed_pseudonym = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         _INSERT_TOMBSTONE_SQL,
         {
             "id": uuid.uuid4(),
@@ -359,7 +374,7 @@ async def test_tombstone_rechaza_digest_y_seudonimo_repetidos_o_mal_formados(
         },
     )
     short_digest = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         _INSERT_TOMBSTONE_SQL,
         {"id": uuid.uuid4(), "subject_digest": b"corto", "pseudonym": _new_pseudonym()},
     )
@@ -379,8 +394,7 @@ async def test_borrar_un_usuario_con_auditoria_sin_seudonimizar_falla(
 ) -> None:
     """§13.3: si `pseudonymize_audit` no ha corrido, el borrado falla."""
     user_id = await _create_user(test_db_env)
-    event_id = await _create_event(
-        test_db_env.app_database_url, **{f"{side}_user_id": user_id}
+    event_id = await _create_event(test_db_env.app_database_url, **{f"{side}_user_id": user_id}
     )
 
     sqlstate = await _sqlstate(
@@ -403,7 +417,7 @@ async def test_borrar_el_usuario_tras_seudonimizar_funciona_y_conserva_la_fila(
     event_id, actor_id, target_id = await _create_full_event(test_db_env)
     pseudonym = await _create_tombstone(test_db_env)
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p, target_user_id = NULL, "
         "target_display_name = NULL, target_pseudonym = :p, reason = NULL, "
@@ -498,7 +512,7 @@ async def test_la_transicion_de_13_3_se_acepta(test_db_env: Settings) -> None:
     before = await _event_row(test_db_env, event_id)
 
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p, target_user_id = NULL, "
         "target_display_name = NULL, target_pseudonym = :p, reason = NULL, "
@@ -527,8 +541,7 @@ async def test_la_transicion_de_13_3_se_acepta(test_db_env: Settings) -> None:
 async def test_seudonimizar_solo_al_actor_conserva_reason(test_db_env: Settings) -> None:
     """§13.3 paso 2: `reason` de una acción administrativa se conserva."""
     actor_id = await _create_user(test_db_env)
-    event_id = await _create_event(
-        test_db_env.app_database_url,
+    event_id = await _create_event(test_db_env.app_database_url,
         actor_user_id=actor_id,
         actor_display_name="Admin",
         reason="justificacion administrativa",
@@ -536,7 +549,7 @@ async def test_seudonimizar_solo_al_actor_conserva_reason(test_db_env: Settings)
     pseudonym = await _create_tombstone(test_db_env)
 
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p WHERE id = :id",
         {"p": pseudonym, "id": event_id},
@@ -562,10 +575,10 @@ async def test_reaplicar_la_transicion_sobre_una_fila_ya_seudonimizada_no_cambia
         "target_display_name = NULL, target_pseudonym = :p, reason = NULL, "
         "reason_redacted = true WHERE id = :id"
     )
-    await _execute(test_db_env.app_database_url, statement, {"p": pseudonym, "id": event_id})
+    await _execute(_pseudonymizer(test_db_env), statement, {"p": pseudonym, "id": event_id})
     first = await _event_row(test_db_env, event_id)
 
-    await _execute(test_db_env.app_database_url, statement, {"p": pseudonym, "id": event_id})
+    await _execute(_pseudonymizer(test_db_env), statement, {"p": pseudonym, "id": event_id})
 
     assert dict(await _event_row(test_db_env, event_id)) == dict(first)
 
@@ -577,7 +590,7 @@ async def test_la_inversa_poner_identidad_en_una_fila_seudonimizada_se_rechaza(
     event_id, actor_id, target_id = await _create_full_event(test_db_env)
     pseudonym = await _create_tombstone(test_db_env)
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p, target_user_id = NULL, "
         "target_display_name = NULL, target_pseudonym = :p, reason = NULL, "
@@ -589,7 +602,7 @@ async def test_la_inversa_poner_identidad_en_una_fila_seudonimizada_se_rechaza(
     # Con el seudónimo conservado la fila violaría el CHECK; el atacante lo
     # quita a la vez, que es el caso que solo el disparador puede parar.
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         f"UPDATE audit_event SET {side}_user_id = :user_id, {side}_pseudonym = NULL "
         "WHERE id = :id",
         {"user_id": user_id, "id": event_id},
@@ -606,14 +619,14 @@ async def test_no_se_puede_cambiar_un_seudonimo_por_otro(test_db_env: Settings) 
     first_pseudonym = await _create_tombstone(test_db_env)
     other_pseudonym = await _create_tombstone(test_db_env)
     await _execute(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p WHERE id = :id",
         {"p": first_pseudonym, "id": event_id},
     )
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_pseudonym = :p WHERE id = :id",
         {"p": other_pseudonym, "id": event_id},
     )
@@ -630,7 +643,7 @@ async def test_no_se_puede_seudonimizar_con_un_seudonimo_que_no_es_de_ningun_tom
     event_id, _, _ = await _create_full_event(test_db_env)
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL, actor_pseudonym = :p WHERE id = :id",
         {"p": _new_pseudonym(), "id": event_id},
@@ -659,7 +672,7 @@ async def test_la_seudonimizacion_incompleta_del_actor_se_rechaza(
     pseudonym = await _create_tombstone(test_db_env)
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         f"UPDATE audit_event SET {assignment}, actor_pseudonym = :p WHERE id = :id",
         {"p": pseudonym, "id": event_id},
     )
@@ -674,7 +687,7 @@ async def test_seudonimizar_al_objetivo_sin_redactar_reason_se_rechaza(
     pseudonym = await _create_tombstone(test_db_env)
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET target_user_id = NULL, target_display_name = NULL, "
         "target_pseudonym = :p WHERE id = :id",
         {"p": pseudonym, "id": event_id},
@@ -700,7 +713,7 @@ async def test_reason_no_cambia_fuera_de_la_seudonimizacion_del_objetivo(
     event_id, _, _ = await _create_full_event(test_db_env)
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         f"UPDATE audit_event SET {assignment} WHERE id = :id",
         {"id": event_id},
     )
@@ -716,7 +729,7 @@ async def test_no_se_puede_anular_el_actor_sin_seudonimo(test_db_env: Settings) 
     event_id, _, _ = await _create_full_event(test_db_env)
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        _pseudonymizer(test_db_env),
         "UPDATE audit_event SET actor_user_id = NULL, actor_display_name = NULL, "
         "actor_session_id = NULL WHERE id = :id",
         {"id": event_id},
@@ -725,18 +738,38 @@ async def test_no_se_puede_anular_el_actor_sin_seudonimo(test_db_env: Settings) 
     assert sqlstate == _TRIGGER_REJECTION
 
 
-async def test_un_insert_on_conflict_do_update_tampoco_esquiva_el_disparador(
-    test_db_env: Settings,
+@pytest.mark.parametrize(
+    ("rol", "sqlstate_esperado"),
+    [
+        # La aplicacion no llega al disparador: desde `0009` no tiene `UPDATE`
+        # sobre `audit_event` en absoluto, asi que el rechazo le llega una capa
+        # antes. Es la guarda mas fuerte de las dos: un disparador se puede
+        # desactivar teniendo privilegios; un privilegio que no se tiene no.
+        ("app", _INSUFFICIENT_PRIVILEGE),
+        # El propietario si tiene el privilegio, asi que es el que demuestra lo
+        # que dice el nombre: `ON CONFLICT ... DO UPDATE` es un `UPDATE` y el
+        # disparador lo ve como tal.
+        ("owner", _TRIGGER_REJECTION),
+    ],
+)
+async def test_un_insert_on_conflict_do_update_tampoco_esquiva_las_guardas(
+    test_db_env: Settings, rol: str, sqlstate_esperado: str
 ) -> None:
     event_id = await _create_event(test_db_env.app_database_url)
+    url = (
+        test_db_env.app_database_url
+        if rol == "app"
+        else _pseudonymizer(test_db_env)
+    )
 
     sqlstate = await _sqlstate(
-        test_db_env.app_database_url,
+        url,
         _INSERT_EVENT_SQL + " ON CONFLICT (id) DO UPDATE SET reason = 'esquivado'",
         _event_params(id=event_id),
     )
 
-    assert sqlstate == _TRIGGER_REJECTION
+    assert sqlstate == sqlstate_esperado
+    assert (await _event_row(test_db_env, event_id))["reason"] != "esquivado"
 
 
 # --- DELETE: solo entradas caducadas (§13.5) ---------------------------------

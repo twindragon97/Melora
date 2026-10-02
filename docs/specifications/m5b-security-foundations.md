@@ -398,3 +398,41 @@ resumen.
 tienen quien los escriba porque **las operaciones no existen** (M24a y M24b).
 `pseudonymize_audit` y el tombstone son los pasos 4 y 5 de §6, todavía
 pendientes.
+
+## 12. Lo que se encontró atacando las guardas (migración `0009`)
+
+La auditoría de seguridad de M5b devolvió **BLOCK** con un motivo que era
+correcto: nadie había **ejecutado** nunca un ataque contra los disparadores
+append-only. Estaban leídos y razonados, y todas las pruebas que los cubrían
+usaban el rol que la implementación había decidido usar, no el rol de un
+atacante. La auditoría intentó hacerlo y Windows le negó los puertos para
+levantar un PostgreSQL de usar y tirar.
+
+`scripts/attack_audit_triggers.py` ejecuta los diez ataques contra `melora_ci`
+con los roles reales. Ocho garantías se cumplían. Dos no:
+
+| # | Lo que se pudo hacer de verdad | Cerrado por |
+|---|---|---|
+| I1 | `melora_app` se fabrica un `user_tombstone` con un digest cualquiera y aplica su seudónimo a las filas de un usuario **vivo**: la fila se queda, el recuento no cambia, la atribución desaparece. Y como el disparador obliga a poner `reason` a `NULL` al mover el bloque de objetivo, el único efecto garantizado del ataque es destruir evidencia. | `0009` le quita `UPDATE` sobre `audit_event` e `INSERT` sobre `user_tombstone` |
+| D1 | `DELETE FROM audit_event WHERE action = 'audit.started'` en una instancia más vieja que su retención. La exención de §11.1 estaba **solo dentro de la purga**: la protección era "la purga es educada", no "la base lo impide". La siguiente entrada habría escrito una `audit.started` nueva y el diario afirmaría haber empezado en una fecha falsa. | la condición pasa al disparador de borrado |
+
+Un tercero, sin explotación demostrada, se corrigió igual porque era gratis:
+`audit_event_stamp_on_insert()` era la única función de estas migraciones sin
+`SET search_path`, y resolvía `pg_class` sin calificar para decidir si quien
+escribe es el propietario.
+
+### 12.1 Lo que esto le deja pendiente a M24a
+
+ADR-0004 §8.4 pone la reconciliación tras restaurar en manos de `melora_app`, y
+va a necesitar seudonimizar. **No se resuelve devolviéndole el privilegio**: la
+forma correcta es una función `SECURITY DEFINER`, el patrón que ya usan
+`audit_retention_days()` y la purga de `0008`.
+`tests/integration/test_user_deletion.py::test_the_application_role_cannot_pseudonymize_at_all`
+está ahí para que ese milestone no reabra el boquete sin darse cuenta; se
+comprobó que falla de verdad al devolver el privilegio, no solo que pasa sin él.
+
+### 12.2 La lección, que ya es la tercera vez
+
+Una prueba que usa el rol de la implementación no prueba nada sobre un
+atacante, y una guarda no cuenta hasta que se ha ejecutado contra el fallo que
+dice atrapar. Los dos agujeros estaban cubiertos por pruebas verdes.
