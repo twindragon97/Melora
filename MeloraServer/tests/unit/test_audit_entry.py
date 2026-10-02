@@ -165,6 +165,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "auth.session.revoked",
         "security.refresh_reuse_detected",
         "users.create",
+        "users.delete",
     }
 
 

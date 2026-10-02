@@ -46,6 +46,14 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     # liste los procesos de la máquina mientras corre. Se pide por entrada
     # estándar, sin eco.
 
+    delete_user = subparsers.add_parser(
+        "delete-user",
+        help="Elimina una cuenta y seudonimiza su rastro de auditoría. Irreversible",
+    )
+    delete_user.add_argument("--username", required=True)
+    # No hay `--yes`: la confirmación es teclear el nombre de la cuenta, y un
+    # script que de verdad lo quiera puede dárselo por entrada estándar.
+
     if environment is Environment.DEVELOPMENT:
         # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
@@ -101,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
         return worker_entrypoint.run(settings)
     if args.command == "create-user":
         return _create_user(settings, args)
+    if args.command == "delete-user":
+        return _delete_user(settings, args)
     if args.command == "seed":
         return _seed(settings, args)
 
@@ -138,6 +148,55 @@ def _create_user(settings: object, args: argparse.Namespace) -> int:
         return 2
 
     print(f"Cuenta creada: {new_user.username} ({new_user.role.value}) · {user_id}")
+    return 0
+
+
+def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora delete-user`, la eliminación de consola (ADR-0006 §13.3).
+
+    Import perezoso por el mismo motivo que `create-user`.
+
+    Nunca imprime el identificador de la cuenta: solo el seudónimo, que es lo
+    único que queda de ella en el rastro.
+    """
+    from melora.audit.tombstone import read_tombstone_key_versions
+    from melora.identity.user_deletion import UserDeletionError, delete_user
+    from melora.platform.config import load_keyring_settings
+    from melora.platform.keyring import load_keyring
+
+    username = args.username.strip()
+    print(
+        f"Se va a ELIMINAR la cuenta `{username}`: sus sesiones y permisos se borran y su "
+        "rastro de auditoría queda seudonimizado. No se puede deshacer.",
+        file=sys.stderr,
+    )
+    try:
+        confirmation = input("Escriba el nombre de la cuenta para confirmar: ").strip()
+    except EOFError:
+        confirmation = ""
+    if confirmation != username:
+        print("Confirmación distinta del nombre de la cuenta; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    try:
+        # `asyncio.run` dentro de la función que `load_keyring` espera síncrona:
+        # se llama antes del `asyncio.run` principal, así que no hay bucle activo.
+        keyring = load_keyring(
+            load_keyring_settings(),
+            read_versions_in_use=lambda: asyncio.run(
+                read_tombstone_key_versions(settings.owner_database_url)
+            ),
+        )
+        deleted = asyncio.run(delete_user(settings, keyring, username))
+    except (UserDeletionError, ConfigurationError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    print(
+        f"Cuenta eliminada. Su rastro de auditoría figura ahora como {deleted.pseudonym} "
+        f"({deleted.audit_rows_as_actor} entradas como actor, "
+        f"{deleted.audit_rows_as_target} como objetivo)."
+    )
     return 0
 
 

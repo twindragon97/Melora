@@ -75,6 +75,7 @@ class AuditAction(StrEnum):
     AUTH_SESSION_REVOKED = "auth.session.revoked"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
     USERS_CREATE = "users.create"
+    USERS_DELETE = "users.delete"
 
 
 class AuditOutcome(StrEnum):

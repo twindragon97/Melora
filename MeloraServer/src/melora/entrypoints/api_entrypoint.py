@@ -24,7 +24,10 @@ import uvicorn
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.data.migrate import apply_migrations
+from melora.audit.tombstone import read_tombstone_key_versions
 from melora.identity.bootstrap import bootstrap_owner
+from melora.platform.config import load_keyring_settings
+from melora.platform.keyring import load_keyring
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
@@ -141,7 +144,45 @@ async def _prepare(settings: Settings) -> None:
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
 
+    await _load_keyring_or_fail(settings)
+
     try:
         await bootstrap_owner(settings)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
+
+
+async def _load_keyring_or_fail(settings: Settings) -> None:
+    """Carga el llavero en el arranque (ADR-0006 10), o lo impide.
+
+    Funcion propia y no un trozo de `_prepare` para poder probarla sin
+    arrastrar el bootstrap del Owner: ese paso crearia un Owner en la base de
+    pruebas, que es justo la contaminacion que rompio las pruebas de Owner
+    unico el 2026-09-30.
+    """
+    # El llavero se carga **aqui**, en el arranque, porque es lo que dice
+    # ADR-0006 10: si no existe ninguna clave en el primer arranque, el servidor
+    # genera una y avisa de que hay que respaldarla.
+    #
+    # Hasta ahora su primer llamador en produccion era `melora delete-user`, asi
+    # que la clave maestra nacia la primera vez que alguien borraba un usuario.
+    # La diferencia no es cosmetica: el aviso de respaldarla aparecia a mitad de
+    # un borrado, y un llavero que simplemente no estaba montado se descubria
+    # tarde, cuando ya hacia falta.
+    #
+    # Va **despues** de las migraciones a proposito: las versiones en uso se
+    # leen de `user_tombstone`, que crea la migracion `0007`.
+    #
+    # La lectura se hace aqui y no dentro de `load_keyring` porque es asincrona:
+    # si falla, lanza y el arranque se detiene, que es justo el comportamiento
+    # que `load_keyring` protege con su parametro -- un conjunto vacio significa
+    # "seguro generar una clave nueva", y eso no puede deducirse de una base que
+    # no responde.
+    try:
+        versions_in_use = await read_tombstone_key_versions(settings.owner_database_url)
+    except (OSError, SQLAlchemyError) as exc:
+        raise DatabaseUnavailableError(str(exc)) from exc
+
+    load_keyring(load_keyring_settings(), read_versions_in_use=lambda: versions_in_use)
+
+
