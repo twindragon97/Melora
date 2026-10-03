@@ -104,6 +104,28 @@ services:
       MELORA_OWNER_USERNAME_FILE: ${MELORA_OWNER_USERNAME_FILE:-}
       MELORA_OWNER_EMAIL_FILE: ${MELORA_OWNER_EMAIL_FILE:-}
       MELORA_OWNER_PASSWORD_FILE: ${MELORA_OWNER_PASSWORD_FILE:-}
+      # Resolución de pistas (M11, `matching-baseline.md` §13 y §15).
+      #
+      # Invariante 5 del contrato: los umbrales son **hipótesis sin datos**, no
+      # verdades. El corpus que los calibraría está aplazado (D-60), así que se
+      # pasan como configuración para poder moverlos sin tocar código ni
+      # reconstruir la imagen.
+      #
+      # Sin valor por defecto aquí: el del código manda (`matching/settings.py`)
+      # y el vacío cuenta como ausente, como en el resto de ajustes opcionales.
+      # Ponerlos con un número aquí duplicaría la fuente de verdad y ésta
+      # ganaría en silencio.
+      MELORA_MATCHING_DURATION_TOLERATED_SECONDS: ${MELORA_MATCHING_DURATION_TOLERATED_SECONDS:-}
+      MELORA_MATCHING_BAND_HIGH_MIN: ${MELORA_MATCHING_BAND_HIGH_MIN:-}
+      MELORA_MATCHING_BAND_MEDIUM_MIN: ${MELORA_MATCHING_BAND_MEDIUM_MIN:-}
+      MELORA_MATCHING_KEEP_CANDIDATES: ${MELORA_MATCHING_KEEP_CANDIDATES:-}
+      # Las dos marchas atrás de D-60: `BASELINE_MODE` apaga todos los añadidos
+      # de Melora y `VERIFY_ALBUM_RESCUE` devuelve la etapa E a su forma
+      # original. Existen para poder **comparar** cuando haya corpus; sin ellas,
+      # la regla de "no cambiar el comportamiento base sin datos" no tendría
+      # forma de comprobarse.
+      MELORA_MATCHING_BASELINE_MODE: ${MELORA_MATCHING_BASELINE_MODE:-}
+      MELORA_MATCHING_VERIFY_ALBUM_RESCUE: ${MELORA_MATCHING_VERIFY_ALBUM_RESCUE:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

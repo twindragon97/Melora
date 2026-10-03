@@ -654,3 +654,106 @@ def load_keyring_settings() -> KeyringSettings:
         secret_key_file=Path(key_file) if key_file else None,
         inline_secret_key=os.environ.get(SECRET_KEY_ENV) or None,
     )
+
+# --- Matching (M11, `matching-baseline.md` §13 y §15) ------------------------
+#
+# Invariante 5 del contrato de matching (§14): **umbrales y pesos son
+# configuración, no constantes.** Los valores por defecto viven en
+# `matching/settings.py` y son *hipótesis de partida sin datos* -- se eligieron
+# razonando sobre fades, silencios finales y radio edits, no midiendo --, así
+# que compilarlos convertiría una hipótesis en una verdad que nadie podría
+# revisar sin tocar código. El corpus que los calibraría está aplazado (D-60).
+#
+# Se declaran **aquí** y no en `matching/settings.py` por una razón concreta:
+# AT-9 escanea este módulo. Un ajuste declarado en un módulo que AT-9 no mira es
+# un ajuste que `docker-compose.yml` puede olvidarse de pasar sin que nada
+# avise, que es exactamente como `MELORA_ENVIRONMENT` (M6) y
+# `MELORA_OWNER_*_FILE` (M5b, CR-F2) acabaron documentados e inconfigurables.
+MATCHING_DURATION_TOLERATED_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_TOLERATED_SECONDS"
+MATCHING_BAND_HIGH_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_HIGH_MIN"
+MATCHING_BAND_MEDIUM_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_MEDIUM_MIN"
+MATCHING_KEEP_CANDIDATES_ENV = f"{_ENV_PREFIX}MATCHING_KEEP_CANDIDATES"
+# Los dos interruptores de marcha atrás (§13, D-60): sin ellos, el día que haya
+# corpus no habría con qué comparar.
+MATCHING_BASELINE_MODE_ENV = f"{_ENV_PREFIX}MATCHING_BASELINE_MODE"
+MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
+
+
+def load_matching_settings() -> "MatchingSettings":
+    """Lee los ajustes del resolvedor, con los valores de `matching/settings.py`
+    como defecto.
+
+    Importación perezosa para no arrastrar el dominio de matching al módulo de
+    configuración, que lo carga todo el mundo (incluidos los entrypoints que no
+    resuelven nada).
+    """
+    from melora.matching.settings import (
+        BandThresholds,
+        DurationThresholds,
+        MatchingSettings,
+    )
+
+    load_dotenv_into_environ()
+    defaults = MatchingSettings()
+
+    tolerated = parse_int_env(
+        MATCHING_DURATION_TOLERATED_SECONDS_ENV,
+        _optional(
+            MATCHING_DURATION_TOLERATED_SECONDS_ENV, str(defaults.duration.tolerated_s)
+        ),
+        minimum=0,
+    )
+    high_min = parse_int_env(
+        MATCHING_BAND_HIGH_MIN_ENV,
+        _optional(MATCHING_BAND_HIGH_MIN_ENV, str(defaults.bands.high_min)),
+        minimum=0,
+    )
+    medium_min = parse_int_env(
+        MATCHING_BAND_MEDIUM_MIN_ENV,
+        _optional(MATCHING_BAND_MEDIUM_MIN_ENV, str(defaults.bands.medium_min)),
+        minimum=0,
+    )
+    if medium_min > high_min:
+        raise ConfigurationError(
+            f"{MATCHING_BAND_MEDIUM_MIN_ENV} ({medium_min}) no puede ser mayor que "
+            f"{MATCHING_BAND_HIGH_MIN_ENV} ({high_min}): dejaría la banda Media por "
+            "encima de la Alta y ningún candidato podría caer en ella."
+        )
+
+    return MatchingSettings(
+        duration=DurationThresholds(
+            exact_s=defaults.duration.exact_s,
+            tolerated_s=tolerated,
+            same_version_tag_s=defaults.duration.same_version_tag_s,
+        ),
+        weights=defaults.weights,
+        bands=BandThresholds(high_min=high_min, medium_min=medium_min),
+        keep_candidates=parse_int_env(
+            MATCHING_KEEP_CANDIDATES_ENV,
+            _optional(MATCHING_KEEP_CANDIDATES_ENV, str(defaults.keep_candidates)),
+            minimum=1,
+        ),
+        baseline_mode=_flag(MATCHING_BASELINE_MODE_ENV, default=defaults.baseline_mode),
+        verify_album_rescue=_flag(
+            MATCHING_VERIFY_ALBUM_RESCUE_ENV, default=defaults.verify_album_rescue
+        ),
+    )
+
+
+def _flag(name: str, *, default: bool) -> bool:
+    """Un booleano de entorno, con el vacío contando como ausente.
+
+    Lo mismo que `_optional`: `docker-compose.yml` pasa las variables como
+    `${VAR:-}`, así que "sin configurar" llega como `""`. Tratarlo como un valor
+    presente fue lo que dejó la API del owner en bucle de reinicio en M6.
+    """
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigurationError(
+        f"{name} debe ser true o false (llegó {raw!r})."
+    )
