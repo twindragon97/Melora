@@ -509,20 +509,32 @@ Confirmadas leyendo, no corregidas todavía:
 - **Hallazgo 10** (`test_worker_runs_the_purge.py`): el docstring dice que comprueba el rol del motor y que se cierra; no comprueba ninguna de las dos.
 - Menores: un `pytest.raises(DBAPIError)` genérico, un comentario falso sobre el orden CHECK/disparador, y un `monkeypatch.undo()` que deshace también el `MELORA_DB_NAME` del fixture (hoy inocuo).
 
-### 14.3 Una advertencia sobre el estado de estas correcciones
+### 14.3 Cada corrección, verificada rompiendo lo que dice proteger
 
-**Las cinco correcciones de §14.1 están verificadas por lectura y por recolección
-(`--collect-only`), no por ejecución.** El demonio de Docker se cayó a mitad del
-trabajo y `melora_ci` quedó inalcanzable, así que no se pudo (a) correr la
-batería con ellas, ni (b) aplicar la técnica que este proyecto ya tiene por
-norma: romper el código a propósito y comprobar que la prueba falla.
+Se aplicó la norma del proyecto: una comprobación no cuenta hasta que se ha
+**ejecutado contra el fallo que dice atrapar**. Para cada una se restauró el
+fallo, se vio fallar la prueba, y se volvió a arreglar.
 
-Eso queda pendiente y es lo primero que hay que hacer al volver:
+| Corrección | Mutación aplicada | Resultado |
+|---|---|---|
+| Retención inicial (hallazgo 1) | `_DEFAULT_RETENTION_DAYS` de la migración `0007` a 365 | **Falla.** Antes pasaba: leía lo que su propio fixture había escrito |
+| Retención del ajuste (hallazgo 6) | `audit_retention_days()` reescrita en `melora_ci` para devolver la constante 730, y restaurada desde el fuente de la migración | **Fallan los tres casos** (app, worker, owner). Antes pasaban, porque 730 era también el valor esperado |
+| `match=` en el fallo de auditoría | El `RuntimeError` inyectado pasa a tener otro mensaje | **Falla.** Antes cualquier `RuntimeError` lo satisfacía |
+| Control positivo, seudónimo inexistente | El escenario deja de escribir entradas | **Falla** |
+| Control positivo, filtro por `user_id` borrado | Primero el escenario sin entradas (**pasó**: `delete_user` escribe su propia entrada, así que el diario no quedaba vacío y la precondición no se violaba); luego `TRUNCATE audit_event` justo antes de las aserciones | **Falla.** El control está vivo |
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
-cd MeloraServer && .venv/Scripts/python.exe -m pytest -q -p no:randomly
-```
+La fila de abajo merece una nota, porque es la lección en pequeño: la primera
+mutación **no** hizo fallar la prueba, y la conclusión fácil habría sido "el
+control no sirve". Lo que pasaba es que la mutación no violaba la precondición
+que el control vigila. Hizo falta una segunda mutación para demostrarlo. Una
+mutación que no rompe nada no prueba que la comprobación esté ciega, igual que
+una prueba verde no prueba que el código esté bien.
 
-Decirlo en vez de dejarlo implícito es justo la lección de estas catorce
-secciones: una comprobación vale lo que se ha ejecutado de ella.
+El hallazgo 3 no lleva mutación porque la corrección fue **retirar una
+afirmación falsa** del nombre y del docstring, no añadir cobertura.
+
+Estado al cerrar: `951 passed, 3 skipped`, los diez ataques de
+`scripts/attack_audit_triggers.py` bloqueados y las ocho comprobaciones POSIX
+del llavero en verde dentro del contenedor.
+
+Los seis hallazgos de §14.2 siguen pendientes.
