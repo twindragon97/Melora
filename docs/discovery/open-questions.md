@@ -1450,3 +1450,92 @@ haberse cerrado con la app en segundo plano y la reapertura del canal es
 precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
+
+### D-108 · La ruta de rescate por álbum se verifica, en sus dos saltos (**resuelta el 2026-10-03**)
+
+Cierra el punto 6 de `matching-baseline.md` §17. El owner eligió **verificar
+artista y duración**, y pidió expresamente que se investigara antes cómo lo hace
+Downtify y que el resultado quedara robusto: *"este paso debe de quedar bastante
+robusto ya que es el corazón de la app"*.
+
+#### Lo que se encontró leyendo Downtify (GPL-3, solo lectura; D-01)
+
+La etapa E tiene **dos** saltos sin verificar, no uno. `matching-baseline.md`
+§3.3 solo documentaba el segundo:
+
+1. **El álbum se acepta comparando solo el título.** `_album_browse_id_from_search`
+   construye la consulta con el artista principal, pero al recorrer los
+   resultados compara únicamente `_norm_compact_title(r['title'])` contra los
+   títulos buscados. **El artista del resultado no se mira nunca.** Un álbum
+   homónimo de otro artista -- un tributo, una banda sonora, un disco de versiones
+   -- entra entero, y todas sus pistas pasan a ser candidatas.
+2. **La pista se elige solo por título.** `_find_match_via_album` recorre la
+   lista y devuelve la primera que pasa `_titles_match`. Sin artista, sin
+   duración, sin palabras negativas.
+
+Y dos cosas más que no estaban documentadas:
+
+3. **`isAvailable` no se comprueba en esta ruta.** Downtify sí lo mira, pero solo
+   en la ruta de playlists (`providers.py`, fila de playlist). La etapa E puede
+   devolver una pista que YouTube Music marca como no disponible.
+4. **`isExplicit` se guarda pero nunca se compara**, coherente con §10.4.
+
+#### Lo que hace viable la verificación: los datos ya están
+
+El riesgo de pedir "verifica artista y duración" era que costara una llamada por
+pista. **No cuesta ninguna.** Confirmado contra la documentación de `ytmusicapi`,
+no solo contra el uso que hace Downtify:
+
+- `get_album(...)['tracks'][i]` trae `artists[]` (con `name`), `duration` y
+  `duration_seconds`, `videoId`, `trackNumber`, `isExplicit` e `isAvailable`.
+- `search(..., filter='albums')[i]` trae `artist` (cadena), `title`, `browseId`,
+  `year` e `isExplicit`.
+
+Las dos son exactamente las respuestas que la etapa E ya pide hoy. La
+verificación es **gratis en red**.
+
+#### Decisión
+
+La etapa E verifica en los dos saltos, con las **mismas reglas** que el camino
+principal -- no con reglas nuevas, para que haya una sola definición de "mismo
+artista" y de "duración compatible" en todo el resolvedor:
+
+**Salto 1, aceptar el álbum.** Además de la igualdad estricta de título que ya
+hace el baseline, el `artist` del resultado debe pasar el filtro duro de artista
+(§5.4). Si el resultado no trae artista, no se acepta por título solo: se sigue
+con el siguiente resultado.
+
+**Salto 2, elegir la pista.** Sobre cada pista de la lista:
+
+- filtro duro de artista (§5.4), tomando `artists[]` de la pista y, si viene
+  vacía, los del álbum -- en muchos discos de un solo artista las pistas no
+  repiten el crédito;
+- umbral de duración (§13.1), con los mismos cortes;
+- léxico negativo (§5.2), con su condicionalidad y su frontera de palabra;
+- `isAvailable is False` descarta.
+
+Y deja de devolverse "la primera que encaja": se puntúan todas las que
+sobrevivan y se aplica la selección de §7.3, como en el camino principal.
+
+**Qué pasa con la banda.** §13.2 degradaba obligatoriamente todo lo que viniera
+"de la ruta de álbum **sin verificación de artista**". Con la verificación
+puesta, esa degradación **deja de aplicarse por el hecho de venir de la etapa
+E**: un candidato que ha pasado artista, duración y disponibilidad es tan fiable
+como uno del camino principal. Las demás degradaciones siguen valiendo.
+
+**Qué se guarda.** Lo que la verificación rechaza **no se tira**: va a
+`discarded_candidates[]` con su motivo, igual que en el camino principal
+(§13.3.3). Así M12 puede ofrecerlo como "descartado, por esto", y el usuario
+conserva la última palabra. Esto es lo que hace que endurecer no cueste falsos
+negativos: lo que se filtra sigue siendo elegible a mano.
+
+#### Por qué esto no contradice a D-60
+
+D-60 dice no cambiar el comportamiento base sin datos. Esto **solo puede
+rechazar más**, nunca aceptar algo que el baseline rechazaba, así que no puede
+introducir un falso positivo nuevo. Y como lo rechazado se conserva y se puede
+elegir a mano, tampoco convierte un acierto del baseline en una pérdida: lo
+convierte en una pregunta. Aun así, y como manda §13, **todo esto es
+configuración**: existe un modo baseline que apaga las cuatro comprobaciones y
+devuelve la etapa E a su forma original, para poder comparar cuando haya corpus
+(§15).

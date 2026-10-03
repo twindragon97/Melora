@@ -194,6 +194,14 @@ Racional documentado de la etapa A: la búsqueda sin filtro es la **única** que
 
 **Lo que la etapa E NO comprueba:** artistas, duración y palabras negativas. Es la ruta más permisiva de todo el algoritmo.
 
+> **Corregido el 2026-10-03 (D-108).** Son **dos** saltos sin verificar, no
+> uno: el punto 4 acepta el álbum comparando **solo el título** -- el artista
+> va en la consulta pero nunca se comprueba en el resultado --, así que un
+> álbum homónimo de otro artista entra entero y todas sus pistas pasan a ser
+> candidatas. Tampoco se mira `isAvailable`, que Downtify sí comprueba en la
+> ruta de playlists. D-108 verifica los dos saltos; los datos necesarios ya
+> vienen en estas dos respuestas, así que no cuesta ninguna llamada extra.
+
 ### 3.4 Reintentos y tolerancia a fallos **[OBS] [GAP]**
 
 - **No hay reintentos propios, ni backoff, ni jitter, ni timeout propio.** Cada llamada al buscador va envuelta en un captura-todo: si falla, se registra y se **continúa con una lista vacía**, como si no hubiera resultados.
