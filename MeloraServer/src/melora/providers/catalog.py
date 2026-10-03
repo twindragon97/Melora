@@ -1,0 +1,123 @@
+"""El puerto `MusicCatalogProvider` y el modelo interno que cruza su frontera.
+
+ADR-0002 §2.1. Este módulo define **qué ve Melora** de un proveedor de catálogo;
+`youtube_music.py` traduce. La regla que da sentido a la separación: *ningún
+tipo, campo crudo ni excepción del proveedor cruza esta frontera*.
+
+Para M11 el puerto solo necesita tres capacidades, las que usan las etapas de
+`matching-baseline.md` §3. Las demás de ADR-0002 §2.1 (`get_artist`,
+discografía completa, referencias de artwork) llegan con M7 y M13: declararlas
+ahora sería inventar un contrato sin consumidor, que es justo lo que ADR-0002 §1
+pide no hacer.
+
+**Artwork, cuando llegue:** solo referencias (URL y dimensiones), nunca bytes, y
+el fetch lo hace el servidor desde la URL que devuelve el proveedor, jamás desde
+una que mande el cliente (D-41). Downtify tiene ahí un SSRF documentado que
+Melora no reproduce.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistRef:
+    """Un artista tal y como lo nombra el proveedor. Sin identidad de Melora."""
+
+    name: str
+    #: El id del proveedor, cuando lo da. No es una identidad de Melora y no se
+    #: usa para decidir nada en el matching: ADR-0001 fija que en v1 no hay
+    #: identificador compartido entre fuentes y que todo es texto + duración.
+    provider_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateTrack:
+    """Una grabación concreta que el proveedor ofrece como posible coincidencia.
+
+    Es un **candidato**, no una identidad (D-84): nada de lo que hay aquí afirma
+    todavía que esto *sea* la canción buscada.
+
+    `duration_s` es `None` cuando el proveedor no la da, y eso **no es lo mismo
+    que cero**. El baseline trata el 0 como un valor y lo puntúa
+    (`matching-baseline.md` §6.1); §13.1 lo corrige: duración desconocida
+    contribuye 0 y **nunca permite banda Alta**. Por eso el tipo distingue
+    ausencia de valor.
+
+    `available` sigue el mismo criterio: `None` significa que el proveedor no se
+    pronunció, y solo un `False` explícito descarta.
+    """
+
+    video_id: str
+    title: str
+    artists: tuple[ArtistRef, ...] = ()
+    album_title: str | None = None
+    duration_s: int | None = None
+    explicit: bool | None = None
+    available: bool | None = None
+    #: `MUSIC_VIDEO_TYPE_ATV` (audio oficial) frente a un videoclip. El baseline
+    #: solo lo mira dentro de la ruta de álbum; §13.4 lo sube a componente del
+    #: score en el camino principal.
+    video_type: str | None = None
+    track_number: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumRef:
+    """Un álbum en los resultados de búsqueda, antes de pedir su contenido.
+
+    `artist` es una cadena y no una lista porque es lo que da la búsqueda de
+    álbumes; las pistas sí traen `artists[]`. La asimetría es del proveedor y se
+    deja visible en vez de inventar una lista de un elemento que aparente más
+    estructura de la que hay.
+
+    Ese `artist` es justo el dato que la etapa E del baseline **nunca mira**
+    (D-108): acepta el álbum comparando solo el título.
+    """
+
+    browse_id: str
+    title: str
+    artist: str | None = None
+    year: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumDetail:
+    """Un álbum con su lista de pistas."""
+
+    browse_id: str
+    title: str
+    artists: tuple[ArtistRef, ...] = ()
+    year: int | None = None
+    tracks: tuple[CandidateTrack, ...] = field(default=())
+
+
+class MusicCatalogProvider(Protocol):
+    """Lo que el resolvedor necesita de un catálogo externo. Nada más.
+
+    `Protocol` y no una clase base: el resolvedor depende de la forma, no de una
+    jerarquía, y así una implementación falsa para pruebas no hereda de nada --
+    lo que permite el banco de regresión sin red de `m11-matching.md` §6.
+
+    **Todos los métodos pueden lanzar** `ProviderError` o sus subclases. Ninguno
+    devuelve una lista vacía para decir «falló»: esa confusión es exactamente lo
+    que la invariante 3 prohíbe.
+    """
+
+    async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
+        """Candidatos de canción para una consulta de texto libre."""
+        ...
+
+    async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
+        """Álbumes para una consulta de texto libre."""
+        ...
+
+    async def get_album(self, browse_id: str) -> AlbumDetail | None:
+        """El álbum y sus pistas, o `None` si el proveedor no lo conoce.
+
+        `None` aquí sí es una respuesta legítima -- el álbum no existe --, y se
+        distingue de un fallo porque un fallo **lanza**.
+        """
+        ...

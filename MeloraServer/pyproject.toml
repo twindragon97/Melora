@@ -21,6 +21,11 @@ dependencies = [
   # libargon2, autorizado por la línea base de dependencias sin necesitar un
   # ADR propio (M3, docs/specifications/m3-login.md §2.2).
   "argon2-cffi>=23.1,<24.0",
+  # Catalogo de YouTube Music (ADR-0002 2.1: YouTubeMusicCatalogProvider es
+  # la implementacion de v1 del puerto MusicCatalogProvider). Reconstruye una
+  # API interna por ingenieria inversa, asi que se asume fragil: vive detras
+  # de la frontera de providers/ y sus respuestas se traducen con desconfianza.
+  "ytmusicapi>=1.8,<2.0",
 ]
 
 [project.scripts]
