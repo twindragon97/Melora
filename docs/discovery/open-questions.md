@@ -1414,9 +1414,26 @@ revalidar al volver al primer plano, y además un sondeo ligero en primer plano.
 | Situación | Hoy |
 |---|---|
 | Cerrar la app del todo y abrirla | Revalida y echa al usuario correctamente |
-| App abierta, el usuario hace algo | La petición da `401 auth.session_revoked` y echa al usuario |
+| El usuario hace algo que **pide datos** | La petición da `401` y echa al usuario |
+| El usuario se mueve por pantallas **ya cargadas** | **Se queda dentro**: se pintan de memoria y no se pide nada |
 | App abierta y quieta | **Se queda dentro**, con una interfaz que ya no vale |
 | Segundo plano → primer plano | **Tampoco revalida** |
+
+La tercera fila es una corrección: la primera versión de esta tabla decía "el
+usuario hace algo → 401", que es demasiado optimista. Medido en la prueba del
+owner del 2026-10-03:
+
+```
+11:04:39  Android revoca la sesión de Windows        -> 204
+11:04:49  Windows: GET /server + POST /auth/refresh  -> 401   (la cerró y la abrió)
+11:05:03  Windows entra de nuevo                     -> 200
+11:07:02  otra revocación                            -> 204
+11:07:15  GET /api/v1/artists?limit=50               -> 401   (sin reiniciar)
+```
+
+El mecanismo **sí** salta sin reiniciar, pero solo cuando la app va de verdad a
+la red. El owner no vio reacción hasta cerrar y abrir porque moverse por
+pantallas ya cargadas no pide nada.
 
 #### Lo que M19 no debería tener que redescubrir
 
