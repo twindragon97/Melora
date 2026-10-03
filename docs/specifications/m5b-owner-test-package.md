@@ -25,7 +25,15 @@ evidencia.
 
 ## 1. Tu parte: lo que se ve usando la app
 
-Dos comprobaciones, las dos en el móvil o el escritorio, sin tocar la consola.
+Dos comprobaciones, **las dos en el móvil**, sin tocar la consola.
+
+> En el **escritorio** la pantalla de ajustes solo muestra el *número* de
+> sesiones activas, sin lista y sin poder revocar una
+> (`desktop_settings_screen.dart` pinta `sessionCount`). La lista con
+> tocar-para-revocar está solo en el móvil
+> (`settings_screen.dart`, grupo `MeloraShell.mobile`). Lo comprobé antes de
+> mandarte aquí, porque ya te he mandado dos veces a pantallas que no
+> existían (M5-E, M6-A).
 
 ### M5b-CLIENTE-1 · Entrar sin volver a escribir la contraseña sigue funcionando
 
@@ -52,13 +60,16 @@ Dos comprobaciones, las dos en el móvil o el escritorio, sin tocar la consola.
 |---|---|
 | `Purpose` | Revocar una sesión es lo primero que M5b audita de verdad. La lista y el botón son de M4; lo nuevo es que ahora queda registrado. |
 
-1. Entra desde **dos** sitios (por ejemplo móvil y escritorio).
-2. En uno, abre la lista de sesiones.
-   → Salen las dos, con su dispositivo y su fecha.
-3. Revoca la otra.
-   → Desaparece de la lista, y en el otro sitio te saca.
+1. Entra desde **dos** sitios: el móvil y el escritorio.
+2. En el **móvil**, ve a *Ajustes → Cuenta*, al bloque de sesiones.
+   → Salen las dos, con su dispositivo y cuándo se vieron. La tuya lleva la
+   etiqueta **Current**.
+3. **Toca la que no es la tuya** (la del escritorio).
+   → Sale un aviso de que se revocó, desaparece de la lista, y en el
+   escritorio te saca.
 
-`Pass criteria`: la lista refleja la realidad y revocar surte efecto donde debe.
+`Pass criteria`: la lista refleja la realidad y revocar surte efecto donde
+debe. La sesión marcada *Current* no se puede tocar, y eso es correcto.
 
 > Si lo haces, dímelo y compruebo yo que quedó la entrada de auditoría
 > correspondiente. Ésa es la mitad que no se ve.
