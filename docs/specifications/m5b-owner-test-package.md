@@ -29,10 +29,22 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Al arrancar, el servidor **genera tu clave maestra** si no existe y te avisa en
-el log de que la respaldes. Compruébalo:
+el log de que la respaldes.
+
+> **Ese aviso sale una sola vez**, en el arranque en que la clave se crea. Si no
+> lo encuentras, lo normal es que ya estuviera creada: es el estado correcto, no
+> un fallo. Para verlo si quieres, sin `--tail`, que lo recorta:
 
 ```bash
-docker compose logs api --tail 40 | grep -i "clave maestra"
+docker compose logs api | grep -i "PRIMER ARRANQUE"
+```
+
+Lo que sí conviene comprobar en cualquier arranque es que la clave existe y que
+tu copia es **la misma** que usa el servidor. Esto imprime una huella, nunca la
+clave:
+
+```bash
+docker compose exec api python -c "import base64,hashlib,pathlib;print(hashlib.sha256(base64.b64decode(pathlib.Path('/keyring/secret.key').read_text().strip())).hexdigest()[:8])"
 ```
 
 > **Esa clave importa de verdad.** No viaja en los backups a propósito, y sin
@@ -45,6 +57,13 @@ por la tuya):
 
 ```bash
 docker compose cp api:/keyring/secret.key ./melora-clave-maestra.key
+```
+
+Y para confirmar que la copia es la buena, la misma huella sobre el fichero
+copiado (tiene que coincidir con la de arriba):
+
+```bash
+python -c "import base64,hashlib,pathlib;print(hashlib.sha256(base64.b64decode(pathlib.Path('melora-clave-maestra.key').read_text().strip())).hexdigest()[:8])"
 ```
 
 > Ese fichero **es** la clave. Muévelo a donde lo guardes de verdad y bórralo
