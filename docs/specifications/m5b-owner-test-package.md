@@ -1,26 +1,221 @@
 # M5b — Owner Test Package: bases de seguridad
 
-Fecha: 2026-10-02 · Estado: **PENDIENTE DE EJECUCIÓN**
+Fecha: 2026-10-02 · Actualizado: 2026-10-03 · Estado: **mi parte EJECUTADA;
+pendiente la del owner y su APROBADO**
 
-Formato de `docs/implementation-plan.md` §9.
-
----
-
-## 0. Qué estás probando, y por qué no hay pantallas
-
-M5b es un milestone **técnico**. El plan (§5) dice cómo se prueban: *operativo o
-de seguridad — arrancar, inspeccionar, provocar fallos, verificar garantías*, y
-**no se inventa una integración Flutter artificial**. Así que aquí no abres la
-app: usas la consola y un par de peticiones.
-
-Lo que hay detrás, en una frase: **a partir de ahora queda rastro de lo que pasa
-en tu servidor, y ese rastro no lo puede borrar ni la propia aplicación.**
-
-Son cinco casos. El tercero es el que de verdad importa.
+Formato de `docs/implementation-plan.md` §9, en las dos partes que pidió el owner
+el 2026-09-24 y volvió a pedir el 2026-10-03: **los casos de infraestructura los
+ejecuto yo y los reporto; él juzga solo el comportamiento que se ve usando la
+app.**
 
 ---
 
-## 1. Preparación
+## 0. Qué hay detrás de M5b, en una frase
+
+**A partir de ahora queda rastro de lo que pasa en tu servidor, y ese rastro no
+lo puede borrar ni la propia aplicación.**
+
+M5b es un milestone **de servidor**. No añade ni una pantalla: ni la auditoría, ni
+el llavero, ni los tombstones, ni la reautenticación tienen interfaz todavía. Así
+que la parte que puedes juzgar usando la app es **corta a propósito** (§1), y todo
+lo demás lo he ejecutado yo contra tu instancia real y está en §2 con su
+evidencia.
+
+---
+
+## 1. Tu parte: lo que se ve usando la app
+
+Dos comprobaciones, las dos en el móvil o el escritorio, sin tocar la consola.
+
+### M5b-CLIENTE-1 · Entrar sin volver a escribir la contraseña sigue funcionando
+
+| Campo | Contenido |
+|---|---|
+| `Purpose` | M5b toca el ciclo de credenciales por dentro: rotación, revocación y detección de robo. Lo que **no** debe cambiar es tu experiencia: si marcaste *recordar este dispositivo*, entrar sigue siendo automático. |
+
+1. Entra en la app con **«Remember this device»** marcado.
+2. Cierra la app del todo y vuelve a abrirla.
+   → Entra sola, sin pedirte la contraseña.
+3. Repítelo dos o tres veces.
+   → Sigue entrando sola. **No** debe pedirte la contraseña ni sacarte.
+
+`Pass criteria`: nunca te saca ni te vuelve a pedir la contraseña.
+
+> Por qué importa: cada apertura **rota** tu credencial y la anterior queda
+> inservible. Si la rotación tuviera un fallo, el síntoma sería justo éste -- que
+> te saque sin motivo. El lado del servidor ya lo comprobé (§2.1); lo que no puedo
+> comprobar es cómo se siente usarlo.
+
+### M5b-CLIENTE-2 · Tus sesiones siguen listándose y revocándose bien
+
+| Campo | Contenido |
+|---|---|
+| `Purpose` | Revocar una sesión es lo primero que M5b audita de verdad. La lista y el botón son de M4; lo nuevo es que ahora queda registrado. |
+
+1. Entra desde **dos** sitios (por ejemplo móvil y escritorio).
+2. En uno, abre la lista de sesiones.
+   → Salen las dos, con su dispositivo y su fecha.
+3. Revoca la otra.
+   → Desaparece de la lista, y en el otro sitio te saca.
+
+`Pass criteria`: la lista refleja la realidad y revocar surte efecto donde debe.
+
+> Si lo haces, dímelo y compruebo yo que quedó la entrada de auditoría
+> correspondiente. Ésa es la mitad que no se ve.
+
+---
+
+## 1.1 Qué te pido que me digas
+
+- Si las dos de arriba pasan y lo que reporto en §2 te parece suficiente:
+  **APROBADO**.
+- Si algo no cuadra, dime **qué caso** y **qué viste**, aunque no estés seguro
+  de que sea un fallo. Las dos últimas veces, lo que encontraste preguntando
+  "no sé si esto debe ser así" eran fallos reales.
+- Y dime qué hacemos con §2.4 (el *break-glass*), que es lo único que he
+  dejado sin ejecutar y que puedo hacer yo si me dices cómo.
+
+---
+
+## 2. Mi parte: ejecutada el 2026-10-03 contra tu instancia
+
+Todo lo de abajo lo corrí yo contra `melora` (tu base real) con el stack
+levantado, salvo donde digo lo contrario.
+
+| Caso | Qué comprueba | Resultado |
+|---|---|---|
+| M5b-A | El diario tiene un principio, y se escribe con la primera entrada | **PASA** (lo corriste tú: `audit.started` apareció junto a la primera `users.create`, y no volvió a aparecer con la segunda) |
+| M5b-B | Reutilizar una credencial robada se detecta y se registra | **PASA** · §2.1 |
+| M5b-C | El rastro no se puede borrar ni editar, ni acortando la retención | **PASA** · §2.2 |
+| M5b-D | Borrar una cuenta no borra lo que hizo | **PASA** · §2.3 |
+| M5b-E | La salida de emergencia del Owner | **NO EJECUTADO**: te cambia la contraseña y te saca. §2.4 |
+| M5b-K | Una clave maestra distinta no arranca | **NO EJECUTADO contra tu instancia**, a propósito. §2.5 |
+
+### 2.1 M5b-B · Reutilización de credencial robada
+
+Por API: login con *remember*, rotar una vez, esperar a que pase la **ventana de
+gracia de 60 s**, y volver a presentar el token viejo.
+
+```text
+1-2. login y rotacion OK; token nuevo distinto: True
+3.   reutilizacion rechazada fuera de la gracia, HTTP 401
+4.   la familia entera queda revocada, HTTP 401
+```
+
+Y el rastro que dejó, en tu base:
+
+```text
+action                          | outcome   | actor_kind
+security.refresh_reuse_detected | succeeded | system
+```
+
+La ventana de gracia merece una nota, porque me engañó a mí primero: presentar el
+token viejo **dentro** de ese minuto no es un robo, es un reintento de red, y el
+servidor devuelve el mismo token rotado a propósito (M4 §4.3). Mi primera pasada
+lo hizo al instante y pareció un fallo de seguridad. No lo era: era una prueba mal
+hecha.
+
+### 2.2 M5b-C · El rastro no se puede borrar. El caso que define el milestone
+
+Cuatro ataques con el rol de la aplicación, contra tu base real:
+
+```text
+DELETE FROM audit_event         -> ERROR: append-only: la marca de inicio no se borra
+UPDATE audit_event SET action   -> ERROR: permission denied for table audit_event
+TRUNCATE audit_event            -> ERROR: permission denied for table audit_event
+ALTER TABLE ... DISABLE TRIGGER -> ERROR: must be owner of table audit_event
+```
+
+Diario intacto después: 5 entradas.
+
+El `UPDATE` da *permission denied* y no el mensaje del disparador porque desde la
+migración `0009` la aplicación **no tiene** ese privilegio: el rechazo llega una
+capa antes. Es la guarda más fuerte de las dos.
+
+Y el intento astuto, acortar la retención para que caduque lo reciente:
+
+```text
+1. PUT retention_days=180 sin reautenticar -> HTTP 403
+2. POST /auth/reauth                       -> OK
+3. PUT retention_days=180 reautenticado    -> {retention_days:180, previous:730}
+4. PUT retention_days=1                    -> HTTP 422 (minimo duro de 180)
+5. DELETE de las entradas, con 180 vigente -> ERROR: la entrada ... no ha caducado
+```
+
+Las entradas ya escritas conservan `retention_days_at_insert = 730`, y el
+disparador usa `greatest(...)`, así que bajar el ajuste no acorta nada de lo que
+ya está dentro. **Dejé la retención otra vez en 730.**
+
+Un detalle que vale la pena: la entrada que registra el propio cambio quedó
+sellada con **730**, el valor viejo, porque se escribe antes del `UPDATE`. Quien
+acorta la retención deja la prueba de haberlo hecho con la vida más larga, no con
+la más corta.
+
+```text
+action                           | actor | change_summary                     | sellada_con
+settings.audit_retention.changed | joel  | {before: 730, after: 180}          | 730
+```
+
+### 2.3 M5b-D · Borrar una cuenta no borra lo que hizo
+
+Con las dos cuentas de prueba que borraste tú:
+
+```text
+action       | target_pseudonym                        | target_user_id | target_display_name | reason_redacted
+users.create | deleted-user:1B7F1PJRREP0WRW0TGT7ECEHNC | (null)         | (null)              | t
+users.create | deleted-user:05AQ163TVRZ6QW7R61PAE7MXPJ | (null)         | (null)              | t
+users.delete | deleted-user:1B7F1PJRREP0WRW0TGT7ECEHNC | (null)         | (null)              | t
+users.delete | deleted-user:05AQ163TVRZ6QW7R61PAE7MXPJ | (null)         | (null)              | t
+```
+
+Las cuatro entradas siguen ahí, la identidad es `NULL` y queda el seudónimo. Los
+dos tombstones guardan un digest de 32 bytes con `digest_key_version = 1`.
+
+### 2.4 M5b-E · La salida de emergencia: necesito que me digas
+
+`melora break-glass` restablece la contraseña del Owner desde la consola del
+anfitrión, sin sesión y sin correo. **No lo he ejecutado**, porque:
+
+- te **cambia la contraseña** (y la política rechaza cualquiera que contenga
+  «melora», así que no puedo dejarla como está);
+- te **revoca todas las sesiones**, o sea que te saca de la app;
+- y en cuanto vuelvas a entrar se arma el tope de 24 h, así que no se deshace en
+  el día.
+
+Dime si quieres que lo ejecute y con qué contraseña nueva, si prefieres hacerlo
+tú, o si lo saltamos. Lo cubren 22 pruebas automáticas, incluidas las dos del
+desfase de relojes que encontraron los gates.
+
+### 2.5 M5b-K · Una clave maestra distinta no arranca
+
+No lo ejecuto contra tu instancia: dejar el llavero mal la deja en bucle de
+reinicio, y recuperarla exige borrar una fila como propietario. Lo cubren
+`tests/integration/test_keyring_check.py` (7 pruebas) y
+`test_keyring_at_startup.py::test_el_arranque_se_niega_con_una_clave_maestra_distinta`,
+y las dos se verificaron **desactivando la comprobación** y viéndolas fallar.
+
+Lo que sí comprobé en tu instancia: tu copia del llavero y la clave que usa el
+servidor tienen la misma huella (`349fdbfb...`), y un reinicio normal no dispara
+ninguna falsa alarma.
+
+### 2.6 Lo que mi ejecución NO prueba
+
+Esto corrió en **tu máquina de desarrollo**, con tu `.env` y Docker Desktop sobre
+Windows. Cuando despliegues en el servidor real habrá otra arquitectura, otro
+`.env` y otros permisos de fichero. El llavero en particular se comprueba por
+permisos POSIX y por el dueño del fichero, y eso se comporta distinto fuera de
+Windows.
+
+---
+
+## 3. Los comandos, por si quieres repetir alguno
+
+Están en el apéndice, en PowerShell. No hace falta que los corras: están para que
+puedas mirar por tu cuenta cualquier cosa que te haya reportado.
+
+---
+
+## 4. Apéndice A: preparación y token
 
 Hay cuatro migraciones nuevas (`0007` a `0010`), así que **los dos servicios**:
 
@@ -95,7 +290,7 @@ Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?limit=10" -Head
 
 ---
 
-## 2. Casos de prueba
+## 5. Apéndice B: los casos, con sus comandos
 
 ### M5b-A · El diario existe y tiene un principio
 
@@ -314,14 +509,6 @@ Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?action=owner.br
 muertas, el segundo intento se niega, y hay una entrada de auditoría con actor
 `system`.
 
----
-
-## 3. Qué te pido que me digas
-
-- Si los cinco pasan: **APROBADO**.
-- Si algo no cuadra, dime **qué caso** y **qué viste**, aunque no estés seguro
-  de que sea un fallo. Las dos últimas veces, lo que encontraste preguntando
-  "no sé si esto debe ser así" eran fallos reales.
 
 ### M5b-K · La clave maestra equivocada no arranca
 
