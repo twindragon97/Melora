@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Permite HTTP sin cifrar a nivel de plataforma, porque `D-48` lo admite hacia
+  un servidor en red local y lo acompaña de un aviso en pantalla
+  (`connectInsecureLocalNetworkWarning`). Melora es autoalojado: conectarse a
+  `http://192.168.x.x:8000` es el caso **normal**, no el raro.
+
+  QUIÉN RESTRINGE DE VERDAD, Y POR QUÉ NO ES ESTE FICHERO. La configuración de
+  seguridad de red de Android solo entiende dominios, no rangos de direcciones,
+  así que no se puede escribir aquí "solo privadas": las privadas son `10.x`,
+  `192.168.x`, `172.16-31.x` y `127.x`, es decir IP literales cualesquiera. La
+  restricción vive en `SessionController.detectSecurity` y
+  `_isPrivateOrLocalHost`, que exigen una IPv4 literal en rango privado (o
+  `localhost`, `::1`, `.local`) y rechazan HTTP remoto sin ofrecer continuar.
+  Esa comprobación está escrita con cuidado: compara octetos y no prefijos de
+  texto, justamente para que `10.0.0.1.attacker.com` no cuele.
+
+  O sea: la plataforma permite y la aplicación decide. Si alguien cambiara
+  `detectSecurity`, esto dejaría de estar acotado, y por eso se dice aquí.
+
+  POR QUÉ NO VALE TENERLO SOLO EN `src/debug/`. Ahí estuvo primero, y con eso la
+  app conecta desde el emulador pero una build de release no puede hablar con
+  ningún servidor local: `targetSdk` es 36 y Android bloquea el tráfico en claro
+  desde la API 28. El aviso de `D-48` aparecería y, al continuar, fallaría con un
+  error de red que no dice que la causa es la política de la plataforma.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
