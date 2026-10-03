@@ -1,7 +1,8 @@
 # M5b — Owner Test Package: bases de seguridad
 
-Fecha: 2026-10-02 · Actualizado: 2026-10-03 · Estado: **mi parte EJECUTADA;
-pendiente la del owner y su APROBADO**
+Fecha: 2026-10-02 · Actualizado: 2026-10-03
+Estado: **APROBADO por el owner el 2026-10-03.** Mi parte, ejecutada; la suya,
+hecha; el break-glass, ejecutado a petición suya.
 
 Formato de `docs/implementation-plan.md` §9, en las dos partes que pidió el owner
 el 2026-09-24 y volvió a pedir el 2026-10-03: **los casos de infraestructura los

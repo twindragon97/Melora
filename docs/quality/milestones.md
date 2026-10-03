@@ -891,3 +891,85 @@ artista, así que el cliente lo deducía rebuscando en las pistas -- y eso deja 
 cabecera en blanco en un álbum sin pistas; y una fecha de publicación ausente se
 convertía en `year: 0`, que el hero pinta como si fuera un año. Los tres pasaban
 la batería sin que nada los mirara.
+
+
+## M5b — Bases de seguridad · **APROBADO el 2026-10-03**
+
+Auditoría *append-only*, llavero y clave maestra, tombstones y seudonimización,
+borrado de usuario, break-glass del Owner, reautenticación y lectura de
+auditoría. Milestone de servidor: no añade ni una pantalla.
+
+Cierre: `951 passed, 3 skipped`, los diez ataques de
+`scripts/attack_audit_triggers.py` bloqueados contra la base real, y las ocho
+comprobaciones POSIX del llavero en verde dentro del contenedor.
+
+### Los dos gates: once hallazgos, diez cerrados
+
+Ambos devolvieron APPROVE WITH FINDINGS. Ninguno era un bypass de autenticación
+alcanzable desde la red. Detalle en `m5b-security-foundations.md` §13. Los dos
+que más importan:
+
+- **Los dos gates encontraron por separado el mismo fallo de reloj**: el ancla
+  del break-glass la sella PostgreSQL y el testigo lo escribía el proceso api,
+  así que un desfase ordinario rompía D-106 por los dos lados. Con el api
+  atrasado, el tope de 24 h **no se activaba jamás**.
+- **El fallo cerrado del llavero cubría la clave que falta, no la que es otra.**
+  Restaurar un backup con cualquier base64 de 32 bytes arrancaba en silencio, y
+  con la clave equivocada la seudonimización acuña seudónimos nuevos para las
+  mismas personas. Cerrado con la migración `0010` y `data/keyring_check.py`.
+
+Antes de los gates, la auditoría de seguridad había devuelto **BLOCK** por un
+motivo correcto: nadie había ejecutado nunca un ataque contra los disparadores
+*append-only*. Se escribió el script que los ejecuta y encontró **dos agujeros
+reales** (§12).
+
+### Lo que esto enseñó, y es la décima vez
+
+`scripts/attack_audit_triggers.py` existe porque las guardas estaban *leídas*,
+no *atacadas*. Y cuando por fin se auditaron los ~6.000 líneas de tests nuevos
+(§14), aparecieron **pruebas ciegas escritas por mí**: una afirmaba que una
+instancia nueva empieza con 730 días de retención leyendo el valor que su propio
+fixture acababa de escribir -- `730 == 730` después de escribir 730 --, y otra se
+llamaba "la purga no esquiva el disparador" sin llegar a ejecutar el disparador
+nunca.
+
+Cada corrección se verificó **rompiendo a propósito lo que dice proteger** y
+viendo fallar la prueba. Una de ellas no falló a la primera, y la conclusión
+fácil habría sido "el control no sirve": lo que pasaba es que la mutación no
+violaba la precondición que el control vigila. Una mutación que no rompe nada no
+prueba que una comprobación esté ciega, igual que una prueba verde no prueba que
+el código esté bien.
+
+### Lo que encontró el owner
+
+1. **El paquete estaba escrito para una consola que no usa.** Todo en bash
+   (`TOKEN=$(...)`, `curl`, `grep`, `&&`, `python -c`) cuando él usa PowerShell
+   y no tiene `python` en el PATH. No le corría **nada**.
+2. **Y era de servidor entero, cuando ya había pedido lo contrario** el
+   2026-09-24: él prueba solo lo que se ve en la app; la infraestructura la
+   ejecuto yo y la reporto. Tuvo que repetírmelo. El paquete se partió en dos y
+   mi mitad se ejecutó antes de devolvérselo.
+3. **En Android la app no podía hablar con un servidor local.** `D-48` admite
+   HTTP en red local con aviso, el aviso salía bien y `detectSecurity` acotaba
+   correctamente, pero `targetSdk 36` bloquea el tráfico en claro y el
+   manifiesto no lo permitía: al continuar fallaba con un error de red que no
+   decía que la causa era la política de la plataforma. No se había visto porque
+   solo existen `android` y `windows`, y Windows no tiene esa restricción.
+4. **La lista de sesiones solo está en móvil**, y mi caso decía "móvil o
+   escritorio". **Tercera vez** que un caso mío describe algo que la app no
+   enseña, tras M5-E y M6-A. Esta vez lo encontré leyendo el cliente antes de
+   mandárselo, no después.
+5. **Revocar una sesión no echa al otro dispositivo** hasta que éste hace algo
+   que vaya a la red. Ya estaba decidido a favor en ADR-0009 §3 y lo entrega
+   M19; el owner eligió esperar. Queda como **D-107**, con un hallazgo que M19
+   no debería redescubrir: el cliente **no escucha el ciclo de vida**, así que
+   tampoco revalida al volver del segundo plano.
+
+### Pendiente, dicho para que no parezca olvido
+
+Seis hallazgos menores sobre las pruebas siguen abiertos (§14.2). El más serio:
+del disparador de seudonimización solo se ataca el bloque del **actor**, y las
+revocaciones de la migración `0009` no tienen una prueba por privilegio, así que
+regresar **uno** de los dos `REVOKE` seguiría pasando. Los cubre mientras tanto
+`scripts/attack_audit_triggers.py`, que sí los separa.
+
