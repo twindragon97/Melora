@@ -1391,3 +1391,45 @@ comando **avisa** de que esa contraseña debe cambiarse en cuanto el Owner
 entre, pero no lo obliga. Obligarlo es `CREDENTIAL_RESET_REQUIRED`, que D-105
 situó en M25. Queda dicho como consejo, no como garantía, y en el docstring
 también.
+
+### D-107 · Revocar una sesión no echa al otro dispositivo hasta que éste hace algo (**resuelta el 2026-10-03**)
+
+Lo vio el owner probando M5b: *"si desde Android revoco la sesión de Windows, si
+ésta está abierta en el momento de revocar, me gustaría que se cerrase
+automáticamente... porque mientras esté la app abierta sigues dentro de ésta sin
+una sesión activa"*.
+
+**Ya está decidido, y a favor.** ADR-0009 §3 lo dice con esas palabras: revocar
+la sesión, desactivar o eliminar al usuario **"cierra el stream en menos de un
+segundo"**, y su §1 incluye como caso 5 *"nueva sesión en la cuenta y
+revocaciones"*. El mecanismo es el canal SSE `GET /api/v1/events`, y lo entrega
+**M19**, que depende de M16 y M18.
+
+**Respuesta del owner: esperar a M19.** *"No pasa nada, si está planificado no
+tiene por qué ser ahora."* Se descartaron dos atajos que se le ofrecieron:
+revalidar al volver al primer plano, y además un sondeo ligero en primer plano.
+
+#### Qué hace hoy, medido
+
+| Situación | Hoy |
+|---|---|
+| Cerrar la app del todo y abrirla | Revalida y echa al usuario correctamente |
+| App abierta, el usuario hace algo | La petición da `401 auth.session_revoked` y echa al usuario |
+| App abierta y quieta | **Se queda dentro**, con una interfaz que ya no vale |
+| Segundo plano → primer plano | **Tampoco revalida** |
+
+#### Lo que M19 no debería tener que redescubrir
+
+La última fila es el hallazgo, y es más ancho que lo que describió el owner:
+**el cliente no escucha el ciclo de vida de la aplicación en absoluto**
+(no hay `AppLifecycleState` ni `didChangeAppLifecycleState` en todo `lib/`), y
+tampoco hay ningún sondeo periódico salvo el de descargas. Así que el hueco no
+es solo "mientras la app está quieta": es también **cada vez que se vuelve a
+ella sin haberla matado**, que es el gesto normal en un móvil.
+
+M19 resuelve el caso con SSE mientras el canal está abierto. Queda por decidir
+allí si además se revalida al volver al primer plano, porque el stream puede
+haberse cerrado con la app en segundo plano y la reapertura del canal es
+precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
+se implementa pensando solo en "el stream está abierto", esta fila se queda sin
+cubrir.

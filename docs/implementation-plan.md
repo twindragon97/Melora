@@ -342,6 +342,12 @@ Pruebas: descarga simple · petición duplicada · misma pista pedida por dos us
 
 **SSE y tiempo real (M19).** Pruebas: reconexión · replay · ausencia de fuga entre usuarios · progreso de descarga · progreso de lote · eventos de sesión · *fallback* a polling.
 
+> **D-107**: entre los `eventos de sesión` entra echar al dispositivo cuyo
+> acceso se revoca desde otro. Ojo a un detalle medido el 2026-10-03: el
+> cliente **no escucha el ciclo de vida**, así que volver del segundo plano no
+> revalida nada. Si M19 solo cubre "mientras el stream está abierto", ese gesto
+> — el más común en un móvil — se queda fuera.
+
 ---
 
 ## 16. Estabilidad de `/api/v1`
