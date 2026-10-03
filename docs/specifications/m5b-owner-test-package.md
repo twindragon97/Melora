@@ -24,7 +24,7 @@ Son cinco casos. El tercero es el que de verdad importa.
 
 Hay cuatro migraciones nuevas (`0007` a `0010`), así que **los dos servicios**:
 
-```bash
+```powershell
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
@@ -35,16 +35,16 @@ el log de que la respaldes.
 > lo encuentras, lo normal es que ya estuviera creada: es el estado correcto, no
 > un fallo. Para verlo si quieres, sin `--tail`, que lo recorta:
 
-```bash
-docker compose logs api | grep -i "PRIMER ARRANQUE"
+```powershell
+docker compose logs api | Select-String -Pattern "PRIMER ARRANQUE"
 ```
 
 Lo que sí conviene comprobar en cualquier arranque es que la clave existe y que
 tu copia es **la misma** que usa el servidor. Esto imprime una huella, nunca la
 clave:
 
-```bash
-docker compose exec api python -c "import base64,hashlib,pathlib;print(hashlib.sha256(base64.b64decode(pathlib.Path('/keyring/secret.key').read_text().strip())).hexdigest()[:8])"
+```powershell
+docker compose exec api sha256sum /keyring/secret.key
 ```
 
 > **Esa clave importa de verdad.** No viaja en los backups a propósito, y sin
@@ -55,15 +55,15 @@ docker compose exec api python -c "import base64,hashlib,pathlib;print(hashlib.s
 Para sacarla del volumen y guardarla donde quieras (cambia la ruta de destino
 por la tuya):
 
-```bash
+```powershell
 docker compose cp api:/keyring/secret.key ./melora-clave-maestra.key
 ```
 
-Y para confirmar que la copia es la buena, la misma huella sobre el fichero
-copiado (tiene que coincidir con la de arriba):
+Y la misma huella sobre el fichero copiado, que tiene que coincidir con la de
+arriba:
 
-```bash
-python -c "import base64,hashlib,pathlib;print(hashlib.sha256(base64.b64decode(pathlib.Path('melora-clave-maestra.key').read_text().strip())).hexdigest()[:8])"
+```powershell
+Get-FileHash .\melora-clave-maestra.key -Algorithm SHA256 | Select-Object -ExpandProperty Hash
 ```
 
 > Ese fichero **es** la clave. Muévelo a donde lo guardes de verdad y bórralo
@@ -71,15 +71,26 @@ python -c "import base64,hashlib,pathlib;print(hashlib.sha256(base64.b64decode(p
 > no se te cuela en un commit por accidente -- pero aun así no es sitio para
 > dejarla.
 
-Para leer la auditoría necesitas un token. Estos dos comandos te lo dejan en una
-variable (sustituye tu contraseña):
+Para leer la auditoría necesitas un token. Esto te lo deja en `$TOKEN` y te
+pide la contraseña por teclado:
 
-```bash
-TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' -d '{"username":"joel","password":"TU_CONTRASEÑA"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+```powershell
+$pass = Read-Host "Tu contraseña"
+$body = @{ username = "joel"; password = $pass } | ConvertTo-Json
+$login = Invoke-RestMethod -Uri "http://localhost:8000/api/v1/auth/login" -Method Post -ContentType "application/json" -Body $body
+$TOKEN = $login.access_token
+$cabeceras = @{ Authorization = "Bearer $TOKEN" }
+$pass = $null
 ```
 
-```bash
-curl -s "http://localhost:8000/api/v1/admin/audit?limit=10" -H "Authorization: Bearer $TOKEN"
+> La contraseña se pide con `Read-Host` y **no** se escribe en el comando a
+> propósito: escrita en la línea queda en el historial de PowerShell, y es así
+> como acaba pegada donde no toca.
+
+Y la primera consulta:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?limit=10" -Headers $cabeceras | ConvertTo-Json -Depth 8
 ```
 
 ---
@@ -90,15 +101,42 @@ curl -s "http://localhost:8000/api/v1/admin/audit?limit=10" -H "Authorization: B
 
 | Campo | Contenido |
 |---|---|
-| `Purpose` | Que la auditoría esté viva y que se vea **desde cuándo**. Un diario que empieza en blanco es indistinguible de uno al que le han borrado el principio; por eso se escribe una entrada que marca el comienzo. |
+| `Purpose` | Que la auditoría esté viva y que se vea **desde cuándo**. Un diario que empieza en blanco es indistinguible de uno al que le han borrado el principio; por eso, antes de la primera entrada, se escribe una que marca el comienzo. |
 
-1. Haz la consulta de arriba.
-   → Sale una lista con `items`. Entre ellas hay una con
-   `"action": "audit.started"` y `"actor": {"kind": "system"}`.
-2. Fíjate en que **no** hay una entrada de la creación de tu cuenta.
+> **El diario empieza vacío, y eso es correcto.** La marca `audit.started` no se
+> escribe al arrancar: se escribe en la **misma transacción que la primera
+> entrada de verdad**, para que ninguna entrada pueda quedar registrada sin que
+> su principio lo esté. Y entrar en la app no se audita (D-106 lo explica: hacerlo
+> obligaría a escribir en el camino caliente del login). Así que si consultas
+> antes de hacer nada, `items` sale **vacío**. No es un fallo.
+
+1. Haz la consulta de arriba, antes de tocar nada.
+   → `items` está vacío, o trae solo lo de pruebas anteriores. Apunta cuántas
+   entradas hay.
+2. Provoca **una** acción auditable. La más limpia es crear una cuenta de
+   prueba:
+
+```powershell
+docker compose exec api melora create-user --username prueba-m5a --email prueba-m5a@example.test --role listener
+```
+
+3. Vuelve a consultar.
+   → Ahora hay **dos** entradas nuevas: una con `"action": "audit.started"` y
+   `"actor": {"kind": "system"}`, y otra con `"action": "users.create"`. La
+   marca de inicio tiene que estar **antes** que la otra.
+4. Repite el paso 2 con otro nombre y consulta otra vez.
+   → Aparece una segunda `users.create`, pero **ninguna** `audit.started` más:
+   se escribe una sola vez en la vida de la instancia.
+5. Fíjate en que **no** hay una entrada de la creación de tu propio Owner.
    → **Correcto, y no se puede arreglar**: tu Owner se creó antes de que
    existiera la auditoría, y eso no se rellena hacia atrás. Está anotado como
    limitación conocida.
+
+`Pass criteria`: la marca de inicio aparece con la primera entrada, no antes, y
+no vuelve a aparecer nunca.
+
+> Las cuentas de prueba se borran en M5b-F, o ya mismo con
+> `docker compose exec api melora delete-user --username prueba-m5a`.
 
 ---
 
@@ -114,8 +152,8 @@ curl -s "http://localhost:8000/api/v1/admin/audit?limit=10" -H "Authorization: B
 3. Cierra sesión y vuelve a entrar con la casilla marcada otra vez.
 4. Consulta la auditoría filtrando:
 
-```bash
-curl -s "http://localhost:8000/api/v1/admin/audit?action=auth.session.revoked&limit=5" -H "Authorization: Bearer $TOKEN"
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?action=auth.session.revoked&limit=5" -Headers $cabeceras | ConvertTo-Json -Depth 8
 ```
 
    → Salen tus revocaciones de sesión, con la fecha y el alcance.
@@ -131,28 +169,47 @@ lista vacía.
 |---|---|
 | `Purpose` | La garantía entera del milestone. La auditoría es *append-only*: ni la aplicación ni el Owner pueden editarla ni borrarla. La única excepción es la caducidad por retención, y ésa tampoco se puede adelantar. |
 
+> **Antes de empezar, asegúrate de que hay al menos una entrada** (haz M5b-A).
+> Un `DELETE` sobre una tabla vacía no borra ninguna fila, así que no dispara
+> ninguna guarda: devuelve `DELETE 0` y **parece que la protección no existe**.
+> Comprobado ejecutándolo. Si el diario está vacío, este caso no prueba nada.
+
 1. Intenta borrar una entrada a mano, con el rol que usa la aplicación:
 
-```bash
+```powershell
 docker compose exec postgres psql -U melora_app -d melora -c "DELETE FROM audit_event;"
 ```
 
-   → **Falla**, con un mensaje que dice que `audit_event` es *append-only* y que
-   la entrada no ha caducado.
+   → **Falla**, con uno de estos dos mensajes según qué entrada evalúe primero:
+
+   - `audit_event es append-only: la marca de inicio del diario no se borra`
+   - `audit_event es append-only: la entrada <id> no ha caducado segun la
+     retencion (ADR-0006 13.5)`
+
+   Los dos son correctos. El primero suele salir porque `audit.started` es la
+   entrada más antigua, y desde la migración `0009` tiene su propia guarda: si
+   se pudiera borrar, la siguiente entrada escribiría una marca de inicio nueva
+   y el diario afirmaría haber empezado en una fecha falsa.
 
 2. Intenta modificarla:
 
-```bash
+```powershell
 docker compose exec postgres psql -U melora_app -d melora -c "UPDATE audit_event SET action = 'otra_cosa';"
 ```
 
-   → **Falla** igual.
+   → **Falla**, con `permission denied for table audit_event`.
+
+   No es el mensaje del disparador, y es a propósito: desde la migración `0009`
+   la aplicación **no tiene** permiso de `UPDATE` sobre esa tabla, así que el
+   rechazo llega una capa antes de llegar al disparador. Es la guarda más fuerte
+   de las dos -- un disparador se puede desactivar teniendo privilegios; un
+   privilegio que no se tiene no se puede ejercer.
 
 3. Ahora el intento astuto: acortar la retención para que "caduque" lo reciente.
    La retención está en 730 días y el mínimo es 180.
 
-```bash
-curl -s -X PUT http://localhost:8000/api/v1/admin/settings/audit-retention -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"retention_days": 180}'
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/settings/audit-retention" -Method Put -Headers $cabeceras -ContentType "application/json" -Body '{"retention_days": 180}' | ConvertTo-Json
 ```
 
    → Te pide **reautenticarte** (`auth.reauth_required`). No es un error: una
@@ -160,8 +217,11 @@ curl -s -X PUT http://localhost:8000/api/v1/admin/settings/audit-retention -H "A
 
 4. Reautentícate y repite:
 
-```bash
-curl -s -X POST http://localhost:8000/api/v1/auth/reauth -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"password":"TU_CONTRASEÑA"}'
+```powershell
+$pass = Read-Host "Tu contraseña"
+$cuerpo = @{ password = $pass } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/auth/reauth" -Method Post -Headers $cabeceras -ContentType "application/json" -Body $cuerpo | ConvertTo-Json
+$pass = $null
 ```
 
    → Ahora el `PUT` del paso 3 funciona.
@@ -171,8 +231,8 @@ curl -s -X POST http://localhost:8000/api/v1/auth/reauth -H "Authorization: Bear
    impide usar el ajuste para tapar algo reciente.
 6. Deja la retención como estaba:
 
-```bash
-curl -s -X PUT http://localhost:8000/api/v1/admin/settings/audit-retention -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"retention_days": 730}'
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/settings/audit-retention" -Method Put -Headers $cabeceras -ContentType "application/json" -Body '{"retention_days": 730}' | ConvertTo-Json
 ```
 
 `Pass criteria`: los tres intentos de borrar o alterar fallan, y el cambio de
@@ -188,14 +248,14 @@ retención queda él mismo registrado en la auditoría.
 
 1. Crea una cuenta de prueba:
 
-```bash
+```powershell
 docker compose exec api melora create-user --username prueba-m5b --email prueba@example.test --role listener
 ```
 
 2. Entra con ella desde la app y cierra alguna sesión, para que genere rastro.
 3. Bórrala:
 
-```bash
+```powershell
 docker compose exec api melora delete-user --username prueba-m5b
 ```
 
@@ -203,15 +263,15 @@ docker compose exec api melora delete-user --username prueba-m5b
    **seudónimo** del tipo `deleted-user:…`.
 4. Busca ese seudónimo en la auditoría:
 
-```bash
-curl -s "http://localhost:8000/api/v1/admin/audit?actor=deleted-user:PEGA_AQUI_EL_SEUDONIMO&limit=10" -H "Authorization: Bearer $TOKEN"
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?actor=deleted-user:PEGA_AQUI_EL_SEUDONIMO&limit=10" -Headers $cabeceras | ConvertTo-Json -Depth 8
 ```
 
    → Salen sus acciones, **sin su nombre, sin su correo y sin su identificador**.
    Se ve *qué* hizo y *cuándo*, no *quién* era.
 5. Comprueba que el usuario ya no existe:
 
-```bash
+```powershell
 docker compose exec postgres psql -U melora_app -d melora -c "SELECT username FROM app_user;"
 ```
 
@@ -231,7 +291,7 @@ forma de pasar del seudónimo a la persona.
 
 1. Ejecútalo:
 
-```bash
+```powershell
 docker compose exec api melora break-glass
 ```
 
@@ -246,8 +306,8 @@ docker compose exec api melora break-glass
    la contraseña, habrías podido repetirlo al momento (D-106).
 5. Comprueba que quedó registrado:
 
-```bash
-curl -s "http://localhost:8000/api/v1/admin/audit?action=owner.break_glass&limit=5" -H "Authorization: Bearer $TOKEN"
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8000/api/v1/admin/audit?action=owner.break_glass&limit=5" -Headers $cabeceras | ConvertTo-Json -Depth 8
 ```
 
 `Pass criteria`: entras con la contraseña nueva, las sesiones anteriores están
@@ -275,22 +335,21 @@ muertas, el segundo intento se niega, y hay una entrada de auditoría con actor
 1. Reinicia los servicios y comprueba que arrancan bien (es el caso normal:
    la clave es la misma):
 
-```bash
-docker compose restart api && sleep 10 && curl -s -o /dev/null -w "%{http_code}
-" http://localhost:8000/healthz
+```powershell
+docker compose restart api; Start-Sleep 10; (Invoke-WebRequest -Uri "http://localhost:8000/healthz" -UseBasicParsing).StatusCode
 ```
 
 2. Ahora simula el error del operador. **Guarda primero la clave buena** con el
    comando de la preparación, porque este paso la sustituye:
 
-```bash
+```powershell
 docker compose exec api sh -c 'head -c 32 /dev/urandom | base64 > /keyring/secret.key && chmod 600 /keyring/secret.key'
 ```
 
 3. Reinicia e intenta usarla:
 
-```bash
-docker compose restart api && sleep 10 && docker compose logs api --tail 20 | grep -i "no es la que"
+```powershell
+docker compose restart api; Start-Sleep 10; docker compose logs api --tail 20 | Select-String -Pattern "no es la que"
 ```
 
 **Esperado**
@@ -301,8 +360,8 @@ docker compose restart api && sleep 10 && docker compose logs api --tail 20 | gr
 
 4. **Déjalo como estaba**: devuelve la clave que guardaste y reinicia.
 
-```bash
-docker compose cp ./melora-clave-maestra.key api:/keyring/secret.key && docker compose exec api chmod 600 /keyring/secret.key && docker compose restart api
+```powershell
+docker compose cp .\melora-clave-maestra.key api:/keyring/secret.key; docker compose exec api chmod 600 /keyring/secret.key; docker compose restart api
 ```
 
 > Si te quedas sin la clave buena, la instancia no arranca y hay que borrar la
