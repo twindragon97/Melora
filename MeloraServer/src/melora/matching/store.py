@@ -1,0 +1,235 @@
+"""Guardar y leer el expediente de una resolución (migración `0011`).
+
+Lo que se persiste no es «el resultado»: es **el razonamiento**. Invariante 4
+del contrato (§14): *toda decisión automática debe ser reproducible a partir del
+desglose guardado*. Por eso se escriben también los candidatos descartados con
+su motivo -- §13.3.3 y §5.2 --, y el objetivo tal y como se buscó, aunque sea
+redundante con el catálogo: los datos del catálogo pueden cambiar, y entonces la
+decisión dejaría de poder explicarse.
+
+El módulo recibe una conexión y no la abre: así escribir el expediente puede ir
+en la misma transacción que la operación que lo motivó, que es lo que evita un
+expediente huérfano o una acción sin rastro.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.matching.models import (
+    DiscardedCandidate,
+    MatchTarget,
+    Resolution,
+    ResolutionState,
+    ScoredCandidate,
+)
+
+_INSERT_RESOLUTION = text(
+    "INSERT INTO match_resolution "
+    "(id, target_title, target_artists, target_album, target_duration_s, "
+    " target_explicit, source_reference, request_kind, requested_by_user_id, "
+    " state, resolved_by_stage, failure_kind) "
+    "VALUES (:id, :title, :artists, :album, :duration_s, :explicit, "
+    " :source_reference, :request_kind, :requested_by_user_id, "
+    " :state, :stage, :failure_kind)"
+)
+
+_INSERT_CANDIDATE = text(
+    "INSERT INTO match_candidate "
+    "(id, resolution_id, video_id, title, artists, album_title, duration_s, "
+    " explicit, video_type, score, breakdown, band, stage, degradations, "
+    " discard_reason, discard_detail, rank) "
+    "VALUES (:id, :resolution_id, :video_id, :title, :artists, :album_title, "
+    " :duration_s, :explicit, :video_type, :score, :breakdown, :band, :stage, "
+    " :degradations, :discard_reason, :discard_detail, :rank)"
+)
+
+
+async def save(
+    connection: AsyncConnection,
+    target: MatchTarget,
+    resolution: Resolution,
+    *,
+    request_kind: str = "user_play",
+    requested_by_user_id: uuid.UUID | None = None,
+    source_reference: str | None = None,
+) -> uuid.UUID:
+    """Escribe el expediente completo y devuelve su id.
+
+    Se guarda **siempre**, también cuando no hubo candidatos o cuando el
+    proveedor falló. Un expediente de un fallo es lo que permite distinguir
+    «nadie lo ha intentado» de «se intentó y YouTube Music no contestó», y esa
+    distinción es la que hace que un reintento sea una decisión y no una
+    casualidad.
+    """
+    resolution_id = uuid.uuid4()
+    await connection.execute(
+        _INSERT_RESOLUTION,
+        {
+            "id": resolution_id,
+            "title": target.title,
+            "artists": _json(list(target.artists)),
+            "album": target.album,
+            "duration_s": target.duration_s,
+            "explicit": target.explicit,
+            "source_reference": source_reference,
+            "request_kind": request_kind,
+            "requested_by_user_id": requested_by_user_id,
+            "state": resolution.state.value,
+            "stage": (
+                resolution.resolved_by_stage.value
+                if resolution.resolved_by_stage is not None
+                else None
+            ),
+            "failure_kind": resolution.failure_kind,
+        },
+    )
+
+    # El elegido va primero: su `rank` 0 es lo que lo identifica como tal sin
+    # necesitar una columna «es_el_elegido» que pudiera contradecir al estado.
+    ordered: list[ScoredCandidate] = []
+    if resolution.chosen is not None:
+        ordered.append(resolution.chosen)
+    ordered.extend(resolution.alternatives)
+
+    seen: set[str] = set()
+    for rank, scored in enumerate(ordered):
+        if scored.candidate.video_id in seen:
+            continue
+        seen.add(scored.candidate.video_id)
+        await connection.execute(
+            _INSERT_CANDIDATE, _scored_params(resolution_id, scored, rank)
+        )
+
+    for discarded in resolution.discarded:
+        if discarded.candidate.video_id in seen:
+            # Un mismo vídeo puede llegar por dos etapas y pasar en una y caer
+            # en otra. Se queda la versión puntuada: el índice único es por
+            # (expediente, vídeo), y lo informativo es que **sí** sirvió.
+            continue
+        seen.add(discarded.candidate.video_id)
+        await connection.execute(
+            _INSERT_CANDIDATE, _discarded_params(resolution_id, discarded)
+        )
+
+    return resolution_id
+
+
+def _scored_params(
+    resolution_id: uuid.UUID, scored: ScoredCandidate, rank: int
+) -> dict[str, object]:
+    candidate = scored.candidate
+    return {
+        "id": uuid.uuid4(),
+        "resolution_id": resolution_id,
+        "video_id": candidate.video_id,
+        "title": candidate.title,
+        "artists": _json([artist.name for artist in candidate.artists]),
+        "album_title": candidate.album_title,
+        "duration_s": candidate.duration_s,
+        "explicit": candidate.explicit,
+        "video_type": candidate.video_type,
+        "score": scored.score,
+        "breakdown": _json(scored.breakdown.as_dict()),
+        "band": scored.band.value,
+        "stage": scored.stage.value,
+        "degradations": _json(list(scored.degradations)),
+        "discard_reason": None,
+        "discard_detail": None,
+        "rank": rank,
+    }
+
+
+def _discarded_params(
+    resolution_id: uuid.UUID, discarded: DiscardedCandidate
+) -> dict[str, object]:
+    candidate = discarded.candidate
+    return {
+        "id": uuid.uuid4(),
+        "resolution_id": resolution_id,
+        "video_id": candidate.video_id or f"sin-video-{uuid.uuid4().hex[:8]}",
+        "title": candidate.title,
+        "artists": _json([artist.name for artist in candidate.artists]),
+        "album_title": candidate.album_title,
+        "duration_s": candidate.duration_s,
+        "explicit": candidate.explicit,
+        "video_type": candidate.video_type,
+        "score": None,
+        "breakdown": None,
+        "band": None,
+        "stage": discarded.stage.value,
+        "degradations": None,
+        "discard_reason": discarded.reason.value,
+        "discard_detail": discarded.detail,
+        "rank": None,
+    }
+
+
+def _json(value: object) -> str:
+    """JSON para una columna `jsonb`.
+
+    Se serializa aquí y no se deja al driver porque `asyncpg` manda un `str` a
+    `jsonb` sin convertir, y pasarle una lista de Python acabaría en un error de
+    tipo en tiempo de ejecución, no al escribir el código.
+    """
+    return json.dumps(value, ensure_ascii=False)
+
+
+async def record_confirmed_match(
+    connection: AsyncConnection,
+    *,
+    track_id: uuid.UUID,
+    video_id: str,
+    confidence: str,
+    resolution_id: uuid.UUID | None = None,
+) -> None:
+    """Afirma que esta pista canónica **es** esta grabación (D-84).
+
+    Separado de `save` a propósito: guardar un expediente es registrar lo que se
+    pensó; escribir aquí es afirmar una identidad en la pool **global**. Que
+    sean dos llamadas distintas obliga a que la segunda sea una decisión y no
+    un efecto secundario de la primera.
+
+    `ON CONFLICT` actualiza en vez de insertar otra fila: el índice único deja
+    una grabación por pista, y una segunda fila dejaría la identidad ambigua.
+    """
+    await connection.execute(
+        text(
+            "INSERT INTO track_recording "
+            "(id, track_id, video_id, confidence, resolution_id) "
+            "VALUES (:id, :track_id, :video_id, :confidence, :resolution_id) "
+            "ON CONFLICT (track_id) DO UPDATE SET "
+            "  video_id = EXCLUDED.video_id, "
+            "  confidence = EXCLUDED.confidence, "
+            "  resolution_id = EXCLUDED.resolution_id, "
+            "  last_verified_at = now()"
+        ),
+        {
+            "id": uuid.uuid4(),
+            "track_id": track_id,
+            "video_id": video_id,
+            "confidence": confidence,
+            "resolution_id": resolution_id,
+        },
+    )
+
+
+async def read_state(connection: AsyncConnection, resolution_id: uuid.UUID) -> str | None:
+    """El estado de un expediente, o `None` si no existe."""
+    return await connection.scalar(
+        text("SELECT state FROM match_resolution WHERE id = :id"), {"id": resolution_id}
+    )
+
+
+def is_pending(state: str) -> bool:
+    """Si el expediente sigue esperando a que alguien elija.
+
+    Función con nombre en vez de una comparación suelta porque M12 añadirá
+    estados (`expired`, `dismissed`) y la pregunta «¿sigue pendiente?» tiene que
+    tener **una** respuesta, no una por sitio donde se compare.
+    """
+    return state == ResolutionState.NEEDS_CHOICE.value

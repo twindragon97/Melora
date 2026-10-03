@@ -50,7 +50,7 @@ async def _truncate_catalog_tables(settings: Settings) -> None:
             async with connection.begin():
                 await connection.execute(
                     text(
-                        "TRUNCATE demo_catalog_row, track_asset, audio_asset, "
+                        "TRUNCATE demo_catalog_row, track_recording, track_asset, audio_asset, "
                         "track_artist, album_track, track, album, artist"
                     )
                 )

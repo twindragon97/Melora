@@ -97,10 +97,16 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # RESTRICT`: por la misma regla debe ir en la sentencia. El
                 # propietario puede truncarla; `TRUNCATE` no dispara los
                 # disparadores de fila.
+                #
+                # `match_resolution` (0011) se añadió aquí el 2026-10-03, y lo
+                # hizo **rompiendo esta prueba**, que es justo lo que el párrafo
+                # de arriba quería que pasara: referencia `app_user` por
+                # `requested_by_user_id`, y con `CASCADE` se habría vaciado sin
+                # que nadie se enterara.
                 await connection.execute(
                     text(
                         "TRUNCATE user_permission_grant, refresh_token, session, "
-                        "audit_event, app_user"
+                        "audit_event, match_candidate, match_resolution, track_recording, app_user"
                     )
                 )
     finally:

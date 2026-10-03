@@ -1,0 +1,390 @@
+"""El expediente y el mapeo confirmado, contra PostgreSQL real (migración `0011`).
+
+Lo que se comprueba aquí no es que un `INSERT` funcione: es que **el esquema
+impide filas que no significan nada**. Un candidato con puntuación y motivo de
+descarte a la vez, un fallo transitorio con etapa que lo resolvió, dos
+grabaciones para la misma pista. Esas invariantes viven en la base porque el
+código que las respeta hoy no es el único que escribirá mañana.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.matching import store
+from melora.matching.models import (
+    Band,
+    DiscardedCandidate,
+    DiscardReason,
+    MatchTarget,
+    Resolution,
+    ResolutionState,
+    ScoreBreakdown,
+    ScoredCandidate,
+    Stage,
+)
+from melora.platform.config import Settings
+from melora.providers.catalog import ArtistRef, CandidateTrack
+
+pytestmark = pytest.mark.asyncio
+
+_CHECK_VIOLATION = "23514"
+_UNIQUE_VIOLATION = "23505"
+_INSUFFICIENT_PRIVILEGE = "42501"
+
+
+@pytest.fixture(autouse=True)
+async def _clean(test_db_env: Settings):
+    await apply_migrations()
+    await _execute(test_db_env.owner_database_url, "DELETE FROM match_resolution")
+    await _execute(test_db_env.owner_database_url, "DELETE FROM track_recording")
+    yield
+    await _execute(test_db_env.owner_database_url, "DELETE FROM match_resolution")
+    await _execute(test_db_env.owner_database_url, "DELETE FROM track_recording")
+
+
+async def _execute(url: str, sql: str, params: dict[str, object] | None = None) -> None:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(sql), params or {})
+    finally:
+        await engine.dispose()
+
+
+async def _rows(settings: Settings, sql: str, params: dict[str, object] | None = None):
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(text(sql), params or {})
+            return [dict(row) for row in result.mappings()]
+    finally:
+        await engine.dispose()
+
+
+def _target() -> MatchTarget:
+    return MatchTarget(
+        title="Walk On Water",
+        artists=("Eminem", "Beyoncé"),
+        album="Revival",
+        duration_s=303,
+        explicit=True,
+    )
+
+
+def _candidate(video_id: str = "aaaaaaaaaaa", **overrides: object) -> CandidateTrack:
+    base: dict[str, object] = {
+        "video_id": video_id,
+        "title": "Walk On Water",
+        "artists": (ArtistRef("Eminem"),),
+        "album_title": "Revival",
+        "duration_s": 303,
+        "video_type": "MUSIC_VIDEO_TYPE_ATV",
+    }
+    base.update(overrides)
+    return CandidateTrack(**base)  # type: ignore[arg-type]
+
+
+def _scored(video_id: str = "aaaaaaaaaaa", band: Band = Band.HIGH) -> ScoredCandidate:
+    return ScoredCandidate(
+        candidate=_candidate(video_id),
+        breakdown=ScoreBreakdown(title_core=30, artists=25, duration=25, album=10),
+        band=band,
+        stage=Stage.SEARCH,
+    )
+
+
+async def _save(settings: Settings, resolution: Resolution) -> uuid.UUID:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            return await store.save(connection, _target(), resolution)
+    finally:
+        await engine.dispose()
+
+
+# --- Se guarda el razonamiento, no solo el resultado -------------------------
+
+
+async def test_el_desglose_se_guarda_entero_y_la_decision_se_puede_reproducir(
+    test_db_env: Settings,
+) -> None:
+    """Invariante 4. Con el total solo se puede ordenar; con las partes se puede
+    decir **qué señal** falló, que es lo que permite arreglar el algoritmo y no
+    solo esa fila.
+    """
+    resolution = Resolution(
+        state=ResolutionState.RESOLVED_AUTO,
+        chosen=_scored(),
+        resolved_by_stage=Stage.SEARCH,
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    (fila,) = await _rows(
+        test_db_env,
+        "SELECT score, breakdown, band, rank FROM match_candidate WHERE resolution_id = :id",
+        {"id": resolution_id},
+    )
+    assert fila["score"] == 90
+    assert fila["breakdown"]["title_core"] == 30
+    assert fila["breakdown"]["total"] == 90
+    assert fila["rank"] == 0, "el elegido es el de rank 0"
+
+
+async def test_los_descartados_se_guardan_con_su_motivo(test_db_env: Settings) -> None:
+    """§13.3.3 y §5.2: «Needs your pick» tiene que poder enseñarlos, y un
+    candidato bloqueado por palabra negativa debe seguir siendo elegible a mano.
+    Si no estuvieran en la tabla, el usuario perdería la última palabra.
+    """
+    resolution = Resolution(
+        state=ResolutionState.NEEDS_CHOICE,
+        alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+        discarded=(
+            DiscardedCandidate(
+                candidate=_candidate("bbbbbbbbbbb", title="Walk On Water (Karaoke)"),
+                reason=DiscardReason.NEGATIVE_KEYWORD,
+                stage=Stage.SEARCH,
+                detail="karaoke",
+            ),
+        ),
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, discard_reason, discard_detail, score FROM match_candidate "
+        "WHERE resolution_id = :id ORDER BY discard_reason NULLS FIRST",
+        {"id": resolution_id},
+    )
+    descartado = next(f for f in filas if f["discard_reason"] is not None)
+    assert descartado["discard_reason"] == "negative_keyword"
+    assert descartado["discard_detail"] == "karaoke"
+    assert descartado["score"] is None
+
+
+async def test_un_fallo_del_proveedor_tambien_deja_expediente(
+    test_db_env: Settings,
+) -> None:
+    """Distinguir «nadie lo ha intentado» de «se intentó y no contestó» es lo que
+    hace que un reintento sea una decisión y no una casualidad.
+    """
+    resolution = Resolution(
+        state=ResolutionState.TRANSIENT_FAILURE, failure_kind="UpstreamUnavailable"
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    (fila,) = await _rows(
+        test_db_env,
+        "SELECT state, failure_kind FROM match_resolution WHERE id = :id",
+        {"id": resolution_id},
+    )
+    assert fila["state"] == "transient_failure"
+    assert fila["failure_kind"] == "UpstreamUnavailable"
+
+
+async def test_el_objetivo_se_guarda_tal_y_como_se_busco(test_db_env: Settings) -> None:
+    """Aunque sea redundante con el catálogo: los datos del catálogo pueden
+    cambiar, y entonces la decisión dejaría de poder explicarse.
+    """
+    resolution_id = await _save(
+        test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES)
+    )
+
+    (fila,) = await _rows(
+        test_db_env,
+        "SELECT target_title, target_artists, target_duration_s FROM match_resolution "
+        "WHERE id = :id",
+        {"id": resolution_id},
+    )
+    assert fila["target_title"] == "Walk On Water"
+    assert fila["target_artists"] == ["Eminem", "Beyoncé"]
+    assert fila["target_duration_s"] == 303
+
+
+# --- El esquema impide filas sin sentido -------------------------------------
+
+
+async def test_un_candidato_no_puede_estar_puntuado_y_descartado_a_la_vez(
+    test_db_env: Settings,
+) -> None:
+    """Una fila con score **y** motivo de descarte no significa nada, y una sin
+    ninguno de los dos tampoco. Lo impide la base, no el código que hoy la
+    escribe bien.
+    """
+    resolution_id = await _save(
+        test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES)
+    )
+
+    with pytest.raises(IntegrityError) as excinfo:
+        await _execute(
+            test_db_env.owner_database_url,
+            "INSERT INTO match_candidate "
+            "(id, resolution_id, video_id, title, artists, stage, score, discard_reason) "
+            "VALUES (:id, :rid, 'x', 't', '[]'::jsonb, 'search', 90, 'unavailable')",
+            {"id": uuid.uuid4(), "rid": resolution_id},
+        )
+
+    assert excinfo.value.orig.sqlstate == _CHECK_VIOLATION
+
+
+async def test_solo_un_fallo_transitorio_puede_llevar_tipo_de_fallo(
+    test_db_env: Settings,
+) -> None:
+    """Dejarlo al código permitiría filas que se contradicen a sí mismas."""
+    with pytest.raises(IntegrityError) as excinfo:
+        await _execute(
+            test_db_env.owner_database_url,
+            "INSERT INTO match_resolution "
+            "(id, target_title, target_artists, request_kind, state, failure_kind) "
+            "VALUES (:id, 't', '[]'::jsonb, 'user_play', 'resolved_auto', 'Boom')",
+            {"id": uuid.uuid4()},
+        )
+
+    assert excinfo.value.orig.sqlstate == _CHECK_VIOLATION
+
+
+async def test_una_pista_canonica_tiene_una_sola_grabacion(test_db_env: Settings) -> None:
+    """Una segunda fila dejaría la identidad ambigua. Cambiarla es una corrección
+    administrativa explícita (M24a), no una fila nueva que conviva con la vieja.
+    """
+    track_id = await _a_track(test_db_env)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await store.record_confirmed_match(
+                connection, track_id=track_id, video_id="aaaaaaaaaaa",
+                confidence="matched_auto",
+            )
+            await store.record_confirmed_match(
+                connection, track_id=track_id, video_id="bbbbbbbbbbb",
+                confidence="matched_manual",
+            )
+    finally:
+        await engine.dispose()
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, confidence FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert len(filas) == 1, "no se acumulan grabaciones para la misma pista"
+    assert filas[0]["video_id"] == "bbbbbbbbbbb", "la corrección sustituye"
+    assert filas[0]["confidence"] == "matched_manual"
+
+
+async def test_la_aplicacion_no_puede_borrar_un_mapeo_confirmado(
+    test_db_env: Settings,
+) -> None:
+    """Misma lección que M5b: un mapeo confirmado es una afirmación sobre la pool
+    **global y compartida**, y deshacerlo en silencio contamina a todos los
+    usuarios. Corregirlo es una operación administrativa, no algo que ocurra de
+    paso.
+    """
+    track_id = await _a_track(test_db_env)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await store.record_confirmed_match(
+                connection, track_id=track_id, video_id="aaaaaaaaaaa",
+                confidence="matched_auto",
+            )
+    finally:
+        await engine.dispose()
+
+    with pytest.raises(DBAPIError) as excinfo:
+        await _execute(test_db_env.app_database_url, "DELETE FROM track_recording")
+
+    assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    # Y sí puede escribirlo: la regla quita el borrado, no el trabajo.
+    assert await _rows(test_db_env, "SELECT 1 FROM track_recording")
+
+
+async def test_el_mismo_video_no_se_duplica_dentro_de_un_expediente(
+    test_db_env: Settings,
+) -> None:
+    """Un vídeo puede llegar por dos etapas. El expediente lo refleja una vez."""
+    resolution = Resolution(
+        state=ResolutionState.NEEDS_CHOICE,
+        alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+        discarded=(
+            DiscardedCandidate(
+                candidate=_candidate("aaaaaaaaaaa"),
+                reason=DiscardReason.UNAVAILABLE,
+                stage=Stage.ALBUM_RESCUE,
+            ),
+        ),
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, score FROM match_candidate WHERE resolution_id = :id",
+        {"id": resolution_id},
+    )
+    assert len(filas) == 1
+    assert filas[0]["score"] is not None, "se queda la version puntuada"
+
+
+async def test_el_indice_unico_lo_impone_la_base_y_no_solo_el_codigo(
+    test_db_env: Settings,
+) -> None:
+    """La contraprueba de lo anterior: si el deduplicado del código fallara, la
+    base lo para.
+    """
+    resolution_id = await _save(
+        test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES)
+    )
+    sql = (
+        "INSERT INTO match_candidate "
+        "(id, resolution_id, video_id, title, artists, stage, score) "
+        "VALUES (:id, :rid, 'repetido', 't', '[]'::jsonb, 'search', 50)"
+    )
+    await _execute(
+        test_db_env.owner_database_url, sql, {"id": uuid.uuid4(), "rid": resolution_id}
+    )
+
+    with pytest.raises(IntegrityError) as excinfo:
+        await _execute(
+            test_db_env.owner_database_url, sql, {"id": uuid.uuid4(), "rid": resolution_id}
+        )
+
+    assert excinfo.value.orig.sqlstate == _UNIQUE_VIOLATION
+
+
+async def _a_track(settings: Settings) -> uuid.UUID:
+    """Una pista mínima del catálogo de M6, para poder apuntar a ella.
+
+    `track.primary_artist_id` es obligatorio, así que hace falta un artista
+    antes. Las columnas salen de leer el esquema (`\\d track`), no de recordarlo:
+    la primera versión de este ayudante inventó un `updated_at` que no existe.
+    """
+    artist_id = uuid.uuid4()
+    await _execute(
+        settings.owner_database_url,
+        "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+        "VALUES (:id, 'A', 'a', 1, now())",
+        {"id": artist_id},
+    )
+    track_id = uuid.uuid4()
+    await _execute(
+        settings.owner_database_url,
+        "INSERT INTO track "
+        "(id, title, title_normalized, primary_artist_id, duration_ms_canonical, "
+        " version_type, explicitness, version_label, is_official_audio, "
+        " variant_key, normalizer_version, created_at) "
+        "VALUES (:id, 'T', 't', :artist_id, 1000, 'original', 'unknown', '', true, "
+        " :vk, 1, now())",
+        {"id": track_id, "artist_id": artist_id, "vk": uuid.uuid4().hex},
+    )
+    return track_id
