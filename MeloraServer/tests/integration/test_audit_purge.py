@@ -343,11 +343,22 @@ async def test_the_application_role_cannot_run_the_purge(test_db_env: Settings) 
     assert len(await _remaining(test_db_env)) == 1
 
 
-async def test_the_purge_function_does_not_bypass_the_delete_trigger(
+async def test_the_purge_function_leaves_a_row_that_has_not_expired(
     test_db_env: Settings, worker_engine: AsyncEngine
 ) -> None:
-    """El disparador de `0007` sigue siendo la autoridad: un lote nunca llega a
-    borrar una fila que no ha caducado.
+    """Un lote no borra una fila viva. **Esto no prueba el disparador.**
+
+    Se llamaba `..._does_not_bypass_the_delete_trigger` y afirmaba en su
+    docstring que el disparador "sigue siendo la autoridad". No lo comprobaba:
+    la fila tiene un dia, asi que el propio `WHERE` de
+    `audit_purge_expired_batch` ya la excluye y el disparador no llega a
+    ejecutarse nunca. La prueba pasaba igual con `audit_event_guard_delete`
+    borrado -- exactamente la clase de ceguera que este proyecto lleva nueve
+    casos arrastrando.
+
+    Se queda con el nombre que describe lo que si comprueba. Al disparador lo
+    atacan de verdad `test_audit_schema.py` (seccion DELETE) y
+    `scripts/attack_audit_triggers.py`, con los roles reales.
     """
     fresh_id, _ = await _insert_event(test_db_env, age_days=1)
 

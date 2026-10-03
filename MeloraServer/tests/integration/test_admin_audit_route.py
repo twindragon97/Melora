@@ -548,6 +548,12 @@ async def test_filtrar_por_el_user_id_de_un_usuario_eliminado_no_devuelve_nada(
 
     assert deleted.status_code == never_existed.status_code == 200
     assert deleted.json() == never_existed.json() == {"items": [], "next_cursor": None}
+    # Control positivo: el diario NO esta vacio. Sin esto, la prueba pasaria
+    # igual si el escenario no hubiera escrito ninguna entrada -- y entonces la
+    # pagina vacia no demostraria nada sobre el filtro.
+    sin_filtro = await _get(test_db_env, scenario.reader)
+    assert sin_filtro.json()["items"], "el escenario no escribio nada que filtrar"
+    assert scenario.pseudonym in sin_filtro.text
 
 
 async def test_un_seudonimo_inexistente_es_una_pagina_vacia(test_db_env: Settings) -> None:
@@ -557,6 +563,11 @@ async def test_un_seudonimo_inexistente_es_una_pagina_vacia(test_db_env: Setting
 
     assert response.status_code == 200
     assert response.json() == {"items": [], "next_cursor": None}
+    # Control positivo, por el mismo motivo que arriba: que el seudonimo *real*
+    # del escenario si devuelve filas. Asi la pagina vacia es del seudonimo que
+    # no existe, y no de un diario vacio.
+    real = await _get(test_db_env, scenario.reader, {"actor": scenario.pseudonym})
+    assert real.json()["items"], "el escenario no dejo entradas con su seudonimo"
 
 
 # --- Solo lectura: propiedad 2 ----------------------------------------------------

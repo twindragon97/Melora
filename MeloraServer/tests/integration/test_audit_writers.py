@@ -36,6 +36,8 @@ from melora.audit.entry import (
     AuditResourceType,
     ChangeSummary,
 )
+import importlib
+
 from melora.data.migrate import apply_migrations
 from melora.identity.login import generate_access_token, hash_access_token
 from melora.identity.permissions import Role
@@ -76,12 +78,31 @@ _INSERT_REFRESH_TOKEN_SQL = text(
 )
 
 
+#: El valor que siembra la migración `0007`, tomado **de la migración**. El
+#: fixture tiene que devolverlo: una prueba lo mueve a un valor insólito para
+#: demostrar que el sellado lo lee de la tabla, y `melora_ci` la comparten todas
+#: las pruebas. Repetir el número aquí sería el mismo error que dejó ciega a
+#: `test_audit_schema.py::test_retencion_inicial_es_730_dias`.
+_SEEDED_RETENTION_DAYS = importlib.import_module(
+    "melora.migrations.versions.0007_audit"
+)._DEFAULT_RETENTION_DAYS
+
+
 @pytest.fixture(autouse=True)
 async def _clean_audit(test_db_env: Settings):
     await apply_migrations()
-    await _owner_execute(test_db_env, "TRUNCATE audit_event")
+    await _restore_audit_state(test_db_env)
     yield
-    await _owner_execute(test_db_env, "TRUNCATE audit_event")
+    await _restore_audit_state(test_db_env)
+
+
+async def _restore_audit_state(settings: Settings) -> None:
+    await _owner_execute(settings, "TRUNCATE audit_event")
+    await _owner_execute(
+        settings,
+        "UPDATE audit_retention_setting SET retention_days = :days",
+        {"days": _SEEDED_RETENTION_DAYS},
+    )
 
 
 def _client(app: object) -> httpx.AsyncClient:
@@ -437,13 +458,27 @@ def _system_entry(summary: ChangeSummary | None = None) -> AuditEntry:
 async def test_every_role_that_writes_gets_the_timestamp_and_retention_from_the_database(
     test_db_env: Settings, role_url: str
 ) -> None:
+    """La base sella los dos valores, y la retencion sale del **ajuste vigente**.
+
+    Afirmaba `== 730`, que es tambien el valor por defecto del ajuste: pasaba
+    igual con una constante en el codigo, o con el disparador de sellado
+    borrado (desde `0008` las columnas tienen `DEFAULT`). Ahora el ajuste se
+    mueve a un valor que no es el de nadie, asi que solo pasa si de verdad se
+    lee de la tabla.
+    """
+    valor_insolito = 611
+    await _owner_execute(
+        test_db_env,
+        "UPDATE audit_retention_setting SET retention_days = :days",
+        {"days": valor_insolito},
+    )
     before = datetime.now(timezone.utc) - timedelta(seconds=5)
 
     await _record_as(getattr(test_db_env, role_url), _system_entry())
 
     row = (await _audit_rows(test_db_env, "auth.session.revoked"))[0]
     assert before <= row["occurred_at"] <= datetime.now(timezone.utc) + timedelta(seconds=5)
-    assert row["retention_days_at_insert"] == 730
+    assert row["retention_days_at_insert"] == valor_insolito
 
 
 async def test_an_action_on_many_users_stores_a_count_and_no_identity(test_db_env: Settings) -> None:

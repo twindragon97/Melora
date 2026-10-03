@@ -608,7 +608,10 @@ async def test_delete_user_is_all_or_nothing_when_the_trail_cannot_be_written(
 
     monkeypatch.setattr("melora.identity.user_deletion.record", failing_record)
 
-    with pytest.raises(RuntimeError):
+    # `match`, y no `pytest.raises(RuntimeError)` a secas: sin el, cualquier
+    # RuntimeError de cualquier otro sitio dejaba pasar la prueba, y entonces lo
+    # que afirma abajo seria cierto por el motivo equivocado.
+    with pytest.raises(RuntimeError, match="fallo de auditoría simulado"):
         await delete_user(test_db_env, _new_keyring(), victim_name)
 
     assert await _user_exists(test_db_env, victim_id)

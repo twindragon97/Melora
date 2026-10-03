@@ -26,7 +26,16 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+import importlib
+
 from melora.data.migrate import apply_migrations
+
+#: `0007_audit` no es un identificador valido de Python (empieza por digito),
+#: asi que se carga por nombre. Merece la pena: es la fuente de los valores de
+#: retencion, y duplicarlos es lo que dejo ciega una prueba.
+_audit_migration = importlib.import_module(
+    "melora.migrations.versions.0007_audit"
+)
 from melora.platform.config import Settings
 
 _INSUFFICIENT_PRIVILEGE = "42501"
@@ -37,8 +46,13 @@ _FOREIGN_KEY_VIOLATION = "23503"
 # rechazan.
 _TRIGGER_REJECTION = "23000"
 
-_DEFAULT_RETENTION_DAYS = 730
-_MINIMUM_RETENTION_DAYS = 180
+# Se importan **de la migracion**, que es quien los fija, en vez de repetir el
+# numero aqui. Repetirlo fue lo que dejo ciega
+# `test_retencion_inicial_es_730_dias`: el fixture escribia la copia de la
+# prueba y la prueba la leia de vuelta, sin que la migracion entrara nunca.
+_MIGRATION_SEEDED_RETENTION_DAYS = _audit_migration._DEFAULT_RETENTION_DAYS
+_DEFAULT_RETENTION_DAYS = _MIGRATION_SEEDED_RETENTION_DAYS
+_MINIMUM_RETENTION_DAYS = _audit_migration._MINIMUM_RETENTION_DAYS
 
 _CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -286,10 +300,29 @@ async def test_el_diario_y_el_credential_state_no_estan_en_este_hito(
 
 
 async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:
-    """D-103. `_reset` la deja en el valor inicial, que es el que fija la migración."""
+    """D-103: una instancia nueva empieza en 730 dias.
+
+    **Esta prueba estaba ciega**, y su propio docstring lo decia sin darse
+    cuenta: "`_reset` la deja en el valor inicial, que es el que fija la
+    migracion" da por supuesto justo lo que habia que comprobar. El fixture
+    `_reset` escribe `_DEFAULT_RETENTION_DAYS` antes de cada prueba, y esta leia
+    ese valor y lo comparaba con la misma constante: `730 == 730` despues de
+    haber escrito 730. Con una migracion que sembrara 365 pasaba igual.
+
+    Ahora el valor sembrado se lee **de la migracion**, que es quien lo fija, y
+    se compara con el numero que dice D-103 escrito aqui a mano. Si alguien
+    cambia la migracion, esto falla; si cambia el fixture, tambien, porque toma
+    su constante de la misma fuente.
+    """
+    assert _MIGRATION_SEEDED_RETENTION_DAYS == 730, (
+        "D-103 fija 730 dias para una instancia nueva; la migracion `0007` siembra "
+        f"{_MIGRATION_SEEDED_RETENTION_DAYS}"
+    )
+    # Y que la tabla tenga exactamente una fila: el ajuste es global (una fila
+    # con `CHECK (id = 1)`), no uno por cualquier cosa.
     assert (
-        await _scalar(test_db_env.owner_database_url, "SELECT retention_days FROM audit_retention_setting")
-        == _DEFAULT_RETENTION_DAYS
+        await _scalar(test_db_env.owner_database_url, "SELECT count(*) FROM audit_retention_setting")
+        == 1
     )
 
 

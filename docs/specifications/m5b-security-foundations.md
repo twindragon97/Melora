@@ -481,3 +481,48 @@ Los dos lo dijeron explícitamente, y es la deuda que M5b deja:
 2. Las migraciones `0007` y `0008` por dentro.
 3. Las superficies HTTP, confirmadas **leyendo** y no ejecutando.
 4. Dependencias, contenedor y despliegue.
+
+## 14. Las pruebas, auditadas buscando cuáles aprueban ciegas (2026-10-03)
+
+Los dos gates dijeron que esto era la deuda más importante que dejaba M5b, y
+tenían razón: **había pruebas ciegas, escritas por mí**. Esta es la décima vez
+que aparece el patrón en el proyecto.
+
+### 14.1 Corregidas
+
+| # | Prueba | Por qué aprobaba sin comprobar nada |
+|---|---|---|
+| 1 | `test_audit_schema.py::test_retencion_inicial_es_730_dias` | El fixture `_reset` escribe `_DEFAULT_RETENTION_DAYS` **antes** de cada prueba, y ésta leía ese valor y lo comparaba con la misma constante: `730 == 730` después de haber escrito 730. Con una migración que sembrara 365 pasaba igual. Su propio docstring lo confesaba sin darse cuenta: *"`_reset` la deja en el valor inicial, que es el que fija la migración"* -- daba por supuesto justo lo que había que comprobar. Ahora el valor sale **de la migración** (se importa) y se compara con el número de D-103 escrito a mano |
+| 3 | `test_audit_purge.py::test_the_purge_function_does_not_bypass_the_delete_trigger` | La fila tenía un día, así que el `WHERE` de la función ya la excluía y **el disparador no se ejecutaba nunca**. Pasaba con `audit_event_guard_delete` borrado. Renombrada a lo que sí comprueba, y retirada la afirmación falsa del docstring |
+| 6 | `test_audit_writers.py::test_every_role_that_writes_gets_the_timestamp_and_retention_from_the_database` | Afirmaba `== 730`, que es también el valor por defecto del ajuste: pasaba con una constante en el código o con el disparador borrado (desde `0008` las columnas tienen `DEFAULT`). Ahora el ajuste se mueve a un valor insólito, y el fixture lo devuelve |
+| — | `test_user_deletion.py` (fallo de auditoría simulado) | `pytest.raises(RuntimeError)` sin `match=`: cualquier `RuntimeError` de cualquier sitio lo satisfacía |
+| — | `test_admin_audit_route.py`, dos pruebas de privacidad | Afirmaban una página **vacía**. Habrían pasado igual si el escenario no hubiera escrito nada. Añadido un control positivo a cada una |
+
+### 14.2 Pendientes, con su razón
+
+Confirmadas leyendo, no corregidas todavía:
+
+- **Hallazgo 2** (`test_audit_writers.py:355`): afirma que el log no lleva el nombre de usuario, pero el fallo se inyecta con un `INSERT` que no lo contiene. Pasaría aunque se registrara `str(exc)`. Exige rehacer el inyector para que falle el `INSERT` real.
+- **Hallazgo 5**: dos purgas "concurrentes" dan el mismo resultado en serie y sin `SKIP LOCKED`; no se comprueba que hubiera solapamiento.
+- **Hallazgo 8**: del disparador de seudonimización solo se ataca el bloque del **actor**. Quitar la condición equivalente del bloque de **objetivo** no lo detecta ninguna prueba.
+- **Hallazgo 9**: las revocaciones de `0009` no tienen una prueba por privilegio. `test_user_deletion.py` ataca como aplicación pero falla en el primero que encuentra, así que regresar **uno** de los dos `REVOKE` seguiría pasando. Los cubre `scripts/attack_audit_triggers.py`, que sí los separa.
+- **Hallazgo 10** (`test_worker_runs_the_purge.py`): el docstring dice que comprueba el rol del motor y que se cierra; no comprueba ninguna de las dos.
+- Menores: un `pytest.raises(DBAPIError)` genérico, un comentario falso sobre el orden CHECK/disparador, y un `monkeypatch.undo()` que deshace también el `MELORA_DB_NAME` del fixture (hoy inocuo).
+
+### 14.3 Una advertencia sobre el estado de estas correcciones
+
+**Las cinco correcciones de §14.1 están verificadas por lectura y por recolección
+(`--collect-only`), no por ejecución.** El demonio de Docker se cayó a mitad del
+trabajo y `melora_ci` quedó inalcanzable, así que no se pudo (a) correr la
+batería con ellas, ni (b) aplicar la técnica que este proyecto ya tiene por
+norma: romper el código a propósito y comprobar que la prueba falla.
+
+Eso queda pendiente y es lo primero que hay que hacer al volver:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+cd MeloraServer && .venv/Scripts/python.exe -m pytest -q -p no:randomly
+```
+
+Decirlo en vez de dejarlo implícito es justo la lección de estas catorce
+secciones: una comprobación vale lo que se ha ejecutado de ella.
