@@ -1,0 +1,204 @@
+"""El objetivo, la decisión y su desglose.
+
+Lo que distingue este modelo del de Downtify es que aquí **una decisión se puede
+explicar**. El baseline devuelve un `videoId` y nada más: ni por qué, ni qué
+alternativas había, ni qué descartó. Eso hace imposibles las dos cosas que D-33
+exige -- «Needs your pick» y la corrección administrativa posterior --, porque las
+dos necesitan enseñar el razonamiento.
+
+Invariante 4 del contrato (§14): *toda decisión automática debe ser reproducible
+a partir del desglose guardado*. Por eso el desglose no es un log, es parte del
+resultado.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from melora.providers.catalog import CandidateTrack
+
+
+class Band(StrEnum):
+    """Confianza, nunca un porcentaje (§13.2).
+
+    La interfaz ve Alta/Media/Baja y jamás el score. Enseñar «87 %» invita a
+    discutir el número; enseñar «dudoso» invita a mirar la canción, que es lo
+    que se quiere.
+    """
+
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class ResolutionState(StrEnum):
+    """Los cinco finales posibles (§14).
+
+    `TRANSIENT_FAILURE` existe para que un fallo de proveedor **no** pueda
+    confundirse con `NO_CANDIDATES` (invariante 3). Son estados distintos
+    porque el producto hace cosas distintas: uno reintenta, el otro pregunta.
+    """
+
+    RESOLVED_AUTO = "resolved_auto"
+    NEEDS_CHOICE = "needs_choice"
+    NO_CANDIDATES = "no_candidates"
+    TRANSIENT_FAILURE = "transient_failure"
+    INSUFFICIENT_METADATA = "insufficient_metadata"
+
+
+class Stage(StrEnum):
+    """Qué etapa resolvió. Se guarda porque explica la calidad del resultado.
+
+    `ALBUM_RESCUE` es la etapa E: la que D-108 endurece, y la que conviene poder
+    contar aparte en las métricas de §15.5.
+    """
+
+    SEARCH = "search"
+    ALBUM_RESCUE = "album_rescue"
+
+
+class DiscardReason(StrEnum):
+    """Por qué se descartó un candidato.
+
+    Se guarda **con el candidato**, no en un log: §13.3.3 pide que «Needs your
+    pick» pueda enseñar los descartados con su motivo, y §5.2 pide expresamente
+    que un candidato bloqueado por palabra negativa siga siendo elegible a mano.
+    Descartar en silencio es lo que hace Downtify y lo que D-33 invierte.
+    """
+
+    NO_VIDEO_ID = "no_video_id"
+    NEGATIVE_KEYWORD = "negative_keyword"
+    TITLE_MISMATCH = "title_mismatch"
+    ARTIST_MISMATCH = "artist_mismatch"
+    DURATION_OUT_OF_RANGE = "duration_out_of_range"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class MatchTarget:
+    """Lo que se busca: el modelo interno, sin rastro de su origen.
+
+    Invariante 6: el resolvedor no sabe si esto viene de Spotify, de Last.fm o
+    de una importación. `external_ids` se conserva para trazabilidad, **no** se
+    usa para decidir: ADR-0001 deja verificado que en v1 no hay ningún
+    identificador compartido entre fuentes.
+    """
+
+    title: str
+    artists: tuple[str, ...] = ()
+    album: str | None = None
+    duration_s: int | None = None
+    explicit: bool | None = None
+    external_ids: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def has_enough_metadata(self) -> bool:
+        """§1.3: sin título no hay nada que buscar."""
+        return bool(self.title.strip())
+
+
+@dataclass(frozen=True, slots=True)
+class ScoreBreakdown:
+    """El score por componentes, que es lo que lo hace explicable (§6.3).
+
+    Guardar el total sin las partes serviría para ordenar y para nada más. Con
+    las partes, un administrador que corrige una asociación equivocada puede ver
+    **qué señal** falló, que es lo que permite arreglar el algoritmo y no solo
+    esa fila.
+    """
+
+    title_core: int = 0
+    artists: int = 0
+    duration: int = 0
+    album: int = 0
+    version_tags: int = 0
+    explicitness: int = 0
+    video_type: int = 0
+
+    @property
+    def total(self) -> int:
+        """Recortado a 0–100 (§6.3). Acotado para poder mapearse a bandas."""
+        raw = (
+            self.title_core
+            + self.artists
+            + self.duration
+            + self.album
+            + self.version_tags
+            + self.explicitness
+            + self.video_type
+        )
+        return max(0, min(100, raw))
+
+    def as_dict(self) -> dict[str, int]:
+        """Para persistir el desglose junto a la decisión (invariante 4)."""
+        return {
+            "title_core": self.title_core,
+            "artists": self.artists,
+            "duration": self.duration,
+            "album": self.album,
+            "version_tags": self.version_tags,
+            "explicitness": self.explicitness,
+            "video_type": self.video_type,
+            "total": self.total,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScoredCandidate:
+    """Un candidato que pasó los filtros, con su puntuación y su banda."""
+
+    candidate: CandidateTrack
+    breakdown: ScoreBreakdown
+    band: Band
+    stage: Stage
+    #: Por qué no pudo ser Alta, aunque el score diera. Se guarda porque es la
+    #: explicación que el usuario necesita cuando le preguntan (§13.2).
+    degradations: tuple[str, ...] = ()
+
+    @property
+    def score(self) -> int:
+        return self.breakdown.total
+
+
+@dataclass(frozen=True, slots=True)
+class DiscardedCandidate:
+    """Un candidato eliminado por un filtro duro, **conservado** con su motivo."""
+
+    candidate: CandidateTrack
+    reason: DiscardReason
+    stage: Stage
+    detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """El expediente completo de una decisión (§14).
+
+    Es lo que se persiste y lo que M12 enseña. `chosen` solo viene relleno
+    cuando el estado es `RESOLVED_AUTO`: en `NEEDS_CHOICE` hay candidatos, pero
+    **ninguno elegido**, porque elegir en banda distinta de Alta es exactamente
+    lo que la invariante 2 prohíbe.
+    """
+
+    state: ResolutionState
+    chosen: ScoredCandidate | None = None
+    alternatives: tuple[ScoredCandidate, ...] = ()
+    discarded: tuple[DiscardedCandidate, ...] = ()
+    resolved_by_stage: Stage | None = None
+    #: Solo en `TRANSIENT_FAILURE`: el tipo del fallo, nunca su mensaje. Un
+    #: mensaje de proveedor puede arrastrar la consulta, y la consulta lleva lo
+    #: que el usuario está buscando.
+    failure_kind: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.chosen is not None and self.state is not ResolutionState.RESOLVED_AUTO:
+            raise ValueError(
+                "solo un resultado `resolved_auto` puede llevar candidato elegido: "
+                f"llegó {self.state}"
+            )
+        if self.chosen is not None and self.chosen.band is not Band.HIGH:
+            raise ValueError(
+                "invariante 2: no se asocia automáticamente fuera de banda Alta, "
+                f"y este venía en {self.chosen.band}"
+            )

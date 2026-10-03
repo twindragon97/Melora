@@ -1,0 +1,460 @@
+"""El resolvedor: etapas, decisión y la etapa E endurecida.
+
+Banco de regresión determinista (`matching-baseline.md` §15.2), sin red: el
+proveedor es una lista en memoria. Eso lo permite la invariante 6 -- el
+resolvedor no conoce YouTube Music --, y es la única forma honesta de fijar una
+heurística sin corpus.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from melora.matching.models import (
+    Band,
+    DiscardReason,
+    MatchTarget,
+    Resolution,
+    ResolutionState,
+    Stage,
+)
+from melora.matching.resolver import resolve
+from melora.matching.settings import MatchingSettings
+from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack
+from melora.providers.errors import RateLimited, UpstreamUnavailable
+
+pytestmark = pytest.mark.asyncio
+
+_OFFICIAL = "MUSIC_VIDEO_TYPE_ATV"
+
+
+class _FakeProvider:
+    """Un catálogo en memoria. Cuenta llamadas, para poder afirmar sobre coste."""
+
+    def __init__(
+        self,
+        *,
+        tracks: tuple[CandidateTrack, ...] = (),
+        albums: tuple[AlbumRef, ...] = (),
+        album_detail: AlbumDetail | None = None,
+        raises: Exception | None = None,
+    ) -> None:
+        self._tracks = tracks
+        self._albums = albums
+        self._album_detail = album_detail
+        self._raises = raises
+        self.calls: list[str] = []
+
+    async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
+        self.calls.append("search_tracks")
+        if self._raises:
+            raise self._raises
+        return self._tracks[:limit]
+
+    async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
+        self.calls.append("search_albums")
+        if self._raises:
+            raise self._raises
+        return self._albums[:limit]
+
+    async def get_album(self, browse_id: str) -> AlbumDetail | None:
+        self.calls.append("get_album")
+        if self._raises:
+            raise self._raises
+        return self._album_detail
+
+
+def _target(**overrides: object) -> MatchTarget:
+    base: dict[str, object] = {
+        "title": "Walk On Water",
+        "artists": ("Eminem",),
+        "album": "Revival",
+        "duration_s": 303,
+        "explicit": True,
+    }
+    base.update(overrides)
+    return MatchTarget(**base)  # type: ignore[arg-type]
+
+
+def _track(video_id: str = "aaaaaaaaaaa", **overrides: object) -> CandidateTrack:
+    base: dict[str, object] = {
+        "video_id": video_id,
+        "title": "Walk On Water",
+        "artists": (ArtistRef("Eminem"),),
+        "album_title": "Revival",
+        "duration_s": 303,
+        "explicit": True,
+        "video_type": _OFFICIAL,
+    }
+    base.update(overrides)
+    return CandidateTrack(**base)  # type: ignore[arg-type]
+
+
+# --- Los cinco finales -------------------------------------------------------
+
+
+async def test_sin_titulo_no_hay_nada_que_buscar() -> None:
+    resultado = await resolve(_target(title="   "), _FakeProvider())
+
+    assert resultado.state is ResolutionState.INSUFFICIENT_METADATA
+
+
+async def test_una_coincidencia_perfecta_se_resuelve_sola() -> None:
+    resultado = await resolve(_target(), _FakeProvider(tracks=(_track(),)))
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO
+    assert resultado.chosen is not None
+    assert resultado.chosen.band is Band.HIGH
+    assert resultado.resolved_by_stage is Stage.SEARCH
+
+
+async def test_sin_candidatos_que_pasen_no_hay_coincidencia() -> None:
+    proveedor = _FakeProvider(tracks=(_track(title="Otra Cosa"),))
+
+    resultado = await resolve(_target(album=None), proveedor)
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+
+
+@pytest.mark.parametrize("fallo", [UpstreamUnavailable("caida"), RateLimited("429")])
+async def test_un_fallo_del_proveedor_nunca_es_sin_candidatos(fallo: Exception) -> None:
+    """**Invariante 3**, y la diferencia que Downtify no hace.
+
+    Allí una caída de red y «esta canción no existe» acaban en el mismo estado
+    de error. El producto hace cosas distintas con cada uno: uno se reintenta,
+    el otro se pregunta. Confundirlos convierte una caída del proveedor en una
+    biblioteca llena de canciones declaradas inexistentes.
+    """
+    resultado = await resolve(_target(), _FakeProvider(raises=fallo))
+
+    assert resultado.state is ResolutionState.TRANSIENT_FAILURE
+    assert resultado.state is not ResolutionState.NO_CANDIDATES
+    assert resultado.failure_kind == type(fallo).__name__
+
+
+async def test_el_fallo_no_arrastra_el_mensaje_del_proveedor() -> None:
+    """Un mensaje de proveedor lleva la consulta, y la consulta lleva lo que el
+    usuario está buscando. Se guarda el tipo, no el texto.
+    """
+    secreto = "eminem walk on water"
+    resultado = await resolve(_target(), _FakeProvider(raises=UpstreamUnavailable(secreto)))
+
+    assert resultado.failure_kind == "UpstreamUnavailable"
+    assert secreto not in repr(resultado)
+
+
+# --- La invariante 2 ---------------------------------------------------------
+
+
+async def test_una_duda_razonable_se_pregunta_en_vez_de_decidirse() -> None:
+    """Duración desconocida: score alto, pero nunca Alta (§13.1)."""
+    proveedor = _FakeProvider(tracks=(_track(duration_s=None),))
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert resultado.chosen is None, "invariante 2: no se elige fuera de banda Alta"
+    assert resultado.alternatives, "pero hay que enseñar lo que se encontró"
+    assert resultado.alternatives[0].degradations, "y decir por qué se pregunta"
+
+
+async def test_el_modelo_impide_construir_una_eleccion_fuera_de_banda_alta() -> None:
+    """La invariante no depende de que el resolvedor se porte bien.
+
+    Si algún día otro camino construyera un resultado a mano, el tipo lo
+    rechaza. Una invariante que solo vive en el código que la respeta no es una
+    invariante.
+    """
+    from melora.matching.models import ScoreBreakdown, ScoredCandidate
+
+    flojo = ScoredCandidate(
+        candidate=_track(), breakdown=ScoreBreakdown(), band=Band.MEDIUM, stage=Stage.SEARCH
+    )
+
+    with pytest.raises(ValueError, match="banda Alta"):
+        Resolution(state=ResolutionState.RESOLVED_AUTO, chosen=flojo)
+
+
+async def test_un_directo_no_llega_a_competir_porque_el_filtro_de_titulo_lo_para() -> None:
+    """El estudio y el directo nunca llegan a empatar: el directo cae antes.
+
+    Esta prueba se llamaba «dos candidatos pegados se preguntan» y afirmaba lo
+    contrario, explicándolo en el cuerpo. El nombre prometía una cosa y
+    comprobaba otra.
+    """
+    proveedor = _FakeProvider(
+        tracks=(
+            _track("aaaaaaaaaaa"),
+            _track("bbbbbbbbbbb", title="Walk On Water (Live)", duration_s=305),
+        )
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO
+    motivos = {d.reason for d in resultado.discarded}
+    assert DiscardReason.TITLE_MISMATCH in motivos, "el directo cae por titulo"
+
+
+async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa() -> None:
+    """Y conviene saberlo, porque de lejos parece código muerto.
+
+    §13.2 pide no dar por buena una elección si hay un segundo candidato a menos
+    de cinco puntos **con etiqueta sustantiva distinta**. Esa situación no se da
+    hoy: el filtro duro de título (§5.3) ya rechaza cualquier candidato cuyas
+    etiquetas sustantivas no coincidan con las del objetivo, así que todos los
+    supervivientes llegan con las mismas.
+
+    La guarda se queda igualmente: si algún día el filtro de título se relajara
+    -- y §5.3 ya contempla no aplicarlo con metadatos degradados --, sería lo
+    único que impediría elegir en silencio entre un estudio y un directo.
+
+    Esto lo fija por si alguien «limpia» la guarda viéndola inalcanzable.
+    """
+    from melora.matching.scoring import hard_filter
+    from melora.matching.text import parse_title
+
+    objetivo = _target()
+    for titulo in ["Walk On Water (Live)", "Walk On Water (Remix)", "Walk On Water (Demo)"]:
+        candidato = _track(title=titulo)
+        etiquetas_distintas = (
+            parse_title(objetivo.title).substantive != parse_title(titulo).substantive
+        )
+        assert etiquetas_distintas, f"{titulo} deberia traer otra etiqueta"
+        assert hard_filter(objetivo, candidato, MatchingSettings()) is not None, (
+            f"{titulo} deberia caer antes de llegar a competir"
+        )
+
+
+# --- Fusión de etapas (§4.3) -------------------------------------------------
+
+
+async def test_se_fusionan_los_candidatos_en_vez_de_parar_en_el_primero() -> None:
+    """§3.2: el baseline para en la etapa A y **nunca mira B**.
+
+    Su consecuencia documentada es que puede ganar un candidato peor que uno
+    que existía y no se llegó a ver. Aquí se puntúan todos juntos.
+    """
+    peor = _track("aaaaaaaaaaa", duration_s=290, video_type=None)
+    mejor = _track("bbbbbbbbbbb", duration_s=303, video_type=_OFFICIAL)
+    proveedor = _FakeProvider(tracks=(peor, mejor))
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.chosen is not None
+    assert resultado.chosen.candidate.video_id == "bbbbbbbbbbb", (
+        "gano el primero de la lista en vez del mejor"
+    )
+
+
+async def test_el_desempate_es_determinista_y_no_el_orden_del_buscador() -> None:
+    """§7.2: el baseline desempata por relevancia de YouTube Music, que es opaca
+    y cambia. Su propio documento dice que por eso no es determinista entre
+    ejecuciones.
+    """
+    video = _track("aaaaaaaaaaa", video_type="MUSIC_VIDEO_TYPE_OMV")
+    audio = _track("bbbbbbbbbbb", video_type=_OFFICIAL)
+
+    primero = await resolve(_target(), _FakeProvider(tracks=(video, audio)))
+    segundo = await resolve(_target(), _FakeProvider(tracks=(audio, video)))
+
+    assert primero.chosen is not None and segundo.chosen is not None
+    assert primero.chosen.candidate.video_id == segundo.chosen.candidate.video_id
+
+
+# --- Los descartados se conservan (§13.3.3, §5.2) ----------------------------
+
+
+async def test_lo_descartado_se_guarda_con_su_motivo_y_no_se_tira() -> None:
+    """§5.2 lo pide expresamente para las palabras negativas: un candidato
+    bloqueado debe seguir disponible como opción manual, marcado con el motivo.
+    Descartar en silencio es lo que hace Downtify y lo que D-33 invierte.
+    """
+    proveedor = _FakeProvider(
+        tracks=(
+            _track("aaaaaaaaaaa", title="Walk On Water (Karaoke)"),
+            _track("bbbbbbbbbbb"),
+        )
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    motivos = {d.reason for d in resultado.discarded}
+    assert DiscardReason.NEGATIVE_KEYWORD in motivos
+    assert any(d.detail == "karaoke" for d in resultado.discarded), "con su motivo"
+
+
+async def test_el_lexico_negativo_es_condicional_y_no_destroza_un_instrumental() -> None:
+    """§5.2: solo descarta si el término está en el candidato **y no** en el
+    origen. Sin esa condicionalidad, pedir un álbum instrumental no devolvería
+    nada.
+    """
+    proveedor = _FakeProvider(tracks=(_track(title="Walk On Water (Instrumental)"),))
+
+    resultado = await resolve(_target(title="Walk On Water (Instrumental)"), proveedor)
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO
+
+
+# --- La etapa E, endurecida (D-108) ------------------------------------------
+
+
+async def test_la_etapa_E_rechaza_un_album_homonimo_de_otro_artista() -> None:
+    """**El agujero que D-108 cierra.**
+
+    El baseline acepta el álbum comparando solo el título; el artista va en la
+    consulta pero nunca se comprueba en el resultado. Un disco de versiones o un
+    tributo con el mismo nombre entra entero, y **todas** sus pistas pasan a ser
+    candidatas.
+    """
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(tributo,),
+        album_detail=AlbumDetail(
+            browse_id="MPREb_t",
+            title="Revival",
+            tracks=(_track(artists=(ArtistRef("Tribute Band"),)),),
+        ),
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert "get_album" not in proveedor.calls, (
+        "ni siquiera deberia haber pedido el album del artista equivocado"
+    )
+
+
+async def test_la_etapa_E_acepta_el_album_del_artista_correcto() -> None:
+    """La contraprueba: sin ella, lo de arriba se cumpliría rechazándolo todo."""
+    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artist="Eminem")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(bueno,),
+        album_detail=AlbumDetail(browse_id="MPREb_r", title="Revival", tracks=(_track(),)),
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO
+    assert resultado.resolved_by_stage is Stage.ALBUM_RESCUE
+
+
+async def test_la_etapa_E_aplica_duracion_y_disponibilidad_a_sus_pistas() -> None:
+    """Salto 2 de D-108: el baseline devuelve la primera cuyo título encaje."""
+    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artist="Eminem")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(bueno,),
+        album_detail=AlbumDetail(
+            browse_id="MPREb_r",
+            title="Revival",
+            tracks=(
+                _track("aaaaaaaaaaa", duration_s=540),
+                _track("bbbbbbbbbbb", available=False),
+                _track("ccccccccccc"),
+            ),
+        ),
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.chosen is not None
+    assert resultado.chosen.candidate.video_id == "ccccccccccc"
+    motivos = {d.reason for d in resultado.discarded}
+    assert DiscardReason.DURATION_OUT_OF_RANGE in motivos
+    assert DiscardReason.UNAVAILABLE in motivos
+
+
+async def test_la_etapa_E_es_el_ultimo_recurso_y_no_se_paga_si_no_hace_falta() -> None:
+    """Cuesta dos llamadas más. Si la búsqueda normal resolvió, no se toca."""
+    proveedor = _FakeProvider(tracks=(_track(),), albums=(AlbumRef("x", "Revival", "Eminem"),))
+
+    await resolve(_target(), proveedor)
+
+    assert "search_albums" not in proveedor.calls
+
+
+async def test_el_modo_sin_verificacion_vuelve_al_comportamiento_del_baseline() -> None:
+    """D-60: todo añadido debe poder apagarse para comparar.
+
+    Con la verificación apagada, el álbum del tributo entra -- como en el
+    baseline -- pero el candidato queda **degradado** por §13.2, así que se
+    pregunta en vez de asociarse solo.
+    """
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(tributo,),
+        album_detail=AlbumDetail(
+            browse_id="MPREb_t", title="Revival", tracks=(_track(),)
+        ),
+    )
+
+    resultado = await resolve(
+        _target(), proveedor, MatchingSettings(verify_album_rescue=False)
+    )
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert resultado.alternatives[0].degradations
+
+
+# --- El modo baseline (§13) --------------------------------------------------
+
+
+async def test_el_modo_baseline_apaga_los_anadidos_para_poder_comparar() -> None:
+    """Sin esta marcha atrás, el día que haya corpus no habría con qué comparar,
+    y la regla de D-60 -- no cambiar el comportamiento base sin datos -- se
+    quedaría sin forma de comprobarse.
+    """
+    nueve_minutos = _track(duration_s=540)
+    objetivo = _target()
+
+    con_melora = await resolve(objetivo, _FakeProvider(tracks=(nueve_minutos,)))
+    con_baseline = await resolve(
+        objetivo, _FakeProvider(tracks=(nueve_minutos,)), MatchingSettings(baseline_mode=True)
+    )
+
+    assert con_melora.state is ResolutionState.NO_CANDIDATES, "Melora descarta por duración"
+    assert con_baseline.state is ResolutionState.RESOLVED_AUTO, (
+        "el baseline no tiene umbral de duracion: lo acepta"
+    )
+
+
+async def test_una_duracion_desconocida_contribuye_cero_y_no_una_puntuacion_media() -> None:
+    """§13.1 corrige aquí al baseline, que da 5 puntos cuando el dato falta (§6.1).
+
+    Parece un matiz y no lo es: con 5 puntos, un candidato sin duración compite
+    casi igual que uno que la tiene y encaja. La degradación de banda lo salva
+    hoy, pero esa es **otra** defensa; si mañana alguien ajustara los cortes de
+    banda, esta puntuación decidiría sola. Por eso se fija aquí y no solo a
+    través de la banda resultante -- que fue como se me quedó sin cubrir, y lo
+    encontró la prueba de mutación.
+    """
+    from melora.matching.scoring import score
+
+    desglose = score(_target(), _track(duration_s=None), MatchingSettings())
+
+    assert desglose.duration == 0
+
+
+# --- Explicabilidad (invariante 4) -------------------------------------------
+
+
+async def test_la_decision_lleva_su_desglose_y_se_puede_reproducir() -> None:
+    """Invariante 4: toda decisión automática debe ser reproducible a partir de
+    lo guardado. Sin el desglose, «Needs your pick» y la corrección
+    administrativa son inútiles: no se puede decir *por qué*.
+    """
+    resultado = await resolve(_target(), _FakeProvider(tracks=(_track(),)))
+
+    assert resultado.chosen is not None
+    desglose = resultado.chosen.breakdown.as_dict()
+    assert desglose["total"] == resultado.chosen.score
+    assert sum(
+        desglose[k]
+        for k in ("title_core", "artists", "duration", "album", "version_tags",
+                  "explicitness", "video_type")
+    ) >= desglose["total"], "el total sale de las partes, no de otro sitio"
+    assert desglose["title_core"] > 0 and desglose["artists"] > 0

@@ -1,0 +1,130 @@
+"""Umbrales y pesos del resolvedor: configuración, no constantes.
+
+**Invariante 5** del contrato (§14), y no es una formalidad. Los valores de §6.3
+y §13.1 son *hipótesis de partida sin datos*: se eligieron razonando sobre fades,
+silencios finales y radio edits, no midiendo. El corpus que los calibraría está
+aplazado por decisión del owner (D-60). Compilarlos como constantes convertiría
+una hipótesis en una verdad que nadie podría revisar sin tocar código.
+
+**El modo baseline.** ADR-0001 y §13 piden que todo añadido de Melora se pueda
+apagar para volver al comportamiento de Downtify y comparar. `baseline_mode`
+hace eso: sin umbral de duración, sin degradaciones y banda siempre Alta. Sin
+esa marcha atrás, el día que haya corpus no habría con qué comparar, y la regla
+de producto de D-60 -- no cambiar el comportamiento base sin datos -- se quedaría
+sin forma de comprobarse.
+
+Lo que **no** es configurable: la forma. Score acotado 0–100, por componentes,
+explicable y registrable (§6.3). Eso es contrato, no ajuste.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True, slots=True)
+class DurationThresholds:
+    """§13.1. Δ en segundos entre la duración del objetivo y la del candidato.
+
+    El baseline **no tiene umbral**: la duración solo puntúa, así que una versión
+    de nueve minutos puede ganar frente a un objetivo de tres si es la única que
+    pasa título y artista (§5.5). Esto es el añadido que lo corrige.
+    """
+
+    #: Hasta aquí, sin efecto: cabe un fade o un silencio final.
+    exact_s: int = 3
+    #: Hasta aquí se permite, pero ya no puede ser banda Alta.
+    tolerated_s: int = 15
+    #: Más allá, descarte duro... salvo la excepción de abajo.
+    #:
+    #: Los 15 s son una hipótesis elegida para cubrir masterizados distintos y
+    #: para **detectar radio edits**, que suelen recortar 30 s o más.
+    #: Alternativa a evaluar cuando haya corpus: un umbral relativo
+    #: `max(5 s, 4 % de la duración)`, que trata mejor las pistas largas.
+
+    #: Cuando ambos lados declaran la misma etiqueta sustantiva que justifica la
+    #: diferencia -- una versión extendida, un directo --, el descarte sube hasta
+    #: aquí. El resultado sigue sin poder ser Alta.
+    same_version_tag_s: int = 60
+
+
+@dataclass(frozen=True, slots=True)
+class ScoreWeights:
+    """§6.3. Máximos por componente; el total se recorta a 0–100.
+
+    La ponderación es hipótesis. Lo que sí está razonado es el **orden**: título
+    y artista pesan más que duración y álbum, porque son las dos señales que un
+    humano usaría primero, y el desacuerdo de versión pesa en negativo mucho más
+    que cualquier acierto en positivo, porque un directo no es la misma
+    grabación por muy bien que case todo lo demás.
+    """
+
+    title_core_exact: int = 30
+    title_core_prefix: int = 20
+
+    artists_full: int = 25
+    artists_primary: int = 18
+    artists_secondary: int = 10
+
+    duration_within_2s: int = 25
+    duration_within_5s: int = 20
+    duration_within_10s: int = 12
+    duration_within_15s: int = 5
+
+    album_match: int = 10
+    album_absent: int = 5
+
+    version_tags_match: int = 10
+    #: Negativo y grande: un desacuerdo sustantivo debe poder tumbar un
+    #: candidato que gane en todo lo demás.
+    version_tags_conflict: int = -40
+
+    explicitness_conflict: int = -15
+    official_audio: int = 5
+
+
+@dataclass(frozen=True, slots=True)
+class BandThresholds:
+    """§13.2. Cortes del score para Alta y Media.
+
+    El corte exacto «se fija en arquitectura y pruebas y podrá ajustarse
+    después» (D-33). Aquí está, ajustable.
+    """
+
+    high_min: int = 80
+    medium_min: int = 55
+
+
+@dataclass(frozen=True, slots=True)
+class MatchingSettings:
+    """Todo lo ajustable del resolvedor, en un sitio."""
+
+    duration: DurationThresholds = field(default_factory=DurationThresholds)
+    weights: ScoreWeights = field(default_factory=ScoreWeights)
+    bands: BandThresholds = field(default_factory=BandThresholds)
+
+    #: Cuántos candidatos se conservan para enseñar. §13.3.3 pide «los 3–5
+    #: mejores»; se guardan 5 y M12 decide cuántos enseña.
+    keep_candidates: int = 5
+
+    #: Límites de las etapas de búsqueda (§3.2). Los del baseline: 5 en la
+    #: primera consulta, 10 en las siguientes, 20 al buscar álbumes.
+    search_limit_primary: int = 5
+    search_limit_fallback: int = 10
+    search_limit_albums: int = 20
+
+    #: §13.2: sin segundo candidato a menos de esto con etiqueta sustantiva
+    #: distinta. Evita dar por buena una elección cuando hay un empate real
+    #: entre un estudio y un directo.
+    runner_up_margin: int = 5
+
+    #: Vuelve al comportamiento de Downtify para poder comparar (D-60, §13).
+    #: Apaga el umbral de duración y las degradaciones, y todo lo que pase los
+    #: filtros se considera banda Alta.
+    baseline_mode: bool = False
+
+    #: D-108. Apagarlo devuelve la etapa E a su forma original: álbum aceptado
+    #: solo por título, primera pista cuyo título encaje, sin mirar artista,
+    #: duración ni disponibilidad. Existe por el mismo motivo que
+    #: `baseline_mode`: para poder medir qué cambia.
+    verify_album_rescue: bool = True
