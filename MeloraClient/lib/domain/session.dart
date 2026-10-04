@@ -135,6 +135,27 @@ class Session {
   final bool isCurrent;
   final bool rememberDevice;
 
+  /// Lo que el servidor guarda cuando el cliente no dice qué es
+  /// (`identity/login.py`: `normalize_device_name`, `normalize_platform`).
+  static const String unidentifiedDeviceName = 'Unknown device';
+  static const String unidentifiedPlatform = 'unknown';
+
+  /// `false` cuando el cliente no mandó **ni** nombre **ni** plataforma
+  /// reconocida.
+  ///
+  /// D-109. La app de Melora manda las dos cosas siempre en Android y en
+  /// Windows (`SessionController._defaultDeviceName`), así que una sesión así
+  /// no es ninguno de los dispositivos del usuario: es `curl`, un script o una
+  /// herramienta. El owner se encontró dos en su lista, **supuso** de quién
+  /// eran y las cerró; acertó, pero la lista no le daba nada con lo que
+  /// decidir.
+  ///
+  /// Las dos condiciones, no una: el nombre puede faltar en un cliente futuro
+  /// legítimo que sí declare su plataforma, y al revés. Solo la ausencia de
+  /// ambas dice «este cliente no se identificó».
+  bool get identifiedItself =>
+      deviceName != unidentifiedDeviceName || platform != unidentifiedPlatform;
+
   Session copyWith({
     String? id,
     User? user,

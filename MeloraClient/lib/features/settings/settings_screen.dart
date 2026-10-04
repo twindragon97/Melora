@@ -305,12 +305,19 @@ class _AccountViewState extends ConsumerState<_AccountView> {
     Session session,
     int index,
   ) {
+    final Duration sinceLastSeen = DateTime.now().toUtc().difference(
+      session.lastSeenAt,
+    );
     return SettingsRow.label(
-      label: session.deviceName,
-      subtitle: AppStrings.accountSessionSub(
-        session.platform,
-        DateTime.now().toUtc().difference(session.lastSeenAt),
-      ),
+      // D-109: una sesión que no se identificó se nombra por eso, no por el
+      // `Unknown device` del servidor, que suena a detalle que falta en vez de
+      // a «quien entró no era la app».
+      label: session.identifiedItself
+          ? session.deviceName
+          : AppStrings.accountSessionUnidentified,
+      subtitle: session.identifiedItself
+          ? AppStrings.accountSessionSub(session.platform, sinceLastSeen)
+          : AppStrings.accountSessionUnidentifiedSub(sinceLastSeen),
       leadingInitials: _initialsOf(session.platform),
       leadingGradient: AppGradients.cover(
         _gradientKeys[index % _gradientKeys.length],

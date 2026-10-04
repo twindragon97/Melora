@@ -1451,6 +1451,83 @@ precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
 
+### D-109 · Una sesión extraña tiene que poder juzgarse sin adivinar (**resuelta el 2026-10-04**)
+
+Nace de un hallazgo del owner probando M11: encontró en su lista de sesiones
+*"unas cuantas sesiones extrañas que me aparecían como desconocidas"*, **supuso**
+que eran mías de alguna auditoría y las cerró.
+
+Acertó. Eran dos sesiones creadas con `curl` el 2026-10-03 a las 11:25:29 y
+11:25:50, durante la auditoría del break-glass de M5b; `curl` no manda
+`device_name` ni `platform`, así que el servidor guardó sus valores por defecto
+(`identity/login.py`: `normalize_device_name`, `normalize_platform`). Las revocó
+él mismo el 2026-10-04 a las 11:11:57 y 11:11:58, y las dos revocaciones están
+en la auditoría con su nombre. Nada estaba roto: la lista solo devuelve sesiones
+vivas y no caducadas, y esas dos iban a caducar solas 15 minutos después.
+
+**El problema es que lo supuso.** Para juzgar una sesión solo tenía nombre de
+dispositivo, plataforma y fechas (D-28), y la fila se leía `Unknown device` /
+`unknown`, que suena a un detalle que falta, no a «quien entró no era la app».
+
+Y la razón de fondo: la auditoría **no registra entradas**. Tiene revocaciones,
+borrados, creaciones, break-glass y reutilización de refresh, pero ni un
+`auth.login`. Es deliberado -- ADR-0006 §13.1 audita acciones administrativas --
+y el owner decidió **no** cambiarlo.
+
+#### Lo que decidió
+
+1. **Etiquetar en la lista las sesiones que no se identificaron.** Solo cliente,
+   sin datos nuevos, dentro de D-28. Ya hecho.
+2. **Guardar la IP de origen**, usando la puerta que D-28 dejó abierta: *"la IP
+   no se persiste como metadato visible de sesión, salvo que en el futuro lo
+   justifique una necesidad concreta de seguridad o auditoría"*. Esto es esa
+   necesidad concreta, y la enmienda a D-28 es intencionada, no un descuido.
+3. **No** auditar los logins y **no** dejarlo como estaba.
+
+#### El texto dice «no se identificó», no «no fue la app»
+
+La app manda nombre y plataforma siempre en Android y Windows
+(`SessionController._defaultDeviceName`), así que una fila sin ninguno de los
+dos no es ninguno de los dispositivos del owner. Pero un cliente de Melora en
+una plataforma sin nombre -- Flutter web, por ejemplo -- mandaría exactamente lo
+mismo que `curl`, y con lo que se guarda hoy **no se pueden distinguir**.
+
+Afirmar «no fue la app» sería mentir en un caso que todavía no existe, y marcar
+de sospechosa una app legítima es el fallo contrario y peor: enseñaría al owner
+a ignorar el aviso. La fila dice `Unidentified sign-in` / `Didn't say what it
+was`, y hacen falta **las dos** ausencias para que aparezca.
+
+#### La IP depende de M26, y hoy no serviría de nada
+
+Comprobado, no supuesto: la API ve **`172.18.0.1` en todas las peticiones** --
+la pasarela de Docker. El móvil del owner, su PC y mi `curl` llegan con la misma
+dirección, porque la API corre en un contenedor y `proxy_headers=False` es una
+decisión de seguridad de M2 (hallazgo A3: con `FORWARDED_ALLOW_IPS='*'` se
+reescribía `scope["client"]` desde `X-Forwarded-For` sin tocar código). ADR-0010
+deja la confianza en un proxy inverso para **M26**, con configuración explícita
+del despliegue.
+
+Guardar la IP antes de eso grabaría `172.18.0.1` en las tres sesiones: tendría
+el aspecto de una evidencia y no distinguiría nada, que es peor que no tenerla.
+Así que la decisión queda tomada y **se implementa en M26**, junto con la
+confianza en el proxy, y requiere:
+
+- Enmienda a **D-28** (hoy dice expresamente que la IP no se persiste) y a
+  **ADR-0006 §13**.
+- Decidir si la IP se le enseña al usuario o solo queda para el Owner: D-34 y
+  D-83 empujan en la dirección contraria, y una IP es un dato personal.
+- Decidir su retención y qué pasa al eliminar un usuario: la sesión se borra con
+  él, pero si la IP llegara a la auditoría entraría en la seudonimización de
+  §13.3.
+
+#### Lo que esto enseña
+
+El dato que delataba esas sesiones **ya estaba guardado y ya viajaba al
+cliente**. Lo que faltaba era que la pantalla lo dijera de forma que un humano
+pudiera decidir. No era un hueco de datos, era un hueco de redacción -- y se
+resolvió con una suposición afortunada, que es exactamente el hábito que no
+conviene entrenar en quien administra el servidor.
+
 ### D-108 · La ruta de rescate por álbum se verifica, en sus dos saltos (**resuelta el 2026-10-03**)
 
 Cierra el punto 6 de `matching-baseline.md` §17. El owner eligió **verificar

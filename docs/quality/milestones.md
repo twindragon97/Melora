@@ -1028,6 +1028,32 @@ completas en todos los estantes. Es la **segunda** vez en M11 que ese doble
 esconde un problema (la primera fue CR-8, con todos los estantes saliendo de la
 misma lista), y las dos veces lo destapó ejecutar contra el proveedor real.
 
+### Lo que encontró el owner
+
+La app seguía igual, que era el criterio. Pero encontró **sesiones extrañas
+que le aparecían como desconocidas**, supuso que eran mías de alguna
+auditoría y las cerró.
+
+Acertó: eran dos sesiones de `curl` del 2026-10-03, de la auditoría del
+break-glass de M5b. Nada estaba roto -- la lista solo devuelve sesiones vivas
+y no caducadas, y esas dos iban a caducar solas 15 minutos después. **Lo malo
+es que lo supuso**, porque la fila decía `Unknown device` / `unknown`, que se
+lee como un detalle que falta y no como «quien entró no era la app». En un
+servidor de verdad ese es el instinto equivocado.
+
+El dato que las delataba **ya estaba guardado y ya viajaba al cliente**: no
+era un hueco de datos, era un hueco de redacción. Resuelto como **D-109**:
+la lista etiqueta ahora esas sesiones, y el texto dice «no se identificó» y
+no «no fue la app», porque un cliente de Melora en una plataforma sin nombre
+mandaría lo mismo y afirmar lo segundo sería mentir en un caso que aún no
+existe.
+
+El owner decidió además **guardar la IP de origen**, enmendando D-28 a
+propósito. Se implementa en **M26**: hoy la API ve `172.18.0.1` en todas las
+peticiones -- la pasarela de Docker --, así que guardarla ahora grabaría la
+misma dirección en las tres sesiones y tendría aspecto de evidencia sin
+distinguir nada.
+
 ### Lo que esto enseña, y van catorce
 
 Tres hallazgos de §10 fueron **docstrings que prometían lo que el código no

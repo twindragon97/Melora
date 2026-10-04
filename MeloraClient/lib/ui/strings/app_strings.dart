@@ -731,21 +731,43 @@ abstract final class AppStrings {
       "This device couldn't be remembered: secure storage isn't available "
       "here. You'll need to sign in again next time.";
 
+  /// Título de una sesión que no se identificó (`D-109`).
+  ///
+  /// Sustituye al `Unknown device` que guarda el servidor, que se lee como «un
+  /// aparato cuyo nombre no sabemos» -- inofensivo -- cuando lo que significa
+  /// es que quien entró no era la app.
+  static const String accountSessionUnidentified = 'Unidentified sign-in';
+
+  /// Y por qué importa, en una línea, porque es la fila que hay que mirar.
+  ///
+  /// Dice «no se identificó» y **no** «no fue la app»: un cliente de Melora en
+  /// una plataforma sin nombre mandaría lo mismo, y con lo que se guarda hoy no
+  /// se pueden distinguir. Afirmar lo segundo sería mentir en un caso que
+  /// todavía no existe.
+  static String accountSessionUnidentifiedSub(Duration sinceLastSeen) =>
+      "Didn't say what it was · ${accountSessionWhen(sinceLastSeen)}";
+
   /// "Android · 4 min ago". `D-28`: plataforma y actividad, nunca ciudad ni IP.
-  static String accountSessionSub(String platform, Duration sinceLastSeen) {
-    final String when;
+  static String accountSessionSub(String platform, Duration sinceLastSeen) =>
+      '$platform · ${accountSessionWhen(sinceLastSeen)}';
+
+  /// Cuánto hace, en palabras. Extraído de `accountSessionSub` porque la fila
+  /// de D-109 necesita el mismo texto con otro sujeto, y duplicar la escalera
+  /// habría dejado dos formas de decir «ayer».
+  static String accountSessionWhen(Duration sinceLastSeen) {
     if (sinceLastSeen.inMinutes < 1) {
-      when = 'now';
-    } else if (sinceLastSeen.inHours < 1) {
-      when = '${sinceLastSeen.inMinutes} min ago';
-    } else if (sinceLastSeen.inDays < 1) {
-      when = '${sinceLastSeen.inHours} h ago';
-    } else if (sinceLastSeen.inDays == 1) {
-      when = 'yesterday';
-    } else {
-      when = '${sinceLastSeen.inDays} days ago';
+      return 'now';
     }
-    return '$platform · $when';
+    if (sinceLastSeen.inHours < 1) {
+      return '${sinceLastSeen.inMinutes} min ago';
+    }
+    if (sinceLastSeen.inDays < 1) {
+      return '${sinceLastSeen.inHours} h ago';
+    }
+    if (sinceLastSeen.inDays == 1) {
+      return 'yesterday';
+    }
+    return '${sinceLastSeen.inDays} days ago';
   }
 
   static const String appearanceLead = 'Theme, motion and language.';
