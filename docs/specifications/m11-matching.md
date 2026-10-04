@@ -327,3 +327,55 @@ cualquier lectura: lo que los destapó fue **ejecutar** -- un probe con un objet
 sin artistas, una traza de llamadas al proveedor. La diferencia entre «lo he
 leído y parece correcto» y «lo he ejecutado y hace esto» sigue siendo el único
 método que funciona aquí.
+
+---
+
+## 11. Primera ejecución contra YouTube Music real (2026-10-04)
+
+Todo lo demás de la batería corre **sin red** a propósito (§6), y eso es lo
+correcto para fijar reglas -- pero no demuestra que el conjunto funcione contra el
+proveedor de verdad. `scripts/resolve_real_tracks.py` lo ejercita entero:
+adaptador real, red real, cuatro etapas, filtros, score y bandas.
+
+```
+'Bohemian Rhapsody' — Queen            RESUELTO  banda high, score 100
+"Don't Stop Me Now" — Queen            RESUELTO  banda high, score 100
+'Smells Like Teen Spirit' — Nirvana    RESUELTO  banda high, score 100
+'...No Existe... 12345' — '...98765'   NO_CANDIDATES
+'Bohemian Rhapsody (Live Aid)' — Queen NO_CANDIDATES
+```
+
+Las tres fáciles resuelven solas y con el desglose completo. La inventada se
+rechaza en vez de forzar una respuesta. Y el apóstrofo tipográfico ya no es un
+falso negativo (FN-2), que era uno de los objetivos de §2.6.
+
+### 11.1 El directo no resuelve, y se deja así a propósito
+
+`Bohemian Rhapsody (Live Aid)` no encuentra nada, con 34 descartes por título.
+La causa es la regla de prefijo del baseline (§2.3), comprobada:
+
+| Candidato | Pasa el filtro |
+|---|---|
+| `Bohemian Rhapsody (Live at Live Aid)` | No |
+| `Bohemian Rhapsody (Live)` | No |
+| `Bohemian Rhapsody (Live Aid, 1985)` | No |
+
+El sufijo del directo tiene que coincidir **carácter a carácter** desde el
+principio, y en la práctica nunca coincide. Es un falso negativo heredado y
+conocido (§12.2).
+
+**Por qué no se arregla.** La tentación es obvia: el parser de §2.6 ya extrae
+núcleo y etiquetas, así que el filtro podría comparar «mismo núcleo + mismas
+etiquetas sustantivas» y aceptar los tres. Y sería un error, porque entonces
+`(Live Aid)` casaría con `(Live at Wembley)`: **dos directos distintos de la
+misma canción son dos grabaciones distintas**, y aceptarlos como la misma
+contamina la pool global -- justo el daño que D-33 existe para evitar.
+
+Así que el filtro se queda, y el resultado es el seguro: no inventar nada. Los
+candidatos descartados se conservan con su motivo (§13.3.3), así que M12 podrá
+ofrecerlos como «encontré éstos, los rechacé por el título» y el usuario tendrá
+la última palabra.
+
+Queda como entrada para la calibración de §15: distinguir «mismo directo» de
+«otro directo» necesita comparar lugar y fecha, y eso es una señal que hoy no se
+extrae.
