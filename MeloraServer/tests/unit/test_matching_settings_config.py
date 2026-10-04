@@ -125,10 +125,39 @@ def test_una_banda_media_por_encima_de_la_alta_se_rechaza_al_arrancar(
     puede caer en banda Media. Descubrirlo resolviendo pistas sería mucho peor
     que descubrirlo aquí.
     """
-    monkeypatch.setenv(MATCHING_BAND_HIGH_MIN_ENV, "50")
+    monkeypatch.setenv(MATCHING_BAND_HIGH_MIN_ENV, "60")
     monkeypatch.setenv(MATCHING_BAND_MEDIUM_MIN_ENV, "70")
 
-    with pytest.raises(ConfigurationError, match="mayor que"):
+    with pytest.raises(ConfigurationError, match="menor que"):
+        load_matching_settings()
+
+
+def test_una_banda_media_igual_a_la_alta_tampoco_vale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con los dos cortes iguales la banda Media queda vacia y todo lo que no es
+    Alta cae a Baja. Nadie configura eso a proposito.
+    """
+    monkeypatch.setenv(MATCHING_BAND_HIGH_MIN_ENV, "70")
+    monkeypatch.setenv(MATCHING_BAND_MEDIUM_MIN_ENV, "70")
+
+    with pytest.raises(ConfigurationError, match="menor que"):
+        load_matching_settings()
+
+
+def test_el_corte_de_banda_alta_tiene_un_suelo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hallazgo M11-8 de la auditoria de seguridad.
+
+    Con el corte de banda Alta en cero, **cualquier** candidato con score 0
+    seria banda Alta y se asociaria solo: una variable de entorno apagaba la
+    invariante 2. Y la pool de audio es global (D-03), asi que una asociacion
+    automatica equivocada no estropea una biblioteca, estropea la de todos.
+    """
+    monkeypatch.setenv(MATCHING_BAND_HIGH_MIN_ENV, "0")
+
+    with pytest.raises(ConfigurationError):
         load_matching_settings()
 
 

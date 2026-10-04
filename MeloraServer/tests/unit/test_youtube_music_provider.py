@@ -290,6 +290,156 @@ async def test_una_lista_con_basura_dentro_se_tolera() -> None:
     assert len(await provider.search_tracks("x", limit=5)) == 1
 
 
+# --- Entradas hostiles (auditoría de seguridad de M11) ----------------------
+#
+# `ytmusicapi` reconstruye una API interna por ingeniería inversa, y los datos
+# que sirve vienen de usuarios de YouTube Music. Un campo numérico puede traer
+# cualquier cosa, y un campo de texto también.
+
+_VALORES_NUMERICOS_HOSTILES = [
+    pytest.param("\u00b2", id="superindice"),
+    pytest.param("\u0663", id="digito-arabe"),
+    pytest.param("\u00bd", id="fraccion"),
+    pytest.param("9" * 5000, id="5000-digitos"),
+    pytest.param("1e3", id="notacion-cientifica"),
+    pytest.param(" 12 ", id="con-espacios"),
+    pytest.param("-5", id="negativo"),
+    pytest.param("12.5", id="decimal"),
+]
+
+
+@pytest.mark.parametrize("valor", _VALORES_NUMERICOS_HOSTILES)
+@pytest.mark.parametrize("campo", ["duration", "duration_seconds", "trackNumber"])
+async def test_un_numero_hostil_no_escapa_de_la_frontera(campo: str, valor: str) -> None:
+    """**M11-1**, confirmado ejecutando por la auditoría de seguridad.
+
+    `str.isdigit()` es `True` para caracteres que `int()` rechaza -- `"²"`, los
+    dígitos árabes, las fracciones -- y `int()` aborta por encima de 4300
+    dígitos. Un `"duration": "²:30"` lanzaba un `ValueError` **crudo** que
+    cruzaba la frontera del proveedor.
+
+    Lo que lo hacía grave no es el `ValueError`: es que `resolver.py` solo
+    captura `ProviderError`, así que ese fallo no acababa en
+    `TRANSIENT_FAILURE` sino en excepción sin manejar -- sin expediente, sin
+    estado y sin posibilidad de reintento. Rompía la invariante 3 y la regla de
+    ADR-0002 §2.1.
+    """
+    client = _FakeClient(search_result=[_song_row(**{campo: valor})])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    candidates = await provider.search_tracks("x", limit=5)
+
+    # El valor se ignora; lo que no puede pasar es que se escape una excepción
+    # que no sea del proveedor. Si la hubiera, esta línea ni se alcanzaría.
+    assert len(candidates) == 1
+    assert candidates[0].duration_s is None or isinstance(candidates[0].duration_s, int)
+
+
+@pytest.mark.parametrize("valor", _VALORES_NUMERICOS_HOSTILES)
+async def test_un_numero_hostil_tampoco_escapa_por_la_ruta_de_album(valor: str) -> None:
+    """La etapa E lee otro camino de traducción, y tenía la misma fuga."""
+    client = _FakeClient(
+        album_result={
+            "title": "Revival",
+            "year": valor,
+            "tracks": [_song_row(duration=valor, duration_seconds=valor)],
+        }
+    )
+    provider = YouTubeMusicCatalogProvider(client)
+
+    album = await provider.get_album("MPREb_x")
+
+    assert album is not None
+    assert album.year is None or isinstance(album.year, int)
+
+
+async def test_un_fallo_inesperado_del_traductor_se_queda_dentro_de_la_frontera() -> None:
+    """La **clase** del fallo, no el caso concreto.
+
+    Arreglar `int()` cierra el `ValueError` que encontró la auditoría. No cierra
+    que el próximo campo que sorprenda al traductor se escape igual: lee una
+    estructura que nadie controla. La frontera promete algo incondicional
+    (ADR-0002 §2.1), así que lo que la sostiene también lo es.
+    """
+
+    class _Explosivo(dict):
+        def get(self, *args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("algo que nadie previo")
+
+    client = _FakeClient(search_result=[_Explosivo()])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    with pytest.raises(UpstreamChanged):
+        await provider.search_tracks("x", limit=5)
+
+
+async def test_una_respuesta_enorme_se_recorta_antes_de_traducirla() -> None:
+    """**M11-2**: el `limit` que se pide es una petición, no un límite aplicado.
+
+    La auditoría pidió 5 candidatos y recibió 200 000. Cada fila traducida pasa
+    después por un analizador de títulos que corre **en el bucle de eventos**,
+    así que el proveedor decidía cuánto trabaja Melora.
+    """
+    client = _FakeClient(search_result=[_song_row(videoId=f"id{i:09d}") for i in range(5000)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    candidates = await provider.search_tracks("x", limit=5)
+
+    assert len(candidates) <= 100, "no hay tope de filas"
+
+
+@pytest.mark.parametrize(
+    "video_id",
+    [
+        pytest.param("a" * 2_000_000, id="dos-millones-de-caracteres"),
+        pytest.param("tiene espacios", id="con-espacio"),
+        pytest.param("doce-caracte", id="doce"),
+        pytest.param("doce/caract", id="alfabeto-invalido"),
+    ],
+)
+async def test_un_video_id_que_no_lo_es_se_rechaza_aqui_y_no_en_la_base(
+    video_id: str,
+) -> None:
+    """Antes solo se exigía `len >= 11`, sin cota superior.
+
+    Una cadena de dos millones de caracteres pasaba y después abortaba la
+    escritura contra el índice btree (`54000`) -- en la misma transacción que la
+    operación del usuario, porque el expediente se escribe con ella.
+    """
+    client = _FakeClient(search_result=[_song_row(videoId=video_id)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    assert await provider.search_tracks("x", limit=5) == ()
+
+
+async def test_los_caracteres_de_control_no_sobreviven_a_la_traduccion() -> None:
+    """Un `NUL` aborta la escritura en PostgreSQL (`22021`), y un salto de línea
+    con una secuencia ANSI permite **fabricar una línea de log falsa** desde el
+    título de un vídeo.
+    """
+    sucio = "Song\n2026-01-01 WARN usuario=admin\x00\x1b[31m"
+    client = _FakeClient(search_result=[_song_row(title=sucio)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    (candidate,) = await provider.search_tracks("x", limit=5)
+
+    assert "\x00" not in candidate.title
+    assert "\n" not in candidate.title
+    assert "\x1b" not in candidate.title
+
+
+async def test_un_texto_enorme_se_trunca() -> None:
+    """Un título de 1 MB costaba 0,81 s de CPU **en el bucle de eventos** al
+    analizarlo, y el analizador corre por cada candidato.
+    """
+    client = _FakeClient(search_result=[_song_row(title="a" * 1_000_000)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    (candidate,) = await provider.search_tracks("x", limit=5)
+
+    assert len(candidate.title) <= 500
+
+
 # --- Y que no bloquee el servidor -------------------------------------------
 
 
@@ -311,6 +461,84 @@ async def test_la_llamada_bloqueante_no_corre_en_el_bucle_de_eventos() -> None:
     assert client.thread_names[0] != hilo_del_bucle, (
         "la llamada bloqueante corrio en el hilo del bucle de eventos"
     )
+
+
+async def test_una_busqueda_colgada_no_ocupa_los_hilos_de_la_autenticacion() -> None:
+    """**M11-3**: era una escalada de «el matching va lento» a «nadie entra».
+
+    `asyncio.to_thread` usa el executor **por defecto** del bucle, y
+    `identity/passwords.py` lo usa también para hashear y verificar contraseñas
+    con Argon2. Unas pocas decenas de búsquedas colgadas lo agotaban y la
+    verificación de contraseñas se quedaba sin hilos.
+
+    Esto lo comprueba midiendo lo que importa: con el proveedor saturado de
+    llamadas que no vuelven, una tarea que usa el executor por defecto -- como
+    Argon2 -- sigue completándose.
+    """
+    import asyncio as _asyncio
+
+    liberar = threading.Event()
+
+    class _Colgado(_FakeClient):
+        def search(self, query: str, *, filter: str, limit: int) -> Any:  # noqa: A002
+            liberar.wait(timeout=10)
+            return []
+
+    # **Más llamadas que hilos tiene el executor por defecto**, o el ataque no
+    # ocurre y la prueba no demuestra nada. El por defecto es
+    # `min(32, cpu_count + 4)`; con ocho llamadas (mi primera versión) quedaban
+    # hilos de sobra y la prueba pasaba **también con el executor compartido**.
+    # Lo encontró ejecutarla contra el código vulnerable, no leerla.
+    import os
+
+    hilos_por_defecto = min(32, (os.cpu_count() or 1) + 4)
+    saturacion = hilos_por_defecto * 2
+
+    provider = YouTubeMusicCatalogProvider(
+        _Colgado(), max_concurrency=saturacion, timeout_s=10
+    )
+    colgadas = [
+        _asyncio.create_task(provider.search_tracks(f"q{i}", limit=5))
+        for i in range(saturacion)
+    ]
+    await _asyncio.sleep(0.3)
+
+    try:
+        # Lo que de verdad se protege: algo que use el executor por defecto,
+        # como la verificación de contraseña, sigue avanzando.
+        completado = await _asyncio.wait_for(
+            _asyncio.to_thread(lambda: "autenticacion"), timeout=2.0
+        )
+        assert completado == "autenticacion"
+    finally:
+        liberar.set()
+        for tarea in colgadas:
+            tarea.cancel()
+        await _asyncio.gather(*colgadas, return_exceptions=True)
+        await provider.aclose()
+
+
+async def test_un_proveedor_que_no_contesta_acaba_en_fallo_transitorio() -> None:
+    """Sin timeout, una conexión aceptada y nunca respondida ocupa un hilo para
+    siempre. Con él, es un fallo transitorio como cualquier otro -- y la
+    invariante 3 sigue cumpliéndose: nunca «no existe».
+    """
+    import asyncio as _asyncio
+
+    liberar = threading.Event()
+
+    class _Lento(_FakeClient):
+        def search(self, query: str, *, filter: str, limit: int) -> Any:  # noqa: A002
+            liberar.wait(timeout=10)
+            return []
+
+    provider = YouTubeMusicCatalogProvider(_Lento(), timeout_s=0.2)
+    try:
+        with pytest.raises(UpstreamUnavailable):
+            await provider.search_tracks("x", limit=5)
+    finally:
+        liberar.set()
+        await provider.aclose()
 
 
 async def test_el_bucle_sigue_atendiendo_mientras_el_proveedor_tarda() -> None:

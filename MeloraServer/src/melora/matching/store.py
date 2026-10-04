@@ -218,10 +218,31 @@ async def record_confirmed_match(
     )
 
 
-async def read_state(connection: AsyncConnection, resolution_id: uuid.UUID) -> str | None:
-    """El estado de un expediente, o `None` si no existe."""
+async def read_state(
+    connection: AsyncConnection,
+    resolution_id: uuid.UUID,
+    *,
+    requested_by_user_id: uuid.UUID | None,
+) -> str | None:
+    """El estado de un expediente **de un usuario**, o `None`.
+
+    `requested_by_user_id` es obligatorio y sin valor por defecto a propósito
+    (hallazgo M11-7). La versión anterior no lo pedía, y eso la convertía en un
+    primitivo de IDOR listo para usar: en cuanto M12 exponga un
+    `GET /resolutions/{id}`, el aislamiento de D-34 dependería de que quien
+    escriba la ruta se acuerde de añadir el filtro. Pedirlo en la firma hace que
+    olvidarlo sea un error de tipos y no un descuido.
+
+    `None` significa «sin dueño» -- una importación de sistema, una
+    reconciliación --, y entonces solo se encuentran los expedientes sin
+    solicitante. No es un comodín: un `None` no abre los de otros.
+    """
     return await connection.scalar(
-        text("SELECT state FROM match_resolution WHERE id = :id"), {"id": resolution_id}
+        text(
+            "SELECT state FROM match_resolution "
+            "WHERE id = :id AND requested_by_user_id IS NOT DISTINCT FROM :user_id"
+        ),
+        {"id": resolution_id, "user_id": requested_by_user_id},
     )
 
 

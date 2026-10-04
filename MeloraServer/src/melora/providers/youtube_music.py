@@ -23,23 +23,62 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import unicodedata
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any, Callable, TypeVar
 
 from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack
-from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
+from melora.providers.errors import (
+    ProviderError,
+    RateLimited,
+    UpstreamChanged,
+    UpstreamUnavailable,
+)
 
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-#: Longitud de un `videoId` de YouTube. Un valor más corto no es un candidato
-#: utilizable, y aceptarlo solo traslada el fallo al momento de descargar.
-_VIDEO_ID_LENGTH = 11
-
 #: Textos que YouTube Music usa para marcar un resultado como no disponible en
 #: la respuesta cruda. Se comprueba el booleano `isAvailable`; esto es para los
 #: casos en que llega como cadena, que `ytmusicapi` no normaliza siempre.
 _FALSE_STRINGS = frozenset({"false", "0", "no"})
+
+#: Topes de lo que se acepta de una respuesta. **El `limit` que se pide es una
+#: petición, no un límite aplicado**: la auditoría de M11 pidió 5 candidatos y
+#: recibió 200 000 en una respuesta fabricada, con títulos de 1 MB que costaban
+#: 0,81 s de CPU cada uno **en el bucle de eventos** al analizarlos. Un
+#: proveedor que miente sobre el tamaño no debe poder decidir cuánto trabaja
+#: Melora.
+_MAX_ROWS = 100
+_MAX_TEXT_LENGTH = 500
+
+#: Un `videoId` de YouTube son once caracteres de un alfabeto conocido. Antes
+#: solo se exigía `len >= 11`, sin cota superior: entraba una cadena de dos
+#: millones de caracteres que después abortaba la transacción contra el índice
+#: btree (`54000`), y esa transacción es la misma que la operación del usuario.
+_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+#: Por encima de esto no es un número que signifique nada, y `int()` aborta por
+#: encima de 4300 dígitos. Se corta mucho antes.
+_MAX_DIGITS = 12
+
+#: El identificador de álbum de YouTube Music. Ver `get_album`.
+_BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: Hilos y peticiones simultáneas contra el proveedor. Pequeño a propósito: el
+#: upstream tampoco agradece más, y lo que se está acotando es cuánto puede
+#: ocupar la frontera externa.
+_DEFAULT_MAX_CONCURRENCY = 4
+
+#: Un upstream que acepta la conexión y no responde nunca ocuparía un hilo para
+#: siempre. El `wait_for` libera la corrutina; el hilo lo libera el timeout de
+#: red de la propia librería, que no controlamos -- de ahí que el executor sea
+#: propio: aunque un hilo se quede colgado, no es un hilo de la autenticación.
+_DEFAULT_TIMEOUT_S = 15.0
 
 
 class YouTubeMusicCatalogProvider:
@@ -51,60 +90,89 @@ class YouTubeMusicCatalogProvider:
     pueden leer los ajustes.
     """
 
-    def __init__(self, client: Any) -> None:
+    def __init__(
+        self,
+        client: Any,
+        *,
+        max_concurrency: int = _DEFAULT_MAX_CONCURRENCY,
+        timeout_s: float = _DEFAULT_TIMEOUT_S,
+    ) -> None:
         self._client = client
+        self._timeout_s = timeout_s
+        # Executor **propio**, no el del bucle: ver `_call`. El número de hilos
+        # y el semáforo son el mismo número a propósito -- más hilos que permisos
+        # serían hilos que nunca se usan, y más permisos que hilos harían que el
+        # semáforo no limitara nada.
+        self._executor = ThreadPoolExecutor(
+            max_workers=max_concurrency, thread_name_prefix="melora-provider"
+        )
+        self._slots = asyncio.Semaphore(max_concurrency)
 
     async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
         raw = await self._call(
             lambda: self._client.search(query, filter="songs", limit=limit),
             what="search_tracks",
         )
-        return tuple(
-            candidate
-            for row in _rows(raw, what="search_tracks")
-            if (candidate := _track_from_row(row)) is not None
-        )
+        with _translation_errors_contained("search_tracks"):
+            return tuple(
+                candidate
+                for row in _rows(raw, what="search_tracks")
+                if (candidate := _track_from_row(row)) is not None
+            )
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         raw = await self._call(
             lambda: self._client.search(query, filter="albums", limit=limit),
             what="search_albums",
         )
-        return tuple(
-            album
-            for row in _rows(raw, what="search_albums")
-            if (album := _album_ref_from_row(row)) is not None
-        )
+        with _translation_errors_contained("search_albums"):
+            return tuple(
+                album
+                for row in _rows(raw, what="search_albums")
+                if (album := _album_ref_from_row(row)) is not None
+            )
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
+        # Hoy este identificador solo viene de una respuesta del propio
+        # proveedor (`resolver.py`), así que no es alcanzable desde fuera. Se
+        # valida igualmente porque el día que M12 o M13 expongan una ruta que
+        # acepte un `browse_id` del cliente, esto pasaría a ser inyección de
+        # parámetro hacia el upstream, y entonces la validación habría que
+        # recordar añadirla (M11-9).
+        if not _BROWSE_ID_PATTERN.match(browse_id or ""):
+            raise UpstreamChanged(
+                f"browse_id con formato inesperado ({len(browse_id or '')} caracteres)."
+            )
         raw = await self._call(
             lambda: self._client.get_album(browse_id),
             what="get_album",
         )
         if raw is None:
             return None
-        if not isinstance(raw, dict):
-            raise UpstreamChanged(
-                f"get_album devolvió {type(raw).__name__} en vez de un objeto."
-            )
+        with _translation_errors_contained("get_album"):
+            if not isinstance(raw, dict):
+                raise UpstreamChanged(
+                    f"get_album devolvió {type(raw).__name__} en vez de un objeto."
+                )
 
-        album_artists = _artists_from(raw.get("artists"))
-        tracks = tuple(
-            candidate
-            for row in _rows(raw.get("tracks") or (), what="get_album.tracks")
-            # Las pistas de un álbum de un solo artista no repiten el crédito:
-            # viene en el álbum. Sin este relevo, verificar el artista en la
-            # etapa E (D-108) rechazaría discos enteros por un dato que el
-            # proveedor sí da, solo que un nivel más arriba.
-            if (candidate := _track_from_row(row, fallback_artists=album_artists)) is not None
-        )
-        return AlbumDetail(
-            browse_id=browse_id,
-            title=_text(raw.get("title")) or "",
-            artists=album_artists,
-            year=_year(raw.get("year")),
-            tracks=tracks,
-        )
+            album_artists = _artists_from(raw.get("artists"))
+            tracks = tuple(
+                candidate
+                for row in _rows(raw.get("tracks") or (), what="get_album.tracks")
+                # Las pistas de un álbum de un solo artista no repiten el
+                # crédito: viene en el álbum. Sin este relevo, verificar el
+                # artista en la etapa E (D-108) rechazaría discos enteros por un
+                # dato que el proveedor sí da, solo que un nivel más arriba.
+                if (candidate := _track_from_row(row, fallback_artists=album_artists))
+                is not None
+            )
+            return AlbumDetail(
+                browse_id=browse_id,
+                title=_text(raw.get("title")) or "",
+                artists=album_artists,
+                year=_year(raw.get("year")),
+                tracks=tracks,
+            )
 
     async def _call(self, operation: Callable[[], _T], *, what: str) -> _T:
         """Ejecuta una llamada bloqueante fuera del bucle y traduce su fallo.
@@ -115,9 +183,28 @@ class YouTubeMusicCatalogProvider:
         en vez de `UpstreamChanged`: ante la duda, lo correcto es reintentar, no
         declarar rota la integración. Lo que nunca puede pasar es que un fallo
         salga de aquí como «no hay resultados».
+
+        **El hilo no es `asyncio.to_thread`** (hallazgo M11-3 de la auditoría de
+        seguridad). Ese usa el executor *por defecto* del bucle, que
+        `identity/passwords.py` también usa para hashear y **verificar**
+        contraseñas con Argon2. Unas pocas decenas de búsquedas colgadas lo
+        agotaban y nadie podía iniciar sesión: una escalada de «el matching va
+        lento» a «el servidor no autentica». Aquí el executor es propio, así que
+        la frontera externa no puede consumir el presupuesto de hilos del que
+        depende la autenticación.
         """
         try:
-            return await asyncio.to_thread(operation)
+            async with self._slots:
+                loop = asyncio.get_running_loop()
+                return await asyncio.wait_for(
+                    loop.run_in_executor(self._executor, operation),
+                    timeout=self._timeout_s,
+                )
+        except asyncio.TimeoutError as exc:
+            logger.warning("el proveedor no contestó en %ss (%s)", self._timeout_s, what)
+            raise UpstreamUnavailable(
+                f"YouTube Music no contestó a tiempo ({what})."
+            ) from exc
         except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
             message = str(exc).lower()
             if "429" in message or "too many requests" in message or "rate" in message:
@@ -129,6 +216,44 @@ class YouTubeMusicCatalogProvider:
             raise UpstreamUnavailable(
                 f"No se pudo consultar YouTube Music ({what}): {type(exc).__name__}."
             ) from exc
+
+    async def aclose(self) -> None:
+        """Cierra el executor propio. Idempotente."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+
+@contextmanager
+def _translation_errors_contained(what: str) -> Iterator[None]:
+    """Ninguna excepción de la traducción sale de aquí sin ser `ProviderError`.
+
+    `_call` ya reclasifica los fallos de la **llamada**. Esto cubre la
+    **traducción**, que es donde la auditoría de M11 encontró la fuga: un
+    `"duration": "²:30"` hacía que `int()` lanzara un `ValueError` crudo que
+    cruzaba la frontera, y el resolvedor solo captura `ProviderError` -- así que
+    no acababa en `TRANSIENT_FAILURE` sino en excepción sin manejar, sin
+    expediente y sin reintento posible.
+
+    Ese caso concreto ya está arreglado en `_optional_int`. Esto cierra la
+    **clase**: el traductor lee una estructura que nadie controla, y el próximo
+    campo que lo sorprenda se escaparía igual. La frontera promete algo
+    incondicional (ADR-0002 §2.1: *ninguna excepción del proveedor cruza esta
+    frontera*), así que lo que la sostiene también tiene que serlo.
+
+    Se traduce a `UpstreamChanged` y no a `UpstreamUnavailable` porque una
+    respuesta que el traductor no entiende es una rotura que hay que arreglar,
+    no algo que un reintento vaya a resolver.
+    """
+    try:
+        yield
+    except ProviderError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
+        logger.warning(
+            "respuesta de %s no traducible: %s", what, type(exc).__name__
+        )
+        raise UpstreamChanged(
+            f"La respuesta de {what} no se pudo traducir ({type(exc).__name__})."
+        ) from exc
 
 
 def _rows(raw: Any, *, what: str) -> tuple[dict[str, Any], ...]:
@@ -142,7 +267,16 @@ def _rows(raw: Any, *, what: str) -> tuple[dict[str, Any], ...]:
         return ()
     if not isinstance(raw, (list, tuple)):
         raise UpstreamChanged(f"{what} devolvió {type(raw).__name__} en vez de una lista.")
-    return tuple(row for row in raw if isinstance(row, dict))
+    # El `limit` que se pide es una petición, no un límite aplicado: nada obliga
+    # al proveedor a respetarlo. El tope se aplica **aquí**, antes de traducir,
+    # porque cada fila traducida después pasa por un analizador de títulos que
+    # corre en el bucle de eventos (M11-2).
+    rows = tuple(row for row in raw if isinstance(row, dict))
+    if len(rows) > _MAX_ROWS:
+        logger.warning(
+            "%s devolvió %d filas; se recortan a %d", what, len(rows), _MAX_ROWS
+        )
+    return rows[:_MAX_ROWS]
 
 
 def _track_from_row(
@@ -232,36 +366,72 @@ def _parse_clock(raw: Any) -> int | None:
     if not text:
         return None
     parts = text.split(":")
-    if not all(part.isdigit() for part in parts) or not 1 <= len(parts) <= 3:
+    if not 1 <= len(parts) <= 3:
         return None
     seconds = 0
     for part in parts:
-        seconds = seconds * 60 + int(part)
+        value = _optional_int(part)
+        if value is None or value < 0:
+            return None
+        seconds = seconds * 60 + value
     return seconds
 
 
 def _video_id(raw: Any) -> str | None:
+    """Once caracteres del alfabeto de YouTube, o nada.
+
+    Longitud **exacta** y alfabeto cerrado. Aceptar cualquier cosa larga
+    trasladaba el fallo a la escritura, donde aborta la transacción que el
+    expediente comparte con la operación del usuario (M11-2).
+    """
     text = _text(raw)
-    if text is None or len(text) < _VIDEO_ID_LENGTH:
+    if text is None or not _VIDEO_ID_PATTERN.match(text):
         return None
     return text
 
 
 def _text(raw: Any) -> str | None:
+    """Texto utilizable: sin caracteres de control y acotado.
+
+    Los caracteres de control se eliminan porque un `NUL` aborta la escritura
+    en PostgreSQL (`22021`) y una secuencia de escape ANSI o un salto de línea
+    permiten **fabricar líneas de log falsas** desde el título de un vídeo. El
+    truncado acota el coste del análisis, que corre en el bucle de eventos.
+    """
     if not isinstance(raw, str):
         return None
-    stripped = raw.strip()
+    cleaned = "".join(
+        ch for ch in raw[: _MAX_TEXT_LENGTH * 2] if unicodedata.category(ch)[0] != "C"
+    )
+    stripped = cleaned.strip()[:_MAX_TEXT_LENGTH]
     return stripped or None
 
 
 def _optional_int(raw: Any) -> int | None:
+    """Un entero, o nada. **Nunca lanza** (M11-1).
+
+    `str.isdigit()` es `True` para caracteres que `int()` rechaza -- superíndices
+    como `"²"`, fracciones --, así que `isdigit()` seguido de `int()` lanzaba un
+    `ValueError` crudo que cruzaba la frontera del proveedor y rompía la
+    invariante 3: el resolvedor solo captura `ProviderError`, de modo que el
+    fallo no acababa en `TRANSIENT_FAILURE` sino en excepción sin manejar, sin
+    expediente y sin posibilidad de reintento.
+
+    `isascii() and isdecimal()` acota al alfabeto que `int()` sí acepta, y el
+    tope de longitud evita el aborto de `int()` por encima de 4300 dígitos.
+    """
     if isinstance(raw, bool):
         return None
     if isinstance(raw, int):
         return raw
-    if isinstance(raw, str) and raw.strip().isdigit():
-        return int(raw.strip())
-    return None
+    if not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    if not stripped.isascii() or not stripped.isdecimal():
+        return None
+    if len(stripped) > _MAX_DIGITS:
+        return None
+    return int(stripped)
 
 
 def _optional_bool(raw: Any) -> bool | None:

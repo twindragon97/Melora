@@ -27,11 +27,24 @@ el usuario perdería la última palabra sobre su propia música.
 
 ### Privilegios
 
-La aplicación escribe expedientes y mapeos: es quien resuelve. Lo que **no**
-tiene es `DELETE` sobre `track_recording`, por la misma razón que M5b le quitó
-`UPDATE` sobre `audit_event`: un mapeo confirmado es una afirmación sobre la pool
-**global** y compartida, y rehacerlo en silencio contamina a todos los usuarios.
-Corregir uno es una operación administrativa de M24a, no algo que ocurra de paso.
+La aplicación escribe expedientes y mapeos: es quien resuelve. No tiene `DELETE`
+sobre `track_recording`.
+
+**Y eso compra menos de lo que esta sección decía.** La auditoría de seguridad de
+M11 (M11-5) lo comprobó ejecutando: `melora_app` conserva `UPDATE`, y un `UPDATE`
+sin `WHERE` sobre `track_recording.video_id` reapunta la pool **global** de todas
+las pistas -- exactamente el daño que quitar el `DELETE` pretendía evitar, y sin
+dejar rastro. El `UPDATE` es necesario para el `ON CONFLICT DO UPDATE` de
+`record_confirmed_match`, y aquí no hay granularidad útil que conceder, porque la
+columna peligrosa es justo la que hay que actualizar.
+
+Dicho sin adornos: **hoy el `GRANT` no es el control.** Quitar el `DELETE` evita
+el borrado silencioso y nada más. El control de verdad tiene que ser un registro
+append-only de los cambios de `video_id` -- un disparador que escriba en
+`audit_event`, o canalizar la escritura por una función `SECURITY DEFINER` que
+registre --, y eso pertenece a M24a, que es donde nace la corrección
+administrativa. Queda escrito aquí en vez de dejar una garantía que el esquema no
+da: M5b costó nueve hallazgos de ese patrón exacto.
 """
 
 from typing import Sequence, Union

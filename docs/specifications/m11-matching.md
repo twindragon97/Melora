@@ -224,3 +224,61 @@ Además:
 7. Configuración y su llegada al contenedor (AT-9).
 8. Gates: revisión, seguridad, y el paquete de pruebas en dos partes — la mía
    ejecutada antes de entregarla.
+
+---
+
+## 9. La auditoría de seguridad: BLOCK, y qué encontró (2026-10-03)
+
+Devolvió **BLOCK** con dos roturas de invariante confirmadas **ejecutando**. Las
+dos eran de la misma familia: *confiar en que el proveedor devuelve algo
+razonable*.
+
+| # | Qué se pudo hacer de verdad | Estado |
+|---|---|---|
+| **M11-1** | `"duration": "²:30"` lanzaba un `ValueError` **crudo** que cruzaba la frontera del proveedor. `str.isdigit()` es `True` para caracteres que `int()` rechaza. Lo grave no es el `ValueError`: `resolver.py` solo captura `ProviderError`, así que el fallo no acababa en `TRANSIENT_FAILURE` sino en excepción sin manejar -- **sin expediente, sin estado y sin reintento posible**. Rompía la invariante 3 y ADR-0002 §2.1 | Cerrado |
+| **M11-2** | El `limit` que se pide es una petición, no un límite aplicado: la auditoría pidió 5 candidatos y recibió 200 000, con un `video_id` de dos millones de caracteres y un título de 1 MB que costaba **0,81 s de CPU en el bucle de eventos**. Y un `NUL` o una cadena enorme abortan la transacción que el expediente comparte con la operación del usuario | Cerrado |
+| **M11-3** | `asyncio.to_thread` usa el executor **por defecto**, que `identity/passwords.py` usa para Argon2. Unas decenas de búsquedas colgadas lo agotaban y **nadie podía iniciar sesión**: una escalada de «el matching va lento» a «el servidor no autentica» | Cerrado: executor propio, semáforo y timeout |
+| **M11-6** | `melora_app` tenía `DELETE` y `UPDATE` sin restricción sobre el expediente, **sin ningún consumidor**. `UPDATE` permitía reatribuir un expediente a otro usuario, que es peor que borrarlo: borrar se nota | Cerrado: migración `0012` |
+| **M11-7** | `read_state` no pedía el usuario. Un primitivo de IDOR listo para usar en cuanto M12 exponga una ruta | Cerrado: el usuario es obligatorio en la firma |
+| **M11-8** | `MELORA_MATCHING_BAND_HIGH_MIN=0` dejaba a **cualquier** candidato en banda Alta: una variable de entorno apagaba la invariante 2 | Cerrado: suelo de 50 y aviso al arrancar en modo baseline |
+| **M11-9** | `get_album` aceptaba cualquier cadena como `browse_id`. No alcanzable hoy; sería inyección de parámetro el día que una ruta lo acepte del cliente | Cerrado: formato validado |
+
+### 9.1 M11-5 y M11-4: lo que no se cierra con código
+
+**M11-5.** El docstring de `0011` decía que quitarle `DELETE` sobre
+`track_recording` a la aplicación impedía contaminar la pool global. **No es
+cierto**: conserva `UPDATE`, y un `UPDATE` sin `WHERE` reapunta el `video_id` de
+todas las pistas, que es el mismo daño y sin dejar rastro. El `UPDATE` hace falta
+para el `ON CONFLICT DO UPDATE`, y no hay granularidad útil porque la columna
+peligrosa es justo la que se actualiza.
+
+El control de verdad es un registro append-only de los cambios de `video_id` --un
+disparador que escriba en `audit_event`, o una función `SECURITY DEFINER`--, y
+eso pertenece a **M24a**, que es donde nace la corrección administrativa. El
+docstring está corregido para decir lo que el esquema da, en vez de dejar una
+garantía falsa. M5b costó nueve hallazgos de ese patrón exacto.
+
+**M11-4.** Los logs de M11 están limpios: registran el tipo de la excepción y
+nunca su mensaje, y ninguna consulta ni `user_id` aparece en ninguno. Queda un
+vector residual: `raise ... from exc` conserva el mensaje de `ytmusicapi` en
+`__cause__`, y un manejador aguas arriba que registre la traza encadenada
+escribiría la URL con la consulta dentro --es decir, **qué música busca el
+usuario**. No está confirmado como fuga: depende del manejador global, que la
+auditoría no llegó a revisar. **Pendiente de comprobar.**
+
+### 9.2 Lo que la auditoría no llegó a auditar
+
+El manejador global de excepciones (lo que decide si M11-4 es fuga o riesgo), la
+batería completa, `ytmusicapi` instalado (si fija timeout de red), y una
+comparación de licencia frente a `downtify/`.
+
+### 9.3 Y una prueba mía que no probaba nada
+
+La regresión que escribí **para** el hallazgo M11-3 pasaba igual con el executor
+compartido: ocho llamadas colgadas no agotan un pool de 32 hilos, así que el
+ataque no llegaba a ocurrir. Lo descubrí ejecutándola contra el código
+vulnerable. Ahora satura el pool de verdad (`min(32, cpu+4) × 2`) y falla cuando
+debe.
+
+Es el mismo patrón por undécima vez, y esta vez dentro de la prueba escrita para
+arreglar un fallo de seguridad.

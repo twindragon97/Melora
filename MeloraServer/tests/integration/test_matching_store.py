@@ -211,6 +211,76 @@ async def test_el_objetivo_se_guarda_tal_y_como_se_busco(test_db_env: Settings) 
     assert fila["target_duration_s"] == 303
 
 
+async def test_el_elegido_es_el_rank_0_y_las_alternativas_van_detras(
+    test_db_env: Settings,
+) -> None:
+    """Con un solo candidato esto se cumple hiciera lo que hiciera el bucle.
+
+    Mi primera versión tenía exactamente ese problema: afirmaba `rank == 0`
+    sobre un expediente de un único candidato, así que invertir el orden de
+    escritura la dejaba pasar igual. Lo encontró la prueba de mutación.
+
+    El `rank` importa porque es lo que identifica al elegido sin una columna
+    «es_el_elegido» que pudiera contradecir al estado.
+    """
+    resolution = Resolution(
+        state=ResolutionState.RESOLVED_AUTO,
+        chosen=_scored("eeeeeeeeeee"),
+        alternatives=(
+            _scored("aaaaaaaaaaa", Band.MEDIUM),
+            _scored("bbbbbbbbbbb", Band.LOW),
+        ),
+        resolved_by_stage=Stage.SEARCH,
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, rank FROM match_candidate WHERE resolution_id = :id "
+        "AND rank IS NOT NULL ORDER BY rank",
+        {"id": resolution_id},
+    )
+    assert [f["video_id"] for f in filas] == [
+        "eeeeeeeeeee",
+        "aaaaaaaaaaa",
+        "bbbbbbbbbbb",
+    ], "el elegido va primero y las alternativas detras, en su orden"
+    assert [f["rank"] for f in filas] == [0, 1, 2]
+
+
+async def test_el_mismo_video_entre_los_puntuados_se_escribe_una_vez(
+    test_db_env: Settings,
+) -> None:
+    """El deduplicado del lado puntuado, que la otra prueba no tocaba.
+
+    `test_el_mismo_video_no_se_duplica_dentro_de_un_expediente` pone el
+    repetido entre los **descartados**, así que recorre el otro bucle. Quitar
+    el deduplicado de los puntuados la dejaba pasar igual.
+
+    Un expediente con el elegido repetido entre sus alternativas no debería
+    construirse, pero si se construye, la escritura no puede reventar contra el
+    índice único a mitad de transacción y dejar el expediente a medias.
+    """
+    repetido = _scored("eeeeeeeeeee")
+    resolution = Resolution(
+        state=ResolutionState.RESOLVED_AUTO,
+        chosen=repetido,
+        alternatives=(repetido, _scored("aaaaaaaaaaa", Band.MEDIUM)),
+        resolved_by_stage=Stage.SEARCH,
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, rank FROM match_candidate WHERE resolution_id = :id "
+        "ORDER BY rank",
+        {"id": resolution_id},
+    )
+    assert [f["video_id"] for f in filas] == ["eeeeeeeeeee", "aaaaaaaaaaa"]
+
+
 # --- El esquema impide filas sin sentido -------------------------------------
 
 
@@ -360,6 +430,128 @@ async def test_el_indice_unico_lo_impone_la_base_y_no_solo_el_codigo(
         )
 
     assert excinfo.value.orig.sqlstate == _UNIQUE_VIOLATION
+
+
+# --- Privilegios (auditoría de seguridad de M11) -----------------------------
+
+
+@pytest.mark.parametrize("tabla", ["match_resolution", "match_candidate"])
+async def test_la_aplicacion_no_puede_borrar_un_expediente(
+    test_db_env: Settings, tabla: str
+) -> None:
+    """**M11-6**: eran privilegios sin consumidor, y sobre la evidencia.
+
+    El expediente es el soporte de la invariante 4 -- la decisión debe ser
+    reproducible a partir de lo guardado -- y de la corrección administrativa de
+    M24a. Es el mismo razonamiento que llevó a M5b a quitarle `UPDATE` sobre
+    `audit_event`: la evidencia de una decisión no la destruye quien la tomó.
+
+    `store.py` no ejecuta ningún `DELETE` sobre estas tablas, así que esto no
+    quita capacidad: quita una capacidad que nadie usaba.
+    """
+    await _save(test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES))
+
+    with pytest.raises(DBAPIError) as excinfo:
+        await _execute(test_db_env.app_database_url, f"DELETE FROM {tabla}")
+
+    assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+
+
+async def test_la_aplicacion_no_puede_reatribuir_un_expediente_a_otro_usuario(
+    test_db_env: Settings,
+) -> None:
+    """Peor que borrarlo: borrar se nota, reatribuir no.
+
+    `UPDATE` sin restricción de columnas permitía cambiar
+    `requested_by_user_id` -- o dejarlo en `NULL` -- y con ello falsificar quién
+    pidió qué. `target_*` queda fuera por lo mismo: una vez escrito es el
+    registro de lo que se buscó, y cambiarlo es falsificar la evidencia, no
+    corregirla.
+    """
+    await _save(test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES))
+
+    for columna, valor in (
+        ("requested_by_user_id", "NULL"),
+        ("target_title", "'otra cosa'"),
+    ):
+        with pytest.raises(DBAPIError) as excinfo:
+            await _execute(
+                test_db_env.app_database_url,
+                f"UPDATE match_resolution SET {columna} = {valor}",
+            )
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE, columna
+
+
+async def test_la_aplicacion_si_puede_marcar_un_expediente_como_resuelto(
+    test_db_env: Settings,
+) -> None:
+    """La contraprueba: la regla acota el `UPDATE`, no lo quita.
+
+    Sin ella, lo de arriba se cumpliría habiéndole quitado a M12 lo que va a
+    necesitar para marcar una tarea como resuelta o descartada.
+    """
+    await _save(test_db_env, Resolution(state=ResolutionState.NEEDS_CHOICE))
+
+    await _execute(
+        test_db_env.app_database_url,
+        "UPDATE match_resolution SET state = 'resolved_manual', updated_at = now()",
+    )
+
+    (fila,) = await _rows(test_db_env, "SELECT state FROM match_resolution")
+    assert fila["state"] == "resolved_manual"
+
+
+async def test_un_candidato_no_se_puede_reescribir_nunca(test_db_env: Settings) -> None:
+    """Un candidato es lo que el proveedor devolvió y lo que el resolvedor
+    puntuó. Si cambia, es que se está reescribiendo la historia.
+    """
+    await _save(
+        test_db_env,
+        Resolution(
+            state=ResolutionState.NEEDS_CHOICE,
+            alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+        ),
+    )
+
+    with pytest.raises(DBAPIError) as excinfo:
+        await _execute(test_db_env.app_database_url, "UPDATE match_candidate SET score = 100")
+
+    assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+
+
+# --- Aislamiento por usuario (M11-7) ----------------------------------------
+
+
+async def test_leer_un_expediente_exige_decir_de_quien_es(
+    test_db_env: Settings,
+) -> None:
+    """**M11-7**: `read_state` sin dueño era un primitivo de IDOR.
+
+    En cuanto M12 exponga un `GET /resolutions/{id}`, el aislamiento de D-34
+    dependería de que quien escriba la ruta se acuerde del filtro. Pedirlo en la
+    firma hace que olvidarlo sea un error de tipos.
+    """
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            resolution_id = await store.save(
+                connection,
+                _target(),
+                Resolution(state=ResolutionState.NEEDS_CHOICE),
+                requested_by_user_id=None,
+            )
+        async with engine.connect() as connection:
+            propio = await store.read_state(
+                connection, resolution_id, requested_by_user_id=None
+            )
+            ajeno = await store.read_state(
+                connection, resolution_id, requested_by_user_id=uuid.uuid4()
+            )
+    finally:
+        await engine.dispose()
+
+    assert propio == "needs_choice"
+    assert ajeno is None, "el expediente de otro no se encuentra"
 
 
 async def _a_track(settings: Settings) -> uuid.UUID:

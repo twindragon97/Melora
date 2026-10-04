@@ -678,6 +678,11 @@ MATCHING_KEEP_CANDIDATES_ENV = f"{_ENV_PREFIX}MATCHING_KEEP_CANDIDATES"
 MATCHING_BASELINE_MODE_ENV = f"{_ENV_PREFIX}MATCHING_BASELINE_MODE"
 MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
 
+#: Suelo del corte de banda Alta. No es un número elegido con datos -- no los
+#: hay --, es el reconocimiento de que por debajo de esto la banda deja de
+#: significar «estoy seguro» y la invariante 2 se queda sin contenido.
+_MATCHING_BAND_FLOOR = 50
+
 
 def load_matching_settings() -> "MatchingSettings":
     """Lee los ajustes del resolvedor, con los valores de `matching/settings.py`
@@ -703,21 +708,51 @@ def load_matching_settings() -> "MatchingSettings":
         ),
         minimum=0,
     )
+    # Suelo real, no `minimum=0` (hallazgo M11-8). Con el corte de banda Alta en
+    # cero, **cualquier** candidato con score 0 sería banda Alta y se asociaría
+    # solo: una variable de entorno apagaba la invariante 2. Y la pool de audio
+    # es global (D-03), así que una asociación automática equivocada no estropea
+    # una biblioteca, estropea la de todos.
     high_min = parse_int_env(
         MATCHING_BAND_HIGH_MIN_ENV,
         _optional(MATCHING_BAND_HIGH_MIN_ENV, str(defaults.bands.high_min)),
-        minimum=0,
+        minimum=_MATCHING_BAND_FLOOR,
     )
     medium_min = parse_int_env(
         MATCHING_BAND_MEDIUM_MIN_ENV,
         _optional(MATCHING_BAND_MEDIUM_MIN_ENV, str(defaults.bands.medium_min)),
-        minimum=0,
+        minimum=1,
     )
-    if medium_min > high_min:
+    # Estricto, no `>`: con `medium_min == high_min` la banda Media queda vacía
+    # y todo lo que no es Alta cae a Baja, que no es lo que nadie quiere
+    # configurar a propósito.
+    if medium_min >= high_min:
         raise ConfigurationError(
-            f"{MATCHING_BAND_MEDIUM_MIN_ENV} ({medium_min}) no puede ser mayor que "
-            f"{MATCHING_BAND_HIGH_MIN_ENV} ({high_min}): dejaría la banda Media por "
-            "encima de la Alta y ningún candidato podría caer en ella."
+            f"{MATCHING_BAND_MEDIUM_MIN_ENV} ({medium_min}) tiene que ser menor que "
+            f"{MATCHING_BAND_HIGH_MIN_ENV} ({high_min}): si no, ningún candidato "
+            "puede caer en banda Media."
+        )
+
+    # Los dos interruptores apagan garantías, así que **se anuncian**. Un modo
+    # que relaja la invariante 2 y no deja rastro en el arranque es
+    # indistinguible del modo normal una vez que el proceso corre, y eso es lo
+    # que convierte una herramienta de medición en un riesgo silencioso (M11-8).
+    baseline_mode = _flag(MATCHING_BASELINE_MODE_ENV, default=defaults.baseline_mode)
+    verify_album_rescue = _flag(
+        MATCHING_VERIFY_ALBUM_RESCUE_ENV, default=defaults.verify_album_rescue
+    )
+    if baseline_mode:
+        logging.getLogger(__name__).warning(
+            "MODO BASELINE ACTIVO: el resolvedor asocia automáticamente todo lo que "
+            "pase los filtros, sin bandas de confianza ni umbral de duración. Existe "
+            "para comparar con datos (D-60) y NO debe usarse en una instancia real: "
+            "la pool de audio es compartida y un acierto equivocado afecta a todos "
+            "los usuarios."
+        )
+    if not verify_album_rescue:
+        logging.getLogger(__name__).warning(
+            "La verificación de la ruta de álbum está DESACTIVADA (D-108): se "
+            "aceptarán álbumes sin comprobar el artista."
         )
 
     return MatchingSettings(
@@ -733,10 +768,8 @@ def load_matching_settings() -> "MatchingSettings":
             _optional(MATCHING_KEEP_CANDIDATES_ENV, str(defaults.keep_candidates)),
             minimum=1,
         ),
-        baseline_mode=_flag(MATCHING_BASELINE_MODE_ENV, default=defaults.baseline_mode),
-        verify_album_rescue=_flag(
-            MATCHING_VERIFY_ALBUM_RESCUE_ENV, default=defaults.verify_album_rescue
-        ),
+        baseline_mode=baseline_mode,
+        verify_album_rescue=verify_album_rescue,
     )
 
 
