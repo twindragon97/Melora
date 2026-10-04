@@ -212,6 +212,27 @@ def band_of(
     if breakdown.artists == 0:
         degradations.append("no se ha verificado el artista")
 
+    # §13.2 degrada los candidatos que vienen de la búsqueda de vídeos. La
+    # condición mira **el candidato**, no el estante que lo trajo, y la
+    # diferencia era el hallazgo S1: la etapa A es la búsqueda *sin filtro*, que
+    # devuelve vídeos mezclados con canciones -- es justo lo que la hace valiosa,
+    # porque incluye la tarjeta *Top result*, que para cualquier tema con
+    # videoclip **es** el videoclip. Un vídeo que llegaba por ahí se absorbía
+    # como `Stage.SEARCH` y no se degradaba nunca.
+    #
+    # Medido: la misma subida no oficial se degradaba por el estante de vídeos y
+    # se asociaba **sola**, en banda Alta, por el estante sin filtro. Sin
+    # configurar nada y sin comprometer nada: basta con que YouTube Music lo
+    # ponga arriba.
+    #
+    # `video_type` es el dato que de verdad dice qué es, y no depende de
+    # adivinar qué significó un estante de una API reconstruida.
+    if (
+        candidate.video_type is not None
+        and candidate.video_type != _OFFICIAL_AUDIO_TYPE
+    ):
+        degradations.append("no es el audio oficial, es un vídeo")
+
     if _explicit_conflict(target, candidate):
         degradations.append("desacuerdo explicit/clean")
 

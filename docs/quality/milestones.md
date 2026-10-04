@@ -973,3 +973,84 @@ revocaciones de la migración `0009` no tienen una prueba por privilegio, así q
 regresar **uno** de los dos `REVOKE` seguiría pasando. Los cubre mientras tanto
 `scripts/attack_audit_triggers.py`, que sí los separa.
 
+
+---
+
+## M11 — Matching · **pendiente del APROBADO del owner**
+
+El corazón de la app: dado un título, unos artistas, un álbum y una duración,
+decidir **cuál** de las grabaciones de YouTube Music es ésa, o reconocer que
+duda. No añade pantalla ni ruta: M12 enseñará su resultado y M13 lo descargará.
+
+Cierre: `1186 passed, 3 skipped`, migraciones `0011` y `0012` aplicadas, y las
+cinco canciones de `scripts/resolve_real_tracks.py` resueltas contra YouTube
+Music real -- tres solas con 100 de 100, dos rechazadas a propósito.
+
+### Tres gates, tres BLOCK
+
+| | Hallazgos | Detalle |
+|---|---|---|
+| Auditoría de seguridad | 9 | `m11-matching.md` §9 |
+| Revisión de código | 17 | §10 |
+| Re-auditoría de seguridad | 5 | §12 |
+
+Hubo una tercera porque la revisión forzó un cambio estructural -- la fusión de
+las cuatro etapas de búsqueda (CR-3) -- y había que volver a mirarlo. Hizo bien
+en volver: **dos de sus cinco hallazgos los creé yo arreglando los otros.**
+
+Los que más importan:
+
+- **Una pista sin el nombre del artista se daba por identificada con la máxima
+  confianza, sin comprobar nada** (CR-1). El filtro de artista se satisface por
+  vacuidad cuando el objetivo no trae artistas, y el máximo alcanzable sin él es
+  exactamente `high_min`. Medido: una grabación de un grupo de karaoke entraba
+  sola en la pool compartida. Mi comentario decía que «difícilmente» llegaba a
+  banda Alta; la aritmética decía *exactamente*.
+- **Unas pocas búsquedas colgadas dejaban a cualquiera sin poder iniciar
+  sesión** (M11-3): `asyncio.to_thread` usa el ejecutor por defecto, el mismo
+  que Argon2.
+- **S1, creado arreglando CR-3.** La degradación por vídeo miraba *qué estante
+  trajo el candidato* en vez de *qué es el candidato*, y la etapa que añadí
+  devuelve vídeos mezclados con canciones. El mismo vídeo se degradaba por un
+  estante y se asociaba solo, en banda Alta, por el otro.
+
+### Lo que no encontró ningún gate
+
+**S5, y es el que más importaba.** Lo encontré repitiendo la ejecución real por
+rutina después de corregir lo demás: `Bohemian Rhapsody` y `Don't Stop Me Now`
+habían **dejado de resolver solas** y pasado a «pregunta, 75». El estante `top`
+que añadí en CR-3 devuelve los mismos `video_id` sin duración y sin álbum, y la
+deduplicación se quedaba con la primera aparición -- la pobre. La búsqueda que
+añadí para encontrar *más* estaba identificando *peor*.
+
+La batería offline no podía verlo: el doble del proveedor devuelve filas
+completas en todos los estantes. Es la **segunda** vez en M11 que ese doble
+esconde un problema (la primera fue CR-8, con todos los estantes saliendo de la
+misma lista), y las dos veces lo destapó ejecutar contra el proveedor real.
+
+### Lo que esto enseña, y van catorce
+
+Tres hallazgos de §10 fueron **docstrings que prometían lo que el código no
+hacía**, los tres escritos por mí y los tres convincentes a la lectura. Y S1 y
+S5 son la forma nueva: **arreglar algo invalida suposiciones que viven en código
+que no se toca**. Añadir una fuente de datos obliga a revisar todo lo que la
+consume, no solo lo que se editó.
+
+Las cinco correcciones de la re-auditoría se verificaron con **15 mutaciones**,
+en los dos sentidos: quitar la guarda (¿se detecta el agujero?) y apretarla de
+más (¿se detecta que la invariante 5 quedó cerrada?). Sin la segunda mitad, una
+validación que rechazara cualquier ajuste habría pasado la mitad de las pruebas.
+
+### Pendiente, dicho para que no parezca olvido
+
+- **Los umbrales y los pesos son hipótesis, no medidas.** Calibrarlos necesita
+  el corpus que el owner aplazó (D-60); por eso todos son configurables, y por
+  eso la re-auditoría encontró cuatro formas de apagar una garantía con una
+  variable de entorno.
+- **Distinguir un directo de otro** necesita lugar y fecha, y hoy no se extraen.
+  `Bohemian Rhapsody (Live Aid)` no resuelve, y se deja así: aceptar
+  `(Live at Live Aid)` obligaría a aceptar `(Live at Wembley)`, que es otro
+  concierto.
+- **El modo baseline no apaga la capa de texto** (CR-5), así que comparar con él
+  mide «Melora con decisiones de Downtify» frente a «Melora», no Downtify frente
+  a Melora.

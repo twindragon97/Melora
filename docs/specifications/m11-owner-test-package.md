@@ -36,8 +36,11 @@ Así que **tu parte son dos minutos**, y es corta de verdad, no por recortarla.
 | `Purpose` | M11 reconstruyó la imagen del servidor y añadió dos migraciones. Nada debería haber cambiado para ti, y eso es exactamente lo que hay que comprobar. |
 
 1. Abre la app (móvil o escritorio).
-2. Entra, navega por el catálogo, mira tus sesiones en *Ajustes → Cuenta*.
+2. Entra y navega por el catálogo.
 3. Cierra la app y vuelve a abrirla.
+4. **En móvil**, mira tus sesiones activas en *Ajustes → Cuenta*. En escritorio
+   esa lista no existe todavía, así que no la busques ahí -- avisarlo es más
+   honesto que dejar que la busques.
 
 `Pass criteria`: todo funciona igual que ayer. Si algo va distinto, **eso** es el
 hallazgo.
@@ -91,14 +94,19 @@ Prefiere decir «no sé» antes que acertar a medias. Y lo que rechazó queda
 guardado con el motivo, así que en M12 verás «encontré éstas, las descarté por
 el título» y podrás elegir tú.
 
-### 2.3 Los dos gates: los dos devolvieron BLOCK
+### 2.3 Los tres gates: los tres devolvieron BLOCK
 
 | | Hallazgos | Estado |
 |---|---|---|
 | Auditoría de seguridad | 9 | Cerrados · `m11-matching.md` §9 |
 | Revisión de código | 17 | Cerrados · §10 |
+| Re-auditoría de seguridad | 5 | Cerrados · §12 |
 
-Los dos encontraron fallos reales míos. Los más serios:
+Hubo una tercera porque la revisión me hizo cambiar algo estructural -- cómo se
+buscan los candidatos -- y eso había que volver a mirarlo. Hizo bien en volver:
+**dos de los cinco hallazgos los creé yo arreglando los otros.**
+
+Los tres encontraron fallos reales míos. Los más serios:
 
 - **Una canción sin el nombre del artista se daba por identificada con la máxima
   confianza, sin comprobar nada.** Medido: una grabación de un grupo de karaoke
@@ -107,15 +115,49 @@ Los dos encontraron fallos reales míos. Los más serios:
   sesión**, porque compartían los hilos con la verificación de contraseñas.
 - **Un comentario mío afirmaba una mejora del buscador que no existía.** El
   código hacía lo mismo que el original y faltaban dos de las cuatro búsquedas.
+- **Al añadir esas dos búsquedas que faltaban, rompí las otras dos.** Una subida
+  casera de YouTube se asociaba sola si YouTube Music la ponía arriba -- algo
+  normal en cualquier canción con videoclip. Y peor: **las canciones fáciles
+  dejaron de identificarse solas**. Lo cuento entero en 2.4, porque es lo único
+  de este milestone que habría cambiado lo que tú ves.
 
-### 2.4 Estado al cerrar
+### 2.4 Lo que rompí arreglando, y cómo lo vi
 
-- `1159 passed, 3 skipped`.
+El fallo serio de verdad no lo encontró ninguna de las auditorías: lo encontré
+**volviendo a resolver las mismas cinco canciones contra YouTube Music**, por
+rutina, después de corregir lo demás.
+
+```
+Bohemian Rhapsody — Queen     antes: RESUELTA sola, 100 de 100
+                              después: «no estoy seguro», 75
+Don't Stop Me Now — Queen     igual
+```
+
+La causa: YouTube Music tiene varias listas de resultados, y la primera -- la del
+«resultado destacado» -- devuelve **las mismas canciones pero sin la duración y
+sin el álbum**. Melora se quedaba con esa versión incompleta, así que no podía
+comprobar la duración y se volvía prudente. La búsqueda que añadí para encontrar
+*más* estaba identificando *peor*.
+
+Ahora junta las dos versiones de la misma canción y vuelve a comprobar los
+filtros sobre la ficha completa. Las tres vuelven a resolver solas, y una mejoró:
+`Smells Like Teen Spirit` antes elegía una mezcla alternativa y ahora elige la
+del disco.
+
+**Por qué lo cuento.** Las pruebas automáticas no podían verlo: el proveedor
+falso que usan devuelve siempre fichas completas, más amables que las de verdad.
+Es la segunda vez en M11 que ese falso esconde un problema. Por eso el script
+que habla con YouTube Music de verdad existe, y por eso lo vuelvo a pasar
+después de cada cambio.
+
+### 2.5 Estado al cerrar
+
+- `1186 passed, 3 skipped`.
 - Migraciones `0011` y `0012` aplicadas a tu instancia.
 - El servidor construye, arranca y responde.
 - Cada corrección verificada **rompiendo a propósito** lo que dice proteger.
 
-### 2.5 Lo que mi ejecución NO prueba
+### 2.6 Lo que mi ejecución NO prueba
 
 Corrió en **tu máquina de desarrollo**, contra el YouTube Music de hoy. YouTube
 Music cambia su catálogo y su orden de relevancia sin avisar, así que los

@@ -345,6 +345,11 @@ adaptador real, red real, cuatro etapas, filtros, score y bandas.
 'Bohemian Rhapsody (Live Aid)' — Queen NO_CANDIDATES
 ```
 
+> Esta ejecución **dejó de reproducirse** poco después, y no por culpa de
+> YouTube Music: una regresión propia la bajó a «pregunta, 75». Está en §12.5,
+> con la corrección y la ejecución de nuevo verde. Se deja la tabla original
+> porque la §12.5 se lee contra ella.
+
 Las tres fáciles resuelven solas y con el desglose completo. La inventada se
 rechaza en vez de forzar una respuesta. Y el apóstrofo tipográfico ya no es un
 falso negativo (FN-2), que era uno de los objetivos de §2.6.
@@ -362,7 +367,7 @@ La causa es la regla de prefijo del baseline (§2.3), comprobada:
 
 El sufijo del directo tiene que coincidir **carácter a carácter** desde el
 principio, y en la práctica nunca coincide. Es un falso negativo heredado y
-conocido (§12.2).
+conocido (`matching-baseline.md` §12.2).
 
 **Por qué no se arregla.** La tentación es obvia: el parser de §2.6 ya extrae
 núcleo y etiquetas, así que el filtro podría comparar «mismo núcleo + mismas
@@ -379,3 +384,210 @@ la última palabra.
 Queda como entrada para la calibración de §15: distinguir «mismo directo» de
 «otro directo» necesita comparar lugar y fecha, y eso es una señal que hoy no se
 extrae.
+
+---
+
+## 12. La re-auditoría de seguridad: BLOCK otra vez, y el agujero lo abrí arreglando otra cosa (2026-10-04)
+
+La auditoría de §9 se hizo sobre la delta anterior. Después llegaron las 20
+correcciones de §10, y una de ellas era estructural -- la fusión de las cuatro
+etapas (CR-3) --, así que volvió a pasar por seguridad. **BLOCK**: cuatro
+hallazgos, y el primero es nuevo, creado por mi propia corrección.
+
+Repitiendo después la ejecución real de §11 apareció un quinto, S5, que no es de
+seguridad pero es peor para lo que M11 existe: había estropeado el camino
+principal. Está en §12.5.
+
+| # | Qué se pudo hacer de verdad | Estado |
+|---|---|---|
+| **S1** | La degradación de §13.2 para candidatos de vídeo miraba **el estante que trajo el candidato**, no **qué era el candidato**. La etapa A que añadí en CR-3 es la búsqueda *sin filtro*, que devuelve vídeos mezclados con canciones -- es justo lo que la hace valiosa, porque incluye la tarjeta *Top result*, que para cualquier tema con videoclip **es** el videoclip. Así que la misma subida no oficial se degradaba por un estante y se asociaba **sola, en banda Alta**, por el otro | Cerrado: la degradación la decide `video_type` del candidato |
+| **S2** | Los tres umbrales de duración eran configurables con `minimum=0` y sin relación entre ellos. Con `exact_s` por encima de `tolerated_s`, la degradación por duración **desaparece del todo** y todo lo que pasa el filtro duro queda elegible para banda Alta. Con `same_version_tag_s` por debajo de `tolerated_s`, la excepción de §13.1 se invierte: los candidatos que *comparten* etiqueta sustantiva acaban con un límite más estricto que los que no | Cerrado: la cadena tiene que ser monótona o no arranca |
+| **S3** | El suelo de `MATCHING_BAND_HIGH_MIN` (M11-8) protege **un lado** de la comparación `total >= high_min`. Los pesos son el otro, y no estaban acotados: `artists_secondary: 20` -- defecto 10, `artists_primary` 18 -- sube un candidato acreditado **solo al artista invitado y no al principal** de 75/Media a 85/Alta | Cerrado: se acota el orden de las cadenas, no los valores |
+| **S4** | `runner_up_margin: 0` hacía que un punto de ventaja contara como «gana con claridad», y la guarda del empate entre un estudio y un directo dejaba de preguntar | Cerrado: `minimum=1` |
+| **S5** | La deduplicación entre etapas se quedaba con **la primera** aparición de cada vídeo, y el estante `top` devuelve los mismos `video_id` sin duración y sin álbum. Como la etapa A corre primero, el candidato canónico era el empobrecido: medido contra YouTube Music real, dos de las tres canciones de §11 dejaron de resolver solas y pasaron a preguntar con 75 | Cerrado: se fusionan las filas y se vuelve a filtrar la fusión |
+| **H4** | El docstring de `providers/youtube_music.py` seguía diciendo que cada llamada va por `asyncio.to_thread`, que es **exactamente** lo que M11-3 prohibió por agotar los hilos del login | Cerrado |
+
+### 12.1 S1: la medición
+
+Lo que confirmó el hallazgo no fue leer el código, fue pasar **el mismo vídeo**
+por los dos estantes:
+
+```
+el MISMO video por el estante videos  -> needs_choice   banda medium | ['encontrado en el estante de vídeos...']
+el MISMO video por el estante top     -> resolved_auto  banda high   | []
+```
+
+Sin configurar nada y sin comprometer nada: basta con que YouTube Music lo ponga
+arriba. Y la pool de audio es compartida (D-03), así que la grabación equivocada
+no estropea una biblioteca, estropea la de todos los usuarios del servidor.
+
+La corrección es además el diseño más simple: `video_type` es el campo que de
+verdad dice qué es la grabación, y no depende de adivinar qué significó un
+estante de una API reconstruida por ingeniería inversa. La etapa se sigue
+guardando, pero como dato para las métricas de §15.5, no como regla.
+
+**Y es una desviación del texto normativo, dicha a propósito.**
+`matching-baseline.md` §13.2 escribe la degradación como «candidato que
+venía de la búsqueda de vídeos». La implementada es **más amplia por un lado y
+más estrecha por el otro**: degrada un vídeo lo encuentre quien lo encuentre,
+y **no** degrada un audio oficial por el hecho de haber salido en el estante de
+vídeos. La redacción del baseline da por equivalentes «estante» y «es un
+vídeo», y dejó de serlo en el momento en que la etapa A trajo las dos cosas
+mezcladas. La intención de §13.2 -- que una grabación que no es el audio
+oficial no se asocie sola -- se cumple mejor así, y la literalidad no se
+cumplía en absoluto.
+
+### 12.2 S2, S3 y S4: el mismo rastrillo, pisado el día que se quitó
+
+Los tres son la misma forma, y es la de M11-8: **una variable de entorno que
+apaga una garantía**. M11-8 puso un suelo a `BAND_HIGH_MIN` porque con el corte
+en cero cualquier candidato era banda Alta. La delta de §10 creó cuatro mandos
+nuevos para cumplir la invariante 5 (CR-4) y ninguno llevaba el mismo cuidado.
+
+Lo que S3 enseña y S2 no: no basta con poner un suelo al umbral si **el otro
+operando de la comparación** también es configurable. El suelo miraba
+`high_min`; la forma barata de cruzarlo era subir un peso. Y no hacía falta un
+valor absurdo: 20 donde el defecto es 10 es una calibración plausible.
+
+La corrección no acota los valores, que sería calibrar desde la configuración y
+cerrar la invariante 5. Acota **el orden**: una coincidencia parcial tiene que
+valer menos que la completa del mismo componente, y una penalización tiene que
+penalizar. Y unos pesos ajustados se **anuncian** al arrancar, por el mismo
+motivo que `baseline_mode`: una instancia que puntúa distinto y no lo dice es
+indistinguible de una normal una vez que el proceso corre.
+
+### 12.3 Verificación
+
+Las cuatro correcciones se verificaron **rompiéndolas a propósito**: 11
+mutaciones, y cada una tiene que hacer fallar la prueba que dice protegerla.
+
+Las mutaciones van en los dos sentidos. Quitar la guarda contesta «¿se detecta
+el agujero?». Ponerla demasiado estricta -- `minimum=2` en el margen,
+desigualdad estricta en la cadena de duración, rechazar cualquier ajuste de
+pesos -- contesta la otra mitad: «¿se detecta que la invariante 5 quedó
+cerrada?». Sin la segunda, una validación que rechazara todo pasaría la mitad de
+estas pruebas.
+
+```
+[S1]         detectada: la degradación por vídeo no existe            (3 failed)
+[S1-inv]     detectada: degrada también a quien no declaró tipo       (1 failed)
+[S2]         detectada: la cadena de duración no se valida            (2 failed)
+[S2-inv]     detectada: la cadena exige desigualdad estricta          (1 failed)
+[S3]         detectada: los pesos no se acotan                       (10 failed)
+[S3-inv]     detectada: se acota el orden pero se prohíbe calibrar    (1 failed)
+[S3-dur]     detectada: la cadena de duración falta en _WEIGHT_CHAINS (2 failed)
+[S3-log]     detectada: unos pesos ajustados no se anuncian           (1 failed)
+[S3-log-inv] detectada: se anuncia en cada arranque                   (1 failed)
+[S4]         detectada: el margen puede ser cero                      (1 failed)
+[S4-inv]     detectada: el mínimo del margen sube a 2                 (1 failed)
+```
+
+### 12.4 Lo que la re-auditoría dejó mirado y no encontró
+
+- **Los privilegios de `0012`** se comprueban ejecutando contra `melora_ci`, con
+  negativos *y* positivos: que `melora_app` no pueda borrar ni reatribuir un
+  expediente, y que sí pueda marcar uno como resuelto. Es lo que faltaba en la
+  primera versión de esas pruebas (CR-11).
+- **El coste de la prueba de saturación.** Levanta `min(32, cpu+4) × 2` hilos en
+  un pool propio del proveedor y los libera al salir. Es un pico acotado y
+  liberado, no una fuga; y por debajo de ese número la prueba no demuestra nada,
+  que es cómo nació.
+- **`scripts/resolve_real_tracks.py`** imprime texto que viene del proveedor.
+  Los caracteres de control ya se eliminan en el límite (`_text` filtra toda la
+  categoría Unicode `C`), así que una secuencia ANSI en el nombre de un artista
+  no llega a la terminal. El saneado está en el sitio correcto: el adaptador.
+
+### 12.5 S5: la deduplicación se quedaba con la copia más pobre
+
+Encontrado **repitiendo la ejecución real de §11** después de corregir S1, y es
+una regresión mía de CR-3. Lo que apareció:
+
+```
+'Bohemian Rhapsody' — Queen     PREGUNTA  75   («duración desconocida en algún lado»)
+"Don't Stop Me Now" — Queen     PREGUNTA  75   («duración desconocida en algún lado»)
+```
+
+Las tres fáciles resolvían solas con 100 de 100 en §11. Dos dejaron de hacerlo.
+
+La causa no es el proveedor. El estante `top` devuelve **los mismos `video_id`**
+sin duración y sin álbum:
+
+```
+top:    BSTsnWoslP4  dur=None  album=None                    'Bohemian Rhapsody'
+songs:  BSTsnWoslP4  dur=355   album='A Night At The Opera'   'Bohemian Rhapsody'
+```
+
+La etapa A corre primero y `_absorb` se quedaba con la primera aparición, así
+que el candidato canónico era el empobrecido: la duración puntuaba 0 y degradaba
+la banda a Media. El estante que añadí para **mejorar** el recall estaba
+estropeando el camino principal.
+
+**La corrección no es «quedarse con la última».** Es fusionar rellenando solo
+ausencias -- lo que una aparición ya dijo no se reescribe, o el resultado
+volvería a depender del orden de las etapas, que es el problema del baseline que
+§7.2 documenta -- y **volver a pasar los filtros duros sobre la fila fusionada**.
+Esto último no es un detalle: una fila sin duración pasa el filtro de §13.1 por
+vacuidad, y si el veredicto se congelara en esa primera aparición, completar los
+datos habría cambiado un fallo de precisión por un agujero.
+
+Verificado con cuatro mutaciones, una por cada forma de equivocarse:
+
+```
+[S5-no-fusiona]    detectada: la primera aparicion gana, como antes          (2 failed)
+[S5-sobrescribe]   detectada: la ultima aparicion gana                       (1 failed)
+[S5-sin-refiltrar] detectada: el veredicto se congela en la primera fila     (1 failed)
+[S5-disponible]    detectada: un no-disponible declarado despues se ignora   (1 failed)
+```
+
+Y la ejecución real repetida después de la corrección, que además mejora sobre
+§11: `Smells Like Teen Spirit` ya no elige la *Devonshire Mix*, porque la
+grabación de `Nevermind` recupera su duración y su álbum y gana limpiamente.
+
+```
+'Bohemian Rhapsody' — Queen            RESUELTO  banda high, score 100
+"Don't Stop Me Now" — Queen            RESUELTO  banda high, score 100
+'Smells Like Teen Spirit' — Nirvana    RESUELTO  banda high, score 100
+'...No Existe... 12345' — '...98765'   NO_CANDIDATES
+'Bohemian Rhapsody (Live Aid)' — Queen NO_CANDIDATES
+```
+
+### 12.6 Por qué la batería no podía ver S5
+
+El doble del proveedor devolvía filas **completas en todos los estantes**, y esa
+era exactamente la diferencia que importaba. Una prueba no encuentra lo que su
+doble no sabe imitar, y el doble imitaba un proveedor más amable que el real.
+
+Es la segunda vez en M11 que el mismo doble oculta un problema: CR-8 fue que
+todos los estantes salían de la misma lista, así que la prueba de la fusión de
+etapas no probaba nada. Las dos veces, lo que lo destapó fue **ejecutar contra
+YouTube Music de verdad**, y es la razón por la que `scripts/resolve_real_tracks.py`
+existe aunque sus resultados no se puedan afirmar.
+
+### 12.7 Estado al cerrar la re-auditoría
+
+- `1186 passed, 3 skipped` contra `melora_ci`.
+- Las cinco correcciones verificadas por mutación: 15 mutaciones, todas
+  detectadas, en los dos sentidos (quitar la guarda y apretarla de más).
+- S2, S3 y S4 comprobados **dentro del contenedor**, no solo en el host: las
+  tres configuraciones hostiles impiden cargar los ajustes (AT-9).
+- Imagen reconstruida, API arranca y responde, esquema en
+  `0012_matching_privileges`.
+
+### 12.8 Y van catorce
+
+S1 y S5 son el caso más claro de la serie: **la corrección de un hallazgo abrió
+otros dos**. Añadir el estante sin filtro era correcto y sigue siéndolo. Lo que
+falló fue no volver a mirar qué dependía de las suposiciones que acababa de
+romper, y eran dos:
+
+- «estante de vídeos» y «es un vídeo» eran lo mismo (S1),
+- las filas de cualquier estante traen los mismos campos (S5).
+
+Las dos eran ciertas hasta que añadí un estante que devuelve vídeos mezclados
+con canciones y con menos metadatos, y ninguna estaba escrita en ningún sitio
+donde se pudiera comprobar: vivían en código que no toqué.
+
+La lección operativa, que es nueva: **cuando una corrección añade una fuente de
+datos, hay que volver a mirar a todo lo que consume esa fuente**, no solo a lo
+que se editó. Y hay que volver a ejecutar contra el proveedor real, porque el
+doble imita un proveedor más amable que el de verdad.

@@ -698,6 +698,24 @@ MATCHING_DURATION_SAME_TAG_SECONDS_ENV = (
 )
 MATCHING_RUNNER_UP_MARGIN_ENV = f"{_ENV_PREFIX}MATCHING_RUNNER_UP_MARGIN"
 
+#: Pesos del mismo componente ordenados de menos evidencia a más. Lo que no
+#: puede pasar es que una coincidencia parcial sume como la verificada: es la
+#: otra mitad de la comparación que protege `_MATCHING_BAND_FLOOR` (S3).
+_WEIGHT_CHAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("artista", ("artists_secondary", "artists_primary", "artists_full")),
+    ("título", ("title_core_prefix", "title_core_exact")),
+    ("álbum", ("album_absent", "album_match")),
+    (
+        "duración",
+        (
+            "duration_within_15s",
+            "duration_within_10s",
+            "duration_within_5s",
+            "duration_within_2s",
+        ),
+    ),
+)
+
 #: Suelo del corte de banda Alta. No es un número elegido con datos -- no los
 #: hay --, es el reconocimiento de que por debajo de esto la banda deja de
 #: significar «estoy seguro» y la invariante 2 se queda sin contenido.
@@ -775,30 +793,52 @@ def load_matching_settings() -> "MatchingSettings":
             "aceptarán álbumes sin comprobar el artista."
         )
 
+    # La cadena tiene que ser monótona (hallazgo S2). `exact_s` es el único
+    # umbral que decide la degradación «la duración no coincide con exactitud»,
+    # y era configurable con `minimum=0` y sin techo: ponerlo por encima de
+    # `tolerated_s` la eliminaba **por completo**, y entonces todo lo que pasaba
+    # el filtro duro pasaba además sin degradar, es decir en banda Alta y
+    # asociado solo.
+    #
+    # Es el mismo pie de rastrillo que M11-8, puesto el día que se quitó el
+    # anterior. Y `same_version_tag_s` por debajo de `tolerated_s` invertía la
+    # excepción de §13.1: los candidatos que *comparten* etiqueta sustantiva
+    # acababan con un límite más estricto que los que no la comparten.
+    exact_s = parse_int_env(
+        MATCHING_DURATION_EXACT_SECONDS_ENV,
+        _optional(MATCHING_DURATION_EXACT_SECONDS_ENV, str(defaults.duration.exact_s)),
+        minimum=0,
+    )
+    same_version_tag_s = parse_int_env(
+        MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+        _optional(
+            MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+            str(defaults.duration.same_version_tag_s),
+        ),
+        minimum=0,
+    )
+    if not exact_s <= tolerated <= same_version_tag_s:
+        raise ConfigurationError(
+            "los umbrales de duración tienen que ir de menor a mayor: "
+            f"{MATCHING_DURATION_EXACT_SECONDS_ENV}={exact_s} <= "
+            f"{MATCHING_DURATION_TOLERATED_SECONDS_ENV}={tolerated} <= "
+            f"{MATCHING_DURATION_SAME_TAG_SECONDS_ENV}={same_version_tag_s}."
+        )
+
     return MatchingSettings(
         duration=DurationThresholds(
-            exact_s=parse_int_env(
-                MATCHING_DURATION_EXACT_SECONDS_ENV,
-                _optional(
-                    MATCHING_DURATION_EXACT_SECONDS_ENV, str(defaults.duration.exact_s)
-                ),
-                minimum=0,
-            ),
+            exact_s=exact_s,
             tolerated_s=tolerated,
-            same_version_tag_s=parse_int_env(
-                MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
-                _optional(
-                    MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
-                    str(defaults.duration.same_version_tag_s),
-                ),
-                minimum=0,
-            ),
+            same_version_tag_s=same_version_tag_s,
         ),
         weights=_score_weights(defaults.weights),
+        # `minimum=1`, no 0 (hallazgo S4): con el margen en cero, un punto de
+        # ventaja cuenta como «gana con claridad» y la guarda del empate entre
+        # un estudio y un directo deja de preguntar.
         runner_up_margin=parse_int_env(
             MATCHING_RUNNER_UP_MARGIN_ENV,
             _optional(MATCHING_RUNNER_UP_MARGIN_ENV, str(defaults.runner_up_margin)),
-            minimum=0,
+            minimum=1,
         ),
         bands=BandThresholds(high_min=high_min, medium_min=medium_min),
         keep_candidates=parse_int_env(
@@ -852,7 +892,71 @@ def _score_weights(defaults: "ScoreWeights") -> "ScoreWeights":
                 f"entero (llegó {type(value).__name__})."
             )
 
-    return dataclasses.replace(defaults, **overrides)
+    weights = dataclasses.replace(defaults, **overrides)
+    _refuse_weights_that_outrun_the_band_floor(weights)
+    _announce_adjusted_weights(overrides)
+    return weights
+
+
+def _refuse_weights_that_outrun_the_band_floor(weights: "ScoreWeights") -> None:
+    """Que la evidencia parcial no pueda puntuar como la verificada.
+
+    El suelo de `MATCHING_BAND_HIGH_MIN` (M11-8) protege un lado de la
+    comparación `total >= high_min`. Los pesos son **el otro lado**, así que
+    inflar uno tiene el mismo efecto que bajar el corte, y el suelo no lo veía
+    (hallazgo S3).
+
+    Lo barato era `artists_secondary`: con 20 -- que no es un valor hostil, el
+    defecto es 10 y `artists_primary` es 18 -- un candidato acreditado **solo al
+    artista invitado, no al principal** pasaba de 75/Media a 85/Alta y se
+    asociaba solo a la pool compartida. Una calibración plausible cruzaba el
+    umbral en silencio.
+
+    No se acota cada peso, que sería calibrar desde aquí: se acota **el orden**.
+    Una coincidencia parcial tiene que valer menos que la completa del mismo
+    componente, y las penalizaciones tienen que penalizar.
+    """
+    if weights.version_tags_conflict >= 0:
+        raise ConfigurationError(
+            f"{MATCHING_SCORE_WEIGHTS_ENV}: `version_tags_conflict` "
+            f"({weights.version_tags_conflict}) tiene que ser negativo. Es la "
+            "penalización por desacuerdo de versión; en positivo premia que un "
+            "directo no sea el estudio que se pidió."
+        )
+    if weights.explicitness_conflict > 0:
+        raise ConfigurationError(
+            f"{MATCHING_SCORE_WEIGHTS_ENV}: `explicitness_conflict` "
+            f"({weights.explicitness_conflict}) no puede ser positivo: es una "
+            "penalización."
+        )
+    for componente, nombres in _WEIGHT_CHAINS:
+        for menor, mayor in zip(nombres, nombres[1:]):
+            if getattr(weights, menor) >= getattr(weights, mayor):
+                raise ConfigurationError(
+                    f"{MATCHING_SCORE_WEIGHTS_ENV}: `{menor}` "
+                    f"({getattr(weights, menor)}) tiene que valer menos que "
+                    f"`{mayor}` ({getattr(weights, mayor)}). Son el mismo "
+                    f"componente ({componente}) con menos evidencia: si puntúan "
+                    "igual, una coincidencia parcial asciende a banda Alta como "
+                    "si estuviera verificada, y la pool de audio es compartida "
+                    "(D-03)."
+                )
+
+
+def _announce_adjusted_weights(overrides: dict[str, int]) -> None:
+    """Dejar rastro de que el score no es el de código.
+
+    Mismo motivo que los avisos de `baseline_mode`: una instancia que puntúa
+    distinto y no lo dice al arrancar es indistinguible de una normal una vez
+    que el proceso corre, y ahí es donde una calibración olvidada deja de ser un
+    experimento y pasa a ser un sesgo permanente.
+    """
+    logging.getLogger(__name__).warning(
+        "PESOS DEL SCORE AJUSTADOS por %s: %s. El score, y por tanto las bandas "
+        "de confianza, no son los de código.",
+        MATCHING_SCORE_WEIGHTS_ENV,
+        ", ".join(f"{name}={value}" for name, value in sorted(overrides.items())),
+    )
 
 
 def _flag(name: str, *, default: bool) -> bool:

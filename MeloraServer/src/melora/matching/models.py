@@ -55,8 +55,14 @@ class Stage(StrEnum):
     """
 
     SEARCH = "search"
-    #: El estante de videos (etapa C). Separado del de canciones porque 13.2
-    #: exige degradar sus candidatos, y para eso hay que poder distinguirlos.
+    #: El estante de videos (etapa C). Se distingue del de canciones para
+    #: poder contarlo aparte en 15.5: es la etapa que mas candidatos malos
+    #: aporta, y saber cuantos resultados vienen de ahi dice si merece la pena.
+    #:
+    #: **No decide la degradacion de 13.2**, y suponer que si fue el hallazgo
+    #: S1: la etapa A es la busqueda sin filtro y devuelve videos mezclados
+    #: con canciones, asi que el estante no dice que es el candidato.
+    #: `video_type` si lo dice, y es quien la decide (`scoring.band_of`).
     VIDEO_SEARCH = "video_search"
     ALBUM_RESCUE = "album_rescue"
 

@@ -4,11 +4,22 @@ ADR-0002 §2.1 y §5. Traduce las respuestas de la biblioteca al modelo de
 `catalog.py` y sus fallos a los tipos de `errors.py`. Fuera de este módulo,
 Melora no sabe que YouTube Music existe.
 
-**Por qué cada llamada va a un hilo.** `ytmusicapi` es síncrona y hace peticiones
-HTTP bloqueantes. Llamarla desde una corrutina congelaría el bucle de eventos del
-proceso `api` entero -- no solo esta petición: *todas*, incluido el *healthcheck*.
-Así que cada llamada va por `asyncio.to_thread`. No es un detalle de estilo: es
-la diferencia entre una búsqueda lenta y un servidor caído.
+**Por qué cada llamada va a un hilo, y por qué no al de todos.** `ytmusicapi` es
+síncrona y hace peticiones HTTP bloqueantes. Llamarla desde una corrutina
+congelaría el bucle de eventos del proceso `api` entero -- no solo esta
+petición: *todas*, incluido el *healthcheck*.
+
+Pero el hilo **no** puede ser `asyncio.to_thread`, que es lo que hacía esto al
+principio (hallazgo M11-3 de la auditoría). `to_thread` usa el ejecutor por
+defecto del bucle, y ese ejecutor es compartido: ahí corre también el hasheo de
+contraseñas. Medido saturando `min(32, cpu + 4)` hilos con búsquedas colgadas,
+el login dejaba de responder -- una denegación de servicio sobre la
+autenticación provocada por un proveedor externo lento, sin que nadie atacara
+nada.
+
+Así que cada llamada va por un `ThreadPoolExecutor` **propio** de esta instancia,
+con un semáforo que limita la concurrencia y un `wait_for` que corta las que no
+vuelven. Lo que se degrada cuando YouTube Music va mal es YouTube Music.
 
 **Por qué la traducción es tan desconfiada.** `ytmusicapi` reconstruye una API
 interna por ingeniería inversa (ADR-0002 §2: «API interna frágil»). Un campo

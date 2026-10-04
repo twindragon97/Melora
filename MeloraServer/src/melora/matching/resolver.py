@@ -32,6 +32,7 @@ devuelven.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Awaitable
 from typing import TypeVar
@@ -156,36 +157,55 @@ async def _gather(
     deducirlo de la bandera de configuración fue el hallazgo CR-2.
     """
     query = _query(target)
-    seen: dict[str, tuple[CandidateTrack, Stage]] = {}
-    discarded: dict[str, DiscardedCandidate] = {}
+    # Una fila por vídeo, **la mejor conocida**, y la etapa que lo trajo primero.
+    #
+    # Indexado por vídeo y no una lista (hallazgo CR-13): las mismas filas
+    # vuelven en varias etapas, y antes se añadían otra vez. Medido: 7
+    # candidatos malos producían 12 entradas descartadas. `store.save`
+    # deduplicaba al escribir, así que la base quedaba bien, pero el expediente
+    # que M12 va a enseñar llevaba repetidos y los contadores de §15.5
+    # contarían doble.
+    rows: dict[str, CandidateTrack] = {}
+    stages: dict[str, Stage] = {}
     songs_returned_rows = False
 
     def _absorb(candidates: tuple[CandidateTrack, ...], stage: Stage) -> None:
         for candidate in candidates:
-            if candidate.video_id in seen:
+            known = rows.get(candidate.video_id)
+            if known is None:
+                rows[candidate.video_id] = candidate
+                stages[candidate.video_id] = stage
                 continue
-            verdict = hard_filter(target, candidate, settings)
+            # **Fusionar, no quedarse con la primera** (hallazgo S5). El estante
+            # `top` devuelve los mismos vídeos sin duración y sin álbum, y como
+            # la etapa A corre primero, el candidato canónico era el
+            # empobrecido: la duración puntuaba 0 y degradaba la banda. Medido
+            # contra YouTube Music real, «Bohemian Rhapsody» dejó de resolver
+            # sola por esto.
+            rows[candidate.video_id] = _enrich(known, candidate)
+
+    def _judge() -> tuple[list[tuple[CandidateTrack, Stage]], list[DiscardedCandidate]]:
+        """Los filtros duros, una vez por vídeo y sobre la fila ya fusionada.
+
+        Se juzga aquí y no al absorber porque la fila puede mejorar después: un
+        candidato que pasaba el filtro de duración por vacuidad tiene que poder
+        fallarlo cuando otro estante trae la duración, y al revés.
+        """
+        passing: list[tuple[CandidateTrack, Stage]] = []
+        rejected: list[DiscardedCandidate] = []
+        for video_id, row in rows.items():
+            stage = stages[video_id]
+            verdict = hard_filter(target, row, settings)
             if verdict is None:
-                seen[candidate.video_id] = (candidate, stage)
-                # Un vídeo que pasa en una etapa deja de ser un descarte, aunque
-                # otra lo hubiera rechazado antes.
-                discarded.pop(candidate.video_id, None)
+                passing.append((row, stage))
             else:
-                # Indexado por vídeo, no una lista (hallazgo CR-13): las mismas
-                # filas vuelven en varias etapas, y antes se añadían otra vez.
-                # Medido: 7 candidatos malos producían 12 entradas descartadas.
-                # `store.save` deduplicaba al escribir, así que la base quedaba
-                # bien, pero el expediente que M12 va a enseñar llevaba
-                # repetidos y los contadores de §15.5 contarían doble.
-                #
-                # Lo que deduplica es **el diccionario**. Hubo aquí una guarda
-                # `not in discarded` que parecía hacerlo y no hacía nada: la
-                # prueba de mutación la quitó y no falló ni una prueba, porque
-                # asignar dos veces la misma clave ya deja una entrada.
                 reason, detail = verdict
-                discarded[candidate.video_id] = DiscardedCandidate(
-                    candidate=candidate, reason=reason, stage=stage, detail=detail
+                rejected.append(
+                    DiscardedCandidate(
+                        candidate=row, reason=reason, stage=stage, detail=detail
+                    )
                 )
+        return passing, rejected
 
     if query:
         # Etapas A y B, **las dos siempre**, y se fusionan (§4.3). El baseline
@@ -229,17 +249,57 @@ async def _gather(
                 Stage.VIDEO_SEARCH,
             )
 
+    passing, rejected = _judge()
+
     # Etapa E: solo si las anteriores no dieron nada, como en el baseline. Es un
     # **último recurso**, no una fuente más: cuesta dos llamadas y es la ruta
     # históricamente más permisiva.
     album_was_verified = True
-    if not seen and target.album:  # noqa: SIM102 -- se lee mejor así
+    if not passing and target.album:  # noqa: SIM102 -- se lee mejor así
         album_candidates, album_was_verified = await _album_rescue(
             target, provider, settings
         )
         _absorb(album_candidates, Stage.ALBUM_RESCUE)
+        passing, rejected = _judge()
 
-    return list(seen.values()), list(discarded.values()), album_was_verified
+    return passing, rejected, album_was_verified
+
+
+#: Los campos de `CandidateTrack` que el proveedor puede no dar, y que por tanto
+#: un estante puede rellenar para otro.
+_OPTIONAL_FIELDS = (
+    "album_title",
+    "duration_s",
+    "explicit",
+    "available",
+    "video_type",
+    "track_number",
+)
+
+
+def _enrich(known: CandidateTrack, extra: CandidateTrack) -> CandidateTrack:
+    """La misma grabación vista por dos estantes, con los huecos rellenados.
+
+    Solo rellena **ausencias**. Lo que la primera aparición ya dijo no se
+    reescribe: un estante posterior puede traer más datos, no corregir los que
+    ya había, y dejar que los sobrescriba haría que el resultado dependiera del
+    orden de las etapas, que es exactamente lo que §7.2 señala como el problema
+    del baseline.
+
+    `available` entra en la misma regla, y conviene verlo: un `False` explícito
+    de un estante posterior **sí** se adopta, porque el valor anterior era
+    «el proveedor no se pronunció». Eso solo puede descartar candidatos, nunca
+    colar uno.
+    """
+    missing: dict[str, object] = {}
+    for field in _OPTIONAL_FIELDS:
+        if getattr(known, field) is None and getattr(extra, field) is not None:
+            missing[field] = getattr(extra, field)
+    if not known.artists and extra.artists:
+        missing["artists"] = extra.artists
+    if not missing:
+        return known
+    return dataclasses.replace(known, **missing)
 
 
 def _rank(
@@ -262,11 +322,11 @@ def _rank(
     for position, (candidate, stage) in enumerate(gathered):
         breakdown = score(target, candidate, settings)
         extra: tuple[str, ...] = ()
-        if stage is Stage.VIDEO_SEARCH:
-            # §13.2, degradación obligatoria: «candidato que venía de la
-            # búsqueda de vídeos». No era implementable mientras la etapa C no
-            # existía (CR-3).
-            extra = ("encontrado en el estante de vídeos, no en el de canciones",)
+        # La degradación por vídeo **ya no vive aquí**: la decide `band_of`
+        # mirando `video_type` del candidato. Mientras dependía del estante, el
+        # mismo vídeo se degradaba por uno y se asociaba solo por otro (S1). La
+        # etapa se sigue guardando, porque es información útil para las métricas
+        # de §15.5, pero no decide nada.
         if stage is Stage.ALBUM_RESCUE and not album_was_verified:
             # §13.2: la ruta de álbum **sin verificación** degrada siempre.
             #

@@ -615,20 +615,249 @@ async def test_el_estante_de_videos_solo_se_consulta_si_el_de_canciones_vino_vac
         "el estante de canciones devolvio filas: la etapa C no toca"
     )
     assert "search_tracks[videos]" in sin_canciones.calls
-    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert resultado.chosen is not None
+    assert resultado.chosen.stage is Stage.VIDEO_SEARCH
 
 
-async def test_un_candidato_del_estante_de_videos_no_se_asocia_solo() -> None:
-    """§13.2, degradación obligatoria: «candidato que venía de la búsqueda de
-    vídeos». No era implementable mientras la etapa C no existía (CR-3).
+async def test_un_video_no_se_asocia_solo_por_mucho_que_encaje() -> None:
+    """§13.2, degradación obligatoria.
+
+    El candidato encaja en **todo** -- título, artista, álbum, duración,
+    explicit -- y aun así se pregunta, porque no es el audio oficial. Es el
+    único caso en que la degradación no viene de un desacuerdo: viene de qué es
+    la grabación.
     """
-    proveedor = _FakeProvider(by_kind={SearchKind.VIDEOS: (_track(),)})
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.VIDEOS: (_track(video_type="MUSIC_VIDEO_TYPE_UGC"),)}
+    )
 
     resultado = await resolve(_target(album=None), proveedor)
 
     assert resultado.state is ResolutionState.NEEDS_CHOICE
     assert any(
-        "estante de vídeos" in d for d in resultado.alternatives[0].degradations
+        "no es el audio oficial" in d for d in resultado.alternatives[0].degradations
+    )
+
+
+async def test_el_mismo_video_degrada_igual_por_cualquier_estante() -> None:
+    """**Hallazgo S1**, y lo abrió mi propia corrección de CR-3.
+
+    Añadir el estante sin filtro fue lo correcto -- es el único con la tarjeta
+    *Top result* --, pero ese estante devuelve vídeos mezclados con canciones, y
+    la degradación de §13.2 miraba **el estante que trajo el candidato** en vez
+    de **qué era el candidato**. Así que la misma subida no oficial se degradaba
+    por el estante de vídeos y se asociaba **sola, en banda Alta**, por el
+    estante sin filtro.
+
+    Sin configurar nada y sin comprometer nada: bastaba con que YouTube Music lo
+    pusiera arriba, que es lo normal para cualquier tema con videoclip. Y la
+    pool de audio es compartida (D-03).
+
+    Medido antes de la corrección:
+
+        el MISMO video por el estante videos -> needs_choice  banda medium
+        el MISMO video por el estante top    -> resolved_auto  banda high
+    """
+    subida = _track(video_type="MUSIC_VIDEO_TYPE_UGC")
+
+    por_videos = await resolve(
+        _target(album=None), _FakeProvider(by_kind={SearchKind.VIDEOS: (subida,)})
+    )
+    por_top = await resolve(
+        _target(album=None), _FakeProvider(by_kind={SearchKind.TOP: (subida,)})
+    )
+
+    assert por_top.state is por_videos.state is ResolutionState.NEEDS_CHOICE
+    assert por_top.alternatives[0].band is por_videos.alternatives[0].band
+    assert por_top.alternatives[0].band is not Band.HIGH
+    assert (
+        por_top.alternatives[0].degradations == por_videos.alternatives[0].degradations
+    ), "la etapa no puede cambiar la explicación: el candidato es el mismo"
+
+
+async def test_un_videoclip_oficial_tampoco_es_el_audio_oficial() -> None:
+    """No solo las subidas de terceros: el videoclip del propio artista es otra
+    grabación -- suele llevar intro, outro o diálogo -- y la pool guarda **una**
+    por identidad canónica (ADR-0001). Si se asocia solo, todos los usuarios del
+    servidor se quedan con la versión del vídeo.
+    """
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (_track(video_type="MUSIC_VIDEO_TYPE_OMV"),)}
+    )
+
+    resultado = await resolve(_target(album=None), proveedor)
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+
+
+async def test_un_candidato_sin_tipo_declarado_no_se_degrada_por_eso() -> None:
+    """Control negativo. `video_type` es opcional en el contrato del proveedor
+    (`catalog.py`), y un `None` no es «es un vídeo»: es «no lo dijo». Degradarlo
+    ahí convertiría la degradación en universal y dejaría de significar nada.
+    """
+    proveedor = _FakeProvider(by_kind={SearchKind.SONGS: (_track(video_type=None),)})
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.chosen is not None
+    assert not any(
+        "audio oficial" in d for d in resultado.chosen.degradations
+    ), resultado.chosen.degradations
+
+
+async def test_la_fila_pobre_de_un_estante_se_completa_con_la_rica_del_otro() -> None:
+    """**Hallazgo S5**, medido contra YouTube Music real.
+
+    El estante `top` devuelve los mismos `video_id` **sin duración y sin
+    álbum**:
+
+        top:   BSTsnWoslP4  dur=None  album=None
+        songs: BSTsnWoslP4  dur=355   album='A Night At The Opera'
+
+    La etapa A corre primero y la deduplicación se quedaba con la primera
+    aparición, así que el candidato canónico era el empobrecido: la duración
+    puntuaba 0 y degradaba la banda. Medido: «Bohemian Rhapsody» dejó de
+    resolver sola y pasó a preguntar con 75, por una regresión que introduje
+    arreglando CR-3.
+
+    La batería no podía verlo porque este doble devolvía filas completas en
+    todos los estantes. Ahora imita al proveedor de verdad.
+    """
+    pobre = _track(duration_s=None, album_title=None, explicit=None)
+    rica = _track()
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (pobre,), SearchKind.SONGS: (rica,)}
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO, resultado.state
+    elegido = resultado.chosen
+    assert elegido is not None
+    assert elegido.band is Band.HIGH
+    assert elegido.candidate.duration_s == 303, "no se completó la duración"
+    assert elegido.candidate.album_title == "Revival", "no se completó el álbum"
+    assert not elegido.degradations, elegido.degradations
+
+
+async def test_la_fusion_vuelve_a_pasar_los_filtros_duros() -> None:
+    """Completar sin re-filtrar sería cambiar un fallo de precisión por un
+    agujero.
+
+    La fila del estante `top` no trae duración, así que pasa el filtro de §13.1
+    **por vacuidad**. Cuando el estante de canciones trae los 600 s reales, el
+    candidato tiene que caer: es otra grabación, y la pool de audio es
+    compartida (D-03).
+    """
+    pobre = _track(duration_s=None)
+    larga = _track(duration_s=600)
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (pobre,), SearchKind.SONGS: (larga,)}
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert [d.reason for d in resultado.discarded] == [
+        DiscardReason.DURATION_OUT_OF_RANGE
+    ]
+
+
+async def test_un_descartado_que_mejora_en_otro_estante_deja_de_estar_descartado() -> None:
+    """La misma regla por el otro lado, y en el orden contrario.
+
+    La etapa A trae la grabación con una duración que la descarta; la B trae la
+    misma con la buena. El veredicto se decide **sobre la fila final**, no sobre
+    la aparición que llegó antes, así que el candidato se recupera. Con el
+    veredicto congelado en la primera absorción, el orden de los estantes
+    decidía el resultado.
+    """
+    proveedor = _FakeProvider(
+        by_kind={
+            SearchKind.TOP: (_track(duration_s=600),),
+            SearchKind.SONGS: (_track(duration_s=600),),
+        }
+    )
+    descartado = await resolve(_target(), proveedor)
+    assert descartado.state is ResolutionState.NO_CANDIDATES, "preparacion del caso"
+
+    # Y ahora la fila pobre primero, que es el orden real del proveedor.
+    recuperado = await resolve(
+        _target(),
+        _FakeProvider(
+            by_kind={
+                SearchKind.TOP: (_track(duration_s=None, album_title=None),),
+                SearchKind.SONGS: (_track(),),
+            }
+        ),
+    )
+
+    assert recuperado.state is ResolutionState.RESOLVED_AUTO
+    assert not recuperado.discarded, "quedo un descarte de una fila superada"
+
+
+async def test_la_fusion_no_reescribe_lo_que_la_primera_aparicion_ya_dijo() -> None:
+    """Rellena ausencias, no corrige valores.
+
+    Si un estante posterior pudiera sobrescribir, el resultado dependería del
+    orden de las etapas -- que es exactamente lo que §7.2 señala como el
+    problema del baseline, y lo que `_sort_key` existe para quitar.
+    """
+    proveedor = _FakeProvider(
+        by_kind={
+            SearchKind.TOP: (_track(duration_s=303, album_title="Revival"),),
+            SearchKind.SONGS: (_track(duration_s=305, album_title="Otro Disco"),),
+        }
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.chosen is not None
+    assert resultado.chosen.candidate.duration_s == 303
+    assert resultado.chosen.candidate.album_title == "Revival"
+
+
+async def test_un_no_disponible_declarado_despues_si_cuenta() -> None:
+    """La excepción de la regla anterior, y es segura en un solo sentido.
+
+    `available=None` significa «el proveedor no se pronunció» (D-108), así que un
+    `False` explícito de otro estante no está corrigiendo un valor: está
+    rellenando una ausencia. Y solo puede descartar candidatos, nunca colar uno.
+    """
+    proveedor = _FakeProvider(
+        by_kind={
+            SearchKind.TOP: (_track(available=None),),
+            SearchKind.SONGS: (_track(available=False),),
+        }
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert [d.reason for d in resultado.discarded] == [DiscardReason.UNAVAILABLE]
+
+
+def test_la_fusion_cubre_todos_los_campos_opcionales_del_candidato() -> None:
+    """Que añadir un campo al contrato del proveedor no lo deje sin fusionar.
+
+    `_OPTIONAL_FIELDS` es una lista escrita a mano, y lo es a propósito: es
+    explícita y se lee. El precio es que un campo nuevo en `CandidateTrack`
+    no entraría solo, y el síntoma sería el de S5 otra vez -- la copia pobre
+    gana en ese campo -- sin nada que lo delate. Esto es lo que lo delata.
+    """
+    import dataclasses
+
+    from melora.matching.resolver import _OPTIONAL_FIELDS
+
+    opcionales = {
+        campo.name
+        for campo in dataclasses.fields(CandidateTrack)
+        if campo.default is None
+    }
+
+    assert opcionales == set(_OPTIONAL_FIELDS), (
+        "hay campos que el proveedor puede omitir y la fusion no rellena: "
+        f"{sorted(opcionales - set(_OPTIONAL_FIELDS))}"
     )
 
 
