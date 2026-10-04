@@ -432,6 +432,66 @@ async def test_el_indice_unico_lo_impone_la_base_y_no_solo_el_codigo(
     assert excinfo.value.orig.sqlstate == _UNIQUE_VIOLATION
 
 
+async def test_el_expediente_entero_se_escribe_con_el_rol_de_la_aplicacion(
+    test_db_env: Settings,
+) -> None:
+    """**CR-11**: todas las escrituras de estas pruebas iban como propietario.
+
+    Las pruebas de privilegios comprobaban bien los **negativos** -- que la
+    aplicación no puede borrar ni reatribuir --, pero ninguna escritura real
+    pasaba por `melora_app`, que es el rol que resuelve en producción. Si le
+    faltara `INSERT` sobre `match_candidate`, o el `ON CONFLICT DO UPDATE` de
+    `track_recording` perdiera su `UPDATE`, la batería seguiría verde y el fallo
+    aparecería al desplegar.
+
+    Es un doble que no ejercita el camino real, al nivel del rol.
+    """
+    track_id = await _a_track(test_db_env)
+    resolution = Resolution(
+        state=ResolutionState.RESOLVED_AUTO,
+        chosen=_scored("eeeeeeeeeee"),
+        alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+        discarded=(
+            DiscardedCandidate(
+                candidate=_candidate("bbbbbbbbbbb", title="Walk On Water (Karaoke)"),
+                reason=DiscardReason.NEGATIVE_KEYWORD,
+                stage=Stage.SEARCH,
+                detail="karaoke",
+            ),
+        ),
+        resolved_by_stage=Stage.SEARCH,
+    )
+
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            resolution_id = await store.save(connection, _target(), resolution)
+            await store.record_confirmed_match(
+                connection,
+                track_id=track_id,
+                video_id="eeeeeeeeeee",
+                confidence="matched_auto",
+                resolution_id=resolution_id,
+            )
+            # Y la corrección, que es la que necesita el `UPDATE` del
+            # `ON CONFLICT`: sin él, esto fallaría por privilegio.
+            await store.record_confirmed_match(
+                connection,
+                track_id=track_id,
+                video_id="aaaaaaaaaaa",
+                confidence="matched_manual",
+                resolution_id=resolution_id,
+            )
+    finally:
+        await engine.dispose()
+
+    assert len(await _rows(test_db_env, "SELECT 1 FROM match_candidate")) == 3
+    (mapeo,) = await _rows(
+        test_db_env, "SELECT video_id, confidence FROM track_recording"
+    )
+    assert mapeo == {"video_id": "aaaaaaaaaaa", "confidence": "matched_manual"}
+
+
 # --- Privilegios (auditoría de seguridad de M11) -----------------------------
 
 
@@ -490,7 +550,15 @@ async def test_la_aplicacion_si_puede_marcar_un_expediente_como_resuelto(
     Sin ella, lo de arriba se cumpliría habiéndole quitado a M12 lo que va a
     necesitar para marcar una tarea como resuelta o descartada.
     """
-    await _save(test_db_env, Resolution(state=ResolutionState.NEEDS_CHOICE))
+    # Con una alternativa: un `needs_choice` sin nada que elegir ya no se puede
+    # construir (CR-12), y esta prueba lo construia asi.
+    await _save(
+        test_db_env,
+        Resolution(
+            state=ResolutionState.NEEDS_CHOICE,
+            alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+        ),
+    )
 
     await _execute(
         test_db_env.app_database_url,
@@ -537,7 +605,10 @@ async def test_leer_un_expediente_exige_decir_de_quien_es(
             resolution_id = await store.save(
                 connection,
                 _target(),
-                Resolution(state=ResolutionState.NEEDS_CHOICE),
+                Resolution(
+                    state=ResolutionState.NEEDS_CHOICE,
+                    alternatives=(_scored("aaaaaaaaaaa", Band.MEDIUM),),
+                ),
                 requested_by_user_id=None,
             )
         async with engine.connect() as connection:

@@ -19,7 +19,28 @@ Melora no reproduce.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
+
+
+class SearchKind(StrEnum):
+    """Qué estante del proveedor se consulta (`matching-baseline.md` §3.2).
+
+    No son tres búsquedas distintas: es la misma consulta contra estanterías
+    distintas, y devuelven cosas distintas.
+
+    - `TOP`: sin filtro. Es la **única** que incluye la tarjeta *Top result*, y
+      el baseline la documenta como hallazgo empírico que merece conservarse:
+      a veces resuelve pistas que el estante de canciones **omite por
+      completo**.
+    - `SONGS`: el estante de canciones. El caso normal.
+    - `VIDEOS`: vídeos. Último recurso antes de la ruta de álbum, y sus
+      candidatos degradan la banda (§13.2).
+    """
+
+    TOP = "top"
+    SONGS = "songs"
+    VIDEOS = "videos"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,8 +127,14 @@ class MusicCatalogProvider(Protocol):
     que la invariante 3 prohíbe.
     """
 
-    async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
-        """Candidatos de canción para una consulta de texto libre."""
+    async def search_tracks(
+        self,
+        query: str,
+        *,
+        limit: int,
+        kind: SearchKind = SearchKind.SONGS,
+    ) -> tuple[CandidateTrack, ...]:
+        """Candidatos para una consulta de texto libre, de un estante concreto."""
         ...
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:

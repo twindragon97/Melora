@@ -119,6 +119,18 @@ services:
       MELORA_MATCHING_BAND_HIGH_MIN: ${MELORA_MATCHING_BAND_HIGH_MIN:-}
       MELORA_MATCHING_BAND_MEDIUM_MIN: ${MELORA_MATCHING_BAND_MEDIUM_MIN:-}
       MELORA_MATCHING_KEEP_CANDIDATES: ${MELORA_MATCHING_KEEP_CANDIDATES:-}
+      # Los que faltaban (CR-4): la invariante 5 y el plan de M11 listan los
+      # **pesos del score** y la excepción del umbral de duración entre lo que
+      # tiene que ser configuración, y no lo eran. Calibrarlos cuando llegue el
+      # corpus habría exigido tocar código y reconstruir la imagen, que es justo
+      # lo que §15.4 necesita no hacer.
+      MELORA_MATCHING_DURATION_EXACT_SECONDS: ${MELORA_MATCHING_DURATION_EXACT_SECONDS:-}
+      MELORA_MATCHING_DURATION_SAME_TAG_SECONDS: ${MELORA_MATCHING_DURATION_SAME_TAG_SECONDS:-}
+      MELORA_MATCHING_RUNNER_UP_MARGIN: ${MELORA_MATCHING_RUNNER_UP_MARGIN:-}
+      # Los siete pesos en un JSON parcial, no en siete variables: así se mueve
+      # uno sin repetir los otros seis, y `docker-compose.yml` no se convierte
+      # en una hoja de cálculo. Ejemplo: '{"artists_full": 30}'
+      MELORA_MATCHING_SCORE_WEIGHTS: ${MELORA_MATCHING_SCORE_WEIGHTS:-}
       # Las dos marchas atrás de D-60: `BASELINE_MODE` apaga todos los añadidos
       # de Melora y `VERIFY_ALBUM_RESCUE` devuelve la etapa E a su forma
       # original. Existen para poder **comparar** cuando haya corpus; sin ellas,

@@ -55,6 +55,9 @@ class Stage(StrEnum):
     """
 
     SEARCH = "search"
+    #: El estante de videos (etapa C). Separado del de canciones porque 13.2
+    #: exige degradar sus candidatos, y para eso hay que poder distinguirlos.
+    VIDEO_SEARCH = "video_search"
     ALBUM_RESCUE = "album_rescue"
 
 
@@ -192,13 +195,36 @@ class Resolution:
     failure_kind: str | None = None
 
     def __post_init__(self) -> None:
+        # Las cuatro condiciones, y no dos (hallazgo CR-12). Seguían siendo
+        # construibles un `resolved_auto` **sin** elegido -- que `store.save`
+        # escribiría como un expediente resuelto sin ninguna fila de candidato,
+        # dejando la invariante 4 sin nada que reproducir --, un `needs_choice`
+        # sin alternativas que enseñar, y un `failure_kind` en un estado que no
+        # es un fallo, que la base sí prohíbe (`0011`) y el modelo no.
         if self.chosen is not None and self.state is not ResolutionState.RESOLVED_AUTO:
             raise ValueError(
                 "solo un resultado `resolved_auto` puede llevar candidato elegido: "
                 f"llegó {self.state}"
             )
+        if self.state is ResolutionState.RESOLVED_AUTO and self.chosen is None:
+            raise ValueError(
+                "un `resolved_auto` sin candidato elegido no significa nada: no hay "
+                "decisión que reproducir (invariante 4)"
+            )
         if self.chosen is not None and self.chosen.band is not Band.HIGH:
             raise ValueError(
                 "invariante 2: no se asocia automáticamente fuera de banda Alta, "
                 f"y este venía en {self.chosen.band}"
+            )
+        if self.state is ResolutionState.NEEDS_CHOICE and not self.alternatives:
+            raise ValueError(
+                "un `needs_choice` sin alternativas no da nada que elegir: si no "
+                "hay candidatos, el estado es `no_candidates`"
+            )
+        if self.failure_kind is not None and self.state is not (
+            ResolutionState.TRANSIENT_FAILURE
+        ):
+            raise ValueError(
+                "`failure_kind` solo tiene sentido en un fallo transitorio: llegó "
+                f"en {self.state}"
             )

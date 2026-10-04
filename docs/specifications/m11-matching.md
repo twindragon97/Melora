@@ -282,3 +282,48 @@ debe.
 
 Es el mismo patrón por undécima vez, y esta vez dentro de la prueba escrita para
 arreglar un fallo de seguridad.
+
+---
+
+## 10. La revisión de código: BLOCK, y la divergencia que yo mismo negué (2026-10-04)
+
+También **BLOCK**. Los dos bloqueantes son la misma familia: *la verificación de
+artista desaparece cuando el objetivo no trae artistas, y nada lo degrada*.
+
+| # | Qué se pudo hacer de verdad | Estado |
+|---|---|---|
+| **CR-1** | Con un objetivo **sin artistas**, el filtro duro se satisface por vacuidad (§5.4, correcto) y el score máximo alcanzable es `30+0+25+10+10+0+5 = 80`, que es **exactamente** `high_min`. Medido: una grabación de «Karaoke Allstars Tribute Group» se asociaba **sola**, en banda Alta, con cero degradaciones. Y mi comentario afirmaba que ese candidato «difícilmente llega a banda Alta» | Cerrado: `band_of` degrada cuando el componente de artista es 0 |
+| **CR-2** | `_pick_album` verificaba solo `if verify_album_rescue and target_artists`, y la degradación de `_rank` miraba **la bandera** en vez de si la verificación ocurrió. Con un objetivo sin artistas, un álbum de tributo homónimo se aceptaba por título solo y resolvía en banda Alta -- por la vía que D-108 declaraba endurecida | Cerrado: la degradación depende del hecho, no de la bandera |
+| **CR-3** | **La fusión de etapas no existía, y el docstring la presentaba como la diferencia nº1 con Downtify.** `_gather` cortocircuitaba igual (`if not seen`), y las dos llamadas eran el mismo estante (`filter="songs"`) con distinto límite: faltaban la etapa **A** (sin filtro, la única con la tarjeta *Top result*) y la **C** (vídeos) -- lo que además hacía inimplementable la degradación de §13.2 para candidatos del estante de vídeos | Cerrado: las cuatro etapas, fusionadas |
+| **CR-4** | Los **pesos del score** no eran configuración, pese a que la invariante 5 los lista. Tampoco `same_version_tag_s` («su excepción», §13.1), `exact_s` ni `runner_up_margin` | Cerrado: un JSON parcial para los pesos, y variables para el resto |
+| **CR-6** | `ARTIST_MISMATCH` y `NO_VIDEO_ID` **no aparecían en ninguna prueba**. La mitad «artista» de la invariante 1 estaba cubierta solo de refilón | Cerrado: pruebas directas |
+| **CR-7** | La prueba de la invariante 4 tenía su aserción clave vacía: `sum(partes) >= total` se cumple con el cálculo roto, porque la suma real es 105 y el recorte deja 100 | Cerrado: desglose componente a componente |
+| **CR-8, CR-9, CR-10, CR-12, CR-13, CR-14, CR-16, CR-18, CR-19, CR-20** | Nombres que prometían más de lo que probaban, una corrección de seguridad sin regresión, `"rate"` como subcadena clasificando mal cualquier fallo con «generate» o «moderate», estados representables sin sentido, descartados repetidos entre etapas, un comentario que decía `con X` donde el código pone `with`, un parámetro sin productor ni consumidor, una constante duplicada en dos módulos, y aserciones vacías por tipado | Cerrados |
+| **CR-11** | **Ninguna escritura real del expediente pasaba por el rol de la aplicación.** Si a `melora_app` le faltara `INSERT`, la batería seguiría verde y el fallo saldría al desplegar | Cerrado |
+
+### 10.1 CR-5: lo que el modo baseline no apaga
+
+`baseline_mode` apaga la **capa de decisión** -- umbral de duración,
+degradaciones, bandas, guarda del segundo candidato -- y **no la capa de texto**:
+siguen activos la normalización laxa, el parser de etiquetas, la partición de
+artistas y el léxico negativo extendido. Están entretejidos en `text.py` y
+revertirlos sería otro resolvedor, no una bandera.
+
+Así que la comparación con el modo activo es **«Melora con decisiones de
+Downtify» frente a «Melora»**, no «Downtify» frente a «Melora». Para calibrar
+umbrales (§15.4) sirve; para medir el efecto de la normalización, no. El
+docstring prometía lo segundo y ahora dice lo primero.
+
+### 10.2 Lo que esto enseña, y van doce
+
+Tres de los hallazgos son el mismo patrón en tres sitios: **un docstring que
+promete lo que el código no hace**. El de `scoring.py` decía que un candidato sin
+artista «difícilmente» llega a banda Alta -- la aritmética decía *exactamente*. El
+de `resolver.py` presentaba la fusión de etapas como implementada. El de
+`settings.py` decía que el modo baseline vuelve al comportamiento de Downtify.
+
+Los tres los escribí yo, convencido de cada uno. Y los tres habrían pasado
+cualquier lectura: lo que los destapó fue **ejecutar** -- un probe con un objetivo
+sin artistas, una traza de llamadas al proveedor. La diferencia entre «lo he
+leído y parece correcto» y «lo he ejecutado y hace esto» sigue siendo el único
+método que funciona aquí.

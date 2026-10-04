@@ -127,8 +127,12 @@ _TAG_PATTERNS: tuple[tuple[TagKind, tuple[str, ...]], ...] = (
 _BRACKETED = re.compile(r"[\(\[]([^)\]]*)[\)\]]")
 _TRAILING_DASH = re.compile(r"\s[-–—]\s(.+)$")
 
-#: `feat. X`, `ft X`, `featuring X`, `con X`. Se exige frontera de palabra para
+#: `feat. X`, `ft X`, `featuring X`, `with X`. Se exige frontera de palabra para
 #: que «Daft Punk» no active «ft».
+#:
+#: Decía «`con X`» y no es lo que implementa (CR-14). El español no está
+#: soportado aquí, y escribirlo en el comentario hacía creer que sí -- que es
+#: peor que no tenerlo, porque nadie va a buscar lo que cree que ya existe.
 _FEATURING = re.compile(
     r"\b(?:feat|feats|ft|featuring|with)\b\.?\s*(.+)$",
     re.IGNORECASE,
@@ -148,8 +152,10 @@ _PUNCTUATION = re.compile(r"[^\w\s]", re.UNICODE)
 _WHITESPACE = re.compile(r"\s+")
 
 #: §2.3: por debajo de esto, un prefijo no es señal. Evita que «U» case con
-#: «Unplugged».
-_MIN_PREFIX_LENGTH = 4
+#: «Unplugged». Público porque `scoring.py` aplica la misma regla y tenía su
+#: propia copia (CR-18).
+MIN_PREFIX_LENGTH = 4
+_MIN_PREFIX_LENGTH = MIN_PREFIX_LENGTH
 
 
 def strict(value: str) -> str:

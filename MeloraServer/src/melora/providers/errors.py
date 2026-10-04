@@ -41,13 +41,15 @@ class RateLimited(ProviderError):
     """El proveedor está limitando el ritmo.
 
     Transitorio, pero distinto de `UpstreamUnavailable`: reintentar deprisa
-    empeora el problema en vez de arreglarlo. Lleva `retry_after_s` cuando el
-    proveedor lo dice, y `None` cuando no, que es lo normal en YouTube Music.
-    """
+    empeora el problema en vez de arreglarlo.
 
-    def __init__(self, message: str, *, retry_after_s: float | None = None) -> None:
-        super().__init__(message)
-        self.retry_after_s = retry_after_s
+    **Sin `retry_after_s`.** Lo tuvo, con un docstring que decía «lleva
+    `retry_after_s` cuando el proveedor lo dice» -- y nadie lo rellenaba ni lo
+    leía (CR-16). YouTube Music no manda esa cabecera, así que el parámetro era
+    especulativo en los dos extremos. `code-style.md` pide no introducir
+    abstracciones sin consumidor; cuando M13 implemente el backoff de §8.4 y
+    tenga de dónde sacar el dato, se añade entonces.
+    """
 
 
 class UpstreamChanged(ProviderError):

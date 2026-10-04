@@ -30,7 +30,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any, Callable, TypeVar
 
-from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack
+from melora.providers.catalog import (
+    AlbumDetail,
+    AlbumRef,
+    ArtistRef,
+    CandidateTrack,
+    SearchKind,
+)
 from melora.providers.errors import (
     ProviderError,
     RateLimited,
@@ -65,6 +71,20 @@ _VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 #: Por encima de esto no es un número que signifique nada, y `int()` aborta por
 #: encima de 4300 dígitos. Se corta mucho antes.
 _MAX_DIGITS = 12
+
+#: El filtro de `ytmusicapi` para cada estante. `None` **no** es un descuido:
+#: es la búsqueda sin filtro, la única que incluye la tarjeta *Top result*.
+_SEARCH_FILTERS: dict[SearchKind, str | None] = {
+    SearchKind.TOP: None,
+    SearchKind.SONGS: "songs",
+    SearchKind.VIDEOS: "videos",
+}
+
+#: Frases que de verdad indican límite de ritmo. Con frontera de palabra, por
+#: el mismo motivo que el léxico negativo la lleva (§5.2 [MEL]).
+_RATE_LIMIT_PHRASE = re.compile(
+    r"\b(?:too many requests|rate[ -]?limit(?:ed|ing)?|quota exceeded)\b"
+)
 
 #: El identificador de álbum de YouTube Music. Ver `get_album`.
 _BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -108,12 +128,22 @@ class YouTubeMusicCatalogProvider:
         )
         self._slots = asyncio.Semaphore(max_concurrency)
 
-    async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
+    async def search_tracks(
+        self,
+        query: str,
+        *,
+        limit: int,
+        kind: SearchKind = SearchKind.SONGS,
+    ) -> tuple[CandidateTrack, ...]:
+        # `filter=None` es la búsqueda **sin filtro**, la única que incluye la
+        # tarjeta *Top result* (§3.2, etapa A). `ytmusicapi` la distingue de
+        # `filter="songs"` justamente por pasar `None`.
+        filtro = _SEARCH_FILTERS[kind]
         raw = await self._call(
-            lambda: self._client.search(query, filter="songs", limit=limit),
-            what="search_tracks",
+            lambda: self._client.search(query, filter=filtro, limit=limit),
+            what=f"search_tracks[{kind.value}]",
         )
-        with _translation_errors_contained("search_tracks"):
+        with _translation_errors_contained(f"search_tracks[{kind.value}]"):
             return tuple(
                 candidate
                 for row in _rows(raw, what="search_tracks")
@@ -207,7 +237,13 @@ class YouTubeMusicCatalogProvider:
             ) from exc
         except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
             message = str(exc).lower()
-            if "429" in message or "too many requests" in message or "rate" in message:
+            # `"rate"` como subcadena suelta era el hallazgo CR-10: aparece
+            # dentro de «gene**rate**», «mode**rate**», «sepa**rate**», así que
+            # cualquier fallo del upstream con esas palabras se clasificaba como
+            # límite de ritmo. La política de reintento de §8.4 es distinta para
+            # cada uno -- pausa y circuit breaker frente a backoff --, así que la
+            # confusión no es cosmética.
+            if "429" in message or _RATE_LIMIT_PHRASE.search(message):
                 logger.warning("proveedor limitando el ritmo en %s", what)
                 raise RateLimited(f"YouTube Music limita el ritmo ({what}).") from exc
             logger.warning(

@@ -23,6 +23,9 @@ from melora.matching.models import (
 )
 from melora.matching.settings import MatchingSettings
 from melora.matching.text import (
+    # La misma regla de §2.3, importada en vez de repetida (CR-18): había una
+    # copia aquí y dos copias divergen.
+    MIN_PREFIX_LENGTH as _MIN_PREFIX_LENGTH,
     SUBSTANTIVE_TAGS,
     ParsedTitle,
     artist_set,
@@ -60,8 +63,6 @@ _NEGATIVE_KEYWORDS: tuple[str, ...] = (
 
 #: `MUSIC_VIDEO_TYPE_ATV` es audio oficial; el resto son videoclips.
 _OFFICIAL_AUDIO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
-
-_MIN_PREFIX_LENGTH = 4
 
 
 def negative_keywords_in(title: str) -> frozenset[str]:
@@ -105,10 +106,16 @@ def hard_filter(
         return (DiscardReason.TITLE_MISMATCH, None)
 
     # §5.4. Satisfecho por vacuidad si el origen no trae artistas: es
-    # deliberado del baseline y se conserva. La consecuencia -- una pista con
-    # artistas mal extraídos pasa sin verificación -- se compensa en el score,
-    # donde ese candidato no suma los 25 puntos de artista y difícilmente llega
-    # a banda Alta.
+    # deliberado del baseline y se conserva.
+    #
+    # La consecuencia hay que compensarla **en la banda, no en el score**, y
+    # creer lo contrario fue el hallazgo CR-1: este comentario decía que ese
+    # candidato «difícilmente llega a banda Alta», y la aritmética dice que
+    # llega exactamente. Sin artista, el máximo alcanzable es
+    # `30 + 0 + 25 + 10 + 10 + 0 + 5 = 80`, que es justo `high_min`. Medido: un
+    # objetivo sin artistas asociaba **solo**, en banda Alta y sin una sola
+    # degradación, una grabación acreditada a «Karaoke Allstars Tribute Group».
+    # Lo cierra `band_of`, que degrada cuando el componente de artista es 0.
     target_artists = artist_set(target.artists)
     if target_artists and not (target_artists & artist_set(_names(candidate))):
         return (DiscardReason.ARTIST_MISMATCH, None)
@@ -196,6 +203,14 @@ def band_of(
         degradations.append("duración desconocida en algún lado")
     elif abs(target.duration_s - candidate.duration_s) > settings.duration.exact_s:
         degradations.append("la duración no coincide con exactitud")
+
+    # §13.2 exige degradar los casos **sin verificación de artista**, y el
+    # componente a 0 es exactamente eso: o el objetivo no trajo artistas -- y
+    # entonces el filtro duro se satisfizo por vacuidad (§5.4) --, o no hubo
+    # solape. En los dos casos nadie ha comprobado que esto sea de quien dice
+    # ser, y la pool de audio es global: asociarlo solo contamina a todos.
+    if breakdown.artists == 0:
+        degradations.append("no se ha verificado el artista")
 
     if _explicit_conflict(target, candidate):
         degradations.append("desacuerdo explicit/clean")

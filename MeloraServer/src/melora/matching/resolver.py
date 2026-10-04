@@ -8,15 +8,26 @@ el proveedor de las pruebas es una lista en memoria.
 
 1. *Se fusionan las etapas en vez de cortocircuitar.* El baseline para en cuanto
    la etapa A produce algo aceptable, y **nunca mira B** -- así que puede ganar un
-   candidato peor que uno que existía y no se llegó a ver (§3.2). Aquí se reúnen
-   los candidatos de todas las etapas, deduplicados por vídeo, y se puntúan
-   juntos.
+   candidato peor que uno que existía y no se llegó a ver (§3.2). Aquí A y B se
+   lanzan **las dos siempre**, se deduplican por vídeo y se puntúan juntas.
+   Cuesta una llamada más por resolución, y ése es el precio de no elegir a
+   ciegas.
+
+   Esto estuvo escrito aquí antes de ser verdad: la revisión de M11 (CR-3)
+   encontró que `_gather` cortocircuitaba igual que el baseline y que las dos
+   llamadas eran el mismo estante con distinto límite. Queda dicho porque un
+   docstring que promete lo que el código no hace es el patrón más caro de este
+   proyecto.
 2. *Se conserva más de uno.* El baseline devuelve un `videoId` y tira el resto;
    «Needs your pick» necesita una lista que enseñar (§13.3).
 
-**Lo que no cambia:** el orden de las etapas y los límites son los del baseline
-(D-60: no cambiar el comportamiento base sin datos). Lo que cambia es qué se
-hace con lo que devuelven.
+**Lo que no cambia:** los estantes, su orden y sus límites son los del baseline
+(D-60), incluida la etapa A **sin filtro** -- la única que incluye la tarjeta
+*Top result*, que el baseline documenta como hallazgo empírico porque a veces
+resuelve pistas que el estante de canciones omite por completo-- y la condición
+de la etapa C: se consulta solo si el estante de canciones no devolvió **nada**,
+no «nada que pasara los filtros». Lo que cambia es qué se hace con lo que
+devuelven.
 """
 
 from __future__ import annotations
@@ -37,7 +48,12 @@ from melora.matching.models import (
 from melora.matching.scoring import band_of, hard_filter, score
 from melora.matching.settings import MatchingSettings
 from melora.matching.text import artist_set, names_equivalent, parse_title, strict
-from melora.providers.catalog import AlbumRef, CandidateTrack, MusicCatalogProvider
+from melora.providers.catalog import (
+    AlbumRef,
+    CandidateTrack,
+    MusicCatalogProvider,
+    SearchKind,
+)
 from melora.providers.errors import ProviderError, UpstreamChanged
 
 logger = logging.getLogger(__name__)
@@ -57,7 +73,7 @@ async def resolve(
         return Resolution(state=ResolutionState.INSUFFICIENT_METADATA)
 
     try:
-        gathered, discarded = await _gather(target, provider, settings)
+        gathered, discarded, album_was_verified = await _gather(target, provider, settings)
     except ProviderError as exc:
         # Invariante 3: esto **no** puede acabar en `NO_CANDIDATES`. El tipo del
         # fallo se guarda; su mensaje no, porque arrastraría la consulta y la
@@ -74,7 +90,7 @@ async def resolve(
             discarded=tuple(discarded),
         )
 
-    ranked = _rank(gathered, target, settings)
+    ranked = _rank(gathered, target, settings, album_was_verified=album_was_verified)
     best = ranked[0]
     kept = tuple(ranked[: settings.keep_candidates])
 
@@ -132,11 +148,17 @@ async def _gather(
     target: MatchTarget,
     provider: MusicCatalogProvider,
     settings: MatchingSettings,
-) -> tuple[list[tuple[CandidateTrack, Stage]], list[DiscardedCandidate]]:
-    """Las etapas, fusionadas y deduplicadas por vídeo."""
+) -> tuple[list[tuple[CandidateTrack, Stage]], list[DiscardedCandidate], bool]:
+    """Los candidatos, lo descartado, y si la ruta de álbum verificó el artista.
+
+    Ese tercer valor no es un detalle de implementación que se escape: es lo que
+    `_rank` necesita para degradar la etapa E cuando **no** se verificó, y
+    deducirlo de la bandera de configuración fue el hallazgo CR-2.
+    """
     query = _query(target)
     seen: dict[str, tuple[CandidateTrack, Stage]] = {}
-    discarded: list[DiscardedCandidate] = []
+    discarded: dict[str, DiscardedCandidate] = {}
+    songs_returned_rows = False
 
     def _absorb(candidates: tuple[CandidateTrack, ...], stage: Stage) -> None:
         for candidate in candidates:
@@ -145,48 +167,87 @@ async def _gather(
             verdict = hard_filter(target, candidate, settings)
             if verdict is None:
                 seen[candidate.video_id] = (candidate, stage)
+                # Un vídeo que pasa en una etapa deja de ser un descarte, aunque
+                # otra lo hubiera rechazado antes.
+                discarded.pop(candidate.video_id, None)
             else:
+                # Indexado por vídeo, no una lista (hallazgo CR-13): las mismas
+                # filas vuelven en varias etapas, y antes se añadían otra vez.
+                # Medido: 7 candidatos malos producían 12 entradas descartadas.
+                # `store.save` deduplicaba al escribir, así que la base quedaba
+                # bien, pero el expediente que M12 va a enseñar llevaba
+                # repetidos y los contadores de §15.5 contarían doble.
+                #
+                # Lo que deduplica es **el diccionario**. Hubo aquí una guarda
+                # `not in discarded` que parecía hacerlo y no hacía nada: la
+                # prueba de mutación la quitó y no falló ni una prueba, porque
+                # asignar dos veces la misma clave ya deja una entrada.
                 reason, detail = verdict
-                discarded.append(
-                    DiscardedCandidate(
-                        candidate=candidate, reason=reason, stage=stage, detail=detail
-                    )
+                discarded[candidate.video_id] = DiscardedCandidate(
+                    candidate=candidate, reason=reason, stage=stage, detail=detail
                 )
 
     if query:
+        # Etapas A y B, **las dos siempre**, y se fusionan (§4.3). El baseline
+        # para en A y nunca mira B, con la consecuencia que él mismo documenta
+        # (§3.2): puede ganar un candidato peor que uno que existía y no se
+        # llegó a ver. Son dos llamadas en vez de una, y ése es el precio
+        # consciente de no elegir a ciegas.
         _absorb(
             await _ask(
-                provider.search_tracks(query, limit=settings.search_limit_primary),
-                what="search_tracks",
+                provider.search_tracks(
+                    query,
+                    limit=settings.search_limit_primary,
+                    kind=SearchKind.TOP,
+                ),
+                what="search_tracks[top]",
             ),
             Stage.SEARCH,
         )
-        if not seen:
+        songs = await _ask(
+            provider.search_tracks(
+                query,
+                limit=settings.search_limit_fallback,
+                kind=SearchKind.SONGS,
+            ),
+            what="search_tracks[songs]",
+        )
+        songs_returned_rows = bool(songs)
+        _absorb(songs, Stage.SEARCH)
+        # Etapa C: solo si el estante de canciones no devolvió **nada**, que es
+        # la condición del baseline -- no «nada que pasara los filtros».
+        if not songs_returned_rows:
             _absorb(
                 await _ask(
                     provider.search_tracks(
-                        query, limit=settings.search_limit_fallback
+                        query,
+                        limit=settings.search_limit_fallback,
+                        kind=SearchKind.VIDEOS,
                     ),
-                    what="search_tracks",
+                    what="search_tracks[videos]",
                 ),
-                Stage.SEARCH,
+                Stage.VIDEO_SEARCH,
             )
 
     # Etapa E: solo si las anteriores no dieron nada, como en el baseline. Es un
     # **último recurso**, no una fuente más: cuesta dos llamadas y es la ruta
     # históricamente más permisiva.
-    if not seen and target.album:
-        album_candidates, album_discarded = await _album_rescue(target, provider, settings)
+    album_was_verified = True
+    if not seen and target.album:  # noqa: SIM102 -- se lee mejor así
+        album_candidates, album_was_verified = await _album_rescue(
+            target, provider, settings
+        )
         _absorb(album_candidates, Stage.ALBUM_RESCUE)
-        discarded.extend(album_discarded)
 
-    return list(seen.values()), discarded
+    return list(seen.values()), list(discarded.values()), album_was_verified
 
 
 def _rank(
     gathered: list[tuple[CandidateTrack, Stage]],
     target: MatchTarget,
     settings: MatchingSettings,
+    *,
+    album_was_verified: bool = True,
 ) -> list[ScoredCandidate]:
     """§7.3: por score descendente, con desempate **determinista**.
 
@@ -201,11 +262,22 @@ def _rank(
     for position, (candidate, stage) in enumerate(gathered):
         breakdown = score(target, candidate, settings)
         extra: tuple[str, ...] = ()
-        if stage is Stage.ALBUM_RESCUE and not settings.verify_album_rescue:
-            # §13.2: la ruta de álbum **sin verificación** degrada siempre. Con
-            # D-108 activo esa degradación ya no aplica, porque el candidato ha
-            # pasado artista, duración y disponibilidad igual que cualquier otro.
-            extra = ("encontrado por la ruta de álbum sin verificar",)
+        if stage is Stage.VIDEO_SEARCH:
+            # §13.2, degradación obligatoria: «candidato que venía de la
+            # búsqueda de vídeos». No era implementable mientras la etapa C no
+            # existía (CR-3).
+            extra = ("encontrado en el estante de vídeos, no en el de canciones",)
+        if stage is Stage.ALBUM_RESCUE and not album_was_verified:
+            # §13.2: la ruta de álbum **sin verificación** degrada siempre.
+            #
+            # La condición mira si la verificación **ocurrió**, no si la bandera
+            # está puesta, y la diferencia era el hallazgo CR-2: con la bandera
+            # activa pero un objetivo sin artistas, `_pick_album` no tenía nada
+            # contra qué comparar, aceptaba el álbum por título solo -- el
+            # agujero exacto que D-108 cierra -- y esto no degradaba nada. Un
+            # álbum de tributo homónimo se resolvía **solo**, en banda Alta, por
+            # la vía que D-108 declaraba endurecida.
+            extra = ("encontrado por la ruta de álbum sin verificar el artista",)
         band, degradations = band_of(
             target, candidate, breakdown, settings, extra_degradations=extra
         )
@@ -296,7 +368,7 @@ async def _album_rescue(
     target: MatchTarget,
     provider: MusicCatalogProvider,
     settings: MatchingSettings,
-) -> tuple[tuple[CandidateTrack, ...], list[DiscardedCandidate]]:
+) -> tuple[tuple[CandidateTrack, ...], bool]:
     """Etapa E, endurecida en sus **dos** saltos (D-108).
 
     El baseline acepta el álbum comparando solo el título -- el artista va en la
@@ -309,7 +381,7 @@ async def _album_rescue(
     las mismas dos respuestas.
     """
     if not target.album:
-        return ((), [])
+        return ((), True)
 
     albums = await _ask(
         provider.search_albums(
@@ -318,26 +390,31 @@ async def _album_rescue(
         ),
         what="search_albums",
     )
-    chosen = _pick_album(target, albums, settings)
+    chosen, verified = _pick_album(target, albums, settings)
     if chosen is None:
-        return ((), [])
+        return ((), verified)
 
     detail = await _ask(provider.get_album(chosen.browse_id), what="get_album")
     if detail is None:
-        return ((), [])
+        return ((), verified)
 
     # Las pistas pasan por el filtro duro como cualquier otro candidato, en vez
     # de entrar por la puerta de atrás. El `_absorb` del llamador lo hará igual;
     # devolverlas sin más es lo correcto aquí.
-    return (detail.tracks, [])
+    return (detail.tracks, verified)
 
 
 def _pick_album(
     target: MatchTarget,
     albums: tuple[AlbumRef, ...],
     settings: MatchingSettings,
-) -> AlbumRef | None:
+) -> tuple[AlbumRef | None, bool]:
     """Salto 1: igualdad estricta de título **y** artista que solape (D-108).
+
+    Devuelve también **si de verdad se verificó el artista**. No es lo mismo que
+    tener la bandera puesta: con un objetivo sin artistas no hay contra qué
+    comparar, y entonces el álbum se acepta por título solo. Quien llama necesita
+    saberlo para degradar la banda (CR-2).
 
     La igualdad estricta es del baseline y se conserva: «X (Deluxe)» cuando se
     buscaba «X» no se acepta. Lo que se añade es el artista, porque sin él un
@@ -346,16 +423,17 @@ def _pick_album(
     """
     wanted = strict(target.album or "")
     target_artists = artist_set(target.artists)
+    can_verify = settings.verify_album_rescue and bool(target_artists)
 
     for album in albums:
         if strict(album.title) != wanted:
             continue
-        if settings.verify_album_rescue and target_artists:
+        if can_verify:
             if album.artist is None:
                 # Sin artista no se acepta por título solo: es justo el dato
                 # que decide si este álbum es el del objetivo.
                 continue
             if not (target_artists & artist_set(album.artist)):
                 continue
-        return album
-    return None
+        return (album, can_verify)
+    return (None, can_verify)

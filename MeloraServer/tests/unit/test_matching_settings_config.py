@@ -16,6 +16,10 @@ from __future__ import annotations
 import pytest
 
 from melora.platform.config import (
+    MATCHING_DURATION_EXACT_SECONDS_ENV,
+    MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+    MATCHING_RUNNER_UP_MARGIN_ENV,
+    MATCHING_SCORE_WEIGHTS_ENV,
     MATCHING_BAND_HIGH_MIN_ENV,
     MATCHING_BAND_MEDIUM_MIN_ENV,
     MATCHING_BASELINE_MODE_ENV,
@@ -28,6 +32,10 @@ from melora.matching.settings import MatchingSettings
 from melora.platform.errors import ConfigurationError
 
 _ALL = (
+    MATCHING_SCORE_WEIGHTS_ENV,
+    MATCHING_DURATION_EXACT_SECONDS_ENV,
+    MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+    MATCHING_RUNNER_UP_MARGIN_ENV,
     MATCHING_DURATION_TOLERATED_SECONDS_ENV,
     MATCHING_BAND_HIGH_MIN_ENV,
     MATCHING_BAND_MEDIUM_MIN_ENV,
@@ -168,3 +176,67 @@ def test_un_valor_que_no_es_un_numero_se_rechaza_con_contexto(
 
     with pytest.raises(ConfigurationError):
         load_matching_settings()
+
+
+# --- Los pesos del score (CR-4) ---------------------------------------------
+
+
+def test_los_pesos_del_score_se_pueden_mover_sin_tocar_codigo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """**CR-4**: la invariante 5 los lista y no lo eran.
+
+    Calibrarlos cuando llegue el corpus habría exigido editar código y
+    reconstruir la imagen, que es justo lo que §15.4 -- «barrer los umbrales
+    offline» -- necesita no hacer.
+    """
+    monkeypatch.setenv(MATCHING_SCORE_WEIGHTS_ENV, '{"artists_full": 30}')
+
+    cargado = load_matching_settings()
+
+    assert cargado.weights.artists_full == 30
+    assert cargado.weights.title_core_exact == 30, "los demas se quedan como estaban"
+
+
+def test_un_peso_mal_escrito_se_rechaza_en_vez_de_ignorarse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Una errata en el nombre de un peso es silenciosa de la peor manera.
+
+    El resolvedor seguiría puntuando con el valor por defecto y quien lo
+    configuró creería estar midiendo otra cosa -- y en una calibración eso
+    arruina el experimento sin que nada lo delate.
+    """
+    monkeypatch.setenv(MATCHING_SCORE_WEIGHTS_ENV, '{"artist_full": 30}')
+
+    with pytest.raises(ConfigurationError, match="no existen"):
+        load_matching_settings()
+
+
+@pytest.mark.parametrize(
+    "valor",
+    ['{"artists_full": "mucho"}', '{"artists_full": true}', "[1, 2]", "no es json"],
+)
+def test_unos_pesos_mal_formados_se_rechazan(
+    valor: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(MATCHING_SCORE_WEIGHTS_ENV, valor)
+
+    with pytest.raises(ConfigurationError):
+        load_matching_settings()
+
+
+def test_los_umbrales_que_faltaban_tambien_llegan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§13.1 nombra expresamente «su excepción», y no era configurable."""
+    monkeypatch.setenv(MATCHING_DURATION_EXACT_SECONDS_ENV, "5")
+    monkeypatch.setenv(MATCHING_DURATION_SAME_TAG_SECONDS_ENV, "90")
+    monkeypatch.setenv(MATCHING_RUNNER_UP_MARGIN_ENV, "8")
+
+    cargado = load_matching_settings()
+
+    assert cargado.duration.exact_s == 5
+    assert cargado.duration.same_version_tag_s == 90
+    assert cargado.runner_up_margin == 8
+

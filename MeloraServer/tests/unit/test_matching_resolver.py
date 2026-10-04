@@ -22,7 +22,13 @@ from melora.matching.models import (
 )
 from melora.matching.resolver import resolve
 from melora.matching.settings import MatchingSettings
-from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack
+from melora.providers.catalog import (
+    AlbumDetail,
+    AlbumRef,
+    ArtistRef,
+    CandidateTrack,
+    SearchKind,
+)
 from melora.providers.errors import RateLimited, UpstreamUnavailable
 
 pytestmark = pytest.mark.asyncio
@@ -37,21 +43,37 @@ class _FakeProvider:
         self,
         *,
         tracks: tuple[CandidateTrack, ...] = (),
+        by_kind: dict[SearchKind, tuple[CandidateTrack, ...]] | None = None,
         albums: tuple[AlbumRef, ...] = (),
         album_detail: AlbumDetail | None = None,
         raises: Exception | None = None,
     ) -> None:
         self._tracks = tracks
+        # Qué devuelve cada estante. Sin esto el doble no podía ejercitar la
+        # fusión de etapas (§4.3), porque todo salía de la misma lista -- y por
+        # eso la prueba que decía comprobarla no comprobaba nada (CR-8).
+        self._by_kind = by_kind or {}
         self._albums = albums
         self._album_detail = album_detail
         self._raises = raises
         self.calls: list[str] = []
 
-    async def search_tracks(self, query: str, *, limit: int) -> tuple[CandidateTrack, ...]:
-        self.calls.append("search_tracks")
+    async def search_tracks(
+        self,
+        query: str,
+        *,
+        limit: int,
+        kind: SearchKind = SearchKind.SONGS,
+    ) -> tuple[CandidateTrack, ...]:
+        self.calls.append(f"search_tracks[{kind.value}]")
         if self._raises:
             raise self._raises
-        return self._tracks[:limit]
+        if self._by_kind:
+            return self._by_kind.get(kind, ())[:limit]
+        # Sin reparto por estante, el de canciones responde y los otros no: es
+        # lo que hace un proveedor normal, y evita que una prueba cuente el
+        # mismo candidato tres veces.
+        return self._tracks[:limit] if kind is SearchKind.SONGS else ()
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         self.calls.append("search_albums")
@@ -290,11 +312,13 @@ async def test_el_expediente_guarda_el_tipo_del_fallo_y_no_su_mensaje() -> None:
 # --- Fusión de etapas (§4.3) -------------------------------------------------
 
 
-async def test_se_fusionan_los_candidatos_en_vez_de_parar_en_el_primero() -> None:
-    """§3.2: el baseline para en la etapa A y **nunca mira B**.
+async def test_gana_el_mejor_de_la_lista_y_no_el_primero() -> None:
+    """Se llamaba «se fusionan los candidatos» y no fusionaba nada (CR-8).
 
-    Su consecuencia documentada es que puede ganar un candidato peor que uno
-    que existía y no se llegó a ver. Aquí se puntúan todos juntos.
+    Los dos candidatos llegaban en **una sola** respuesta, así que nunca había
+    dos etapas: lo que comprobaba es que el mejor de una lista gana, que es algo
+    que el propio Downtify hace. La fusión de §4.3 está en §9.4 del plan como
+    divergencia declarada, no implementada.
     """
     peor = _track("aaaaaaaaaaa", duration_s=290, video_type=None)
     mejor = _track("bbbbbbbbbbb", duration_s=303, video_type=_OFFICIAL)
@@ -500,6 +524,222 @@ async def test_una_duracion_desconocida_contribuye_cero_y_no_una_puntuacion_medi
     assert desglose.duration == 0
 
 
+# --- Estados que no significan nada (CR-12) ---------------------------------
+
+
+def test_un_resuelto_sin_elegido_no_se_puede_construir() -> None:
+    """El peligroso de los cuatro.
+
+    `store.save` lo escribiría como un expediente `resolved_auto` **sin ninguna
+    fila de candidato**, y la invariante 4 -- «reproducible a partir de lo
+    guardado» -- se quedaría sin nada que reproducir.
+    """
+    with pytest.raises(ValueError, match="sin candidato elegido"):
+        Resolution(state=ResolutionState.RESOLVED_AUTO)
+
+
+def test_un_needs_choice_sin_alternativas_no_se_puede_construir() -> None:
+    """Si no hay nada que enseñar, el estado es `no_candidates`, no «elige»."""
+    with pytest.raises(ValueError, match="nada que elegir"):
+        Resolution(state=ResolutionState.NEEDS_CHOICE)
+
+
+def test_un_tipo_de_fallo_fuera_de_un_fallo_no_se_puede_construir() -> None:
+    """La base lo prohíbe desde `0011`; el modelo no lo hacía.
+
+    Que las dos capas digan lo mismo importa: la base solo se entera al
+    escribir, y para entonces la transacción ya lleva trabajo hecho.
+    """
+    with pytest.raises(ValueError, match="fallo transitorio"):
+        Resolution(
+            state=ResolutionState.NO_CANDIDATES, failure_kind="UpstreamUnavailable"
+        )
+
+
+# --- Las etapas de búsqueda (§3.2, §4.3) ------------------------------------
+
+
+async def test_se_consultan_las_dos_estanterias_y_se_fusionan() -> None:
+    """**CR-3**: esto estaba escrito en el docstring antes de ser verdad.
+
+    El baseline para en la etapa A y **nunca mira B**, con la consecuencia que él
+    mismo documenta (§3.2): puede ganar un candidato peor que uno que existía y
+    no se llegó a ver. `_gather` hacía exactamente eso -- `if not seen` -- y sus
+    dos llamadas eran el mismo estante con distinto límite.
+
+    Aquí el mejor candidato está **solo** en el estante de canciones, y el peor
+    en el *Top result*. Si se cortocircuitara en A, ganaría el peor.
+    """
+    peor = _track("aaaaaaaaaaa", duration_s=295, video_type=None)
+    mejor = _track("bbbbbbbbbbb", duration_s=303, video_type=_OFFICIAL)
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (peor,), SearchKind.SONGS: (mejor,)}
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert "search_tracks[top]" in proveedor.calls
+    assert "search_tracks[songs]" in proveedor.calls, "nunca se miro el estante de canciones"
+    assert resultado.chosen is not None
+    assert resultado.chosen.candidate.video_id == "bbbbbbbbbbb"
+
+
+async def test_la_etapa_A_es_sin_filtro_porque_es_la_unica_con_top_result() -> None:
+    """§3.2: el baseline lo documenta como hallazgo empírico.
+
+    La búsqueda sin filtro es la única que incluye la tarjeta *Top result*, y a
+    veces resuelve pistas que el estante de canciones **omite por completo**.
+    Aquí solo responde ese estante.
+    """
+    proveedor = _FakeProvider(by_kind={SearchKind.TOP: (_track(),)})
+
+    resultado = await resolve(_target(album=None), proveedor)
+
+    assert resultado.state is ResolutionState.RESOLVED_AUTO
+
+
+async def test_el_estante_de_videos_solo_se_consulta_si_el_de_canciones_vino_vacio() -> None:
+    """§3.2: la condición es «no devolvió nada», no «nada que pasara los filtros».
+
+    La diferencia importa: un estante que devuelve diez candidatos y los diez
+    fallan los filtros **no** dispara la etapa C en el baseline.
+    """
+    rechazable = _track("ccccccccccc", title="Otra Cosa Distinta")
+    con_canciones = _FakeProvider(by_kind={SearchKind.SONGS: (rechazable,)})
+    sin_canciones = _FakeProvider(by_kind={SearchKind.VIDEOS: (_track(),)})
+
+    await resolve(_target(album=None), con_canciones)
+    resultado = await resolve(_target(album=None), sin_canciones)
+
+    assert "search_tracks[videos]" not in con_canciones.calls, (
+        "el estante de canciones devolvio filas: la etapa C no toca"
+    )
+    assert "search_tracks[videos]" in sin_canciones.calls
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+
+
+async def test_un_candidato_del_estante_de_videos_no_se_asocia_solo() -> None:
+    """§13.2, degradación obligatoria: «candidato que venía de la búsqueda de
+    vídeos». No era implementable mientras la etapa C no existía (CR-3).
+    """
+    proveedor = _FakeProvider(by_kind={SearchKind.VIDEOS: (_track(),)})
+
+    resultado = await resolve(_target(album=None), proveedor)
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert any(
+        "estante de vídeos" in d for d in resultado.alternatives[0].degradations
+    )
+
+
+async def test_los_descartados_no_se_repiten_entre_etapas() -> None:
+    """**CR-13**: las mismas filas volvían en varias etapas y se añadían otra vez.
+
+    Medido: 7 candidatos malos producían 12 entradas descartadas. `store.save`
+    deduplicaba al escribir, así que la base quedaba bien -- pero el expediente
+    que M12 va a enseñar llevaba repetidos, y los contadores de §15.5 contarían
+    doble.
+    """
+    malos = tuple(
+        _track(f"id{i:09d}", title="Nada Que Ver") for i in range(4)
+    )
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: malos, SearchKind.SONGS: malos}
+    )
+
+    resultado = await resolve(_target(album=None), proveedor)
+
+    videos = [d.candidate.video_id for d in resultado.discarded]
+    assert len(videos) == len(set(videos)), f"descartados repetidos: {videos}"
+    assert len(videos) == 4
+
+
+# --- La invariante 1: nunca sin título Y artista ----------------------------
+
+
+async def test_sin_artistas_en_el_objetivo_no_se_asocia_solo() -> None:
+    """**CR-1**, confirmado ejecutando por la revisión.
+
+    El filtro duro de artista se satisface por vacuidad cuando el objetivo no
+    trae artistas (§5.4, del baseline, y se conserva). Lo que faltaba era la otra
+    mitad: §13.2 exige degradar precisamente los casos **sin verificación de
+    artista**, y nada lo hacía.
+
+    Medido antes del arreglo: un objetivo sin artistas asociaba **solo**, en
+    banda Alta, score 80 y cero degradaciones, una grabación acreditada a
+    «Karaoke Allstars Tribute Group». Y 80 es exactamente `high_min`: la
+    aritmética caía justo en el umbral, no cerca.
+    """
+    karaoke = _track(artists=(ArtistRef("Karaoke Allstars Tribute Group"),))
+    objetivo = _target(artists=())
+
+    resultado = await resolve(objetivo, _FakeProvider(tracks=(karaoke,)))
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert resultado.chosen is None
+    assert "no se ha verificado el artista" in resultado.alternatives[0].degradations
+
+
+async def test_un_candidato_sin_solape_de_artista_cae_en_el_filtro_duro() -> None:
+    """**CR-6**: la mitad «artista» de la invariante 1 no tenía prueba directa.
+
+    `grep` sobre las pruebas no encontraba ni una aparición de
+    `ARTIST_MISMATCH`: estaba cubierta de refilón por las de `artist_set`, que
+    no ejercitan `hard_filter`. Si alguien borrara las dos líneas del filtro, la
+    batería seguía verde.
+    """
+    otro = _track(artists=(ArtistRef("Otro Artista Distinto"),))
+
+    resultado = await resolve(_target(album=None), _FakeProvider(tracks=(otro,)))
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert {d.reason for d in resultado.discarded} == {DiscardReason.ARTIST_MISMATCH}
+
+
+async def test_un_candidato_sin_video_se_descarta() -> None:
+    """**CR-6**, la otra mitad: `NO_VIDEO_ID` tampoco aparecía en ninguna prueba."""
+    sin_video = _track(video_id="")
+
+    resultado = await resolve(_target(album=None), _FakeProvider(tracks=(sin_video,)))
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert {d.reason for d in resultado.discarded} == {DiscardReason.NO_VIDEO_ID}
+
+
+async def test_la_etapa_E_sin_artistas_que_comparar_no_resuelve_sola() -> None:
+    """**CR-2**: D-108 se desactivaba solo, y sin dejar rastro.
+
+    `_pick_album` verificaba el artista solo `if verify_album_rescue and
+    target_artists`. Con un objetivo sin artistas no hay contra qué comparar, así
+    que el álbum se aceptaba **por título solo** -- el agujero exacto que D-108
+    cierra -- y la degradación no se añadía, porque miraba la *bandera* en vez de
+    si la verificación había ocurrido.
+
+    Medido: un álbum de tributo homónimo resolvía solo, en banda Alta, por la vía
+    que D-108 declaraba endurecida.
+    """
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(tributo,),
+        album_detail=AlbumDetail(
+            browse_id="MPREb_t",
+            title="Revival",
+            tracks=(_track(artists=(ArtistRef("Tribute Band"),)),),
+        ),
+    )
+
+    resultado = await resolve(_target(artists=()), proveedor)
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert resultado.chosen is None
+    degradaciones = resultado.alternatives[0].degradations
+    assert any("ruta de álbum sin verificar" in d for d in degradaciones)
+
+
+# --- CR-7: la prueba de la invariante 4 no comprobaba el total --------------
+
+
 # --- Explicabilidad (invariante 4) -------------------------------------------
 
 
@@ -512,10 +752,25 @@ async def test_la_decision_lleva_su_desglose_y_se_puede_reproducir() -> None:
 
     assert resultado.chosen is not None
     desglose = resultado.chosen.breakdown.as_dict()
-    assert desglose["total"] == resultado.chosen.score
-    assert sum(
+
+    # Componente a componente, no «la suma es mayor o igual que el total»
+    # (hallazgo CR-7). Aquella desigualdad se cumplía con el cálculo del total
+    # completamente roto: la suma real es 105 y el recorte la deja en 100, así
+    # que cualquier total ≤ 105 la satisfacía. Y comparar `desglose["total"]`
+    # con `chosen.score` era una tautología: son la misma propiedad.
+    assert desglose == {
+        "title_core": 30,
+        "artists": 25,
+        "duration": 25,
+        "album": 10,
+        "version_tags": 10,
+        "explicitness": 0,
+        "video_type": 5,
+        "total": 100,
+    }
+    partes = sum(
         desglose[k]
         for k in ("title_core", "artists", "duration", "album", "version_tags",
                   "explicitness", "video_type")
-    ) >= desglose["total"], "el total sale de las partes, no de otro sitio"
-    assert desglose["title_core"] > 0 and desglose["artists"] > 0
+    )
+    assert desglose["total"] == min(100, partes), "el total sale de las partes"

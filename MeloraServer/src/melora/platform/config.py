@@ -678,6 +678,26 @@ MATCHING_KEEP_CANDIDATES_ENV = f"{_ENV_PREFIX}MATCHING_KEEP_CANDIDATES"
 MATCHING_BASELINE_MODE_ENV = f"{_ENV_PREFIX}MATCHING_BASELINE_MODE"
 MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
 
+#: Los pesos del score, como **un** objeto JSON y no como siete variables.
+#:
+#: La invariante 5 y el plan de M11 los listan entre lo que tiene que ser
+#: configuración, y no lo eran (hallazgo CR-4): calibrarlos cuando llegue el
+#: corpus habría exigido tocar código y reconstruir la imagen, que es justo lo
+#: que §15.4 ("barrer los umbrales offline") necesita no hacer.
+#:
+#: Siete variables de entorno para siete pesos sería inmanejable y convertiría
+#: `docker-compose.yml` en una hoja de cálculo. Un JSON con solo las claves que
+#: se quieren mover deja el resto en su valor por defecto.
+MATCHING_SCORE_WEIGHTS_ENV = f"{_ENV_PREFIX}MATCHING_SCORE_WEIGHTS"
+
+#: Los umbrales de duración que faltaban: el margen exacto y la excepción por
+#: etiqueta de versión compartida, que §13.1 nombra expresamente.
+MATCHING_DURATION_EXACT_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_EXACT_SECONDS"
+MATCHING_DURATION_SAME_TAG_SECONDS_ENV = (
+    f"{_ENV_PREFIX}MATCHING_DURATION_SAME_TAG_SECONDS"
+)
+MATCHING_RUNNER_UP_MARGIN_ENV = f"{_ENV_PREFIX}MATCHING_RUNNER_UP_MARGIN"
+
 #: Suelo del corte de banda Alta. No es un número elegido con datos -- no los
 #: hay --, es el reconocimiento de que por debajo de esto la banda deja de
 #: significar «estoy seguro» y la invariante 2 se queda sin contenido.
@@ -757,11 +777,29 @@ def load_matching_settings() -> "MatchingSettings":
 
     return MatchingSettings(
         duration=DurationThresholds(
-            exact_s=defaults.duration.exact_s,
+            exact_s=parse_int_env(
+                MATCHING_DURATION_EXACT_SECONDS_ENV,
+                _optional(
+                    MATCHING_DURATION_EXACT_SECONDS_ENV, str(defaults.duration.exact_s)
+                ),
+                minimum=0,
+            ),
             tolerated_s=tolerated,
-            same_version_tag_s=defaults.duration.same_version_tag_s,
+            same_version_tag_s=parse_int_env(
+                MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+                _optional(
+                    MATCHING_DURATION_SAME_TAG_SECONDS_ENV,
+                    str(defaults.duration.same_version_tag_s),
+                ),
+                minimum=0,
+            ),
         ),
-        weights=defaults.weights,
+        weights=_score_weights(defaults.weights),
+        runner_up_margin=parse_int_env(
+            MATCHING_RUNNER_UP_MARGIN_ENV,
+            _optional(MATCHING_RUNNER_UP_MARGIN_ENV, str(defaults.runner_up_margin)),
+            minimum=0,
+        ),
         bands=BandThresholds(high_min=high_min, medium_min=medium_min),
         keep_candidates=parse_int_env(
             MATCHING_KEEP_CANDIDATES_ENV,
@@ -771,6 +809,50 @@ def load_matching_settings() -> "MatchingSettings":
         baseline_mode=baseline_mode,
         verify_album_rescue=verify_album_rescue,
     )
+
+
+def _score_weights(defaults: "ScoreWeights") -> "ScoreWeights":
+    """Los pesos del score, con los que diga el entorno encima de los de código.
+
+    Un JSON parcial: `{"artists_full": 30}` mueve ese peso y deja los demás. Se
+    valida que cada clave exista, porque una errata en un nombre de peso es
+    silenciosa de la peor manera -- el resolvedor seguiría puntuando con el valor
+    por defecto y quien lo configuró creería estar midiendo otra cosa.
+    """
+    import dataclasses
+    import json
+
+    raw = _optional(MATCHING_SCORE_WEIGHTS_ENV, "")
+    if not raw:
+        return defaults
+
+    try:
+        overrides = json.loads(raw)
+    except ValueError as exc:
+        raise ConfigurationError(
+            f"{MATCHING_SCORE_WEIGHTS_ENV} no es JSON válido: {type(exc).__name__}."
+        ) from None
+    if not isinstance(overrides, dict):
+        raise ConfigurationError(
+            f"{MATCHING_SCORE_WEIGHTS_ENV} tiene que ser un objeto JSON "
+            f"(llegó {type(overrides).__name__})."
+        )
+
+    known = {field.name for field in dataclasses.fields(defaults)}
+    unknown = sorted(set(overrides) - known)
+    if unknown:
+        raise ConfigurationError(
+            f"{MATCHING_SCORE_WEIGHTS_ENV} nombra pesos que no existen: {unknown}. "
+            f"Los válidos son: {sorted(known)}."
+        )
+    for name, value in overrides.items():
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigurationError(
+                f"{MATCHING_SCORE_WEIGHTS_ENV}: el peso {name!r} tiene que ser un "
+                f"entero (llegó {type(value).__name__})."
+            )
+
+    return dataclasses.replace(defaults, **overrides)
 
 
 def _flag(name: str, *, default: bool) -> bool:

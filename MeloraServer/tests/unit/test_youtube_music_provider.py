@@ -152,6 +152,34 @@ async def test_una_duracion_de_cero_o_ilegible_es_desconocida_y_no_cero(raw: Any
     assert candidate.duration_s is None
 
 
+@pytest.mark.parametrize(
+    ("crudo", "esperado"),
+    [
+        ("false", False), ("0", False), ("no", False),
+        ("true", True), ("1", True), ("yes", True),
+        ("quizas", None), ("", None),
+    ],
+)
+async def test_la_disponibilidad_tambien_se_lee_cuando_llega_como_texto(
+    crudo: str, esperado: bool | None
+) -> None:
+    """`ytmusicapi` no normaliza siempre el booleano (CR-20).
+
+    Esta rama existía «por si acaso» y ninguna prueba la ejercitaba: todas
+    pasaban booleanos de verdad. Un texto que no es ni sí ni no se lee como «no
+    se pronunció», que es lo que impide que la ausencia descarte un candidato.
+    """
+    client = _FakeClient(search_result=[_song_row(isAvailable=crudo)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    candidates = await provider.search_tracks("x", limit=5)
+
+    if esperado is False:
+        assert candidates[0].available is False
+    else:
+        assert candidates[0].available is esperado
+
+
 async def test_solo_un_false_explicito_marca_no_disponible() -> None:
     """D-108 descarta por `isAvailable is False`, no por ausencia del campo.
 
@@ -254,7 +282,38 @@ async def test_un_fallo_del_proveedor_no_parece_una_lista_vacia() -> None:
 
 @pytest.mark.parametrize(
     "mensaje",
-    ["HTTP 429 Too Many Requests", "too many requests", "rate limit exceeded"],
+    [
+        "could not generate a token",
+        "the server is moderately busy",
+        "unable to separate the response",
+    ],
+)
+async def test_una_palabra_que_contiene_rate_no_es_un_limite_de_ritmo(
+    mensaje: str,
+) -> None:
+    """**CR-10**: `"rate"` se buscaba como subcadena suelta.
+
+    Aparece dentro de «gene**rate**», «mode**rate**» y «sepa**rate**», así que
+    cualquier fallo del upstream con esas palabras se clasificaba como límite de
+    ritmo. No es cosmético: la política de reintento de §8.4 es distinta para
+    cada uno -- pausa y circuit breaker frente a backoff --, así que una caída se
+    trataba como una cuota agotada y se dejaba de reintentar cuando tocaba.
+    """
+    provider = YouTubeMusicCatalogProvider(_FakeClient(raises=RuntimeError(mensaje)))
+
+    with pytest.raises(UpstreamUnavailable):
+        await provider.search_tracks("x", limit=5)
+
+
+@pytest.mark.parametrize(
+    "mensaje",
+    [
+        "HTTP 429 Too Many Requests",
+        "too many requests",
+        "rate limit exceeded",
+        "rate-limited, try later",
+        "quota exceeded for this project",
+    ],
 )
 async def test_el_limite_de_ritmo_se_distingue_de_una_caida(mensaje: str) -> None:
     """Reintentar deprisa un 429 empeora el problema; reintentar una caída, no."""
@@ -302,10 +361,25 @@ _VALORES_NUMERICOS_HOSTILES = [
     pytest.param("\u00bd", id="fraccion"),
     pytest.param("9" * 5000, id="5000-digitos"),
     pytest.param("1e3", id="notacion-cientifica"),
-    pytest.param(" 12 ", id="con-espacios"),
     pytest.param("-5", id="negativo"),
     pytest.param("12.5", id="decimal"),
 ]
+
+
+async def test_un_numero_con_espacios_alrededor_si_se_lee() -> None:
+    """No todo lo raro es hostil: " 12 " es un doce con espacios.
+
+    Estaba en la lista de valores hostiles por descuido mio, y la prueba exigia
+    que se descartara. Recortar espacios es lo correcto y es lo que el baseline
+    hacia tambien; distinguir «raro» de «invalido» importa, porque tratar lo
+    primero como lo segundo tira candidatos buenos.
+    """
+    client = _FakeClient(search_result=[_song_row(duration_seconds=" 303 ", duration=None)])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    (candidate,) = await provider.search_tracks("x", limit=5)
+
+    assert candidate.duration_s == 303
 
 
 @pytest.mark.parametrize("valor", _VALORES_NUMERICOS_HOSTILES)
@@ -324,15 +398,25 @@ async def test_un_numero_hostil_no_escapa_de_la_frontera(campo: str, valor: str)
     estado y sin posibilidad de reintento. Rompía la invariante 3 y la regla de
     ADR-0002 §2.1.
     """
-    client = _FakeClient(search_result=[_song_row(**{campo: valor})])
+    # Se envenenan **los dos** campos de duración a la vez cuando toca: con uno
+    # solo, `_duration_s` prefiere el entero y 303 sería la respuesta correcta,
+    # así que la aserción no diría nada del campo envenenado.
+    fila = _song_row(**{campo: valor})
+    if campo in {"duration", "duration_seconds"}:
+        fila = _song_row(duration=valor, duration_seconds=valor)
+    client = _FakeClient(search_result=[fila])
     provider = YouTubeMusicCatalogProvider(client)
 
     candidates = await provider.search_tracks("x", limit=5)
 
-    # El valor se ignora; lo que no puede pasar es que se escape una excepción
-    # que no sea del proveedor. Si la hubiera, esta línea ni se alcanzaría.
+    # Exacto, no `is None or isinstance(..., int)` (hallazgo CR-19): aquella
+    # aserción era vacía por tipado -- ningún valor podía violarla -- y todo el
+    # valor del caso estaba en *alcanzar* la línea.
     assert len(candidates) == 1
-    assert candidates[0].duration_s is None or isinstance(candidates[0].duration_s, int)
+    if campo == "trackNumber":
+        assert candidates[0].track_number is None, "un numero hostil no es un numero de pista"
+    else:
+        assert candidates[0].duration_s is None, "un numero hostil no es una duracion"
 
 
 @pytest.mark.parametrize("valor", _VALORES_NUMERICOS_HOSTILES)
@@ -350,7 +434,8 @@ async def test_un_numero_hostil_tampoco_escapa_por_la_ruta_de_album(valor: str) 
     album = await provider.get_album("MPREb_x")
 
     assert album is not None
-    assert album.year is None or isinstance(album.year, int)
+    assert album.year is None, "un numero hostil no es un año"
+    assert album.tracks[0].duration_s is None
 
 
 async def test_un_fallo_inesperado_del_traductor_se_queda_dentro_de_la_frontera() -> None:
@@ -438,6 +523,37 @@ async def test_un_texto_enorme_se_trunca() -> None:
     (candidate,) = await provider.search_tracks("x", limit=5)
 
     assert len(candidate.title) <= 500
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    [
+        pytest.param("", id="vacio"),
+        pytest.param("a" * 200, id="demasiado-largo"),
+        pytest.param("con espacio", id="con-espacio"),
+        pytest.param("MPREb/x", id="alfabeto-invalido"),
+    ],
+)
+async def test_un_browse_id_con_formato_raro_no_llega_al_proveedor(
+    browse_id: str,
+) -> None:
+    """**CR-9**: la corrección del hallazgo M11-9 no tenía ninguna prueba.
+
+    Todos los casos usaban `"MPREb_x"`, que es válido, así que borrar la
+    validación dejaba la batería verde -- una corrección de seguridad sin nada
+    que la fije.
+
+    Hoy el identificador solo viene de una respuesta del propio proveedor, así
+    que no es alcanzable desde fuera. El día que M12 o M13 expongan una ruta que
+    lo acepte del cliente, esto es inyección de parámetro hacia el upstream.
+    """
+    client = _FakeClient(album_result={"title": "x", "tracks": []})
+    provider = YouTubeMusicCatalogProvider(client)
+
+    with pytest.raises(UpstreamChanged):
+        await provider.get_album(browse_id)
+
+    assert not client.calls, "ni siquiera deberia haber llamado al proveedor"
 
 
 # --- Y que no bloquee el servidor -------------------------------------------

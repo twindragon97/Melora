@@ -6,12 +6,23 @@ silencios finales y radio edits, no midiendo. El corpus que los calibraría est�
 aplazado por decisión del owner (D-60). Compilarlos como constantes convertiría
 una hipótesis en una verdad que nadie podría revisar sin tocar código.
 
-**El modo baseline.** ADR-0001 y §13 piden que todo añadido de Melora se pueda
-apagar para volver al comportamiento de Downtify y comparar. `baseline_mode`
-hace eso: sin umbral de duración, sin degradaciones y banda siempre Alta. Sin
-esa marcha atrás, el día que haya corpus no habría con qué comparar, y la regla
-de producto de D-60 -- no cambiar el comportamiento base sin datos -- se quedaría
-sin forma de comprobarse.
+**El modo baseline, y hasta dónde llega de verdad.** ADR-0001 y §13 piden que
+todo añadido de Melora se pueda apagar para comparar con el baseline.
+`baseline_mode` apaga **la capa de decisión**: el umbral de duración, las
+degradaciones, las bandas (todo pasa a Alta) y la guarda del segundo candidato.
+
+**No apaga la capa de texto**, y conviene saberlo antes de interpretar una
+medición: siguen activos la normalización laxa (NFKC, acentos, apóstrofes), el
+parser de etiquetas de versión, la partición de artistas invitados y el léxico
+negativo extendido y con frontera de palabra. Son los añadidos de §2.6 y §5.2
+[MEL], están entretejidos en `text.py` y revertirlos sería otro resolvedor, no
+una bandera.
+
+Así que con `baseline_mode` activo la comparación es **«Melora con decisiones de
+Downtify» frente a «Melora»**, no «Downtify» frente a «Melora». Lo señaló la
+revisión de M11 (CR-5) porque el docstring anterior prometía lo segundo. Para
+una calibración de umbrales (§15.4) sirve, que es para lo que existe; para medir
+el efecto de la normalización, no.
 
 Lo que **no** es configurable: la forma. Score acotado 0–100, por componentes,
 explicable y registrable (§6.3). Eso es contrato, no ajuste.
