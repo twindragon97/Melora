@@ -8,6 +8,8 @@ heurística sin corpus.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from melora.matching.models import (
@@ -224,6 +226,65 @@ async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa()
         assert hard_filter(objetivo, candidato, MatchingSettings()) is not None, (
             f"{titulo} deberia caer antes de llegar a competir"
         )
+
+
+# --- Lo que un log no puede llevar (M11-4) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "fallo",
+    [
+        UpstreamUnavailable("HTTPConnectionPool(host='music.youtube.com'): timeout"),
+        RateLimited("429 Too Many Requests"),
+        RuntimeError("algo raro con query=Eminem+Walk+On+Water dentro"),
+    ],
+)
+async def test_lo_que_busca_el_usuario_no_llega_a_ningun_log(
+    fallo: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """**M11-4**: lo que alguien busca dice qué música le interesa.
+
+    Es un dato personal, y acaba en una consulta que viaja a un tercero. La
+    auditoría de seguridad lo dejó como hipótesis: el `raise ... from exc` de la
+    frontera conserva el mensaje del proveedor en `__cause__`, y el manejador
+    global de la app usa `logger.exception`, que registra la cadena entera.
+
+    Comprobado después contra `ytmusicapi` instalado: la consulta viaja en el
+    **cuerpo** de la petición, no en la URL, y un error de red de `requests`
+    solo lleva host y ruta. Así que el vector concreto no se materializa.
+
+    Esta prueba cierra la **clase**, no ese caso: afirma que ni el título, ni
+    los artistas, ni la consulta construida aparecen en ningún registro de la
+    ruta de matching, pase lo que pase aguas arriba. Si algún día alguien añade
+    un `logger.info("buscando %s", query)` por comodidad, esto se entera.
+    """
+    objetivo = _target(title="Walk On Water", artists=("Eminem",))
+
+    with caplog.at_level(logging.DEBUG):
+        resultado = await resolve(objetivo, _FakeProvider(raises=fallo))
+
+    registrado = caplog.text
+    for secreto in ("Walk On Water", "Eminem", "walk+on+water"):
+        assert secreto not in registrado, (
+            f"{secreto!r} llego a un log de la ruta de matching"
+        )
+    # Y sigue habiendo rastro util: el tipo del fallo.
+    assert resultado.failure_kind is not None
+
+
+async def test_el_expediente_guarda_el_tipo_del_fallo_y_no_su_mensaje() -> None:
+    """Lo mismo, en la base de datos: `failure_kind` es un nombre de clase.
+
+    Un mensaje de proveedor arrastra la consulta; un nombre de clase no dice
+    nada de nadie.
+    """
+    mensaje = "query=algo+muy+personal"
+    resultado = await resolve(
+        _target(), _FakeProvider(raises=UpstreamUnavailable(mensaje))
+    )
+
+    assert resultado.failure_kind == "UpstreamUnavailable"
+    assert mensaje not in repr(resultado)
 
 
 # --- Fusión de etapas (§4.3) -------------------------------------------------

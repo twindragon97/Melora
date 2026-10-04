@@ -22,6 +22,8 @@ hace con lo que devuelven.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable
+from typing import TypeVar
 
 from melora.matching.models import (
     Band,
@@ -36,9 +38,11 @@ from melora.matching.scoring import band_of, hard_filter, score
 from melora.matching.settings import MatchingSettings
 from melora.matching.text import artist_set, names_equivalent, parse_title, strict
 from melora.providers.catalog import AlbumRef, CandidateTrack, MusicCatalogProvider
-from melora.providers.errors import ProviderError
+from melora.providers.errors import ProviderError, UpstreamChanged
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 async def resolve(
@@ -91,6 +95,39 @@ async def resolve(
     )
 
 
+async def _ask(call: Awaitable[_T], *, what: str) -> _T:
+    """Una llamada al proveedor, con su contrato impuesto en vez de supuesto.
+
+    `MusicCatalogProvider` documenta que sus métodos lanzan `ProviderError`. El
+    resolvedor se fiaba de eso y capturaba solo esa clase, así que una
+    implementación que lanzara otra cosa producía una excepción sin manejar: sin
+    estado, sin expediente y sin reintento -- la invariante 3 rota por el
+    proveedor y no por la red.
+
+    El adaptador de YouTube Music ya no puede hacerlo (tiene su propia red de
+    traducción). Lo que no tenía defensa era esto, y va a haber más proveedores:
+    ADR-0002 §2.2 contempla un `LocalLibrarySource`, y cada doble de prueba es
+    uno también.
+
+    Envuelve **solo la llamada**, no la fase entera: un fallo en el filtrado o
+    la puntuación de Melora tiene que seguir saliendo como error, porque
+    convertirlo en `TRANSIENT_FAILURE` lo escondería detrás de un reintento
+    eterno.
+    """
+    try:
+        return await call
+    except ProviderError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
+        logger.warning(
+            "el proveedor incumplió su contrato en %s: %s", what, type(exc).__name__
+        )
+        raise UpstreamChanged(
+            f"El proveedor lanzó {type(exc).__name__} en {what}, que no es un "
+            "`ProviderError`."
+        ) from exc
+
+
 async def _gather(
     target: MatchTarget,
     provider: MusicCatalogProvider,
@@ -118,12 +155,20 @@ async def _gather(
 
     if query:
         _absorb(
-            await provider.search_tracks(query, limit=settings.search_limit_primary),
+            await _ask(
+                provider.search_tracks(query, limit=settings.search_limit_primary),
+                what="search_tracks",
+            ),
             Stage.SEARCH,
         )
         if not seen:
             _absorb(
-                await provider.search_tracks(query, limit=settings.search_limit_fallback),
+                await _ask(
+                    provider.search_tracks(
+                        query, limit=settings.search_limit_fallback
+                    ),
+                    what="search_tracks",
+                ),
                 Stage.SEARCH,
             )
 
@@ -266,15 +311,18 @@ async def _album_rescue(
     if not target.album:
         return ((), [])
 
-    albums = await provider.search_albums(
-        " ".join([*target.artists[:1], target.album]).strip(),
-        limit=settings.search_limit_albums,
+    albums = await _ask(
+        provider.search_albums(
+            " ".join([*target.artists[:1], target.album]).strip(),
+            limit=settings.search_limit_albums,
+        ),
+        what="search_albums",
     )
     chosen = _pick_album(target, albums, settings)
     if chosen is None:
         return ((), [])
 
-    detail = await provider.get_album(chosen.browse_id)
+    detail = await _ask(provider.get_album(chosen.browse_id), what="get_album")
     if detail is None:
         return ((), [])
 
