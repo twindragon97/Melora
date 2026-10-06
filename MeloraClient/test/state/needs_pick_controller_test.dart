@@ -1,0 +1,346 @@
+/// El controlador de "Needs your pick" (M12) contra un repositorio falso.
+///
+/// Lo que se fija aquí son las cuatro decisiones que no se ven leyendo la
+/// pantalla: que una pista que se identifica sola **no** abre una segunda
+/// petición, que "ninguna de éstas" manda `null` y no un candidato, que un
+/// `409` no es un fallo que haya que reintentar, y que el desplegable de
+/// descartadas nace cerrado.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/matching_responses.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/needs_pick_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+
+class _FakeMatchingRepository implements MatchingRepository {
+  _FakeMatchingRepository({
+    required this.requestResult,
+    this.readResult,
+    this.chooseResult = const ChoiceSuccess(
+      ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
+    ),
+  });
+
+  final ResolutionRequestResult requestResult;
+  final ResolutionReadResult? readResult;
+  final ChoiceResult chooseResult;
+
+  int requests = 0;
+  int reads = 0;
+  final List<String?> chosen = <String?>[];
+
+  @override
+  Future<ResolutionRequestResult> requestResolution({
+    required String baseUrl,
+    required String trackId,
+  }) async {
+    requests++;
+    return requestResult;
+  }
+
+  @override
+  Future<ResolutionReadResult> readResolution({
+    required String baseUrl,
+    required String resolutionId,
+  }) async {
+    reads++;
+    return readResult ??
+        const ResolutionReadFailure(MatchingErrorCode.invalidResponse);
+  }
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) async {
+    chosen.add(videoId);
+    return chooseResult;
+  }
+}
+
+MatchCandidateResponse _candidate({
+  String videoId = 'aaaaaaaaaaa',
+  MatchBand band = MatchBand.medium,
+  List<String> degradations = const <String>['no es el audio oficial'],
+  String? discardReason,
+}) {
+  return MatchCandidateResponse(
+    videoId: videoId,
+    title: 'Halcyon Drift',
+    artists: const <String>['Nebula Choir'],
+    albumTitle: 'Glass Orbit',
+    durationSeconds: 150,
+    isOfficialAudio: false,
+    band: band,
+    degradations: degradations,
+    discardReason: discardReason,
+  );
+}
+
+ProviderContainer _container(_FakeMatchingRepository repo) {
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      matchingRepositoryProvider.overrideWithValue(repo),
+      sessionControllerProvider.overrideWith(_SessionWithServer.new),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+/// Una sesión con servidor, que es lo único que el controlador le pide.
+class _SessionWithServer extends SessionController {
+  @override
+  SessionState build() {
+    return const SessionState.initial().copyWith(
+      server: const ServerInfo(
+        serverName: 'Melora',
+        url: 'http://melora.test',
+        productId: 'melora',
+        apiVersion: 'v1',
+        minimumClientVersion: '1.0.0',
+        authenticationRequired: true,
+        serverVersion: '1.4.0',
+        serverFeatures: <String>[],
+      ),
+    );
+  }
+}
+
+void main() {
+  test('una pista que se identifica sola no pide el expediente', () async {
+    // 28 de 30 canciones reales acaban así (`m11-matching.md` §14), que es el
+    // caso normal. Pedir el expediente sería una petición para no enseñar nada.
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'resolved_auto',
+          needsYourPick: false,
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+
+    expect(
+      container.read(needsPickControllerProvider).status,
+      NeedsPickStatus.settled,
+    );
+    expect(repo.reads, 0, reason: 'pidió el expediente sin tener qué enseñar');
+  });
+
+  test('cuando hay que preguntar, carga el expediente', () async {
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: <MatchCandidateResponse>[
+            _candidate(videoId: 'ddddddddddd', discardReason: 'title_mismatch'),
+          ],
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+
+    expect(estado.status, NeedsPickStatus.needsChoice);
+    expect(estado.candidates, hasLength(1));
+    expect(estado.discarded, hasLength(1));
+    expect(
+      estado.discardedExpanded,
+      isFalse,
+      reason: 'el desplegable de descartadas tiene que nacer cerrado (D-110)',
+    );
+  });
+
+  test('«ninguna de éstas» manda null, no un candidato', () async {
+    // §13.3 punto 4. Si mandara el primer candidato "por defecto", afirmaría
+    // una identidad en la pool compartida que el usuario acaba de negar.
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+      chooseResult: const ChoiceSuccess(
+        ChoiceResponse(state: 'dismissed', identityConfirmed: false),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final bool aceptado = await container
+        .read(needsPickControllerProvider.notifier)
+        .choose(null);
+
+    expect(aceptado, isTrue);
+    expect(repo.chosen, <String?>[null]);
+  });
+
+  test('elegir un candidato manda su identificador', () async {
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate(videoId: 'bbbbbbbbbbb')],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    await container.read(needsPickControllerProvider.notifier).choose(
+      'bbbbbbbbbbb',
+    );
+
+    expect(repo.chosen, <String?>['bbbbbbbbbbb']);
+    expect(
+      container.read(needsPickControllerProvider).status,
+      NeedsPickStatus.settled,
+    );
+  });
+
+  test('un 409 no es un fallo que haya que reintentar', () async {
+    // Alguien eligió desde otro dispositivo. La decisión está tomada, así que
+    // la hoja se cierra en vez de ofrecer reintentar algo que ya pasó. Es lo
+    // único que se lo cuenta mientras no exista el canal de eventos (D-107).
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+      chooseResult: const ChoiceFailure(MatchingErrorCode.notPending),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final bool aceptado = await container
+        .read(needsPickControllerProvider.notifier)
+        .choose('aaaaaaaaaaa');
+
+    expect(aceptado, isTrue, reason: 'un 409 cierra la hoja, no la deja abierta');
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.settled);
+    expect(estado.error, MatchingErrorCode.notPending);
+  });
+
+  test('un fallo de red sí deja la hoja para reintentar', () async {
+    // El control negativo del caso anterior: sin él, un `choose` que devolviera
+    // siempre `true` pasaría aquella prueba sin distinguir nada.
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+      chooseResult: const ChoiceFailure(MatchingErrorCode.network),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final bool aceptado = await container
+        .read(needsPickControllerProvider.notifier)
+        .choose('aaaaaaaaaaa');
+
+    expect(aceptado, isFalse);
+    expect(
+      container.read(needsPickControllerProvider).status,
+      NeedsPickStatus.failed,
+    );
+  });
+
+  test('sin permiso de descarga el fallo se distingue del de red', () async {
+    // `downloads.request` es retirable por usuario (ADR-0006 §1). Meterlo en el
+    // cubo de red haría que la pantalla ofreciera reintentar algo que nunca va
+    // a funcionar.
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestFailure(
+        MatchingErrorCode.forbidden,
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+
+    expect(estado.status, NeedsPickStatus.failed);
+    expect(estado.error, MatchingErrorCode.forbidden);
+  });
+
+  test('la banda llega del servidor y no se calcula aquí (D-33)', () {
+    // Una banda desconocida cae a `low`, que es el lado seguro: se pregunta.
+    // Nunca a `high`, que asociaría sola.
+    expect(MatchBand.fromWire('high'), MatchBand.high);
+    expect(MatchBand.fromWire('medium'), MatchBand.medium);
+    expect(MatchBand.fromWire('low'), MatchBand.low);
+    expect(MatchBand.fromWire('excelentisima'), MatchBand.low);
+    expect(MatchBand.fromWire(null), MatchBand.low);
+  });
+}

@@ -586,6 +586,65 @@ abstract final class AppStrings {
       'Melora found several versions of \u201C$trackTitle\u201D and is not '
       'confident enough to pick one. Choose the right one.';
 
+  // -- M12: lo que el prototipo no tenia (`D-110`) ----------------------
+
+  /// Seccion del subtitulo de cada fila. El prototipo ponia el bitrate, que no
+  /// se sabe hasta descargar; esto es lo que si se sabe al identificar.
+  static const String needsPickOfficialAudio = 'Official Audio';
+  static const String needsPickVideo = 'Video';
+
+  /// 13.3 punto 4: el usuario elige, **o marca "ninguno de estos"**. Sin esta
+  /// salida, cuando ninguna de las versiones ofrecidas es la buena no queda
+  /// mas que cerrar la hoja y dejar la pista sin resolver para siempre.
+  static const String needsPickNoneOfThese = 'None of these';
+  static const String needsPickDismissed =
+      "Marked as none of these. Melora won't download any of them.";
+
+  /// El desplegable de descartadas (13.3 punto 3). Nace cerrado: es
+  /// informacion para cuando ninguna de las ofrecidas sirve, no lo primero que
+  /// hay que leer.
+  static String needsPickDiscardedToggle(int count, {required bool expanded}) {
+    final String verb = expanded ? 'Hide' : 'Show';
+    final String noun = count == 1 ? 'rejected version' : 'rejected versions';
+    return '$verb $count $noun';
+  }
+
+  /// Por que se descarto, traducido del codigo que manda el servidor.
+  ///
+  /// Se traduce aqui y no se enseña el codigo crudo porque "title_mismatch" no
+  /// le dice nada a nadie. Un motivo que este cliente no conozca todavia sale
+  /// como texto generico en vez de como un identificador tecnico: la pantalla
+  /// no debe inventarse una explicacion, pero tampoco escupir jerga.
+  static String needsPickDiscardReason(String code) => switch (code) {
+    'title_mismatch' => 'Rejected: the title is different',
+    'artist_mismatch' => 'Rejected: the artist is different',
+    'duration_out_of_range' => 'Rejected: the length is too different',
+    'negative_keyword' => 'Rejected: looks like a karaoke or cover',
+    'unavailable' => 'Rejected: not available on this server',
+    'no_video_id' => 'Rejected: incomplete result',
+    _ => "Rejected by Melora's filters",
+  };
+
+  /// Se identifico sola: no hay nada que elegir, y decirlo es mejor que abrir
+  /// una hoja vacia.
+  static const String needsPickResolvedOnItsOwn =
+      'Melora identified this track on its own.';
+
+  /// Alguien eligio desde otro dispositivo mientras esta hoja estaba abierta.
+  /// No es un error: la decision esta tomada.
+  static const String needsPickAlreadyDecided =
+      'Someone already picked a version for this track.';
+
+  /// `downloads.request` retirado. No es un fallo de red y reintentar no va a
+  /// funcionar, asi que se dice lo que es.
+  static const String needsPickNotAllowed =
+      "You don't have permission to request downloads on this server.";
+
+  static const String needsPickServerUnreachable =
+      "Couldn't reach your server. Check your connection and try again.";
+  static const String needsPickFailed =
+      "Melora couldn't identify this track right now.";
+
   // ---------------------------------------------------------------------
   // 19. Player completo.
   // ---------------------------------------------------------------------

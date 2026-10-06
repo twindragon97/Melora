@@ -1,13 +1,27 @@
 /// "Needs your pick": elegir la versión correcta de una canción, copiado de la
-/// hoja `matching` del prototipo (M:L1345-1353).
+/// hoja `matching` del prototipo (M:L1345-1353) y del modal equivalente del
+/// prototipo de escritorio (D:L1106-1112).
 ///
 /// `D-33`: cuando Melora no puede determinar con confianza suficiente qué
 /// versión es la buena, **pregunta** en lugar de arriesgarse, porque la pool de
 /// audio es global y una versión equivocada afectaría a todos.
 ///
-/// La única diferencia con el prototipo también viene de `D-33`: el prototipo
-/// enseñaba "98 %", "74 %", "81 %"; aquí la confianza sale **en banda** —High,
-/// Medium, Low—. Un porcentaje daría una precisión falsa sobre una heurística.
+/// Las diferencias con el prototipo, todas de `D-110`:
+///
+/// - **La confianza sale en banda** —High, Medium, Low— y no como "98 %". Un
+///   porcentaje daría una precisión falsa sobre una heurística cuyos pesos son
+///   hipótesis sin calibrar (`D-60`), y el propio prototipo se contradecía
+///   pintando 74 y 81 del mismo color.
+/// - **El subtítulo es `artista — tipo · duración`.** El prototipo ponía el
+///   bitrate, que no se sabe hasta descargar: es propiedad de la adquisición
+///   (M13), no del matching. La duración sí se sabe y es lo que distingue un
+///   estudio de un directo.
+/// - **Hay "None of these"** (§13.3 punto 4) y un desplegable con las
+///   descartadas y su motivo (§13.3 punto 3), que el prototipo no tenía. §5.2
+///   los necesita: una pista bloqueada por palabra negativa tiene que seguir
+///   siendo elegible a mano.
+/// - **Se enseña por qué duda**, con el texto que el servidor ya guardó. Es lo
+///   que de verdad ayuda a elegir, y no cuesta nada porque ya está escrito.
 ///
 /// Esto **no** es un reintento (`D-82` §1): la pista no ha fallado, espera una
 /// decisión. Elegir no bloquea al resto de la cola.
@@ -20,9 +34,9 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/download.dart';
-import '../../state/catalog_controller.dart';
-import '../../state/downloads_controller.dart';
+import '../../data/api/matching_repository.dart';
+import '../../data/api/matching_responses.dart';
+import '../../state/needs_pick_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
@@ -33,29 +47,57 @@ import '../detail/detail_scaffold.dart';
 
 /// Abre la selección de versión como hoja inferior, que es como la presenta el
 /// prototipo móvil.
-void showNeedsPickSheet(BuildContext context, WidgetRef ref, String trackId) {
+Future<void> showNeedsPickSheet(
+  BuildContext context,
+  WidgetRef ref,
+  String trackId,
+) async {
+  // Se pide **antes** de abrir la hoja: el servidor consulta YouTube Music
+  // dentro de la petición y puede tardar varios segundos, y una hoja vacía
+  // durante ese rato se lee como que no hay nada.
+  await ref.read(needsPickControllerProvider.notifier).start(trackId);
+  if (!context.mounted) {
+    return;
+  }
+
+  final NeedsPickState estado = ref.read(needsPickControllerProvider);
+  if (estado.status != NeedsPickStatus.needsChoice) {
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(_messageFor(estado));
+    return;
+  }
+
   showMeloraSheet<void>(
     context: context,
     title: AppStrings.needsPickSheetTitle,
     subtitle: AppStrings.needsPickSheetSubtitle,
-    children: _candidateRows(
-      ref,
-      trackId,
-      onChosen: () => closeMeloraSheet(context),
-    ),
+    children: _pickBody(ref, onDone: () => closeMeloraSheet(context)),
   );
 }
 
-/// Filas de candidatos, compartidas por la hoja y por la ruta directa.
-List<Widget> _candidateRows(
-  WidgetRef ref,
-  String trackId, {
-  required VoidCallback onChosen,
-}) {
-  final List<MatchCandidate> candidates = ref
-      .read(catalogControllerProvider.notifier)
-      .candidatesOf(trackId);
-  if (candidates.isEmpty) {
+/// Qué decir cuando la hoja no se llega a abrir.
+///
+/// Cada caso tiene su frase porque significan cosas distintas y la acción del
+/// usuario es distinta: ante "se identificó sola" no hay nada que hacer, ante
+/// "no tienes permiso" tampoco, y ante un fallo de red sí.
+String _messageFor(NeedsPickState estado) {
+  if (estado.status == NeedsPickStatus.settled) {
+    return AppStrings.needsPickResolvedOnItsOwn;
+  }
+  return switch (estado.error) {
+    MatchingErrorCode.forbidden => AppStrings.needsPickNotAllowed,
+    MatchingErrorCode.notFound => AppStrings.needsPickNoCandidates,
+    MatchingErrorCode.unavailable ||
+    MatchingErrorCode.network => AppStrings.needsPickServerUnreachable,
+    _ => AppStrings.needsPickFailed,
+  };
+}
+
+/// El cuerpo de la elección, compartido por la hoja y por la pantalla.
+List<Widget> _pickBody(WidgetRef ref, {required VoidCallback onDone}) {
+  final NeedsPickState estado = ref.watch(needsPickControllerProvider);
+  if (estado.candidates.isEmpty) {
     return const <Widget>[
       EmptyState(
         icon: Icons.help_outline,
@@ -64,62 +106,229 @@ List<Widget> _candidateRows(
       ),
     ];
   }
+
   return <Widget>[
-    for (final MatchCandidate candidate in candidates)
+    for (final MatchCandidateResponse candidate in estado.candidates)
+      _candidateRow(ref, candidate, onDone: onDone),
+    const SizedBox(height: 4),
+    _NoneOfTheseButton(onDone: onDone),
+    if (estado.discarded.isNotEmpty) _DiscardedSection(estado: estado),
+  ];
+}
+
+Widget _candidateRow(
+  WidgetRef ref,
+  MatchCandidateResponse candidate, {
+  required VoidCallback onDone,
+  bool selectable = true,
+}) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
       SheetRow(
         title: candidate.title,
-        subtitle:
-            '${candidate.artist} — ${candidate.album} · '
-            '${AppStrings.trackDurationLabel(Duration(seconds: candidate.durationSeconds))}',
+        subtitle: _subtitleOf(candidate),
         leading: ArtworkImage(
-          fallbackText: candidate.album,
-          fallbackSeed: candidate.id,
+          fallbackText: candidate.albumTitle ?? candidate.title,
+          fallbackSeed: candidate.videoId,
           size: 44,
           radius: BorderRadius.circular(12),
           initialsFontSize: 14,
           gloss: CoverGloss.none,
         ),
-        tag: _confidenceLabel(candidate.confidence),
-        tagColor: _confidenceColor(candidate.confidence),
-        onTap: () {
-          ref
-              .read(downloadsControllerProvider.notifier)
-              .choosePick(trackId, candidate.id);
-          ref
-              .read(toastControllerProvider.notifier)
-              .show(AppStrings.needsPickChosen);
-          onChosen();
-        },
+        tag: _bandLabel(candidate.band),
+        tagColor: _bandColor(candidate.band),
+        onTap: selectable
+            ? () => _choose(ref, candidate.videoId, onDone: onDone)
+            : () {},
       ),
-  ];
+      // El porqué, debajo y en pequeño. Es lo que convierte "Medium" en algo
+      // accionable: sin esto, la banda es una etiqueta sin contenido.
+      if (candidate.degradations.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: 57, right: 12, bottom: 10),
+          child: Text(
+            candidate.degradations.join(' · '),
+            style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          ),
+        ),
+    ],
+  );
 }
 
-/// Banda de confianza, **nunca** un porcentaje (`D-33`).
-String _confidenceLabel(MatchConfidence confidence) =>
-    AppStrings.needsPickConfidenceLabel(switch (confidence) {
-      MatchConfidence.high => AppStrings.matchConfidenceHigh,
-      MatchConfidence.medium => AppStrings.matchConfidenceMedium,
-      MatchConfidence.low => AppStrings.matchConfidenceLow,
+/// `artista — tipo · duración` (`D-110` punto 5).
+///
+/// El tipo se omite cuando el proveedor no lo dijo, en vez de inventar un
+/// "Video" que no consta. La duración también puede faltar —el estante de
+/// vídeos no siempre la da— y entonces se cae el segmento, no la línea.
+String _subtitleOf(MatchCandidateResponse candidate) {
+  final List<String> partes = <String>[
+    if (candidate.artists.isNotEmpty) candidate.artists.join(', '),
+  ];
+  final String cabecera = partes.isEmpty ? '' : partes.first;
+  final List<String> cola = <String>[
+    candidate.isOfficialAudio
+        ? AppStrings.needsPickOfficialAudio
+        : AppStrings.needsPickVideo,
+    if (candidate.durationSeconds != null)
+      AppStrings.trackDurationLabel(
+        Duration(seconds: candidate.durationSeconds!),
+      ),
+  ];
+  final String resto = cola.join(' · ');
+  if (cabecera.isEmpty) {
+    return resto;
+  }
+  return '$cabecera — $resto';
+}
+
+Future<void> _choose(
+  WidgetRef ref,
+  String? videoId, {
+  required VoidCallback onDone,
+}) async {
+  final bool aceptado = await ref
+      .read(needsPickControllerProvider.notifier)
+      .choose(videoId);
+  final NeedsPickState estado = ref.read(needsPickControllerProvider);
+
+  if (!aceptado) {
+    ref.read(toastControllerProvider.notifier).show(_messageFor(estado));
+    return;
+  }
+  ref
+      .read(toastControllerProvider.notifier)
+      .show(
+        estado.error == MatchingErrorCode.notPending
+            // Alguien eligió desde otro dispositivo. No es un error: la
+            // decisión está tomada, y decir "elegida" sería mentir sobre quién.
+            ? AppStrings.needsPickAlreadyDecided
+            : videoId == null
+            ? AppStrings.needsPickDismissed
+            : AppStrings.needsPickChosen,
+      );
+  onDone();
+}
+
+/// Banda, **nunca** un porcentaje (`D-33`).
+String _bandLabel(MatchBand band) =>
+    AppStrings.needsPickConfidenceLabel(switch (band) {
+      MatchBand.high => AppStrings.matchConfidenceHigh,
+      MatchBand.medium => AppStrings.matchConfidenceMedium,
+      MatchBand.low => AppStrings.matchConfidenceLow,
     });
 
 /// Colores del prototipo: verde para la coincidencia buena, ámbar para las
 /// dudosas (M:L1349-1351). La baja, que el prototipo no tenía, en rojo claro.
-Color _confidenceColor(MatchConfidence confidence) => switch (confidence) {
-  MatchConfidence.high => AppColors.success,
-  MatchConfidence.medium => AppColors.warning,
-  MatchConfidence.low => AppColors.errorLight,
+Color _bandColor(MatchBand band) => switch (band) {
+  MatchBand.high => AppColors.success,
+  MatchBand.medium => AppColors.warning,
+  MatchBand.low => AppColors.errorLight,
 };
+
+/// "None of these" (§13.3 punto 4), que el prototipo no tenía.
+class _NoneOfTheseButton extends ConsumerWidget {
+  const _NoneOfTheseButton({required this.onDone});
+
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () => _choose(ref, null, onDone: onDone),
+        child: Text(
+          AppStrings.needsPickNoneOfThese,
+          style: AppTypography.body.copyWith(color: AppColors.textMuted),
+        ),
+      ),
+    );
+  }
+}
+
+/// Las descartadas, tras un desplegable **cerrado** (`D-110` punto 4).
+///
+/// No son elegibles aquí: el filtro duro ya dijo por qué no encajan, y
+/// ofrecerlas al mismo nivel que las candidatas convertiría una decisión
+/// razonada en una lista indiferenciada. Se enseñan para que el usuario pueda
+/// ver que Melora **miró** esas y por qué las rechazó —que es lo que §13.3
+/// punto 3 pide— y para que un motivo equivocado se note.
+class _DiscardedSection extends ConsumerWidget {
+  const _DiscardedSection({required this.estado});
+
+  final NeedsPickState estado;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        TextButton(
+          onPressed: ref.read(needsPickControllerProvider.notifier).toggleDiscarded,
+          child: Text(
+            AppStrings.needsPickDiscardedToggle(
+              estado.discarded.length,
+              expanded: estado.discardedExpanded,
+            ),
+            style: AppTypography.body.copyWith(color: AppColors.textMuted),
+          ),
+        ),
+        if (estado.discardedExpanded)
+          for (final MatchCandidateResponse candidate in estado.discarded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Opacity(
+                opacity: 0.65,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      candidate.title,
+                      style: AppTypography.body,
+                    ),
+                    Text(
+                      AppStrings.needsPickDiscardReason(
+                        candidate.discardReason ?? '',
+                      ),
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
 
 /// La misma selección como pantalla, para llegar por deep link
 /// (`/downloads/pick/:id`).
-class NeedsPickScreen extends ConsumerWidget {
+class NeedsPickScreen extends ConsumerStatefulWidget {
   const NeedsPickScreen({required this.trackId, super.key});
 
   final String trackId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(catalogControllerProvider);
+  ConsumerState<NeedsPickScreen> createState() => _NeedsPickScreenState();
+}
+
+class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // `microtask` porque `initState` no puede modificar providers mientras el
+    // árbol se construye.
+    Future<void>.microtask(
+      () => ref.read(needsPickControllerProvider.notifier).start(widget.trackId),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final NeedsPickState estado = ref.watch(needsPickControllerProvider);
     return Scaffold(
       backgroundColor: AppColors.app,
       body: SafeArea(
@@ -144,25 +353,37 @@ class NeedsPickScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 20),
-            const Text(
-              AppStrings.needsPickSheetTitle,
-              style: AppTypography.sheetTitle,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              AppStrings.needsPickSheetSubtitle,
-              style: AppTypography.body.copyWith(height: 1.5),
-            ),
-            const SizedBox(height: 16),
-            ..._candidateRows(
-              ref,
-              trackId,
-              onChosen: () {
-                if (context.canPop()) {
-                  context.pop();
-                }
-              },
-            ),
+            if (estado.status == NeedsPickStatus.resolving)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (estado.status != NeedsPickStatus.needsChoice)
+              EmptyState(
+                icon: Icons.help_outline,
+                title: _messageFor(estado),
+                shell: MeloraShell.mobile,
+              )
+            else ...<Widget>[
+              const Text(
+                AppStrings.needsPickSheetTitle,
+                style: AppTypography.sheetTitle,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                AppStrings.needsPickSheetSubtitle,
+                style: AppTypography.body.copyWith(height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              ..._pickBody(
+                ref,
+                onDone: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),

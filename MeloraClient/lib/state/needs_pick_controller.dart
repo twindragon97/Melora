@@ -1,0 +1,208 @@
+/// El estado de "Needs your pick" contra el servidor real (M12).
+///
+/// Sustituye a los mocks de `CatalogController.candidatesOf` y
+/// `DownloadsController.choosePick`, que M0 construyó para que la pantalla
+/// existiera antes que el backend. Esos siguen vivos para el resto del prop;
+/// esta pantalla ya no los usa.
+///
+/// `D-33` y `D-110` punto 1: la confianza se enseña en banda, nunca como
+/// porcentaje. Este controlador no calcula ninguna: la banda la decide el
+/// servidor y aquí solo se transporta.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/matching_repository.dart';
+import '../data/api/matching_responses.dart';
+import 'session_controller.dart';
+
+/// En qué punto está la pantalla. Cerrado: cada estado dibuja una cosa
+/// distinta, y un booleano `isLoading` no distingue "buscando por primera vez"
+/// de "ya elegiste y no me enteré".
+enum NeedsPickStatus {
+  /// Nada pedido todavía.
+  idle,
+
+  /// Pidiendo la identificación. **Puede tardar varios segundos**: el servidor
+  /// consulta YouTube Music dentro de la petición.
+  resolving,
+
+  /// Hay que elegir: `candidates` tiene con qué.
+  needsChoice,
+
+  /// Se resolvió sin preguntar, o la elección ya está hecha.
+  settled,
+
+  /// Algo falló; `error` dice qué.
+  failed,
+}
+
+class NeedsPickState {
+  const NeedsPickState({
+    required this.status,
+    required this.resolutionId,
+    required this.targetTitle,
+    required this.candidates,
+    required this.discarded,
+    required this.error,
+    required this.discardedExpanded,
+  });
+
+  const NeedsPickState.initial()
+    : status = NeedsPickStatus.idle,
+      resolutionId = null,
+      targetTitle = '',
+      candidates = const <MatchCandidateResponse>[],
+      discarded = const <MatchCandidateResponse>[],
+      error = null,
+      discardedExpanded = false;
+
+  final NeedsPickStatus status;
+  final String? resolutionId;
+  final String targetTitle;
+  final List<MatchCandidateResponse> candidates;
+  final List<MatchCandidateResponse> discarded;
+  final MatchingErrorCode? error;
+
+  /// `D-110` punto 4: el desplegable de descartadas nace **cerrado**. Es
+  /// información para cuando ninguna de las ofrecidas sirve, no lo primero que
+  /// hay que leer.
+  final bool discardedExpanded;
+
+  NeedsPickState copyWith({
+    NeedsPickStatus? status,
+    String? resolutionId,
+    String? targetTitle,
+    List<MatchCandidateResponse>? candidates,
+    List<MatchCandidateResponse>? discarded,
+    MatchingErrorCode? error,
+    bool clearError = false,
+    bool? discardedExpanded,
+  }) {
+    return NeedsPickState(
+      status: status ?? this.status,
+      resolutionId: resolutionId ?? this.resolutionId,
+      targetTitle: targetTitle ?? this.targetTitle,
+      candidates: candidates ?? this.candidates,
+      discarded: discarded ?? this.discarded,
+      error: clearError ? null : (error ?? this.error),
+      discardedExpanded: discardedExpanded ?? this.discardedExpanded,
+    );
+  }
+}
+
+class NeedsPickController extends Notifier<NeedsPickState> {
+  @override
+  NeedsPickState build() => const NeedsPickState.initial();
+
+  String? _baseUrl() => ref.read(sessionControllerProvider).server?.url;
+
+  /// Pide identificar [trackId] y, si hay que preguntar, carga el expediente.
+  ///
+  /// Son dos peticiones y no una a propósito: la primera dice **en qué quedó**
+  /// y la segunda trae **con qué elegir**. Devolver el expediente entero en la
+  /// primera habría obligado a mandarlo también cuando se resuelve sola, que es
+  /// el caso normal —28 de 30 medido— y el que no necesita ningún candidato.
+  Future<void> start(String trackId) async {
+    final String? baseUrl = _baseUrl();
+    if (baseUrl == null || state.status == NeedsPickStatus.resolving) {
+      return;
+    }
+    state = const NeedsPickState.initial().copyWith(
+      status: NeedsPickStatus.resolving,
+    );
+
+    final ResolutionRequestResult result = await ref
+        .read(matchingRepositoryProvider)
+        .requestResolution(baseUrl: baseUrl, trackId: trackId);
+
+    switch (result) {
+      case ResolutionRequestFailure(:final code):
+        state = state.copyWith(status: NeedsPickStatus.failed, error: code);
+      case ResolutionRequestSuccess(:final response):
+        if (!response.needsYourPick) {
+          // Se identificó sola. No hay nada que preguntar, y pedir el
+          // expediente sería una petición para no enseñar nada.
+          state = state.copyWith(
+            status: NeedsPickStatus.settled,
+            resolutionId: response.id,
+          );
+          return;
+        }
+        await _loadDossier(baseUrl, response.id);
+    }
+  }
+
+  Future<void> _loadDossier(String baseUrl, String resolutionId) async {
+    final ResolutionReadResult result = await ref
+        .read(matchingRepositoryProvider)
+        .readResolution(baseUrl: baseUrl, resolutionId: resolutionId);
+
+    switch (result) {
+      case ResolutionReadFailure(:final code):
+        state = state.copyWith(status: NeedsPickStatus.failed, error: code);
+      case ResolutionReadSuccess(:final response):
+        state = state.copyWith(
+          status: NeedsPickStatus.needsChoice,
+          resolutionId: response.id,
+          targetTitle: response.targetTitle,
+          candidates: response.candidates,
+          discarded: response.discarded,
+          clearError: true,
+        );
+    }
+  }
+
+  /// Elige [videoId], o marca "ninguna de éstas" con `null`.
+  ///
+  /// Devuelve `true` cuando el servidor aceptó, para que la pantalla sepa si
+  /// cerrar la hoja. Un `409` —alguien eligió desde otro dispositivo— **no** es
+  /// un fallo que haya que reintentar: la decisión está tomada, así que la
+  /// pantalla pasa a `settled` y se cierra. Es lo único que se lo cuenta
+  /// mientras no exista el canal de eventos (`D-107`, M19).
+  Future<bool> choose(String? videoId) async {
+    final String? baseUrl = _baseUrl();
+    final String? resolutionId = state.resolutionId;
+    if (baseUrl == null || resolutionId == null) {
+      return false;
+    }
+
+    final ChoiceResult result = await ref
+        .read(matchingRepositoryProvider)
+        .choose(
+          baseUrl: baseUrl,
+          resolutionId: resolutionId,
+          videoId: videoId,
+        );
+
+    switch (result) {
+      case ChoiceSuccess():
+        state = state.copyWith(
+          status: NeedsPickStatus.settled,
+          clearError: true,
+        );
+        return true;
+      case ChoiceFailure(:final code):
+        if (code == MatchingErrorCode.notPending) {
+          state = state.copyWith(
+            status: NeedsPickStatus.settled,
+            error: code,
+          );
+          return true;
+        }
+        state = state.copyWith(status: NeedsPickStatus.failed, error: code);
+        return false;
+    }
+  }
+
+  /// Abre o cierra el desplegable de descartadas.
+  void toggleDiscarded() {
+    state = state.copyWith(discardedExpanded: !state.discardedExpanded);
+  }
+}
+
+final NotifierProvider<NeedsPickController, NeedsPickState>
+needsPickControllerProvider =
+    NotifierProvider<NeedsPickController, NeedsPickState>(
+      NeedsPickController.new,
+    );
