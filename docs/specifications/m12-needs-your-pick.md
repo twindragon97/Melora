@@ -1,7 +1,7 @@
 # M12 — «Needs your pick»: elegir cuando Melora duda
 
 Fecha: 2026-10-06
-Estado: **implementado; los dos gates cerrados; pendiente del APROBADO del owner**
+Estado: **APROBADO el 2026-10-06**
 
 Decisiones de producto: **D-110** (seis), más D-33, D-34, D-83 y §13.3 del
 contrato de matching, que es normativa.

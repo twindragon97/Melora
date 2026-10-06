@@ -1,7 +1,7 @@
 # M12 — Owner Test Package: «Needs your pick»
 
 Fecha: 2026-10-06
-Estado: **mi parte EJECUTADA; pendiente la tuya y tu APROBADO**
+Estado: **APROBADO el 2026-10-06**
 
 Esta vez **sí hay algo que ver**, al contrario que en M11.
 
@@ -173,11 +173,8 @@ Y dos más que salieron de sus capturas: el título decía «varias versiones»
 delante de una sola, y el porqué salía en español dentro de una interfaz en
 inglés.
 
-**Lo que queda por probar:** el final de M12-CLIENTE-1 -- desplegar las
-descartadas, comprobar que se pueden pulsar, y elegir una versión --, más
-**M12-CLIENTE-2** (Queen) y **M12-CLIENTE-3** (la canción inventada).
-
-Mientras eso no se haga, **M12 no está aprobado**.
+Después de arreglarlos, el owner probó los tres casos enteros y los tres se
+comportaron como dice este documento. **APROBADO el 2026-10-06.**
 
 ## 2.1 Qué te pido que me digas
 

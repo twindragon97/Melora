@@ -1106,3 +1106,84 @@ Dos cosas más salieron de ahí, y las dos son método:
 - **El modo baseline no apaga la capa de texto** (CR-5), así que comparar con él
   mide «Melora con decisiones de Downtify» frente a «Melora», no Downtify frente
   a Melora.
+
+
+---
+
+## M12 — «Needs your pick» · **APROBADO el 2026-10-06**
+
+La ventana que pregunta cuando Melora no está segura de qué grabación de YouTube
+Music es la canción pedida. Es lo que vuelve visible todo M11: hasta ahora el
+expediente se escribía y nadie lo veía nunca.
+
+Cierre: `1247 passed, 3 skipped` en el servidor y `654` en el cliente,
+migraciones `0014` y `0015` aplicadas, y los tres casos del paquete probados por
+el owner contra YouTube Music real.
+
+### Los dos gates: 18 hallazgos
+
+| | Veredicto | Hallazgos |
+|---|---|---|
+| Auditoría de seguridad | APPROVE WITH FINDINGS | 4 |
+| Revisión de código | **BLOCK** | 14 |
+
+Coincidieron en el más grave, que además había aparecido antes **ejecutando las
+rutas contra la instancia real**: tres vías independientes al mismo defecto.
+
+- **Una conjetura podía borrar una decisión humana.** El `ON CONFLICT` no tenía
+  condición y `request` solo cortaba con expediente pendiente; como 28 de cada 30
+  pistas se resuelven solas, casi nunca lo hay. Un `matched_manual` revisado por
+  una persona quedaba degradado a `matched_auto`, en la pool compartida y sin
+  rastro. La precedencia la impone ahora la base (`confidence_rank`, `0015`).
+- **Las descartadas no se podían elegir**, cuando §5.2 lo exige y el requisito
+  estaba escrito **en la cabecera del fichero que lo incumplía**.
+- **La app decía haber identificado canciones que no encontró** (CR-4).
+- **La ruta más cara del servidor no tenía límite de peticiones** (F2).
+
+### Lo que encontró el owner, y es lo que más dice
+
+Seis fallos más, todos probando la app en Windows, y **dos de ellos dejaban M12
+inservible**:
+
+1. **Pulsar descargar no disparaba la identificación.** El plan decía que ése era
+   el disparador; se cableó la hoja y no el disparador, así que desde la interfaz
+   la identificación no ocurría nunca.
+2. **El desplegable de descartadas no se abría**: `showMeloraSheet` recibe una
+   lista de widgets ya construida, así que el cuerpo era una foto fija y el
+   `ref.watch` de dentro no suscribía a nada.
+3. Dos botones «Cancel» en el mismo diálogo, en tres pantallas.
+4. «Melora couldn't identify this track right now» para una canción
+   perfectamente identificada: el arreglo de F1 hizo que el servidor devolviera
+   `id: null` y el cliente reventaba al parsearlo.
+5. El título decía «varias versiones» delante de **una sola**, que es el caso
+   normal.
+6. El porqué salía en español dentro de una interfaz en inglés, porque el
+   servidor redactaba las frases en vez de mandar códigos.
+
+### Lo que esto enseña, y van veinticuatro
+
+**Cinco de los fallos de esta tanda estaban exactamente en la junta entre dos
+capas que por separado sí tienen pruebas**, y los cinco los encontró ejecutar:
+
+| Dónde | Cada capa estaba probada | Nadie probaba |
+|---|---|---|
+| S5 | resolvedor y proveedor | que el doble imitara filas incompletas |
+| `video_search` | el enum y el esquema | que coincidieran |
+| el disparador | el controlador y las rutas | el cable entre ellos |
+| `id: null` | el contrato nuevo y el cliente | que el cliente supiera leerlo |
+| el desplegable | que el estado cambiara | que la pantalla reaccionara |
+
+La conclusión no es «hay que probar más», es **dónde**: las pruebas cubren bien
+cada pieza y mal el cable. Y de los seis que encontró el owner, los dos peores
+eran de ese tipo.
+
+### Pendiente, dicho para que no parezca olvido
+
+- **D-112**, aprobada y aplazada: pedir la duración que el estante del *Top
+  result* nunca da. Es la causa de que `Clandestino` siga preguntando.
+- **No hay bandeja de pendientes** (D-110 punto 2): si se cierra la ventana sin
+  elegir, nada recuerda que la pista sigue sin resolver.
+- **Los expedientes no se purgan.** Cada identificación escribe uno, también
+  cuando falla, y la aplicación no puede borrarlos a propósito (`0012`). Hace
+  falta una función de purga.
+- **Elegir no descarga**: confirma la identidad y ahí se para. Eso es M13.
