@@ -1451,6 +1451,83 @@ precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
 
+### D-110 · «Needs your pick»: qué enseña, qué no, y qué significa elegir (**resuelta el 2026-10-06**)
+
+Discovery de M12 contra los dos prototipos, que son la fuente de verdad visual.
+
+#### Lo que los prototipos ya tienen
+
+Existe en los dos shells, con **el mismo contenido y distinta forma**:
+
+| | Móvil (`Melora App.dc.html`) | Escritorio (`Melora App Desktop.dc.html`) |
+|---|---|---|
+| Forma | hoja inferior, `sheet: 'matching'` (L1345-1353) | modal centrado de 520 px, `modal: 'matching'` (L1106-1112) |
+| Se abre | pulsando descargar en la pista (L1090) | igual (L984) |
+| Cerrar | tocando el fondo | fondo **o botón «Cancel»** (L824) |
+| Título | «We found several versions» (L1346) | el mismo, `matchTitle` (L883) |
+| Subtítulo | «Pick the one you want on your server. Melora downloads only that one.» | el mismo, `matchSub` |
+| Al elegir | descarga ya, cierra, toast (L1434) | igual (L1223) |
+
+Las tres filas, literales en los dos: `AC/DC — Official Audio · 320 kbps` →
+**98%** verde, `AC/DC — Live at River Plate` → **74%** ámbar,
+`AC/DC — Remastered 2020` → **81%** ámbar.
+
+#### Lo que no existe en ninguno de los dos
+
+Lista de pistas pendientes, contador o insignia agregada, candidatos
+descartados, «ninguna de éstas», búsqueda manual, posponer, estado vacío, estado
+de error. Y el estado `AWAITING` («Needs your pick», morado `#C08BFF`) está
+definido en móvil (L913, L1123) pero **ninguna pista mock lo usa nunca** -- el
+estado inicial pone `thunder: 'UNAVAILABLE'` (L1038) --, y en escritorio **no
+existe**: su mapa de estados acaba en `UNAVAILABLE` (L1016-1023).
+
+#### Las seis decisiones
+
+1. **La confianza se enseña en banda, no en porcentaje.** El prototipo muestra
+   98%/74%/81% y **D-33 lo prohíbe**; manda D-33. El porcentaje finge una
+   precisión que no existe: los pesos son hipótesis sin calibrar (D-60). El
+   propio prototipo ya se contradice pintando 74 y 81 del mismo color cuando 81
+   es banda Alta y 74 Media, y sus filas no están ordenadas por puntuación.
+   M0 había resuelto esto por su cuenta: `needsPickConfidenceLabel` ya dice
+   banda, con el comentario «nunca como un porcentaje exacto».
+2. **Se queda efímero: ni bandeja ni contador.** Solo se llega pulsando
+   descargar en esa pista, como en el prototipo. El expediente queda guardado en
+   el servidor, así que añadir la bandeja después no pierde nada. Riesgo
+   aceptado: si se cierra la hoja, nada recuerda que la pista sigue sin
+   resolver.
+3. **Elegir confirma la identidad; la descarga es M13.** Coincide con §13.3
+   punto 5, que ya lo decía: *«La elección resuelve la identidad; la descarga se
+   encola después. Resolver identidad y descargar son dos pasos distintos»*. Es
+   también lo que M11 dejó preparado, con `record_confirmed_match` separado a
+   propósito de guardar el expediente.
+4. **«Ninguna de éstas» y un desplegable cerrado con las descartadas y su
+   motivo.** §13.3 punto 4 exige lo primero y punto 3 lo segundo, y el prototipo
+   no tiene ninguna de las dos. Va cerrado por defecto, así que añade poco al
+   diseño; y §5.2 lo necesita, porque una pista bloqueada por palabra negativa
+   tiene que seguir siendo elegible a mano.
+5. **El subtítulo es `artista — tipo · duración`.** El prototipo pone
+   `AC/DC — Official Audio · 320 kbps` y **el bitrate no se sabe hasta
+   descargar**: es una propiedad de la adquisición (M13), no del matching. Se
+   mantiene la forma exacta y el bitrate se cambia por la duración, que sí se
+   sabe y es justo lo que distingue un estudio de un directo o de una versión
+   extendida. M0 había puesto el álbum en ese hueco; se corrige, porque el
+   estante de vídeos no da álbum nunca y la línea quedaría a medias.
+6. **Una tarea de resolución por usuario, de momento.** §13.3 punto 7 dice que
+   dos usuarios que piden la misma pista comparten la tarea, y M11 creó una por
+   solicitante. Se deja así: es correcto, es lo más seguro para la privacidad
+   -- nada puede filtrar que otro usuario pidió lo mismo, que es lo que D-34 y
+   D-83 prohíben -- y hoy hay un solo usuario. Compartirla es cambio de esquema
+   y necesita su ADR, con esa fuga resuelta antes.
+
+#### Lo que esto deja dicho para después
+
+- La **bandeja** (decisión 2) y la **tarea compartida** (decisión 6) quedan
+  aplazadas, no descartadas. Las dos tienen su motivo escrito arriba para que el
+  milestone que las retome no vuelva a discutirlo desde cero.
+- El estado `AWAITING` del prototipo móvil sigue sin usarse: con la decisión 2,
+  nada marca la pista como pendiente. Si al usarlo resulta que hace falta, es la
+  bandeja entrando por la puerta de atrás y conviene decidirlo de frente.
+
 ### D-109 · Una sesión extraña tiene que poder juzgarse sin adivinar (**resuelta el 2026-10-04**)
 
 Nace de un hallazgo del owner probando M11: encontró en su lista de sesiones
