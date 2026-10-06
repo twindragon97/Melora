@@ -157,6 +157,28 @@ version of this track.»**
 
 ---
 
+## 2.0 Dónde se quedó la prueba (2026-10-06)
+
+El owner probó **M12-CLIENTE-1** y encontró cuatro cosas, todas arregladas:
+
+1. Dos botones «Cancel» en el mismo diálogo, en tres pantallas distintas.
+2. Pulsar descargar **no disparaba la identificación**: el cable entre la
+   pantalla y el servidor no estaba puesto. Sin eso, M12 no se podía usar.
+3. «Melora couldn't identify this track right now» para una canción
+   perfectamente identificada: el servidor devolvía `id: null` cuando la
+   pista ya tenía identidad y el cliente reventaba al parsearlo.
+4. El desplegable de descartadas no se abría: la hoja era una foto fija.
+
+Y dos más que salieron de sus capturas: el título decía «varias versiones»
+delante de una sola, y el porqué salía en español dentro de una interfaz en
+inglés.
+
+**Lo que queda por probar:** el final de M12-CLIENTE-1 -- desplegar las
+descartadas, comprobar que se pueden pulsar, y elegir una versión --, más
+**M12-CLIENTE-2** (Queen) y **M12-CLIENTE-3** (la canción inventada).
+
+Mientras eso no se haga, **M12 no está aprobado**.
+
 ## 2.1 Qué te pido que me digas
 
 - Si los tres se comportan así: **APROBADO**.

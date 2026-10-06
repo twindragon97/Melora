@@ -1451,6 +1451,62 @@ precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
 
+### D-112 · Pedir la duración que el estante destacado no da (**aprobada el 2026-10-06, pendiente de implementar**)
+
+El owner lo notó usando la app: algunos candidatos salen sin duración.
+
+#### Lo medido
+
+Tres búsquedas reales contra YouTube Music:
+
+```
+top     11 filas, 11 sin duración   <- nunca la da
+songs   20 filas,  0 sin duración
+videos  20 filas,  0 sin duración
+```
+
+El estante del *Top result* **nunca** devuelve duración; los otros dos
+siempre. Así que un candidato sin duración es uno que apareció **solo ahí**:
+cuando aparece en varios estantes, la fusión de S5 ya le pone la del que sí
+la trae.
+
+#### La consecuencia, que no estaba pensada
+
+Un candidato sin duración **nunca puede llegar a banda Alta**, porque
+«duración desconocida» es una degradación obligatoria de §13.2. Así que
+siempre pregunta, aunque la grabación sea la correcta. Y el filtro duro de
+duración tampoco puede rechazarlo, de modo que sobrevive a un filtro que
+quizá debería tumbarlo.
+
+Es lo que le pasa a `Clandestino`, la única de las 30 medidas que sigue
+preguntando: su candidata viene solo del estante destacado.
+
+Y es otra consecuencia de añadir ese estante en CR-3 que no se vio entonces,
+después de S1 (la degradación miraba el estante y no el candidato) y de S5
+(la deduplicación se quedaba con la fila más pobre). Tres.
+
+#### La decisión
+
+**Pedir la duración que falta.** Downtify lo hace en
+`_song_from_video_details`: dado un `videoId`, `get_song` devuelve
+`lengthSeconds`. Cuesta **una llamada por candidato sin duración**, y solo
+por los que sobreviven a los filtros -- normalmente cero o uno.
+
+Lo que hay que respetar al implementarlo:
+
+- Es un método nuevo en el puerto del proveedor (ADR-0002 §2.1), no una
+  llamada suelta desde el resolvedor: la invariante 6 dice que el resolvedor
+  no conoce YouTube Music.
+- **Después** de filtrar y acotar a `keep_candidates`, nunca antes: pedirla
+  para los 30 candidatos crudos serían 30 llamadas para tirar 25.
+- Si la llamada falla, el candidato se queda como está -- sin duración y
+  degradado --, que es el lado seguro. Un fallo del proveedor no puede
+  convertirse en una duración inventada.
+- Medir antes y después con `scripts/measure_ask_rate.py`, y dejar la cifra
+  en `m11-matching.md` §14. Si no baja la tasa de preguntas, el coste no se
+  justifica y se revierte.
+
+Aplazado al siguiente tramo de trabajo por decisión del owner.
 ### D-111 · El álbum ordena, no bloquea (**resuelta el 2026-10-06**)
 
 Nace de una pregunta del owner sobre M12: *"si le doy a descargar una playlist
