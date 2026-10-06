@@ -81,7 +81,24 @@ Future<void> showNeedsPickSheet(
     subtitle: varias
         ? AppStrings.needsPickSheetSubtitle
         : AppStrings.needsPickSheetSubtitleOne,
-    children: _pickBody(ref, onDone: () => closeMeloraSheet(context)),
+    // Dentro de un `Consumer` y no evaluado aqui: `showMeloraSheet` recibe
+    // una **lista de widgets ya construida**, asi que llamar a `_pickBody`
+    // directamente le daba una foto fija. El `ref.watch` de dentro no
+    // reconstruia nada, y por eso pulsar «Show N rejected versions»
+    // cambiaba el estado y no pasaba nada en pantalla. Lo encontro el owner
+    // probando la app.
+    children: <Widget>[
+      Consumer(
+        builder: (BuildContext _, WidgetRef sheetRef, Widget? _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: _pickBody(
+            sheetRef,
+            onDone: () => closeMeloraSheet(context),
+          ),
+        ),
+      ),
+    ],
   );
 }
 
