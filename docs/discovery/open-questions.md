@@ -1451,6 +1451,99 @@ precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
 
+### D-111 · El álbum ordena, no bloquea (**resuelta el 2026-10-06**)
+
+Nace de una pregunta del owner sobre M12: *"si le doy a descargar una playlist
+esta ventana se abrirá 30-40 veces"*. La respuesta honesta era «no lo sé»,
+porque los umbrales son hipótesis sin calibrar (D-60) y nadie había contado.
+
+Así que se contó. `scripts/measure_ask_rate.py` resuelve 30 canciones conocidas
+contra YouTube Music real:
+
+```
+antes                        después
+21 (70%)  resuelta sola      25 (83%)
+ 7 (23%)  PREGUNTA            3 (10%)
+ 2 ( 6%)  no encontrada       2 ( 6%)
+```
+
+#### Qué dijo la medición
+
+De las 7 preguntas, **4 eran solo por el álbum**, y las cuatro puntuaban **95 de
+100**: Hotel California, Like a Rolling Stone, Creep, Rolling in the Deep.
+Título exacto, artista exacto, duración exacta, y el álbum discrepando porque
+YouTube Music sirve el tema desde otra edición -- un remaster, un grandes
+éxitos, una deluxe. **No es otra grabación: es la misma en otro disco.**
+
+Otras 2 de las 7 eran error de la propia medición: las duraciones del script
+están escritas a mano y el umbral de exactitud son 3 segundos, así que un fallo
+de 4 cuenta como degradación que una importación de Spotify real no tendría.
+Imagine y Lose Yourself puntuaban 100 y degradaban por eso.
+
+Así que el 23% se repartía en ~13% por la regla del álbum, ~7% por la
+mecanografía y ~3% genuino.
+
+#### Qué hace Downtify, que es lo que el owner pidió mirar
+
+`downtify/providers.py:_pick_best` puntúa por **distancia** (menor gana): la
+base es la diferencia de duración en segundos, y el álbum entra así:
+
+| Caso | Efecto |
+|---|---|
+| el álbum coincide | `score -= 25` |
+| el álbum **no** coincide | `score += 15` |
+| el candidato no trae álbum | nada, para no castigar al estante de vídeos |
+
+Su propio comentario explica el motivo: el álbum separa el estudio de los
+directos, recopilatorios y regrabaciones que comparten título, artista y
+duración casi idéntica, *porque difieren en un segundo o dos y la duración sola
+no basta*.
+
+**Pero lo usa para ordenar, nunca para rechazar.** Si todos los candidatos
+tienen el álbum mal, el mejor sigue ganando y se descarga. Downtify no pregunta
+nunca.
+
+#### La decisión
+
+Melora había cogido esa señal de **preferencia** y la había convertido en una
+**degradación obligatoria de banda**: álbum distinto → nunca banda Alta →
+preguntar siempre. Eso no estaba en el baseline, no se había medido, y era el
+4 de 7.
+
+Se retira la degradación. El álbum **sigue puntuando** igual que antes
+(`album_match` 10, `album_absent` 5, discrepa 0), así que el candidato del disco
+correcto sigue ganando cuando existe; lo que ya no hace es impedir la banda Alta
+por sí solo.
+
+Y lo que a Downtify le preocupaba, en Melora lo paran **antes** dos cosas que
+Downtify no tiene: el filtro duro de título (§5.3) y el parser de etiquetas de
+versión (§2.6), que rechazan el directo, el remix y el karaoke antes de
+puntuar. La red del álbum estaba puesta detrás de una mejor.
+
+#### El hueco de pruebas que esto destapó
+
+Retirar la degradación **no hizo fallar ni una prueba**. De las cinco
+degradaciones obligatorias que §13.2 lista, solo dos tenían prueba -- «no se ha
+verificado el artista» y «no es el audio oficial» --, y las dos existen porque
+una auditoría obligó a escribirlas (CR-1 y S1). Las otras tres se podían borrar
+del código y la batería seguía verde.
+
+Cerrado con `tests/unit/test_matching_bands.py`: una prueba por degradación, cada
+caso con **todo lo demás en coincidencia exacta** para que la degradación que
+aparece solo pueda venir de la señal que se estropeó. Verificado borrando cada
+una del código: las siete mutaciones se detectan.
+
+#### Sobre la licencia
+
+El owner autorizó pasar a GPL-3 para poder copiar código de Downtify. **No se
+ha usado**: el hallazgo salió de leer su comportamiento, que es lo que D-01 ya
+permitía, y copiar su fórmula habría empeorado las cosas -- su score es una
+distancia en segundos y no da bandas de confianza ni desglose explicable, que es
+lo que la invariante 4 exige y lo que M12 necesita para enseñar **por qué** duda.
+
+La autorización queda apuntada como disponible en ADR-0013 por si un milestone
+posterior la justifica de verdad. Hoy no hace falta.
+
 ### D-110 · «Needs your pick»: qué enseña, qué no, y qué significa elegir (**resuelta el 2026-10-06**)
 
 Discovery de M12 contra los dos prototipos, que son la fuente de verdad visual.

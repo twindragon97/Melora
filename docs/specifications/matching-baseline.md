@@ -572,7 +572,11 @@ Las tres son **añadidos deliberados de Melora [MEL]**. Ninguna existe en Downti
 | **Media** | score 55–79, o score alto con alguna condición de degradación activa |
 | **Baja** | score < 55, o ningún candidato superó los filtros duros |
 
-**Degradaciones obligatorias** (bajan de Alta sea cual sea el score): duración desconocida; desacuerdo explicit/clean; candidato que solo se encontró por la ruta de álbum sin verificación de artista; candidato que venía de la búsqueda de vídeos; álbum de origen conocido y álbum del candidato distinto.
+**Degradaciones obligatorias** (bajan de Alta sea cual sea el score): duración desconocida; desacuerdo explicit/clean; candidato que solo se encontró por la ruta de álbum sin verificación de artista; candidato que no es el audio oficial.
+
+> **Enmienda (D-111, 2026-10-06).** Esta lista decía también «álbum de origen conocido y álbum del candidato distinto», y se retira **con datos**: de 30 canciones reales, 7 preguntaban y 4 eran solo por eso, las cuatro con 95 de 100 y con título, artista y duración exactos. YouTube Music sirve el tema desde otra edición y eso no es otra grabación. Downtify usa el álbum para **ordenar** (`-25` si coincide, `+15` si no) y siempre descarga al ganador; Melora había convertido esa preferencia en una duda que bloquea. El álbum sigue puntuando. Lo que preocupaba a Downtify -- separar el estudio del directo o de una regrabación con duración casi igual -- lo paran antes el filtro duro de título (§5.3) y el parser de etiquetas (§2.6), que Downtify no tiene.
+>
+> La otra diferencia con el texto original: «candidato que venía de la búsqueda de vídeos» se implementa como «candidato que no es el audio oficial», por el hallazgo S1 (`m11-matching.md` §12.1). El estante no dice qué es el candidato; `video_type` sí.
 
 El umbral exacto **se fija en arquitectura y pruebas y podrá ajustarse después** (D-33). Debe ser un valor de configuración del servidor, no una constante compilada.
 

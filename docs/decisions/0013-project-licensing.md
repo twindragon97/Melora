@@ -1,5 +1,6 @@
 # ADR-0013: Licencia del proyecto Melora
 
+- **Nota 2026-10-06 (D-111).** El owner dijo «no tengo problema que la licencia sea GPL-3», en el contexto de autorizar copiar código de Downtify. **No se registra como la elección de D-61**, por dos motivos: no se llegó a copiar nada -- el hallazgo salió de leer su comportamiento, que D-01 ya permitía -- y el Status sigue en `Proposed` porque este ADR advierte que para Melora, autohospedada y accedida por red con varios usuarios (D-03, D-55), **GPL-3.0 y AGPL-3.0 no se comportan igual**, y esa diferencia es justo la que conviene decidir a propósito y no de pasada. Queda como autorización **disponible** si un milestone posterior la justifica.
 - Status: **Proposed** — y se queda en `Proposed` a propósito. **Este ADR no elige la licencia.** La elección es del owner (D-61).
 - Date: 2026-09-12
 - Cierra: el residuo de **D-01** ("la licencia concreta de Melora sigue sin fijar") en el sentido que pide **D-61**: presentar alternativas y consecuencias, no decidir.

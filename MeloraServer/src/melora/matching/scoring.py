@@ -239,10 +239,30 @@ def band_of(
     if _substantive_tags_differ(target, candidate):
         degradations.append("etiquetas de versión incompatibles")
 
-    if target.album and candidate.album_title and not names_equivalent(
-        target.album, candidate.album_title
-    ):
-        degradations.append("el álbum del candidato no es el del objetivo")
+    # **El álbum ordena, no bloquea** (D-111), y aquí había una degradación
+    # obligatoria. §13.2 la listaba, y medirla la tumbó: de 30 canciones
+    # reales, 7 preguntaban y **4 eran solo por el álbum**, las cuatro con
+    # 95 de 100 -- título exacto, artista exacto, duración exacta. Lo que
+    # pasa es que YouTube Music sirve el tema desde otra edición: un
+    # remaster, un grandes éxitos, una deluxe. No es otra grabación, es la
+    # misma en otro disco.
+    #
+    # Downtify usa el álbum para **ordenar**: premia 25 si coincide, castiga
+    # 15 si no, y nada si el candidato no lo trae -- pero siempre descarga al
+    # ganador. Melora había convertido esa preferencia en una duda que
+    # bloquea, y eso no estaba en el baseline ni se había medido.
+    #
+    # El álbum sigue puntuando (`album_match` 10, `album_absent` 5, discrepa
+    # 0), así que el candidato del disco correcto sigue ganando cuando
+    # existe. Lo que ya no hace es impedir la banda Alta por sí solo.
+    #
+    # Lo que a Downtify le preocupaba -- separar el estudio del directo, del
+    # recopilatorio y de la regrabación, que comparten título, artista y
+    # duración casi idéntica -- en Melora lo paran **antes** dos cosas que
+    # Downtify no tiene: el filtro duro de título (§5.3) y el parser de
+    # etiquetas de versión (§2.6), que rechazan el directo, el remix y el
+    # karaoke antes de puntuar. La red del álbum estaba puesta detrás de una
+    # mejor.
 
     total = breakdown.total
     if degradations or total < settings.bands.high_min:
