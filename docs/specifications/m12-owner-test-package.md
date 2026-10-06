@@ -40,58 +40,119 @@ resolvió sola.
 
 ---
 
-## 2. Tu parte
+## 2. Tu parte, paso a paso
 
-Busca las tres pistas en el catálogo de la app y pulsa **descargar** en cada una.
+Abre la app:
 
-### M12-CLIENTE-1 · La ventana (Clandestino)
+```
+C:\Users\Joel\Documents\Melora\MeloraClient\build\windows\x64\runner\Release\melora_client.exe
+```
 
-`Pass criteria`: se abre una hoja que dice **«We found several versions»** con
-una o varias versiones. Cada una trae:
+### Cómo llegar al catálogo de verdad
 
-- su título y, debajo, `artista — tipo · duración`;
-- una etiqueta de confianza que dice **High / Medium / Low** —y **nunca** un
-  porcentaje: eso es D-33, el porcentaje fingiría una precisión que no existe—;
-- debajo, **por qué** Melora no está segura: «la duración no coincide con
-  exactitud», «no es el audio oficial, es un vídeo».
+**Importante:** las playlists del menú lateral —*Rock Classics*, *Gym*, *Late
+Night*, *Guitar Legends*— son **maquetas de M0**. Sus canciones no existen en tu
+servidor, así que ahí no funciona nada de esto. El botón «Choose» que viste en
+*Master of Puppets* es de la maqueta.
 
-Y al final, dos cosas que el prototipo no tenía y que pediste:
+El catálogo real está aquí:
 
-- un botón **«None of these»**;
-- un desplegable **«Show N rejected versions»**, cerrado, con las que descartó y
-  el motivo de cada una. **Esas también se pueden elegir**: están ahí justo para
-  cuando el filtro se equivoca.
+1. Menú lateral → **Library**.
+2. Arriba, el botón **«Catalogue»** («Browse everything on this server»).
+3. Sale la lista de artistas **de tu servidor**. Deberías ver seis: los cuatro
+   inventados de la demo —*Nebula Choir*, *Midnight Ferris*, *Coral Static*,
+   *Iron Larkspur*— y los tres que añadí para esta prueba: **Manu Chao**,
+   **Queen** y *Artista Que No Existe 98765*.
 
-Elige una versión. `Pass criteria`: la hoja se cierra y sale un aviso.
+> Si solo ves cuatro, dímelo: significa que el script de las pistas de prueba no
+> llegó a tu base, y sin él nada de lo de abajo se puede probar.
 
-### M12-CLIENTE-2 · Lo que no pregunta (Bohemian Rhapsody)
+---
 
-`Pass criteria`: **no** se abre ninguna ventana. Melora la identifica sola. Es
-el caso normal: de 30 canciones reales, 28 acaban así.
+### M12-CLIENTE-1 · La ventana de elección
 
-### M12-CLIENTE-3 · Lo que no encuentra (la canción inventada)
+**Esto es lo que M12 construye.** Los pasos:
 
-`Pass criteria`: te dice que **no encontró ninguna versión**. No que la ha
-identificado, y no una ventana vacía.
+1. En la lista de artistas, pulsa **Manu Chao**.
+2. Pulsa su álbum **Clandestino**.
+3. En la lista de canciones, busca **Clandestino** y pulsa su botón
+   **Download**.
+4. Sale una confirmación: *«Download this track?»*. Pulsa **Download**.
+5. **Espera unos segundos.** Melora está preguntando a YouTube Music; medido,
+   unos 2 segundos. Durante ese rato la app no dice nada: es el hueco conocido
+   del §4.
 
-> Este caso existe porque la app **mentía** aquí hasta que la revisión lo
-> encontró: decía «Melora identified this track on its own» para una canción que
-> no había encontrado. Si ves ese texto, es un fallo.
+**Lo que tiene que pasar:** se abre una ventana titulada **«We found several
+versions»**.
+
+Mírala con calma, porque esto es lo que hay que juzgar:
+
+| Qué | Dónde | Qué sería un fallo |
+|---|---|---|
+| Una o más versiones, cada una con su título | en el centro | que no salga ninguna |
+| Debajo de cada título: `artista — tipo · duración`, p. ej. `Manu Chao — Video · 3:05` | segunda línea de cada fila | que ponga «320 kbps», que era del prototipo y no se sabe hasta descargar |
+| Una etiqueta a la derecha que diga **High match**, **Medium match** o **Low match** | borde derecho de cada fila | **que salga un porcentaje** («98 %»): eso lo prohíbe D-33 |
+| Debajo, en gris, **por qué** Melora duda: «la duración no coincide con exactitud», «no es el audio oficial, es un vídeo» | bajo cada fila | que no salga nada: entonces «Medium» no te dice qué falla |
+| Un botón **«None of these»** | debajo de las versiones | que no esté |
+| Un desplegable **«Show N rejected versions»**, cerrado | lo último | que no esté, o que salga abierto |
+| Un botón **«Cancel»** | abajo a la derecha | **que salgan dos** (eso lo acabas de encontrar y está arreglado) |
+
+6. Pulsa **«Show N rejected versions»**. Se despliega una lista en gris con las
+   que Melora descartó y, debajo de cada una, el motivo en español llano:
+   *«Rejected: the title is different»*, *«Rejected: the length is too
+   different»*.
+7. **Esas también se pueden pulsar.** Es a propósito: están ahí por si el filtro
+   se equivocó. Si pulsas una, se elige esa.
+8. Vuelve a cerrar el desplegable y **elige una de las versiones de arriba**.
+
+**Lo que tiene que pasar:** la ventana se cierra y sale un aviso abajo diciendo
+que se eligió la versión.
+
+> **Si en el paso 5 no se abre ninguna ventana** y en su lugar sale un aviso que
+> dice que la identificó sola: no es un fallo tuyo ni mío. YouTube Music cambia
+> su orden de relevancia sin avisar, y *Clandestino* estaba justo en el límite
+> cuando lo medí. Dímelo y busco otra canción que pregunte.
+
+---
+
+### M12-CLIENTE-2 · La que no te pregunta
+
+1. Vuelve a **Library → Catalogue**.
+2. Pulsa **Queen** → álbum **A Night at the Opera** → canción **Bohemian
+   Rhapsody** → **Download** → confirma.
+
+**Lo que tiene que pasar:** **no se abre ninguna ventana.** Sale un aviso de que
+la descarga se ha pedido, y ya. Melora la ha identificado sola.
+
+Es el caso normal: de 30 canciones reales medidas, 28 acaban así. Si M12 te
+preguntara por todo, sería inservible.
+
+---
+
+### M12-CLIENTE-3 · La que no existe
+
+1. **Library → Catalogue** → **Artista Que No Existe 98765** → su álbum → la
+   canción → **Download** → confirma.
+
+**Lo que tiene que pasar:** un aviso que dice **«Melora couldn't find any
+version of this track.»**
+
+`Pass criteria`: ese texto, o uno que diga claramente que **no la encontró**.
+
+> **Fallo si dice «Melora identified this track on its own».** Esa frase para
+> una canción que no existe es exactamente el fallo que la revisión encontró
+> (CR-4) y que se arregló: la app daba por identificada una canción que no había
+> encontrado. Si vuelve a salir, es que la corrección no funciona.
 
 ---
 
 ## 2.1 Qué te pido que me digas
 
 - Si los tres se comportan así: **APROBADO**.
-- Si algo va distinto, dime **qué** y **dónde**. Y con especial atención a los
-  textos: tres de los hallazgos de esta tanda fueron frases que decían algo que
-  el código no hacía.
-
-> Si `Clandestino` se identifica sola en vez de preguntarte, **no es un fallo
-> tuyo ni mío**: YouTube Music cambia su orden de relevancia sin avisar y esa
-> canción estaba justo en el límite. Dímelo y busco otra que pregunte.
-
----
+- Si algo va distinto, dime **en qué paso** y qué viste.
+- Y mira los textos con mala idea. Tres de los dieciocho hallazgos de esta tanda
+  eran frases que afirmaban algo que el código no hacía, y las tres las
+  encontró alguien leyendo, no ejecutando.
 
 ## 3. Mi parte: ejecutada el 2026-10-06
 
