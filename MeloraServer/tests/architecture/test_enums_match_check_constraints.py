@@ -28,6 +28,18 @@ milestones después.
 Se lee el fuente con `ast` y no se importa la migración, por el mismo motivo que
 AT-1..AT-3 y AT-10 (`_source_tree.py`): las migraciones ejecutan
 `load_settings()` al importarse.
+
+**Lo que esto no cubre, y por qué no.** `audit_event` también tiene `CHECK` sobre
+`outcome`, `actor_kind` y los dos roles, y la migración `0007` los escribe como
+literales **dentro de cadenas SQL** (`"outcome IN ('succeeded', …)"`), no como
+tuplas de Python, así que `ast.literal_eval` no los alcanza. Cubrirlos exigiría
+parsear el fragmento de SQL, y no se hace: los tres son conjuntos congelados por
+ADR-0006 -- tres salidas, dos clases de actor, tres roles -- mientras que los de
+aquí crecen con el algoritmo, que es de donde vino el defecto. Si alguno de
+aquéllos llega a crecer, ése es el momento de escribir el parser, no antes.
+
+`audit_event.action` no necesita nada: **no tiene `CHECK`**, es texto libre a
+propósito para que el catálogo de acciones pueda crecer sin migración.
 """
 
 from __future__ import annotations
@@ -36,7 +48,13 @@ import ast
 
 import pytest
 
-from melora.matching.models import Band, DiscardReason, ResolutionState, Stage
+from melora.matching.models import (
+    Band,
+    DiscardReason,
+    RequestKind,
+    ResolutionState,
+    Stage,
+)
 from tests.architecture._source_tree import SRC_ROOT, parse
 
 MIGRATIONS_ROOT = SRC_ROOT / "migrations" / "versions"
@@ -54,6 +72,7 @@ _PINNED = (
     (Stage, "_STAGES"),
     (Band, "_BANDS"),
     (DiscardReason, "_DISCARD_REASONS"),
+    (RequestKind, "_REQUEST_KINDS"),
 )
 
 

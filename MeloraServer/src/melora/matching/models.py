@@ -33,18 +33,54 @@ class Band(StrEnum):
 
 
 class ResolutionState(StrEnum):
-    """Los cinco finales posibles (§14).
+    """Los cinco finales del resolvedor (§14), más en qué puede acabar la
+    pregunta.
 
     `TRANSIENT_FAILURE` existe para que un fallo de proveedor **no** pueda
     confundirse con `NO_CANDIDATES` (invariante 3). Son estados distintos
     porque el producto hace cosas distintas: uno reintenta, el otro pregunta.
     """
 
+    #: Los cinco que devuelve `resolve()`.
     RESOLVED_AUTO = "resolved_auto"
     NEEDS_CHOICE = "needs_choice"
     NO_CANDIDATES = "no_candidates"
     TRANSIENT_FAILURE = "transient_failure"
     INSUFFICIENT_METADATA = "insufficient_metadata"
+
+    #: Los tres a los que puede llegar un `NEEDS_CHOICE` después, y que
+    #: `resolve()` nunca devuelve. El `CHECK` de la migración `0011` los admitía
+    #: desde el principio, dejados preparados para M12; faltaban aquí, así que
+    #: M12 habría tenido que escribir cadenas sueltas para los estados a los que
+    #: él mismo lleva.
+    #:
+    #: AT-11 no podía verlo: comprueba que Python no produzca nada que el
+    #: esquema rechace, no que el esquema no admita nada que Python ignore. Esa
+    #: dirección es la correcta -- una migración tiene que poder ir por delante
+    #: --, y la consecuencia es que lo de **este** lado hay que mirarlo a mano.
+    RESOLVED_MANUAL = "resolved_manual"
+    DISMISSED = "dismissed"
+    EXPIRED = "expired"
+
+
+class RequestKind(StrEnum):
+    """Por qué se pidió resolver esta pista. `CHECK` en la migración `0011`.
+
+    Era una cadena suelta (`request_kind: str = "user_play"`), y una errata ahí
+    no la ve nadie hasta que PostgreSQL rechaza la fila -- que, como el
+    expediente se guarda en la misma transacción que la operación que lo motivó,
+    hace fallar la operación entera.
+    """
+
+    #: Alguien pulsó descargar o reproducir en la app. El de M12.
+    USER_PLAY = "user_play"
+    #: Una importación de playlist (M20). Puede no tener pista en el catálogo
+    #: todavía, y entonces el expediente va sin `track_id`.
+    IMPORT = "import"
+    #: Sincronización de *loved tracks* de Last.fm (M22).
+    LOVED_SYNC = "loved_sync"
+    #: Una corrección administrativa (M24a).
+    ADMIN = "admin"
 
 
 class Stage(StrEnum):

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.matching.models import (
     DiscardedCandidate,
     MatchTarget,
+    RequestKind,
     Resolution,
     ResolutionState,
     ScoredCandidate,
@@ -30,10 +31,10 @@ from melora.matching.models import (
 
 _INSERT_RESOLUTION = text(
     "INSERT INTO match_resolution "
-    "(id, target_title, target_artists, target_album, target_duration_s, "
-    " target_explicit, source_reference, request_kind, requested_by_user_id, "
-    " state, resolved_by_stage, failure_kind) "
-    "VALUES (:id, :title, :artists, :album, :duration_s, :explicit, "
+    "(id, track_id, target_title, target_artists, target_album, "
+    " target_duration_s, target_explicit, source_reference, request_kind, "
+    " requested_by_user_id, state, resolved_by_stage, failure_kind) "
+    "VALUES (:id, :track_id, :title, :artists, :album, :duration_s, :explicit, "
     " :source_reference, :request_kind, :requested_by_user_id, "
     " :state, :stage, :failure_kind)"
 )
@@ -54,9 +55,10 @@ async def save(
     target: MatchTarget,
     resolution: Resolution,
     *,
-    request_kind: str = "user_play",
+    request_kind: RequestKind = RequestKind.USER_PLAY,
     requested_by_user_id: uuid.UUID | None = None,
     source_reference: str | None = None,
+    track_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Escribe el expediente completo y devuelve su id.
 
@@ -77,7 +79,8 @@ async def save(
             "duration_s": target.duration_s,
             "explicit": target.explicit,
             "source_reference": source_reference,
-            "request_kind": request_kind,
+            "track_id": track_id,
+            "request_kind": request_kind.value,
             "requested_by_user_id": requested_by_user_id,
             "state": resolution.state.value,
             "stage": (
@@ -254,3 +257,88 @@ def is_pending(state: str) -> bool:
     tener **una** respuesta, no una por sitio donde se compare.
     """
     return state == ResolutionState.NEEDS_CHOICE.value
+
+#: El expediente entero, para la pantalla de M12. Los candidatos aparte, porque
+#: una sola consulta con `JOIN` repetiría la cabecera por cada fila.
+_SELECT_RESOLUTION_SQL = text(
+    "SELECT id, track_id, target_title, target_artists, target_album, "
+    "       target_duration_s, target_explicit, request_kind, state, "
+    "       resolved_by_stage, failure_kind, created_at, updated_at "
+    "FROM match_resolution "
+    "WHERE id = :id AND requested_by_user_id IS NOT DISTINCT FROM :user_id"
+)
+
+#: Los candidatos en el orden en que se decidió: primero los que sobrevivieron
+#: por `rank`, después los descartados. `rank` es `NULL` en los descartados, y
+#: `NULLS LAST` los manda al final sin tener que mirar `discard_reason`.
+_SELECT_CANDIDATES_SQL = text(
+    "SELECT video_id, title, artists, album_title, duration_s, explicit, "
+    "       video_type, score, breakdown, band, stage, degradations, "
+    "       discard_reason, discard_detail, rank "
+    "FROM match_candidate WHERE resolution_id = :id "
+    "ORDER BY rank NULLS LAST, video_id"
+)
+
+#: El expediente pendiente de una pista para un usuario, si lo hay.
+#:
+#: Existe para que pulsar descargar dos veces no abra dos preguntas idénticas ni
+#: cueste seis llamadas más a YouTube Music. El índice único parcial de la
+#: migración `0014` es el que lo garantiza de verdad -- dos peticiones
+#: simultáneas pasarían cualquier comprobación previa en Python --, y esto es la
+#: consulta que evita llegar hasta ahí en el caso normal.
+_SELECT_PENDING_FOR_TRACK_SQL = text(
+    "SELECT id FROM match_resolution "
+    "WHERE track_id = :track_id "
+    "  AND requested_by_user_id IS NOT DISTINCT FROM :user_id "
+    "  AND state = :pending"
+)
+
+
+async def find_pending_for_track(
+    connection: AsyncConnection,
+    *,
+    track_id: uuid.UUID,
+    requested_by_user_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """El expediente que esta pista ya tiene abierto para este usuario, o `None`."""
+    return await connection.scalar(
+        _SELECT_PENDING_FOR_TRACK_SQL,
+        {
+            "track_id": track_id,
+            "user_id": requested_by_user_id,
+            "pending": ResolutionState.NEEDS_CHOICE.value,
+        },
+    )
+
+
+async def read_dossier(
+    connection: AsyncConnection,
+    resolution_id: uuid.UUID,
+    *,
+    requested_by_user_id: uuid.UUID | None,
+) -> dict[str, object] | None:
+    """El expediente y sus candidatos, **de un usuario**, o `None`.
+
+    Devuelve filas crudas y no objetos de dominio a propósito: lo que M12
+    enseña son los datos tal y como se decidieron, y reconstruir un
+    `ScoredCandidate` aquí obligaría a inventar los campos que el candidato
+    tenía y la fila no guarda. La capa HTTP les da forma; el dominio ya hizo su
+    trabajo cuando se escribieron.
+    """
+    header = (
+        await connection.execute(
+            _SELECT_RESOLUTION_SQL,
+            {"id": resolution_id, "user_id": requested_by_user_id},
+        )
+    ).mappings().one_or_none()
+    if header is None:
+        return None
+
+    candidates = (
+        await connection.execute(_SELECT_CANDIDATES_SQL, {"id": resolution_id})
+    ).mappings().all()
+
+    return {
+        "resolution": dict(header),
+        "candidates": [dict(row) for row in candidates],
+    }

@@ -76,6 +76,7 @@ class AuditAction(StrEnum):
     OWNER_BREAK_GLASS = "owner.break_glass"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
     SETTINGS_AUDIT_RETENTION_CHANGED = "settings.audit_retention.changed"
+    MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
 
@@ -99,6 +100,7 @@ class AuditResourceType(StrEnum):
     identificador de usuario en un campo que no seudonimiza (§13.1 regla 3).
     """
 
+    MATCH_RESOLUTION = "match_resolution"
     SESSION = "session"
     SETTING = "setting"
 
@@ -110,6 +112,20 @@ class PersonalField(StrEnum):
     USERNAME = "username"
     DISPLAY_NAME = "display_name"
     PASSWORD = "password"
+
+
+class MatchChoice(StrEnum):
+    """Cómo acabó una pregunta de «Needs your pick».
+
+    Vive aquí y no en `matching/` por lo mismo que `SessionRevokeScope`: el
+    módulo de auditoría es dueño de lo que puede entrar en un resumen, y así la
+    dependencia va de matching a auditoría y nunca al revés.
+    """
+
+    #: El usuario eligió un candidato: se afirmó una identidad en la pool global.
+    CONFIRMED = "confirmed"
+    #: «Ninguna de éstas»: no se afirmó nada, que es lo que el usuario dijo.
+    DISMISSED = "dismissed"
 
 
 class SessionRevokeScope(StrEnum):
@@ -136,12 +152,14 @@ class SummaryKey(StrEnum):
     NEWEST_OCCURRED_AT = "newest_occurred_at"
     RETENTION_DAYS_BEFORE = "retention_days_before"
     RETENTION_DAYS_AFTER = "retention_days_after"
+    CHOICE = "choice"
 
 
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
 _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     Role,
     PersonalField,
+    MatchChoice,
     SessionRevokeScope,
     ProvisioningOrigin,
 )
@@ -215,6 +233,19 @@ class ChangeSummary:
         return cls(
             facts=((SummaryKey.SCOPE, scope), (SummaryKey.REVOKED_COUNT, revoked_count))
         )
+
+    @classmethod
+    def match_chosen(cls, choice: MatchChoice) -> ChangeSummary:
+        """`{"choice": "confirmed"}` o `{"choice": "dismissed"}`.
+
+        **Sin el `video_id`**, y no es un olvido: `_check_summary_fact` no admite
+        cadenas libres, que es la guarda que impide colar datos personales en un
+        resumen. Relajarla para este caso la relaja para todos, y no hace falta:
+        la entrada apunta al expediente por `resource_id`, y el expediente
+        guarda el candidato elegido con su desglose y es append-only para la
+        aplicación (migración `0012`).
+        """
+        return cls(facts=((SummaryKey.CHOICE, choice),))
 
     @classmethod
     def owner_break_glass(cls, revoked_count: int) -> ChangeSummary:

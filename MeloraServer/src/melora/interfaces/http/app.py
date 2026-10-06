@@ -36,6 +36,8 @@ ruta y queda fuera de su alcance por diseño.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -65,6 +67,12 @@ from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
+from melora.matching.service import ResolutionService
+from melora.providers.catalog import MusicCatalogProvider
+from melora.matching.target_source import MatchTargetSource
+from melora.platform.config import load_matching_settings
+from melora.providers.factory import build_catalog_provider
+from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
@@ -193,7 +201,20 @@ def _build_session_service(engine: AsyncEngine) -> SessionService:
     return SessionService(engine=engine)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    catalog_provider_factory: Callable[[], MusicCatalogProvider] | None = None,
+) -> FastAPI:
+    """La aplicación. `catalog_provider_factory` existe para las pruebas.
+
+    Es un parámetro explícito y no un atributo que se reemplace después
+    porque el router captura el servicio por clausura: cambiarlo a posteriori
+    funcionaría por accidente y dejaría de funcionar el día que el router
+    guarde una referencia distinta. Y porque las pruebas de M12 **no pueden**
+    construir el proveedor real: `ytmusicapi` vive en la imagen, no en el
+    host donde corre la batería.
+    """
     # Sin `/docs`, `/redoc` ni `/openapi.json`: no están en la lista cerrada de
     # endpoints públicos de ADR-0011 §6, y en un servidor autohospedado
     # expuesto publicarían a cualquier anónimo el mapa completo de rutas,
@@ -246,7 +267,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     catalog_store = CatalogStore(app_engine)
     # `melora_app` tiene `SELECT` sobre `audit_event` (migración 0007) y este
     # servicio no hace nada más con ella que leerla.
-    audit_reader = AuditReader(app_engine)
+    audit_reader = AuditReader(app_engine)
+    # M12. `melora_app` tiene `INSERT` sobre el expediente y `UPDATE` acotado
+    # a tres columnas (migración `0012`), más `SELECT` sobre el catálogo para
+    # construir el objetivo. El proveedor se construye **perezosamente**: ver
+    # el docstring de `ResolutionService._catalog_provider`.
+    resolution_service = ResolutionService(
+        engine=app_engine,
+        provider_factory=catalog_provider_factory or build_catalog_provider,
+        target_source=MatchTargetSource(app_engine),
+        settings=load_matching_settings(),
+    )
     # `melora_app` tiene `SELECT` y `UPDATE (retention_days)` sobre
     # `audit_retention_setting` (migración 0007), y nada más sobre ella.
     audit_retention_setting = AuditRetentionSetting(app_engine)
@@ -268,7 +299,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
-    app.include_router(build_catalog_router(catalog_store))
+    app.include_router(build_catalog_router(catalog_store))
+    app.include_router(build_matching_router(resolution_service))
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
@@ -281,7 +313,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Lo lee la guarda de permisos (`authorization.require_permission`),
     # que es una dependencia genérica y no puede recibirlo por closure
     # como los demás servicios.
-    app.state.permission_store = permission_store
+    app.state.permission_store = permission_store
+    # Para cerrar su proveedor al terminar: el adaptador tiene un pool de
+    # hilos propio y no-demonio (M11-3), y una llamada colgada retrasaría la
+    # salida del proceso.
+    app.state.resolution_service = resolution_service
 
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
