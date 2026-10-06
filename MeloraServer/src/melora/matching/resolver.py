@@ -38,6 +38,7 @@ from collections.abc import Awaitable
 from typing import TypeVar
 
 from melora.matching.models import (
+    Degradation,
     Band,
     DiscardedCandidate,
     MatchTarget,
@@ -337,7 +338,7 @@ def _rank(
             # agujero exacto que D-108 cierra -- y esto no degradaba nada. Un
             # álbum de tributo homónimo se resolvía **solo**, en banda Alta, por
             # la vía que D-108 declaraba endurecida.
-            extra = ("encontrado por la ruta de álbum sin verificar el artista",)
+            extra = (Degradation.ALBUM_RESCUE_UNVERIFIED.value,)
         band, degradations = band_of(
             target, candidate, breakdown, settings, extra_degradations=extra
         )

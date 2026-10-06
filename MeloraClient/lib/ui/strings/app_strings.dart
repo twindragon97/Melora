@@ -570,8 +570,22 @@ abstract final class AppStrings {
   static const String needsPickTitle = 'Needs your pick';
   static const String needsPickChoose = 'Choose this version';
 
-  /// Hoja de selección de versión (M:L1346-1347).
+  /// Hoja de seleccion de version (M:L1346-1347).
+  ///
+  /// El prototipo solo tiene este texto, y asume que siempre hay varias. En la
+  /// practica lo normal es que haya **una**: la mayoria de las preguntas no son
+  /// un empate entre dos grabaciones, son una sola candidata con algo flojo --
+  /// la duracion, que sea un video. El owner lo vio en la build de Windows:
+  /// "We found several versions" encima de una unica fila.
   static const String needsPickSheetTitle = 'We found several versions';
+
+  /// El mismo sitio cuando solo hay una. No es una variante cosmetica: decir
+  /// "varias" delante de una es exactamente el tipo de frase que no sostiene lo
+  /// que enseña, y de eso lleva este proyecto dieciocho hallazgos.
+  static const String needsPickSheetTitleOne = "We're not sure about this one";
+  static const String needsPickSheetSubtitleOne =
+      'Melora found this version but it has something off. Confirm it, or say '
+      'none of these.';
   static const String needsPickSheetSubtitle =
       'Pick the one you want on your server. Melora downloads only that one.';
   static const String needsPickCancel = 'Cancel';
@@ -608,6 +622,29 @@ abstract final class AppStrings {
     final String noun = count == 1 ? 'rejected version' : 'rejected versions';
     return '$verb $count $noun';
   }
+
+  /// Por que Melora no esta segura de un candidato, traducido del codigo que
+  /// manda el servidor.
+  ///
+  /// El servidor manda codigos y **no** frases desde que el owner vio la
+  /// ventana en ingles con el texto en español: `duracion desconocida en algun
+  /// lado`. El servidor no decide el idioma de la interfaz, y ademas un codigo
+  /// es mejor evidencia -- reescribir una frase no debe cambiar lo que
+  /// significa una fila guardada hace seis meses.
+  static String needsPickDegradation(String code) => switch (code) {
+    'duration_unknown' => "its length isn't known",
+    'duration_not_exact' => "the length doesn't match exactly",
+    'artist_unverified' => "the artist couldn't be verified",
+    'not_official_audio' => "it's a video, not the official audio",
+    'explicitness_conflict' => 'explicit/clean mismatch',
+    'version_tags_conflict' => 'it looks like a different version',
+    'album_rescue_unverified' => 'found through the album, artist unchecked',
+    _ => 'Melora is not fully sure about this one',
+  };
+
+  /// Las de un candidato, en una linea.
+  static String needsPickDegradations(List<String> codes) =>
+      codes.map(needsPickDegradation).join(' · ');
 
   /// Por que se descarto, traducido del codigo que manda el servidor.
   ///

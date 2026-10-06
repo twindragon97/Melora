@@ -14,6 +14,7 @@ import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 class _FakeMatchingRepository implements MatchingRepository {
   _FakeMatchingRepository({
@@ -452,6 +453,61 @@ void main() {
         'discard_reason': null,
       }).isOfficialAudio,
       isFalse,
+    );
+  });
+
+  test('una pista ya identificada llega sin identificador y no revienta', () async {
+    // Lo encontro el owner probando la app: "Melora couldn't identify this
+    // track right now" para una cancion perfectamente identificada. El arreglo
+    // del hallazgo F1 hizo que el servidor devolviera `id: null` cuando la
+    // pista ya tenia identidad -- no se vuelve a resolver -- y el cliente lo
+    // casteaba con `as String`, asi que reventaba al parsear y caia en el cubo
+    // de respuesta invalida.
+    //
+    // Cuarta vez en la misma junta entre capas: cambie el contrato del servidor
+    // y no mire quien lo consumia.
+    final ResolutionRequestResponse respuesta =
+        ResolutionRequestResponse.fromJson(<String, dynamic>{
+          'id': null,
+          'state': 'resolved_auto',
+          'needs_your_pick': false,
+        });
+
+    expect(respuesta.id, isNull);
+    expect(respuesta.state, 'resolved_auto');
+
+    final ProviderContainer container = _container(
+      _FakeMatchingRepository(
+        requestResult: ResolutionRequestSuccess(respuesta),
+      ),
+    );
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+
+    expect(estado.status, NeedsPickStatus.settled);
+    expect(estado.serverState, 'resolved_auto');
+  });
+
+  test('las degradaciones viajan como codigo, no como frase', () {
+    // El owner vio la ventana en ingles con el texto en español. El servidor no
+    // decide el idioma de la interfaz, y ademas un codigo es mejor evidencia
+    // que una frase que alguien reescribira.
+    expect(
+      AppStrings.needsPickDegradation('not_official_audio'),
+      "it's a video, not the official audio",
+    );
+    expect(
+      AppStrings.needsPickDegradations(<String>[
+        'duration_unknown',
+        'not_official_audio',
+      ]),
+      "its length isn't known · it's a video, not the official audio",
+    );
+    // Un codigo que este cliente no conozca sale como texto generico, no como
+    // jerga: ADR-0011 §5, evolucion aditiva.
+    expect(
+      AppStrings.needsPickDegradation('algo_que_no_existe'),
+      'Melora is not fully sure about this one',
     );
   });
 }

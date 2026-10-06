@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 
 from melora.matching.models import (
+    Degradation,
     Band,
     DiscardReason,
     MatchTarget,
@@ -200,9 +201,9 @@ def band_of(
     degradations: list[str] = list(extra_degradations)
 
     if target.duration_s is None or candidate.duration_s is None:
-        degradations.append("duración desconocida en algún lado")
+        degradations.append(Degradation.DURATION_UNKNOWN.value)
     elif abs(target.duration_s - candidate.duration_s) > settings.duration.exact_s:
-        degradations.append("la duración no coincide con exactitud")
+        degradations.append(Degradation.DURATION_NOT_EXACT.value)
 
     # §13.2 exige degradar los casos **sin verificación de artista**, y el
     # componente a 0 es exactamente eso: o el objetivo no trajo artistas -- y
@@ -210,7 +211,7 @@ def band_of(
     # solape. En los dos casos nadie ha comprobado que esto sea de quien dice
     # ser, y la pool de audio es global: asociarlo solo contamina a todos.
     if breakdown.artists == 0:
-        degradations.append("no se ha verificado el artista")
+        degradations.append(Degradation.ARTIST_UNVERIFIED.value)
 
     # §13.2 degrada los candidatos que vienen de la búsqueda de vídeos. La
     # condición mira **el candidato**, no el estante que lo trajo, y la
@@ -231,13 +232,13 @@ def band_of(
         candidate.video_type is not None
         and candidate.video_type != _OFFICIAL_AUDIO_TYPE
     ):
-        degradations.append("no es el audio oficial, es un vídeo")
+        degradations.append(Degradation.NOT_OFFICIAL_AUDIO.value)
 
     if _explicit_conflict(target, candidate):
-        degradations.append("desacuerdo explicit/clean")
+        degradations.append(Degradation.EXPLICITNESS_CONFLICT.value)
 
     if _substantive_tags_differ(target, candidate):
-        degradations.append("etiquetas de versión incompatibles")
+        degradations.append(Degradation.VERSION_TAGS_CONFLICT.value)
 
     # **El álbum ordena, no bloquea** (D-111), y aquí había una degradación
     # obligatoria. §13.2 la listaba, y medirla la tumbó: de 30 canciones

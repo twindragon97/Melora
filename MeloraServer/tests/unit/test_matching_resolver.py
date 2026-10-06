@@ -635,7 +635,7 @@ async def test_un_video_no_se_asocia_solo_por_mucho_que_encaje() -> None:
 
     assert resultado.state is ResolutionState.NEEDS_CHOICE
     assert any(
-        "no es el audio oficial" in d for d in resultado.alternatives[0].degradations
+        "not_official_audio" in d for d in resultado.alternatives[0].degradations
     )
 
 
@@ -906,7 +906,7 @@ async def test_sin_artistas_en_el_objetivo_no_se_asocia_solo() -> None:
 
     assert resultado.state is ResolutionState.NEEDS_CHOICE
     assert resultado.chosen is None
-    assert "no se ha verificado el artista" in resultado.alternatives[0].degradations
+    assert "artist_unverified" in resultado.alternatives[0].degradations
 
 
 async def test_un_candidato_sin_solape_de_artista_cae_en_el_filtro_duro() -> None:
@@ -963,7 +963,7 @@ async def test_la_etapa_E_sin_artistas_que_comparar_no_resuelve_sola() -> None:
     assert resultado.state is ResolutionState.NEEDS_CHOICE
     assert resultado.chosen is None
     degradaciones = resultado.alternatives[0].degradations
-    assert any("ruta de álbum sin verificar" in d for d in degradaciones)
+    assert "album_rescue_unverified" in degradaciones
 
 
 # --- CR-7: la prueba de la invariante 4 no comprobaba el total --------------

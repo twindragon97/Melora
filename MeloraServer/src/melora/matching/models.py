@@ -103,6 +103,40 @@ class Stage(StrEnum):
     ALBUM_RESCUE = "album_rescue"
 
 
+class Degradation(StrEnum):
+    """Por qué un candidato no llega a banda Alta (§13.2).
+
+    **Códigos y no frases**, por tres motivos y el primero lo encontró el owner
+    mirando la app: las frases estaban en español dentro de una interfaz en
+    inglés, porque el servidor las redactaba y el cliente las pintaba tal cual.
+    El servidor no decide el idioma de la interfaz.
+
+    El segundo es coherencia: el motivo de una descartada (`DiscardReason`) ya
+    viajaba como código y lo traducía el cliente. Dos vocabularios de la misma
+    pantalla no pueden funcionar de forma distinta.
+
+    Y el tercero es que es mejor evidencia. El expediente sostiene la invariante
+    4 -- la decisión tiene que poder reconstruirse desde lo guardado --, y
+    reescribir una frase no debe cambiar lo que significa una fila de hace seis
+    meses.
+    """
+
+    #: Falta la duración en alguno de los dos lados: no se pudo comparar.
+    DURATION_UNKNOWN = "duration_unknown"
+    #: Dentro del filtro duro, pero fuera del margen de exactitud (§13.1).
+    DURATION_NOT_EXACT = "duration_not_exact"
+    #: Nadie ha comprobado que sea de quien dice ser (§5.4, hallazgo CR-1).
+    ARTIST_UNVERIFIED = "artist_unverified"
+    #: Es un vídeo, no la grabación de audio oficial (hallazgo S1).
+    NOT_OFFICIAL_AUDIO = "not_official_audio"
+    #: Uno dice explicit y el otro clean.
+    EXPLICITNESS_CONFLICT = "explicitness_conflict"
+    #: Directo contra estudio, remix contra original (§2.6).
+    VERSION_TAGS_CONFLICT = "version_tags_conflict"
+    #: Llegó por la ruta de álbum sin que se verificara el artista (D-108).
+    ALBUM_RESCUE_UNVERIFIED = "album_rescue_unverified"
+
+
 class DiscardReason(StrEnum):
     """Por qué se descartó un candidato.
 

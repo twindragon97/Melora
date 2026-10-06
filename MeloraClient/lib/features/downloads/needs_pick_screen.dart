@@ -68,10 +68,19 @@ Future<void> showNeedsPickSheet(
     return;
   }
 
+  // "We found several versions" delante de **una** seria mentira, y es el caso
+  // normal: la mayoria de las preguntas no son un empate entre dos grabaciones,
+  // son una sola candidata con algo flojo. Lo vio el owner en la build de
+  // Windows.
+  final bool varias = estado.candidates.length > 1;
   showMeloraSheet<void>(
     context: context,
-    title: AppStrings.needsPickSheetTitle,
-    subtitle: AppStrings.needsPickSheetSubtitle,
+    title: varias
+        ? AppStrings.needsPickSheetTitle
+        : AppStrings.needsPickSheetTitleOne,
+    subtitle: varias
+        ? AppStrings.needsPickSheetSubtitle
+        : AppStrings.needsPickSheetSubtitleOne,
     children: _pickBody(ref, onDone: () => closeMeloraSheet(context)),
   );
 }
@@ -161,7 +170,7 @@ Widget _candidateRow(
         Padding(
           padding: const EdgeInsets.only(left: 57, right: 12, bottom: 10),
           child: Text(
-            candidate.degradations.join(' · '),
+            AppStrings.needsPickDegradations(candidate.degradations),
             style: AppTypography.caption.copyWith(color: AppColors.textMuted),
           ),
         ),
@@ -404,13 +413,17 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
                 shell: MeloraShell.mobile,
               )
             else ...<Widget>[
-              const Text(
-                AppStrings.needsPickSheetTitle,
+              Text(
+                estado.candidates.length > 1
+                    ? AppStrings.needsPickSheetTitle
+                    : AppStrings.needsPickSheetTitleOne,
                 style: AppTypography.sheetTitle,
               ),
               const SizedBox(height: 6),
               Text(
-                AppStrings.needsPickSheetSubtitle,
+                estado.candidates.length > 1
+                    ? AppStrings.needsPickSheetSubtitle
+                    : AppStrings.needsPickSheetSubtitleOne,
                 style: AppTypography.body.copyWith(height: 1.5),
               ),
               const SizedBox(height: 16),

@@ -174,7 +174,18 @@ class NeedsPickController extends Notifier<NeedsPickState> {
           );
           return;
         }
-        await _loadDossier(baseUrl, response.id, trackId);
+        // El identificador solo falta cuando no hay que preguntar, asi que
+        // llegar aqui sin el seria un servidor incoherente: se trata como
+        // respuesta invalida en vez de reventar al castear.
+        final String? resolutionId = response.id;
+        if (resolutionId == null) {
+          state = state.copyWith(
+            status: NeedsPickStatus.failed,
+            error: MatchingErrorCode.invalidResponse,
+          );
+          return;
+        }
+        await _loadDossier(baseUrl, resolutionId, trackId);
     }
   }
 

@@ -128,13 +128,22 @@ class ResolutionRequestResponse {
 
   factory ResolutionRequestResponse.fromJson(Map<String, dynamic> json) {
     return ResolutionRequestResponse(
-      id: json['id'] as String,
+      id: json['id'] as String?,
       state: json['state'] as String,
       needsYourPick: json['needs_your_pick'] as bool? ?? false,
     );
   }
 
-  final String id;
+  /// `null` cuando la pista **ya tenia identidad** y no se abrio expediente
+  /// nuevo: hoy no se decidio nada, asi que no hay nada que leer.
+  ///
+  /// Era `String` a secas y el `as String` reventaba con el `null`, lo que
+  /// salia como "Melora couldn't identify this track right now" para una
+  /// cancion perfectamente identificada. Lo encontro el owner probando la app,
+  /// y lo causo el arreglo del hallazgo F1: cambie el contrato del servidor y
+  /// no mire quien lo consumia. Misma junta entre capas que S5.
+  final String? id;
+
   final String state;
 
   /// `true` cuando hay que preguntar. Lo manda el servidor ya resuelto en vez
