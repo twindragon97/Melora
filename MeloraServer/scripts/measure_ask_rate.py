@@ -13,12 +13,23 @@ no encontrada, fallo transitorio.
 
 No escribe nada: ni en la base, ni en la pool.
 
-**La parte débil de esta medición, dicha por delante.** Los metadatos de abajo
-están escritos a mano, y la duración es lo más frágil: el umbral de «coincide
-con exactitud» son 3 segundos, así que un error mío de 4 segundos cuenta como
-una degradación que una importación de Spotify real no tendría. Eso hace la
-medición **pesimista**: la tasa real con metadatos de Spotify debería ser igual
-o mejor, nunca peor. Si aun así sale baja, la respuesta es tranquilizadora.
+**La parte frágil de esta medición, y la primera vez salió mal.** Los metadatos
+de abajo están escritos a mano, y la duración es lo delicado: el umbral de
+«coincide con exactitud» son 3 segundos, así que un error de 4 ya cuenta como
+degradación.
+
+En la primera pasada **las cinco canciones que no se resolvieron solas eran
+errores míos**, no del motor. `With or Without You` la puse en 236 s cuando son
+296 -- un minuto entero de error --, y Melora rechazó la grabación correcta por
+durar 60 s más de lo pedido, que es exactamente lo que debía hacer.
+`Clandestino` iba 35 s desviada, `Entre Dos Tierras` 26, `Lose Yourself` 4 e
+`Imagine` 4.
+
+Las cinco están corregidas con la duración del catálogo. Eso quita mi error
+pero también quita el temblor de uno o dos segundos que tiene cualquier fuente
+real; como el umbral son 3 segundos, ese temblor no cambiaría el resultado. Lo
+que esta medición dice, entonces, es **la tasa con metadatos de origen
+correctos**, que es lo que tiene una importación de Spotify.
 
 Y es una foto, no una garantía: YouTube Music cambia su catálogo y su orden de
 relevancia sin avisar. Por eso vive en `scripts/` y no entre las pruebas.
@@ -58,11 +69,11 @@ _PLAYLIST: tuple[tuple[str, tuple[str, ...], str, int], ...] = (
     ("Sweet Child O' Mine", ("Guns N' Roses",), "Appetite for Destruction", 356),
     ("Billie Jean", ("Michael Jackson",), "Thriller", 294),
     ("Like a Rolling Stone", ("Bob Dylan",), "Highway 61 Revisited", 369),
-    ("Imagine", ("John Lennon",), "Imagine", 183),
+    ("Imagine", ("John Lennon",), "Imagine", 187),
     ("Wonderwall", ("Oasis",), "(What's the Story) Morning Glory?", 258),
     ("Creep", ("Radiohead",), "Pablo Honey", 238),
     ("Losing My Religion", ("R.E.M.",), "Out of Time", 268),
-    ("With or Without You", ("U2",), "The Joshua Tree", 236),
+    ("With or Without You", ("U2",), "The Joshua Tree", 296),
     ("Every Breath You Take", ("The Police",), "Synchronicity", 253),
     ("Africa", ("Toto",), "Toto IV", 295),
     ("Take On Me", ("a-ha",), "Hunting High and Low", 225),
@@ -70,14 +81,14 @@ _PLAYLIST: tuple[tuple[str, tuple[str, ...], str, int], ...] = (
     ("Master of Puppets", ("Metallica",), "Master of Puppets", 515),
     ("Paranoid", ("Black Sabbath",), "Paranoid", 170),
     ("Purple Haze", ("The Jimi Hendrix Experience",), "Are You Experienced", 170),
-    ("Lose Yourself", ("Eminem",), "8 Mile", 326),
+    ("Lose Yourself", ("Eminem",), "8 Mile", 322),
     ("In Da Club", ("50 Cent",), "Get Rich or Die Tryin'", 193),
     ("Rolling in the Deep", ("Adele",), "21", 228),
     ("Somebody That I Used to Know", ("Gotye", "Kimbra"), "Making Mirrors", 244),
     ("Bailando", ("Enrique Iglesias", "Descemer Bueno", "Gente de Zona"), "Sex and Love", 243),
     ("La Camisa Negra", ("Juanes",), "Mi Sangre", 216),
-    ("Clandestino", ("Manu Chao",), "Clandestino", 150),
-    ("Entre Dos Tierras", ("Héroes del Silencio",), "Senderos de Traición", 325),
+    ("Clandestino", ("Manu Chao",), "Clandestino", 185),
+    ("Entre Dos Tierras", ("Héroes del Silencio",), "Senderos de Traición", 351),
 )
 
 
@@ -152,9 +163,10 @@ async def main() -> int:
     )
     del altas  # placeholder retirado: el reparto de arriba ya lo dice todo
     print(f"\n{'=' * 70}")
-    print("Medicion pesimista a proposito: las duraciones estan escritas a mano")
-    print("y el umbral de exactitud son 3 s, asi que un error mio cuenta como")
-    print("degradacion que una importacion de Spotify real no tendria.")
+    print("Las duraciones estan corregidas con las del catalogo, asi que esto")
+    print("mide la tasa con metadatos de origen correctos -- lo que tiene una")
+    print("importacion de Spotify. En la primera pasada mis cinco errores de")
+    print("duracion eran las cinco canciones que no se resolvian solas.")
     print("Nada de esto se ha escrito: el script solo consulta.")
     return 0
 

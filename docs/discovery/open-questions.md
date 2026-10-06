@@ -1461,11 +1461,17 @@ Así que se contó. `scripts/measure_ask_rate.py` resuelve 30 canciones conocida
 contra YouTube Music real:
 
 ```
-antes                        después
-21 (70%)  resuelta sola      25 (83%)
- 7 (23%)  PREGUNTA            3 (10%)
- 2 ( 6%)  no encontrada       2 ( 6%)
+antes                        tras D-111    y tras dos fallos más
+21 (70%)  resuelta sola      25 (83%)      28 (93%)
+ 7 (23%)  PREGUNTA            3 (10%)       1 ( 3%)
+ 2 ( 6%)  no encontrada       2 ( 6%)       1 ( 3%)
 ```
+
+> La tercera columna la cierran dos hallazgos posteriores, documentados en
+> `m11-matching.md` §14: mis propias duraciones de prueba estaban mal en cinco
+> canciones, y el separador de artistas invitados se comía el título cuando
+> contenía « with » o la palabra «feat» en prosa -- `With or Without You` daba
+> núcleo vacío y perdía 30 puntos de 100.
 
 #### Qué dijo la medición
 

@@ -216,3 +216,83 @@ def test_la_regla_si_corrige_los_apostrofes_y_acentos() -> None:
     """
     assert names_equivalent("Don't Stop", "Don’t Stop")
     assert not names_equivalent("Don't Stop", "Don't Go")
+
+
+# --- El marcador de invitados no puede comerse el título --------------------
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "With or Without You",
+        "With a Little Help from My Friends",
+        "Dancing With Myself",
+        "Gone With The Wind",
+        "Sleeping With Ghosts",
+        "Feat of Clay",
+        "Feats of Strength",
+    ],
+)
+def test_una_palabra_en_prosa_no_es_un_credito(title: str) -> None:
+    """Medido contra canciones reales, y era un fallo serio.
+
+    `_FEATURING` se aplicaba al título entero y su `.+$` se comía todo lo que
+    viniera detrás del marcador, en cualquier posición:
+
+        'With or Without You'  -> núcleo VACÍO
+        'Dancing With Myself'  -> 'dancing'
+        'Feat of Clay'         -> núcleo VACÍO
+
+    Con el núcleo vacío el componente de título puntúa 0 en vez de 30, así que
+    `With or Without You` de U2 se quedaba en 75 sobre 100 y caía a banda Media
+    **sin una sola degradación**: Melora preguntaba por una canción que había
+    identificado perfectamente.
+
+    La aserción es que el núcleo es el título **entero**, no que «no esté
+    vacío»: con `Dancing With Myself` el fallo dejaba `dancing`, que no está
+    vacío y habría pasado una prueba más flácida.
+    """
+    parsed = parse_title(title)
+
+    assert parsed.core == lax(title), f"el núcleo perdió parte del título: {parsed.core!r}"
+    assert parsed.featured == ()
+
+
+@pytest.mark.parametrize(
+    ("title", "core", "featured"),
+    [
+        ("Walk On Water (feat. Beyoncé)", "walk on water", ("beyonce",)),
+        ("Despacito (with Justin Bieber)", "despacito", ("justin bieber",)),
+        ("Song feat. Someone", "song", ("someone",)),
+        ("Song ft Someone", "song", ("someone",)),
+        ("Song featuring Someone", "song", ("someone",)),
+    ],
+)
+def test_un_credito_de_verdad_sigue_reconociendose(
+    title: str, core: str, featured: tuple[str, ...]
+) -> None:
+    """El control positivo, y sin él el arreglo podría ser «no reconocer nada».
+
+    Son los dos casos que hay que distinguir: dentro de un paréntesis vale
+    también `with`, porque `Título (with X)` es la convención real de un
+    crédito; en texto corrido no, porque ahí ` with ` es prosa.
+    """
+    parsed = parse_title(title)
+
+    assert parsed.core == core
+    assert parsed.featured == featured
+
+
+def test_with_sigue_valiendo_dentro_de_un_parentesis_y_no_fuera() -> None:
+    """La asimetría, afirmada de frente porque es la decisión del arreglo.
+
+    Perder un crédito escrito sin paréntesis cuesta un dato; comerse el título
+    cuesta la canción. Por eso `with` se queda dentro del paréntesis y sale del
+    texto corrido.
+    """
+    dentro = parse_title("Despacito (with Justin Bieber)")
+    fuera = parse_title("Despacito with Justin Bieber")
+
+    assert dentro.featured == ("justin bieber",)
+    assert fuera.featured == (), "«with» en texto corrido no es un crédito"
+    assert fuera.core == lax("Despacito with Justin Bieber")

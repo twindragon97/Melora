@@ -707,3 +707,131 @@ nadie comprobaba que coincidieran.
 Las tres veces que esto ha pasado en M11, lo que lo destapó fue cruzar el
 límite: ejecutar contra YouTube Music real, escribir contra PostgreSQL real,
 comparar el enum con la migración.
+
+---
+
+## 14. Medir la tasa de preguntas, y el fallo que escondía (2026-10-06)
+
+El owner preguntó, hablando de M12: *"si le doy a descargar una playlist esta
+ventana se abrirá 30-40 veces"*. La respuesta honesta era «no lo sé». Los
+umbrales son hipótesis sin calibrar (D-60) y nadie había contado nunca.
+
+`scripts/measure_ask_rate.py` cuenta: 30 canciones conocidas contra YouTube
+Music real, repartidas en las cuatro salidas del contrato.
+
+### 14.1 La progresión, que es el resumen
+
+| | resuelta sola | pregunta | no encontrada |
+|---|---|---|---|
+| medición inicial | 21 (70%) | **7 (23%)** | 2 (6%) |
+| sin la degradación del álbum (D-111) | 25 (83%) | 3 (10%) | 2 (6%) |
+| con mis duraciones corregidas | 27 (90%) | 2 (6%) | 1 (3%) |
+| con el separador de invitados arreglado | **28 (93%)** | **1 (3%)** | 1 (3%) |
+
+Para una playlist de 40: **una o dos ventanas**, no nueve y desde luego no
+cuarenta.
+
+### 14.2 Los tres hallazgos, en orden de importancia
+
+**1. El álbum bloqueaba en vez de ordenar (D-111).** 4 de las 7 preguntas
+iniciales eran solo por el álbum, las cuatro con 95 de 100 y con título, artista
+y duración exactos: YouTube Music sirviendo el tema desde un remaster o un
+grandes éxitos. Downtify usa el álbum para preferir una candidata, nunca para
+rechazarla; Melora lo había convertido en una duda que bloquea. Detalle completo
+en D-111.
+
+**2. Mis propias duraciones eran el segundo motivo, y eso también enseña algo.**
+En la primera pasada, **las cinco canciones que no se resolvieron solas eran
+errores de mi lista de prueba**:
+
+```
+With or Without You   puse 236 s   son 296   (un minuto entero)
+Entre Dos Tierras     puse 325 s   son 351
+Clandestino           puse 150 s   son 185
+Lose Yourself         puse 326 s   son 322
+Imagine               puse 183 s   son 187
+```
+
+`With or Without You` es el caso instructivo: Melora rechazó la grabación
+correcta por durar 60 segundos más de lo pedido, que es **exactamente lo que
+debía hacer**. El motor no se equivocó; se equivocó la medición. Vale la pena
+dejarlo escrito porque una tasa medida con datos malos habría llevado a
+«calibrar» umbrales que no estaban mal.
+
+**3. El separador de artistas invitados se comía el título.** Y éste solo
+apareció porque, corregidas las duraciones, quedó un caso que ya no tenía
+excusa: `With or Without You` puntuaba 75 sobre 100 y caía a banda Media **sin
+una sola degradación**, solo por no llegar al corte de 80.
+
+La causa: `parse_title('With or Without You').core` devolvía **cadena vacía**.
+`_FEATURING` se aplicaba al título entero y su `.+$` se comía todo lo que
+viniera detrás del marcador, en cualquier posición:
+
+```
+'With or Without You'                 -> núcleo VACÍO
+'Dancing With Myself'                 -> 'dancing'
+'Gone With The Wind'                  -> 'gone'
+'With a Little Help from My Friends'  -> núcleo VACÍO
+'Feat of Clay'                        -> núcleo VACÍO
+```
+
+Con el núcleo vacío, el componente de título puntúa 0 en vez de 30. Treinta
+puntos de cien, perdidos en cualquier canción cuyo título contenga « with » --
+que son muchas -- o la palabra «feat» en prosa.
+
+El comentario del patrón decía que era para «un `feat.` suelto, sin paréntesis,
+al final del título», pero el patrón no exigía ni lo uno ni lo otro. Es otra vez
+un comentario que describía la intención y no el código.
+
+**El arreglo es asimétrico a propósito.** Dentro de un paréntesis se sigue
+reconociendo todo, incluido `with`, porque `Título (with X)` es la convención
+real de un crédito. En el texto corrido, `with` sale y `feat`/`feats` exigen el
+punto. El razonamiento: perder un crédito escrito sin paréntesis cuesta **un
+dato**; comerse el título cuesta **la canción**.
+
+### 14.3 Por qué ninguna prueba lo vio
+
+51 pruebas de `text.py`, y ninguna miraba un título con « with » o «Feat» en
+prosa. Todas las de `parse_title` usaban títulos con etiquetas o con créditos
+bien formados -- los casos que el parser existe para resolver --, nunca un
+título normal que **contiene por casualidad** una palabra que el parser trata
+como marcador.
+
+Es el mismo hueco que S5 y que el `video_search` de §13: el código estaba
+probado para lo que hace, no para lo que puede confundir. Y las tres veces lo
+destapó salir del banco de pruebas -- allí contra YouTube Music real, aquí
+contra títulos de canciones de verdad.
+
+Cerrado con siete títulos en prosa, cinco créditos de verdad como control
+positivo, y la asimetría afirmada de frente. Cuatro mutaciones, todas
+detectadas, incluida la que «arregla» el problema dejando de reconocer
+cualquier crédito.
+
+### 14.4 Lo que sigue abierto, con sus nombres
+
+De las 30, dos no acaban bien:
+
+- **Clandestino** (Manu Chao): sobrevive una sola candidata, un vídeo sin
+  duración declarada. La grabación de estudio de 185 s **existe en el catálogo**
+  -- se ve consultando el estante de canciones directamente -- y no llega a
+  candidata. Sin diagnosticar.
+- **Entre Dos Tierras** (Héroes del Silencio): unas veces no encuentra nada y
+  otras encuentra la grabación correcta degradada por no ser el audio oficial.
+  Varía entre ejecuciones, que es el orden de relevancia de YouTube Music
+  cambiando.
+
+Las dos son casos de un catálogo desordenado, con muchas versiones en directo, y
+las dos acaban en el lado seguro: preguntar o no inventar. Quedan anotadas para
+la calibración de §15, no como fallos a tapar hoy.
+
+### 14.5 Lo que esta medición no dice
+
+Treinta canciones conocidas no son un corpus. Son tres órdenes de magnitud menos
+que lo que D-60 necesita, y están sesgadas hacia lo que yo elegí: rock y pop de
+catálogo, con un puñado en español. Un corpus real tendría temas oscuros,
+ediciones regionales, singles sin álbum y música sin etiquetar, que es donde
+esto se romperá.
+
+Lo que la medición sí hace es convertir «no lo sé» en «3% con estas treinta»,
+que es suficiente para decidir si M12 es una ventana para casos raros o un peaje
+en cada importación. Era lo que había que saber.

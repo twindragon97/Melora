@@ -138,6 +138,39 @@ _FEATURING = re.compile(
     re.IGNORECASE,
 )
 
+#: El mismo marcador, pero para el **texto corrido** del título, donde no hay
+#: un paréntesis que diga «esto es un crédito y no la canción».
+#:
+#: Medido, y el fallo era grave: `_FEATURING` se aplicaba al título entero y su
+#: `.+$` se comía todo lo que viniera detrás del marcador, en cualquier
+#: posición:
+#:
+#:     'With or Without You'                 -> núcleo VACÍO
+#:     'Dancing With Myself'                 -> 'dancing'
+#:     'Gone With The Wind'                  -> 'gone'
+#:     'With a Little Help from My Friends'  -> núcleo VACÍO
+#:     'Feat of Clay'                        -> núcleo VACÍO
+#:
+#: Con el núcleo vacío el componente de título puntúa 0 en vez de 30, así que
+#: `With or Without You` de U2 se quedaba en 75 sobre 100 y caía a banda Media
+#: **sin una sola degradación**, solo por no llegar al corte. Melora preguntaba
+#: por una canción que había identificado perfectamente.
+#:
+#: Dos cambios, y los dos son asimétricos a propósito:
+#:
+#: - **`with` no entra aquí.** `Título (with X)` es la convención real de un
+#:   crédito, y eso lo sigue recogiendo `_FEATURING` dentro del paréntesis. Un
+#:   ` with ` en texto corrido es prosa casi siempre. Perder un crédito escrito
+#:   sin paréntesis cuesta un dato; comerse el título cuesta la canción.
+#: - **`feat` y `feats` exigen el punto.** Como crédito se escribe `feat.`
+#:   prácticamente siempre; como palabra inglesa normal -- «Feat of Clay»,
+#:   «feats of strength» -- no lleva punto. `ft` y `featuring` no lo exigen
+#:   porque no son palabras que aparezcan en un título por su cuenta.
+_FEATURING_IN_RUNNING_TEXT = re.compile(
+    r"\b(?:(?:feat|feats)\.|(?:ft|featuring)\b\.?)\s*(.+)$",
+    re.IGNORECASE,
+)
+
 #: Separadores de una lista de artistas dentro de un mismo texto.
 _ARTIST_SPLIT = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\band\b|\by\b)\s*", re.IGNORECASE)
 
@@ -237,9 +270,11 @@ def parse_title(title: str) -> ParsedTitle:
         tags.update(_tags_in(block))
         featured.extend(_featured_in(block))
 
-    # Un `feat.` puede ir suelto, sin paréntesis, al final del título.
-    featured.extend(_featured_in(without_brackets))
-    without_brackets = _FEATURING.sub(" ", without_brackets)
+    # Un `feat.` puede ir suelto, sin paréntesis, al final del título -- pero
+    # con el patrón del texto corrido, que no se lleva por delante media
+    # canción cuando el título dice « with » o «Feat» en prosa.
+    featured.extend(_featured_in(without_brackets, _FEATURING_IN_RUNNING_TEXT))
+    without_brackets = _FEATURING_IN_RUNNING_TEXT.sub(" ", without_brackets)
 
     return ParsedTitle(
         core=lax(without_brackets),
@@ -269,8 +304,14 @@ def _tags_in(block: str) -> set[TagKind]:
     return found
 
 
-def _featured_in(block: str) -> list[str]:
-    match = _FEATURING.search(block)
+def _featured_in(block: str, pattern: re.Pattern[str] = _FEATURING) -> list[str]:
+    """Los artistas acreditados tras el marcador, con el patrón que toque.
+
+    El patrón es un parámetro porque dentro de un paréntesis y en el texto
+    corrido del título no se puede reconocer lo mismo: `(with X)` es un crédito
+    y `With or Without You` no.
+    """
+    match = pattern.search(block)
     if match is None:
         return []
     return split_artists(match.group(1))
