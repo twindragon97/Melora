@@ -192,10 +192,6 @@ class _LinkCard extends ConsumerWidget {
                 .show(AppStrings.lastFmDisconnectedToast);
           },
         ),
-        SheetRow(
-          title: AppStrings.cancel,
-          onTap: () => closeMeloraSheet(context),
-        ),
       ],
     );
   }

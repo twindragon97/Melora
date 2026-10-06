@@ -39,13 +39,13 @@ import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/ghost_button.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
+import '../../state/needs_pick_controller.dart';
 import 'detail_desktop.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
@@ -714,6 +714,48 @@ void handleTrackAction(
   }
 }
 
+/// Identificar primero, y preguntar si Melora duda (M12).
+///
+/// El plan de M12 §2.1 dice que el disparador de la identificación es **pulsar
+/// descargar**, y el prototipo lo dibuja así. Hasta que el owner lo probó en la
+/// build de Windows, esto llamaba directamente al controlador de mocks de M0 y
+/// la identificación no ocurría nunca desde la interfaz: la hoja estaba cableada
+/// y el disparador no.
+///
+/// Ninguna prueba lo veía, y es el mismo hueco entre capas que S5: las del
+/// cliente ejercitan el controlador directamente, las del servidor ejercitan las
+/// rutas, y el cable quedaba justo en medio.
+///
+/// **Si el servidor no conoce la pista** -- las playlists del lateral siguen
+/// siendo mocks de M0 -- se dice y no se sigue. Antes esa pista entraba en la
+/// máquina de estados de la demo y parecía descargarse; eso era mentira.
+Future<void> _identifyThenDownload(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem item,
+) async {
+  final NeedsPickController controller = ref.read(
+    needsPickControllerProvider.notifier,
+  );
+  await controller.start(item.track.id);
+  if (!context.mounted) {
+    return;
+  }
+
+  final NeedsPickState estado = ref.read(needsPickControllerProvider);
+  if (estado.status == NeedsPickStatus.needsChoice) {
+    showNeedsPickSheet(context, ref, item.track.id);
+    return;
+  }
+
+  ref.read(toastControllerProvider.notifier).show(
+        estado.status == NeedsPickStatus.settled &&
+                estado.serverState == 'resolved_auto'
+            ? AppStrings.downloadRequestedFor(item.track.title)
+            : needsPickMessageFor(estado),
+      );
+}
+
 /// Confirmación antes de descargar una pista que no está en el servidor
 /// (`D-09`), con el estilo de hoja del prototipo. Sin ella, tocar una canción
 /// no disponible lanzaría una descarga que el usuario no ha pedido.
@@ -722,6 +764,9 @@ void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
     context: context,
     title: AppStrings.downloadConfirmTitle,
     subtitle: AppStrings.downloadConfirmMessage(item.track.title),
+    // Es una confirmacion: en movil necesita su boton de cancelar, y en
+    // escritorio lo pone la propia hoja.
+    cancelOnMobile: true,
     children: <Widget>[
       PrimaryButton(
         label: AppStrings.downloadConfirmAction,
@@ -729,20 +774,8 @@ void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
         shell: MeloraShell.mobile,
         onPressed: () {
           closeMeloraSheet(context);
-          ref
-              .read(downloadsControllerProvider.notifier)
-              .requestDownload(item.track.id);
-          ref
-              .read(toastControllerProvider.notifier)
-              .show(AppStrings.downloadRequestedFor(item.track.title));
+          _identifyThenDownload(context, ref, item);
         },
-      ),
-      const SizedBox(height: 10),
-      GhostButton(
-        label: AppStrings.cancel,
-        size: ButtonSize.medium,
-        shell: MeloraShell.mobile,
-        onPressed: () => closeMeloraSheet(context),
       ),
     ],
   );

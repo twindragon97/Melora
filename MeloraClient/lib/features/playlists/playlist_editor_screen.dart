@@ -308,10 +308,6 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
             replaceCurrentScreen(context, ref, Routes.libraryPlaylists);
           },
         ),
-        SheetRow(
-          title: AppStrings.cancel,
-          onTap: () => closeMeloraSheet(context),
-        ),
       ],
     );
   }

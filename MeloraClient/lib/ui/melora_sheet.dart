@@ -5,6 +5,8 @@ import '../app/layout_resolver.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
+import 'button_size.dart';
+import 'ghost_button.dart';
 import 'hoverable.dart';
 import 'strings/app_strings.dart';
 
@@ -24,12 +26,16 @@ Future<T?> showMeloraSheet<T>({
   required String title,
   String? subtitle,
   required List<Widget> children,
+  bool cancelOnMobile = false,
 }) {
   final MeloraShell shell = ProviderScope.containerOf(
     context,
     listen: false,
   ).read(meloraShellProvider);
   if (shell == MeloraShell.desktop) {
+    // El modal de escritorio trae **siempre** su «Cancel», como el prototipo
+    // (D:L824). Los sitios de llamada no deben añadir otro: hacerlo pintaba dos
+    // botones iguales, y así salía en la build de Windows.
     return _showDesktopModal<T>(
       context: context,
       title: title,
@@ -86,6 +92,20 @@ Future<T?> showMeloraSheet<T>({
                   ],
                   const SizedBox(height: 16),
                   ...children,
+                  // En movil el prototipo cierra tocando el fondo (M:L828), asi
+                  // que no hay boton por defecto. Lo piden las hojas que son
+                  // una **confirmacion**: ahi dejar como unica salida tocar
+                  // fuera es pedirle al usuario que adivine, y una de ellas
+                  // pregunta si borrar una playlist.
+                  if (cancelOnMobile) ...<Widget>[
+                    const SizedBox(height: 10),
+                    GhostButton(
+                      label: AppStrings.cancel,
+                      size: ButtonSize.medium,
+                      shell: MeloraShell.mobile,
+                      onPressed: () => closeMeloraSheet(sheetContext),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -64,7 +64,7 @@ Future<void> showNeedsPickSheet(
   if (estado.status != NeedsPickStatus.needsChoice) {
     ref
         .read(toastControllerProvider.notifier)
-        .show(_messageFor(estado));
+        .show(needsPickMessageFor(estado));
     return;
   }
 
@@ -81,7 +81,10 @@ Future<void> showNeedsPickSheet(
 /// Cada caso tiene su frase porque significan cosas distintas y la acción del
 /// usuario es distinta: ante "se identificó sola" no hay nada que hacer, ante
 /// "no tienes permiso" tampoco, y ante un fallo de red sí.
-String _messageFor(NeedsPickState estado) {
+/// Publica porque el cable de «pulsar descargar» (`detail_scaffold.dart`)
+/// necesita decir exactamente lo mismo: dos textos distintos para el mismo
+/// estado serian dos verdades distintas.
+String needsPickMessageFor(NeedsPickState estado) {
   if (estado.status == NeedsPickStatus.settled) {
     // Por el `state` del servidor y no por «no hay que preguntar» (`CR-4`):
     // `no_candidates`, `transient_failure` e `insufficient_metadata` también
@@ -207,7 +210,7 @@ Future<void> _choose(
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
 
   if (!aceptado) {
-    ref.read(toastControllerProvider.notifier).show(_messageFor(estado));
+    ref.read(toastControllerProvider.notifier).show(needsPickMessageFor(estado));
     return;
   }
   ref
@@ -397,7 +400,7 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
             else if (estado.status != NeedsPickStatus.needsChoice)
               EmptyState(
                 icon: Icons.help_outline,
-                title: _messageFor(estado),
+                title: needsPickMessageFor(estado),
                 shell: MeloraShell.mobile,
               )
             else ...<Widget>[
