@@ -343,4 +343,115 @@ void main() {
     expect(MatchBand.fromWire('excelentisima'), MatchBand.low);
     expect(MatchBand.fromWire(null), MatchBand.low);
   });
+
+  test('el mensaje depende del estado real, no de «no hay que preguntar»', () async {
+    // `CR-4`: `no_candidates`, `transient_failure` e `insufficient_metadata`
+    // tambien llegan con `needs_your_pick == false`. Tratarlos como
+    // «identificada» hacia que la app dijera que habia identificado una cancion
+    // que no encontro, y para el transitorio escondia que reintentar si sirve.
+    for (final String estadoServidor in <String>[
+      'resolved_auto',
+      'no_candidates',
+      'transient_failure',
+      'insufficient_metadata',
+    ]) {
+      final _FakeMatchingRepository repo = _FakeMatchingRepository(
+        requestResult: ResolutionRequestSuccess(
+          ResolutionRequestResponse(
+            id: 'r1',
+            state: estadoServidor,
+            needsYourPick: false,
+          ),
+        ),
+      );
+      final ProviderContainer container = _container(repo);
+
+      await container.read(needsPickControllerProvider.notifier).start('t1');
+      final NeedsPickState estado = container.read(needsPickControllerProvider);
+
+      expect(estado.status, NeedsPickStatus.settled);
+      expect(
+        estado.serverState,
+        estadoServidor,
+        reason: 'el estado del servidor se perdio: sin el no se puede decir la verdad',
+      );
+    }
+  });
+
+  test('abrir para otra pista no deja el estado de la anterior', () async {
+    // `CR-5`: el provider es global y no guardaba a que pista pertenecia lo que
+    // tenia dentro. Abrir la hoja para B mientras A resolvia enseñaba los
+    // candidatos de **A**, y un toque en «None of these» alli descartaba la
+    // resolucion de la otra cancion.
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'rA',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'rA',
+          trackId: 'tA',
+          state: 'needs_choice',
+          targetTitle: 'La de A',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('tA');
+    expect(container.read(needsPickControllerProvider).trackId, 'tA');
+
+    // Y ahora B, con un repositorio que falla: lo que no puede quedar es el
+    // expediente de A en pantalla mientras se mira B.
+    final ProviderContainer container2 = _container(
+      _FakeMatchingRepository(
+        requestResult: const ResolutionRequestFailure(MatchingErrorCode.network),
+      ),
+    );
+    await container2.read(needsPickControllerProvider.notifier).start('tB');
+    final NeedsPickState estadoB = container2.read(needsPickControllerProvider);
+
+    expect(estadoB.trackId, 'tB');
+    expect(estadoB.candidates, isEmpty, reason: 'quedaron candidatos de otra pista');
+    expect(estadoB.status, NeedsPickStatus.failed);
+  });
+
+  test('«no se sabe» no es «no es audio oficial»', () {
+    // `CR-3`: el servidor mandaba un booleano que colapsaba los dos casos, asi
+    // que la pantalla pintaba «Video» para una grabacion de tipo desconocido.
+    expect(
+      MatchCandidateResponse.fromJson(<String, dynamic>{
+        'video_id': 'aaaaaaaaaaa',
+        'title': 'T',
+        'artists': <String>[],
+        'album_title': null,
+        'duration_s': 100,
+        'is_official_audio': null,
+        'band': 'medium',
+        'degradations': <String>[],
+        'discard_reason': null,
+      }).isOfficialAudio,
+      isNull,
+    );
+    expect(
+      MatchCandidateResponse.fromJson(<String, dynamic>{
+        'video_id': 'aaaaaaaaaaa',
+        'title': 'T',
+        'artists': <String>[],
+        'album_title': null,
+        'duration_s': 100,
+        'is_official_audio': false,
+        'band': 'medium',
+        'degradations': <String>[],
+        'discard_reason': null,
+      }).isOfficialAudio,
+      isFalse,
+    );
+  });
 }

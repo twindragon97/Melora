@@ -76,6 +76,7 @@ class AuditAction(StrEnum):
     OWNER_BREAK_GLASS = "owner.break_glass"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
     SETTINGS_AUDIT_RETENTION_CHANGED = "settings.audit_retention.changed"
+    MATCHING_IDENTITY_ASSERTED = "matching.identity.asserted"
     MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
@@ -126,6 +127,10 @@ class MatchChoice(StrEnum):
     CONFIRMED = "confirmed"
     #: «Ninguna de éstas»: no se afirmó nada, que es lo que el usuario dijo.
     DISMISSED = "dismissed"
+    #: Nadie eligió: el resolvedor llegó a banda Alta y lo asoció solo. Es el
+    #: camino más frecuente -- 28 de cada 30 pistas -- y hasta el hallazgo F1
+    #: escribía en la pool global **sin dejar ninguna entrada**.
+    AUTOMATIC = "automatic"
 
 
 class SessionRevokeScope(StrEnum):
@@ -236,14 +241,20 @@ class ChangeSummary:
 
     @classmethod
     def match_chosen(cls, choice: MatchChoice) -> ChangeSummary:
-        """`{"choice": "confirmed"}` o `{"choice": "dismissed"}`.
+        """`{"choice": "confirmed"}`, `"dismissed"` o `"automatic"`.
 
         **Sin el `video_id`**, y no es un olvido: `_check_summary_fact` no admite
         cadenas libres, que es la guarda que impide colar datos personales en un
-        resumen. Relajarla para este caso la relaja para todos, y no hace falta:
-        la entrada apunta al expediente por `resource_id`, y el expediente
-        guarda el candidato elegido con su desglose y es append-only para la
-        aplicación (migración `0012`).
+        resumen. Relajarla para este caso la relaja para todos.
+
+        El docstring anterior justificaba la omisión diciendo que «el expediente
+        guarda el candidato elegido». **No lo guardaba** -- hallazgo F3 de la
+        auditoría de M12 --: guardaba todos los candidatos, y en una elección
+        manual nada decía cuál eligió la persona. Lo arregla la columna
+        `match_resolution.chosen_video_id` de la migración `0015`, escrita en la
+        misma transacción que la elección y actualizable solo en esa columna.
+        Ahora la afirmación es cierta: la entrada apunta al expediente por
+        `resource_id`, y el expediente dice cuál fue.
         """
         return cls(facts=((SummaryKey.CHOICE, choice),))
 

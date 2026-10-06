@@ -12,10 +12,17 @@ del margen. Se redondea al más cercano, no se trunca.
 
 **Por qué el álbum puede faltar.** Una pista puede no estar en ningún álbum
 -- un single suelto --, y entonces el objetivo va sin álbum, que es un caso que
-§5.5 contempla: el álbum solo puntúa, nunca filtra. Si la pista está en varios
-álbumes se toma el de disco y pista más bajos, que es el de su edición original
-en el orden que el catálogo ya mantiene, con el título como desempate para que
-el resultado no dependa del orden en que PostgreSQL devuelva las filas.
+§5.5 contempla: el álbum solo puntúa, nunca filtra.
+
+Si la pista está en varios álbumes se toma **aquel en el que aparece más al
+principio**, con el título como desempate. Es un criterio arbitrario pero
+estable: lo único que garantiza es que dos ejecuciones devuelven lo mismo, no
+que sea la edición original. Aquí decía que lo era (CR-9), y el `ORDER BY` no
+hace eso: ordena por posición *dentro* de cada álbum, así que gana cualquier
+disco donde la pista sea la primera -- típicamente un single o un recopilatorio
+antes que el álbum de estudio. El impacto está acotado desde D-111, porque el
+álbum ya solo puntúa y no degrada; si alguna vez hace falta la edición original
+de verdad, hay que ordenar por `al.release_date`.
 """
 
 from __future__ import annotations

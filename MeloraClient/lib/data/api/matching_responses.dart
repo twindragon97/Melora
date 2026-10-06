@@ -48,7 +48,7 @@ class MatchCandidateResponse {
       artists: _stringList(json['artists']),
       albumTitle: json['album_title'] as String?,
       durationSeconds: json['duration_s'] as int?,
-      isOfficialAudio: json['is_official_audio'] as bool? ?? false,
+      isOfficialAudio: json['is_official_audio'] as bool?,
       band: MatchBand.fromWire(json['band']),
       degradations: _stringList(json['degradations']),
       discardReason: json['discard_reason'] as String?,
@@ -61,10 +61,15 @@ class MatchCandidateResponse {
   final String? albumTitle;
   final int? durationSeconds;
 
-  /// `video_type == MUSIC_VIDEO_TYPE_ATV` en el servidor. El cliente no ve el
-  /// identificador del proveedor —ADR-0002: ningún campo crudo cruza la
-  /// frontera—, solo lo que significa.
-  final bool isOfficialAudio;
+  /// Tres estados, y el tercero importa: `null` es **«el proveedor no lo
+  /// dijo»**, que no es lo mismo que «no es audio oficial».
+  ///
+  /// Antes era un `bool` y el servidor colapsaba su `video_type` —que es
+  /// opcional— con un `==`, así que lo desconocido llegaba como `false` y la
+  /// pantalla pintaba «Video» para una grabación de tipo desconocido (CR-3).
+  /// El cliente no ve el identificador del proveedor (ADR-0002: ningún campo
+  /// crudo cruza la frontera), solo lo que significa.
+  final bool? isOfficialAudio;
 
   final MatchBand band;
 

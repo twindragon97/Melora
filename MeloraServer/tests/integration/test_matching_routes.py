@@ -28,6 +28,7 @@ from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Permission, Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
+from melora.matching.target_source import MatchTargetSource, UnknownTrackError
 from melora.platform.config import Settings
 from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack, SearchKind
 
@@ -172,17 +173,21 @@ async def _entrar(client: httpx.AsyncClient, cuenta: NewUser) -> dict[str, str]:
     return {"Authorization": f"Bearer {respuesta.json()['access_token']}"}
 
 
-async def _sembrar_pista(settings: Settings) -> uuid.UUID:
+async def _sembrar_pista(
+    settings: Settings, *, duration_ms: int = 150_000
+) -> uuid.UUID:
     """Una pista real en el catálogo, con su artista y su álbum."""
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
-            return await _insertar_pista(connection)
+            return await _insertar_pista(connection, duration_ms=duration_ms)
     finally:
         await engine.dispose()
 
 
-async def _insertar_pista(connection: AsyncConnection) -> uuid.UUID:
+async def _insertar_pista(
+    connection: AsyncConnection, *, duration_ms: int = 150_000
+) -> uuid.UUID:
     ahora = datetime.now(timezone.utc)
     artist_id, album_id, track_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     await connection.execute(
@@ -209,10 +214,11 @@ async def _insertar_pista(connection: AsyncConnection) -> uuid.UUID:
             "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
             "remaster_year, is_official_audio, variant_key, normalizer_version, "
             "merged_into_id, created_at) "
-            "VALUES (:id, 'Halcyon Drift', 'halcyon drift', :artist_id, 150000, NULL, "
+            "VALUES (:id, 'Halcyon Drift', 'halcyon drift', :artist_id, :duration_ms, NULL, "
             "'original', 'clean', '', NULL, true, :variant, 1, NULL, :now)"
         ),
         {
+            "duration_ms": duration_ms,
             "id": track_id,
             "artist_id": artist_id,
             "variant": f"halcyon-drift-{track_id}",
@@ -362,6 +368,9 @@ async def test_sin_el_permiso_de_descarga_no_se_puede_pedir(
         )
 
     assert respuesta.status_code == 403, respuesta.json()
+    # El código, no solo el número (`CR-14`): sin esto, cualquier `403` por
+    # cualquier motivo aprobaría la prueba del permiso.
+    assert respuesta.json()["code"] == "auth.permission_denied", respuesta.json()
 
 
 # --- El aislamiento por usuario, que es lo que más importa -------------------
@@ -427,10 +436,19 @@ async def test_no_se_puede_elegir_en_el_expediente_de_otro(
         )
 
     assert intento.status_code == 404
+    assert intento.json()["code"] == "not_found"
     grabaciones = await _owner_rows(
         test_db_env, "SELECT 1 FROM track_recording WHERE track_id = :id", {"id": track_id}
     )
     assert grabaciones == [], "se escribió una identidad desde el expediente de otro"
+    # Y el expediente sigue esperando (`CR-14`): que no se escribiera identidad
+    # no demuestra que el intento ajeno no lo tocara de otra forma.
+    estado = await _owner_rows(
+        test_db_env,
+        "SELECT state FROM match_resolution WHERE id = :id",
+        {"id": uuid.UUID(resolution_id)},
+    )
+    assert estado == [{"state": "needs_choice"}]
 
 
 # --- Elegir ------------------------------------------------------------------
@@ -621,3 +639,534 @@ async def test_el_expediente_trae_banda_y_degradaciones_y_los_descartados_aparte
     for candidato in expediente["candidates"] + expediente["discarded"]:
         assert "confidence_percent" not in candidato
         assert "percent" not in candidato
+
+
+# --- F1 y F3 de la auditoría de seguridad -----------------------------------
+
+
+def _exact_candidate(video_id: str) -> CandidateTrack:
+    """Una coincidencia perfecta: resuelve sola, en banda Alta."""
+    return CandidateTrack(
+        video_id=video_id,
+        title="Halcyon Drift",
+        artists=(ArtistRef("Nebula Choir"),),
+        album_title="Glass Orbit",
+        duration_s=150,
+        explicit=False,
+        video_type=_OFFICIAL,
+    )
+
+
+async def test_una_eleccion_manual_sobrevive_a_una_resolucion_automatica(
+    test_db_env: Settings,
+) -> None:
+    """**F1**, y es el caso que más importa de toda la delta.
+
+    `record_confirmed_match` hacía `ON CONFLICT DO UPDATE` sin condición, y
+    `request` solo cortaba si había un expediente **pendiente**. Como 28 de cada
+    30 pistas se resuelven solas, casi nunca hay pendiente: cada nuevo
+    `POST /resolution` volvía a resolver y sobreescribía la identidad.
+
+    Resultado medido antes del arreglo: un `matched_manual` que una persona
+    revisó quedaba degradado a `matched_auto` apuntando a lo que YouTube Music
+    devolviera ese día. Cualquier usuario deshacía la revisión de otro pulsando
+    descargar otra vez, en la pool **compartida** (D-03) y sin dejar rastro.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    proveedor = _FakeProvider(_ambiguous_candidates())
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        elegida = await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice",
+            headers=cabeceras,
+            json={"video_id": "bbbbbbbbbbb"},
+        )
+        assert elegida.status_code == 200, elegida.json()
+
+        # Y ahora alguien vuelve a pulsar descargar. El proveedor devolvería
+        # otra grabación perfecta, que antes del arreglo habría ganado.
+        proveedor_nuevo = _FakeProvider((_exact_candidate("ccccccccccc"),))
+        app2 = create_app(catalog_provider_factory=lambda: proveedor_nuevo)
+        async with _client(app2) as client2:
+            cabeceras2 = await _entrar(client2, await _cuenta(test_db_env))
+            segunda = await client2.post(
+                f"/api/v1/tracks/{track_id}/resolution", headers=cabeceras2
+            )
+
+    assert segunda.status_code == 200, segunda.json()
+    grabaciones = await _owner_rows(
+        test_db_env,
+        "SELECT video_id, confidence FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert grabaciones == [
+        {"video_id": "bbbbbbbbbbb", "confidence": "matched_manual"}
+    ], "una conjetura automática pisó la decisión de una persona"
+    assert proveedor_nuevo.searches == 0, (
+        "volvió a buscar en el proveedor una pista ya identificada"
+    )
+
+
+async def test_la_afirmacion_automatica_deja_rastro(test_db_env: Settings) -> None:
+    """**F1**, la otra mitad.
+
+    El camino automático escribía en la pool global **sin ninguna entrada de
+    auditoría**, y es el más frecuente. El razonamiento de `choose` --«afirmar
+    una identidad sobre la pool global es una acción cuya evidencia es el
+    punto»-- valía igual aquí y no se había aplicado.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider((_exact_candidate("ddddddddddd"),))
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await client.post(
+            f"/api/v1/tracks/{track_id}/resolution", headers=cabeceras
+        )
+
+    assert respuesta.status_code == 201, respuesta.json()
+    entradas = await _owner_rows(
+        test_db_env,
+        "SELECT action, outcome, change_summary FROM audit_event "
+        "WHERE action = 'matching.identity.asserted'",
+    )
+    assert len(entradas) == 1, "la afirmación automática no dejó rastro"
+    assert entradas[0]["outcome"] == "succeeded"
+    assert entradas[0]["change_summary"] == {"choice": "automatic"}
+
+
+async def test_una_afirmacion_rechazada_por_precedencia_no_deja_rastro(
+    test_db_env: Settings,
+) -> None:
+    """El control negativo de la anterior, y no es formalismo.
+
+    Si se auditara siempre que se intenta afirmar, el rastro diría que se
+    escribió en la pool algo que la precedencia rechazó. Un rastro de lo que no
+    pasó es peor que no tener rastro: hace perder el tiempo a quien investigue.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    # Identidad humana puesta a mano, como si M24a o una elección anterior.
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+        "VALUES (gen_random_uuid(), :track_id, 'eeeeeeeeeee', 'matched_manual')",
+        {"track_id": track_id},
+    )
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider((_exact_candidate("fffffffffff"),))
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        await client.post(f"/api/v1/tracks/{track_id}/resolution", headers=cabeceras)
+
+    entradas = await _owner_rows(
+        test_db_env,
+        "SELECT 1 FROM audit_event WHERE action = 'matching.identity.asserted'",
+    )
+    assert entradas == [], "auditó una afirmación que la precedencia rechazó"
+    grabaciones = await _owner_rows(
+        test_db_env,
+        "SELECT video_id FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert grabaciones == [{"video_id": "eeeeeeeeeee"}]
+
+
+async def test_queda_registrado_cual_de_los_candidatos_se_eligio(
+    test_db_env: Settings,
+) -> None:
+    """**F3**: la invariante 4 estaba rota justo en el camino humano.
+
+    El expediente guarda **todos** los candidatos, y el elegido
+    automáticamente se reconoce por `rank = 0`; pero en una elección manual el
+    `rank` lo puso el resolvedor, no la persona. Así que el único sitio donde
+    vivía el vídeo elegido a mano era `track_recording.video_id`, una fila
+    mutable: con tres candidatos y una entrada que dice `confirmed`, no se podía
+    reconstruir cuál eligió el usuario si la pool se había sobreescrito.
+
+    Se afirma leyendo **solo** `match_resolution`, sin mirar la pool, porque es
+    justo eso lo que tenía que pasar a ser posible.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice",
+            headers=cabeceras,
+            json={"video_id": "bbbbbbbbbbb"},
+        )
+
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT state, chosen_video_id FROM match_resolution WHERE id = :id",
+        {"id": resolution_id},
+    )
+    assert filas == [
+        {"state": "resolved_manual", "chosen_video_id": "bbbbbbbbbbb"}
+    ]
+
+
+async def test_un_descarte_no_registra_ningun_elegido(
+    test_db_env: Settings,
+) -> None:
+    """El complemento de la anterior. «Ninguna de éstas» deja `NULL`, que es lo
+    correcto: no se eligió ninguno, y poner el primero «por rellenar» sería
+    inventar una decisión que nadie tomó.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice", headers=cabeceras, json={}
+        )
+
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT state, chosen_video_id FROM match_resolution WHERE id = :id",
+        {"id": resolution_id},
+    )
+    assert filas == [{"state": "dismissed", "chosen_video_id": None}]
+
+
+# --- CR-14: el permiso también en las otras dos rutas ----------------------
+
+
+@pytest.mark.parametrize("ruta", ["leer", "elegir"])
+async def test_sin_permiso_tampoco_se_lee_ni_se_elige(
+    test_db_env: Settings, ruta: str
+) -> None:
+    """El módulo afirma que **las tres** rutas exigen `downloads.request`, y
+    solo una lo tenía probado: borrar el `requires_permission` de las otras dos
+    no rompía nada (`CR-14`).
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        duenno = await _cuenta(test_db_env)
+        cabeceras = await _entrar(client, duenno)
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+
+        # El mismo usuario, pero ya sin el permiso: así se comprueba el permiso
+        # y no el aislamiento, que es otra prueba.
+        await _retirar_permiso_de_descarga(test_db_env, duenno)
+        sin_permiso = await _entrar(client, duenno)
+
+        respuesta = (
+            await client.get(
+                f"/api/v1/resolutions/{resolution_id}", headers=sin_permiso
+            )
+            if ruta == "leer"
+            else await client.post(
+                f"/api/v1/resolutions/{resolution_id}/choice",
+                headers=sin_permiso,
+                json={"video_id": "aaaaaaaaaaa"},
+            )
+        )
+
+    assert respuesta.status_code == 403, respuesta.json()
+    assert respuesta.json()["code"] == "auth.permission_denied"
+
+
+# --- CR-13: el objetivo se construye bien desde el catálogo ----------------
+
+
+async def test_la_duracion_se_redondea_no_se_trunca(test_db_env: Settings) -> None:
+    """**CR-13.** El margen de «coincide con exactitud» son 3 segundos (§13.1),
+    así que truncar en vez de redondear se come un tercio de él y provoca
+    degradaciones que el motor no merece.
+
+    Es el mismo tipo de fallo que §14.2 de `m11-matching.md` acaba de costar:
+    allí los segundos mal escritos a mano hicieron creer que el motor fallaba.
+    """
+    track_id = await _sembrar_pista(test_db_env, duration_ms=150_600)
+    source = MatchTargetSource(
+        create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    )
+
+    target = await source.target_for(track_id)
+
+    assert target.duration_s == 151, "se truncó en vez de redondear"
+
+
+async def test_una_pista_fusionada_no_se_puede_resolver(
+    test_db_env: Settings,
+) -> None:
+    """**CR-13.** `merged_into_id` convierte la pista en inexistente para esto, y
+    nada lo comprobaba.
+
+    Una pista fusionada ya no es una identidad que se pueda resolver (ADR-0001
+    §9): resolverla escribiría una grabación para una identidad que el catálogo
+    ya declaró duplicada.
+    """
+    superviviente = await _sembrar_pista(test_db_env)
+    fusionada = await _sembrar_pista(test_db_env)
+    await _owner_execute(
+        test_db_env,
+        "UPDATE track SET merged_into_id = :otra WHERE id = :id",
+        {"otra": superviviente, "id": fusionada},
+    )
+    source = MatchTargetSource(
+        create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    )
+
+    with pytest.raises(UnknownTrackError):
+        await source.target_for(fusionada)
+
+
+async def test_explicitness_desconocida_llega_como_none(
+    test_db_env: Settings,
+) -> None:
+    """**CR-13.** `unknown` tiene que ser `None`, no `False`.
+
+    §13.2 degrada el **desacuerdo** explicit/clean. Un `False` inventado
+    convertiría «no se sabe» en un desacuerdo con cualquier candidato explícito,
+    y la pista se quedaría preguntando para siempre por un dato que nadie tiene.
+    El comentario del SQL lo dice; esto lo comprueba.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    await _owner_execute(
+        test_db_env,
+        "UPDATE track SET explicitness = 'unknown' WHERE id = :id",
+        {"id": track_id},
+    )
+    source = MatchTargetSource(
+        create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    )
+
+    target = await source.target_for(track_id)
+
+    assert target.explicit is None, "«no se sabe» llegó como «no explícito»"
+
+
+# --- CR-6: la carrera de verdad, que no tenia prueba -----------------------
+
+
+async def test_dos_elecciones_a_la_vez_solo_dejan_una(
+    test_db_env: Settings,
+) -> None:
+    """La condicion `state = :pending` del UPDATE, ejercitada de verdad.
+
+    `test_elegir_dos_veces_devuelve_el_estado_real` no la toca: la segunda
+    llamada se para antes, en la comprobacion de `is_pending`. Asi que la capa
+    que de verdad impide que dos elecciones se pisen era **la unica no
+    probada**, y un comentario afirmaba lo contrario (`CR-6`).
+
+    Aqui la carrera se fuerza: se cambia el estado **por fuera**, con el rol
+    propietario, entre la lectura del expediente y la escritura. Es lo que pasa
+    cuando dos dispositivos eligen a la vez, y lo que tiene que ocurrir es que
+    la transaccion se deshaga entera -- incluida la identidad que acababa de
+    afirmarse -- y el cliente reciba el estado real.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+
+        # El otro dispositivo gana la carrera justo ahora.
+        await _owner_execute(
+            test_db_env,
+            "UPDATE match_resolution SET state = 'resolved_manual', "
+            "chosen_video_id = 'aaaaaaaaaaa' WHERE id = :id",
+            {"id": uuid.UUID(resolution_id)},
+        )
+
+        tardia = await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice",
+            headers=cabeceras,
+            json={"video_id": "bbbbbbbbbbb"},
+        )
+
+    assert tardia.status_code == 409, tardia.json()
+    assert tardia.json()["code"] == "not_pending"
+    assert tardia.json()["state"] == "resolved_manual"
+
+    # Y lo que de verdad importa: la identidad que la transaccion tardia iba a
+    # afirmar **no quedo escrita**. Sin el rollback, la pool compartida se
+    # habria quedado con la grabacion del que perdio.
+    grabaciones = await _owner_rows(
+        test_db_env,
+        "SELECT video_id FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert grabaciones == [], "la eleccion que perdio la carrera escribio igual"
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT chosen_video_id FROM match_resolution WHERE id = :id",
+        {"id": uuid.UUID(resolution_id)},
+    )
+    assert filas == [{"chosen_video_id": "aaaaaaaaaaa"}], "piso la eleccion del otro"
+
+
+# --- Lo que la verificacion por mutacion destapo sin probar ------------------
+
+
+async def test_una_descartada_se_puede_elegir_a_mano(test_db_env: Settings) -> None:
+    """**CR-2**, y es el requisito, no una concesion.
+
+    §5.2 lo dice con todas las letras: «un candidato bloqueado por palabra
+    negativa sigue siendo elegible a mano». El desplegable de descartadas existe
+    **para el caso en que el filtro se equivoco**, y si el servidor las rechaza
+    con un 422 ese caso no tiene salida.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    rechazable = CandidateTrack(
+        video_id="ddddddddddd",
+        title="Otra Cancion Que No Es",
+        artists=(ArtistRef("Nebula Choir"),),
+        duration_s=150,
+        video_type=_OFFICIAL,
+    )
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(
+            _ambiguous_candidates() + (rechazable,)
+        )
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        expediente = (
+            await client.get(f"/api/v1/resolutions/{resolution_id}", headers=cabeceras)
+        ).json()
+        assert [c["video_id"] for c in expediente["discarded"]] == ["ddddddddddd"]
+
+        elegida = await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice",
+            headers=cabeceras,
+            json={"video_id": "ddddddddddd"},
+        )
+
+    assert elegida.status_code == 200, elegida.json()
+    grabaciones = await _owner_rows(
+        test_db_env,
+        "SELECT video_id, confidence FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert grabaciones == [
+        {"video_id": "ddddddddddd", "confidence": "matched_manual"}
+    ]
+
+
+async def test_un_video_de_otro_expediente_sigue_rechazandose(
+    test_db_env: Settings,
+) -> None:
+    """El control negativo de la anterior, y sin el «aceptar todo» pasaria.
+
+    Lo que la guarda protege no es que el filtro duro tenga razon: es que nadie
+    afirme un `video_id` **ajeno a su propio expediente**. Eso no cambia.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        intento = await client.post(
+            f"/api/v1/resolutions/{resolution_id}/choice",
+            headers=cabeceras,
+            json={"video_id": "zzzzzzzzzzz"},
+        )
+
+    assert intento.status_code == 422
+    assert intento.json()["code"] == "candidate_not_offered"
+
+
+async def test_un_tipo_de_video_desconocido_no_se_dice_que_es_un_video(
+    test_db_env: Settings,
+) -> None:
+    """**CR-3**: `null` tiene que llegar como `null`.
+
+    El contrato del proveedor declara `video_type` opcional. Colapsarlo con un
+    `==` hacia que «el proveedor no lo dijo» llegara como «no es audio oficial»,
+    y la pantalla pintaba «Video» para una grabacion de tipo desconocido. Es el
+    patron de S5: la capa de arriba prometiendo lo que la de abajo destruyo.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    sin_tipo = CandidateTrack(
+        video_id="eeeeeeeeeee",
+        title="Halcyon Drift",
+        artists=(ArtistRef("Nebula Choir"),),
+        album_title="Glass Orbit",
+        # Desviada lo justo para que degrade por duracion y haya que
+        # preguntar: sin ninguna degradacion resolveria sola y no habria
+        # expediente que leer. Lo que se mide es el tipo, no la duracion.
+        duration_s=158,
+        video_type=None,
+    )
+    app = create_app(catalog_provider_factory=lambda: _FakeProvider((sin_tipo,)))
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        expediente = (
+            await client.get(f"/api/v1/resolutions/{resolution_id}", headers=cabeceras)
+        ).json()
+
+    assert expediente["candidates"][0]["is_official_audio"] is None
+
+
+async def test_el_limite_por_usuario_corta_antes_de_agotar_el_proveedor(
+    test_db_env: Settings,
+) -> None:
+    """**F2**: la ruta mas cara del servidor no tenia limite.
+
+    Un usuario autenticado en bucle encolaba peticiones sin tope en el semaforo
+    del proveedor -- cuatro hilos por proceso --, asi que la descarga de
+    cualquier otro usuario esperaba detras, y ademas escribia un expediente por
+    intento en una tabla que la aplicacion no puede purgar.
+
+    Se afirma el `429`, el `Retry-After` y que el proveedor **deja de recibir
+    llamadas**, que es lo que de verdad se protege.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    proveedor = _FakeProvider(())
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuestas = []
+        llamadas_al_cortar = None
+        for _ in range(12):
+            respuesta = await client.post(
+                f"/api/v1/tracks/{track_id}/resolution", headers=cabeceras
+            )
+            respuestas.append(respuesta)
+            if respuesta.status_code == 429 and llamadas_al_cortar is None:
+                llamadas_al_cortar = proveedor.searches
+
+    cortadas = [r for r in respuestas if r.status_code == 429]
+    assert cortadas, "nada corto: 12 identificaciones seguidas pasaron enteras"
+    assert cortadas[0].json()["code"] == "rate_limited"
+    assert int(cortadas[0].headers["Retry-After"]) >= 1
+    # Lo que de verdad se protege: desde el primer corte, el proveedor no
+    # vuelve a recibir ni una llamada. Se compara contra el contador del momento
+    # del corte y no contra un numero escrito a mano, que seria una cuenta que
+    # cambia con cada estante que se añada.
+    assert proveedor.searches == llamadas_al_cortar, (
+        "el proveedor recibio llamadas de peticiones ya cortadas"
+    )

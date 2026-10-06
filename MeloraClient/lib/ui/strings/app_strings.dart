@@ -640,6 +640,21 @@ abstract final class AppStrings {
   static const String needsPickNotAllowed =
       "You don't have permission to request downloads on this server.";
 
+  /// `no_candidates`: Melora no encontro ninguna version. No es un fallo ni
+  /// algo que reintentar vaya a arreglar hoy, asi que se dice tal cual.
+  static const String needsPickNothingFound =
+      "Melora couldn't find any version of this track.";
+
+  /// `transient_failure`: fallo del proveedor. Aqui reintentar **si** sirve, y
+  /// decir "no se encontro" habria escondido justo eso.
+  static const String needsPickTryAgain =
+      'Your server had trouble reaching the music service. Try again.';
+
+  /// `insufficient_metadata`: la pista no tiene bastante informacion para
+  /// buscarla. Lo que hay que arreglar son los datos, no la busqueda.
+  static const String needsPickNotEnoughInfo =
+      "This track doesn't have enough information to search for it.";
+
   static const String needsPickServerUnreachable =
       "Couldn't reach your server. Check your connection and try again.";
   static const String needsPickFailed =

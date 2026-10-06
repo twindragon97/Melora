@@ -18,12 +18,16 @@ de abajo están escritos a mano, y la duración es lo delicado: el umbral de
 «coincide con exactitud» son 3 segundos, así que un error de 4 ya cuenta como
 degradación.
 
-En la primera pasada **las cinco canciones que no se resolvieron solas eran
-errores míos**, no del motor. `With or Without You` la puse en 236 s cuando son
-296 -- un minuto entero de error --, y Melora rechazó la grabación correcta por
-durar 60 s más de lo pedido, que es exactamente lo que debía hacer.
-`Clandestino` iba 35 s desviada, `Entre Dos Tierras` 26, `Lose Yourself` 4 e
-`Imagine` 4.
+En la primera pasada, de las cinco canciones que no se resolvían solas **dos
+eran solo errores míos** y las otras tres destaparon cosas distintas. Las cinco
+duraciones estaban mal -- `With or Without You` la puse en 236 s cuando son 296,
+un minuto entero; `Clandestino` 35 s desviada, `Entre Dos Tierras` 26,
+`Lose Yourself` 4 e `Imagine` 4 --, pero corregirlas solo bajó de 5 a 3.
+
+Las tres que quedaron llevaron al defecto del separador de artistas invitados
+(§14.2 punto 3) y a dos casos sin diagnosticar. Decir que «las cinco eran
+errores míos» era exagerar en la dirección que me dejaba mejor, y lo
+contradecía la tabla de §14.1 de este mismo proyecto.
 
 Las cinco están corregidas con la duración del catálogo. Eso quita mi error
 pero también quita el temblor de uno o dos segundos que tiene cualquier fuente
@@ -165,8 +169,8 @@ async def main() -> int:
     print(f"\n{'=' * 70}")
     print("Las duraciones estan corregidas con las del catalogo, asi que esto")
     print("mide la tasa con metadatos de origen correctos -- lo que tiene una")
-    print("importacion de Spotify. En la primera pasada mis cinco errores de")
-    print("duracion eran las cinco canciones que no se resolvian solas.")
+    print("importacion de Spotify. Corregirlas bajo de 5 a 3 las que no se")
+    print("resolvian solas; las otras dos las arreglo un defecto del motor.")
     print("Nada de esto se ha escrito: el script solo consulta.")
     return 0
 

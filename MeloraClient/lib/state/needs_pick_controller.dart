@@ -40,29 +40,54 @@ enum NeedsPickStatus {
 class NeedsPickState {
   const NeedsPickState({
     required this.status,
+    required this.trackId,
     required this.resolutionId,
     required this.targetTitle,
     required this.candidates,
     required this.discarded,
     required this.error,
+    required this.serverState,
     required this.discardedExpanded,
   });
 
   const NeedsPickState.initial()
     : status = NeedsPickStatus.idle,
+      trackId = null,
       resolutionId = null,
       targetTitle = '',
       candidates = const <MatchCandidateResponse>[],
       discarded = const <MatchCandidateResponse>[],
       error = null,
+      serverState = null,
       discardedExpanded = false;
 
   final NeedsPickStatus status;
+
+  /// A qué pista pertenece lo que hay aquí (`CR-5`).
+  ///
+  /// Sin esto, el provider es uno global sin dueño: abrir la hoja para la pista
+  /// B mientras A estaba resolviendo enseñaba los candidatos de **A** creyendo
+  /// que eran de B, y un toque en «None of these» allí descartaba la
+  /// resolución de la otra canción. El servidor estaba a salvo —valida
+  /// pertenencia y candidato—, pero la persona tomaba una decisión sobre algo
+  /// que no estaba mirando.
+  final String? trackId;
+
   final String? resolutionId;
   final String targetTitle;
   final List<MatchCandidateResponse> candidates;
   final List<MatchCandidateResponse> discarded;
   final MatchingErrorCode? error;
+
+  /// El `state` que devolvio el servidor, tal cual.
+  ///
+  /// `CR-4`: el cliente trataba `needs_your_pick == false` como
+  /// «identificada», y `no_candidates`, `transient_failure` e
+  /// `insufficient_metadata` tambien llegan con ese `false`. La app decia
+  /// «Melora identified this track on its own» para una cancion que no
+  /// habia encontrado, y para un fallo de red escondia que reintentar si
+  /// servia. El campo llegaba, se parseaba y no se usaba nunca.
+  final String? serverState;
 
   /// `D-110` punto 4: el desplegable de descartadas nace **cerrado**. Es
   /// información para cuando ninguna de las ofrecidas sirve, no lo primero que
@@ -71,21 +96,25 @@ class NeedsPickState {
 
   NeedsPickState copyWith({
     NeedsPickStatus? status,
+    String? trackId,
     String? resolutionId,
     String? targetTitle,
     List<MatchCandidateResponse>? candidates,
     List<MatchCandidateResponse>? discarded,
     MatchingErrorCode? error,
     bool clearError = false,
+    String? serverState,
     bool? discardedExpanded,
   }) {
     return NeedsPickState(
       status: status ?? this.status,
+      trackId: trackId ?? this.trackId,
       resolutionId: resolutionId ?? this.resolutionId,
       targetTitle: targetTitle ?? this.targetTitle,
       candidates: candidates ?? this.candidates,
       discarded: discarded ?? this.discarded,
       error: clearError ? null : (error ?? this.error),
+      serverState: serverState ?? this.serverState,
       discardedExpanded: discardedExpanded ?? this.discardedExpanded,
     );
   }
@@ -105,38 +134,62 @@ class NeedsPickController extends Notifier<NeedsPickState> {
   /// el caso normal —28 de 30 medido— y el que no necesita ningún candidato.
   Future<void> start(String trackId) async {
     final String? baseUrl = _baseUrl();
-    if (baseUrl == null || state.status == NeedsPickStatus.resolving) {
+    if (baseUrl == null) {
       return;
     }
+    // Pedir para otra pista **sustituye** lo que hubiera, en vez de retornar en
+    // silencio si la anterior seguía resolviendo (`CR-5`). Aquel `return` mudo
+    // dejaba en el estado los candidatos de la pista anterior, y quien abría la
+    // hoja los leía como si fueran de ésta.
     state = const NeedsPickState.initial().copyWith(
       status: NeedsPickStatus.resolving,
+      trackId: trackId,
     );
 
     final ResolutionRequestResult result = await ref
         .read(matchingRepositoryProvider)
         .requestResolution(baseUrl: baseUrl, trackId: trackId);
 
+    // La respuesta de una pista que ya no es la vigente se tira. Sin esto, una
+    // petición lenta de A aterrizaría encima del estado de B.
+    if (state.trackId != trackId) {
+      return;
+    }
+
     switch (result) {
       case ResolutionRequestFailure(:final code):
         state = state.copyWith(status: NeedsPickStatus.failed, error: code);
       case ResolutionRequestSuccess(:final response):
         if (!response.needsYourPick) {
-          // Se identificó sola. No hay nada que preguntar, y pedir el
-          // expediente sería una petición para no enseñar nada.
+          // No hay nada que preguntar, y pedir el expediente sería una
+          // petición para no enseñar nada. Pero **en qué quedó** se guarda:
+          // `needs_your_pick == false` también lo devuelven `no_candidates`,
+          // `transient_failure` e `insufficient_metadata`, y tratarlos todos
+          // como «identificada» hacía que la app dijera que había identificado
+          // una canción que no encontró (`CR-4`).
           state = state.copyWith(
             status: NeedsPickStatus.settled,
             resolutionId: response.id,
+            serverState: response.state,
           );
           return;
         }
-        await _loadDossier(baseUrl, response.id);
+        await _loadDossier(baseUrl, response.id, trackId);
     }
   }
 
-  Future<void> _loadDossier(String baseUrl, String resolutionId) async {
+  Future<void> _loadDossier(
+    String baseUrl,
+    String resolutionId,
+    String trackId,
+  ) async {
     final ResolutionReadResult result = await ref
         .read(matchingRepositoryProvider)
         .readResolution(baseUrl: baseUrl, resolutionId: resolutionId);
+
+    if (state.trackId != trackId) {
+      return;
+    }
 
     switch (result) {
       case ResolutionReadFailure(:final code):

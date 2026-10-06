@@ -1,7 +1,7 @@
 # M12 — «Needs your pick»: elegir cuando Melora duda
 
 Fecha: 2026-10-06
-Estado: **plan, pendiente de aprobación**
+Estado: **implementado; los dos gates cerrados; pendiente del APROBADO del owner**
 
 Decisiones de producto: **D-110** (seis), más D-33, D-34, D-83 y §13.3 del
 contrato de matching, que es normativa.
@@ -180,3 +180,158 @@ real y la hoja se cierra con lo que de verdad pasó.
 - **Ejecutar contra el proveedor real** antes de cerrar. Las dos veces que M11
   tuvo un fallo que las pruebas no veían, el doble era más amable que YouTube
   Music.
+
+---
+
+## 6. Los dos gates (2026-10-06)
+
+| | Veredicto | Hallazgos |
+|---|---|---|
+| Auditoría de seguridad | APPROVE WITH FINDINGS | 4 |
+| Revisión de código | **BLOCK** | 14 |
+
+Los dos coincidieron en el más grave, y era además el que había aparecido
+**ejecutando las rutas contra la instancia real** antes de que ninguno de los
+dos informes llegara. Las tres vías lo encontraron por separado, que es la
+primera vez que pasa en este proyecto.
+
+### 6.1 F1 / CR-1 — una conjetura podía pisar una decisión humana
+
+`record_confirmed_match` hacía `ON CONFLICT (track_id) DO UPDATE` sin condición,
+y `request` solo cortaba cuando había un expediente **pendiente**. Como 28 de
+cada 30 pistas se resuelven solas, casi nunca hay pendiente: cada nuevo
+`POST /resolution` volvía a resolver y sobreescribía la identidad.
+
+Lo peor: un `matched_manual` que una persona había revisado quedaba degradado a
+`matched_auto` apuntando a lo que YouTube Music devolviera ese día. Cualquier
+usuario deshacía la revisión de otro pulsando descargar otra vez, en la pool
+**compartida** (D-03), y **sin dejar rastro**, porque el camino automático no
+escribía auditoría.
+
+Cerrado con tres piezas:
+
+- La precedencia `asserted` > `matched_manual` > `matched_auto` la aplica ahora
+  **la base**, con la función `confidence_rank` de la migración `0015`. Así no
+  depende de que cada llamador se acuerde, que es justo lo que falló.
+- `request` consulta `track_recording` antes de buscar: si la pista ya tiene
+  identidad, no se vuelve a resolver. Es más seguro **y** ahorra las dos a seis
+  llamadas al proveedor.
+- La afirmación automática deja entrada de auditoría
+  (`matching.identity.asserted`), con el mismo criterio de «no es best effort»
+  que `choose` — y solo si la afirmación quedó en pie, porque un rastro de algo
+  que la precedencia rechazó es peor que no tener rastro.
+
+### 6.2 CR-2 — el requisito que yo mismo había escrito y luego incumplí
+
+§5.2 lo dice con todas las letras: *«un candidato bloqueado por palabra negativa
+sigue siendo elegible a mano»*. D-110 punto 4 lo repite. **El docstring de
+cabecera de `needs_pick_screen.dart` lo repite otra vez**, y 230 líneas más
+abajo el widget decía lo contrario. Y no era solo la pantalla: el servicio
+filtraba los descartados al construir el conjunto aceptado, así que una elección
+de una descartada se habría rechazado con un `422` aunque la interfaz la
+ofreciera.
+
+Había además un parámetro `selectable` que nunca se usaba con `false`: código
+muerto que delataba el camino abandonado a medias.
+
+El razonamiento de aquella versión -- «el filtro duro ya dijo por qué no
+encajan» -- es exactamente el que no vale: el desplegable existe **para el caso
+en que el filtro se equivocó**.
+
+### 6.3 CR-3 — «no lo dijo» llegaba como «no lo es»
+
+El servidor colapsaba `video_type` (que es `str | None`) en un booleano, así que
+«el proveedor no se pronunció» llegaba al cliente como «no es audio oficial», y
+la pantalla pintaba «Video» para una grabación de tipo desconocido. El
+comentario del cliente prometía omitir el segmento en ese caso y **no podía**,
+porque el contrato ya había destruido la diferencia.
+
+Es el patrón de S5 otra vez: la capa de arriba prometiendo lo que la de abajo
+había borrado.
+
+### 6.4 CR-4 — la app decía haber identificado una canción que no encontró
+
+El cliente trataba `needs_your_pick == false` como «identificada». Pero
+`no_candidates`, `transient_failure` e `insufficient_metadata` también llegan
+con ese `false`, así que en los tres la pantalla decía *«Melora identified this
+track on its own»*. Para el fallo transitorio, además, escondía que reintentar
+sí sirve.
+
+El campo `state` llegaba del servidor, se parseaba, y no se usaba nunca.
+
+### 6.5 CR-5 — decidir sobre una canción mirando otra
+
+El controlador era un provider global que no guardaba a qué pista pertenecía su
+contenido. Abrir la hoja para B mientras A resolvía enseñaba los candidatos de
+**A**, y un toque en «None of these» allí descartaba la resolución de la otra
+canción. El servidor estaba a salvo -- valida pertenencia y candidato --, pero
+la persona tomaba una decisión sobre algo que no estaba mirando.
+
+### 6.6 F2 — la ruta más cara del servidor no tenía límite
+
+`POST /resolution` cuesta entre dos y seis llamadas a YouTube Music con 15 s de
+espera máxima cada una, y no tenía ningún límite de peticiones. Un usuario
+autenticado en bucle encolaba sin tope en el semáforo del proveedor -- cuatro
+hilos por proceso --, así que la descarga de cualquier otro usuario esperaba
+detrás; podía provocar que YouTube Music limitara la IP de toda la instancia; y
+escribía un expediente por intento en una tabla que la aplicación **no puede
+purgar** (`0012` le quitó `DELETE` a propósito y la función de purga no existe
+todavía).
+
+El límite va por usuario y dentro de la ruta, no en el middleware, porque ése
+empareja la ruta exacta y ésta lleva un parámetro en el camino: no era un olvido
+de una línea, era un mecanismo que no sirve para esta forma de ruta.
+
+### 6.7 Lo demás
+
+| # | Qué | Estado |
+|---|---|---|
+| F3 | De una elección manual no quedaba **qué** se eligió: el expediente guarda todos los candidatos y `track_recording` es mutable | Cerrado: `chosen_video_id` en `0015`, escrito en la misma transacción |
+| F4 | `aclose()` no se llamaba nunca: no había `lifespan` en toda la capa HTTP, y el comentario afirmaba lo contrario | Cerrado con un `lifespan` de verdad |
+| CR-10 | Cualquier violación de integridad se interpretaba como la carrera del índice, así que un fallo real salía como `503 base de datos no disponible` | Cerrado: se discrimina por el nombre de la restricción |
+| CR-11 | `_lost_the_race` declaraba `-> ChoiceOutcome` y nunca retornaba | Cerrado: `NoReturn` y renombrada |
+| CR-12, CR-13, CR-14 | Huecos de prueba: `_translate` del cliente, `MatchTargetSource`, y dos pruebas que afirmaban «da error» sin decir cuál | Cerrados |
+
+### 6.8 Y tres correcciones a lo que yo había escrito
+
+Las tres son afirmaciones mías que no se sostenían, y las tres las encontró la
+revisión leyendo:
+
+- **CR-7.** Escribí que «las cinco canciones que no se resolvían solas eran
+  errores míos». La tabla de `m11-matching.md` §14.1 dice que corregir las
+  duraciones bajó de 5 a **3**: explicaban dos, no cinco. Y una de las que
+  seguían fallando destapó un defecto real del motor. Exageré en la dirección
+  que me dejaba mejor, y se imprimía además por consola a quien ejecutara la
+  medición.
+- **CR-8.** «Ninguna llamada agotó su *timeout*» no se podía rastrear a ningún
+  artefacto: el script de medición cuenta salidas, no latencias. Sustituido por
+  el único número que sí existe: 2,2 s por la ruta HTTP, de una sola ejecución.
+- **CR-9.** El docstring decía que de varios álbumes se toma «la edición
+  original». El `ORDER BY` no hace eso: ordena por posición *dentro* de cada
+  álbum, así que gana cualquier disco donde la pista sea la primera.
+
+### 6.9 Y van dieciocho
+
+El patrón que más se repite en este proyecto sigue siendo el mismo:
+**afirmaciones que el código no sostiene**, y la mayoría escritas por mí. CR-2
+es el caso extremo -- el requisito estaba escrito en la cabecera del fichero que
+lo incumplía --, y CR-7, CR-8 y CR-9 son tres números o garantías que nadie
+podía rastrear.
+
+Lo nuevo de esta tanda es sobre el **método**: la verificación por mutación me
+engañó **cuatro veces** en una sesión, cada una por un motivo distinto.
+
+1. El arnés degradaba la base con el código ya mutado, así que la mutación nunca
+   llegaba al esquema (§13.4 de `m11-matching.md`).
+2. Mi fixture hacía `DELETE` sobre una tabla append-only, así que las pruebas
+   erraban por la fixture y parecían detectar nueve mutaciones sin haber probado
+   nada.
+3. Una mutación cambiaba un `WHERE` por uno siempre cierto, así que el `UPDATE`
+   tocaba toda la tabla: lo que rompía era el efecto colateral, no la guarda
+   (CR-6).
+4. Cinco mutaciones salieron «ciegas» no porque las pruebas lo estuvieran, sino
+   porque yo había corregido cinco hallazgos **sin escribir sus pruebas**.
+
+La conclusión operativa: una mutación no detectada tiene al menos cuatro causas
+posibles, y solo una de ellas es «la prueba está ciega». Mirar **por qué**
+cuesta minutos y haberlo dado por bueno habría costado los cuatro.

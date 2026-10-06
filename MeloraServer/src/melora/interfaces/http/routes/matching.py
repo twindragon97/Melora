@@ -40,6 +40,9 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import (
+    RefreshSessionRateLimiter,
+)
 from melora.matching.models import ResolutionState
 from melora.matching.service import (
     CandidateNotInDossierError,
@@ -93,6 +96,23 @@ def _database_unavailable_response(request_id: str | None) -> JSONResponse:
     return response
 
 
+def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    """`429` con `Retry-After`, igual que `/auth/refresh` y `/me/sessions`."""
+    response = problem_response(
+        status_code=429,
+        title="Demasiadas peticiones",
+        code="rate_limited",
+        detail=(
+            "Se ha superado el límite de identificaciones por minuto. "
+            "Inténtalo de nuevo en un momento."
+        ),
+        request_id=request_id,
+        retry_after_s=retry_after_s,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+    return response
+
+
 def _not_found_response(request_id: str | None) -> JSONResponse:
     """Una sola respuesta para «no existe» y «no es tuya» (ADR-0011 §2)."""
     return problem_response(
@@ -112,6 +132,16 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
     con ellos. Lo que no viaja es un porcentaje: `band` es lo que la interfaz
     debe enseñar (D-33).
     """
+    # Tres estados, no un booleano (hallazgo CR-3). `video_type` es
+    # `str | None` en el contrato del proveedor, y colapsarlo con `==` hacía
+    # que «el proveedor no lo dijo» llegara al cliente como «no es audio
+    # oficial». El cliente promete omitir ese dato cuando no se sabe, y con un
+    # booleano **no puede**: pintaba «Video» para una grabación de tipo
+    # desconocido.
+    #
+    # Es el patrón de S5 otra vez: la capa de arriba prometiendo algo que la de
+    # abajo ya había destruido.
+    video_type = row["video_type"]
     return {
         "video_id": row["video_id"],
         "title": row["title"],
@@ -119,7 +149,9 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
         "album_title": row["album_title"],
         "duration_s": row["duration_s"],
         "explicit": row["explicit"],
-        "is_official_audio": row["video_type"] == "MUSIC_VIDEO_TYPE_ATV",
+        "is_official_audio": (
+            None if video_type is None else video_type == "MUSIC_VIDEO_TYPE_ATV"
+        ),
         "score": row["score"],
         "breakdown": row["breakdown"],
         "band": row["band"],
@@ -161,7 +193,33 @@ def _dossier_body(dossier: dict[str, object]) -> dict[str, object]:
     }
 
 
-def build_matching_router(service: ResolutionService) -> APIRouter:
+def build_matching_router(
+    service: ResolutionService,
+    rate_limiter: RefreshSessionRateLimiter,
+) -> APIRouter:
+    """Las tres rutas, con el límite **por usuario** de la cara.
+
+    **F2** de la auditoría de seguridad: `POST /resolution` es la ruta más cara
+    del servidor -- entre dos y seis llamadas a YouTube Music, 15 s de espera
+    máxima cada una -- y no tenía ningún límite. Un usuario autenticado en bucle
+    podía:
+
+    - **agotar la frontera externa para todos**: el proveedor es uno por proceso,
+      con cuatro hilos y un semáforo sin tiempo de espera, así que las
+      peticiones se encolan sin tope y la descarga de cualquier otro usuario
+      espera detrás;
+    - provocar que YouTube Music limite o bloquee la IP de la instancia, que es
+      un daño compartido y no reparable desde dentro;
+    - **llenar el disco sin camino de purga**: la fase 3 escribe expediente
+      siempre, también cuando falla, y `0012` le quitó `DELETE` a la aplicación
+      a propósito sin que exista todavía una función de purga.
+
+    El límite va **aquí dentro y por usuario**, no en `RateLimitMiddleware`,
+    porque ése empareja la ruta exacta (`rate_limit.py`) y ésta lleva un
+    parámetro en el camino: no es un olvido de una línea, es un mecanismo que no
+    sirve para esta forma de ruta. Mismo patrón que usan `/auth/refresh` y
+    `/me/sessions`.
+    """
     router = APIRouter()
 
     @router.post(
@@ -175,8 +233,17 @@ def build_matching_router(service: ResolutionService) -> APIRouter:
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = _request_id(request)
+        # Por usuario y no por IP: detrás de un NAT doméstico están todos los
+        # dispositivos de la casa, y limitarlos juntos castigaría al inocente.
+        permitido, retry_after_s = rate_limiter.hit(str(session.user_id))
+        if not permitido:
+            return _rate_limited_response(request_id, retry_after_s)
         try:
-            outcome = await service.request(track_id=track_id, user_id=session.user_id)
+            outcome = await service.request(
+                track_id=track_id,
+                user_id=session.user_id,
+                session_id=session.session_id,
+            )
         except UnknownTrackError:
             return problem_response(
                 status_code=404,
@@ -198,7 +265,11 @@ def build_matching_router(service: ResolutionService) -> APIRouter:
         return JSONResponse(
             status_code=200 if outcome.already_open else 201,
             content={
-                "id": str(outcome.resolution_id),
+                # `null` cuando la pista ya tenía identidad y no se abrió
+                # expediente (F1): no hay nada que leer, porque hoy no se
+                # decidió nada. El cliente solo necesita el identificador
+                # cuando hay que preguntar.
+                "id": str(outcome.resolution_id) if outcome.resolution_id else None,
                 "state": outcome.state.value,
                 "needs_your_pick": outcome.state is ResolutionState.NEEDS_CHOICE,
             },

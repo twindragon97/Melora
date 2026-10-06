@@ -83,7 +83,19 @@ Future<void> showNeedsPickSheet(
 /// "no tienes permiso" tampoco, y ante un fallo de red sí.
 String _messageFor(NeedsPickState estado) {
   if (estado.status == NeedsPickStatus.settled) {
-    return AppStrings.needsPickResolvedOnItsOwn;
+    // Por el `state` del servidor y no por «no hay que preguntar» (`CR-4`):
+    // `no_candidates`, `transient_failure` e `insufficient_metadata` también
+    // llegan sin pregunta, y decir «la he identificado» en esos tres casos es
+    // mentir. Para el transitorio, además, escondía que reintentar sí sirve.
+    return switch (estado.serverState) {
+      'resolved_auto' => AppStrings.needsPickResolvedOnItsOwn,
+      'no_candidates' => AppStrings.needsPickNothingFound,
+      'transient_failure' => AppStrings.needsPickTryAgain,
+      'insufficient_metadata' => AppStrings.needsPickNotEnoughInfo,
+      // Una elección recién hecha no trae `serverState`, y tampoco lo necesita:
+      // el toast de la elección ya dijo lo que pasó.
+      _ => AppStrings.needsPickResolvedOnItsOwn,
+    };
   }
   return switch (estado.error) {
     MatchingErrorCode.forbidden => AppStrings.needsPickNotAllowed,
@@ -112,7 +124,8 @@ List<Widget> _pickBody(WidgetRef ref, {required VoidCallback onDone}) {
       _candidateRow(ref, candidate, onDone: onDone),
     const SizedBox(height: 4),
     _NoneOfTheseButton(onDone: onDone),
-    if (estado.discarded.isNotEmpty) _DiscardedSection(estado: estado),
+    if (estado.discarded.isNotEmpty)
+      _DiscardedSection(estado: estado, onDone: onDone),
   ];
 }
 
@@ -120,7 +133,6 @@ Widget _candidateRow(
   WidgetRef ref,
   MatchCandidateResponse candidate, {
   required VoidCallback onDone,
-  bool selectable = true,
 }) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,9 +150,7 @@ Widget _candidateRow(
         ),
         tag: _bandLabel(candidate.band),
         tagColor: _bandColor(candidate.band),
-        onTap: selectable
-            ? () => _choose(ref, candidate.videoId, onDone: onDone)
-            : () {},
+        onTap: () => _choose(ref, candidate.videoId, onDone: onDone),
       ),
       // El porqué, debajo y en pequeño. Es lo que convierte "Medium" en algo
       // accionable: sin esto, la banda es una etiqueta sin contenido.
@@ -158,18 +168,22 @@ Widget _candidateRow(
 
 /// `artista — tipo · duración` (`D-110` punto 5).
 ///
-/// El tipo se omite cuando el proveedor no lo dijo, en vez de inventar un
-/// "Video" que no consta. La duración también puede faltar —el estante de
-/// vídeos no siempre la da— y entonces se cae el segmento, no la línea.
+/// El tipo se omite cuando el proveedor **no lo dijo** (`isOfficialAudio ==
+/// null`), en vez de inventar un "Video" que no consta. Antes no podía: el
+/// servidor mandaba un booleano que colapsaba «no se sabe» con «no es oficial»,
+/// así que este comentario prometía algo que el contrato había destruido
+/// (`CR-3`). La duración también puede faltar —el estante de vídeos no siempre
+/// la da— y entonces se cae el segmento, no la línea.
 String _subtitleOf(MatchCandidateResponse candidate) {
   final List<String> partes = <String>[
     if (candidate.artists.isNotEmpty) candidate.artists.join(', '),
   ];
   final String cabecera = partes.isEmpty ? '' : partes.first;
   final List<String> cola = <String>[
-    candidate.isOfficialAudio
-        ? AppStrings.needsPickOfficialAudio
-        : AppStrings.needsPickVideo,
+    if (candidate.isOfficialAudio != null)
+      candidate.isOfficialAudio!
+          ? AppStrings.needsPickOfficialAudio
+          : AppStrings.needsPickVideo,
     if (candidate.durationSeconds != null)
       AppStrings.trackDurationLabel(
         Duration(seconds: candidate.durationSeconds!),
@@ -249,15 +263,24 @@ class _NoneOfTheseButton extends ConsumerWidget {
 
 /// Las descartadas, tras un desplegable **cerrado** (`D-110` punto 4).
 ///
-/// No son elegibles aquí: el filtro duro ya dijo por qué no encajan, y
-/// ofrecerlas al mismo nivel que las candidatas convertiría una decisión
-/// razonada en una lista indiferenciada. Se enseñan para que el usuario pueda
-/// ver que Melora **miró** esas y por qué las rechazó —que es lo que §13.3
-/// punto 3 pide— y para que un motivo equivocado se note.
+/// **Y son elegibles.** §5.2 lo exige con todas las letras —«un candidato
+/// bloqueado por palabra negativa sigue siendo elegible a mano»— y D-110 punto
+/// 4 lo repite. La primera versión decía lo contrario a 230 líneas del
+/// docstring de este mismo fichero, que ya lo pedía (`CR-2`), y el servidor
+/// además las habría rechazado con un `422`.
+///
+/// El razonamiento de aquella versión —«el filtro duro ya dijo por qué no
+/// encajan»— es justo el que no vale: el desplegable existe **para el caso en
+/// que el filtro se equivocó**. Quien está mirando las dos grabaciones sabe más
+/// que una heurística con los umbrales sin calibrar (D-60).
+///
+/// Van en gris y con su motivo delante, que es la diferencia honesta: se
+/// ofrecen, pero se dice por qué Melora no las quería.
 class _DiscardedSection extends ConsumerWidget {
-  const _DiscardedSection({required this.estado});
+  const _DiscardedSection({required this.estado, required this.onDone});
 
   final NeedsPickState estado;
+  final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -276,18 +299,31 @@ class _DiscardedSection extends ConsumerWidget {
         ),
         if (estado.discardedExpanded)
           for (final MatchCandidateResponse candidate in estado.discarded)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Opacity(
-                opacity: 0.65,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      candidate.title,
-                      style: AppTypography.body,
+            Opacity(
+              opacity: 0.7,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SheetRow(
+                    title: candidate.title,
+                    subtitle: _subtitleOf(candidate),
+                    leading: ArtworkImage(
+                      fallbackText: candidate.albumTitle ?? candidate.title,
+                      fallbackSeed: candidate.videoId,
+                      size: 44,
+                      radius: BorderRadius.circular(12),
+                      initialsFontSize: 14,
+                      gloss: CoverGloss.none,
                     ),
-                    Text(
+                    onTap: () => _choose(ref, candidate.videoId, onDone: onDone),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: 57,
+                      right: 12,
+                      bottom: 10,
+                    ),
+                    child: Text(
                       AppStrings.needsPickDiscardReason(
                         candidate.discardReason ?? '',
                       ),
@@ -295,8 +331,8 @@ class _DiscardedSection extends ConsumerWidget {
                         color: AppColors.textMuted,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
       ],

@@ -189,7 +189,7 @@ async def record_confirmed_match(
     video_id: str,
     confidence: str,
     resolution_id: uuid.UUID | None = None,
-) -> None:
+) -> bool:
     """Afirma que esta pista canónica **es** esta grabación (D-84).
 
     Separado de `save` a propósito: guardar un expediente es registrar lo que se
@@ -199,8 +199,26 @@ async def record_confirmed_match(
 
     `ON CONFLICT` actualiza en vez de insertar otra fila: el índice único deja
     una grabación por pista, y una segunda fila dejaría la identidad ambigua.
+
+    **Y la actualización es condicional** (hallazgo F1 de la auditoría de M12).
+    Antes no lo era, y como 28 de cada 30 pistas se resuelven solas, casi nunca
+    queda un expediente pendiente que corte el camino: cada nuevo
+    `POST /resolution` volvía a resolver y sobreescribía la identidad. Un
+    `matched_manual` que una persona había revisado quedaba degradado a
+    `matched_auto` apuntando a lo que YouTube Music devolviera ese día, y
+    cualquier usuario deshacía la revisión de otro sin querer y sin dejar
+    rastro.
+
+    La precedencia la aplica `confidence_rank` (migración `0015`), que vive en
+    la base: `asserted` > `matched_manual` > `matched_auto`. Así no depende de
+    que quien escriba se acuerde, que es justo lo que falló.
+
+    Devuelve si la afirmación **quedó en pie**. Quien llama lo necesita: una
+    escritura rechazada por precedencia no es un error -- es que ya había algo
+    mejor -- pero sí es algo distinto de haber afirmado una identidad, y la
+    auditoría no debe decir que se afirmó algo que no se afirmó.
     """
-    await connection.execute(
+    result = await connection.execute(
         text(
             "INSERT INTO track_recording "
             "(id, track_id, video_id, confidence, resolution_id) "
@@ -209,7 +227,10 @@ async def record_confirmed_match(
             "  video_id = EXCLUDED.video_id, "
             "  confidence = EXCLUDED.confidence, "
             "  resolution_id = EXCLUDED.resolution_id, "
-            "  last_verified_at = now()"
+            "  last_verified_at = now() "
+            "WHERE confidence_rank(EXCLUDED.confidence) "
+            "      >= confidence_rank(track_recording.confidence) "
+            "RETURNING id"
         ),
         {
             "id": uuid.uuid4(),
@@ -219,6 +240,7 @@ async def record_confirmed_match(
             "resolution_id": resolution_id,
         },
     )
+    return result.scalar_one_or_none() is not None
 
 
 async def read_state(
@@ -247,6 +269,31 @@ async def read_state(
         ),
         {"id": resolution_id, "user_id": requested_by_user_id},
     )
+
+
+_SELECT_CONFIRMED_IDENTITY_SQL = text(
+    "SELECT video_id, confidence FROM track_recording WHERE track_id = :track_id"
+)
+
+
+async def confirmed_identity_of(
+    connection: AsyncConnection, track_id: uuid.UUID
+) -> tuple[str, str] | None:
+    """`(video_id, confidence)` si esta pista ya tiene identidad, o `None`.
+
+    Sin filtro por usuario, y es correcto: `track_recording` es la pool
+    **compartida** (D-03), no estado privado. Lo privado es quién pidió qué, y
+    eso vive en el expediente.
+
+    Existe por el hallazgo F1: volver a resolver una pista ya identificada
+    costaba seis llamadas al proveedor para llegar al mismo sitio, y en el peor
+    caso cambiaba la identidad. Preguntar primero es más barato **y** más
+    seguro.
+    """
+    row = (
+        await connection.execute(_SELECT_CONFIRMED_IDENTITY_SQL, {"track_id": track_id})
+    ).one_or_none()
+    return (row[0], row[1]) if row is not None else None
 
 
 def is_pending(state: str) -> bool:

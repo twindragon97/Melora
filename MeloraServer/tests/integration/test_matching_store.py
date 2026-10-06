@@ -820,3 +820,91 @@ async def test_una_etapa_inventada_tampoco_vale_como_la_que_resolvio(
     assert nombre == "ck_match_resolution_stage", (
         f"la rechazó {nombre}, no el constraint de la etapa que resolvió"
     )
+
+
+# --- La precedencia de confianza (F1, migracion `0015`) ---------------------
+
+
+async def _afirmar(settings: Settings, track_id, video_id: str, confidence: str) -> bool:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            return await store.record_confirmed_match(
+                connection,
+                track_id=track_id,
+                video_id=video_id,
+                confidence=confidence,
+            )
+    finally:
+        await engine.dispose()
+
+
+async def test_una_conjetura_no_pisa_una_decision_humana(
+    test_db_env: Settings,
+) -> None:
+    """**F1**, a nivel de store y no de ruta, y es deliberado.
+
+    `ResolutionService.request` ya corta antes de llegar aqui cuando la pista
+    tiene identidad, asi que por la ruta esta guarda no se ejercita nunca. Pero
+    protege a **cualquier** llamador: M13 al descargar, M24a al corregir, el
+    worker. Dejarla sin prueba a su nivel significaria que la invariante depende
+    de que cada llamador futuro se acuerde, que es exactamente lo que fallo.
+
+    La precedencia la aplica `confidence_rank` en la base (`0015`):
+    `asserted` > `matched_manual` > `matched_auto`.
+    """
+    track_id = await _a_track(test_db_env)
+
+    assert await _afirmar(test_db_env, track_id, "bbbbbbbbbbb", "matched_manual")
+    rechazada = await _afirmar(test_db_env, track_id, "ccccccccccc", "matched_auto")
+
+    assert rechazada is False, "la escritura automatica dijo que habia afirmado"
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, confidence FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert filas == [{"video_id": "bbbbbbbbbbb", "confidence": "matched_manual"}]
+
+
+async def test_una_decision_humana_si_pisa_una_conjetura(
+    test_db_env: Settings,
+) -> None:
+    """El control positivo, y sin el la guarda podria ser «no escribir nunca».
+
+    Es ademas el camino normal de M12: la pista se asocio sola, el usuario la
+    corrige a mano, y su correccion tiene que ganar.
+    """
+    track_id = await _a_track(test_db_env)
+
+    assert await _afirmar(test_db_env, track_id, "ccccccccccc", "matched_auto")
+    assert await _afirmar(test_db_env, track_id, "bbbbbbbbbbb", "matched_manual")
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id, confidence FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert filas == [{"video_id": "bbbbbbbbbbb", "confidence": "matched_manual"}]
+
+
+async def test_una_conjetura_si_actualiza_otra_conjetura(
+    test_db_env: Settings,
+) -> None:
+    """Igual rango: se permite, y tiene que permitirse.
+
+    Es como se refresca `last_verified_at` y como una re-identificacion
+    automatica legitima corrige a otra automatica. Prohibirlo congelaria el
+    primer acierto para siempre.
+    """
+    track_id = await _a_track(test_db_env)
+
+    assert await _afirmar(test_db_env, track_id, "ccccccccccc", "matched_auto")
+    assert await _afirmar(test_db_env, track_id, "ddddddddddd", "matched_auto")
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT video_id FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert filas == [{"video_id": "ddddddddddd"}]

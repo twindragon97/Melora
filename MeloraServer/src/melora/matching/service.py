@@ -13,9 +13,13 @@ en varios segundos, y en el peor caso bastantes más.
 Se acepta para M12 porque es lo que el prototipo dibuja -- se pulsa descargar y
 la hoja aparece con los candidatos -- y porque la alternativa correcta a largo
 plazo arrastra la cola de trabajos (M15) y el canal de eventos (M19) para que el
-cliente se entere de que ya está. Medido, lo normal son unos segundos: la tasa
-de preguntas se midió sobre 30 canciones reales y ninguna llamada agotó su
-*timeout*.
+cliente se entere de que ya está.
+
+**Medido: 2,2 s** para una identificación completa por la ruta HTTP contra la
+instancia de desarrollo (`m12-findings-pending.md`). Es el único número que hay
+y es de una sola ejecución; aquí decía además que «ninguna llamada agotó su
+*timeout*», y eso no se podía rastrear a ningún artefacto porque
+`measure_ask_rate.py` cuenta salidas, no latencias (CR-8).
 
 Lo que **no** se acepta es que ese tiempo se pague con una transacción abierta.
 Las tres fases van separadas a propósito:
@@ -46,6 +50,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -79,6 +84,23 @@ logger = logging.getLogger(__name__)
 _MANUAL_CONFIDENCE = "matched_manual"
 _AUTO_CONFIDENCE = "matched_auto"
 
+#: El índice único parcial de `0014`, por nombre. Es el único conflicto de
+#: integridad que esta capa sabe interpretar; los demás son errores.
+_PENDING_INDEX = "uq_match_resolution_pending_per_track"
+
+
+def _violated_constraint(exc: IntegrityError) -> str | None:
+    """El nombre de la restricción que rechazó la escritura, si lo hay.
+
+    El error estructurado lo trae asyncpg, y `exc.orig` es el envoltorio DBAPI
+    que el dialecto pone encima: el de verdad está en su `__cause__`. Se busca
+    ahí y no en el texto del mensaje porque `constraint_name` es un campo del
+    protocolo de PostgreSQL y el mensaje es prosa traducible.
+    """
+    original = getattr(exc, "orig", None)
+    asyncpg_error = getattr(original, "__cause__", None) or original
+    return getattr(asyncpg_error, "constraint_name", None)
+
 #: Condicionado al estado pendiente, no solo al identificador: dos dispositivos
 #: con la misma hoja abierta pueden elegir a la vez, y el segundo `UPDATE` tiene
 #: que no hacer nada en vez de pisar la decisión del primero. La lectura previa
@@ -89,7 +111,8 @@ _AUTO_CONFIDENCE = "matched_auto"
 #: tres columnas escribibles para la aplicación: `state`, `resolved_by_stage` y
 #: `updated_at`.
 _UPDATE_STATE_SQL = text(
-    "UPDATE match_resolution SET state = :state, updated_at = now() "
+    "UPDATE match_resolution SET state = :state, updated_at = now(), "
+    "       chosen_video_id = :chosen_video_id "
     "WHERE id = :id AND state = :pending"
 )
 
@@ -135,7 +158,9 @@ class ChoiceOutcome(StrEnum):
 class RequestedResolution:
     """Lo que devuelve pedir una identificación."""
 
-    resolution_id: uuid.UUID
+    #: `None` cuando la pista ya tenía identidad y no se abrió expediente
+    #: nuevo (F1): no hay nada que leer, porque no se decidió nada hoy.
+    resolution_id: uuid.UUID | None
     state: ResolutionState
     #: `True` cuando la pista ya tenía una pregunta abierta y no se volvió a
     #: buscar. La capa HTTP lo usa para responder `200` en vez de `201`, y la
@@ -192,9 +217,14 @@ class ResolutionService:
             self._provider = None
 
     async def request(
-        self, *, track_id: uuid.UUID, user_id: uuid.UUID
+        self, *, track_id: uuid.UUID, user_id: uuid.UUID, session_id: uuid.UUID
     ) -> RequestedResolution:
-        """Identifica la pista, guarda el expediente y dice en qué quedó."""
+        """Identifica la pista, guarda el expediente y dice en qué quedó.
+
+        `session_id` se pide porque la afirmación automática también se audita
+        (F1), y una entrada de auditoría sin sesión no permitiría saber desde
+        qué dispositivo se escribió en la pool compartida.
+        """
         # Fase 1: ¿ya hay una pregunta abierta? Conexión corta, sin transacción.
         try:
             async with self._engine.connect() as connection:
@@ -208,6 +238,27 @@ class ResolutionService:
             return RequestedResolution(
                 resolution_id=existing,
                 state=ResolutionState.NEEDS_CHOICE,
+                already_open=True,
+            )
+
+        # Si la pista ya tiene identidad afirmada, no se vuelve a buscar
+        # (hallazgo F1). Antes sí, y eso costaba seis llamadas al proveedor para
+        # llegar al mismo sitio -- y en el peor caso **cambiaba** la identidad,
+        # degradando a `matched_auto` lo que una persona había elegido a mano.
+        #
+        # Re-identificar a propósito es otra operación: una corrección
+        # administrativa, y es M24a (§13.3 punto 6). No puede ser el efecto
+        # secundario de pulsar descargar dos veces.
+        try:
+            async with self._engine.connect() as connection:
+                already = await store.confirmed_identity_of(connection, track_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la identidad.") from exc
+
+        if already is not None:
+            return RequestedResolution(
+                resolution_id=None,
+                state=ResolutionState.RESOLVED_AUTO,
                 already_open=True,
             )
 
@@ -230,17 +281,67 @@ class ResolutionService:
                 if resolution.state is ResolutionState.RESOLVED_AUTO:
                     chosen = resolution.chosen
                     assert chosen is not None  # lo garantiza `Resolution`
-                    await store.record_confirmed_match(
+                    asserted = await store.record_confirmed_match(
                         connection,
                         track_id=track_id,
                         video_id=chosen.candidate.video_id,
                         confidence=_AUTO_CONFIDENCE,
                         resolution_id=resolution_id,
                     )
-        except IntegrityError:
-            # El índice único parcial de `0014`: otra petición llegó primero.
-            # No es un error del cliente -- pidió lo mismo dos veces --, así que
-            # se devuelve la que ganó en vez de un conflicto.
+                    await connection.execute(
+                        _UPDATE_STATE_SQL,
+                        {
+                            "id": resolution_id,
+                            "state": ResolutionState.RESOLVED_AUTO.value,
+                            "pending": ResolutionState.RESOLVED_AUTO.value,
+                            "chosen_video_id": chosen.candidate.video_id,
+                        },
+                    )
+                    if asserted:
+                        # F1: este camino escribía en la pool global **sin
+                        # dejar ninguna entrada de auditoría**, y es el más
+                        # frecuente -- 28 de cada 30 pistas. El razonamiento de
+                        # `choose` («la evidencia es el punto») valía igual aquí
+                        # y no se había aplicado.
+                        #
+                        # Solo si la afirmación quedó en pie: una rechazada por
+                        # precedencia no afirmó nada, y decir que sí sería un
+                        # rastro de algo que no pasó.
+                        await record_audit(
+                            connection,
+                            AuditEntry(
+                                action=AuditAction.MATCHING_IDENTITY_ASSERTED,
+                                outcome=AuditOutcome.SUCCEEDED,
+                                actor=await load_audit_actor(
+                                    connection,
+                                    user_id=user_id,
+                                    session_id=session_id,
+                                ),
+                                resource=AuditResource(
+                                    type=AuditResourceType.MATCH_RESOLUTION,
+                                    id=str(resolution_id),
+                                ),
+                                change_summary=ChangeSummary.match_chosen(
+                                    MatchChoice.AUTOMATIC
+                                ),
+                            ),
+                        )
+        except IntegrityError as exc:
+            # **Solo** la carrera del índice parcial de `0014` (hallazgo CR-10).
+            # Antes se trataba cualquier violación de integridad como esa
+            # carrera, y en ese bloque también escriben `store.save` (los CHECK
+            # de `0011`, la FK de `track_id`) y `record_confirmed_match`. Un
+            # fallo real de esos acababa saliendo como un `503 «la base de datos
+            # no está disponible»` con un `logger.info` que decía «carrera»:
+            # el tipo de error que se diagnostica durante horas en el sitio
+            # equivocado.
+            if _violated_constraint(exc) != _PENDING_INDEX:
+                logger.exception(
+                    "matching.request: violación de integridad inesperada para la "
+                    "pista %s",
+                    track_id,
+                )
+                raise
             logger.info(
                 "matching.request: carrera por la pista %s, se devuelve la existente",
                 track_id,
@@ -323,17 +424,25 @@ class ResolutionService:
                 header = dossier["resolution"]
                 assert isinstance(header, dict)
                 state = str(header["state"])
-                # **Esto es un atajo, no la invariante.** Quien impide que dos
-                # elecciones se pisen es la condicion `state = :pending` del
+                # **Esto es un atajo, no la invariante.** Quien impide que
+                # dos elecciones se pisen es la condicion `state = :pending` del
                 # UPDATE de abajo; esta comprobacion solo evita llegar hasta
                 # ahi -- y evita escribir una identidad para deshacerla acto
                 # seguido -- en el caso normal de una hoja caducada.
                 #
-                # Lo dice asi porque la verificacion por mutacion lo midio:
-                # quitar estas dos lineas deja las once pruebas en verde,
-                # porque el UPDATE las cubre. Quitar la condicion del UPDATE
-                # rompe tres. Un lector que vea dos capas haciendo lo mismo
-                # tiene que saber cual es la que aguanta.
+                # Quitar estas dos lineas no rompe ninguna prueba, porque el
+                # UPDATE las cubre. Lo que cubre al UPDATE es
+                # `test_dos_elecciones_a_la_vez_solo_dejan_una`, que fuerza la
+                # carrera cambiando el estado por fuera entre la lectura y la
+                # escritura.
+                #
+                # Aqui habia una cifra -- «quitar la condicion del UPDATE rompe
+                # tres» -- que no sostenia lo que afirmaba (CR-6): aquella
+                # mutacion cambiaba el WHERE por uno siempre cierto, asi que el
+                # UPDATE tocaba **todas** las filas de la tabla y lo que rompia
+                # era ese efecto colateral, no la guarda. Tercera vez en esta
+                # sesion que el arnes de mutacion engaña, y la tercera por un
+                # motivo distinto.
                 if not store.is_pending(state):
                     raise ResolutionNotPendingError(state)
 
@@ -343,11 +452,21 @@ class ResolutionService:
                 else:
                     candidates = dossier["candidates"]
                     assert isinstance(candidates, list)
-                    offered = {
-                        str(row["video_id"])
-                        for row in candidates
-                        if row.get("discard_reason") is None
-                    }
+                    # **Todas las del expediente, también las descartadas**
+                    # (hallazgo CR-2). §5.2 lo exige expresamente: «un candidato
+                    # bloqueado por palabra negativa sigue siendo elegible a
+                    # mano», y D-110 punto 4 lo repite. Filtrar por
+                    # `discard_reason is None` hacía que la pantalla pudiera
+                    # ofrecer una descartada y el servidor la rechazara con un
+                    # 422 -- y peor, dejaba sin salida el caso para el que el
+                    # desplegable existe: que el filtro se haya equivocado.
+                    #
+                    # La seguridad no se pierde: lo que la guarda protege es que
+                    # nadie afirme un `video_id` **ajeno a su propio
+                    # expediente**, y eso sigue igual. Lo que el filtro duro
+                    # decidió es una recomendación; la persona que mira las dos
+                    # grabaciones sabe más que él.
+                    offered = {str(row["video_id"]) for row in candidates}
                     if video_id not in offered:
                         raise CandidateNotInDossierError(
                             f"{video_id} no es un candidato de este expediente."
@@ -375,6 +494,14 @@ class ResolutionService:
                         "id": resolution_id,
                         "state": new_state.value,
                         "pending": ResolutionState.NEEDS_CHOICE.value,
+                        # F3: **qué** eligió la persona, en la misma transacción
+                        # y en una columna que `0015` dejó escribible aparte.
+                        # Antes solo vivía en `track_recording.video_id`, que es
+                        # mutable, así que una sobreescritura posterior borraba
+                        # la única prueba de cuál de los tres candidatos se
+                        # eligió. Con un descarte queda `NULL`, que es correcto:
+                        # no se eligió ninguno.
+                        "chosen_video_id": video_id,
                     },
                 )
                 if updated.rowcount == 0:
@@ -408,7 +535,7 @@ class ResolutionService:
             # Se perdió la carrera y la transacción quedó deshecha. El estado
             # real se lee fuera, ya sin transacción, para contárselo al cliente:
             # su hoja está mirando algo que ya no es verdad.
-            return await self._lost_the_race(resolution_id, user_id)
+            await self._raise_real_state(resolution_id, user_id)
         except (
             ResolutionNotFoundError,
             ResolutionNotPendingError,
@@ -420,9 +547,17 @@ class ResolutionService:
 
         return outcome
 
-    async def _lost_the_race(
+    async def _raise_real_state(
         self, resolution_id: uuid.UUID, user_id: uuid.UUID
-    ) -> ChoiceOutcome:
+    ) -> NoReturn:
+        """Lee el estado de verdad y lo lanza. **Nunca retorna.**
+
+        Tipado `NoReturn` porque antes decía `-> ChoiceOutcome` y no retornaba
+        nunca (hallazgo CR-11): quien llamaba escribía `return await ...` y eso
+        se leía como un camino de retorno que no existe. Y se llamaba
+        `_lost_the_race`, a una letra de la excepción `_LostTheRace`, que son
+        cosas distintas.
+        """
         try:
             async with self._engine.connect() as connection:
                 state = await store.read_state(

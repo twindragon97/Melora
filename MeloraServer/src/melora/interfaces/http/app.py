@@ -36,7 +36,9 @@ ruta y queda fuera de su alcance por diseño.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import logging
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -201,6 +203,43 @@ def _build_session_service(engine: AsyncEngine) -> SessionService:
     return SessionService(engine=engine)
 
 
+@asynccontextmanager
+async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
+    """Cierra al apagar lo que tiene hilos propios que haya que parar.
+
+    **F4** de la auditoría de M12: `app.state.resolution_service` se exponía con
+    el comentario «para cerrar su proveedor al terminar» y **nada lo cerraba**,
+    porque no había ningún `lifespan` en toda la capa HTTP. Los hilos del
+    adaptador de YouTube Music son no-demonio (M11-3), así que una llamada
+    colgada retrasaba la salida del proceso hasta agotar su tiempo de espera de
+    red: en un despliegue eso se ve como un contenedor que no se muere.
+
+    Se lee de `app.state` y no por clausura para poder declararse antes de que
+    el servicio exista. El estado se asigna dentro de `create_app`, mucho antes
+    de que el servidor arranque, así que al apagar siempre está.
+
+    Un fallo al cerrar **no** tumba el apagado: un proceso que no puede morir
+    porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
+    """
+    yield
+    service = getattr(app.state, "resolution_service", None)
+    if service is None:
+        return
+    try:
+        await service.aclose()
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "No se pudo cerrar el proveedor de catálogo al apagar."
+        )
+
+
+#: F2. Por usuario y por minuto. El número no sale de una medición de carga:
+#: sale de que pulsar descargar diez veces en un minuto ya es mucho para una
+#: persona, y de que cien peticiones concurrentes bastan para dejar la cola del
+#: proveedor en el orden de los dos mil segundos.
+_RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -230,6 +269,7 @@ def create_app(
     # ruta con barra final que no coincide con ninguna registrada es un `404`
     # en `problem+json`, como cualquier otra ruta inexistente.
     app = FastAPI(
+        lifespan=_close_services_on_shutdown,
         title="Melora",
         docs_url=None,
         redoc_url=None,
@@ -272,6 +312,12 @@ def create_app(
     # a tres columnas (migración `0012`), más `SELECT` sobre el catálogo para
     # construir el objetivo. El proveedor se construye **perezosamente**: ver
     # el docstring de `ResolutionService._catalog_provider`.
+    # F2: 10 identificaciones por minuto y usuario. Holgado para lo que es
+    # -- se pulsa descargar con el dedo -- y tres órdenes de magnitud por debajo
+    # de lo que hace falta para agotar la frontera con YouTube Music.
+    resolution_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE
+    )
     resolution_service = ResolutionService(
         engine=app_engine,
         provider_factory=catalog_provider_factory or build_catalog_provider,
@@ -300,7 +346,9 @@ def create_app(
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
     app.include_router(build_catalog_router(catalog_store))
-    app.include_router(build_matching_router(resolution_service))
+    app.include_router(
+        build_matching_router(resolution_service, resolution_rate_limiter)
+    )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
@@ -318,7 +366,6 @@ def create_app(
     # hilos propio y no-demonio (M11-3), y una llamada colgada retrasaría la
     # salida del proceso.
     app.state.resolution_service = resolution_service
-
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
     # la última añadida queda más externa. Se añaden la puerta de versión y

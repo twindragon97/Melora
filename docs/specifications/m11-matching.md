@@ -740,9 +740,8 @@ grandes éxitos. Downtify usa el álbum para preferir una candidata, nunca para
 rechazarla; Melora lo había convertido en una duda que bloquea. Detalle completo
 en D-111.
 
-**2. Mis propias duraciones eran el segundo motivo, y eso también enseña algo.**
-En la primera pasada, **las cinco canciones que no se resolvieron solas eran
-errores de mi lista de prueba**:
+**2. Mis propias duraciones explicaban dos de las cinco, y eso también enseña
+algo.** Las cinco duraciones de mi lista de prueba estaban mal:
 
 ```
 With or Without You   puse 236 s   son 296   (un minuto entero)
@@ -754,9 +753,16 @@ Imagine               puse 183 s   son 187
 
 `With or Without You` es el caso instructivo: Melora rechazó la grabación
 correcta por durar 60 segundos más de lo pedido, que es **exactamente lo que
-debía hacer**. El motor no se equivocó; se equivocó la medición. Vale la pena
-dejarlo escrito porque una tasa medida con datos malos habría llevado a
-«calibrar» umbrales que no estaban mal.
+debía hacer**. Ahí la medición se equivocó, no el motor, y vale la pena dejarlo
+escrito porque una tasa medida con datos malos habría llevado a «calibrar»
+umbrales que no estaban mal.
+
+**Pero corregir las cinco duraciones solo bajó de 5 a 3**, no a 0: la tabla de
+§14.1 lo dice. Las otras tres no eran mías, y una de ellas -- `With or Without
+You` otra vez, ya con su duración buena -- es la que destapó el defecto del
+punto 3. Una versión anterior de esta sección decía que «las cinco eran errores
+míos», que contradecía la tabla de arriba y exageraba en la dirección que me
+dejaba mejor. Lo encontró la revisión de M12 (CR-7).
 
 **3. El separador de artistas invitados se comía el título.** Y éste solo
 apareció porque, corregidas las duraciones, quedó un caso que ya no tenía
