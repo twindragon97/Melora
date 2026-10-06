@@ -92,12 +92,20 @@ def _candidate(video_id: str = "aaaaaaaaaaa", **overrides: object) -> CandidateT
     return CandidateTrack(**base)  # type: ignore[arg-type]
 
 
-def _scored(video_id: str = "aaaaaaaaaaa", band: Band = Band.HIGH) -> ScoredCandidate:
+def _scored(
+    video_id: str = "aaaaaaaaaaa",
+    band: Band = Band.HIGH,
+    stage: Stage = Stage.SEARCH,
+) -> ScoredCandidate:
+    """La etapa es un parámetro desde que resultó que el esquema rechazaba una
+    de las tres (migración `0013`): fijada aquí, ninguna prueba podía pedir la
+    que fallaba.
+    """
     return ScoredCandidate(
         candidate=_candidate(video_id),
         breakdown=ScoreBreakdown(title_core=30, artists=25, duration=25, album=10),
         band=band,
-        stage=Stage.SEARCH,
+        stage=stage,
     )
 
 
@@ -651,3 +659,164 @@ async def _a_track(settings: Settings) -> uuid.UUID:
         {"id": track_id, "artist_id": artist_id, "vk": uuid.uuid4().hex},
     )
     return track_id
+
+
+# --- La etapa C, que el esquema rechazaba (defecto de M11, migración `0013`) --
+
+
+async def test_un_candidato_del_estante_de_videos_se_puede_guardar(
+    test_db_env: Settings,
+) -> None:
+    """Defecto de M11 encontrado al empezar M12, y por ninguno de sus tres gates.
+
+    CR-3 añadió la etapa C -- el estante de vídeos -- y con ella
+    `Stage.VIDEO_SEARCH`. La migración `0011` ya estaba escrita y su `_STAGES`
+    seguía siendo `("search", "album_rescue")`, así que esto fallaba con una
+    violación de `ck_match_candidate_stage`. Y como `store.save` va a propósito
+    en la misma transacción que la operación que lo motivó, lo que se caía no
+    era el expediente: era la operación entera.
+
+    No era un caso raro aplazable: la etapa C solo corre cuando el estante de
+    canciones no devuelve **nada**, o sea exactamente en las pistas difíciles,
+    que son las que acaban en «Needs your pick».
+
+    Ninguna prueba lo vio porque la del resolvedor afirma la etapa **sin base de
+    datos** y las de integración escriben **sin fabricar esa etapa**. El hueco
+    estaba justo entre las dos.
+    """
+    resolution = Resolution(
+        state=ResolutionState.NEEDS_CHOICE,
+        alternatives=(_scored(stage=Stage.VIDEO_SEARCH, band=Band.MEDIUM),),
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT stage FROM match_candidate WHERE resolution_id = :id",
+        {"id": resolution_id},
+    )
+    assert [fila["stage"] for fila in filas] == ["video_search"]
+
+
+async def test_la_etapa_que_resolvio_tambien_admite_el_estante_de_videos(
+    test_db_env: Settings,
+) -> None:
+    """El otro constraint con el mismo hueco.
+
+    `stage` en `match_candidate` dice de dónde salió cada candidato;
+    `resolved_by_stage` en `match_resolution` dice qué etapa resolvió. Los dos
+    se escribieron contra la misma tupla, así que arreglar uno y no el otro
+    habría dejado el defecto a medias -- y el que queda abierto es peor, porque
+    solo falla cuando la resolución es automática.
+    """
+    resolution = Resolution(
+        state=ResolutionState.RESOLVED_AUTO,
+        chosen=_scored(stage=Stage.VIDEO_SEARCH),
+        resolved_by_stage=Stage.VIDEO_SEARCH,
+    )
+
+    resolution_id = await _save(test_db_env, resolution)
+
+    filas = await _rows(
+        test_db_env,
+        "SELECT resolved_by_stage FROM match_resolution WHERE id = :id",
+        {"id": resolution_id},
+    )
+    assert filas[0]["resolved_by_stage"] == "video_search"
+
+
+async def _violated_constraint(coro) -> str:
+    """El **nombre** del constraint que rechazó la escritura.
+
+    Por nombre y no por clase de error, y la diferencia no es cosmética:
+    `match_candidate` tiene cinco `CHECK`, así que afirmar «alguna violación de
+    CHECK» es una aserción que casi cualquier fila mal formada satisface. La
+    primera versión de la contraprueba de abajo hacía justo eso y aprobaba un
+    `0013` mutado que **quitaba** el constraint del `stage`: la fila saltaba por
+    el XOR de puntuación y motivo, no por la etapa, y la prueba no notaba la
+    diferencia. Lo encontró la mutación, no la lectura.
+    """
+    with pytest.raises((IntegrityError, DBAPIError)) as excinfo:
+        await coro
+
+    assert excinfo.value.orig.sqlstate == _CHECK_VIOLATION, (
+        f"no fue una violación de CHECK: {excinfo.value.orig.sqlstate}"
+    )
+    # El nombre estructurado lo trae el error de asyncpg, y `orig` es el
+    # envoltorio DBAPI que el dialecto pone encima: el de verdad está en su
+    # `__cause__`. Se busca ahí y no en el texto del mensaje porque
+    # `constraint_name` es un campo del protocolo de PostgreSQL y el mensaje
+    # es prosa traducible.
+    asyncpg_error = excinfo.value.orig.__cause__ or excinfo.value.orig
+    nombre = getattr(asyncpg_error, "constraint_name", None)
+    assert nombre, (
+        "el error no trae el nombre del constraint, así que esta prueba no "
+        "puede distinguir cuál salió: "
+        f"{type(asyncpg_error).__name__}"
+    )
+    return nombre
+
+
+async def test_una_etapa_inventada_sigue_rechazandose(
+    test_db_env: Settings,
+) -> None:
+    """La contraprueba, y no es formalismo.
+
+    `0013` podría haber arreglado el defecto **quitando** el constraint, y las
+    dos pruebas de arriba pasarían igual de bien. Entonces cualquier cadena
+    entraría como etapa y la columna dejaría de significar nada -- que es peor
+    que el defecto original, porque ése al menos fallaba a la vista.
+
+    La fila está completa salvo la etapa a propósito: si le faltara algo más,
+    saltaría otro de los cinco `CHECK` de la tabla y esto aprobaría sin haber
+    mirado el que dice comprobar.
+    """
+    resolution_id = await _save(
+        test_db_env, Resolution(state=ResolutionState.NO_CANDIDATES)
+    )
+
+    nombre = await _violated_constraint(
+        _execute(
+            test_db_env.owner_database_url,
+            "INSERT INTO match_candidate "
+            "(id, resolution_id, video_id, title, artists, stage, rank, "
+            " discard_reason) "
+            "VALUES (:id, :resolution_id, 'zzzzzzzzzzz', 'X', '[]', "
+            " 'estante_inventado', 0, 'title_mismatch')",
+            {"id": uuid.uuid4(), "resolution_id": resolution_id},
+        )
+    )
+
+    assert nombre == "ck_match_candidate_stage", (
+        f"la rechazó {nombre}, no el constraint de la etapa: esta prueba "
+        "estaría aprobando por el motivo equivocado"
+    )
+
+
+async def test_una_etapa_inventada_tampoco_vale_como_la_que_resolvio(
+    test_db_env: Settings,
+) -> None:
+    """La contraprueba del **otro** constraint, que faltaba.
+
+    `0013` toca dos: `stage` en `match_candidate` y `resolved_by_stage` en
+    `match_resolution`. Medido: con la migración mutada para ampliar solo el
+    primero, **ninguna prueba fallaba**. Arreglar uno y dejar el otro es el peor
+    de los dos estados, porque el que queda roto solo salta cuando la
+    resolución es automática.
+    """
+    nombre = await _violated_constraint(
+        _execute(
+            test_db_env.owner_database_url,
+            "INSERT INTO match_resolution "
+            "(id, target_title, target_artists, request_kind, state, "
+            " resolved_by_stage) "
+            "VALUES (:id, 'X', '[]', 'user_play', 'resolved_auto', "
+            " 'estante_inventado')",
+            {"id": uuid.uuid4()},
+        )
+    )
+
+    assert nombre == "ck_match_resolution_stage", (
+        f"la rechazó {nombre}, no el constraint de la etapa que resolvió"
+    )

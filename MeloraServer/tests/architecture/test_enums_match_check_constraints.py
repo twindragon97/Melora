@@ -1,0 +1,132 @@
+"""AT-11: cada enum del dominio cabe en el `CHECK` que lo guarda.
+
+Nace de un defecto real de M11, encontrado **al empezar M12** y no por ninguno
+de sus tres gates. La revisión (CR-3) añadió la etapa C -- el estante de vídeos
+-- y con ella `Stage.VIDEO_SEARCH`. La migración `0011` ya estaba escrita, y su
+`_STAGES` seguía siendo `("search", "album_rescue")`.
+
+Resultado: **cualquier expediente con un candidato del estante de vídeos falla
+al guardarse**, con una violación de `CHECK`, y como `store.save` va a propósito
+en la misma transacción que la operación que lo motivó, se cae la operación
+entera. No había datos mal porque nada en producción llamaba todavía a
+`resolve()`; habría estallado en cuanto M12 lo conectara.
+
+**Por qué ninguna prueba lo vio.** La del resolvedor afirma
+`resultado.chosen.stage is Stage.VIDEO_SEARCH` y es correcta -- pero corre sin
+base de datos. Las de integración sí escriben, y ninguna fabricaba un candidato
+de esa etapa. Entre las dos quedaba justo este hueco: el valor existía en Python
+y no existía en el esquema, y nadie comparaba las dos listas.
+
+**Por qué una prueba de arquitectura y no una de integración.** Una de
+integración cerraría el caso de `video_search` y dejaría abierto el siguiente,
+que llega ya: M12 añade `dismissed` y `expired` a los estados y va a tocar
+`request_kind`. Lo que no puede volver a pasar es que las dos listas se separen
+**en silencio**. Así que se comparan directamente, y añadir un miembro a un enum
+sin tocar su migración es un fallo de esta prueba, no un fallo en producción tres
+milestones después.
+
+Se lee el fuente con `ast` y no se importa la migración, por el mismo motivo que
+AT-1..AT-3 y AT-10 (`_source_tree.py`): las migraciones ejecutan
+`load_settings()` al importarse.
+"""
+
+from __future__ import annotations
+
+import ast
+
+import pytest
+
+from melora.matching.models import Band, DiscardReason, ResolutionState, Stage
+from tests.architecture._source_tree import SRC_ROOT, parse
+
+MIGRATIONS_ROOT = SRC_ROOT / "migrations" / "versions"
+
+#: Cada enum del dominio con la tupla de la migración que fija su `CHECK`.
+#:
+#: El sentido de la comparación **no** es la igualdad, y la diferencia importa:
+#: el esquema puede admitir valores que Python todavía no produce -- `0011` ya
+#: dejó `resolved_manual`, `dismissed` y `expired` preparados para M12 --, pero
+#: Python **no** puede producir ninguno que el esquema rechace. Exigir igualdad
+#: prohibiría preparar el esquema por adelantado, que es justo lo que hay que
+#: poder hacer en una migración.
+_PINNED = (
+    (ResolutionState, "_STATES"),
+    (Stage, "_STAGES"),
+    (Band, "_BANDS"),
+    (DiscardReason, "_DISCARD_REASONS"),
+)
+
+
+def _literal_tuple(name: str) -> tuple[str, ...]:
+    """El valor vigente de esa tupla: el de la migración **más reciente** que la
+    define.
+
+    No se nombra la migración a propósito. La primera versión de esta prueba
+    ataba cada enum a un archivo concreto, y eso es un mantenimiento esperando a
+    fallar: `0013` tuvo que reemplazar el constraint de `0011`, y la siguiente
+    vez que un `CHECK` cambie habría que acordarse de venir aquí -- justo el
+    tipo de «acordarse» que este proyecto ya ha demostrado que no funciona.
+
+    «Más reciente» es el orden del nombre del archivo, que es la convención de
+    numeración del proyecto (`0011_`, `0012_`, `0013_`) y coincide con la cadena
+    de revisiones de Alembic. Si eso dejara de ser cierto habría que leer
+    `down_revision`; se deja dicho aquí en vez de implementarlo porque hoy
+    añadiría un grafo que nada necesita.
+    """
+    encontrado: tuple[str, ...] | None = None
+    for path in sorted(MIGRATIONS_ROOT.glob("[0-9]*.py")):
+        for node in parse(path).body:
+            if not isinstance(node, ast.Assign):
+                continue
+            if name not in [t.id for t in node.targets if isinstance(t, ast.Name)]:
+                continue
+            value = ast.literal_eval(node.value)
+            assert isinstance(value, tuple), f"{path.name}: {name} no es una tupla"
+            encontrado = value
+    if encontrado is None:
+        raise AssertionError(f"ninguna migración define {name}")
+    return encontrado
+
+
+@pytest.mark.parametrize(
+    ("enum_type", "tuple_name"),
+    _PINNED,
+    ids=[enum_type.__name__ for enum_type, _ in _PINNED],
+)
+def test_ningun_valor_del_dominio_lo_rechaza_el_esquema(
+    enum_type: type, tuple_name: str
+) -> None:
+    permitidos = set(_literal_tuple(tuple_name))
+    producidos = {member.value for member in enum_type}
+
+    rechazados = sorted(producidos - permitidos)
+
+    assert not rechazados, (
+        f"{enum_type.__name__} produce valores que el CHECK vigente rechaza: "
+        f"{rechazados}. Cualquier fila con uno de ellos falla al escribirse, y "
+        f"como el expediente se guarda en la misma transacción que la operación "
+        f"que lo motivó, se cae la operación entera. Añade una migración que "
+        f"los incluya en {tuple_name}."
+    )
+
+
+def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
+    """Control: si la tupla no se encontrara, el conjunto saldría vacío y la
+    comparación de arriba pasaría con cualquier cosa.
+
+    Es el patrón que ya ha dejado ciegas doce comprobaciones en este proyecto
+    -- una aserción que se cumple porque no hay nada que comparar --, así que se
+    afirma que el lado del esquema **tiene contenido** y que un nombre que no
+    existe es un error y no un silencio.
+    """
+    for _, tuple_name in _PINNED:
+        assert _literal_tuple(tuple_name), f"{tuple_name} vacía"
+
+    with pytest.raises(AssertionError, match="ninguna migración define"):
+        _literal_tuple("_ESTA_TUPLA_NO_EXISTE")
+
+    # Y que de verdad lee la última: `_STAGES` está definida en `0011` y en
+    # `0013`, y la vigente es la de `0013`. Sin esto, un `break` mal puesto
+    # devolvería la de `0011` y la prueba volvería a aprobar el defecto que la
+    # hizo nacer.
+    assert "video_search" in _literal_tuple("_STAGES")

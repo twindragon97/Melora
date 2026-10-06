@@ -1067,6 +1067,32 @@ en los dos sentidos: quitar la guarda (¿se detecta el agujero?) y apretarla de
 más (¿se detecta que la invariante 5 quedó cerrada?). Sin la segunda mitad, una
 validación que rechazara cualquier ajuste habría pasado la mitad de las pruebas.
 
+### Y uno que se escapó a los tres gates
+
+Encontrado el 2026-10-06 **al empezar M12**: el `CHECK` de `0011` no
+admitía `video_search`, la etapa que CR-3 añadió al código. Cualquier
+expediente con un candidato del estante de vídeos fallaba al guardarse, y
+con él la operación entera. Latente -- nada en producción llamaba a
+`resolve()` todavía -- y justo en el camino de M12.
+
+Dos pruebas correctas con un hueco entre ellas: la del resolvedor afirma la
+etapa **sin base de datos**, y las de integración escribían **sin fabricar
+esa etapa**. Cerrado con la migración `0013` y, lo que importa, con
+**AT-11**, que compara cada enum del dominio con la tupla de su migración:
+M12 añade `dismissed` y `expired` y esto se repetiría.
+
+Dos cosas más salieron de ahí, y las dos son método:
+
+- **El control positivo que escribí para no estar ciego, estaba ciego.**
+  Afirmaba «alguna violación de CHECK» en una tabla con cinco, y saltaba
+  uno distinto del que decía comprobar. Ahora afirma el **nombre** del
+  constraint.
+- **El arnés de mutación menta.** Degradaba la base con el código ya mutado,
+  así que la mutación no llegaba al esquema y dos salían «ciegas» sin que
+  las pruebas tuvieran nada que ver. Modo de fallo nuevo: hasta ahora una
+  mutación no detectada significaba «la prueba está ciega»; aquí
+  significaba «la mutación no se aplicó», y desde fuera se parecen.
+
 ### Pendiente, dicho para que no parezca olvido
 
 - **Los umbrales y los pesos son hipótesis, no medidas.** Calibrarlos necesita

@@ -591,3 +591,119 @@ La lección operativa, que es nueva: **cuando una corrección añade una fuente 
 datos, hay que volver a mirar a todo lo que consume esa fuente**, no solo a lo
 que se editó. Y hay que volver a ejecutar contra el proveedor real, porque el
 doble imita un proveedor más amable que el de verdad.
+
+---
+
+## 13. El defecto que se escapó a los tres gates (2026-10-06)
+
+Encontrado **al empezar M12**, leyendo qué le había dejado M11. No lo vio la
+auditoría de seguridad, ni la revisión, ni la re-auditoría.
+
+`_STAGES` en la migración `0011` era `("search", "album_rescue")`. La revisión
+(CR-3) encontró que la fusión de etapas no existía y que faltaban dos de las
+cuatro búsquedas del baseline; al añadirlas llegó `Stage.VIDEO_SEARCH`, y la
+migración ya estaba escrita.
+
+**Consecuencia:** cualquier expediente con un candidato del estante de vídeos
+falla al guardarse, con una violación de `ck_match_candidate_stage`. Y como
+`store.save` va a propósito en la misma transacción que la operación que lo
+motivó -- para que no queden expedientes huérfanos ni acciones sin rastro --, lo
+que se cae no es el expediente: es la operación entera.
+
+No había datos mal porque nada en producción llamaba todavía a `resolve()`. El
+agujero era **latente**, y se abría en el momento en que M12 conectara la
+primera ruta. Y no era un caso raro aplazable: la etapa C solo corre cuando el
+estante de canciones no devuelve **nada**, es decir en las pistas difíciles, que
+son exactamente las que acaban en «Needs your pick».
+
+### 13.1 Por qué ninguna prueba lo vio
+
+Dos pruebas correctas con un hueco justo entre ellas:
+
+- La del resolvedor afirma `resultado.chosen.stage is Stage.VIDEO_SEARCH`, y es
+  correcta -- pero corre **sin base de datos**.
+- Las de integración sí escriben contra PostgreSQL, y **ninguna fabricaba un
+  candidato de esa etapa**. El ayudante `_scored` fijaba
+  `stage=Stage.SEARCH`, así que ninguna prueba *podía* pedir la que fallaba.
+
+El valor existía en Python, no existía en el esquema, y nadie comparaba las dos
+listas.
+
+### 13.2 El arreglo general: AT-11
+
+La migración `0013` amplía los dos constraints -- `stage` en `match_candidate` y
+`resolved_by_stage` en `match_resolution`, que tenían el mismo hueco --, pero
+eso solo cierra este caso.
+
+**AT-11** (`tests/architecture/test_enums_match_check_constraints.py`) compara
+cada enum del dominio con la tupla de su migración. Añadir un miembro sin tocar
+el esquema es ahora un fallo de esa prueba, no un fallo en producción tres
+milestones después. Importa ya: M12 va a usar `dismissed` y `expired`, que
+`0011` dejó preparados, y va a tocar `request_kind`.
+
+Dos detalles del diseño de AT-11:
+
+- **No compara por igualdad**, sino que exige que Python no produzca nada que el
+  esquema rechace. El esquema puede ir por delante -- `0011` ya dejó tres
+  estados para M12 --, y exigir igualdad prohibiría preparar una migración por
+  adelantado, que es justo lo que hay que poder hacer.
+- **No nombra la migración.** La primera versión ataba cada enum a un archivo
+  concreto, y eso es un mantenimiento esperando a fallar: `0013` tuvo que
+  reemplazar el constraint de `0011`, y la próxima vez habría que acordarse de
+  volver aquí. Busca la definición vigente, la de la migración más reciente que
+  la define.
+
+### 13.3 Y el control positivo que escribí para no estar ciego, estaba ciego
+
+La contraprueba -- «una etapa inventada sigue rechazándose», que existe para que
+`0013` no pueda arreglar el defecto *quitando* el constraint -- afirmaba
+`sqlstate == '23514'`, o sea **alguna** violación de `CHECK`. Y
+`match_candidate` tiene cinco:
+
+```
+ck_match_candidate_stage
+ck_match_candidate_band
+ck_match_candidate_discard_reason
+ck_match_candidate_scored_xor_discarded
+ck_match_candidate_score_range
+```
+
+La fila que insertaba no traía ni puntuación ni motivo de descarte, así que
+saltaba el XOR, **no** el de la etapa. Medido: con `0013` mutado para que el
+constraint fuera `stage IS NOT NULL`, la prueba seguía verde.
+
+Arreglado completando la fila para que solo la etapa esté mal, y afirmando el
+**nombre del constraint** en vez de la clase de error. En una tabla con cinco
+`CHECK`, «alguna violación de CHECK» es una aserción que casi cualquier fila mal
+formada satisface.
+
+Y faltaba la contraprueba del otro constraint: con `0013` mutado para ampliar
+solo uno de los dos, **ninguna prueba fallaba**.
+
+### 13.4 Y el arnés de mutación también mentía
+
+Dos de las tres mutaciones salieron «ciegas» en la primera pasada, y no era
+culpa de las pruebas: el arnés degradaba la base **con el código ya mutado**, así
+que el `downgrade()` mutado no restauraba el estado previo a `0013` y la base se
+quedaba con los constraints buenos de la ejecución anterior. La mutación nunca
+llegaba al esquema.
+
+Corregido degradando con el código bueno, mutando después, y dejando que la
+fixture aplique la migración mutada. Con eso, las tres se detectan.
+
+Vale la pena dejarlo escrito porque es un modo de fallo nuevo: hasta ahora una
+mutación no detectada significaba «la prueba está ciega». Aquí significaba «el
+arnés no aplicó la mutación», y las dos cosas se parecen desde fuera. Una
+mutación que no llega al código bajo prueba no demuestra nada, igual que una
+prueba verde no demuestra que el código esté bien.
+
+### 13.5 Y van quince
+
+El patrón no es nuevo, pero su sitio sí: **el límite entre dos capas que cada una
+prueba bien**. Lo mismo que S5 -- donde el doble del proveedor era más amable que
+el proveedor real --, aquí el dominio y el esquema estaban cada uno comprobado y
+nadie comprobaba que coincidieran.
+
+Las tres veces que esto ha pasado en M11, lo que lo destapó fue cruzar el
+límite: ejecutar contra YouTube Music real, escribir contra PostgreSQL real,
+comparar el enum con la migración.
