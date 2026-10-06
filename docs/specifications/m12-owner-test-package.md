@@ -82,8 +82,18 @@ El catálogo real está aquí:
    unos 2 segundos. Durante ese rato la app no dice nada: es el hueco conocido
    del §4.
 
-**Lo que tiene que pasar:** se abre una ventana titulada **«We found several
-versions»**.
+**Lo que tiene que pasar:** se abre una ventana, y su título depende de cuántas
+versiones haya:
+
+- con **varias**: «We found several versions».
+- con **una sola**: «We're not sure about this one», y debajo «Melora found this
+  version but it has something off».
+
+Lo normal es que salga la segunda, y no es un fallo: la mayoría de las preguntas
+no son un empate entre dos grabaciones, son **una candidata con algo flojo**. El
+prototipo solo tenía el primer texto porque daba por hecho que siempre hay
+varias; decir «varias» delante de una era mentir, y se arregló cuando el owner
+lo vio en pantalla.
 
 Mírala con calma, porque esto es lo que hay que juzgar:
 
@@ -91,8 +101,9 @@ Mírala con calma, porque esto es lo que hay que juzgar:
 |---|---|---|
 | Una o más versiones, cada una con su título | en el centro | que no salga ninguna |
 | Debajo de cada título: `artista — tipo · duración`, p. ej. `Manu Chao — Video · 3:05` | segunda línea de cada fila | que ponga «320 kbps», que era del prototipo y no se sabe hasta descargar |
+| Si YouTube Music no da la duración, el subtítulo sale **sin ella** (`Manu Chao — Video`) y una de las razones es «its length isn't known» | segunda línea | que se invente una duración |
 | Una etiqueta a la derecha que diga **High match**, **Medium match** o **Low match** | borde derecho de cada fila | **que salga un porcentaje** («98 %»): eso lo prohíbe D-33 |
-| Debajo, en gris, **por qué** Melora duda: «la duración no coincide con exactitud», «no es el audio oficial, es un vídeo» | bajo cada fila | que no salga nada: entonces «Medium» no te dice qué falla |
+| Debajo, en gris, **por qué** Melora duda: «it's a video, not the official audio», «the length doesn't match exactly» | bajo cada fila | que no salga nada —entonces «Medium» no dice qué falla— **o que salga en español**: la interfaz está en inglés, y que el servidor decidiera el idioma fue un fallo real |
 | Un botón **«None of these»** | debajo de las versiones | que no esté |
 | Un desplegable **«Show N rejected versions»**, cerrado | lo último | que no esté, o que salga abierto |
 | Un botón **«Cancel»** | abajo a la derecha | **que salgan dos** (eso lo acabas de encontrar y está arreglado) |
