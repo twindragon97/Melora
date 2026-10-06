@@ -976,7 +976,7 @@ regresar **uno** de los dos `REVOKE` seguiría pasando. Los cubre mientras tanto
 
 ---
 
-## M11 — Matching · **pendiente del APROBADO del owner**
+## M11 — Matching · **APROBADO el 2026-10-06**
 
 El corazón de la app: dado un título, unos artistas, un álbum y una duración,
 decidir **cuál** de las grabaciones de YouTube Music es ésa, o reconocer que

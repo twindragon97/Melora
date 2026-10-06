@@ -1,7 +1,7 @@
 # M11 — Owner Test Package: matching
 
 Fecha: 2026-10-04
-Estado: **mi parte EJECUTADA; pendiente la del owner y su APROBADO**
+Estado: **APROBADO el 2026-10-06**
 
 En las dos partes que pediste: los casos de infraestructura los ejecuto yo y los
 reporto; tú juzgas solo lo que se ve usando la app.
@@ -50,7 +50,16 @@ hallazgo.
 
 ---
 
-## 1.1 Qué te pido que me digas
+## 1.1 Lo que dijo
+
+Probó el 2026-10-04 y confirmó que la app seguía igual. **APROBADO el
+2026-10-06.**
+
+Encontró además sesiones desconocidas en su lista y las cerró suponiendo que
+eran mías. Lo eran -- `curl`, de la auditoría de M5b -- pero la suposición era
+el fallo: ver **D-109** y §2.3 del registro de M11.
+
+## 1.2 Qué te pedía
 
 - Si la app sigue como estaba: **APROBADO**.
 - Si algo va distinto, dime **qué** y **dónde**, aunque no estés seguro de que
