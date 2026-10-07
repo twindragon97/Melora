@@ -21,15 +21,24 @@ degradación.
 En la primera pasada, de las cinco canciones que no se resolvían solas **dos
 eran solo errores míos** y las otras tres destaparon cosas distintas. Las cinco
 duraciones estaban mal -- `With or Without You` la puse en 236 s cuando son 296,
-un minuto entero; `Clandestino` 35 s desviada, `Entre Dos Tierras` 26,
-`Lose Yourself` 4 e `Imagine` 4 --, pero corregirlas solo bajó de 5 a 3.
+un minuto entero; `Entre Dos Tierras` 26, `Lose Yourself` 4 e `Imagine` 4 --,
+pero corregirlas solo bajó de 5 a 3.
 
 Las tres que quedaron llevaron al defecto del separador de artistas invitados
 (§14.2 punto 3) y a dos casos sin diagnosticar. Decir que «las cinco eran
 errores míos» era exagerar en la dirección que me dejaba mejor, y lo
 contradecía la tabla de §14.1 de este mismo proyecto.
 
-Las cinco están corregidas con la duración del catálogo. Eso quita mi error
+**Y `Clandestino` seguía mal después de esa corrección.** La dejé en 185 s, y
+la grabación de Manu Chao dura **150**: los 185 son los de una versión de otro
+artista (`Audio Imago`), que es la que aparece dos filas más abajo en el estante
+de canciones. O sea que el objetivo describía una versión y el motor rechazaba
+la grabación buena por 35 segundos de diferencia -- haciendo exactamente lo que
+debía. Durante dos días conté ese rechazo como un fallo del motor, y encima
+apoyé en él la justificación de D-113. Corregido a 150 s, medido contra el
+álbum y contra el estante de canciones, que coinciden.
+
+Las duraciones están corregidas con la del catálogo. Eso quita mi error
 pero también quita el temblor de uno o dos segundos que tiene cualquier fuente
 real; como el umbral son 3 segundos, ese temblor no cambiaría el resultado. Lo
 que esta medición dice, entonces, es **la tasa con metadatos de origen
@@ -91,8 +100,14 @@ _PLAYLIST: tuple[tuple[str, tuple[str, ...], str, int], ...] = (
     ("Somebody That I Used to Know", ("Gotye", "Kimbra"), "Making Mirrors", 244),
     ("Bailando", ("Enrique Iglesias", "Descemer Bueno", "Gente de Zona"), "Sex and Love", 243),
     ("La Camisa Negra", ("Juanes",), "Mi Sangre", 216),
-    ("Clandestino", ("Manu Chao",), "Clandestino", 185),
-    ("Entre Dos Tierras", ("Héroes del Silencio",), "Senderos de Traición", 351),
+    # 150, no 185: los 185 son los de una versión de `Audio Imago`. Medido
+    # contra el álbum homónimo y contra el estante de canciones.
+    ("Clandestino", ("Manu Chao",), "Clandestino", 150),
+    # 369, no 351. Es la cuarta duración que sembré mal en esta tabla, y las
+    # cuatro veces conté el rechazo como un fallo del motor antes de comprobar
+    # el dato. La del álbum son 369 y el videoclip 370; 351 no es ninguna
+    # grabación real.
+    ("Entre Dos Tierras", ("Héroes del Silencio",), "Senderos de Traición", 369),
 )
 
 

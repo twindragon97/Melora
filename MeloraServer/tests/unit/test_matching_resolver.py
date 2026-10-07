@@ -406,7 +406,7 @@ async def test_la_etapa_E_rechaza_un_album_homonimo_de_otro_artista() -> None:
     tributo con el mismo nombre entra entero, y **todas** sus pistas pasan a ser
     candidatas.
     """
-    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artists=("Tribute Band",))
     proveedor = _FakeProvider(
         tracks=(),
         albums=(tributo,),
@@ -427,7 +427,7 @@ async def test_la_etapa_E_rechaza_un_album_homonimo_de_otro_artista() -> None:
 
 async def test_la_etapa_E_acepta_el_album_del_artista_correcto() -> None:
     """La contraprueba: sin ella, lo de arriba se cumpliría rechazándolo todo."""
-    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artist="Eminem")
+    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artists=("Eminem",))
     proveedor = _FakeProvider(
         tracks=(),
         albums=(bueno,),
@@ -442,7 +442,7 @@ async def test_la_etapa_E_acepta_el_album_del_artista_correcto() -> None:
 
 async def test_la_etapa_E_aplica_duracion_y_disponibilidad_a_sus_pistas() -> None:
     """Salto 2 de D-108: el baseline devuelve la primera cuyo título encaje."""
-    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artist="Eminem")
+    bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artists=("Eminem",))
     proveedor = _FakeProvider(
         tracks=(),
         albums=(bueno,),
@@ -468,7 +468,7 @@ async def test_la_etapa_E_aplica_duracion_y_disponibilidad_a_sus_pistas() -> Non
 
 async def test_la_etapa_E_es_el_ultimo_recurso_y_no_se_paga_si_no_hace_falta() -> None:
     """Cuesta dos llamadas más. Si la búsqueda normal resolvió, no se toca."""
-    proveedor = _FakeProvider(tracks=(_track(),), albums=(AlbumRef("x", "Revival", "Eminem"),))
+    proveedor = _FakeProvider(tracks=(_track(),), albums=(AlbumRef("x", "Revival", ("Eminem",)),))
 
     await resolve(_target(), proveedor)
 
@@ -482,7 +482,7 @@ async def test_el_modo_sin_verificacion_vuelve_al_comportamiento_del_baseline() 
     baseline -- pero el candidato queda **degradado** por §13.2, así que se
     pregunta en vez de asociarse solo.
     """
-    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artists=("Tribute Band",))
     proveedor = _FakeProvider(
         tracks=(),
         albums=(tributo,),
@@ -497,6 +497,33 @@ async def test_el_modo_sin_verificacion_vuelve_al_comportamiento_del_baseline() 
 
     assert resultado.state is ResolutionState.NEEDS_CHOICE
     assert resultado.alternatives[0].degradations
+
+
+async def test_la_etapa_E_rechaza_un_album_del_que_no_sabe_el_artista() -> None:
+    """La rama que se tragaba la etapa entera, ahora fijada a propósito.
+
+    Rechazar es lo correcto -- sin artista no se puede distinguir el álbum del
+    objetivo de un homónimo --, pero durante todo M11 **todos** los álbumes
+    llegaban aquí: el adaptador leía un campo que el proveedor no manda, así que
+    la lista venía siempre vacía y la etapa E no aceptaba ninguno. Ninguna
+    prueba lo vio porque todas construyen `AlbumRef` con el artista ya puesto, y
+    la de la traducción pasaba en verde con una fila inventada.
+
+    Lo encontró el owner preguntando si las búsquedas estaban bien hechas.
+    """
+    sin_artista = AlbumRef(browse_id="MPREb_s", title="Revival")
+    proveedor = _FakeProvider(
+        tracks=(),
+        albums=(sin_artista,),
+        album_detail=AlbumDetail(
+            browse_id="MPREb_s", title="Revival", tracks=(_track(),)
+        ),
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NO_CANDIDATES
+    assert "get_album" not in proveedor.calls
 
 
 # --- El modo baseline (§13) --------------------------------------------------
@@ -961,7 +988,7 @@ async def test_la_etapa_E_sin_artistas_que_comparar_no_resuelve_sola() -> None:
     Medido: un álbum de tributo homónimo resolvía solo, en banda Alta, por la vía
     que D-108 declaraba endurecida.
     """
-    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artist="Tribute Band")
+    tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artists=("Tribute Band",))
     proveedor = _FakeProvider(
         tracks=(),
         albums=(tributo,),

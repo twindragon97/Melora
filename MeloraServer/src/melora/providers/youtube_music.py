@@ -392,11 +392,26 @@ def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
     return AlbumRef(
         browse_id=browse_id,
         title=title,
-        # Singular a propósito: la búsqueda de álbumes da `artist`, una cadena,
-        # mientras que las pistas dan `artists[]`. Ver `AlbumRef`.
-        artist=_text(row.get("artist")),
+        # De `artists[]`. Aquí se leía `artist`, en singular, y **ese campo no
+        # existe**: una fila de la búsqueda de álbumes trae `artists`,
+        # `browseId`, `category`, `duration`, `isExplicit`, `playlistId`,
+        # `resultType`, `thumbnails`, `title`, `type` y `year`. El singular sí
+        # existe en la búsqueda de *artistas*, que es de donde salió la
+        # confusión.
+        #
+        # Así que `AlbumRef.artists` llegaba vacío, y con él la etapa E quedaba
+        # apagada desde M11: la verificación de D-108 descarta el álbum cuando
+        # no hay artista, de modo que **no aceptaba ninguno**. La única vía que
+        # seguía pasando era la del objetivo sin artistas, que es el caso que
+        # D-108 quería cerrar.
+        artists=_artist_names_from(row.get("artists")),
         year=_year(row.get("year")),
     )
+
+
+def _artist_names_from(raw: Any) -> tuple[str, ...]:
+    """Los nombres de `artists[]`, sin los ids que aquí nadie lee."""
+    return tuple(artist.name for artist in _artists_from(raw))
 
 
 def _artists_from(raw: Any) -> tuple[ArtistRef, ...]:

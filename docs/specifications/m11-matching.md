@@ -815,6 +815,10 @@ cualquier crédito.
 
 ### 14.4 Lo que sigue abierto, con sus nombres
 
+> **Corregido el 2026-10-07 en §15.** Las dos duraciones de abajo eran mías y
+> estaban mal, así que el diagnóstico de este apartado era falso. Se deja el
+> texto original porque la corrección sólo se entiende viéndolo.
+
 De las 30, dos no acaban bien:
 
 - **Clandestino** (Manu Chao): sobrevive una sola candidata, un vídeo sin
@@ -841,3 +845,147 @@ esto se romperá.
 Lo que la medición sí hace es convertir «no lo sé» en «3% con estas treinta»,
 que es suficiente para decidir si M12 es una ventana para casos raros o un peaje
 en cada importación. Era lo que había que saber.
+
+## 15. La etapa de álbum estaba apagada, y lo encontró una pregunta (2026-10-07)
+
+> Las referencias a «§15.x» del resto de este documento apuntan a
+> `matching-baseline.md`, no aquí. Esta sección es la decimosexta vuelta a la
+> misma lección y se numera a continuación de §14.
+
+El owner no reportó un fallo. Preguntó una cosa razonable: *"me preocupa el caso
+de Clandestino, puedes mirar como downtify realiza las busquedas quiero
+asegurarme que no estés haciendo algo mal"*. Mirar cómo busca Downtify destapó
+dos cosas, y la segunda es peor que la primera.
+
+### 15.1 El adaptador leía un campo que YouTube Music no manda
+
+Medido contra la API cruda, dos consultas distintas:
+
+```
+claves de una fila de álbum:
+  ['artists', 'browseId', 'category', 'duration', 'isExplicit',
+   'playlistId', 'resultType', 'thumbnails', 'title', 'type', 'year']
+  title='Clandestino'    artist=None  artists=[{'name': 'Manu Chao', ...}]
+  title='Back In Black'  artist=None  artists=[{'name': 'AC/DC', ...}]
+```
+
+No existe `artist`. `_album_ref_from_row` leía `row.get("artist")`, de modo que
+`AlbumRef.artist` salía **siempre vacío**.
+
+De dónde salió el singular: Downtify lee `result.get('artists')` y **fabrica él**
+la clave `artist` uniendo los nombres (`providers.py:224`,
+`'artist': ', '.join(artists)`). Leí la forma de *salida* de Downtify y la anoté
+como la forma de *entrada* de la API. El comentario del adaptador, el docstring
+de `AlbumRef` y el de `artist_set` afirmaban los tres lo mismo, y los tres
+estaban mal.
+
+### 15.2 La consecuencia: la etapa E no aceptaba ningún álbum
+
+Y aquí mi primer diagnóstico fue del revés. Le dije al owner que la verificación
+de D-108 «no podía comprobar nada» y que todo salía degradado. Él respondió
+*"espera espera, creo que ya estas alucinando"*, y tenía razón: ejecutándolo, el
+código hace lo contrario.
+
+```
+verify_album_rescue=True:   elegido=None          verificado=True
+verify_album_rescue=False:  elegido='Clandestino' verificado=False
+```
+
+`_pick_album` hace `continue` cuando el álbum no trae artista -- descarta --, así
+que con la verificación puesta, que es el valor por defecto, **la etapa E no
+aceptaba ninguno**. Estuvo apagada todo M11.
+
+Lo retorcido es el único caso que seguía pasando: con un objetivo sin artistas
+`can_verify` es falso y el álbum entra por título solo. Es decir, la ruta
+funcionaba **sólo en el caso que D-108 quería cerrar**.
+
+No fue un falso positivo, fue un falso negativo. La dirección importa: un
+agujero habría metido álbumes de tributo; esto sólo apagó un último recurso. Pero
+la diferencia la decidió la suerte, no el diseño.
+
+### 15.3 Por qué ninguna prueba lo vio, y esta vez no vale la excusa de siempre
+
+En §12.6 y §13.1 la explicación fue «el doble no ejercita la traducción». Aquí no
+sirve, porque **la prueba de la traducción existía y pasaba en verde**:
+
+```python
+"browseId": "MPREb_IInSY5QXXrW",
+"title": "(What's The Story) Morning Glory?",
+"artist": "Oasis",          # un campo que la API no manda nunca
+...
+assert album.artist == "Oasis"
+```
+
+Escribí la fila a mano, con la clave que creía, y la prueba confirmó mi creencia
+en lugar de comprobar la realidad. Una prueba cuya entrada se inventa no prueba
+la traducción: prueba que sé copiar mi propio error dos veces.
+
+La contraprueba de D-108 (`test_la_etapa_E_acepta_el_album_del_artista_correcto`)
+tampoco podía verlo: construye `AlbumRef` con el artista ya puesto, saltándose
+justo el paso roto.
+
+**La regla que sale de aquí:** la entrada de una prueba de traducción se
+**captura** del proveedor, no se escribe de memoria. Queda fijada con una
+regresión que pone la fila real, otra con varios artistas, y una tercera que
+falla si alguien vuelve a leer el singular. Comprobado por mutación: cambiar la
+clave de vuelta a `artist` pone dos pruebas en rojo.
+
+### 15.4 Y van dieciséis
+
+Quince veces lo mismo, y la dieciséis añade un matiz nuevo. Las anteriores eran
+«el código no hace lo que dice el comentario». Esta es **«el dato de prueba no es
+el dato real»**, y es más difícil de ver porque la batería está verde.
+
+Es el mismo error que las cuatro duraciones mal sembradas de §15.5. En los dos
+casos inventé el dato de entrada y luego interpreté el resultado como un fallo
+del motor. El motor estaba bien las cuatro veces.
+
+### 15.5 Cuatro duraciones mías, y el motor tenía razón las cuatro
+
+`Clandestino` no fallaba por el orden de relevancia ni por nada del motor:
+
+| | sembrado | real | qué es el número sembrado |
+|---|---|---|---|
+| Clandestino | 185 | **150** | la versión de `Audio Imago`, otro artista |
+| Entre Dos Tierras | 351 | **369** | ninguna grabación real |
+
+Las dos medidas contra el álbum y contra el estante de canciones, que coinciden.
+Los 185 s eran los de una **versión ajena**, así que el objetivo describía una
+grabación que no era la buscada y el motor rechazaba la correcta por 35 segundos
+de diferencia. Haciendo exactamente lo que debe.
+
+Con las dos corregidas, y la etapa E viva por primera vez:
+
+| | resuelta sola | pregunta | no encontrada |
+|---|---|---|---|
+| §14.1, última fila | 28 (93%) | 1 (3%) | 1 (3%) |
+| con las dos duraciones corregidas | **29 (96%)** | **1 (3%)** | 0 |
+
+La única pregunta que queda está **justificada**: ofrece `TyA-oz7lSrc`, Manu Chao,
+149 s, con 95 de 100, y pregunta porque es un videoclip y no el audio oficial.
+Encuentra la grabación correcta y duda de la etiqueta, que es el comportamiento
+pedido.
+
+### 15.6 Lo que esto destapó, y es una decisión del owner
+
+Investigando esa última pregunta apareció algo que **no se ha tocado**. La
+grabación perfecta -- `b4tTvUmxdeE`, Manu Chao, 150 s, audio oficial -- es la
+**primera** fila del estante de canciones... pero sólo si la consulta es
+`"Clandestino Manu Chao"`. Con la del baseline, `"Manu Chao Clandestino"`,
+no aparece en las veinte primeras y la primera fila es *Me Gustas Tu*, otra
+canción:
+
+```
+'Manu Chao Clandestino'  -> songs[0] = 'Me Gustas Tu'       (otra canción)
+'Clandestino Manu Chao'  -> songs[0] = 'Clandestino' 150 s ATV  (la buena)
+```
+
+§3.1 pone los artistas primero porque es lo que hace Downtify, y está copiado
+fielmente: `query = f'{artists_q} {title}'` (`providers.py:854`). O sea que el
+3% restante es heredado del buscador, no nuestro.
+
+Invertir el orden resolvería este caso. **No se cambia**, porque D-60 prohíbe
+tocar el comportamiento base sin datos, y un caso no son datos: cambiar la
+consulta cambia qué devuelve el buscador para las treinta, y para las otras
+veintinueve lo que hay ahora funciona. Queda como **D-114**, con el dato medido,
+para decidirlo con corpus en la calibración.

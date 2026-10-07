@@ -568,11 +568,16 @@ def _pick_album(
         if strict(album.title) != wanted:
             continue
         if can_verify:
-            if album.artist is None:
+            if not album.artists:
                 # Sin artista no se acepta por título solo: es justo el dato
                 # que decide si este álbum es el del objetivo.
+                #
+                # Esta rama se tragaba **todos** los álbumes, porque el
+                # adaptador leía un campo que el proveedor no manda y la lista
+                # llegaba siempre vacía. Nada lo vio: la prueba de traducción
+                # existía y pasaba en verde con una fila escrita a mano.
                 continue
-            if not (target_artists & artist_set(album.artist)):
+            if not (target_artists & artist_set(album.artists)):
                 continue
         return (album, can_verify)
     return (None, can_verify)

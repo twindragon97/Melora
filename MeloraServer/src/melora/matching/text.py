@@ -335,9 +335,10 @@ def split_artists(value: str) -> list[str]:
 def artist_set(names: object) -> frozenset[str]:
     """El conjunto de artistas normalizados de un objetivo o un candidato.
 
-    Acepta una cadena o un iterable de cadenas, porque el proveedor da las dos
-    formas: la búsqueda de álbumes devuelve `artist` (cadena) y las pistas
-    `artists[]`.
+    Acepta una cadena o un iterable de cadenas. Las dos formas se usan: un
+    objetivo trae `artists[]` y un álbum o un candidato también, pero un nombre
+    suelto -- «A, B» en un solo campo de texto -- se puede pasar tal cual y se
+    parte por `_granularities`.
     """
     if names is None:
         return frozenset()

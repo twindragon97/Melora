@@ -1179,11 +1179,72 @@ eran de ese tipo.
 
 ### Pendiente, dicho para que no parezca olvido
 
-- **D-112**, aprobada y aplazada: pedir la duración que el estante del *Top
-  result* nunca da. Es la causa de que `Clandestino` siga preguntando.
+- ~~**D-112**, aprobada y aplazada: pedir la duración que el estante del *Top
+  result* nunca da. Es la causa de que `Clandestino` siga preguntando.~~
+  **Implementada el 2026-10-07.** Y la segunda frase era falsa: `Clandestino`
+  preguntaba porque sembré su duración mal. Ver el apartado Post-M12.
 - **No hay bandeja de pendientes** (D-110 punto 2): si se cierra la ventana sin
   elegir, nada recuerda que la pista sigue sin resolver.
 - **Los expedientes no se purgan.** Cada identificación escribe uno, también
   cuando falla, y la aplicación no puede borrarlos a propósito (`0012`). Hace
   falta una función de purga.
 - **Elegir no descarga**: confirma la identidad y ahí se para. Eso es M13.
+
+## Post-M12 — La etapa de álbum estaba apagada (2026-10-07)
+
+No es un milestone. Es un arreglo posterior a M12 que vino de una pregunta del
+owner -- *"quiero asegurarme que no estés haciendo algo mal"* --, no de un gate
+ni de una prueba. Detalle completo en `m11-matching.md` §15.
+
+**El fallo.** El adaptador de YouTube Music leía `row["artist"]` en la búsqueda
+de álbumes, y ese campo no existe: la API manda `artists[]`. Así que
+`AlbumRef.artist` llegaba siempre vacío y la verificación de D-108 **descartaba
+todos los álbumes**. La etapa E estuvo apagada durante todo M11. Único caso que
+seguía pasando: el objetivo sin artistas, que es justo el que D-108 cerraba.
+
+**De dónde salió.** Downtify lee `artists[]` y fabrica él una clave `artist`
+uniendo los nombres. Copié la forma de su salida creyendo que era la de la API.
+
+**Y mi primer diagnóstico fue del revés.** Le dije al owner que la verificación
+quedaba sin poder comprobar nada y que todo salía degradado. Respondió *"espera
+espera, creo que ya estas alucinando"* y tenía razón: el código descarta, no
+acepta. Lo que yo contaba como agujero era un falso negativo. La diferencia la
+decidió la suerte.
+
+### Lo que esto enseña, y van veinticinco
+
+Las veinticuatro anteriores eran «el código no hace lo que dice el comentario».
+Esta es nueva: **el dato de prueba no era el dato real**, y por eso la batería
+estaba verde.
+
+La prueba de la traducción **existía y pasaba**, con una fila escrita a mano que
+incluía `"artist": "Oasis"`, un campo que la API no manda nunca. Confirmaba mi
+creencia en vez de comprobar la realidad. No vale la excusa de §12.6 y §13.1 --
+«el doble no ejercita la traducción» --: aquí sí la ejercitaba, con una entrada
+inventada.
+
+Y es el mismo error que las cuatro duraciones mal sembradas: `Clandestino` a 185
+cuando son 150 (los 185 son los de una versión de otro artista) y `Entre Dos
+Tierras` a 351 cuando son 369. Las cuatro veces inventé el dato de entrada y
+luego leí el rechazo como un fallo del motor. **El motor tenía razón las cuatro
+veces.**
+
+Regla que queda: la entrada de una prueba de traducción se **captura** del
+proveedor, no se escribe de memoria.
+
+### Estado
+
+- Adaptador corregido; `AlbumRef.artist` pasa a ser `artists: tuple[str, ...]`,
+  que es la forma que manda el proveedor, y desaparece la asimetría que causó el
+  error.
+- Tres comentarios falsos corregidos (`AlbumRef`, `artist_set`, el adaptador) y
+  el fixture inventado sustituido por la fila real.
+- Tres regresiones nuevas, verificadas por mutación: volver a leer el singular
+  pone dos en rojo.
+- Duraciones corregidas en `measure_ask_rate.py`. Tasa medida: **29 de 30 (96%)
+  resuelven solas, 1 pregunta (3%), 0 no encontradas**, con la etapa E viva por
+  primera vez. La pregunta que queda está justificada: encuentra la grabación
+  correcta y duda porque es un videoclip y no el audio oficial.
+- 698 unitarias + 3 skip y 558 de integración, ejecutadas y en verde.
+- **D-114 abierta** (no bloqueante): el orden de las palabras en la consulta
+  decide si la grabación correcta aparece. No se toca sin corpus (D-60).

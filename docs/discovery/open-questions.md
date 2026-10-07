@@ -1557,6 +1557,37 @@ la regla del owner es no tocar el comportamiento base sin datos que lo
 justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
 corte --, pero uno solo.
 
+#### D-114 · El orden de las palabras en la consulta (**abierta** desde el 2026-10-07, no bloqueante)
+
+**Recomendación: no tocarlo hoy.** Queda para la calibración, cuando haya
+corpus.
+
+§3.1 construye la consulta como *artistas + título*, copiando a Downtify
+(`query = f'{artists_q} {title}'`). Medido el 2026-10-07, ese orden decide si la
+grabación correcta aparece o no:
+
+```
+'Manu Chao Clandestino'  -> songs[0] = 'Me Gustas Tu'          (otra canción)
+'Clandestino Manu Chao'  -> songs[0] = 'Clandestino' 150 s ATV (la buena)
+```
+
+Con el orden del baseline, la grabación perfecta -- audio oficial, duración
+exacta -- **no está entre las veinte primeras filas**. Invirtiéndolo es la
+primera. Es la causa de la única pregunta que sigue abriéndose en las 30 de
+`measure_ask_rate.py`.
+
+**Por qué no se cambia por iniciativa propia.** D-60 prohíbe tocar el
+comportamiento base sin datos, y un caso no son datos: la consulta decide qué
+devuelve el buscador para **las treinta**, y para las otras veintinueve lo que
+hay ahora resuelve sola. Cambiarlo para arreglar una podría romper varias, y no
+hay forma de saberlo con treinta canciones elegidas por mí.
+
+Lo que haría falta para decidirlo: medir las dos formas sobre un corpus de
+verdad y comparar. Es trabajo de la calibración de `matching-baseline.md` §15.
+
+**Si el owner prefiere probarlo ya**, el cambio es una línea en `_query()` y se
+puede medir con el script en los dos sentidos antes de quedárselo.
+
 #### D-113 · Los límites de búsqueda suben, y no cambia nada medible (**resuelta el 2026-10-07**)
 
 El owner decidió subirlos: primera consulta de 5 a 10, siguientes de 10 a 20.
@@ -1575,6 +1606,18 @@ filtro de artista las rechaza una por una, correctamente.
 Se mantienen subidos de todos modos -- decisión del owner, y no cuestan ni
 una petición más porque el límite es un parámetro de la misma llamada --,
 pero sin atribuirles una mejora que no se ha medido.
+
+> **Corregido el 2026-10-07.** La decisión no cambia, pero el diagnóstico de
+> arriba seguía siendo incompleto. `Clandestino` no fallaba por el corte de
+> diez **ni** por el filtro de artista: la duración que yo había sembrado eran
+> 185 s y la grabación de Manu Chao dura **150** -- los 185 son los de una
+> versión de `Audio Imago` --, así que el objetivo describía otra grabación. Con
+> la duración correcta se resuelve, y lo único que seguía estorbando era el
+> orden de las palabras en la consulta, que es **D-114**. Detalle en
+> `m11-matching.md` §15.5 y §15.6.
+>
+> Los límites se quedan subidos por la decisión del owner y porque no cuestan
+> nada, no porque se haya medido una mejora. Eso sigue siendo cierto.
 
 #### El caso de prueba de M12 cambia, y el motivo es el que importa
 

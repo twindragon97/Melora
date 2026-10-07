@@ -122,12 +122,18 @@ class MatchingSettings:
     #: primera consulta, 10 en las siguientes y 20 al buscar álbumes; los dos
     #: primeros están **subidos a propósito** [MEL].
     #:
-    #: El motivo es un dato, no una corazonada: medido el 2026-10-07, la
-    #: grabación correcta de `Clandestino` -- 185 s, álbum homónimo -- dejó de
-    #: salir entre las diez primeras filas del estante de canciones, que el día
-    #: anterior ocupaba la cuarta posición. El orden de relevancia de YouTube
-    #: Music cambia sin avisar, y con el corte en diez la pista correcta
-    #: simplemente no se veía.
+    #: **La justificación original era falsa, y conviene dejarlo escrito.** Dije
+    #: que la grabación correcta de `Clandestino` había dejado de salir entre
+    #: las diez primeras filas. No era eso: la puse en 185 s y dura 150 -- los
+    #: 185 son los de una versión de otro artista --, así que la fila correcta
+    #: sí estaba ahí y se rechazaba por duración. Subir el límite no arregló
+    #: nada, y medirlo después confirmó que **no cambió la tasa**. El dato que
+    #: lo sostiene, entonces, es sólo este: el orden de relevancia de YouTube
+    #: Music cambia sin avisar, de un día para otro, y un corte en diez filas
+    #: deja menos margen para ese movimiento que un corte en veinte.
+    #:
+    #: Se quedan subidos porque es la decisión del owner (D-113) y porque el
+    #: coste es nulo, no porque se haya medido una mejora.
     #:
     #: **Subirlos no cuesta una petición más**: el límite es un parámetro de la
     #: misma llamada. Lo que cuesta es puntuar más filas, que es trabajo local.

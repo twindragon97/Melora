@@ -89,18 +89,22 @@ class CandidateTrack:
 class AlbumRef:
     """Un álbum en los resultados de búsqueda, antes de pedir su contenido.
 
-    `artist` es una cadena y no una lista porque es lo que da la búsqueda de
-    álbumes; las pistas sí traen `artists[]`. La asimetría es del proveedor y se
-    deja visible en vez de inventar una lista de un elemento que aparente más
-    estructura de la que hay.
+    `artists` es justo el dato que la etapa E del baseline **nunca mira**
+    (D-108): acepta el álbum comparando solo el título, de modo que un homónimo
+    de otro artista -- un tributo, una banda sonora, un disco de versiones --
+    entra entero.
 
-    Ese `artist` es justo el dato que la etapa E del baseline **nunca mira**
-    (D-108): acepta el álbum comparando solo el título.
+    Es una lista, igual que en las pistas, porque es lo que manda el proveedor.
+    Antes era `artist`, una cadena, y el campo venía **siempre vacío**: la
+    búsqueda de álbumes no devuelve ningún `artist` singular. Se guardan solo
+    los nombres y no `ArtistRef` porque el id de proveedor de un artista de
+    álbum no tiene ningún consumidor, y ADR-0001 fija que en el matching no
+    decide nada.
     """
 
     browse_id: str
     title: str
-    artist: str | None = None
+    artists: tuple[str, ...] = ()
     year: int | None = None
 
 

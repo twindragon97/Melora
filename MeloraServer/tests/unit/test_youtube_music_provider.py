@@ -239,13 +239,24 @@ async def test_un_album_que_el_proveedor_no_conoce_es_none_y_no_un_fallo() -> No
 
 
 async def test_la_busqueda_de_albumes_conserva_el_artista_que_la_etapa_E_ignoraba() -> None:
-    """Ese `artist` es el dato que D-108 empieza a mirar."""
+    """Ese artista es el dato que D-108 empieza a mirar.
+
+    **La fila es la de verdad**, con las claves que devuelve `ytmusicapi` y en
+    su forma: `artists`, una lista de `{name, id}`. Esta prueba ya existía y
+    pasaba en verde escribiendo `"artist": "Oasis"`, un campo que la búsqueda de
+    álbumes no manda nunca, de modo que confirmaba la traducción equivocada en
+    vez de descubrirla. Si se vuelve a tocar, se captura la fila del proveedor;
+    no se inventa.
+    """
     client = _FakeClient(
         search_result=[
             {
                 "browseId": "MPREb_IInSY5QXXrW",
                 "title": "(What's The Story) Morning Glory?",
-                "artist": "Oasis",
+                "artists": [{"name": "Oasis", "id": "UCFhFyS9JZ2r2a1nwMq946mA"}],
+                "category": "Albums",
+                "resultType": "album",
+                "type": "Album",
                 "year": "1995",
             }
         ]
@@ -255,8 +266,55 @@ async def test_la_busqueda_de_albumes_conserva_el_artista_que_la_etapa_E_ignorab
     (album,) = await provider.search_albums("oasis morning glory", limit=20)
 
     assert album.browse_id == "MPREb_IInSY5QXXrW"
-    assert album.artist == "Oasis"
+    assert album.artists == ("Oasis",)
     assert album.year == 1995
+
+
+async def test_un_album_con_varios_artistas_los_conserva_todos() -> None:
+    """Y por eso el campo es una lista: la fila del proveedor trae varios."""
+    client = _FakeClient(
+        search_result=[
+            {
+                "browseId": "MPREb_v",
+                "title": "Watch The Throne",
+                "artists": [
+                    {"name": "JAY-Z", "id": "UCV6W0eVtsXT1dxZK0kRhNDg"},
+                    {"name": "Kanye West", "id": "UCRY5dCLnNHuZjMImLnHIVJA"},
+                ],
+            }
+        ]
+    )
+    provider = YouTubeMusicCatalogProvider(client)
+
+    (album,) = await provider.search_albums("watch the throne", limit=20)
+
+    assert album.artists == ("JAY-Z", "Kanye West")
+
+
+async def test_el_artist_singular_de_una_fila_de_album_no_se_lee() -> None:
+    """La regresión del campo que no existe.
+
+    Es la prueba que faltaba. Si alguien vuelve a leer `artist` en singular,
+    esto se pone rojo: la fila lo trae puesto a un valor imposible y la lista
+    vacía, así que leer el singular daría un artista y leer la lista no da
+    ninguno. Sin esto, el error era invisible -- la etapa E quedó apagada
+    durante todo M11 y ninguna prueba se enteró.
+    """
+    client = _FakeClient(
+        search_result=[
+            {
+                "browseId": "MPREb_w",
+                "title": "Clandestino",
+                "artist": "no deberia leerse",
+                "artists": [],
+            }
+        ]
+    )
+    provider = YouTubeMusicCatalogProvider(client)
+
+    (album,) = await provider.search_albums("clandestino", limit=20)
+
+    assert album.artists == ()
 
 
 # --- Los fallos: la parte que de verdad importa ------------------------------
