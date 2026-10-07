@@ -118,10 +118,27 @@ class MatchingSettings:
     #: mejores»; se guardan 5 y M12 decide cuántos enseña.
     keep_candidates: int = 5
 
-    #: Límites de las etapas de búsqueda (§3.2). Los del baseline: 5 en la
-    #: primera consulta, 10 en las siguientes, 20 al buscar álbumes.
-    search_limit_primary: int = 5
-    search_limit_fallback: int = 10
+    #: Límites de las etapas de búsqueda (§3.2). El baseline usa 5 en la
+    #: primera consulta, 10 en las siguientes y 20 al buscar álbumes; los dos
+    #: primeros están **subidos a propósito** [MEL].
+    #:
+    #: El motivo es un dato, no una corazonada: medido el 2026-10-07, la
+    #: grabación correcta de `Clandestino` -- 185 s, álbum homónimo -- dejó de
+    #: salir entre las diez primeras filas del estante de canciones, que el día
+    #: anterior ocupaba la cuarta posición. El orden de relevancia de YouTube
+    #: Music cambia sin avisar, y con el corte en diez la pista correcta
+    #: simplemente no se veía.
+    #:
+    #: **Subirlos no cuesta una petición más**: el límite es un parámetro de la
+    #: misma llamada. Lo que cuesta es puntuar más filas, que es trabajo local.
+    #: El adaptador además recorta a 100 (`_MAX_ROWS`), así que un valor
+    #: desmedido no puede convertirse en una respuesta desmedida.
+    #:
+    #: Son configurables por la invariante 5, igual que los demás umbrales
+    #: elegidos sin corpus. No lo eran, que es el mismo hueco que la revisión de
+    #: M11 encontró con los pesos (CR-4).
+    search_limit_primary: int = 10
+    search_limit_fallback: int = 20
     search_limit_albums: int = 20
 
     #: §13.2: sin segundo candidato a menos de esto con etiqueta sustantiva

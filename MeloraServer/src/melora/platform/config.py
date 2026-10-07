@@ -672,6 +672,11 @@ def load_keyring_settings() -> KeyringSettings:
 MATCHING_DURATION_TOLERATED_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_TOLERATED_SECONDS"
 MATCHING_BAND_HIGH_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_HIGH_MIN"
 MATCHING_BAND_MEDIUM_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_MEDIUM_MIN"
+MATCHING_SEARCH_LIMIT_PRIMARY_ENV = f"{_ENV_PREFIX}MATCHING_SEARCH_LIMIT_PRIMARY"
+MATCHING_SEARCH_LIMIT_FALLBACK_ENV = (
+    f"{_ENV_PREFIX}MATCHING_SEARCH_LIMIT_FALLBACK"
+)
+MATCHING_SEARCH_LIMIT_ALBUMS_ENV = f"{_ENV_PREFIX}MATCHING_SEARCH_LIMIT_ALBUMS"
 MATCHING_KEEP_CANDIDATES_ENV = f"{_ENV_PREFIX}MATCHING_KEEP_CANDIDATES"
 # Los dos interruptores de marcha atrás (§13, D-60): sin ellos, el día que haya
 # corpus no habría con qué comparar.
@@ -844,6 +849,34 @@ def load_matching_settings() -> "MatchingSettings":
         keep_candidates=parse_int_env(
             MATCHING_KEEP_CANDIDATES_ENV,
             _optional(MATCHING_KEEP_CANDIDATES_ENV, str(defaults.keep_candidates)),
+            minimum=1,
+        ),
+        # Invariante 5: los límites de búsqueda también se ajustan sin tocar
+        # código. `minimum=1` porque un cero no es «sin límite», es «no busques»,
+        # y eso apagaría la etapa en silencio -- el mismo tipo de interruptor
+        # que M11-8 y S2.
+        search_limit_primary=parse_int_env(
+            MATCHING_SEARCH_LIMIT_PRIMARY_ENV,
+            _optional(
+                MATCHING_SEARCH_LIMIT_PRIMARY_ENV,
+                str(defaults.search_limit_primary),
+            ),
+            minimum=1,
+        ),
+        search_limit_fallback=parse_int_env(
+            MATCHING_SEARCH_LIMIT_FALLBACK_ENV,
+            _optional(
+                MATCHING_SEARCH_LIMIT_FALLBACK_ENV,
+                str(defaults.search_limit_fallback),
+            ),
+            minimum=1,
+        ),
+        search_limit_albums=parse_int_env(
+            MATCHING_SEARCH_LIMIT_ALBUMS_ENV,
+            _optional(
+                MATCHING_SEARCH_LIMIT_ALBUMS_ENV,
+                str(defaults.search_limit_albums),
+            ),
             minimum=1,
         ),
         baseline_mode=baseline_mode,

@@ -25,14 +25,24 @@ el resultado de cada una contra YouTube Music real
 
 - `Bohemian Rhapsody` resuelve **sola**, en banda Alta, 100 de 100. Es el camino
   normal: 28 de 30 canciones acaban así.
-- `Clandestino` **pregunta**: fue 1 de las 30 que lo hizo. Es la única forma
-  fiable de que la hoja de M12 se abra.
+- `Thunderstruck` **pregunta siempre**, porque su duracion va **10 segundos
+  desviada a proposito** (302 frente a los 292 reales): pasa el filtro duro,
+  cuyo limite son 15 s, y degrada por «la duracion no coincide con exactitud»,
+  asi que nunca alcanza banda Alta.
+
+  El caso anterior era `Clandestino`, elegido porque era la unica de las 30 que
+  preguntaba. Dejo de hacerlo en cuanto YouTube Music reordeno sus resultados
+  --y de hecho su grabacion de estudio ya no aparece ni entre las 30 primeras
+  filas--, asi que la ventana ya no se abria. **Un caso de prueba que depende
+  del orden de relevancia de un tercero no se puede repetir.** Este depende
+  solo de un numero nuestro.
 - `Esta Canción No Existe...` no se encuentra, para ver el caso en que Melora
   dice que no en vez de inventarse algo.
 
-Si YouTube Music cambia su orden de relevancia, `Clandestino` puede dejar de
-preguntar. No es un fallo del script: es la razón por la que estos resultados
-nunca se afirman en una prueba automática.
+`Bohemian Rhapsody` si puede dejar de resolverse sola si YouTube Music reordena
+sus resultados. No es un fallo del script: es la razon por la que estos
+resultados nunca se afirman en una prueba automatica, y por la que el caso que
+**tiene** que preguntar no depende de ellos.
 """
 
 from __future__ import annotations
@@ -72,11 +82,21 @@ _TRACKS: tuple[RealTrack, ...] = (
         porque="resuelve sola, banda Alta: el camino normal",
     ),
     RealTrack(
-        artist="Manu Chao",
-        album="Clandestino",
-        title="Clandestino",
-        duration_s=185,
-        porque="PREGUNTA: la unica forma fiable de abrir la hoja de M12",
+        artist="AC/DC",
+        album="The Razors Edge",
+        title="Thunderstruck",
+        # **Diez segundos desviados a proposito.** La grabacion real dura 292;
+        # con 302 pasa el filtro duro -- el limite son 15 s -- pero degrada por
+        # «la duracion no coincide con exactitud», asi que nunca llega a banda
+        # Alta y **siempre** pregunta.
+        #
+        # La desviacion esta en **nuestros** datos y no en el orden de YouTube
+        # Music, que es justo el punto: el caso anterior era `Clandestino`, y
+        # dejo de abrir la ventana en cuanto YouTube Music reordeno sus
+        # resultados. Un caso de prueba que depende de un tercero no se puede
+        # repetir, y uno que no se puede repetir no sirve para verificar nada.
+        duration_s=302,
+        porque="PREGUNTA siempre: 10 s desviados a proposito (real 292)",
     ),
     RealTrack(
         artist="Artista Que No Existe 98765",

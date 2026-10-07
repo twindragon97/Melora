@@ -119,6 +119,9 @@ services:
       MELORA_MATCHING_BAND_HIGH_MIN: ${MELORA_MATCHING_BAND_HIGH_MIN:-}
       MELORA_MATCHING_BAND_MEDIUM_MIN: ${MELORA_MATCHING_BAND_MEDIUM_MIN:-}
       MELORA_MATCHING_KEEP_CANDIDATES: ${MELORA_MATCHING_KEEP_CANDIDATES:-}
+      MELORA_MATCHING_SEARCH_LIMIT_PRIMARY: ${MELORA_MATCHING_SEARCH_LIMIT_PRIMARY:-}
+      MELORA_MATCHING_SEARCH_LIMIT_FALLBACK: ${MELORA_MATCHING_SEARCH_LIMIT_FALLBACK:-}
+      MELORA_MATCHING_SEARCH_LIMIT_ALBUMS: ${MELORA_MATCHING_SEARCH_LIMIT_ALBUMS:-}
       # Los que faltaban (CR-4): la invariante 5 y el plan de M11 listan los
       # **pesos del score** y la excepción del umbral de duración entre lo que
       # tiene que ser configuración, y no lo eran. Calibrarlos cuando llegue el

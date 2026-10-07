@@ -1557,9 +1557,36 @@ la regla del owner es no tocar el comportamiento base sin datos que lo
 justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
 corte --, pero uno solo.
 
-**Pendiente de decisión del owner.** Y mientras tanto, `Clandestino` ya no
-sirve como caso de prueba para abrir la ventana de M12: el paquete necesita
-otra canción, o el cambio de límites.
+#### D-113 · Los límites de búsqueda suben, y no cambia nada medible (**resuelta el 2026-10-07**)
+
+El owner decidió subirlos: primera consulta de 5 a 10, siguientes de 10 a 20.
+Y se vuelven **configurables**, que es lo que la invariante 5 pide para
+cualquier umbral elegido sin datos; no lo eran, el mismo hueco que la
+revisión de M11 encontró con los pesos (CR-4).
+
+**La medición no muestra ningún cambio**: 28 resueltas solas, 0 preguntas y
+2 no encontradas, antes y después. Queda escrito así porque la hipótesis era
+otra y resultó falsa: se creía que la grabación correcta de `Clandestino`
+estaba justo por debajo del corte de diez. No está. Pidiendo **treinta** filas
+no aparece: lo que el estante de canciones devuelve para esa consulta son
+versiones, demos y remezclas de **otros artistas** que se llaman igual, y el
+filtro de artista las rechaza una por una, correctamente.
+
+Se mantienen subidos de todos modos -- decisión del owner, y no cuestan ni
+una petición más porque el límite es un parámetro de la misma llamada --,
+pero sin atribuirles una mejora que no se ha medido.
+
+#### El caso de prueba de M12 cambia, y el motivo es el que importa
+
+`Clandestino` dejó de abrir la ventana, así que ya no sirve para verificar
+M12. Lo sustituye **`Thunderstruck` de AC/DC con la duración 10 segundos
+desviada a propósito** -- 302 frente a los 292 reales --: pasa el filtro duro,
+cuyo límite son 15 s, y degrada por exactitud, así que **siempre** pregunta.
+
+La diferencia no es de comodidad. El caso anterior dependía del orden de
+relevancia de YouTube Music y dejó de funcionar en un día; éste depende de un
+número nuestro. **Un caso de prueba que depende de un tercero no se puede
+repetir, y uno que no se puede repetir no verifica nada.**
 ### D-111 · El álbum ordena, no bloquea (**resuelta el 2026-10-06**)
 
 Nace de una pregunta del owner sobre M12: *"si le doy a descargar una playlist

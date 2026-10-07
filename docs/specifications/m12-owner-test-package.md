@@ -29,9 +29,21 @@ elegidas **por lo que hacen**, medido contra YouTube Music real:
 
 | Pista | Qué debería pasar |
 |---|---|
-| **Clandestino** — Manu Chao | **te pregunta**: es la que abre la ventana |
+| **Thunderstruck** — AC/DC | **te pregunta siempre**: es la que abre la ventana |
 | **Bohemian Rhapsody** — Queen | se identifica sola, sin preguntarte |
 | *Esta Canción No Existe…* | dice que no, en vez de inventarse algo |
+
+> **Por qué `Thunderstruck` pregunta siempre.** Su duración en el catálogo va
+> **10 segundos desviada a propósito** — 302 en vez de los 292 reales. Pasa el
+> filtro duro, cuyo límite son 15 s, pero degrada por «la duración no coincide
+> con exactitud», así que nunca alcanza banda Alta.
+>
+> El caso anterior era `Clandestino`, elegido porque era la única de 30 que
+> preguntaba de verdad. Dejó de hacerlo en cuanto YouTube Music reordenó sus
+> resultados: hoy su grabación de estudio no aparece ni entre las 30 primeras
+> filas. **Un caso de prueba que depende del orden de relevancia de un tercero
+> no se puede repetir**, y uno que no se puede repetir no verifica nada. Éste
+> depende solo de un número nuestro.
 
 Van marcadas como filas de demo, así que el reset de la semilla se las lleva
 cuando quieras. Ya están puestas en tu instancia y verificadas contra el
@@ -61,7 +73,7 @@ El catálogo real está aquí:
 2. Arriba, el botón **«Catalogue»** («Browse everything on this server»).
 3. Sale la lista de artistas **de tu servidor**. Deberías ver seis: los cuatro
    inventados de la demo —*Nebula Choir*, *Midnight Ferris*, *Coral Static*,
-   *Iron Larkspur*— y los tres que añadí para esta prueba: **Manu Chao**,
+   *Iron Larkspur*— y los tres que añadí para esta prueba: **AC/DC**,
    **Queen** y *Artista Que No Existe 98765*.
 
 > Si solo ves cuatro, dímelo: significa que el script de las pistas de prueba no
@@ -73,9 +85,9 @@ El catálogo real está aquí:
 
 **Esto es lo que M12 construye.** Los pasos:
 
-1. En la lista de artistas, pulsa **Manu Chao**.
-2. Pulsa su álbum **Clandestino**.
-3. En la lista de canciones, busca **Clandestino** y pulsa su botón
+1. En la lista de artistas, pulsa **AC/DC**.
+2. Pulsa su álbum **The Razors Edge**.
+3. En la lista de canciones, busca **Thunderstruck** y pulsa su botón
    **Download**.
 4. Sale una confirmación: *«Download this track?»*. Pulsa **Download**.
 5. **Espera unos segundos.** Melora está preguntando a YouTube Music; medido,
@@ -100,8 +112,8 @@ Mírala con calma, porque esto es lo que hay que juzgar:
 | Qué | Dónde | Qué sería un fallo |
 |---|---|---|
 | Una o más versiones, cada una con su título | en el centro | que no salga ninguna |
-| Debajo de cada título: `artista — tipo · duración`, p. ej. `Manu Chao — Video · 3:05` | segunda línea de cada fila | que ponga «320 kbps», que era del prototipo y no se sabe hasta descargar |
-| Si YouTube Music no da la duración, el subtítulo sale **sin ella** (`Manu Chao — Video`) y una de las razones es «its length isn't known» | segunda línea | que se invente una duración |
+| Debajo de cada título: `artista — tipo · duración`, p. ej. `AC/DC — Official Audio · 4:52` | segunda línea de cada fila | que ponga «320 kbps», que era del prototipo y no se sabe hasta descargar |
+| Si YouTube Music no da la duración, el subtítulo sale **sin ella** (`AC/DC — Video`) y una de las razones es «its length isn't known» | segunda línea | que se invente una duración |
 | Una etiqueta a la derecha que diga **High match**, **Medium match** o **Low match** | borde derecho de cada fila | **que salga un porcentaje** («98 %»): eso lo prohíbe D-33 |
 | Debajo, en gris, **por qué** Melora duda: «it's a video, not the official audio», «the length doesn't match exactly» | bajo cada fila | que no salga nada —entonces «Medium» no dice qué falla— **o que salga en español**: la interfaz está en inglés, y que el servidor decidiera el idioma fue un fallo real |
 | Un botón **«None of these»** | debajo de las versiones | que no esté |
@@ -119,10 +131,9 @@ Mírala con calma, porque esto es lo que hay que juzgar:
 **Lo que tiene que pasar:** la ventana se cierra y sale un aviso abajo diciendo
 que se eligió la versión.
 
-> **Si en el paso 5 no se abre ninguna ventana** y en su lugar sale un aviso que
-> dice que la identificó sola: no es un fallo tuyo ni mío. YouTube Music cambia
-> su orden de relevancia sin avisar, y *Clandestino* estaba justo en el límite
-> cuando lo medí. Dímelo y busco otra canción que pregunte.
+> **Si en el paso 5 no se abre ninguna ventana**, eso sí es un fallo: la
+> desviación de 10 segundos está en nuestro catálogo, no en YouTube Music, así
+> que esta canción tiene que preguntar siempre. Dímelo.
 
 ---
 
