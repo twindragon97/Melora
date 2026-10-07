@@ -56,12 +56,18 @@ class _FakeProvider:
     def __init__(self, tracks: tuple[CandidateTrack, ...]) -> None:
         self._tracks = tracks
         self.searches = 0
+        self.duration_lookups: list[str] = []
 
     async def search_tracks(
         self, query: str, *, limit: int, kind: SearchKind = SearchKind.SONGS
     ) -> tuple[CandidateTrack, ...]:
         self.searches += 1
         return self._tracks[:limit] if kind is SearchKind.SONGS else ()
+
+    async def duration_of(self, video_id: str) -> int | None:
+        """D-112: aqui nunca se sabe, que es el caso que importa probar."""
+        self.duration_lookups.append(video_id)
+        return None
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         return ()

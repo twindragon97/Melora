@@ -47,6 +47,7 @@ class _FakeProvider:
         albums: tuple[AlbumRef, ...] = (),
         album_detail: AlbumDetail | None = None,
         raises: Exception | None = None,
+        durations: dict[str, int | None] | None = None,
     ) -> None:
         self._tracks = tracks
         # Qué devuelve cada estante. Sin esto el doble no podía ejercitar la
@@ -57,6 +58,9 @@ class _FakeProvider:
         self._album_detail = album_detail
         self._raises = raises
         self.calls: list[str] = []
+        #: D-112: lo que `duration_of` devuelve, por video, y a quien se le pidio.
+        self.durations: dict[str, int | None] = dict(durations or {})
+        self.duration_lookups: list[str] = []
 
     async def search_tracks(
         self,
@@ -74,6 +78,16 @@ class _FakeProvider:
         # lo que hace un proveedor normal, y evita que una prueba cuente el
         # mismo candidato tres veces.
         return self._tracks[:limit] if kind is SearchKind.SONGS else ()
+
+    async def duration_of(self, video_id: str) -> int | None:
+        """D-112. Por defecto no la sabe, que es el caso del estante destacado.
+
+        Se cuentan las llamadas porque lo que hay que poder afirmar de esto es
+        el **coste**: una por candidato sin duracion, y solo despues de los
+        filtros.
+        """
+        self.duration_lookups.append(video_id)
+        return self.durations.get(video_id)
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         self.calls.append("search_albums")
@@ -1003,3 +1017,141 @@ async def test_la_decision_lleva_su_desglose_y_se_puede_reproducir() -> None:
                   "explicitness", "video_type")
     )
     assert desglose["total"] == min(100, partes), "el total sale de las partes"
+
+
+# --- D-112: la duracion que el estante destacado nunca da -------------------
+
+
+async def test_una_duracion_que_falta_se_pide_y_cambia_la_decision() -> None:
+    """**D-112**, y lo que esta en juego no es el dato: es la banda.
+
+    El estante del *Top result* no devuelve duracion nunca -- medido, 11 de 11
+    filas en tres consultas --, y sin ella «duracion desconocida» degrada
+    siempre: ese candidato **jamas** llega a banda Alta y pregunta aunque sea la
+    grabacion correcta. `Clandestino`, la unica de las 30 medidas que seguia
+    preguntando, era exactamente eso.
+
+    Aqui el candidato llega sin duracion desde el estante destacado, el
+    proveedor la da cuando se le pregunta, y con ella resuelve solo.
+    """
+    sin_duracion = _track(duration_s=None)
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (sin_duracion,)},
+        durations={"aaaaaaaaaaa": 303},
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert proveedor.duration_lookups == ["aaaaaaaaaaa"]
+    assert resultado.state is ResolutionState.RESOLVED_AUTO, (
+        "con la duracion completada tendria que resolver sola"
+    )
+    assert resultado.chosen is not None
+    assert resultado.chosen.candidate.duration_s == 303
+    assert not resultado.chosen.degradations
+
+
+async def test_no_se_pide_la_duracion_de_quien_ya_la_trae() -> None:
+    """El coste, que es la mitad de la decision.
+
+    Cada una cuesta una llamada al proveedor. Pedirla para quien ya la tiene
+    seria pagar por un dato que ya esta.
+    """
+    proveedor = _FakeProvider(tracks=(_track(),))
+
+    await resolve(_target(), proveedor)
+
+    assert proveedor.duration_lookups == []
+
+
+async def test_no_se_pide_la_duracion_de_los_descartados() -> None:
+    """Y la otra mitad: **despues** de los filtros, nunca antes.
+
+    D-112 lo deja escrito: pedirla para los treinta candidatos crudos serian
+    treinta llamadas para tirar veinticinco. Aqui hay cuatro que el filtro de
+    titulo rechaza y uno que sobrevive; solo se pregunta por ese.
+    """
+    malos = tuple(
+        _track(f"id{i:09d}", title="Nada Que Ver", duration_s=None) for i in range(4)
+    )
+    bueno = _track("bbbbbbbbbbb", duration_s=None)
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: malos + (bueno,)},
+        durations={"bbbbbbbbbbb": 303},
+    )
+
+    await resolve(_target(), proveedor)
+
+    assert proveedor.duration_lookups == ["bbbbbbbbbbb"]
+
+
+async def test_si_el_proveedor_no_la_sabe_el_candidato_se_queda_igual() -> None:
+    """`None` es una respuesta legitima, no un fallo.
+
+    El candidato se queda sin duracion y degradado, que es el lado seguro:
+    inventarse una seria peor que no tenerla.
+    """
+    proveedor = _FakeProvider(by_kind={SearchKind.TOP: (_track(duration_s=None),)})
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert proveedor.duration_lookups == ["aaaaaaaaaaa"]
+    assert resultado.state is ResolutionState.NEEDS_CHOICE
+    assert "duration_unknown" in resultado.alternatives[0].degradations
+
+
+async def test_un_fallo_al_pedirla_no_tumba_la_resolucion() -> None:
+    """Un fallo del proveedor **aqui** no puede costar la resolucion entera.
+
+    Es una mejora opcional sobre un candidato que ya habia pasado los filtros:
+    si la llamada falla, lo peor que debe pasar es quedarse como se estaba, que
+    es exactamente como se estaba sin D-112. Dejar subir el `ProviderError`
+    convertiria una mejora en un modo de fallo nuevo.
+    """
+
+    class _FallaAlPedirDuracion(_FakeProvider):
+        async def duration_of(self, video_id: str) -> int | None:
+            raise UpstreamUnavailable("el proveedor no responde")
+
+    proveedor = _FallaAlPedirDuracion(
+        by_kind={SearchKind.TOP: (_track(duration_s=None),)}
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert resultado.state is ResolutionState.NEEDS_CHOICE, (
+        "un fallo pidiendo la duracion tumbo la resolucion entera"
+    )
+    assert "duration_unknown" in resultado.alternatives[0].degradations
+
+
+async def test_la_duracion_completada_vuelve_a_pasar_el_filtro_duro() -> None:
+    """La otra mitad de D-112, y la que faltaba.
+
+    Medido contra YouTube Music real: `Clandestino` llegaba del estante
+    destacado sin duracion, se completaba en 149 s contra los 185 pedidos --36
+    de diferencia, muy fuera del limite de 15-- y **seguia siendo candidato**,
+    solo que con otra degradacion. Tenia que quedar rechazado.
+
+    Es el mismo error que S5 y la misma correccion, escrita en esta misma
+    sesion: completar un dato obliga a reevaluar lo que dependia de no tenerlo.
+    Alli lo encontro una prueba; aqui, volver a medir.
+
+    Sin esto, D-112 cambiaba un fallo de precision --preguntar de mas-- por un
+    agujero: un candidato que el filtro habria tumbado sobreviviendo porque
+    nadie volvio a mirarlo.
+    """
+    proveedor = _FakeProvider(
+        by_kind={SearchKind.TOP: (_track(duration_s=None),)},
+        durations={"aaaaaaaaaaa": 149},
+    )
+
+    resultado = await resolve(_target(), proveedor)
+
+    assert proveedor.duration_lookups == ["aaaaaaaaaaa"]
+    assert resultado.state is ResolutionState.NO_CANDIDATES, (
+        "sobrevivio un candidato que la duracion recien sabida tumba"
+    )
+    assert [d.reason for d in resultado.discarded] == [
+        DiscardReason.DURATION_OUT_OF_RANGE
+    ]

@@ -141,6 +141,26 @@ class MusicCatalogProvider(Protocol):
         """Álbumes para una consulta de texto libre."""
         ...
 
+    async def duration_of(self, video_id: str) -> int | None:
+        """La duración en segundos de una grabación, o `None` si no se sabe.
+
+        **D-112.** El estante del *Top result* no devuelve duración **nunca**
+        -- medido: 11 de 11 filas en tres consultas distintas --, mientras que
+        los de canciones y vídeos la dan siempre. Un candidato que aparece solo
+        ahí llega sin ella, y eso no es un detalle estético: «duración
+        desconocida» es una degradación obligatoria de §13.2, así que ese
+        candidato **nunca puede llegar a banda Alta** y pregunta siempre, aunque
+        sea la grabación correcta. Y el filtro duro de duración tampoco puede
+        rechazarlo, de modo que sobrevive a una comprobación que quizá debería
+        tumbarlo.
+
+        `None` es una respuesta legítima -- el proveedor no lo sabe --, y se
+        distingue de un fallo porque un fallo **lanza**. Quien llama tiene que
+        dejar el candidato como estaba en los dos casos: inventar una duración
+        sería peor que no tenerla.
+        """
+        ...
+
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         """El álbum y sus pistas, o `None` si el proveedor no lo conoce.
 

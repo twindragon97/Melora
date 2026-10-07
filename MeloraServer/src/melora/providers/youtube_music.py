@@ -173,6 +173,35 @@ class YouTubeMusicCatalogProvider:
                 if (album := _album_ref_from_row(row)) is not None
             )
 
+    async def duration_of(self, video_id: str) -> int | None:
+        """`get_song(video_id).videoDetails.lengthSeconds` (D-112).
+
+        Es la única fuente fiable de la duración de un vídeo suelto: los
+        estantes de búsqueda la dan o no según cuál sea, y el del *Top result*
+        no la da nunca.
+
+        Cuesta **una llamada**, así que quien llama debe pedirla solo para los
+        candidatos que ya hayan sobrevivido a los filtros: pedirla para los
+        treinta candidatos crudos serían treinta llamadas para tirar
+        veinticinco.
+        """
+        if not _VIDEO_ID_PATTERN.match(video_id):
+            # Mismo criterio que el resto del adaptador: una fila con un
+            # identificador que no tiene la forma de uno se descarta en vez de
+            # mandarse al proveedor.
+            return None
+
+        payload = await self._call(
+            lambda: self._client.get_song(video_id),
+            what=f"get_song[{video_id}]",
+        )
+        with _translation_errors_contained(f"get_song[{video_id}]"):
+            details = (payload or {}).get("videoDetails") or {}
+            # Por `_duration_s` y no leyendo el entero a pelo: esa funcion ya
+            # aplica la regla de que un cero significa «no lo se» y no «dura
+            # cero», que es lo que §13.1 necesita poder distinguir.
+            return _duration_s({"duration_seconds": details.get("lengthSeconds")})
+
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         # Hoy este identificador solo viene de una respuesta del propio
         # proveedor (`resolver.py`), así que no es alcanzable desde fuera. Se

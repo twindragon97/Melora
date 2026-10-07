@@ -252,6 +252,22 @@ async def _gather(
 
     passing, rejected = _judge()
 
+    # D-112: completar la duración de los que sobrevivieron, y **volver a
+    # juzgarlos** con ella.
+    #
+    # Las dos mitades importan. Sin completar, un candidato del estante
+    # destacado nunca llega a banda Alta -- «duración desconocida» degrada
+    # siempre -- y pregunta aunque sea la grabación correcta. Sin volver a
+    # juzgar, el que resulta estar a treinta segundos se queda como candidato
+    # degradado en vez de rechazado, que es cambiar un fallo de precisión por un
+    # agujero.
+    #
+    # Es el mismo error que S5 y la misma corrección, escrita en esta misma
+    # sesión: completar un dato obliga a reevaluar lo que dependía de no
+    # tenerlo. Allí lo encontró una prueba; aquí, volver a medir.
+    if await _fill_missing_durations(rows, passing, provider, settings):
+        passing, rejected = _judge()
+
     # Etapa E: solo si las anteriores no dieron nada, como en el baseline. Es un
     # **último recurso**, no una fuente más: cuesta dos llamadas y es la ruta
     # históricamente más permisiva.
@@ -301,6 +317,68 @@ def _enrich(known: CandidateTrack, extra: CandidateTrack) -> CandidateTrack:
     if not missing:
         return known
     return dataclasses.replace(known, **missing)
+
+
+async def _fill_missing_durations(
+    rows: dict[str, CandidateTrack],
+    passing: list[tuple[CandidateTrack, Stage]],
+    provider: MusicCatalogProvider,
+    settings: MatchingSettings,
+) -> bool:
+    """Pide la duración de los candidatos que llegaron sin ella (D-112).
+
+    **Por qué hace falta.** El estante del *Top result* no devuelve duración
+    nunca -- medido: 11 de 11 filas en tres consultas --, y los de canciones y
+    vídeos la dan siempre. La fusión de S5 ya rellena la de un vídeo que aparece
+    en varios estantes; lo que queda sin duración es lo que apareció **solo** en
+    el destacado.
+
+    Y eso no es cosmético: «duración desconocida» es una degradación obligatoria
+    de §13.2, así que ese candidato **nunca puede llegar a banda Alta** y
+    pregunta siempre aunque sea la grabación correcta. Además el filtro duro de
+    duración no puede juzgarlo, de modo que sobrevive a una comprobación que
+    quizá debería tumbarlo. `Clandestino` -- la única de las 30 medidas que
+    seguía preguntando -- era exactamente eso.
+
+    **Por qué aquí y no antes.** Cuesta una llamada por candidato, así que se
+    pide después de los filtros duros, cuando lo que queda son los pocos que de
+    verdad compiten. Pedirla al juntar serían treinta llamadas para tirar
+    veinticinco.
+
+    **Y por qué un fallo no rompe nada.** Si la llamada falla o el proveedor no
+    lo sabe, el candidato se queda como estaba -- sin duración y degradado --,
+    que es el lado seguro. Un fallo del proveedor no puede convertirse en una
+    duración inventada, y tampoco puede tumbar una resolución que sin esto
+    habría salido adelante: por eso se traga el `ProviderError` aquí en vez de
+    dejarlo subir.
+    """
+    faltan = [
+        candidate.video_id
+        for candidate, _ in passing
+        if candidate.duration_s is None
+    ]
+    if not faltan:
+        return False
+
+    # Acotado al mismo número que se conserva para enseñar: más allá de eso, la
+    # duración de un candidato que nadie va a ver no cambia ninguna decisión.
+    cambiado = False
+    for video_id in faltan[: settings.keep_candidates]:
+        try:
+            duration_s = await provider.duration_of(video_id)
+        except ProviderError as exc:
+            logger.info(
+                "matching: no se pudo completar la duración de %s (%s)",
+                video_id,
+                type(exc).__name__,
+            )
+            continue
+        if duration_s is not None:
+            rows[video_id] = dataclasses.replace(
+                rows[video_id], duration_s=duration_s
+            )
+            cambiado = True
+    return cambiado
 
 
 def _rank(

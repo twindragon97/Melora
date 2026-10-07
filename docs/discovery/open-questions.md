@@ -1451,7 +1451,7 @@ precisamente el momento en que el servidor vuelve a comprobar la sesión. Si M19
 se implementa pensando solo en "el stream está abierto", esta fila se queda sin
 cubrir.
 
-### D-112 · Pedir la duración que el estante destacado no da (**aprobada el 2026-10-06, pendiente de implementar**)
+### D-112 · Pedir la duración que el estante destacado no da (**implementada el 2026-10-07**)
 
 El owner lo notó usando la app: algunos candidatos salen sin duración.
 
@@ -1506,7 +1506,60 @@ Lo que hay que respetar al implementarlo:
   en `m11-matching.md` §14. Si no baja la tasa de preguntas, el coste no se
   justifica y se revierte.
 
-Aplazado al siguiente tramo de trabajo por decisión del owner.
+#### Lo que de verdad hizo, que no es lo que yo esperaba
+
+Medido antes y después sobre las mismas 30 canciones, el mismo día:
+
+```
+antes:  28 solas · 1 pregunta · 1 no encontrada
+ahora:  28 solas · 0 preguntas · 2 no encontradas
+```
+
+**No consiguió que `Clandestino` se identificara: consiguió que se
+rechazara.** Completada su duración, la candidata del estante destacado
+resultó durar 149 s contra los 185 pedidos -- 36 de diferencia, muy fuera
+del límite de 15 --, así que el filtro duro la tumbó. Nunca fue esa
+grabación.
+
+Es más correcto que antes: en lugar de preguntar ofreciendo una candidata
+equivocada, ahora dice que no la encuentra, que es verdad. Pero el titular
+«0 % de preguntas» sería engañoso si se cuenta solo, y por eso se escribe
+aquí entero: la tasa baja porque se **rechaza mejor**, no porque se
+identifique más.
+
+#### Y lo que se rompió por el camino, dos veces
+
+La primera implementación pasaba al puerto un invocable con argumento,
+cuando `_call` espera uno sin argumentos: `get_song` lanzaba `TypeError`,
+el resolvedor se tragaba el `ProviderError` -- correctamente -- y la
+medición no cambiaba **nada**. Sin volver a medir, D-112 se habría dado por
+hecha sin hacer nada.
+
+La segunda completaba la duración y **no volvía a filtrar**, así que
+`Clandestino` pasaba de `duration_unknown` a `duration_not_exact` y seguía
+siendo candidata en vez de quedar rechazada. Es exactamente el fallo de S5,
+cuya corrección escribí dos días antes: *«completar sin re-filtrar sería
+cambiar un fallo de precisión por un agujero»*. Lo repetí. Ahora el
+completado vive dentro de `_gather`, entre los dos juicios, igual que la
+fusión de filas.
+
+#### Lo que esto destapó, y queda abierto
+
+`Clandestino` no se encuentra hoy por un motivo distinto del que se creía:
+**la grabación correcta de 185 s ya no sale en las 10 primeras filas del
+estante de canciones**. Ayer estaba la cuarta; hoy el estante devuelve
+directos y otras canciones del mismo disco.
+
+Los límites de búsqueda -- 5 en la primera consulta, 10 en las siguientes --
+son los de Downtify (`[OBS]`, §3.2). Subirlos **no cuesta una petición más**:
+el límite es un parámetro de la misma llamada. Pero cambiarlos es calibrar, y
+la regla del owner es no tocar el comportamiento base sin datos que lo
+justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
+corte --, pero uno solo.
+
+**Pendiente de decisión del owner.** Y mientras tanto, `Clandestino` ya no
+sirve como caso de prueba para abrir la ventana de M12: el paquete necesita
+otra canción, o el cambio de límites.
 ### D-111 · El álbum ordena, no bloquea (**resuelta el 2026-10-06**)
 
 Nace de una pregunta del owner sobre M12: *"si le doy a descargar una playlist
