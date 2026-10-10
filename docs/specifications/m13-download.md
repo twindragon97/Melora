@@ -202,7 +202,46 @@ exactamente lo que D-37 prohíbe.
   argumento, porque los argumentos los ve cualquier proceso de la máquina
   (ADR-0010 §4.3 punto 5).
 
-### 4.4 Lo que sí se toma, porque son hechos y no código
+### 4.4 El transporte del progreso, medido (2026-10-10)
+
+Downtify lee el progreso con un **hook de Python en proceso**, y nosotros
+ejecutamos yt-dlp como **subproceso** (ADR-0010 §3.5), así que ahí no hay nada
+que copiar: es un hueco que Downtify no resuelve para este caso. Medido contra
+la imagen del worker, esto funciona:
+
+```
+--newline --progress
+--progress-template "PROG|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"
+--print "after_move:FINAL|%(filepath)s"
+```
+
+y produce líneas así:
+
+```
+PROG|downloading|1024|2332762|NA|537879.435942392|4
+PROG|downloading|3072|2332762|NA|1284636.2799601196|1
+FINAL|/tmp/pg/a.webm
+```
+
+Tres cosas que importan y que cuesta turnos descubrir:
+
+1. **`--progress` es obligatorio.** Sin él, yt-dlp **no emite ninguna línea de
+   progreso** cuando la salida no es una terminal, que es siempre nuestro caso.
+   Comprobado: la primera medición, sin ese flag, no dio ni una línea.
+2. **`NA` es el literal que yt-dlp pone cuando no sabe un valor.** Hay que
+   parsearlo como ausencia, nunca como número. Es la regla de D-37 y de
+   ADR-0005 §11: si no hay `bytes_total`, `percent` y `eta_s` son `null`, no un
+   número inventado. Un `NA` convertido a `0` sería una barra de progreso que
+   miente.
+3. **`--print after_move:%(filepath)s` da la ruta final** de forma fiable, lo
+   que de paso evita el `glob` del basename que Downtify usa y que su propio
+   comentario reconoce como frágil con títulos que llevan corchetes.
+
+La velocidad la calcula yt-dlp, no el cliente, así que cumple D-37 («el
+progreso lo produce el servidor»). Si se prefiere derivarla de deltas propios,
+los bytes están ahí para hacerlo.
+
+### 4.5 Lo que sí se toma, porque son hechos y no código
 
 Los números de robustez, que son configuración y no expresión protegida (D-01):
 `--retries 10`, `--fragment-retries 10`, `--extractor-retries 3`,
