@@ -141,6 +141,14 @@ services:
       # forma de comprobarse.
       MELORA_MATCHING_BASELINE_MODE: ${MELORA_MATCHING_BASELINE_MODE:-}
       MELORA_MATCHING_VERIFY_ALBUM_RESCUE: ${MELORA_MATCHING_VERIFY_ALBUM_RESCUE:-}
+      # Admisión (M13, ADR-0005 §5.7, D-57): cuota de solicitudes **activas**
+      # por usuario. Sin valor por defecto en la sustitución, mismo motivo que
+      # los ajustes de matching de arriba: el código ya trata la ausencia como
+      # "sin cuota" (`platform/config.py::load_acquisition_settings`), y
+      # poner aquí un número inventaría una decisión de producto que ADR-0005
+      # dice explícitamente que no existe todavía. Solo `api`: es quien recibe
+      # la solicitud del usuario y decide si la admite.
+      MELORA_MAX_ACTIVE_REQUESTS_PER_USER: ${MELORA_MAX_ACTIVE_REQUESTS_PER_USER:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

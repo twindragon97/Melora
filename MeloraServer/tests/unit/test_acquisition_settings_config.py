@@ -1,0 +1,66 @@
+"""La cuota de solicitudes activas, leída del entorno (ADR-0005 §5.7, D-57).
+
+**La prueba que importa más es la ausencia.** El ADR es explícito: "no hay
+ningún valor rígido en código". Si alguien, al calibrar otro ajuste, añadiera
+sin querer un valor por defecto a `max_active_requests_per_user`, esta prueba
+es la que lo nota -- sin ella, "sin cuota" y "cuota inventada por el código"
+son indistinguibles desde fuera hasta que alguien choca contra el límite.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from melora.acquisition.settings import AcquisitionSettings
+from melora.platform.config import (
+    MAX_ACTIVE_REQUESTS_PER_USER_ENV,
+    load_acquisition_settings,
+)
+from melora.platform.errors import ConfigurationError
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, raising=False)
+
+
+def test_sin_configurar_no_hay_cuota() -> None:
+    assert load_acquisition_settings() == AcquisitionSettings(
+        max_active_requests_per_user=None
+    )
+
+
+def test_una_variable_vacia_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La trampa de M6: `docker-compose.yml` pasa `${VAR:-}`, así que "sin
+    configurar" llega como `""`, no como variable ausente.
+    """
+    monkeypatch.setenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, "")
+
+    assert load_acquisition_settings().max_active_requests_per_user is None
+
+
+def test_la_cuota_se_puede_fijar_sin_tocar_codigo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, "5")
+
+    assert load_acquisition_settings().max_active_requests_per_user == 5
+
+
+def test_un_valor_no_entero_se_rechaza_con_contexto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, "muchas")
+
+    with pytest.raises(ConfigurationError, match="entero"):
+        load_acquisition_settings()
+
+
+def test_una_cuota_de_cero_se_rechaza(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cero no es "sin cuota" -- eso es la ausencia de la variable -- es "nadie
+    puede descargar nada", que nadie configura a propósito.
+    """
+    monkeypatch.setenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, "0")
+
+    with pytest.raises(ConfigurationError):
+        load_acquisition_settings()

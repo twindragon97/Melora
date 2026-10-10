@@ -27,7 +27,35 @@ Este registro es la **única fuente de verdad** del espacio de claves. Nadie deb
 | 2 | Exclusión de procesos `api` | 0 (global) | ADR-0006 §7 | Que N procesos `api` no compitan en tareas de arranque |
 | 3 | Scheduler periódico | 0 (global) | ADR-0003 §55, ADR-0010 | Exclusión del componente periódico dentro de `melora-worker` |
 | 4 | Scheduler de adquisición | 0 (global) | ADR-0005 §5.9 | Serializa la decisión de a quién se sirve y el movimiento de relojes virtuales |
-| 5 | Estado por usuario: cuota y rangos | `user_id` | ADR-0005 §5.10, §16.6 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82) |
+| 5 | Estado por usuario: cuota y rangos | `user_id` (ver §«Cómo se deriva») | ADR-0005 §5.10, §16.6 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82) |
+
+## Cómo se deriva el `objid` de la clave 5 (M13, 2026-10-10)
+
+La tabla dice «`objid` = `user_id`» y eso es la intención, pero no se puede
+tomar literalmente: `pg_advisory_xact_lock(classid, objid)` recibe dos `int4`
+con signo y un UUID son 128 bits. Hay que derivarlo, así que queda fijado aquí
+en vez de en el código, que es el sentido de este registro.
+
+**`objid = crc32(user_id.bytes)`**, reinterpretado como `int4` con signo: si el
+valor sin signo es `>= 2**31`, se le resta `2**32`.
+
+- **CRC32 y no `hash()`**: `hash()` de Python depende de `PYTHONHASHSEED`, así
+  que dos procesos del mismo despliegue derivarían claves distintas para el
+  mismo usuario y el lock **no serializaría nada**, en silencio. Es el tipo de
+  fallo que no da error: la cuota volvería a ser aproximada y todas las pruebas
+  seguirían verdes.
+- **Las colisiones son aceptables y conviene decir por qué.** CRC32 no es
+  criptográfico, así que dos `user_id` distintos pueden caer en el mismo
+  `objid`. Eso serializa entre sí a dos usuarios sin relación: es un coste de
+  rendimiento, nunca de corrección, porque cada petición sigue contando y
+  comparando **su propia** cuota dentro de la sección crítica.
+- El `lock_timeout` de esta clave es **5000 ms**, por la regla 4 de abajo.
+  Agotarlo sale como un fallo explícito de base de datos, no como una admisión
+  que se cuela.
+
+Implementado en `melora/acquisition/store.py`
+(`_active_request_quota_lock_objid`), sobre la mecánica compartida de
+`melora/data/advisory_lock.py`.
 
 ## Qué queda abierto
 

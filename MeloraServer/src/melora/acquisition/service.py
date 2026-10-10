@@ -1,0 +1,316 @@
+"""El pipeline único de admisión, `EnsureAvailability` (ADR-0005 §3).
+
+Punto de entrada único para pedir disponibilidad de audio. M13 implementa las
+etapas E1-E3 que le tocan a la admisión -- pool, cuota, política ante un
+`failed` previo, convergencia, creación -- y **nada más**: ni E4 (pick de
+fuente, del worker), ni lote (M14), ni `NOTIFY` hacia un worker que todavía no
+existe (ver el docstring de `ensure_playable` sobre esto último).
+
+### Por qué el orden de código no es literalmente el orden de pasos del ADR
+
+ADR-0005 §3 numera: 1 autorización, 2 pool, 3 cuota, 4 política ante `failed`,
+5 convergencia, 6 crear si no había, 7 lote, 8 `NOTIFY`. Este módulo no hace
+la autorización (la hace la ruta HTTP) ni el lote (M14), toma el advisory
+lock de la clave 5 (`store.lock_active_request_quota`) como primera sentencia
+de la transacción -- antes incluso del paso 2, para que la serialización por
+usuario cubra la decisión entera (ADR-0005 §5.7) --, y antepone una
+comprobación que el ADR no numera por separado: **si este usuario ya es
+solicitante vivo del job que hay para esta variante, se devuelve ese job sin
+mirar cuota ni política de fallo**.
+
+Dentro de los pasos que sí numera el ADR, el paso 4 (política ante un
+`failed` previo de *este* usuario) se evalúa **antes** del paso 5
+(convergencia), aunque haya o no un job vivo de otro usuario para la misma
+variante: un job vivo ajeno no es "este usuario ya está dentro" -- eso ya lo
+filtró el atajo de arriba --, así que no puede saltarse la política de
+`on_failed` de este usuario. Sin este orden, `on_failed = skip` se ignoraría
+en silencio cada vez que alguien más ya hubiera reencolado la misma variante,
+adjuntando a este usuario a un reintento que su propia política decía evitar.
+
+Es necesario para que la **idempotencia** que el propio §3 exige como
+invariante del pipeline entero ("repetir la misma petición devuelve siempre
+el mismo `job_id` y no añade filas") se sostenga también para un usuario que
+ya está en su cuota: sin este atajo, repetir una petición que ya tenía
+concedida se rechazaría por cuota la segunda vez, que es exactamente el
+defecto que D-84 ya corrigió una vez (pool antes que cuota, por el mismo
+motivo). Dicho de otro modo: la cuota tiene que gatear **peticiones nuevas**,
+no la lectura repetida de una que ya existe. Es una decisión de este
+implementador, no una cita literal del ADR, y se señala en el informe de M13
+para que se revise.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from enum import StrEnum
+
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.acquisition import store
+from melora.acquisition.models import JobState, RequesterOrigin
+from melora.acquisition.settings import AcquisitionSettings
+from melora.catalog.availability import TrackAvailability, load_track_availability
+from melora.platform.errors import DatabaseUnavailableError, MeloraError
+
+
+class TrackNotFoundError(MeloraError):
+    """No existe ninguna pista con este `track_id`."""
+
+
+class VariantKeyMismatchError(MeloraError):
+    """El `variant_key` pedido no es el de la pista.
+
+    ADR-0001 §3: cada `Track` **es** una variante, así que su `variant_key`
+    está fijado desde que se creó. Un valor distinto no es "otra variante
+    válida de la misma pista" -- eso sería otra fila de `Track` con su propio
+    `track_id` -- es una llamada con datos que no concuerdan entre sí.
+    """
+
+
+class ActiveRequestQuotaExceededError(MeloraError):
+    """El usuario ya está en su límite de solicitudes activas (D-57).
+
+    Lleva el límite y el recuento porque ADR-0005 §5.7 exige "un rechazo
+    explícito con motivo y con el número de huecos libres", nunca un rechazo
+    mudo.
+    """
+
+    def __init__(self, *, limit: int, active: int) -> None:
+        super().__init__(
+            f"Límite de solicitudes activas alcanzado: {active}/{limit}."
+        )
+        self.limit = limit
+        self.active = active
+
+
+class OnFailedPolicy(StrEnum):
+    """Qué hacer si esta variante ya tiene, para este usuario, un job `failed`.
+
+    ADR-0005 §3 paso 4 y §8. `SKIP` es el valor por defecto de la admisión
+    normal; `RETRY` es el reintento explícito ("Try again").
+    """
+
+    SKIP = "skip"
+    RETRY = "retry"
+
+
+class EnsureOutcome(StrEnum):
+    """En qué quedó la petición. No es el estado del job: es lo que el
+    pipeline hizo con la petición, que es la pregunta que hace quien llama.
+    """
+
+    #: `Track.availability = available`. Sin job, sin solicitud, sin cuota.
+    ALREADY_IN_POOL = "already_in_pool"
+    #: Hay un job (nuevo, reencolado, o ya existente) y este usuario es
+    #: solicitante suyo, ya fuera antes de esta llamada o a partir de ella.
+    ACCEPTED = "accepted"
+    #: `on_failed = skip` sobre un `failed` previo de este usuario: no se creó
+    #: nada. `job_id` apunta al job fallido, para que quien llama pueda
+    #: mostrar el motivo sin otra consulta.
+    PREVIOUS_FAILURE_SKIPPED = "previous_failure_skipped"
+
+
+@dataclass(frozen=True, slots=True)
+class EnsuredAvailability:
+    """El resultado de `ensure_playable`."""
+
+    outcome: EnsureOutcome
+    #: `None` solo cuando `outcome` es `ALREADY_IN_POOL`.
+    job_id: uuid.UUID | None
+    job_state: JobState | None
+
+
+class AcquisitionService:
+    def __init__(self, *, engine: AsyncEngine, settings: AcquisitionSettings) -> None:
+        self._engine = engine
+        self._settings = settings
+
+    async def ensure_playable(
+        self,
+        *,
+        track_id: uuid.UUID,
+        variant_key: str,
+        user_id: uuid.UUID,
+        origin: RequesterOrigin,
+        on_failed: OnFailedPolicy = OnFailedPolicy.SKIP,
+    ) -> EnsuredAvailability:
+        """`EnsureAvailability`, etapas E1 (validación)-E3 (ADR-0005 §3).
+
+        Todo en una transacción, como exige el ADR para E1-E3: la lectura de
+        la pool, la cuota, la política de fallo y la convergencia tienen que
+        ver el mismo estado y confirmar juntas, o ninguna.
+
+        **`NOTIFY` (paso 8) no se emite.** No existe todavía ningún worker
+        que haga `LISTEN`, ni una convención de nombre de canal registrada
+        (el equivalente, para canales, de `docs/specifications/
+        advisory-lock-keys.md` para claves advisory). Emitirlo ahora sería
+        inventar una convención que la tarea del worker tendría que adivinar
+        o descartar; se deja para quien implemente esa tarea, y se señala en
+        el informe de M13 en vez de resolverse aquí en silencio.
+        """
+        try:
+            async with self._engine.begin() as connection:
+                # Primera sentencia de la transacción, antes de cualquier
+                # lectura (ADR-0005 §5.7): el advisory lock por usuario tiene
+                # que cubrir la decisión entera, no solo el tramo de cuota,
+                # para que contar-comparar-insertar sea atómico de verdad
+                # bajo `READ COMMITTED`.
+                await store.lock_active_request_quota(connection, user_id=user_id)
+
+                existing_variant_key = await store.track_variant_key(
+                    connection, track_id
+                )
+                if existing_variant_key is None:
+                    raise TrackNotFoundError(f"No existe la pista {track_id}.")
+                if existing_variant_key != variant_key:
+                    raise VariantKeyMismatchError(
+                        f"La variante pedida ({variant_key!r}) no es la de la "
+                        f"pista ({existing_variant_key!r})."
+                    )
+
+                # Paso 2 (E2): la pool primero, antes que la cuota (D-84).
+                availability = await load_track_availability(connection, [track_id])
+                if availability[track_id] is TrackAvailability.AVAILABLE:
+                    return EnsuredAvailability(
+                        outcome=EnsureOutcome.ALREADY_IN_POOL,
+                        job_id=None,
+                        job_state=None,
+                    )
+
+                live_job = await store.find_live_job(
+                    connection, track_id=track_id, variant_key=variant_key
+                )
+
+                if live_job is not None and await store.has_live_requester(
+                    connection, job_id=live_job.id, user_id=user_id
+                ):
+                    # Idempotencia: la misma petición, otra vez. Ni cuota ni
+                    # política de fallo ni escritura -- no hay nada nuevo que
+                    # admitir. Se queda tal cual la aprobó la revisión.
+                    return EnsuredAvailability(
+                        outcome=EnsureOutcome.ACCEPTED,
+                        job_id=live_job.id,
+                        job_state=live_job.state,
+                    )
+
+                # Paso 4, antes que el paso 5 de convergencia (ADR-0005 §3):
+                # la política ante un `failed` previo de *este* usuario se
+                # decide haya o no un job vivo de otro usuario para la misma
+                # variante. Un job vivo ajeno no exime a este usuario de su
+                # propia política de `on_failed` -- si lo hiciera, pedir con
+                # `skip` reintentaría en silencio justo cuando otro ya había
+                # reencolado la variante, que es el defecto que esta regla
+                # corrige.
+                previous_failure = await store.find_previous_failure(
+                    connection,
+                    track_id=track_id,
+                    variant_key=variant_key,
+                    user_id=user_id,
+                )
+                if (
+                    previous_failure is not None
+                    and on_failed is OnFailedPolicy.SKIP
+                ):
+                    return EnsuredAvailability(
+                        outcome=EnsureOutcome.PREVIOUS_FAILURE_SKIPPED,
+                        job_id=previous_failure.job_id,
+                        job_state=JobState.FAILED,
+                    )
+
+                # A partir de aquí se admite una solicitud nueva de verdad:
+                # cuota primero, como pide el paso 3, y antes de escribir nada.
+                await self._enforce_quota(connection, user_id=user_id)
+
+                if live_job is not None:
+                    # Convergencia (paso 5): el job ajeno ya vivo es el
+                    # destino, tanto si no había `failed` previo como si había
+                    # uno y la política es `retry` -- no hay nada que
+                    # reencolar, el job vivo ya representa el intento en
+                    # curso.
+                    await store.attach_requester(
+                        connection,
+                        job_id=live_job.id,
+                        user_id=user_id,
+                        origin=origin,
+                    )
+                    return EnsuredAvailability(
+                        outcome=EnsureOutcome.ACCEPTED,
+                        job_id=live_job.id,
+                        job_state=live_job.state,
+                    )
+
+                if previous_failure is not None:
+                    # on_failed = RETRY: se reencola el mismo job (§8), no se
+                    # crea uno nuevo. Solo se llega aquí sin job vivo (si lo
+                    # hubiera, la rama de arriba ya habría convergido en él).
+                    await store.retry_failed_job(
+                        connection, job_id=previous_failure.job_id
+                    )
+                    job_id = previous_failure.job_id
+                    job_state = JobState.QUEUED
+                else:
+                    created_id = await store.create_job_if_absent(
+                        connection, track_id=track_id, variant_key=variant_key
+                    )
+                    if created_id is not None:
+                        job_id = created_id
+                        job_state = JobState.REQUESTED
+                    else:
+                        # Perdimos la carrera: otra petición concurrente creó
+                        # el job entre nuestra lectura y el INSERT. Es la
+                        # convergencia bajo contención real de ADR-0005 §15
+                        # (I1): nos adjuntamos al que ganó, no reintentamos
+                        # la creación.
+                        concurrent_job = await store.find_live_job(
+                            connection, track_id=track_id, variant_key=variant_key
+                        )
+                        if concurrent_job is None:
+                            # No debería poder pasar: el índice único parcial
+                            # garantiza que, si nuestro INSERT chocó, hay una
+                            # fila viva que chocó con él. Si no está, algo
+                            # ajeno a este pipeline la movió a un terminal en
+                            # el instante exacto entre el choque y esta
+                            # lectura -- una ventana real pero sin camino
+                            # conocido en M13 (no hay worker todavía). Un
+                            # error explícito es más honesto que inventar un
+                            # job.
+                            raise DatabaseUnavailableError(
+                                "La convergencia perdió la carrera sin dejar "
+                                "un job vivo al que adjuntarse; vuelve a "
+                                "intentarlo."
+                            )
+                        job_id = concurrent_job.id
+                        job_state = concurrent_job.state
+
+                await store.attach_requester(
+                    connection, job_id=job_id, user_id=user_id, origin=origin
+                )
+                return EnsuredAvailability(
+                    outcome=EnsureOutcome.ACCEPTED,
+                    job_id=job_id,
+                    job_state=job_state,
+                )
+        except (
+            TrackNotFoundError,
+            VariantKeyMismatchError,
+            ActiveRequestQuotaExceededError,
+        ):
+            raise
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo completar la admisión de la descarga."
+            ) from exc
+
+    async def _enforce_quota(
+        self, connection: AsyncConnection, *, user_id: uuid.UUID
+    ) -> None:
+        limit = self._settings.max_active_requests_per_user
+        if limit is None:
+            # D-57 vía ADR-0005 §5.7: sin ajuste, sin cuota. No se inventa un
+            # límite por no tener uno configurado.
+            return
+        active = await store.count_active_requests(connection, user_id=user_id)
+        if active >= limit:
+            raise ActiveRequestQuotaExceededError(limit=limit, active=active)

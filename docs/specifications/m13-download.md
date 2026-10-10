@@ -17,7 +17,38 @@ dependencia:
    estructural, no una comprobación de código (ADR-0005 §1).
 2. **Pipeline `EnsureAvailability`**, punto de entrada único, con la firma canónica
    de ADR-0005 §3. Las etapas E1–E3 en una transacción y en el orden del ADR:
-   autorización → **pool primero** → cuota → política ante `failed` → convergencia.
+   **identidad confirmada y vigente (E1)** → autorización → **pool primero** →
+   cuota, bajo el advisory lock por usuario → política ante `failed` →
+   convergencia.
+
+   > **Corregido el 2026-10-10.** La versión anterior de esta línea enumeraba
+   > «E1–E3» y luego listaba «autorización → pool → cuota → política →
+   > convergencia», **sin nombrar la resolución de identidad**. Eso no es E1:
+   > E1 es asegurar que `(track_id, variant_key)` es un mapeo **confirmado**
+   > (ADR-0001 §5.1) y **vigente**, siguiendo `merged_into_id` y `TrackAlias`
+   > (ADR-0001 §9), y el ADR dice expresamente que *un `CandidateMatch` no
+   > puede entrar en el pipeline*.
+   >
+   > La omisión tuvo consecuencia: la implementación etiquetó como «E1» una
+   > comparación de `variant_key` y no comprobó identidad ni fusión. Lo encontró
+   > la revisión (H2), y el agente que lo escribió no tenía por qué dudar del
+   > plan. Dos cosas se siguen de ahí y por eso entran en M13:
+   >
+   > - Sin identidad confirmada, el worker recibe un job **sin `video_id` que
+   >   descargar**, y en M13 no hay ningún camino que ejecute la escalera de
+   >   identidad desde el job.
+   > - Con un `track_id` **fusionado** se crea un job sobre la identidad muerta
+   >   **en paralelo** al de la pista superviviente, y el único parcial no puede
+   >   verlo porque son `track_id` distintos. Es decir, rompe la misma
+   >   convergencia que el índice existe para garantizar.
+   >
+   > Se reutiliza `matching/store.confirmed_identity_of`, que M12 ya entregó.
+   >
+   > Y el **advisory lock por usuario** de la cuota también entra, por la misma
+   > razón de conformidad: ADR-0005 §5.7 lo exige literalmente *«para que D-57
+   > sea un límite real y no aproximado»*, y `advisory-lock-keys.md` ya tiene la
+   > clave reservada (`classid 5`, `objid = user_id`). Lo que §2 difiere a M15 es
+   > el **otro** lock, el del scheduler (`classid 4`, §5.9). Confundirlos fue mío.
 3. **Puerto `AudioSource`** (ADR-0002 §2.2) con `YouTubeMusicAudioSource` sobre
    yt-dlp. Primera implementación del rol `DownloadProvider` de D-02.
 4. **Worker real**: reclamación con `SELECT … FOR UPDATE SKIP LOCKED`, lease con

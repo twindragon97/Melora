@@ -884,6 +884,33 @@ def load_matching_settings() -> "MatchingSettings":
     )
 
 
+# --- Acquisition (M13, ADR-0005 §5.7, D-57) ---------------------------------
+#
+# **Sin valor por defecto en código.** El ADR es explícito: "no hay ningún
+# valor rígido en código", y que no haya cuota es una decisión distinta de que
+# haya una cuota inventada por quien escribe el servicio. Ausente == sin cuota.
+MAX_ACTIVE_REQUESTS_PER_USER_ENV = f"{_ENV_PREFIX}MAX_ACTIVE_REQUESTS_PER_USER"
+
+
+def load_acquisition_settings() -> "AcquisitionSettings":
+    """Lee la cuota de solicitudes activas por usuario, o `None` si no se fijó.
+
+    Importación perezosa, mismo motivo que `load_matching_settings`: no todo
+    proceso que carga este módulo necesita arrastrar el dominio de Acquisition.
+    """
+    from melora.acquisition.settings import AcquisitionSettings
+
+    load_dotenv_into_environ()
+    raw = os.environ.get(MAX_ACTIVE_REQUESTS_PER_USER_ENV)
+    if not raw:
+        return AcquisitionSettings(max_active_requests_per_user=None)
+    return AcquisitionSettings(
+        max_active_requests_per_user=parse_int_env(
+            MAX_ACTIVE_REQUESTS_PER_USER_ENV, raw, minimum=1
+        )
+    )
+
+
 def _score_weights(defaults: "ScoreWeights") -> "ScoreWeights":
     """Los pesos del score, con los que diga el entorno encima de los de código.
 
