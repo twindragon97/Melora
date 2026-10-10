@@ -1,0 +1,344 @@
+"""Adaptador de yt-dlp: el único sitio donde se sabe que esa herramienta existe.
+
+ADR-0002 §2.1/§5 y `docs/specifications/m13-download.md` §4. Traduce la
+invocación de yt-dlp como subproceso a los tipos de `audio_source.py`. Fuera
+de este módulo, Melora no sabe que yt-dlp existe.
+
+**Subproceso, nunca la API de Python en proceso** (ADR-0010 §3.5 y §4.2): el
+binario vive en un entorno virtual propio y aislado, y nunca se importa. Eso
+es lo que permite que la cadena de adquisición se actualice en caliente
+(M24b) sin reiniciar el proceso `worker`, y es lo que hace que la batería de
+pruebas de este módulo corra sin yt-dlp instalado: lo que se prueba es el
+parseo de texto, nunca una ejecución real.
+
+**Lo que no se copia de Downtify, a propósito** (m13-download.md §4.3):
+`nocheckcertificate` (debilita TLS, D-48 y `.claude/rules/security.md` lo
+prohíben) y `remote_components: ['ejs:github']` (ADR-0010 §4.3 lo prohíbe por
+defecto). Tampoco se adopta su orden de `player_client`: medido el
+2026-10-10, con ese orden `bestaudio` no tiene ningún formato sólo-audio para
+ofrecer y solo `bestaudio/best` "funciona" bajando un `.mp4` con un stream de
+vídeo pegado -- exactamente lo que `-f bestaudio` a secas evita, al precio de
+fallar limpio (`AudioSourceError`, clasificado) en vez de bajar vídeo en
+silencio.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from melora.acquisition.models import FailureClass
+from melora.providers.audio_source import (
+    AcquiredAudio,
+    AcquisitionProgress,
+    AcquisitionRequest,
+    AudioSourceCapabilities,
+    AudioSourceError,
+    OnProgress,
+    ProbeResult,
+)
+
+#: La imagen del worker trae esta versión, fijada por hash (ADR-0010 §4.2
+#: punto 1). Es el binario de respaldo cuando no hay ninguna alternativa
+#: instalada.
+_IMAGE_BINARY_PATH = Path("/opt/toolchain/ytdlp/bin/yt-dlp")
+
+#: ADR-0010 §4.2 punto 2: un administrador puede instalar una versión
+#: alternativa en `/data/toolchain/ytdlp/<versión>/` y hacer que `current`
+#: apunte a ella. El cambio en caliente con prueba de humo y reversión es
+#: M24b, no este módulo -- aquí solo se **lee** el resultado de esa
+#: conmutación, cada vez que hace falta el binario, nunca una sola vez al
+#: construir el adaptador: cachear la ruta serviría una versión vieja hasta
+#: reiniciar el worker.
+_CURRENT_LINK_DIR = Path("/data/toolchain/ytdlp/current")
+
+#: Medido 2026-10-10 contra la imagen del worker (m13-download.md §4.4):
+#: produce líneas `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
+_PROGRESS_TEMPLATE = (
+    "PROG|%(progress.status)s|%(progress.downloaded_bytes)s|"
+    "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|"
+    "%(progress.speed)s|%(progress.eta)s"
+)
+_PROGRESS_LINE_PREFIX = "PROG|"
+_PROGRESS_FIELD_COUNT = 7  # "PROG" + 6 campos
+
+#: `--print "after_move:..."` se ejecuta tras mover el fichero a su destino
+#: final, así que la ruta que da ya es la definitiva -- evita el `glob` del
+#: basename que usa Downtify y que su propio comentario reconoce como frágil.
+_FINAL_PRINT_TEMPLATE = "after_move:FINAL|%(filepath)s"
+_FINAL_LINE_PREFIX = "FINAL|"
+
+#: `NA` es el literal que yt-dlp escribe cuando no sabe un valor. Convertirlo
+#: en `0` sería una barra de progreso que miente (D-37, m13-download.md §4.4).
+_NA = "NA"
+
+#: Configuración de robustez, no expresión protegida (D-01): se toman los
+#: mismos números que mide Downtify porque son hechos sobre la red, no código.
+#: `--no-playlist` evita que una URL que resultara ser de una lista de
+#: reproducción se tragara más de una pista por job.
+_ROBUSTNESS_FLAGS: tuple[str, ...] = (
+    "--retries", "10",
+    "--fragment-retries", "10",
+    "--extractor-retries", "3",
+    "--socket-timeout", "30",
+    "--sleep-requests", "1",
+    "--no-playlist",
+)
+
+
+def _resolve_binary_path(override: Path | None) -> Path:
+    """`override` es solo para pruebas y para quien construya el adaptador
+    con una ruta ya decidida. En producción se deja `None`."""
+    if override is not None:
+        return override
+    current_binary = _CURRENT_LINK_DIR / "bin" / "yt-dlp"
+    if current_binary.exists():
+        return current_binary
+    return _IMAGE_BINARY_PATH
+
+
+def _watch_url(video_id: str) -> str:
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def _parse_na_int(value: str) -> int | None:
+    if value == _NA:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        # Un token que no es ni "NA" ni un entero es una forma que no se
+        # reconoce: se trata como ausencia -- igual que `NA` -- en vez de
+        # abortar toda la adquisición por un solo punto de progreso raro. El
+        # `FINAL|` de cierre no depende de que esto se parsee bien.
+        return None
+
+
+def _parse_na_float(value: str) -> float | None:
+    if value == _NA:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _parse_progress_line(line: str) -> AcquisitionProgress | None:
+    """`None` si la línea no es una línea `PROG|...` -- se ignora, no se lanza:
+    yt-dlp mezcla sus propias líneas informativas con las plantillas que se le
+    pidieron, y no todas interesan."""
+    if not line.startswith(_PROGRESS_LINE_PREFIX):
+        return None
+    fields = line.split("|")
+    if len(fields) != _PROGRESS_FIELD_COUNT:
+        return None
+    _, _status, downloaded, total, total_estimate, speed, eta = fields
+    total_bytes = _parse_na_int(total)
+    if total_bytes is None:
+        # `total_bytes` solo se conoce con certeza en descargas no
+        # fragmentadas; `total_bytes_estimate` es lo que hay mientras tanto.
+        total_bytes = _parse_na_int(total_estimate)
+    return AcquisitionProgress(
+        downloaded_bytes=_parse_na_int(downloaded),
+        total_bytes=total_bytes,
+        speed_bps=_parse_na_float(speed),
+        eta_s=_parse_na_int(eta),
+    )
+
+
+def _parse_final_line(line: str) -> Path | None:
+    if not line.startswith(_FINAL_LINE_PREFIX):
+        return None
+    raw_path = line[len(_FINAL_LINE_PREFIX) :]
+    return Path(raw_path) if raw_path else None
+
+
+def _first_error_line(stderr_text: str) -> str:
+    """El mensaje más útil de un `stderr` de yt-dlp: su línea `ERROR:`, que es
+    donde vive la clase del fallo (m13-download.md §4.5). Si no hay ninguna
+    -- no debería pasar con exit != 0, pero yt-dlp no lo garantiza --, la
+    última línea no vacía es mejor que nada."""
+    for line in stderr_text.splitlines():
+        if line.startswith("ERROR:"):
+            return line
+    stripped = stderr_text.strip()
+    if stripped:
+        return stripped.splitlines()[-1]
+    return "(yt-dlp no escribió nada en stderr)"
+
+
+def _classify_stderr(stderr_text: str) -> FailureClass:
+    """Clasifica un fallo de yt-dlp por el texto de `stderr` -- el código de
+    salida es `1` para todo y no discrimina nada (medido 2026-10-11,
+    m13-download.md §4.5).
+
+    **Cualquier cosa que no coincida con ningún patrón se clasifica
+    `UPSTREAM_CHANGED`, nunca `TRANSIENT`**: es la decisión ya tomada de
+    ADR-0005 §8 -- un texto que no se reconoce es la señal de que yt-dlp o el
+    origen cambiaron, y el lado seguro es fallar fuerte y levantar la alarma
+    de salud del proveedor, no reintentar cinco veces en silencio algo que
+    probablemente va a volver a fallar igual. Ese valor por defecto no
+    cambia (m13-download.md §4.5.1): lo que cambia es que tres fallos
+    frecuentes ya no caen en él porque no son desconocidos.
+
+    **Orden de evaluación, de más específico a más general** (importa
+    porque varios patrones podrían coincidir en el mismo texto):
+    1. Identidad del vídeo (`NOT_FOUND`) -- el mensaje nombra el id o dice
+       explícitamente que no existe.
+    2. Bloqueo geográfico/edad (`FORBIDDEN`) -- un texto concreto de yt-dlp,
+       más específico que cualquier código HTTP genérico.
+    3. Códigos HTTP 403/429 (`RATE_LIMITED`) -- el 403 es anti-bot pasajero
+       medido en vivo (m13-download.md §4.5.1): reintentando sin cambiar
+       nada, bajó. Por eso va a `RATE_LIMITED` con su suelo alto de 5 min
+       (ADR-0005 §8), y no a `TRANSIENT`: no es un fallo de red cualquiera,
+       es el origen pidiendo que bajemos el ritmo. Un 403 que **insiste** no
+       se queda aquí para siempre -- agota los reintentos de `RateLimited` y
+       acaba terminal por el camino normal; la distinción pasajero/persistente
+       la hace el contador de intentos, no este clasificador.
+    4. Host inalcanzable (`TRANSIENT`) -- el más genérico de los
+       reconocidos, por eso va último antes del valor por defecto.
+    """
+    if "Incomplete YouTube ID" in stderr_text or "video is unavailable" in stderr_text:
+        return FailureClass.NOT_FOUND
+    if "not available in your country" in stderr_text:
+        return FailureClass.FORBIDDEN
+    if "HTTP Error 403" in stderr_text or "HTTP Error 429" in stderr_text:
+        return FailureClass.RATE_LIMITED
+    if "Unable to download webpage" in stderr_text or "TransportError" in stderr_text:
+        return FailureClass.TRANSIENT
+    return FailureClass.UPSTREAM_CHANGED
+
+
+def _parse_probe_stdout(stdout_text: str) -> ProbeResult:
+    lines = [line for line in stdout_text.strip().splitlines() if line]
+    if not lines:
+        raise AudioSourceError(
+            "yt-dlp terminó con éxito pero --simulate --print no imprimió nada",
+            failure_class=FailureClass.UPSTREAM_CHANGED,
+        )
+    parts = lines[-1].split("|")
+    if len(parts) != 2:
+        raise AudioSourceError(
+            f"salida de --simulate con forma inesperada: {lines[-1]!r}",
+            failure_class=FailureClass.UPSTREAM_CHANGED,
+        )
+    _video_id, duration_raw = parts
+    return ProbeResult(available=True, duration_s=_parse_na_int(duration_raw))
+
+
+class YouTubeMusicAudioSource:
+    """`AudioSource` v1 (ADR-0002 §2.2, D-02, D-16): yt-dlp como subproceso."""
+
+    capabilities = AudioSourceCapabilities(
+        remote_acquisition=True,
+        local_scan=False,
+        # Ver el docstring de `AcquiredAudio`: la medición con ffprobe es la
+        # publicación atómica, un encargo aparte de éste.
+        provides_technical_metadata=False,
+    )
+
+    def __init__(self, *, binary_path: Path | None = None) -> None:
+        self._binary_path_override = binary_path
+
+    def _binary_path(self) -> Path:
+        return _resolve_binary_path(self._binary_path_override)
+
+    async def probe(self, video_id: str) -> ProbeResult:
+        argv = [
+            str(self._binary_path()),
+            "--simulate",
+            "--no-playlist",
+            "--print", "%(id)s|%(duration)s",
+            _watch_url(video_id),
+        ]
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout_bytes, stderr_bytes = await process.communicate()
+        if process.returncode == 0:
+            return _parse_probe_stdout(stdout_bytes.decode("utf-8", errors="replace"))
+
+        stderr_text = stderr_bytes.decode("utf-8", errors="replace")
+        failure_class = _classify_stderr(stderr_text)
+        if failure_class is FailureClass.NOT_FOUND:
+            # No es que `probe` haya fallado: es la respuesta que vino a
+            # buscar. "El vídeo no existe" es disponibilidad, no un error de
+            # infraestructura -- igual que `CandidateTrack.available=False`
+            # en `catalog.py` es una respuesta legítima y no un fallo.
+            return ProbeResult(available=False, duration_s=None)
+        raise AudioSourceError(
+            f"yt-dlp no pudo comprobar {video_id}: {_first_error_line(stderr_text)}",
+            failure_class=failure_class,
+        )
+
+    async def acquire(
+        self, request: AcquisitionRequest, on_progress: OnProgress | None = None
+    ) -> AcquiredAudio:
+        # El directorio de trabajo es responsabilidad de quien pide la
+        # adquisición (ADR-0005), pero yt-dlp necesita que exista antes de
+        # escribir en él.
+        request.destination_dir.mkdir(parents=True, exist_ok=True)
+        output_template = str(request.destination_dir / "%(id)s.%(ext)s")
+        argv = [
+            str(self._binary_path()),
+            "-f", "bestaudio",  # nunca "bestaudio/best": m13-download.md §4.1
+            "--newline",
+            "--progress",  # obligatorio: sin esto, yt-dlp no emite nada con stdout no-terminal
+            "--progress-template", _PROGRESS_TEMPLATE,
+            "--print", _FINAL_PRINT_TEMPLATE,
+            *_ROBUSTNESS_FLAGS,
+            "-o", output_template,
+            # Hueco preparado para credenciales (D-29, ADR-0010 §4.3 punto 5):
+            # si algún día hace falta pasar cookies o un PO token, van por
+            # fichero temporal o entrada estándar (p. ej. "--cookies <ruta>"),
+            # nunca como argumento de línea de órdenes, porque los argumentos
+            # son visibles para cualquier proceso de la máquina. Hoy no hay
+            # ninguna credencial configurada, así que no hay flag que añadir.
+            "--",
+            _watch_url(request.video_id),
+        ]
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        assert process.stdout is not None
+        assert process.stderr is not None
+
+        final_path: Path | None = None
+
+        async def _read_stdout() -> None:
+            nonlocal final_path
+            assert process.stdout is not None
+            async for raw_line in process.stdout:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                progress = _parse_progress_line(line)
+                if progress is not None:
+                    if on_progress is not None:
+                        on_progress(progress)
+                    continue
+                final = _parse_final_line(line)
+                if final is not None:
+                    final_path = final
+
+        async def _read_stderr() -> bytes:
+            assert process.stderr is not None
+            return await process.stderr.read()
+
+        # Las dos tuberías se leen a la vez: si se agotara primero el stdout
+        # y se leyera stderr después, un yt-dlp que llenara el búfer de
+        # stderr mientras todavía escribe progreso dejaría el subproceso
+        # bloqueado para siempre esperando que alguien lo vaciara.
+        _, stderr_bytes = await asyncio.gather(_read_stdout(), _read_stderr())
+        returncode = await process.wait()
+
+        if returncode != 0 or final_path is None:
+            stderr_text = stderr_bytes.decode("utf-8", errors="replace")
+            raise AudioSourceError(
+                f"yt-dlp no pudo adquirir {request.video_id}: "
+                f"{_first_error_line(stderr_text)}",
+                failure_class=_classify_stderr(stderr_text),
+            )
+        return AcquiredAudio(file_path=final_path)

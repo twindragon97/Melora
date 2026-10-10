@@ -303,6 +303,48 @@ Y la fragilidad queda anotada donde toca: el adaptador reconoce patrones de
 que yt-dlp cambie el texto, lo que tiene que ponerse rojo es esa prueba, no una
 descarga en producción.
 
+#### 4.5.1 Tres casos que no son «desconocidos», y el 403 es el importante
+
+La regla «lo desconocido es `upstream_changed`» es un buen **valor por defecto**
+y se queda. Pero al implementarla, tres de los fallos más frecuentes caían en
+ella, y **no son desconocidos en absoluto**: dos están en la propia tabla de
+ADR-0005 §8 y el tercero lo medí en vivo.
+
+| `stderr` | caía en | es |
+|---|---|---|
+| `HTTP Error 403: Forbidden` al bajar los datos | `upstream_changed` | **reintentable** |
+| `HTTP Error 429: Too Many Requests` | `upstream_changed` | `rate_limited` |
+| `not available in your country` | `upstream_changed` | `forbidden` |
+
+**El 403 es el que más importa, porque es el fallo real que esta sesión
+produjo.** Al probar el toolchain salió `unable to download video data: HTTP
+Error 403: Forbidden`, con la extracción de metadatos funcionando; probé cinco
+`player_client` alternativos y fallaron todos; y al reintentar sin cambiar
+**nada**, bajó. Era anti-bot pasajero, probablemente disparado por mis propias
+sondas repetidas.
+
+Clasificado como `upstream_changed`, ese caso dejaría la descarga **muerta para
+siempre** —es terminal, sin reintento— y además levantaría la alarma de «yt-dlp
+está roto» cuando no lo está. El fallo más probable del sistema tratado como el
+más grave.
+
+**Se clasifica `rate_limited`**, y no `transient`, por lo que dice ADR-0005 §8:
+`RateLimited` reintenta con **suelo alto** (5 min) y *«no cuenta como intento de
+calidad: se limita por separado para no agotar los intentos por culpa del
+proveedor»*. Eso describe el anti-bot exactamente: no es un fallo de red
+cualquiera, es el origen pidiendo que bajemos el ritmo.
+
+Y encaja con el `Forbidden` del ADR, que habla de *anti-bot **persistente***: un
+403 que insiste agota los reintentos y acaba terminal por el camino normal. La
+distinción entre pasajero y persistente la hace el contador de intentos, no el
+clasificador.
+
+> **De dónde salió el hueco, dicho para que no se repita.** Mi encargo decía
+> «no inventes patrones no medidos», y el agente obedeció bien: lo que faltaba
+> era que yo **incluyera el 403 que ya había medido**. El dato existía en la
+> sesión y no llegó al encargo. Es la regla 3 de `agent-boundaries.md` —darle
+> los hechos verificados en el propio encargo— incumplida por mí.
+
 ### 4.6 Lo que sí se toma, porque son hechos y no código
 
 Los números de robustez, que son configuración y no expresión protegida (D-01):

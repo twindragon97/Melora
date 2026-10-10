@@ -1,0 +1,432 @@
+"""El adaptador de yt-dlp: el parseo, y solo el parseo -- sin red.
+
+ADR-0010 §3.5 exige yt-dlp como subproceso; estas pruebas nunca lo ejecutan
+de verdad, lo sustituyen por un doble que devuelve líneas de `stdout`/`stderr`
+grabadas (`m13-download.md` §4.4 y §4.5). Lo que se prueba es exactamente
+donde está el riesgo: que `NA` se trate como ausencia y no como cero, y que
+los tres patrones medidos de `stderr` se clasifiquen como se decidió --
+incluido que lo desconocido caiga en `upstream_changed`, nunca en
+`transient`.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from melora.acquisition.models import FailureClass
+from melora.providers.audio_source import AcquisitionRequest, AudioSourceError
+from melora.providers.youtube_music_audio import (
+    YouTubeMusicAudioSource,
+    _classify_stderr,
+    _parse_final_line,
+    _parse_progress_line,
+    _resolve_binary_path,
+)
+
+_VIDEO_ID = "iKLU7z_xdYQ"
+
+# Los tres textos medidos contra la imagen del worker (m13-download.md §4.5).
+# Se fijan aquí literalmente: el día que yt-dlp cambie el texto, lo que tiene
+# que ponerse rojo es esta prueba, no una descarga en producción.
+_STDERR_INEXISTENTE = f"ERROR: [youtube] {_VIDEO_ID}: This video is unavailable"
+_STDERR_MALFORMADO = (
+    "ERROR: [youtube:truncated_id] abc123: Incomplete YouTube ID abc123. "
+    "URL https://www.youtube.com/watch?v=abc123 looks truncated."
+)
+_STDERR_HOST_INALCANZABLE = (
+    "ERROR: [generic] Unable to download webpage: <urlopen error "
+    "[Errno -2] Name or service not known> (caused by "
+    "TransportError('...'))"
+)
+_STDERR_DESCONOCIDO = "ERROR: [youtube] algo que yt-dlp nunca ha dicho antes"
+
+# Los tres patrones que `m13-download.md` §4.5.1 añade porque no son
+# "desconocidos": dos estaban en la tabla de ADR-0005 §8 y el 403 se midió
+# en vivo contra el toolchain real (texto literal de esa medición).
+_STDERR_403_ANTIBOT = "ERROR: unable to download video data: HTTP Error 403: Forbidden"
+_STDERR_429_RATE_LIMITED = "ERROR: [youtube] HTTP Error 429: Too Many Requests"
+_STDERR_BLOQUEO_GEOGRAFICO = (
+    "ERROR: [youtube] iKLU7z_xdYQ: Video unavailable. This video is "
+    "not available in your country"
+)
+
+
+class _FakeStdout:
+    """Imita `StreamReader` lo suficiente para `async for line in stdout`."""
+
+    def __init__(self, lines: list[bytes]) -> None:
+        self._lines = list(lines)
+
+    def __aiter__(self) -> "_FakeStdout":
+        return self
+
+    async def __anext__(self) -> bytes:
+        if not self._lines:
+            raise StopAsyncIteration
+        return self._lines.pop(0)
+
+
+class _FakeStderr:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    async def read(self) -> bytes:
+        return self._data
+
+
+class _FakeProcess:
+    def __init__(
+        self,
+        *,
+        stdout_lines: list[bytes],
+        stderr_data: bytes,
+        returncode: int,
+        stdout_full: bytes | None = None,
+    ) -> None:
+        # `stdout_full` es lo que devuelve `communicate()` (lo usa `probe`,
+        # que lee de una sola vez); `stdout_lines` es lo que itera `acquire`
+        # línea a línea. Normalmente coinciden -- se permite separarlos para
+        # las pruebas de `probe`, que no construyen líneas `PROG|`/`FINAL|`.
+        self._stdout_full = stdout_full if stdout_full is not None else b"".join(stdout_lines)
+        self._stderr_data = stderr_data
+        self.returncode = returncode
+        self.stdout = _FakeStdout(stdout_lines)
+        self.stderr = _FakeStderr(stderr_data)
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        return self._stdout_full, self._stderr_data
+
+    async def wait(self) -> int:
+        return self.returncode
+
+
+def _patch_subprocess(monkeypatch: pytest.MonkeyPatch, process: _FakeProcess) -> list[tuple]:
+    """Sustituye `asyncio.create_subprocess_exec` y devuelve la lista de
+    llamadas (argv capturado) para que la prueba pueda inspeccionar los flags."""
+    calls: list[tuple] = []
+
+    async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _FakeProcess:
+        calls.append(args)
+        return process
+
+    import asyncio as asyncio_module
+
+    monkeypatch.setattr(
+        asyncio_module, "create_subprocess_exec", _fake_create_subprocess_exec
+    )
+    return calls
+
+
+# --- _classify_stderr: los tres patrones medidos + lo desconocido ----------
+
+
+def test_clasifica_id_inexistente_como_not_found() -> None:
+    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
+
+
+def test_clasifica_id_malformado_como_not_found() -> None:
+    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
+
+
+def test_clasifica_host_inalcanzable_como_transient() -> None:
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+
+
+def test_un_patron_desconocido_es_upstream_changed_y_no_transient() -> None:
+    """La decisión deliberada de ADR-0005 §8: lo que no se reconoce no se
+    reintenta en silencio, se marca como rotura y levanta alarma."""
+    assert _classify_stderr(_STDERR_DESCONOCIDO) is FailureClass.UPSTREAM_CHANGED
+
+
+# --- _classify_stderr: los tres patrones de m13-download.md §4.5.1 ---------
+# No son "desconocidos": caían en upstream_changed por error, no por diseño.
+
+
+def test_clasifica_403_anti_bot_como_rate_limited_y_no_upstream_changed() -> None:
+    """El caso que más importa (§4.5.1): un 403 anti-bot es pasajero --
+    reintentando sin cambiar nada, la descarga bajó. `upstream_changed` lo
+    dejaría muerto para siempre y levantaría una alarma de salud falsa."""
+    assert _classify_stderr(_STDERR_403_ANTIBOT) is FailureClass.RATE_LIMITED
+
+
+def test_clasifica_429_como_rate_limited() -> None:
+    assert _classify_stderr(_STDERR_429_RATE_LIMITED) is FailureClass.RATE_LIMITED
+
+
+def test_clasifica_bloqueo_geografico_como_forbidden() -> None:
+    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO) is FailureClass.FORBIDDEN
+
+
+def test_los_tres_patrones_antiguos_siguen_clasificandose_igual() -> None:
+    """Regresión del orden de evaluación: añadir los tres patrones nuevos no
+    puede desplazar a los tres medidos antes (m13-download.md §4.5)."""
+    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+
+
+# --- Parseo de progreso: NA es ausencia, nunca cero -------------------------
+
+
+def test_na_se_parsea_como_ausencia_no_como_cero() -> None:
+    linea = "PROG|downloading|1024|2332762|NA|537879.435942392|4"
+    progreso = _parse_progress_line(linea)
+    assert progreso is not None
+    assert progreso.downloaded_bytes == 1024
+    assert progreso.total_bytes == 2332762
+    assert progreso.speed_bps == pytest.approx(537879.435942392)
+    assert progreso.eta_s == 4
+
+
+def test_total_bytes_na_cae_al_estimado() -> None:
+    linea = "PROG|downloading|1024|NA|2332762|NA|NA"
+    progreso = _parse_progress_line(linea)
+    assert progreso is not None
+    assert progreso.total_bytes == 2332762
+    assert progreso.speed_bps is None
+    assert progreso.eta_s is None
+
+
+def test_linea_que_no_empieza_por_prog_se_ignora() -> None:
+    assert _parse_progress_line("[youtube] Extracting URL: ...") is None
+
+
+def test_parse_final_line_extrae_la_ruta() -> None:
+    assert _parse_final_line("FINAL|/tmp/pg/a.webm") == Path("/tmp/pg/a.webm")
+    assert _parse_final_line("algo que no es FINAL") is None
+
+
+# --- Resolución del binario --------------------------------------------------
+
+
+def test_resuelve_a_current_cuando_existe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    current_bin = tmp_path / "bin" / "yt-dlp"
+    current_bin.parent.mkdir(parents=True)
+    current_bin.write_text("")
+    monkeypatch.setattr(
+        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
+    )
+    assert _resolve_binary_path(None) == current_bin
+
+
+def test_cae_a_la_imagen_cuando_current_no_existe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path / "no-existe"
+    )
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+def test_override_explicito_gana_a_todo(tmp_path: Path) -> None:
+    override = tmp_path / "otro" / "yt-dlp"
+    assert _resolve_binary_path(override) == override
+
+
+# --- acquire(): argv, progreso y clasificación de errores -------------------
+
+
+async def test_acquire_pide_bestaudio_y_nunca_bestaudio_best(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[
+            b"PROG|downloading|1024|2332762|NA|537879.4|4\n",
+            b"FINAL|/tmp/pg/a.webm\n",
+        ],
+        stderr_data=b"",
+        returncode=0,
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    progresos = []
+    result = await source.acquire(
+        AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path),
+        on_progress=progresos.append,
+    )
+
+    assert result.file_path == Path("/tmp/pg/a.webm")
+    assert len(progresos) == 1
+    assert progresos[0].downloaded_bytes == 1024
+
+    assert len(calls) == 1
+    argv = calls[0]
+    assert "-f" in argv
+    format_index = argv.index("-f")
+    assert argv[format_index + 1] == "bestaudio"
+    assert "bestaudio/best" not in argv
+    # Downtify debilita TLS y descarga un solver remoto; D-48, ADR-0010 §4.3
+    # y .claude/rules/security.md lo prohíben -- esta prueba falla si alguien
+    # los reintroduce.
+    assert "--no-check-certificate" not in argv
+    assert not any("nocheckcertificate" in str(arg) for arg in argv)
+    assert not any("remote_components" in str(arg) for arg in argv)
+    assert not any("ejs" in str(arg) for arg in argv)
+    # El vídeo va tras "--", nunca como argumento de cookies/credenciales.
+    assert argv[-1] == f"https://www.youtube.com/watch?v={_VIDEO_ID}"
+    assert argv[-2] == "--"
+
+
+async def test_acquire_incluye_los_flags_de_robustez_medidos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    argv = list(calls[0])
+    for flag, value in (
+        ("--retries", "10"),
+        ("--fragment-retries", "10"),
+        ("--extractor-retries", "3"),
+        ("--socket-timeout", "30"),
+        ("--sleep-requests", "1"),
+    ):
+        idx = argv.index(flag)
+        assert argv[idx + 1] == value
+    assert "--no-playlist" in argv
+    assert "--progress" in argv
+    assert "--newline" in argv
+
+
+async def test_acquire_sin_final_y_returncode_cero_es_upstream_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Caso defensivo que no se ha medido nunca: éxito según yt-dlp pero sin
+    línea `FINAL|`. No se inventa un fichero -- se trata como una forma de
+    salida que no se reconoce."""
+    process = _FakeProcess(stdout_lines=[b"algo raro\n"], stderr_data=b"", returncode=0)
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    with pytest.raises(AudioSourceError) as excinfo:
+        await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+    assert excinfo.value.failure_class is FailureClass.UPSTREAM_CHANGED
+
+
+@pytest.mark.parametrize(
+    ("stderr_text", "expected"),
+    [
+        (_STDERR_INEXISTENTE, FailureClass.NOT_FOUND),
+        (_STDERR_MALFORMADO, FailureClass.NOT_FOUND),
+        (_STDERR_HOST_INALCANZABLE, FailureClass.TRANSIENT),
+        (_STDERR_DESCONOCIDO, FailureClass.UPSTREAM_CHANGED),
+    ],
+)
+async def test_acquire_propaga_la_clasificacion_del_fallo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stderr_text: str,
+    expected: FailureClass,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=stderr_text.encode("utf-8"), returncode=1
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    with pytest.raises(AudioSourceError) as excinfo:
+        await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+    assert excinfo.value.failure_class is expected
+
+
+async def test_acquire_crea_el_directorio_de_destino_si_falta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+    destino = tmp_path / "trabajo" / "job-1"
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=destino))
+
+    assert destino.is_dir()
+
+
+# --- probe(): gratis, y disponibilidad como respuesta legítima --------------
+
+
+async def test_probe_disponible_da_id_y_duracion_sin_bajar_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[],
+        stderr_data=b"",
+        returncode=0,
+        stdout_full=f"{_VIDEO_ID}|212".encode("utf-8"),
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    result = await source.probe(_VIDEO_ID)
+
+    assert result.available is True
+    assert result.duration_s == 212
+    argv = calls[0]
+    assert "--simulate" in argv
+    assert "-f" not in argv  # probe no pide ningun formato: no descarga nada
+    assert "-o" not in argv
+
+
+async def test_probe_duracion_na_es_none_no_cero(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = _FakeProcess(
+        stdout_lines=[],
+        stderr_data=b"",
+        returncode=0,
+        stdout_full=f"{_VIDEO_ID}|NA".encode("utf-8"),
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    result = await source.probe(_VIDEO_ID)
+
+    assert result.available is True
+    assert result.duration_s is None
+
+
+@pytest.mark.parametrize("stderr_text", [_STDERR_INEXISTENTE, _STDERR_MALFORMADO])
+async def test_probe_responde_no_disponible_sin_lanzar(
+    monkeypatch: pytest.MonkeyPatch, stderr_text: str
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=stderr_text.encode("utf-8"), returncode=1
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    result = await source.probe(_VIDEO_ID)
+
+    assert result.available is False
+    assert result.duration_s is None
+
+
+@pytest.mark.parametrize(
+    ("stderr_text", "expected"),
+    [
+        (_STDERR_HOST_INALCANZABLE, FailureClass.TRANSIENT),
+        (_STDERR_DESCONOCIDO, FailureClass.UPSTREAM_CHANGED),
+    ],
+)
+async def test_probe_lanza_cuando_no_puede_determinar_disponibilidad(
+    monkeypatch: pytest.MonkeyPatch, stderr_text: str, expected: FailureClass
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=stderr_text.encode("utf-8"), returncode=1
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    with pytest.raises(AudioSourceError) as excinfo:
+        await source.probe(_VIDEO_ID)
+    assert excinfo.value.failure_class is expected
