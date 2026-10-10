@@ -4,7 +4,7 @@ description: Revisa un diff terminado contra requisitos, arquitectura y calidad;
 model: claude-opus-5
 tools: Read, Grep, Glob, Bash
 permissionMode: plan
-maxTurns: 18
+maxTurns: 55
 ---
 
 # Code Reviewer

@@ -4,7 +4,7 @@ description: Analiza las UI móvil y desktop de Melora y produce un mapa funcion
 model: claude-opus-5
 tools: Read, Grep, Glob, Write
 permissionMode: dontAsk
-maxTurns: 20
+maxTurns: 40
 ---
 
 # Product Discovery

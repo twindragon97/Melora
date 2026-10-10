@@ -186,6 +186,24 @@ class EnsuredAvailability:
     #: `None` solo cuando `outcome` es `ALREADY_IN_POOL`.
     job_id: uuid.UUID | None
     job_state: JobState | None
+    #: **Añadido para la ruta HTTP de M13** (no estaba en la versión que
+    #: entregó la revisión anterior de este módulo). `EnsureOutcome.ACCEPTED`
+    #: por sí solo no basta para que `routes/downloads.py` elija entre `200`
+    #: y `201` (ADR-0011 §4a): cubre a la vez "se creó una fila nueva",
+    #: "nos adjuntamos al job vivo de otro", "repetimos sobre nuestro propio
+    #: job ya admitido" y "reencolamos un `failed` con `on_failed=retry`", y
+    #: las cuatro devuelven el mismo `job_state` posible (`REQUESTED`, con un
+    #: worker que todavía no reclama nada, todo se queda ahí). Sin esta
+    #: bandera la ruta HTTP tendría que adivinar, y adivinar es justo lo que
+    #: `.claude/rules/code-style.md` prohíbe. `True` en dos ramas únicamente:
+    #: `store.create_job_if_absent` devolvió una fila de verdad, o se
+    #: reencoló un `failed` propio con `on_failed=retry` (m13-download.md
+    #: §6.1 -- el job existía pero era terminal, así que no había ninguno
+    #: *activo* al que unirse, y `201 created` es la respuesta honesta).
+    #: `False` en cualquier otro caso: ya estaba en la pool, ya éramos
+    #: solicitante activo, `failed` con `skip`, o convergencia sobre un job
+    #: vivo (propio o ajeno, incluida la carrera perdida).
+    created: bool
 
 
 #: Regla 3 de ADR-0005 §7: job "no reclamado". En cualquiera de estos estados
@@ -312,6 +330,7 @@ class AcquisitionService:
                         track_id=effective_track_id,
                         job_id=None,
                         job_state=None,
+                        created=False,
                     )
 
                 live_job = await store.find_live_job(
@@ -348,6 +367,7 @@ class AcquisitionService:
                         track_id=effective_track_id,
                         job_id=live_job.id,
                         job_state=live_job.state,
+                        created=False,
                     )
 
                 # Paso 4, antes que el paso 5 de convergencia (ADR-0005 §3):
@@ -373,6 +393,7 @@ class AcquisitionService:
                         track_id=effective_track_id,
                         job_id=previous_failure.job_id,
                         job_state=JobState.FAILED,
+                        created=False,
                     )
 
                 # A partir de aquí se admite una solicitud nueva de verdad:
@@ -396,17 +417,27 @@ class AcquisitionService:
                         track_id=effective_track_id,
                         job_id=live_job.id,
                         job_state=live_job.state,
+                        created=False,
                     )
 
                 if previous_failure is not None:
                     # on_failed = RETRY: se reencola el mismo job (§8), no se
                     # crea uno nuevo. Solo se llega aquí sin job vivo (si lo
                     # hubiera, la rama de arriba ya habría convergido en él).
+                    #
+                    # `created = True` es una decisión de este implementador
+                    # (m13-download.md §6.1), no una propiedad obvia del
+                    # código: el job ya existía como fila, pero era
+                    # **terminal**, así que "había un job activo al que
+                    # unirse" es falso -- no había ninguno vivo antes de esta
+                    # llamada --, y de las dos respuestas HTTP disponibles
+                    # (`200 joined` / `201 created`), `201` es la honesta.
                     await store.retry_failed_job(
                         connection, job_id=previous_failure.job_id
                     )
                     job_id = previous_failure.job_id
                     job_state = JobState.QUEUED
+                    created = True
                 else:
                     created_id = await store.create_job_if_absent(
                         connection,
@@ -416,6 +447,7 @@ class AcquisitionService:
                     if created_id is not None:
                         job_id = created_id
                         job_state = JobState.REQUESTED
+                        created = True
                     else:
                         # Perdimos la carrera: otra petición concurrente creó
                         # el job entre nuestra lectura y el INSERT. Es la
@@ -444,6 +476,7 @@ class AcquisitionService:
                             )
                         job_id = concurrent_job.id
                         job_state = concurrent_job.state
+                        created = False
 
                 await store.attach_requester(
                     connection, job_id=job_id, user_id=user_id, origin=origin
@@ -453,6 +486,7 @@ class AcquisitionService:
                     track_id=effective_track_id,
                     job_id=job_id,
                     job_state=job_state,
+                    created=created,
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
@@ -541,6 +575,40 @@ class AcquisitionService:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar la retirada de la solicitud."
+            ) from exc
+
+    async def read_own_download(
+        self, *, job_id: uuid.UUID, user_id: uuid.UUID
+    ) -> store.OwnDownloadSnapshot | None:
+        """El estado actual de un job para la ruta HTTP (`GET`/`POST /me/downloads`).
+
+        Lectura corta sin transacción, mismo patrón que
+        `matching/service.py::read`: un `GET` no necesita la atomicidad que sí
+        exige E1-E3. `user_id` es obligatorio: `store.read_own_download`
+        comprueba pertenencia por construcción (ver su docstring), así que
+        esta capa no puede olvidarlo ni confiar en que quien llama ya la
+        estableció.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                return await store.read_own_download(
+                    connection, job_id=job_id, user_id=user_id
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer el estado de la descarga."
+            ) from exc
+
+    async def list_own_downloads(
+        self, *, user_id: uuid.UUID
+    ) -> list[store.OwnDownloadSnapshot]:
+        """La colección de "mis descargas" (D-83: nunca las de otro usuario)."""
+        try:
+            async with self._engine.connect() as connection:
+                return await store.list_own_downloads(connection, user_id=user_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer las descargas."
             ) from exc
 
     async def _enforce_quota(

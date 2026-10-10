@@ -4,7 +4,7 @@ description: Implementa tareas aprobadas exclusivamente en MeloraClient y sus te
 model: claude-sonnet-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 permissionMode: default
-maxTurns: 35
+maxTurns: 80
 ---
 
 # Flutter Client Engineer

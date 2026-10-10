@@ -4,7 +4,7 @@ description: Implementa tareas aprobadas exclusivamente en MeloraServer y sus te
 model: claude-sonnet-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 permissionMode: default
-maxTurns: 40
+maxTurns: 90
 ---
 
 # Server Engineer

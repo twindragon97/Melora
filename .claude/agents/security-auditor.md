@@ -4,7 +4,7 @@ description: Audita cambios sensibles de Melora; no modifica código ni usa secr
 model: claude-opus-5
 tools: Read, Grep, Glob, Bash
 permissionMode: plan
-maxTurns: 18
+maxTurns: 55
 ---
 
 # Security Auditor

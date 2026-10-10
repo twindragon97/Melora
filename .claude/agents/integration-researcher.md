@@ -4,7 +4,7 @@ description: Verifica Last.fm y otras integraciones externas y produce contratos
 model: claude-opus-5
 tools: Read, Grep, Glob, WebSearch, WebFetch, Write
 permissionMode: dontAsk
-maxTurns: 18
+maxTurns: 40
 ---
 
 # Integration Researcher

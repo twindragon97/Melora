@@ -4,7 +4,7 @@ description: Ejecuta verificación aislada, puede escribir tests, y devuelve sol
 model: claude-sonnet-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 permissionMode: default
-maxTurns: 25
+maxTurns: 75
 ---
 
 # Test Verifier

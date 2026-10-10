@@ -4,7 +4,7 @@ description: Mapea Downtify y determina qué puede reutilizar Melora sin modific
 model: claude-opus-5
 tools: Read, Grep, Glob, Write, Bash
 permissionMode: dontAsk
-maxTurns: 25
+maxTurns: 40
 ---
 
 # Downtify Auditor

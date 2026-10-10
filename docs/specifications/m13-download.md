@@ -295,15 +295,93 @@ Al revés, la pool anunciaría un asset cuyo fichero todavía no está en su sit
 
 ## 6. Contrato HTTP
 
-- `POST /me/downloads` — cuerpo `{track_id, variant_key}`. Permiso
-  `downloads.request`. Devuelve el job y su estado. **Idempotente**: repetir
-  devuelve el mismo `job_id` sin añadir filas.
-- `GET /me/downloads/{job_id}` — proyección del §11 para **este** solicitante.
-- `DELETE /me/downloads/{job_id}` — retira la solicitud propia (D-35).
+> **Corregido el 2026-10-11.** La versión anterior de este apartado decía
+> `DELETE /me/downloads/{job_id}` y `GET /me/downloads/{job_id}`, y **las dos
+> contradecían ADR-0011**, que es la fuente de verdad del contrato:
+>
+> - §55 fija que las acciones van como **sub-recurso en `POST`, nunca un verbo
+>   suelto**, y nombra literalmente `POST /me/downloads/{job_id}/cancel`.
+> - §250 exige `GET /me/downloads` —la **colección**— como endpoint obligatorio
+>   de resincronización y de modo degradado por *polling*. El de un job suelto
+>   no lo menciona.
+>
+> Es la segunda vez que mi plan contradice un ADR normativo (la primera fue la
+> etapa E1, §1 punto 2). Y el patrón de daño es el mismo: el agente implementa
+> lo que pone el plan y no tiene ningún motivo para dudar de él. Por eso se
+> corrige **antes** de encargar la pieza, no después de revisarla.
 
-**Enmascaramiento (D-83):** quien no tiene relación con el job no ve nada de él —ni
-que existe—. Un `GET` sobre un job ajeno responde igual que un job inexistente, no
-`403`, porque un `403` ya confirmaría que existe.
+- **`POST /me/downloads`** — cuerpo `{track_id, variant_key, origin}` (ADR-0011
+  §92). Permiso `downloads.request`; sin él, `403`
+  `forbidden.capability_missing` y **jamás un job silencioso**. Idempotente por
+  naturaleza, sin ninguna cabecera, porque la clave de convergencia es
+  `(track_id, variant_key)`. Respuestas, tal como las fija el ADR:
+
+  | Situación | Código | Cuerpo |
+  |---|---|---|
+  | Ya está en la pool | `200` | `{"result": "already_in_pool", "track": {...}}`, sin job |
+  | Job activo existente, **propio o de otro** | `200` | `{"result": "joined", "download": {...}}` con **el mismo `job_id`** y su progreso (D-09), **sin revelar que hay otros solicitantes** (D-34) |
+  | Job creado | `201` | `{"result": "created", "download": {...}}` |
+
+  El `track_id` que devuelve el objeto `download` es el **vigente**: si la pista
+  pedida estaba fusionada, E1 resuelve a la superviviente y el cliente tiene que
+  poder enterarse (§1 punto 2).
+
+- **`GET /me/downloads`** — la colección: **sólo las solicitudes propias**, con
+  estado, fase, progreso, error legible y posición en **su** cola. Sin
+  `requested_by`, sin número de solicitantes, sin nada de lo que se pueda
+  inferir quién más espera (D-34, D-46) ni qué se descarga para otros (D-83).
+  Es además el endpoint de *polling* que M16 usará.
+
+- **`POST /me/downloads/{job_id}/cancel`** — retira la solicitud propia (D-35,
+  ADR-0005 §7). Idempotente.
+
+**Enmascaramiento (D-83):** quien no tiene relación con un job no ve nada de él
+—ni que existe—. Cancelar un job ajeno o inexistente da **el mismo** resultado
+observable, nunca un `403`, porque un `403` ya confirmaría que existe. La
+colección simplemente no lo lista.
+
+### 6.1 Dos casos que la tabla de ADR-0011 no cubre
+
+La tabla del §92 del ADR tiene tres filas, y es anterior a la política
+`on_failed` de D-82. Dos caminos del pipeline no encajan en ninguna, así que se
+decide aquí y **queda como deuda contra ADR-0011**, que su propio residuo 11
+obliga a cerrar antes de congelar `/api/v1`.
+
+**Un `failed` propio reencolado con `on_failed = retry`.** El job existía pero
+era **terminal**, así que `joined` —«job activo existente»— es factualmente
+falso: no había ningún job activo al que unirse. De las dos respuestas
+disponibles, `201 created` es la honesta: antes de la llamada no había descarga
+en marcha y después sí. Que el `job_id` sea el de antes es un detalle de
+implementación, no una razón para mentir sobre lo que pasó.
+
+**Un `failed` propio con `on_failed = skip`** (el valor por defecto, D-82 punto
+4). Aquí **no pasa nada a propósito**: la pista sigue fallida y exige un «Try
+again» explícito del usuario. No es `created` ni es `joined`. Se responde `200`
+con `result: "previous_failure_skipped"` y el objeto `download` del job fallido,
+para que el cliente pueda enseñar el error y el botón de reintentar.
+
+Lo que **no** se hace es forzarlo dentro de `joined`: sería decirle al cliente
+que se ha unido a una descarga en curso cuando lo que hay es un fallo esperando
+una decisión suya.
+
+### 6.2 El aislamiento no puede depender de que la ruta se acuerde
+
+`read_own_download(job_id)` sin `user_id` filtra el estado de un job ajeno en
+cuanto alguien la reutilice con un `job_id` que venga del cliente. El precedente
+está en este mismo repositorio: tras el hallazgo **M11-7**,
+`matching/store.read_dossier` y `read_state` exigen `requested_by_user_id` **en
+la firma y sin valor por defecto**, precisamente para que el aislamiento no
+descanse en una intención escrita en un comentario.
+
+Se aplica el mismo patrón: `user_id` obligatorio y un `WHERE` que compruebe que
+existe una relación viva `(job_id, user_id)`, devolviendo `None` cuando no la
+hay. Así «no es mío» y «no existe» son indistinguibles **por construcción** y no
+por disciplina (D-83).
+
+**Campos de progreso:** los nombres y la regla dura son de ADR-0005 §11 —
+`bytes_done`, `bytes_total`, `percent`, `speed_bps`, `eta_s`—, y si no hay
+`bytes_total`, entonces `percent` y `eta_s` son `null` y no un número
+inventado (D-37). El cliente no interpola ni rellena huecos.
 
 ## 7. Gates
 

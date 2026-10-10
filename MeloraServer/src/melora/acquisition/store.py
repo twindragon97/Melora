@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
+from melora.acquisition.models import JobPhase, JobState, RequesterOrigin, RequesterState
 from melora.data.advisory_lock import acquire_active_request_quota_lock
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -636,3 +636,111 @@ async def record_job_event(
             "detail": detail,
         },
     )
+
+
+# --- Lecturas para la ruta HTTP de "mis descargas" (M13, ADR-0011 §6) -------
+
+
+@dataclass(frozen=True, slots=True)
+class OwnDownloadSnapshot:
+    """Un job tal y como lo puede ver **uno de sus solicitantes**.
+
+    Solo columnas que ya son seguras de mostrar a ese usuario sobre su propia
+    relación: ni `requested_by`, ni cuántos solicitantes más tiene el job (D-34,
+    D-46, D-83). Quien construye la respuesta HTTP (`routes/downloads.py`) no
+    tiene que acordarse de omitirlos -- esta proyección ya no los trae.
+    """
+
+    job_id: uuid.UUID
+    track_id: uuid.UUID
+    variant_key: str
+    state: JobState
+    phase: JobPhase | None
+    bytes_done: int
+    bytes_total: int | None
+    failure_reason: str | None
+
+
+_JOB_SNAPSHOT_COLUMNS_SQL = (
+    "j.id AS job_id, j.track_id, j.variant_key, j.state, j.phase, "
+    "j.bytes_done, j.bytes_total, j.failure_reason"
+)
+
+
+def _own_download_snapshot(row: object) -> OwnDownloadSnapshot:
+    return OwnDownloadSnapshot(
+        job_id=row.job_id,  # type: ignore[attr-defined]
+        track_id=row.track_id,  # type: ignore[attr-defined]
+        variant_key=row.variant_key,  # type: ignore[attr-defined]
+        state=JobState(row.state),  # type: ignore[attr-defined]
+        phase=JobPhase(row.phase) if row.phase else None,  # type: ignore[attr-defined]
+        bytes_done=row.bytes_done,  # type: ignore[attr-defined]
+        bytes_total=row.bytes_total,  # type: ignore[attr-defined]
+        failure_reason=row.failure_reason,  # type: ignore[attr-defined]
+    )
+
+
+_READ_OWN_DOWNLOAD_SQL = text(
+    f"SELECT {_JOB_SNAPSHOT_COLUMNS_SQL} "
+    "FROM acquisition_job j "
+    "JOIN job_requester jr ON jr.job_id = j.id "
+    "WHERE j.id = :job_id AND jr.user_id = :user_id "
+    "  AND jr.state IN ('active', 'paused')"
+)
+
+
+async def read_own_download(
+    connection: AsyncConnection, *, job_id: uuid.UUID, user_id: uuid.UUID
+) -> OwnDownloadSnapshot | None:
+    """El estado actual de un job, **si `user_id` es uno de sus solicitantes
+    vivos**, o `None` en cualquier otro caso.
+
+    `user_id` es obligatorio y sin valor por defecto a propósito (mismo
+    patrón que el hallazgo M11-7 en `matching/store.read_dossier` y
+    `read_state`): la versión anterior de esta función confiaba en que quien
+    llamara ya había comprobado la pertenencia, y eso es exactamente lo que
+    la convertía en un primitivo de IDOR en cuanto alguien la reutilizara con
+    un `job_id` que viniera del cliente sin repetir esa comprobación. Pedirlo
+    en la firma hace que olvidarlo sea un error de tipos, no un descuido.
+
+    El `JOIN` con `job_requester` filtrando por `(job_id, user_id)` con
+    estado `active`/`paused` es la relación "viva" (m13-download.md §6.2):
+    así "no es mío" y "no existe" quedan indistinguibles **por construcción**
+    -- ambos devuelven `None` -- y no por disciplina de quien llama (D-83).
+    """
+    row = (
+        await connection.execute(
+            _READ_OWN_DOWNLOAD_SQL, {"job_id": job_id, "user_id": user_id}
+        )
+    ).one_or_none()
+    return None if row is None else _own_download_snapshot(row)
+
+
+_LIST_OWN_DOWNLOADS_SQL = text(
+    f"SELECT {_JOB_SNAPSHOT_COLUMNS_SQL} "
+    "FROM job_requester jr "
+    "JOIN acquisition_job j ON j.id = jr.job_id "
+    "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
+    "ORDER BY jr.requested_at ASC"
+)
+
+
+async def list_own_downloads(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> list[OwnDownloadSnapshot]:
+    """Las solicitudes **vivas** (`active`/`paused`) de este usuario, y solo las suyas.
+
+    El filtro `jr.user_id = :user_id` es la frontera de aislamiento (D-83):
+    esta consulta no tiene ningún camino para devolver la fila de otro
+    usuario, ni aunque comparta el mismo job. `ix_job_requester_user` (`0016`)
+    es exactamente el índice pensado para esta consulta -- "la consulta de
+    «mis descargas»", dice su comentario de migración.
+
+    No incluye `cancelled` ni `fulfilled`: son relaciones ya cerradas, y esta
+    colección es la de polling de lo que todavía importa seguir mirando, no
+    un historial (fuera de alcance de M13; ver `m13-download.md` §2).
+    """
+    rows = (
+        await connection.execute(_LIST_OWN_DOWNLOADS_SQL, {"user_id": user_id})
+    ).all()
+    return [_own_download_snapshot(row) for row in rows]

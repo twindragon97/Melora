@@ -4,7 +4,7 @@ description: Diseña arquitectura, contratos y ADR de Melora; no escribe código
 model: claude-opus-5
 tools: Read, Grep, Glob, Write
 permissionMode: dontAsk
-maxTurns: 20
+maxTurns: 40
 ---
 
 # System Architect
