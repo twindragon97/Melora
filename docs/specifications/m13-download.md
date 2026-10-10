@@ -263,7 +263,47 @@ La velocidad la calcula yt-dlp, no el cliente, así que cumple D-37 («el
 progreso lo produce el servidor»). Si se prefiere derivarla de deltas propios,
 los bytes están ahí para hacerlo.
 
-### 4.5 Lo que sí se toma, porque son hechos y no código
+### 4.5 Clasificar un fallo de yt-dlp, medido (2026-10-11)
+
+ADR-0005 §8 exige distinguir `transient`, `not_found`, `forbidden`,
+`rate_limited` y `upstream_changed`, porque cada uno tiene una política
+distinta: unos se reintentan con backoff y otros son terminales. Downtify no
+sirve de referencia —no clasifica nada, todo acaba en `status='error'` con el
+mensaje crudo—, así que hay que medirlo.
+
+Medido contra la imagen del worker:
+
+```
+existe             -> exit 0,  y `--simulate --print` da id|duration sin bajar bytes
+id inexistente     -> exit 1,  "ERROR: [youtube] <id>: This video is unavailable"
+id malformado      -> exit 1,  "ERROR: [youtube:truncated_id] ...: Incomplete YouTube ID"
+host inalcanzable  -> exit 1,  "ERROR: [generic] ...: Unable to download webpage:
+                                [Errno -2] ... (caused by TransportError(...))"
+```
+
+**El código de salida es `1` para todo y no discrimina nada.** La clase vive
+únicamente en el texto de `stderr`, es decir en cadenas en inglés de un programa
+que publica versiones **porque el origen se rompe** (ADR-0010 §4.2). Dos
+consecuencias de diseño:
+
+1. **`probe` sale gratis.** `--simulate --print` da disponibilidad y duración sin
+   descargar un byte, que es exactamente lo que ADR-0002 §2.2 pide del puerto.
+2. **Un error que no reconocemos se clasifica como `upstream_changed`**, no como
+   `transient`. Y es deliberado: `upstream_changed` es terminal y levanta alarma
+   de salud del proveedor (ADR-0005 §8), mientras `transient` reintentaría cinco
+   veces con backoff y se callaría. Si yt-dlp empieza a decir algo que no
+   entendemos, eso **es** la señal de que el origen o la herramienta cambiaron, y
+   queremos enterarnos a la primera en vez de que se disuelva en reintentos.
+
+   Dicho de otro modo: el lado seguro de una clasificación desconocida es fallar
+   fuerte, no insistir en silencio.
+
+Y la fragilidad queda anotada donde toca: el adaptador reconoce patrones de
+`stderr`, así que **una prueba debe fijar los patrones medidos arriba**. El día
+que yt-dlp cambie el texto, lo que tiene que ponerse rojo es esa prueba, no una
+descarga en producción.
+
+### 4.6 Lo que sí se toma, porque son hechos y no código
 
 Los números de robustez, que son configuración y no expresión protegida (D-01):
 `--retries 10`, `--fragment-retries 10`, `--extractor-retries 3`,
