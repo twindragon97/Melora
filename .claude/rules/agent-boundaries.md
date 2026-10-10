@@ -31,6 +31,19 @@ Reglas que salen de ahí:
 
 1. **Una pieza por encargo.** No «el store y el servicio y sus pruebas»: el
    store, y en otro encargo el servicio.
+
+   **Y la prueba de integración es una pieza aparte** (añadido tras seis
+   encargos agotando turnos). Implementar más escribir su prueba de integración
+   no cabe en un encargo, y el motivo no es la lectura: medido, un agente gasta
+   ~44 llamadas en 40 turnos, o sea que no desperdicia ninguno. Es que sembrar
+   una base de datos —artista, pista, mapeo, usuarios, ejecutar, depurar el
+   fallo de columna, reejecutar— cuesta por sí solo más de media docena de
+   turnos.
+
+   Reparto que funciona: `server-engineer` implementa **y escribe las pruebas
+   unitarias**; `test-verifier` escribe las de integración después, con el
+   código ya puesto. El segundo arranca sabiendo exactamente qué falla, que es
+   información que el primero no tenía.
 2. **Decir el orden de prioridad** dentro del encargo, para que si se queda
    corto lo que caiga sea lo menos importante. Funcionó: el verificador, con el
    orden dicho, al menos cerró el arreglo de compose.

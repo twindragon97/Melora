@@ -1,10 +1,13 @@
 """El pipeline único de admisión, `EnsureAvailability` (ADR-0005 §3).
 
 Punto de entrada único para pedir disponibilidad de audio. M13 implementa las
-etapas E1-E3 que le tocan a la admisión -- pool, cuota, política ante un
-`failed` previo, convergencia, creación -- y **nada más**: ni E4 (pick de
-fuente, del worker), ni lote (M14), ni `NOTIFY` hacia un worker que todavía no
-existe (ver el docstring de `ensure_playable` sobre esto último).
+etapas E1-E3 que le tocan a la admisión -- identidad confirmada y vigente,
+pool, cuota, política ante un `failed` previo, convergencia, creación -- y
+**nada más**: ni el "si no hay identidad, lánzala" de E1 (el pick de
+identidad sin job, ADR-0001 §5 -- aquí la ausencia de identidad se rechaza,
+no se resuelve), ni E4 (pick de fuente, del worker), ni lote (M14), ni
+`NOTIFY` hacia un worker que todavía no existe (ver el docstring de
+`ensure_playable` sobre esto último).
 
 ### Por qué el orden de código no es literalmente el orden de pasos del ADR
 
@@ -54,6 +57,7 @@ from melora.acquisition import store
 from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
+from melora.matching import store as matching_store
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
 
@@ -68,6 +72,31 @@ class VariantKeyMismatchError(MeloraError):
     está fijado desde que se creó. Un valor distinto no es "otra variante
     válida de la misma pista" -- eso sería otra fila de `Track` con su propio
     `track_id` -- es una llamada con datos que no concuerdan entre sí.
+
+    No es una etapa del pipeline (no es E1, ni ninguna otra): es una
+    comprobación de coherencia de los propios argumentos de la llamada,
+    independiente de si hay o no identidad confirmada. Antes el docstring de
+    `ensure_playable` la llamaba "E1 (validación)", y esa etiqueta es
+    precisamente lo que tapaba que la E1 real -- identidad confirmada y
+    vigente, ADR-0005 §3 -- no existiera. Ver `TrackIdentityNotConfirmedError`.
+    """
+
+
+class TrackIdentityNotConfirmedError(MeloraError):
+    """E1 (ADR-0005 §3): esta pista no tiene todavía un mapeo confirmado.
+
+    La identidad confirmada vive en `track_recording` (ADR-0001 §5.1); un
+    `CandidateMatch` sin resolver vive en `match_candidate`, que es otra
+    tabla y **no** es identidad -- el ADR dice expresamente que "un
+    `CandidateMatch` no puede entrar en el pipeline". Sin esta comprobación
+    se admitiría un job sin ningún `video_id` que el worker pudiera
+    descargar, y en M13 no hay ningún camino que ejecute la escalera de
+    identidad (ADR-0001 §5) desde dentro de un job ya admitido.
+
+    M13 no implementa la rama contraria del ADR ("si no hay identidad,
+    lánzala": el pick de identidad sin job, `NEEDS_PICK`) -- eso pertenece a
+    ADR-0001 §5 y queda fuera de este arreglo. Por ahora, rechazar de forma
+    explícita es preferible a admitir un job que nace roto.
     """
 
 
@@ -116,9 +145,20 @@ class EnsureOutcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class EnsuredAvailability:
-    """El resultado de `ensure_playable`."""
+    """El resultado de `ensure_playable`.
+
+    `track_id` es la identidad **vigente** que E1 resolvió (ADR-0001 §9), no
+    necesariamente el `track_id` que se pasó como argumento: si esa pista
+    estaba fusionada (`merged_into_id`), aquí se devuelve la superviviente, y
+    `job_id`/`job_state` son los de **su** job -- la petición convergió ahí,
+    no se admitió nada bajo la identidad muerta. Quien llama tiene que
+    comparar este campo con el `track_id` que envió para saber si ocurrió esa
+    convergencia (por ejemplo, para refrescar una fila de UI que todavía
+    apunta a la pista fusionada hacia la que ahora es la vigente).
+    """
 
     outcome: EnsureOutcome
+    track_id: uuid.UUID
     #: `None` solo cuando `outcome` es `ALREADY_IN_POOL`.
     job_id: uuid.UUID | None
     job_state: JobState | None
@@ -138,11 +178,12 @@ class AcquisitionService:
         origin: RequesterOrigin,
         on_failed: OnFailedPolicy = OnFailedPolicy.SKIP,
     ) -> EnsuredAvailability:
-        """`EnsureAvailability`, etapas E1 (validación)-E3 (ADR-0005 §3).
+        """`EnsureAvailability`, etapas E1 (identidad)-E3 (ADR-0005 §3).
 
-        Todo en una transacción, como exige el ADR para E1-E3: la lectura de
-        la pool, la cuota, la política de fallo y la convergencia tienen que
-        ver el mismo estado y confirmar juntas, o ninguna.
+        Todo en una transacción, como exige el ADR para E1-E3: la resolución
+        de identidad, la lectura de la pool, la cuota, la política de fallo y
+        la convergencia tienen que ver el mismo estado y confirmar juntas, o
+        ninguna.
 
         **`NOTIFY` (paso 8) no se emite.** No existe todavía ningún worker
         que haga `LISTEN`, ni una convención de nombre de canal registrada
@@ -161,6 +202,12 @@ class AcquisitionService:
                 # bajo `READ COMMITTED`.
                 await store.lock_active_request_quota(connection, user_id=user_id)
 
+                # Comprobación de coherencia de argumentos, no una etapa del
+                # pipeline (ni E1 ni ninguna otra): que el `track_id` exista y
+                # que el `variant_key` que mandó la llamada sea el suyo. Antes
+                # el docstring de arriba la llamaba "E1 (validación)", y esa
+                # etiqueta es justo lo que tapaba que la E1 real -- la de
+                # abajo -- no existiera.
                 existing_variant_key = await store.track_variant_key(
                     connection, track_id
                 )
@@ -172,17 +219,62 @@ class AcquisitionService:
                         f"pista ({existing_variant_key!r})."
                     )
 
+                # E1 (ADR-0005 §3): identidad confirmada y vigente, antes de
+                # tocar la pool o la cuota. Primero "vigente" (seguir
+                # `merged_into_id` hasta la superviviente), luego
+                # "confirmada" sobre esa identidad -- en ese orden, porque
+                # preguntar por la confirmación de una pista ya retirada
+                # contestaría sobre la identidad equivocada.
+                effective_track_id = await store.resolve_live_track_id(
+                    connection, track_id
+                )
+                if effective_track_id == track_id:
+                    effective_variant_key = existing_variant_key
+                else:
+                    effective_variant_key = await store.track_variant_key(
+                        connection, effective_track_id
+                    )
+                    if effective_variant_key is None:
+                        # No debería poder pasar: `merged_into_id` es clave
+                        # ajena a `track.id` sin `ON DELETE`, así que la
+                        # superviviente existe mientras haya una fila que la
+                        # señale. Mismo criterio que el resto del módulo para
+                        # "no debería poder pasar" (ver más abajo,
+                        # `concurrent_job is None`).
+                        raise DatabaseUnavailableError(
+                            f"La pista superviviente {effective_track_id} "
+                            f"(fusión de {track_id}) no existe."
+                        )
+
+                confirmed_identity = await matching_store.confirmed_identity_of(
+                    connection, effective_track_id
+                )
+                if confirmed_identity is None:
+                    raise TrackIdentityNotConfirmedError(
+                        f"La pista {effective_track_id} no tiene todavía un "
+                        "mapeo confirmado a un video_id; no se admite la "
+                        "descarga."
+                    )
+
                 # Paso 2 (E2): la pool primero, antes que la cuota (D-84).
-                availability = await load_track_availability(connection, [track_id])
-                if availability[track_id] is TrackAvailability.AVAILABLE:
+                # Sobre la identidad **vigente**: si `track_id` venía
+                # fusionado, es la pool de la superviviente la que decide si
+                # ya hay audio disponible, no la de la pista retirada.
+                availability = await load_track_availability(
+                    connection, [effective_track_id]
+                )
+                if availability[effective_track_id] is TrackAvailability.AVAILABLE:
                     return EnsuredAvailability(
                         outcome=EnsureOutcome.ALREADY_IN_POOL,
+                        track_id=effective_track_id,
                         job_id=None,
                         job_state=None,
                     )
 
                 live_job = await store.find_live_job(
-                    connection, track_id=track_id, variant_key=variant_key
+                    connection,
+                    track_id=effective_track_id,
+                    variant_key=effective_variant_key,
                 )
 
                 live_requester_state = (
@@ -210,6 +302,7 @@ class AcquisitionService:
                     # que no hace.
                     return EnsuredAvailability(
                         outcome=EnsureOutcome.ACCEPTED,
+                        track_id=effective_track_id,
                         job_id=live_job.id,
                         job_state=live_job.state,
                     )
@@ -224,8 +317,8 @@ class AcquisitionService:
                 # corrige.
                 previous_failure = await store.find_previous_failure(
                     connection,
-                    track_id=track_id,
-                    variant_key=variant_key,
+                    track_id=effective_track_id,
+                    variant_key=effective_variant_key,
                     user_id=user_id,
                 )
                 if (
@@ -234,6 +327,7 @@ class AcquisitionService:
                 ):
                     return EnsuredAvailability(
                         outcome=EnsureOutcome.PREVIOUS_FAILURE_SKIPPED,
+                        track_id=effective_track_id,
                         job_id=previous_failure.job_id,
                         job_state=JobState.FAILED,
                     )
@@ -256,6 +350,7 @@ class AcquisitionService:
                     )
                     return EnsuredAvailability(
                         outcome=EnsureOutcome.ACCEPTED,
+                        track_id=effective_track_id,
                         job_id=live_job.id,
                         job_state=live_job.state,
                     )
@@ -271,7 +366,9 @@ class AcquisitionService:
                     job_state = JobState.QUEUED
                 else:
                     created_id = await store.create_job_if_absent(
-                        connection, track_id=track_id, variant_key=variant_key
+                        connection,
+                        track_id=effective_track_id,
+                        variant_key=effective_variant_key,
                     )
                     if created_id is not None:
                         job_id = created_id
@@ -283,7 +380,9 @@ class AcquisitionService:
                         # (I1): nos adjuntamos al que ganó, no reintentamos
                         # la creación.
                         concurrent_job = await store.find_live_job(
-                            connection, track_id=track_id, variant_key=variant_key
+                            connection,
+                            track_id=effective_track_id,
+                            variant_key=effective_variant_key,
                         )
                         if concurrent_job is None:
                             # No debería poder pasar: el índice único parcial
@@ -308,6 +407,7 @@ class AcquisitionService:
                 )
                 return EnsuredAvailability(
                     outcome=EnsureOutcome.ACCEPTED,
+                    track_id=effective_track_id,
                     job_id=job_id,
                     job_state=job_state,
                 )

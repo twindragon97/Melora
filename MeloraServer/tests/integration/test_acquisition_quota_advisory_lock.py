@@ -91,6 +91,13 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
+    """Una pista con identidad **confirmada** (E1, ADR-0005 §3).
+
+    Esta prueba ejerce la cuota (E2.5), no E1: sin un `track_recording`,
+    `ensure_playable` rechazaría la petición antes de llegar a la parte que
+    aquí importa. Mismo patrón que
+    `test_acquisition_convergence.py::_insert_track`.
+    """
     track_id = uuid.uuid4()
     await connection.execute(
         text(
@@ -107,6 +114,13 @@ async def _insert_track(
             "variant_key": variant_key,
             "now": datetime.now(timezone.utc),
         },
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+            "VALUES (:id, :track_id, :video_id, 'asserted')"
+        ),
+        {"id": uuid.uuid4(), "track_id": track_id, "video_id": f"video-{track_id}"},
     )
     return track_id
 

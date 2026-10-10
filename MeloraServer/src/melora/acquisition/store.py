@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
 from melora.data.advisory_lock import acquire_active_request_quota_lock
+from melora.platform.errors import DatabaseUnavailableError
 
 #: Mismo predicado, con los mismos tres valores, que el índice único parcial
 #: `ux_acquisition_job_active_per_variant` de la migración `0016`. Tiene que
@@ -143,6 +144,63 @@ async def track_variant_key(
     return await connection.scalar(
         text("SELECT variant_key FROM track WHERE id = :track_id"),
         {"track_id": track_id},
+    )
+
+
+#: Techo de saltos al seguir `merged_into_id` (ADR-0001 §9). Una fusión real
+#: apunta "hacia adelante" (de la pista retirada a la superviviente), así que
+#: una cadena genuina es corta -- en la práctica 1 salto, rarísimo más de 2.
+#: El techo existe solo para que un dato corrupto (un ciclo, o una cadena
+#: deliberadamente larga) no convierta esta función en un bucle infinito
+#: *dentro* de la transacción de admisión, con el advisory lock del usuario
+#: ya tomado -- eso colgaría cualquier otra petición suya, no solo esta.
+_MAX_MERGE_CHAIN_DEPTH = 20
+
+_SELECT_MERGED_INTO_SQL = text("SELECT merged_into_id FROM track WHERE id = :track_id")
+
+
+async def resolve_live_track_id(
+    connection: AsyncConnection, track_id: uuid.UUID
+) -> uuid.UUID:
+    """E1 (ADR-0005 §3): la identidad **vigente**, siguiendo `merged_into_id`.
+
+    ADR-0001 §9 describe la vigencia como "sigue `merged_into_id`, y también
+    `TrackAlias` si existe". `TrackAlias` **no** está implementada todavía
+    (no es una tabla del esquema actual), así que en M13 "vigente" se reduce
+    a esta cadena -- no hay nada más que seguir.
+
+    El caso normal (sin fusión) no toca la base más que una vez y devuelve
+    `track_id` tal cual. Si la pista fue fusionada -- una, o varias veces
+    encadenadas (A fusionada en B, fusionada en C) -- sigue la cadena hasta
+    la fila cuyo `merged_into_id` es `NULL`.
+
+    No comprueba que `track_id` exista: quien llama (`service.py`) ya lo hizo
+    antes de invocar esta función, al pedir su `variant_key` propio.
+    """
+    current = track_id
+    seen = {current}
+    for _ in range(_MAX_MERGE_CHAIN_DEPTH):
+        merged_into = await connection.scalar(
+            _SELECT_MERGED_INTO_SQL, {"track_id": current}
+        )
+        if merged_into is None:
+            return current
+        if merged_into in seen:
+            # No debería ser alcanzable por el flujo normal de fusión (que
+            # solo apunta hacia una pista que sobrevive, nunca hacia atrás),
+            # así que esto es un dato corrupto. Fallar explícito es más
+            # honesto que devolver cualquier id de la cadena: mismo criterio
+            # que el resto del módulo usa para "no debería poder pasar"
+            # (ver `service.py`, rama `concurrent_job is None`).
+            raise DatabaseUnavailableError(
+                f"Ciclo en merged_into_id siguiendo la pista {track_id}: "
+                f"{merged_into} ya estaba en la cadena."
+            )
+        seen.add(merged_into)
+        current = merged_into
+    raise DatabaseUnavailableError(
+        f"La cadena de merged_into_id desde {track_id} no termina dentro de "
+        f"{_MAX_MERGE_CHAIN_DEPTH} saltos; posible dato corrupto."
     )
 
 
