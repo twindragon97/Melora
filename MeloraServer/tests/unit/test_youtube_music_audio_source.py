@@ -52,6 +52,27 @@ _STDERR_BLOQUEO_GEOGRAFICO = (
     "not available in your country"
 )
 
+# Medido 2026-10-11 probando el orden de `player_client` de Downtify: con
+# esos clientes `bestaudio` no tiene ningún formato sólo-audio que ofrecer.
+_STDERR_FORMATO_NO_DISPONIBLE = (
+    f"ERROR: [youtube] {_VIDEO_ID}: Requested format is not available.\n"
+    "Use --list-formats for a list of available formats"
+)
+
+# Tabla de ADR-0005 §8, fila `Forbidden`: anti-bot persistente, no el 403
+# pasajero. El remedio es revisar credenciales de instancia (D-29, M24b).
+_STDERR_ANTIBOT_PERSISTENTE = (
+    "ERROR: [youtube] {}: Sign in to confirm you're not a bot. Use "
+    "--cookies-from-browser or --cookies for the authentication info."
+).format(_VIDEO_ID)
+
+# El caso que importa de verdad: el aviso de anti-bot persistente puede
+# llegar en el mismo `stderr` que un 403 -- debe mandar el mensaje
+# específico (`FORBIDDEN`), no el código HTTP genérico (`RATE_LIMITED`).
+_STDERR_ANTIBOT_PERSISTENTE_CON_403 = (
+    _STDERR_ANTIBOT_PERSISTENTE + "\n" + _STDERR_403_ANTIBOT
+)
+
 
 class _FakeStdout:
     """Imita `StreamReader` lo suficiente para `async for line in stdout`."""
@@ -164,6 +185,47 @@ def test_los_tres_patrones_antiguos_siguen_clasificandose_igual() -> None:
     puede desplazar a los tres medidos antes (m13-download.md §4.5)."""
     assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
     assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+
+
+# --- _classify_stderr: formato ausente y anti-bot persistente --------------
+# Los dos patrones señalados como "vistos y no tocados" en el informe
+# anterior, ahora con respaldo: el primero medido en esta sesión, el
+# segundo ya estaba en la tabla de ADR-0005 §8.
+
+
+def test_clasifica_formato_no_disponible_como_not_found() -> None:
+    """`bestaudio` a secas (m13-download.md §4.1) puede no tener nada que
+    ofrecer para un vídeo concreto: no es yt-dlp roto, es esa pista sin
+    audio disponible -- igual que un id inexistente."""
+    assert _classify_stderr(_STDERR_FORMATO_NO_DISPONIBLE) is FailureClass.NOT_FOUND
+
+
+def test_clasifica_antibot_persistente_como_forbidden() -> None:
+    """Tabla de ADR-0005 §8: anti-bot persistente es terminal y pide revisar
+    credenciales de instancia (D-29), no reintentar."""
+    assert _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE) is FailureClass.FORBIDDEN
+
+
+def test_antibot_persistente_manda_sobre_el_403_en_el_mismo_stderr() -> None:
+    """El caso que más importa de este par: si el aviso de anti-bot
+    persistente y un `HTTP Error 403` aparecen juntos en el mismo `stderr`,
+    gana el mensaje específico (`FORBIDDEN`) -- no el código HTTP genérico
+    (`RATE_LIMITED`). Confundirlos sería reintentar cinco veces y rendirse
+    en vez de avisar al admin que faltan credenciales."""
+    assert (
+        _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE_CON_403) is FailureClass.FORBIDDEN
+    )
+
+
+def test_los_cinco_patrones_anteriores_siguen_clasificandose_igual() -> None:
+    """Regresión del orden de evaluación: los dos patrones nuevos no pueden
+    desplazar a ninguno de los cinco ya medidos."""
+    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_403_ANTIBOT) is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_429_RATE_LIMITED) is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO) is FailureClass.FORBIDDEN
     assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
 
 

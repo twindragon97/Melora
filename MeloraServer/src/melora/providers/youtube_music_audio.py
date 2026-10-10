@@ -183,10 +183,23 @@ def _classify_stderr(stderr_text: str) -> FailureClass:
 
     **Orden de evaluación, de más específico a más general** (importa
     porque varios patrones podrían coincidir en el mismo texto):
-    1. Identidad del vídeo (`NOT_FOUND`) -- el mensaje nombra el id o dice
-       explícitamente que no existe.
-    2. Bloqueo geográfico/edad (`FORBIDDEN`) -- un texto concreto de yt-dlp,
-       más específico que cualquier código HTTP genérico.
+    1. Identidad del vídeo (`NOT_FOUND`) -- el mensaje nombra el id, dice
+       explícitamente que no existe, o dice que no hay ningún formato que
+       ofrecer (medido 2026-10-11 probando el orden de `player_client` de
+       Downtify: con esos clientes el vídeo no tiene ningún formato
+       sólo-audio, y `-f bestaudio` a secas -- la decisión de
+       m13-download.md §4.1 -- se queda sin nada que pedir). No es un fallo
+       de infraestructura: es la pista, sin audio disponible, igual que los
+       otros casos de este grupo.
+    2. Bloqueo/anti-bot persistente (`FORBIDDEN`) -- dos textos concretos de
+       yt-dlp, más específicos que cualquier código HTTP genérico: el
+       bloqueo geográfico/edad, y el aviso de "inicia sesión para confirmar
+       que no eres un bot" (tabla de ADR-0005 §8, fila `Forbidden`: no
+       reintentable, remedio es revisar credenciales de instancia, D-29,
+       M24b). **Va antes que el punto 3 a propósito**: este aviso puede
+       venir en el mismo `stderr` que un `HTTP Error 403`, y en ese caso
+       manda el mensaje específico -- es un bloqueo persistente que pide
+       credenciales, no el 403 pasajero que se resuelve reintentando.
     3. Códigos HTTP 403/429 (`RATE_LIMITED`) -- el 403 es anti-bot pasajero
        medido en vivo (m13-download.md §4.5.1): reintentando sin cambiar
        nada, bajó. Por eso va a `RATE_LIMITED` con su suelo alto de 5 min
@@ -198,9 +211,16 @@ def _classify_stderr(stderr_text: str) -> FailureClass:
     4. Host inalcanzable (`TRANSIENT`) -- el más genérico de los
        reconocidos, por eso va último antes del valor por defecto.
     """
-    if "Incomplete YouTube ID" in stderr_text or "video is unavailable" in stderr_text:
+    if (
+        "Incomplete YouTube ID" in stderr_text
+        or "video is unavailable" in stderr_text
+        or "Requested format is not available" in stderr_text
+    ):
         return FailureClass.NOT_FOUND
-    if "not available in your country" in stderr_text:
+    if (
+        "not available in your country" in stderr_text
+        or "Sign in to confirm you're not a bot" in stderr_text
+    ):
         return FailureClass.FORBIDDEN
     if "HTTP Error 403" in stderr_text or "HTTP Error 429" in stderr_text:
         return FailureClass.RATE_LIMITED
