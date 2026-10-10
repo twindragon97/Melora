@@ -108,6 +108,80 @@ propósito, hasta probar en Android y Windows. Así que el valor por defecto es
 «el mejor audio nativo», y el ajuste existe y es configurable (invariante 5) para
 que la prueba de D-70 se pueda hacer sin tocar código.
 
+### 4.1 `bestaudio`, nunca `bestaudio/best` — y por qué, medido
+
+Downtify pide `-f bestaudio/best` y ordena los `player_client` como
+`ios,android,web_embedded,mweb,web,tv`, con un comentario que explica que `ios`
+y `android` van primero porque dan audio sin necesitar runtime de JavaScript.
+Parece el ajuste bueno, y para Melora es una trampa. Medido el 2026-10-10 sobre
+`b4tTvUmxdeE`:
+
+| orden de clientes | `-f bestaudio` | `-f bestaudio/best` |
+|---|---|---|
+| el de Downtify | **falla**: «Requested format is not available» | baja un `.mp4` con **dos streams**, `h264` + `aac`, 2 958 285 bytes |
+| el de defecto | `.webm`, opus, **un solo** stream de audio, 2 332 762 bytes | igual |
+
+Dos conclusiones, y las dos cambian el adaptador:
+
+1. **No se adopta el orden de Downtify.** Con esos clientes no hay ningún
+   formato sólo-audio para esta pista; el `/best` lo tapaba cayendo a un stream
+   combinado. Downtify no lo nota porque transcodifica todo a mp3 320 y el vídeo
+   se cae por el camino. Melora guarda la esencia original (D-39, D-69), así que
+   para Melora eso significa **meter vídeo en la pool de audio**.
+
+2. **Se pide `bestaudio` a secas.** Un `/best` que baja vídeo en silencio es
+   peor que un fallo limpio: gasta bytes, pone un `container` y un `codec`
+   equivocados, y hace que el bitrate medido sea una mentira -- los 158 658 bps
+   del `.mp4` son el **combinado**, no el del audio. Si no hay formato
+   sólo-audio, eso es una condición real que se trata (`FailureClass`), no algo
+   que se disimula.
+
+### 4.2 La validación que esto convierte en obligatoria
+
+El fichero publicado debe tener **exactamente un stream de audio y ningún
+stream de vídeo**, comprobado con `ffprobe` antes de publicar. No es una
+comprobación de cortesía: es lo que hace honesto el bitrate.
+
+`ffprobe` devuelve `bit_rate = N/A` a nivel de stream para Opus en WebM, así que
+el bitrate sale de `format.bit_rate` -- y ése sólo es el del audio **si el
+fichero no lleva nada más**. Sin esta validación, el caso de arriba habría
+escrito 158 658 bps en `audio_asset` como si fuera el bitrate del audio, que es
+exactamente lo que D-37 prohíbe.
+
+### 4.3 Lo que no se copia de Downtify, y es deliberado
+
+- `nocheckcertificate: True` (`downloader.py:508`). Debilitar la verificación de
+  TLS está prohibido por D-48 y por `.claude/rules/security.md`.
+- `remote_components: ['ejs:github']` (`downloader.py:533`): yt-dlp descargando
+  y ejecutando un solver de JavaScript desde GitHub en tiempo de ejecución.
+  ADR-0010 §4.3 lo prohíbe expresamente y por eso el runtime de JS va fijado en
+  la imagen.
+- La transcodificación incondicional a mp3 320 (`downloader.py:537-542`):
+  segunda pérdida de calidad, que es justo lo que D-39 y D-69 no permiten.
+- La resolución del fichero final por `glob` del basename
+  (`downloader.py:576-582`): nuestra ruta sale del hash del contenido, así que
+  el problema no existe.
+- **La ausencia de clasificación de errores.** Downtify no distingue un 403 de
+  un vídeo borrado de un 429: todo acaba en `status='error'` con el mensaje
+  crudo de yt-dlp enseñado al cliente. Aquí no es referencia, es contraejemplo;
+  la taxonomía es la de ADR-0005 §8.
+- Las credenciales en un `cookies.txt` en claro apuntado por variable de
+  entorno. Melora las quiere en el almacén cifrado de instancia (D-29), y al
+  subproceso se le pasan por fichero temporal o entrada estándar, **nunca** como
+  argumento, porque los argumentos los ve cualquier proceso de la máquina
+  (ADR-0010 §4.3 punto 5).
+
+### 4.4 Lo que sí se toma, porque son hechos y no código
+
+Los números de robustez, que son configuración y no expresión protegida (D-01):
+`--retries 10`, `--fragment-retries 10`, `--extractor-retries 3`,
+`--socket-timeout 30`, `--sleep-requests 1`, `--no-playlist`.
+
+Y un hueco de Downtify que no se hereda: **no tiene timeout global de job**, sólo
+`socket_timeout` por socket, así que una descarga colgada ocupa un permiso
+indefinidamente. Aquí eso lo cubre el lease, que expira y devuelve el job a
+`queued`.
+
 **Qué se guarda.** El stream tal y como llega (D-39, D-69). **Sin remux en M13**:
 D-69 lo permite «cuando haga falta», y en M13 no hace falta —nada consume el
 fichero todavía, porque el streaming es M17—. `ffprobe` sólo **mide**; no reescribe.

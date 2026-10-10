@@ -136,6 +136,27 @@ Versiones fijadas en `uv.lock` / `requirements.txt`. **Las licencias vienen de c
   - La documentación coincide: `docs/getting-started/environment-variables.md`.
 - `.env` se carga con `load_dotenv()` (`main.py:39`). **No se leyó `.env.example`** porque lo bloquea una regla de permisos.
 - **Credenciales Spotify: ninguna.** Se usa el token anónimo del embed (`spotify.py:527-534`). **YouTube Music: ytmusicapi sin autenticación** (`YTMusic()`, `providers.py:98`). Credenciales de YouTube opcionales: cookies Netscape o de navegador y PO tokens, siempre por variable de entorno. No existe gestión de secretos.
+
+  > **Corrección del 2026-10-10 (M13):** lo de «y PO tokens» es falso, y conviene
+  > decirlo porque esta línea y la fila «Knobs anti-bot» de la matriz inducen a
+  > calibrar el adaptador de Melora contando con que Downtify ya resolvió los PO
+  > tokens. **No los soporta.** `_yt_po_tokens()` se define en
+  > `downloader.py:113`, lee `DOWNTIFY_YT_PO_TOKEN` en la 118, y su resultado
+  > **no se usa en ningún sitio**: las dos únicas apariciones del símbolo en todo
+  > el repositorio son esas. La documentación de Downtify
+  > (`docs/getting-started/environment-variables.md:51`) la describe como
+  > funcional.
+  >
+  > Lo que de verdad hace de sustituto ahí es `remote_components: ['ejs:github']`
+  > (`downloader.py:533`), es decir, yt-dlp descargando y ejecutando un solver de
+  > JavaScript desde GitHub en tiempo de ejecución — que es el riesgo R7 y que
+  > ADR-0010 §4.3 prohíbe reproducir. De ahí el *warning* «GVS PO Token which was
+  > not provided» que Downtify silencia en `downloader.py:78`.
+  >
+  > Lo que sí funciona son las cookies, por dos vías
+  > (`cookiefile` y `cookiesfrombrowser`, `downloader.py:560-570`). Y al no haber
+  > proceso hijo, Downtify no pasa secretos por línea de órdenes: su equivalente
+  > es un `cookies.txt` en claro en disco.
 - Settings de runtime: un único `settings.json` global (`api.py:_load_settings/_save_settings`), modificable por cualquier cliente vía `POST /api/settings/update`. `client_id` se acepta pero se ignora (`api.py:955-1020`).
 
 ## 10. Despliegue
