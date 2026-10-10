@@ -53,9 +53,14 @@ valor sin signo es `>= 2**31`, se le resta `2**32`.
   Agotarlo sale como un fallo explícito de base de datos, no como una admisión
   que se cuela.
 
-Implementado en `melora/acquisition/store.py`
-(`_active_request_quota_lock_objid`), sobre la mecánica compartida de
-`melora/data/advisory_lock.py`.
+La derivación del `objid` vive en `melora/acquisition/store.py`
+(`_active_request_quota_lock_objid`); el advisory lock en sí se toma con el
+envoltorio público con nombre `acquire_active_request_quota_lock` de
+`melora/data/advisory_lock.py` -- mismo patrón que `acquire_migrations_lock`
+y `acquire_owner_bootstrap_lock` para las claves 1 y 2. Antes `store.py`
+llamaba directamente a la mecánica privada de ese módulo, que era una
+excepción al patrón y se corrigió en el segundo lote de arreglos de revisión
+de M13.
 
 ## Qué queda abierto
 

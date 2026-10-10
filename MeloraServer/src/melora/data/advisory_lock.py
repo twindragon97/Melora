@@ -1,14 +1,22 @@
-"""Advisory locks de la fase de preparación de `melora api`.
+"""Advisory locks de la fase de preparación de `melora api`, y de la admisión.
 
 Ver `docs/specifications/advisory-lock-keys.md`: forma de dos enteros
 (`pg_advisory_xact_lock(classid, objid)`), siempre transaccional,
-`lock_timeout` obligatorio. Dos claves viven aquí:
+`lock_timeout` obligatorio. Tres claves viven aquí, cada una con su
+envoltorio público con nombre -- la mecánica (`_acquire_advisory_xact_lock`)
+es privada a propósito, para que tomar un advisory lock con una clave que no
+esté en el registro central sea imposible sin añadir primero una función
+aquí:
 
 - **Clave 1** (migraciones): solo `data/migrate.py`, a través de
   `migrations/env.py`.
 - **Clave 2** (exclusión de procesos `api`, ADR-0006 §7): solo
   `identity/bootstrap.py`, para que N procesos `api` no compitan al decidir
   si crean el Owner.
+- **Clave 5** (cuota de solicitudes activas por usuario, ADR-0005 §5.7/§5.10):
+  `acquisition/store.py`, que deriva el `objid` a partir del `user_id` --
+  ver su docstring -- porque esta clave serializa *por usuario*, no para
+  toda la instancia como las claves 1 y 2.
 """
 
 from __future__ import annotations
@@ -17,13 +25,20 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.platform.errors import MeloraError, MigrationLockTimeoutError, OwnerBootstrapLockTimeoutError
+from melora.platform.errors import (
+    DatabaseUnavailableError,
+    MeloraError,
+    MigrationLockTimeoutError,
+    OwnerBootstrapLockTimeoutError,
+)
 
 MIGRATIONS_LOCK_CLASSID = 1
 MIGRATIONS_LOCK_OBJID = 0
 
 OWNER_BOOTSTRAP_LOCK_CLASSID = 2
 OWNER_BOOTSTRAP_LOCK_OBJID = 0
+
+ACTIVE_REQUEST_QUOTA_LOCK_CLASSID = 5
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
 # `lock_timeout` esperando un lock.
@@ -107,5 +122,39 @@ async def acquire_owner_bootstrap_lock(connection: AsyncConnection, lock_timeout
             "No se pudo obtener el advisory lock de bootstrap del Owner "
             f"(classid=2) dentro de {lock_timeout_ms} ms. Puede que otro "
             "proceso `api` esté arrancando a la vez."
+        ),
+    )
+
+
+async def acquire_active_request_quota_lock(
+    connection: AsyncConnection, *, objid: int, lock_timeout_ms: int
+) -> None:
+    """Toma el advisory lock de cuota de solicitudes activas (clave 5), por usuario.
+
+    A diferencia de las claves 1 y 2, aquí el `objid` no es una constante del
+    módulo: lo deriva `acquisition/store.py` a partir del `user_id` (CRC32,
+    ver `store._active_request_quota_lock_objid`), porque esta clave
+    serializa *por usuario* y no para toda la instancia. Por eso se recibe
+    como parámetro en vez de fijarse aquí como `MIGRATIONS_LOCK_OBJID` u
+    `OWNER_BOOTSTRAP_LOCK_OBJID`.
+
+    Antes esta llamada se hacía contra `_acquire_advisory_xact_lock`
+    directamente desde `acquisition/store.py`, importando la función privada
+    de este módulo -- la excepción quedaba anotada en el propio `store.py` y
+    señalada para corregirse. Vive aquí, y no allí, por el mismo motivo que
+    las claves 1 y 2: este módulo es la única fuente de verdad de *cómo* se
+    toma un advisory lock en el proyecto (el `SET LOCAL lock_timeout`, la
+    traducción de `55P03`); duplicar esa mecánica en otro módulo la
+    desincroniza en silencio en cuanto cambie aquí y no allí.
+    """
+    await _acquire_advisory_xact_lock(
+        connection,
+        classid=ACTIVE_REQUEST_QUOTA_LOCK_CLASSID,
+        objid=objid,
+        lock_timeout_ms=lock_timeout_ms,
+        timeout_error_type=DatabaseUnavailableError,
+        timeout_message=(
+            "No se pudo obtener el advisory lock de cuota de solicitudes "
+            f"activas (classid=5) dentro de {lock_timeout_ms} ms."
         ),
     )

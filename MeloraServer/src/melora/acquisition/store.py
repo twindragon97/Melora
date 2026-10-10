@@ -21,9 +21,8 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.acquisition.models import JobState, RequesterOrigin
-from melora.data.advisory_lock import _acquire_advisory_xact_lock
-from melora.platform.errors import DatabaseUnavailableError
+from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
+from melora.data.advisory_lock import acquire_active_request_quota_lock
 
 #: Mismo predicado, con los mismos tres valores, que el índice único parcial
 #: `ux_acquisition_job_active_per_variant` de la migración `0016`. Tiene que
@@ -35,11 +34,6 @@ from melora.platform.errors import DatabaseUnavailableError
 #: y esta cadena a la vez, a mano, y que lo note quien lo cambie.
 _TERMINAL_STATES_SQL = "'available', 'failed', 'cancelled'"
 
-
-#: Clave 5 del registro central (`docs/specifications/advisory-lock-keys.md`):
-#: serializa, por usuario, el contar-comparar-insertar de la cuota de
-#: solicitudes activas (ADR-0005 §5.7).
-_ACTIVE_REQUEST_QUOTA_LOCK_CLASSID = 5
 
 # El registro central (regla 4) propone 5 s como techo de arranque para todo
 # advisory lock del proyecto. `AcquisitionSettings` no tiene todavía un
@@ -65,6 +59,17 @@ def _active_request_quota_lock_objid(user_id: uuid.UUID) -> int:
     serializa entre sí a dos usuarios sin relación -- un coste de
     rendimiento, nunca de integridad, porque cada petición sigue contando y
     comparando *su propia* cuota correctamente dentro de la sección crítica.
+
+    Se queda en este módulo y no en `data/advisory_lock.py` (a diferencia del
+    envoltorio de la clave, que sí se movió allí): esta derivación conoce
+    `user_id` y la forma concreta en que la admisión deriva un `objid` para
+    *su* clave, mientras que `advisory_lock.py` es mecánica genérica
+    compartida por claves que no tienen nada que ver entre sí (migraciones,
+    bootstrap del Owner, cuota). Mover la derivación allí acoplaría ese
+    módulo genérico a un detalle de un solo llamador sin ganar nada: cada
+    clave futura que necesite derivar su propio `objid` a partir de otra cosa
+    (no necesariamente un `user_id`) seguiría necesitando su propia función,
+    así que centralizarla no evita duplicación real, solo la desplaza.
     """
     unsigned = zlib.crc32(user_id.bytes)
     return unsigned - 2**32 if unsigned >= 2**31 else unsigned
@@ -83,30 +88,20 @@ async def lock_active_request_quota(
     (antes de `track_variant_key`, de la pool y de la cuota): así la
     serialización cubre toda la decisión, no solo el recuento.
 
-    Reutiliza `_acquire_advisory_xact_lock` (`data/advisory_lock.py`) -- el
-    mismo `SET LOCAL lock_timeout` + traducción de `55P03` que ya usan las
-    claves 1 y 2 -- en vez de reimplementar la mecánica: el registro central
-    de claves es la única fuente de verdad sobre cómo se toma un advisory
-    lock en este proyecto, y duplicarla la desincronizaría en silencio si
-    cambia. No se define un `*LockTimeoutError` propio para la clave 5:
-    agotar el `lock_timeout` sigue siendo un `DBAPIError` (subclase de
-    `SQLAlchemyError`), que el `except SQLAlchemyError` general de
-    `service.py` ya traduce a `DatabaseUnavailableError` -- un fallo
-    explícito y observable, que es lo único que la regla 4 del registro
-    exige; no hace falta un tipo más específico fuera del alcance de este
-    arreglo.
+    Delega en `data.advisory_lock.acquire_active_request_quota_lock`, el
+    envoltorio público con nombre de la clave 5 -- mismo patrón que
+    `acquire_migrations_lock`/`acquire_owner_bootstrap_lock` para las claves 1
+    y 2. Antes esta función llamaba directamente a la mecánica privada
+    (`_acquire_advisory_xact_lock`) importada desde aquí, una excepción al
+    patrón del módulo que quedó anotada para corregirse; ya no hay ninguna
+    excepción: `acquisition/store.py` solo deriva el `objid` (que es su
+    responsabilidad, ver `_active_request_quota_lock_objid`) y pide el lock
+    a través del envoltorio, igual que cualquier otra clave.
     """
-    await _acquire_advisory_xact_lock(
+    await acquire_active_request_quota_lock(
         connection,
-        classid=_ACTIVE_REQUEST_QUOTA_LOCK_CLASSID,
         objid=_active_request_quota_lock_objid(user_id),
         lock_timeout_ms=_ACTIVE_REQUEST_QUOTA_LOCK_TIMEOUT_MS,
-        timeout_error_type=DatabaseUnavailableError,
-        timeout_message=(
-            "No se pudo obtener el advisory lock de cuota de solicitudes "
-            "activas (classid=5) dentro de "
-            f"{_ACTIVE_REQUEST_QUOTA_LOCK_TIMEOUT_MS} ms."
-        ),
     )
 
 
@@ -154,7 +149,8 @@ async def track_variant_key(
 _FIND_LIVE_JOB_SQL = text(
     "SELECT id, state FROM acquisition_job "
     "WHERE track_id = :track_id AND variant_key = :variant_key "
-    f"AND state NOT IN ({_TERMINAL_STATES_SQL})"
+    f"AND state NOT IN ({_TERMINAL_STATES_SQL}) "
+    "FOR UPDATE"
 )
 
 
@@ -165,6 +161,27 @@ async def find_live_job(
 
     A lo sumo una fila: lo impone el índice único parcial de `0016`, no esta
     consulta.
+
+    `FOR UPDATE` (H3, ADR-0005 §7.4: *"la inserción de un solicitante toma el
+    bloqueo de la fila del job. No hay estado intermedio observable donde una
+    petición se pierda"*). Sin el bloqueo, esta lectura y una cancelación
+    concurrente del último solicitante (que también tendría que tomar este
+    mismo bloqueo antes de decidir si el job se queda sin nadie) pueden
+    entrelazarse así: A lee el job como vivo y decide adjuntarse: *mientras*,
+    la cancelación de B lo pasa a terminal y confirma; luego A confirma su
+    `attach_requester` sobre un job que ya está muerto -- la petición de A se
+    pierde en silencio, sin error y sin job, que es exactamente el agujero
+    que el ADR prohíbe.
+
+    Con `FOR UPDATE`, si la fila está bloqueada por la transacción de
+    cancelación, esta consulta espera a que esa transacción confirme (o
+    deshaga) y relee la fila ya actualizada -- es el comportamiento
+    documentado de Postgres para `FOR UPDATE` contra una fila en vuelo, no una
+    propiedad que haya que forzar a mano. Si el job ya pasó a terminal, el
+    `WHERE state NOT IN (...)` de arriba ya no lo selecciona: `find_live_job`
+    devuelve `None` y quien llama cae por la rama de "no hay job vivo" (crea
+    uno nuevo o se adjunta al que de verdad está vivo), nunca por la rama que
+    adjuntaría a un job muerto.
     """
     row = (
         await connection.execute(
@@ -175,26 +192,35 @@ async def find_live_job(
 
 
 _FIND_LIVE_REQUESTER_SQL = text(
-    "SELECT id FROM job_requester "
+    "SELECT state FROM job_requester "
     "WHERE job_id = :job_id AND user_id = :user_id AND state IN ('active', 'paused')"
 )
 
 
-async def has_live_requester(
+async def find_live_requester_state(
     connection: AsyncConnection, *, job_id: uuid.UUID, user_id: uuid.UUID
-) -> bool:
-    """Si este usuario ya es solicitante vivo (`active`/`paused`) de este job.
+) -> RequesterState | None:
+    """El estado (`active`/`paused`) de la relación viva de este usuario con
+    este job, o `None` si no tiene ninguna.
 
-    Es la comprobación que hace que repetir la misma petición no cuente
-    contra la cuota ni añada una fila: §3 exige que el pipeline entero sea
-    idempotente, no solo la comprobación de la pool.
+    H5: antes esto se exponía como `has_live_requester` (un `bool`), y
+    `service.py` lo usaba para un atajo único -- "ya es solicitante vivo,
+    repetir la petición no escribe nada". Eso funde dos casos que no son lo
+    mismo: un usuario `active` que repite la petición es, en efecto, la
+    misma petición otra vez (idempotencia, ADR-0005 §3); un usuario `paused`
+    que la repite está **reanudando** ("Pause my downloads" es de D-57, y la
+    reanudación es pedir otra vez). Devolver solo `bool` trataba a los dos
+    igual y dejaba la rama `DO UPDATE SET state = 'active'` de
+    `attach_requester` -- escrita justo para la reanudación -- sin ningún
+    camino del pipeline que la alcanzara. Quien llama decide qué hacer con
+    cada estado; esta función solo informa cuál es.
     """
     row = (
         await connection.execute(
             _FIND_LIVE_REQUESTER_SQL, {"job_id": job_id, "user_id": user_id}
         )
     ).one_or_none()
-    return row is not None
+    return None if row is None else RequesterState(row.state)
 
 
 _COUNT_ACTIVE_REQUESTS_SQL = text(
@@ -328,6 +354,23 @@ _ATTACH_REQUESTER_SQL = text(
     "RETURNING id"
 )
 
+#: H3 (ADR-0005 §7.4): si el job estaba `downloading` con `cancel_requested
+#: = true` -- el último solicitante pidió cancelar y el worker todavía no
+#: llegó a su punto de control -- y *antes* de eso llega alguien que sí lo
+#: quiere, la bandera deja de significar lo que significaba cuando se puso:
+#: ya no es verdad que "nadie lo quiere". Dejarla en `true` haría que el
+#: worker abortara cooperativamente un intento que tiene, ahora, un
+#: solicitante vivo -- la misma clase de petición perdida en silencio que el
+#: `FOR UPDATE` de `find_live_job` existe para evitar, solo que aquí ocurre
+#: *después* de adjuntarse en vez de impedir el adjuntarse. Se limpia en la
+#: misma transacción que el `INSERT`/`DO UPDATE` de arriba, bajo el mismo
+#: bloqueo de fila que ya tomó `find_live_job` -- no hace falta un `FOR
+#: UPDATE` propio aquí.
+_CLEAR_CANCEL_REQUESTED_SQL = text(
+    "UPDATE acquisition_job SET cancel_requested = false "
+    "WHERE id = :job_id AND cancel_requested"
+)
+
 
 async def attach_requester(
     connection: AsyncConnection,
@@ -343,6 +386,17 @@ async def attach_requester(
     cubre (están fuera del índice parcial) y esto inserta una fila **nueva**:
     es un interés distinto, no la reactivación del viejo (ADR-0005 §7,
     "cancelar/volver a pedir").
+
+    También limpia `cancel_requested` si estaba puesto (H3): adjuntar a un
+    solicitante nuevo es la prueba de que, ahora, alguien sí quiere este job,
+    así que una cancelación pedida por quien ya no está no puede seguir en
+    pie. Es una decisión de este arreglo, no una cita literal del ADR -- el
+    §7.4 solo exige que la petición nueva no se pierda, no dice qué hacer con
+    una cancelación cooperativa ya en vuelo -- y se señala aquí para que se
+    revise: la alternativa (dejar que el worker aborte y que el solicitante
+    nuevo reciba un job que pasa a `cancelled` bajo él) contradice la lectura
+    más simple de "no hay estado intermedio observable donde una petición se
+    pierda".
     """
     row = (
         await connection.execute(
@@ -355,4 +409,5 @@ async def attach_requester(
             },
         )
     ).one()
+    await connection.execute(_CLEAR_CANCEL_REQUESTED_SQL, {"job_id": job_id})
     return row.id

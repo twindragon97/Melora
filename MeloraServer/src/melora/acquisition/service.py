@@ -15,8 +15,10 @@ lock de la clave 5 (`store.lock_active_request_quota`) como primera sentencia
 de la transacción -- antes incluso del paso 2, para que la serialización por
 usuario cubra la decisión entera (ADR-0005 §5.7) --, y antepone una
 comprobación que el ADR no numera por separado: **si este usuario ya es
-solicitante vivo del job que hay para esta variante, se devuelve ese job sin
-mirar cuota ni política de fallo**.
+solicitante `active` del job que hay para esta variante, se devuelve ese job
+sin mirar cuota ni política de fallo**. Un solicitante `paused` queda fuera
+de este atajo a propósito (H5): no es la misma petición repetida, es una
+reanudación, y tiene que atravesar la cuota como cualquier otra admisión.
 
 Dentro de los pasos que sí numera el ADR, el paso 4 (política ante un
 `failed` previo de *este* usuario) se evalúa **antes** del paso 5
@@ -49,7 +51,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
-from melora.acquisition.models import JobState, RequesterOrigin
+from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
@@ -183,12 +185,29 @@ class AcquisitionService:
                     connection, track_id=track_id, variant_key=variant_key
                 )
 
-                if live_job is not None and await store.has_live_requester(
-                    connection, job_id=live_job.id, user_id=user_id
-                ):
+                live_requester_state = (
+                    await store.find_live_requester_state(
+                        connection, job_id=live_job.id, user_id=user_id
+                    )
+                    if live_job is not None
+                    else None
+                )
+
+                if live_requester_state is RequesterState.ACTIVE:
                     # Idempotencia: la misma petición, otra vez. Ni cuota ni
                     # política de fallo ni escritura -- no hay nada nuevo que
                     # admitir. Se queda tal cual la aprobó la revisión.
+                    #
+                    # H5: `paused` queda **fuera** a propósito de este atajo,
+                    # aunque también es "solicitante vivo". Un usuario
+                    # `paused` que repite la petición está reanudando, no
+                    # repitiendo algo ya concedido -- tiene que atravesar la
+                    # cuota y llegar a `attach_requester`, que es quien sabe
+                    # reactivarlo (`DO UPDATE SET state = 'active'`). Hoy esta
+                    # distinción es latente: nada escribe todavía `paused`
+                    # (la pausa es M15/M24c), así que esta rama nunca se
+                    # ejercita en producción, pero el código ya no promete lo
+                    # que no hace.
                     return EnsuredAvailability(
                         outcome=EnsureOutcome.ACCEPTED,
                         job_id=live_job.id,
@@ -292,12 +311,6 @@ class AcquisitionService:
                     job_id=job_id,
                     job_state=job_state,
                 )
-        except (
-            TrackNotFoundError,
-            VariantKeyMismatchError,
-            ActiveRequestQuotaExceededError,
-        ):
-            raise
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar la admisión de la descarga."
