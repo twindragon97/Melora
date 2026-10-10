@@ -364,6 +364,25 @@ Lo que **no** se hace es forzarlo dentro de `joined`: sería decirle al cliente
 que se ha unido a una descarga en curso cuando lo que hay es un fallo esperando
 una decisión suya.
 
+### 6.1.1 Una discrepancia con ADR-0011 que no es de M13
+
+ADR-0011 fija dos veces (líneas 71 y 99) que la falta de permiso responde con
+`code: forbidden.capability_missing`. **Ninguna ruta del servidor emite ese
+código.** El mecanismo uniforme de permisos
+(`interfaces/http/capability.py` + `error_handlers.py`) produce
+`auth.permission_denied`, y lo hace desde que existe, o sea desde M5.
+
+Así que no es un fallo de las rutas de descargas: es una **desviación previa y
+general** del servidor respecto al contrato escrito. La ruta de descargas usa el
+mecanismo existente a propósito — inventar un código distinto sólo para ella
+habría roto la uniformidad, que es peor que el nombre literal del ADR.
+
+Queda anotado para resolverlo antes de congelar `/api/v1`, junto con el residuo
+11 de ADR-0005 y las dos filas nuevas del §6.1. La salida razonable es
+**corregir ADR-0011 para que describa la realidad**, que es lo que
+`.claude/rules/architecture.md` pide de la documentación de arquitectura, y no
+cambiar un mecanismo que funciona en todas las rutas del servidor.
+
 ### 6.2 El aislamiento no puede depender de que la ruta se acuerde
 
 `read_own_download(job_id)` sin `user_id` filtra el estado de un job ajeno en

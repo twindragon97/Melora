@@ -1,0 +1,416 @@
+"""`POST /me/downloads`, `GET /me/downloads`, `POST /me/downloads/{job_id}/cancel`
+(M13, ADR-0005 y ADR-0011 §4a/§55/§92; decisiones de alcance en
+`docs/specifications/m13-download.md` §6).
+
+Traduce HTTP puro sobre `AcquisitionService`, que ya hace todo el trabajo de
+dominio (admisión E1-E3, retirada, lecturas propias). Esta capa no abre
+transacciones ni toca `acquisition/store.py` directamente.
+
+### El hueco del paso 8 (`NOTIFY`)
+
+ADR-0005 §3 numera un paso 8: avisar por `NOTIFY` a un worker ocioso tras
+admitir un job. **No se emite en M13**, aquí ni en el servicio: no existe
+todavía ningún worker que haga `LISTEN`, así que inventar el nombre de canal
+ahora sería una convención que la tarea del worker tendría que adivinar o
+descartar. El efecto observable es que una petición que responde `201
+created` no despierta a nadie -- el job sólo avanza cuando algo (hoy, nada)
+lo reclama por *polling* de la cola. Se señala aquí y no sólo en el
+docstring de `AcquisitionService.ensure_playable` porque es en esta capa
+donde se ve el contrato roto: "aceptado" no implica "en marcha".
+
+### Dos decisiones de esta pieza, no citas de ADR
+
+1. **Mapeo de errores de dominio a HTTP** (`_ensure_playable_error_response`):
+   razonado caso por caso más abajo, junto a cada rama.
+2. **`on_failed` en el cuerpo de `POST /me/downloads`.** ADR-0011 §92 fija el
+   cuerpo como `{track_id, variant_key, origin}` -- es anterior a la política
+   `on_failed` de D-82 (m13-download.md §6.1) y no dice cómo un cliente pide
+   explícitamente "Try again" sobre un `failed` propio. Sin un campo para
+   eso, el servidor no tiene manera de distinguir una repetición pasiva
+   (debe quedarse en `previous_failure_skipped`) de un reintento explícito
+   (debe reencolar). Se añade `on_failed` como campo **opcional** del cuerpo,
+   con el mismo valor por defecto que el servicio (`skip`), en vez de
+   inventar un segundo endpoint o una cabecera: es el mismo recurso y la
+   misma clave de convergencia, sólo cambia la política ante un fallo
+   propio. Queda como deuda contra ADR-0011 §92, igual que marca m13-download.md.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Path, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from melora.acquisition.models import JobPhase, RequesterOrigin
+from melora.acquisition.service import (
+    ActiveRequestQuotaExceededError,
+    AcquisitionService,
+    EnsuredAvailability,
+    EnsureOutcome,
+    OnFailedPolicy,
+    TrackIdentityNotConfirmedError,
+    TrackNotFoundError,
+    VariantKeyMismatchError,
+)
+from melora.acquisition.store import OwnDownloadSnapshot
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_permission
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import (
+    RefreshSessionRateLimiter,
+)
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+
+
+class RequestDownloadBody(BaseModel):
+    """`{track_id, variant_key, origin}` de ADR-0011 §92, más `on_failed`
+    (ver el docstring del módulo, punto 2).
+    """
+
+    model_config = {"extra": "forbid"}
+
+    track_id: UUID
+    variant_key: str = Field(min_length=1)
+    origin: RequesterOrigin
+    on_failed: OnFailedPolicy = OnFailedPolicy.SKIP
+
+
+def _request_id(request: Request) -> str | None:
+    return getattr(request.state, "request_id", None)
+
+
+def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo completar la operación: la base de datos no está disponible.",
+        request_id=request_id,
+        retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
+def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    response = problem_response(
+        status_code=429,
+        title="Demasiadas peticiones",
+        code="rate_limited",
+        detail=(
+            "Se ha superado el límite de solicitudes de descarga por minuto. "
+            "Inténtalo de nuevo en un momento."
+        ),
+        request_id=request_id,
+        retry_after_s=retry_after_s,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+    return response
+
+
+def _percent(bytes_done: int, bytes_total: int | None) -> float | None:
+    """ADR-0005 §11, regla dura (D-37): sin `bytes_total` no hay `percent`.
+
+    `bytes_total == 0` cae también en `None` y no en una división por cero
+    disimulada: un total de cero bytes es un dato degenerado, no un progreso
+    del 100 %.
+    """
+    if not bytes_total:
+        return None
+    return round(bytes_done / bytes_total * 100, 2)
+
+
+def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
+    """El objeto `download` del contrato, con el progreso de ADR-0005 §11.
+
+    `speed_bps` y `eta_s` son siempre `null` en M13: ningún worker escribe
+    todavía deltas de progreso entre dos lecturas (medido en
+    `docs/specifications/m13-download.md` §4.4 para cuando exista) -- no es
+    un olvido de esta ruta, es que la columna de donde saldrían no la llena
+    nadie todavía.
+    """
+    return {
+        "job_id": str(snapshot.job_id),
+        "track_id": str(snapshot.track_id),
+        "variant_key": snapshot.variant_key,
+        "state": snapshot.state.value,
+        "phase": snapshot.phase.value if isinstance(snapshot.phase, JobPhase) else None,
+        "bytes_done": snapshot.bytes_done,
+        "bytes_total": snapshot.bytes_total,
+        "percent": _percent(snapshot.bytes_done, snapshot.bytes_total),
+        "speed_bps": None,
+        "eta_s": None,
+        "failure_reason": snapshot.failure_reason,
+    }
+
+
+def _download_body_from_ensured(result: EnsuredAvailability) -> dict[str, object]:
+    """Reserva si `read_own_download` no encontró la fila justo después de
+    admitir (una retirada concurrente del mismo usuario desde otro
+    dispositivo, en la ventana entre admitir y leer). No debería verse en la
+    práctica -- se registra con `logger.warning` donde se usa --, y aun así
+    se responde con lo que sí se sabe en vez de un error, porque la admisión
+    ya ocurrió de verdad.
+    """
+    assert result.job_id is not None
+    assert result.job_state is not None
+    return {
+        "job_id": str(result.job_id),
+        "track_id": str(result.track_id),
+        "variant_key": None,
+        "state": result.job_state.value,
+        "phase": None,
+        "bytes_done": 0,
+        "bytes_total": None,
+        "percent": None,
+        "speed_bps": None,
+        "eta_s": None,
+        "failure_reason": None,
+    }
+
+
+async def _own_download_body(
+    service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
+) -> dict[str, object]:
+    assert result.job_id is not None
+    snapshot = await service.read_own_download(job_id=result.job_id, user_id=user_id)
+    if snapshot is None:
+        logger.warning(
+            "downloads.request: la fila del job %s desapareció entre admitir "
+            "y leer su progreso (user_id=%s); se responde con lo que ya se sabe.",
+            result.job_id,
+            user_id,
+        )
+        return _download_body_from_ensured(result)
+    return _download_body(snapshot)
+
+
+def _ensure_playable_error_response(
+    exc: Exception, request_id: str | None
+) -> JSONResponse | None:
+    """Los cuatro errores de dominio de `ensure_playable`, cada uno con su
+    motivo. `None` si `exc` no es ninguno de los cuatro (quien llama entonces
+    deja que se propague).
+
+    - **`TrackNotFoundError` -> `404 not_found`.** Mismo trato que
+      `matching.py` da a `UnknownTrackError`: no hay nada que ocultar sobre
+      la existencia de una pista del catálogo compartido (D-83 protege jobs
+      y solicitantes, no el catálogo).
+    - **`VariantKeyMismatchError` -> `422 variant_key_mismatch`.** No es un
+      conflicto de estado (eso sería `409`): es que los propios argumentos de
+      la llamada no concuerdan entre sí, el mismo defecto que
+      `CandidateNotInDossierError` resuelve con `422` en `matching.py` -- un
+      identificador que no corresponde a lo que debería.
+    - **`TrackIdentityNotConfirmedError` -> `409 identity_not_confirmed`.**
+      La pista existe, pero no está todavía en el estado que esta acción
+      exige (identidad confirmada, E1 de ADR-0005 §3): mismo patrón que
+      `ResolutionNotPendingError` en `matching.py`, un conflicto entre la
+      acción pedida y el estado actual del recurso, no un dato inválido.
+    - **`ActiveRequestQuotaExceededError` -> `429`.** ADR-0005 §5.7 deja esto
+      como residuo abierto ("error de dominio o `429`"); se elige `429`
+      porque la cuota es, en los términos en los que el propio ADR la nombra,
+      un límite de *cuántas* solicitudes puede tener abiertas este usuario a
+      la vez -- la misma familia de "demasiadas peticiones" que ya usa esta
+      capa para los límites por minuto, aunque aquí no haya una ventana fija:
+      el hueco se libera cancelando una solicitud propia (`POST
+      .../cancel`), no esperando un tiempo. Por eso no lleva `Retry-After`:
+      ponerlo sugeriría una espera que no es la acción correcta.
+    """
+    if isinstance(exc, TrackNotFoundError):
+        return problem_response(
+            status_code=404,
+            title="No encontrado",
+            code="not_found",
+            detail="No hay ninguna pista con ese identificador.",
+            request_id=request_id,
+        )
+    if isinstance(exc, VariantKeyMismatchError):
+        return problem_response(
+            status_code=422,
+            title="Variante no válida",
+            code="variant_key_mismatch",
+            detail="El variant_key indicado no es el de esta pista.",
+            request_id=request_id,
+        )
+    if isinstance(exc, TrackIdentityNotConfirmedError):
+        return problem_response(
+            status_code=409,
+            title="Identidad no confirmada",
+            code="identity_not_confirmed",
+            detail=(
+                "Esta pista todavía no tiene una identidad confirmada; no se "
+                "puede admitir su descarga."
+            ),
+            request_id=request_id,
+        )
+    if isinstance(exc, ActiveRequestQuotaExceededError):
+        return problem_response(
+            status_code=429,
+            title="Demasiadas solicitudes activas",
+            code="too_many_active_requests",
+            detail=(
+                "Has alcanzado el límite de descargas activas a la vez. "
+                "Cancela alguna para poder pedir otra."
+            ),
+            request_id=request_id,
+            extra={"limit": exc.limit, "active": exc.active},
+        )
+    return None
+
+
+def build_downloads_router(
+    service: AcquisitionService,
+    rate_limiter: RefreshSessionRateLimiter,
+) -> APIRouter:
+    """Las tres rutas de descarga de M13.
+
+    `rate_limiter` sólo protege `POST /me/downloads` (F2, mismo patrón que
+    `matching.py`): el número de la ventana se fija en `app.py`, donde vive
+    el resto de límites por minuto de este proceso, no aquí.
+    """
+    router = APIRouter()
+
+    @router.post(
+        "/api/v1/me/downloads",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_REQUEST),
+    )
+    async def request_download(
+        request: Request,
+        body: RequestDownloadBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        allowed, retry_after_s = rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _rate_limited_response(request_id, retry_after_s)
+
+        try:
+            result = await service.ensure_playable(
+                track_id=body.track_id,
+                variant_key=body.variant_key,
+                user_id=session.user_id,
+                origin=body.origin,
+                on_failed=body.on_failed,
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "downloads.request: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+        except (
+            TrackNotFoundError,
+            VariantKeyMismatchError,
+            TrackIdentityNotConfirmedError,
+            ActiveRequestQuotaExceededError,
+        ) as exc:
+            error_response = _ensure_playable_error_response(exc, request_id)
+            assert error_response is not None  # las cuatro clases están cubiertas arriba
+            return error_response
+
+        if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
+            # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
+            # único que el cliente necesita para refrescar la fila que tenía
+            # pintada como no disponible.
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "result": "already_in_pool",
+                    "track": {"id": str(result.track_id), "availability": "available"},
+                },
+            )
+
+        download_body = await _own_download_body(service, result, user_id=session.user_id)
+
+        if result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
+            # m13-download.md §6.1: no se creó ni se unió a nada -- la pista
+            # sigue fallida a propósito, en espera de un "Try again" ("on_failed
+            # = retry") explícito del usuario.
+            return JSONResponse(
+                status_code=200,
+                content={"result": "previous_failure_skipped", "download": download_body},
+            )
+
+        # `EnsureOutcome.ACCEPTED`: `created` es lo único que distingue "se
+        # creó/reencoló de verdad" (`201`) de "nos adjuntamos a algo que ya
+        # existía, propio o ajeno" (`200 joined`) -- ver el docstring de
+        # `EnsuredAvailability.created`, que es justo para esto.
+        if result.created:
+            return JSONResponse(
+                status_code=201,
+                content={"result": "created", "download": download_body},
+            )
+        return JSONResponse(
+            status_code=200,
+            content={"result": "joined", "download": download_body},
+        )
+
+    @router.get(
+        "/api/v1/me/downloads",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_REQUEST),
+    )
+    async def list_downloads(
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        try:
+            snapshots = await service.list_own_downloads(user_id=session.user_id)
+        except DatabaseUnavailableError:
+            logger.error(
+                "downloads.list: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        # Sin posición de cola: §16.6/M15 es quien la deriva (equidad entre
+        # usuarios), y en M13 no hay de qué derivarla. `items` y no
+        # `downloads` por el mismo criterio que ya usa `GET /me/sessions`.
+        return JSONResponse(
+            status_code=200,
+            content={"items": [_download_body(snapshot) for snapshot in snapshots]},
+        )
+
+    @router.post(
+        "/api/v1/me/downloads/{job_id}/cancel",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_REQUEST),
+    )
+    async def cancel_download(
+        request: Request,
+        job_id: Annotated[UUID, Path()],
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        try:
+            # El resultado de `withdraw_request` no se mira más allá de
+            # capturar el error de base de datos: D-83 exige que "no existe",
+            # "no es mío" y "ya lo había retirado" den la misma respuesta
+            # observable, y `WithdrawOutcome` ya las colapsa en
+            # `nothing_to_withdraw` a propósito -- bifurcar aquí sobre su
+            # valor sería deshacer esa garantía en la única capa que sí la
+            # puede filtrar (un `403`/`404` confirmaría que el job existe).
+            await service.withdraw_request(job_id=job_id, user_id=session.user_id)
+        except DatabaseUnavailableError:
+            logger.error(
+                "downloads.cancel: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(status_code=200, content={"result": "cancelled"})
+
+    return router

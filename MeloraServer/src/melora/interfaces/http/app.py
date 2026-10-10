@@ -43,6 +43,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
 from melora.audit.retention_setting import AuditRetentionSetting
 from melora.catalog.queries import CatalogStore
@@ -66,15 +67,16 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
 from melora.matching.service import ResolutionService
 from melora.providers.catalog import MusicCatalogProvider
 from melora.matching.target_source import MatchTargetSource
-from melora.platform.config import load_matching_settings
+from melora.platform.config import load_acquisition_settings, load_matching_settings
 from melora.providers.factory import build_catalog_provider
-from melora.interfaces.http.routes.matching import build_matching_router
+from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
@@ -239,6 +241,15 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
 #: proveedor en el orden de los dos mil segundos.
 _RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
 
+#: `POST /me/downloads` (M13), por usuario y por minuto. Más holgado que el
+#: de arriba a propósito: `AcquisitionService.ensure_playable` no llama a
+#: ningún proveedor externo, sólo abre una transacción Postgres corta bajo
+#: un advisory lock, así que no hay una frontera externa que agotar -- el
+#: límite existe para contener un cliente roto en bucle contra la cuota de
+#: solicitudes activas (D-57), no un recurso escaso. Cifra de esta pieza, no
+#: del ADR.
+_DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
+
 
 def create_app(
     settings: Settings | None = None,
@@ -307,26 +318,36 @@ def create_app(
     catalog_store = CatalogStore(app_engine)
     # `melora_app` tiene `SELECT` sobre `audit_event` (migración 0007) y este
     # servicio no hace nada más con ella que leerla.
-    audit_reader = AuditReader(app_engine)
-    # M12. `melora_app` tiene `INSERT` sobre el expediente y `UPDATE` acotado
-    # a tres columnas (migración `0012`), más `SELECT` sobre el catálogo para
-    # construir el objetivo. El proveedor se construye **perezosamente**: ver
-    # el docstring de `ResolutionService._catalog_provider`.
+    audit_reader = AuditReader(app_engine)
+    # M12. `melora_app` tiene `INSERT` sobre el expediente y `UPDATE` acotado
+    # a tres columnas (migración `0012`), más `SELECT` sobre el catálogo para
+    # construir el objetivo. El proveedor se construye **perezosamente**: ver
+    # el docstring de `ResolutionService._catalog_provider`.
     # F2: 10 identificaciones por minuto y usuario. Holgado para lo que es
     # -- se pulsa descargar con el dedo -- y tres órdenes de magnitud por debajo
     # de lo que hace falta para agotar la frontera con YouTube Music.
     resolution_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE
     )
-    resolution_service = ResolutionService(
-        engine=app_engine,
-        provider_factory=catalog_provider_factory or build_catalog_provider,
-        target_source=MatchTargetSource(app_engine),
-        settings=load_matching_settings(),
+    resolution_service = ResolutionService(
+        engine=app_engine,
+        provider_factory=catalog_provider_factory or build_catalog_provider,
+        target_source=MatchTargetSource(app_engine),
+        settings=load_matching_settings(),
     )
     # `melora_app` tiene `SELECT` y `UPDATE (retention_days)` sobre
     # `audit_retention_setting` (migración 0007), y nada más sobre ella.
     audit_retention_setting = AuditRetentionSetting(app_engine)
+    # M13. Mismo motor que el resto: `AcquisitionService` no abre uno propio,
+    # y no tiene hilos ni proveedor externo que cerrar al apagar (a
+    # diferencia de `resolution_service`), así que no entra en
+    # `_close_services_on_shutdown`.
+    download_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=_DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE
+    )
+    acquisition_service = AcquisitionService(
+        engine=app_engine, settings=load_acquisition_settings()
+    )
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
     # no tiene nada específico de refresh salvo el nombre): aquí la clave es
@@ -345,12 +366,13 @@ def create_app(
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
-    app.include_router(build_catalog_router(catalog_store))
+    app.include_router(build_catalog_router(catalog_store))
     app.include_router(
         build_matching_router(resolution_service, resolution_rate_limiter)
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
+    app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.
@@ -361,10 +383,10 @@ def create_app(
     # Lo lee la guarda de permisos (`authorization.require_permission`),
     # que es una dependencia genérica y no puede recibirlo por closure
     # como los demás servicios.
-    app.state.permission_store = permission_store
-    # Para cerrar su proveedor al terminar: el adaptador tiene un pool de
-    # hilos propio y no-demonio (M11-3), y una llamada colgada retrasaría la
-    # salida del proceso.
+    app.state.permission_store = permission_store
+    # Para cerrar su proveedor al terminar: el adaptador tiene un pool de
+    # hilos propio y no-demonio (M11-3), y una llamada colgada retrasaría la
+    # salida del proceso.
     app.state.resolution_service = resolution_service
     install_error_handlers(app)
     # `Starlette.add_middleware` antepone cada llamada a la lista interna:
