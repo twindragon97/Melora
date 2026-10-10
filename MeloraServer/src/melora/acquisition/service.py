@@ -1,4 +1,5 @@
-"""El pipeline único de admisión, `EnsureAvailability` (ADR-0005 §3).
+"""El pipeline único de admisión, `EnsureAvailability` (ADR-0005 §3), y la
+retirada de la solicitud propia (D-35, ADR-0005 §7).
 
 Punto de entrada único para pedir disponibilidad de audio. M13 implementa las
 etapas E1-E3 que le tocan a la admisión -- identidad confirmada y vigente,
@@ -7,7 +8,10 @@ pool, cuota, política ante un `failed` previo, convergencia, creación -- y
 identidad sin job, ADR-0001 §5 -- aquí la ausencia de identidad se rechaza,
 no se resuelve), ni E4 (pick de fuente, del worker), ni lote (M14), ni
 `NOTIFY` hacia un worker que todavía no existe (ver el docstring de
-`ensure_playable` sobre esto último).
+`ensure_playable` sobre esto último). `withdraw_request` añade la mitad
+inversa -- reglas 1-4 de §7, que cancelar el interés de un usuario pide --
+sin tocar la cancelación administrativa global (regla 5, M24c), la
+devolución de coste (regla 6, M15) ni los lotes (reglas 7-8, M14).
 
 ### Por qué el orden de código no es literalmente el orden de pasos del ADR
 
@@ -143,6 +147,26 @@ class EnsureOutcome(StrEnum):
     PREVIOUS_FAILURE_SKIPPED = "previous_failure_skipped"
 
 
+class WithdrawOutcome(StrEnum):
+    """En qué quedó una retirada (`withdraw_request`, D-35, ADR-0005 §7).
+
+    Solo dos valores, y a propósito **no** distinguen "esto no era tuyo" de
+    "esto no existe" de "ya lo habías retirado antes": D-83 exige que esas
+    tres situaciones sean indistinguibles para quien llama, y separarlas aquí
+    -- aunque fuera solo para que `service.py` las devolviera iguales después
+    -- dejaría la puerta abierta a que una capa futura (la ruta HTTP) las
+    tratara distinto sin darse cuenta. Ver el docstring de `withdraw_request`.
+    """
+
+    #: Había una relación viva (`active`/`paused`) de este usuario con el job,
+    #: y se cerró. El job pudo seguir vivo (para otros), pasar a `cancelled`,
+    #: o quedarse igual (`cancel_requested` o sin tocar, según la regla 3).
+    WITHDRAWN = "withdrawn"
+    #: Nada que retirar: el job no existe, no es de este usuario, o este
+    #: usuario ya lo había retirado. Las tres colapsan en el mismo resultado.
+    NOTHING_TO_WITHDRAW = "nothing_to_withdraw"
+
+
 @dataclass(frozen=True, slots=True)
 class EnsuredAvailability:
     """El resultado de `ensure_playable`.
@@ -162,6 +186,25 @@ class EnsuredAvailability:
     #: `None` solo cuando `outcome` es `ALREADY_IN_POOL`.
     job_id: uuid.UUID | None
     job_state: JobState | None
+
+
+#: Regla 3 de ADR-0005 §7: job "no reclamado". En cualquiera de estos estados
+#: no hay trabajo en curso que un worker tenga que abortar ni temporales que
+#: limpiar, así que quedarse sin solicitantes cierra el job de inmediato, sin
+#: pasar por la señal cooperativa de `cancel_requested`. Vive aquí (decisión
+#: de negocio de esta sola regla) y no en `models.py`: no es una propiedad
+#: estructural de la máquina de estados como sí lo son `TERMINAL_STATES` o
+#: `CLAIMABLE_STATES`, es la política de qué hacer con cada uno cuando nadie
+#: lo quiere ya.
+_UNCLAIMED_JOB_STATES = frozenset(
+    {
+        JobState.REQUESTED,
+        JobState.RESOLVING,
+        JobState.QUEUED,
+        JobState.AWAITING_PICK,
+        JobState.PAUSED,
+    }
+)
 
 
 class AcquisitionService:
@@ -414,6 +457,90 @@ class AcquisitionService:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar la admisión de la descarga."
+            ) from exc
+
+    async def withdraw_request(
+        self, *, job_id: uuid.UUID, user_id: uuid.UUID
+    ) -> WithdrawOutcome:
+        """Retira la solicitud propia de un job (D-35, ADR-0005 §7).
+
+        Cubre solo las reglas 1-4 de §7: cancelar es cerrar la relación de
+        *este* usuario y nunca la de los demás (regla 1); si queda alguien
+        más, el job sigue (regla 2); si no queda nadie, las tres ramas según
+        el estado del job -- `cancelled` inmediato si no estaba reclamado,
+        `cancel_requested` cooperativo si estaba `downloading`, y **nada** si
+        estaba `validating` (los bytes ya están, y el asset beneficia a toda
+        la pool, D-03 -- este método no lo cierra; lo cierra el worker al
+        terminar de validar) (regla 3); repetir la retirada no hace nada la
+        segunda vez (regla 4). Fuera de alcance a propósito: la cancelación
+        administrativa global (regla 5, `downloads.queue.manage`, M24c), la
+        devolución de coste al reloj virtual (regla 6, M15) y los lotes
+        (reglas 7-8, M14).
+
+        **Enmascaramiento (D-83).** Un job inexistente y un job ajeno tienen
+        que dar el mismo resultado observable -- si no, alguien sin relación
+        con el job podría usar la diferencia para averiguar que existe.
+        Por eso esto nunca lanza "no encontrado" ni distingue sus causas: toda
+        combinación de "no existe" / "no es mío" / "ya lo había retirado"
+        cae en `WithdrawOutcome.NOTHING_TO_WITHDRAW`, sin mirar cuál fue.
+
+        Todo en una transacción, con la fila del job bloqueada desde la
+        primera lectura (`store.lock_job`): marcar al solicitante, contar
+        cuántos quedan y decidir la rama de la regla 3 tienen que ver el mismo
+        estado y confirmar juntos, igual que exige `ensure_playable` para
+        E1-E3 y por el mismo motivo (ADR-0005 §7.4).
+        """
+        try:
+            async with self._engine.begin() as connection:
+                locked_job = await store.lock_job(connection, job_id=job_id)
+                if locked_job is None:
+                    # D-83: un job inexistente se trata exactamente igual que
+                    # uno ajeno -- ver más abajo, la misma rama de salida.
+                    return WithdrawOutcome.NOTHING_TO_WITHDRAW
+
+                withdrew = await store.mark_requester_cancelled(
+                    connection, job_id=job_id, user_id=user_id
+                )
+                if not withdrew:
+                    # Ni relación con este job, ni nada que no estuviera ya
+                    # retirado (regla 4): nada que hacer, y da el mismo
+                    # resultado que un job inexistente (D-83).
+                    return WithdrawOutcome.NOTHING_TO_WITHDRAW
+
+                if await store.has_live_requesters(connection, job_id=job_id):
+                    # Regla 2: queda alguien más. El job sigue para ellos; el
+                    # que retiró simplemente deja de verlo.
+                    return WithdrawOutcome.WITHDRAWN
+
+                # Regla 3: no queda nadie. Tres ramas sobre el estado que
+                # vimos al bloquear la fila -- no puede haber cambiado bajo
+                # nuestros pies, porque lo tenemos bloqueado desde entonces.
+                if locked_job.state in _UNCLAIMED_JOB_STATES:
+                    await store.cancel_unclaimed_job(connection, job_id=job_id)
+                    await store.record_job_event(
+                        connection,
+                        job_id=job_id,
+                        kind="withdrawn_unclaimed",
+                        from_state=locked_job.state,
+                        to_state=JobState.CANCELLED,
+                    )
+                elif locked_job.state is JobState.DOWNLOADING:
+                    await store.request_job_cancellation(connection, job_id=job_id)
+                    await store.record_job_event(
+                        connection,
+                        job_id=job_id,
+                        kind="withdrawn_cancel_requested",
+                        from_state=locked_job.state,
+                        to_state=locked_job.state,
+                    )
+                # `validating` y los tres terminales: deliberadamente sin
+                # tocar. `validating` lo cierra el worker al terminar (regla
+                # 3); un terminal ya está cerrado y no hay nada que hacer.
+
+                return WithdrawOutcome.WITHDRAWN
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo completar la retirada de la solicitud."
             ) from exc
 
     async def _enforce_quota(

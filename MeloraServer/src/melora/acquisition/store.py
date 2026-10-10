@@ -469,3 +469,170 @@ async def attach_requester(
     ).one()
     await connection.execute(_CLEAR_CANCEL_REQUESTED_SQL, {"job_id": job_id})
     return row.id
+
+
+# --- Retirada de la solicitud propia (D-35, ADR-0005 §7) ---------------------
+
+
+@dataclass(frozen=True, slots=True)
+class LockedJob:
+    """Un job tal y como lo ve `withdraw_request`, con su fila ya bloqueada.
+
+    A diferencia de `LiveJob`, esto se obtiene por `id` y admite **cualquier**
+    estado, incluidos los tres terminales: §7.3 necesita distinguir
+    `validating` de los terminales (no hace nada en ninguno de los dos, pero
+    por motivos distintos -- ver `withdraw_request`), así que filtrar aquí los
+    terminales como hace `find_live_job` escondería esa distinción detrás de
+    un `None` que no dice cuál de los dos casos fue.
+    """
+
+    id: uuid.UUID
+    state: JobState
+
+
+_LOCK_JOB_SQL = text("SELECT id, state FROM acquisition_job WHERE id = :job_id FOR UPDATE")
+
+
+async def lock_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> LockedJob | None:
+    """Bloquea la fila del job (si existe) para toda la operación de retirada.
+
+    `None` si el job no existe -- caso legítimo bajo D-83 (enmascaramiento):
+    quien llama no puede, a partir de esto, distinguir "no existe" de "existe
+    y no es mío", así que `withdraw_request` tiene que tratar ambos igual.
+
+    El `FOR UPDATE` es el mismo recurso que `find_live_job` ya usa y por el
+    mismo motivo (ADR-0005 §7.4): sin bloquear la fila, dos retiradas
+    concurrentes del mismo job (el único solicitante y, a la vez, alguien que
+    está pidiendo de nuevo) podrían entrelazarse de forma que las dos vean
+    "todavía queda alguien" o las dos vean "ya no queda nadie", según el orden
+    exacto en que lean -- la misma clase de carrera, solo que aquí decide si
+    el job se cancela de más o se queda vivo de más.
+    """
+    row = (
+        await connection.execute(_LOCK_JOB_SQL, {"job_id": job_id})
+    ).one_or_none()
+    return None if row is None else LockedJob(id=row.id, state=JobState(row.state))
+
+
+_MARK_REQUESTER_CANCELLED_SQL = text(
+    "UPDATE job_requester SET state = 'cancelled', resolved_at = now() "
+    "WHERE job_id = :job_id AND user_id = :user_id AND state IN ('active', 'paused') "
+    "RETURNING id"
+)
+
+
+async def mark_requester_cancelled(
+    connection: AsyncConnection, *, job_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Marca `cancelled` la relación viva de este usuario con el job, si hay una.
+
+    Regla 1: cancelar es poner `job_requester.state = 'cancelled'` **del que
+    cancela**, y nunca toca a los demás -- por eso el `WHERE` lleva tanto
+    `job_id` como `user_id`.
+
+    Devuelve si había algo que marcar. `False` cubre, sin distinguirlos a
+    propósito, tres situaciones: el usuario nunca fue solicitante de este job,
+    ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia), o
+    ya estaba `fulfilled`. Las tres son "nada que hacer" para quien llama, y
+    D-83 exige además que la primera (job ajeno, o inexistente si `job_id` no
+    se pudo bloquear en `lock_job`) no se pueda separar de la segunda.
+    """
+    row = (
+        await connection.execute(
+            _MARK_REQUESTER_CANCELLED_SQL, {"job_id": job_id, "user_id": user_id}
+        )
+    ).one_or_none()
+    return row is not None
+
+
+_HAS_LIVE_REQUESTERS_SQL = text(
+    "SELECT EXISTS("
+    "  SELECT 1 FROM job_requester "
+    "  WHERE job_id = :job_id AND state IN ('active', 'paused')"
+    ")"
+)
+
+
+async def has_live_requesters(connection: AsyncConnection, *, job_id: uuid.UUID) -> bool:
+    """Si queda algún solicitante `active` o `paused` para este job.
+
+    Se llama **después** de `mark_requester_cancelled`, dentro de la misma
+    fila bloqueada por `lock_job`: por eso no hace falta su propio `FOR
+    UPDATE` -- la sección crítica entera (marcar, contar, decidir) ya corre
+    bajo el bloqueo que `lock_job` tomó al principio.
+    """
+    return bool(
+        await connection.scalar(_HAS_LIVE_REQUESTERS_SQL, {"job_id": job_id})
+    )
+
+
+_CANCEL_UNCLAIMED_JOB_SQL = text(
+    "UPDATE acquisition_job SET state = 'cancelled', terminal_at = now() "
+    "WHERE id = :job_id"
+)
+
+
+async def cancel_unclaimed_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> None:
+    """Regla 3, rama "no reclamado": cierra el job sin solicitantes de inmediato.
+
+    Quien llama (`service.py::withdraw_request`) ya comprobó, bajo la fila
+    bloqueada por `lock_job`, que el estado es "no reclamado" y que no queda
+    ningún solicitante vivo; esta función solo escribe esa decisión, sin
+    repetir ninguna de las dos comprobaciones.
+    """
+    await connection.execute(_CANCEL_UNCLAIMED_JOB_SQL, {"job_id": job_id})
+
+
+_REQUEST_JOB_CANCELLATION_SQL = text(
+    "UPDATE acquisition_job SET cancel_requested = true WHERE id = :job_id"
+)
+
+
+async def request_job_cancellation(
+    connection: AsyncConnection, *, job_id: uuid.UUID
+) -> None:
+    """Regla 3, rama `downloading`: solo levanta la bandera cooperativa.
+
+    **No** pone el job en `cancelled` -- eso lo decide el worker, que es quien
+    tiene los temporales (`/data/tmp/jobs/<job_id>`) que borrar antes de poder
+    cerrarlo, y quien de verdad puede abortar en un punto de control seguro.
+    Escribir `cancelled` desde aquí dejaría un intento a medias sin que nadie
+    limpiara detrás.
+    """
+    await connection.execute(_REQUEST_JOB_CANCELLATION_SQL, {"job_id": job_id})
+
+
+_RECORD_JOB_EVENT_SQL = text(
+    "INSERT INTO job_event (id, job_id, kind, from_state, to_state, detail) "
+    "VALUES (:id, :job_id, :kind, :from_state, :to_state, :detail)"
+)
+
+
+async def record_job_event(
+    connection: AsyncConnection,
+    *,
+    job_id: uuid.UUID,
+    kind: str,
+    from_state: JobState | None = None,
+    to_state: JobState | None = None,
+    detail: str | None = None,
+) -> None:
+    """Deja constancia en `job_event` (append-only, `0016`) de una transición.
+
+    `detail` es texto libre **sin secretos** (cookies, tokens, URLs firmadas):
+    mismo límite que `acquisition_job.failure_reason` (ADR-0005 §11). Esta
+    función no lo valida -- confía en quien llama, igual que el resto del
+    módulo confía en que `service.py` ya hizo las comprobaciones de dominio
+    antes de pedir la escritura.
+    """
+    await connection.execute(
+        _RECORD_JOB_EVENT_SQL,
+        {
+            "id": uuid.uuid4(),
+            "job_id": job_id,
+            "kind": kind,
+            "from_state": None if from_state is None else from_state.value,
+            "to_state": None if to_state is None else to_state.value,
+            "detail": detail,
+        },
+    )

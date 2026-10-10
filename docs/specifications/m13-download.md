@@ -179,6 +179,28 @@ fichero no lleva nada más**. Sin esta validación, el caso de arriba habría
 escrito 158 658 bps en `audio_asset` como si fuera el bitrate del audio, que es
 exactamente lo que D-37 prohíbe.
 
+**La comprobación, medida (2026-10-10).** Contar streams por tipo discrimina
+limpiamente:
+
+```
+ffprobe -v error -select_streams v -show_entries stream=index -of csv=p=0 <fichero>
+```
+
+Cero líneas ⇒ no hay vídeo. Lo mismo con `-select_streams a` debe dar
+exactamente una. Comprobado sobre dos ficheros, el bueno descargado de verdad y
+el malo fabricado con `ffmpeg` pegándole un stream de vídeo:
+
+| | streams de audio | streams de vídeo | `format.bit_rate` |
+|---|---|---|---|
+| audio suelto (`.webm`, Opus) | 1 | **0** | 125 097 |
+| con vídeo pegado (`.mp4`) | 1 | **1** | 106 379 |
+
+Y ese `106 379` es el argumento entero de esta sección: **no** es el bitrate del
+audio, **ni** es un valor obviamente roto que alguien notaría. Es un número
+verosímil que se habría guardado en `audio_asset.bitrate_bps` y que la UI habría
+mostrado al usuario como la calidad de su pista. Un dato falso que parece bueno
+es peor que un fallo.
+
 ### 4.3 Lo que no se copia de Downtify, y es deliberado
 
 - `nocheckcertificate: True` (`downloader.py:508`). Debilitar la verificación de
