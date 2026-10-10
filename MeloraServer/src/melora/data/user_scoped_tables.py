@@ -35,4 +35,15 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # `user_id` directa, y al borrar un usuario deben irse con él -- una
     # concesión huérfana sería un privilegio sin dueño.
     "user_permission_grant": "user_id",
+    # M13. **Aquí y sólo aquí vive la atribución de una descarga** (D-45): qué
+    # usuario pidió qué. El job es de la instancia y es compartido; esta fila
+    # es lo único que dice quién espera, y por eso es dato privado del usuario
+    # (D-34, D-46) y se va con él al borrarlo (D-24).
+    #
+    # El `acquisition_job` **no** entra, y la distinción es la que sostiene
+    # D-03: el job es un objeto compartido sin dueño, y borrar un usuario no
+    # puede llevarse por delante una descarga que otros también pidieron. Lo
+    # que se borra es su relación con ella; si no queda ninguna, la
+    # reconciliación de ADR-0005 §9 cancela el job.
+    "job_requester": "user_id",
 }

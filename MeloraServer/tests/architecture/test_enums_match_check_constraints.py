@@ -48,6 +48,13 @@ import ast
 
 import pytest
 
+from melora.acquisition.models import (
+    FailureClass,
+    JobPhase,
+    JobState,
+    RequesterOrigin,
+    RequesterState,
+)
 from melora.matching.models import (
     Band,
     DiscardReason,
@@ -73,6 +80,15 @@ _PINNED = (
     (Band, "_BANDS"),
     (DiscardReason, "_DISCARD_REASONS"),
     (RequestKind, "_REQUEST_KINDS"),
+    # M13. Los cinco de la adquisición, y aquí la prueba vale doble: la máquina
+    # de estados de ADR-0005 §2 tiene diez estados y el `CHECK` de `0016` los
+    # escribe a mano, así que la ocasión de que las dos listas se separen es la
+    # misma que produjo el defecto de `video_search`.
+    (JobState, "_JOB_STATES"),
+    (JobPhase, "_JOB_PHASES"),
+    (RequesterOrigin, "_REQUESTER_ORIGINS"),
+    (RequesterState, "_REQUESTER_STATES"),
+    (FailureClass, "_FAILURE_CLASSES"),
 )
 
 

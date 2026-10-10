@@ -28,7 +28,8 @@ async def _truncate_catalog_tables(settings: Settings) -> None:
             async with connection.begin():
                 await connection.execute(
                     text(
-                        "TRUNCATE match_candidate, match_resolution, demo_catalog_row, "
+                        "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
+                        "match_candidate, match_resolution, demo_catalog_row, "
                         "track_recording, track_asset, audio_asset, "
                         "track_artist, album_track, track, album, artist"
                     )

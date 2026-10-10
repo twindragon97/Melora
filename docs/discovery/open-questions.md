@@ -1557,6 +1557,41 @@ la regla del owner es no tocar el comportamiento base sin datos que lo
 justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
 corte --, pero uno solo.
 
+#### D-115 · Alcance de M13, y dónde cae el corte (**resuelta el 2026-10-10**)
+
+ADR-0005 son 921 líneas y M13 es «descarga de una pista». Tres decisiones del
+owner:
+
+1. **Alcance: mínimo honesto más progreso por polling.** Entra un job por pista
+   con su índice único de convergencia, el puerto `AudioSource` sobre yt-dlp, un
+   worker real con lease y reaper, publicación atómica, `audio_asset` enlazado,
+   reintentos con backoff, cancelar lo propio, y los **datos** de progreso
+   (`bytes_done`, `bytes_total`, `percent`, `speed_bps`, `eta_s`). Queda fuera la
+   equidad entre usuarios (M15), los lotes (M14), pintar el progreso (M16) y SSE
+   (M19).
+
+   Los reintentos entran aunque sean «de más»: sin ellos un fallo de red deja el
+   job muerto y habría que volver a tocar la máquina de estados en M14.
+
+   El progreso por polling es un adelanto deliberado de parte de M16. ADR-0009 ya
+   exige el polling como modo degradado obligatorio, así que no es trabajo que
+   M19 vaya a tirar.
+
+2. **ffmpeg/ffprobe se instala en la imagen.** Los datos técnicos del asset se
+   **miden**, no se copian de lo que declara yt-dlp: es lo que exige D-37 (no
+   prometer calidades que la fuente no entrega) y lo que ADR-0002 §2.2 pide del
+   puerto. Cuesta unos 80-100 MB de imagen, y ADR-0008 necesita ffmpeg de todas
+   formas para el remux y la transcodificación de M17.
+
+3. **Cómo se prueba.** La reproducción es M17, así que en M13 no se puede
+   escuchar nada dentro de la app. El owner prueba el estado en la app y el
+   fichero en el volumen, con un comando que se le entrega, y lo abre con su
+   propio reproductor. **No se adelanta el endpoint de audio**: ADR-0008 §5.2 ya
+   lo especifica con `Range` y seeking, y construir media versión ahora sería
+   rehacerlo en M17.
+
+Plan completo en `docs/specifications/m13-download.md`.
+
 #### D-114 · El orden de las palabras en la consulta (**abierta** desde el 2026-10-07, no bloqueante)
 
 **Recomendación: no tocarlo hoy.** Queda para la calibración, cuando haya

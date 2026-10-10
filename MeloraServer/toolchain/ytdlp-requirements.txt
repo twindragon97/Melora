@@ -1,0 +1,17 @@
+# La version de yt-dlp que lleva la imagen del worker, fijada y verificada por
+# hash (ADR-0010 §4.2, punto 1): es la que se usa por defecto y hace que el
+# sistema funcione sin red hacia PyPI.
+#
+# Vive aqui y NO en `pyproject.toml` a proposito. ADR-0010 §3.5 y §4.2 lo exigen:
+# yt-dlp se ejecuta **siempre como subproceso**, en un entorno virtual propio y
+# aislado del de la aplicacion, y nunca se importa en proceso -- menos aun en
+# `melora-api`, que no lo lleva en absoluto (R4).
+#
+# Se actualiza a mano, y el motivo de que sea a mano es el que documenta
+# `youtube-music.md` §6: yt-dlp publica a menudo **porque el origen se rompe**,
+# asi que la version de la imagen es un suelo conocido, no una verdad. El cambio
+# en caliente con prueba de humo, reversion y auditoria es M24b (ADR-0010 §4.3);
+# M13 solo resuelve `/data/toolchain/ytdlp/current` si existe y, si no, usa esta.
+yt-dlp==2026.8.19 \
+    --hash=sha256:1d57897e94c6665a0a6f9bc54b34e584284e32c034ffab3a7df25d8f7b24eedf \
+    --hash=sha256:9e213e48cea35c66b378e4447903f118f6392a5fa380a2b6d7070ec86f4e0af1

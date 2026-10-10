@@ -105,7 +105,8 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # que nadie se enterara.
                 await connection.execute(
                     text(
-                        "TRUNCATE user_permission_grant, refresh_token, session, "
+                        "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
+                        "user_permission_grant, refresh_token, session, "
                         "audit_event, match_candidate, match_resolution, track_recording, app_user"
                     )
                 )

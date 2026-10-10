@@ -42,6 +42,29 @@ _APP_READABLE_TABLES = tuple(
     table for table in _CATALOG_TABLES if table != "demo_catalog_row"
 )
 
+#: Las tres que `melora_worker` **sí** alcanza desde M13, y por qué cada una.
+#:
+#: En M6 no alcanzaba ninguna, y el motivo era simple: no tenía nada que hacer
+#: con el catálogo. M13 le da trabajo, así que el límite se mueve -- pero sólo
+#: hasta aquí. ADR-0004 §7.1 le prohíbe **las tablas privadas**, y estas tres
+#: son compartidas (D-03), así que el criterio del ADR se respeta.
+#:
+#: - `track`: la duración canónica, para comprobar que el audio obtenido
+#:   corresponde a la pista (ADR-0005 §8, última fila).
+#: - `audio_asset` y `track_asset`: lo que publica. Es literalmente su trabajo.
+#:
+#: `track_recording` también, por el `video_id`, pero no está en esta tupla
+#: porque es de matching y no de catálogo.
+_WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset")
+
+#: Las que le siguen estando cerradas, y es la mitad que importa de la prueba:
+#: el worker no tiene nada que hacer en artistas, álbumes, sus relaciones ni en
+#: la marca de desarrollo, y seguir comprobándolo es lo que evita que el
+#: `GRANT` de M13 se convierta en un `GRANT` a todo.
+_WORKER_FORBIDDEN_TABLES = tuple(
+    table for table in _CATALOG_TABLES if table not in _WORKER_READABLE_TABLES
+)
+
 
 async def _truncate_catalog_tables(settings: Settings) -> None:
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
@@ -50,7 +73,8 @@ async def _truncate_catalog_tables(settings: Settings) -> None:
             async with connection.begin():
                 await connection.execute(
                     text(
-                        "TRUNCATE match_candidate, match_resolution, demo_catalog_row, "
+                        "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
+                        "match_candidate, match_resolution, demo_catalog_row, "
                         "track_recording, track_asset, audio_asset, "
                         "track_artist, album_track, track, album, artist"
                     )
@@ -348,17 +372,58 @@ async def test_melora_app_no_puede_leer_la_marca_de_demostracion(
         await engine.dispose()
 
 
-@pytest.mark.parametrize("table", _CATALOG_TABLES)
-async def test_melora_worker_no_puede_ni_leer_catalogo(
+@pytest.mark.parametrize("table", _WORKER_FORBIDDEN_TABLES)
+async def test_melora_worker_sigue_sin_poder_leer_el_resto_del_catalogo(
     test_db_env: Settings, table: str
 ) -> None:
-    """ADR-0004 §7.1: en M6 el worker no toca catálogo, ni para leer."""
+    """ADR-0004 §7.1: al worker se le cierran las tablas que no usa.
+
+    En M6 eran **todas**, porque el worker no tenía nada que hacer con el
+    catálogo. M13 le da trabajo -- publicar un asset y enlazarlo a su pista --
+    y el límite se mueve lo justo: `track`, `audio_asset` y `track_asset`. El
+    resto sigue cerrado, y comprobarlo es lo que evita que ese movimiento se
+    convierta en barra libre la próxima vez que al worker le falte un dato.
+    """
     engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
             async with connection.begin():
                 with pytest.raises(DBAPIError) as excinfo:
                     await connection.execute(text(f"SELECT 1 FROM {table}"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("table", _WORKER_READABLE_TABLES)
+async def test_melora_worker_alcanza_lo_que_necesita_para_publicar(
+    test_db_env: Settings, table: str
+) -> None:
+    """La contraprueba. Sin ella, lo de arriba se cumpliría no concediendo nada
+    y el worker no podría publicar un asset, que es su único trabajo.
+    """
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(text(f"SELECT 1 FROM {table}"))
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_worker_no_puede_borrar_un_asset(
+    test_db_env: Settings,
+) -> None:
+    """Un asset cuyo fichero desaparece se marca `missing`, no se borra
+    (ADR-0004 §3): la identidad y los datos privados sobreviven y la pista
+    puede volver a adquirirse. Así que el worker tiene `UPDATE` y no `DELETE`.
+    """
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text("DELETE FROM audio_asset"))
         assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
     finally:
         await engine.dispose()

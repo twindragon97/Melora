@@ -1,0 +1,169 @@
+# M13 — Descarga de una pista
+
+Estado: **plan aprobado el 2026-10-10** (D-115) · Depende de M11 y M5b · Siguiente: M14 (lotes)
+
+ADR-0005 es la especificación normativa y tiene 921 líneas. **Este documento no la
+reinterpreta**: dice qué trozo de ella entra en M13, qué trozo espera y por qué el
+corte cae donde cae. Si algo de aquí contradice ADR-0005, manda el ADR.
+
+## 1. Lo que M13 entrega
+
+El owner eligió «mínimo honesto **más** progreso por polling» (D-115). En orden de
+dependencia:
+
+1. **Tablas `acquisition_job` y `job_requester`** con el único parcial sobre
+   `(track_id, variant_key)` para estados no terminales. Ese índice **es** la
+   garantía de D-09/D-34 — dos usuarios no descargan lo mismo dos veces — y es
+   estructural, no una comprobación de código (ADR-0005 §1).
+2. **Pipeline `EnsureAvailability`**, punto de entrada único, con la firma canónica
+   de ADR-0005 §3. Las etapas E1–E3 en una transacción y en el orden del ADR:
+   autorización → **pool primero** → cuota → política ante `failed` → convergencia.
+3. **Puerto `AudioSource`** (ADR-0002 §2.2) con `YouTubeMusicAudioSource` sobre
+   yt-dlp. Primera implementación del rol `DownloadProvider` de D-02.
+4. **Worker real**: reclamación con `SELECT … FOR UPDATE SKIP LOCKED`, lease con
+   heartbeat, reaper de leases expirados, limpieza de temporales al arrancar.
+5. **Publicación atómica** (ADR-0004 §3): descarga a `/data/tmp/jobs/<job_id>/`,
+   medición con `ffprobe`, `sha256` del fichero publicado, `rename` al layout
+   direccionado por contenido, y **sólo entonces** `audio_asset.state = available`
+   y el enlace `track_asset`.
+6. **Reintentos con backoff** y la taxonomía de errores de ADR-0005 §8. Entran en
+   M13 porque un fallo de red sin reintento deja el job muerto, y eso no es «una
+   descarga correcta»: obligaría a volver a tocar la máquina de estados en M14.
+7. **Cancelar lo propio** (D-35): un job sin solicitantes activos pasa a
+   `cancelled`.
+8. **Progreso por polling** (adelanto parcial de M16, decisión del owner):
+   `bytes_done`, `bytes_total`, `percent`, `speed_bps`, `eta_s` con los nombres de
+   contrato de ADR-0005 §11 y su regla dura — **si no hay `bytes_total`, `percent`
+   y `eta_s` son `null`**, nunca un número inventado (D-37).
+9. **Cliente**: el botón Download pide de verdad, la fila proyecta su estado y el
+   progreso se consulta por polling.
+
+## 2. Lo que M13 **no** entrega, y dónde vive
+
+| Fuera de M13 | Dónde | Por qué no aquí |
+|---|---|---|
+| Equidad entre usuarios, `user_scheduler_state`, advisory lock del scheduler | **M15** (ADR-0005 §5) | Con un job a la vez no hay nada que repartir. Implementarla sin contención real sería escribir un algoritmo distribuido que ninguna prueba puede ejercitar todavía |
+| `BulkDownloadRequest`, `BulkDownloadItem`, `effective_rank` | **M14** (ADR-0005 §16) | Sin lotes, el rango no tiene de qué derivarse |
+| Barra de progreso en la UI, progreso agregado de lote | **M16** (ADR-0005 §16.10) | M13 entrega los **datos** de progreso; pintarlos y agregarlos es M16 |
+| SSE / `NOTIFY` hacia el cliente | **M19** (ADR-0009) | M13 hace polling, que ADR-0009 exige como modo degradado obligatorio: no es trabajo desechable |
+| Pausa administrativa global, cola global con atribución | **M24c** | Necesita la UI de administración |
+| Streaming, `Range`, transcodificación, caché | **M17** (ADR-0008) | M13 deja el fichero en la pool; servirlo es otro milestone |
+| Pick de **fuente** (`awaiting_pick` del job) | ver §6 | Decisión de alcance, razonada abajo |
+
+### 2.1 El estado `awaiting_pick` del job se crea pero no se usa
+
+ADR-0005 §10 distingue **dos** picks: el de **identidad** (M12, ya entregado) y el de
+**fuente** (¿cuál de los streams que ofrece YouTube Music para este vídeo?). El
+segundo sólo aparece «si ningún stream domina».
+
+En M13 el estado existe en el `CHECK` de la tabla —quitarlo obligaría a una
+migración para añadirlo— pero **ningún camino lo produce**: con una sola fuente y el
+criterio de D-70 («conservar el mejor stream nativo disponible») siempre hay un
+stream que domina, y la selección es determinista. Queda anotado como hueco
+conocido, no como funcionalidad a medias: no hay ningún control en la UI que
+prometa resolverlo.
+
+## 3. Modelo de datos (migración `0016`)
+
+Subconjunto de ADR-0005 §1. **No se crean las columnas de lote** (`eff_local_rank`,
+`eff_bulk_created_at`, `eff_bulk_id`): su derivación está en §16.6 y no hay de qué
+derivarla hasta M14. Crearlas ahora serían tres columnas sin consumidor, que es lo
+que `.claude/rules/code-style.md` prohíbe.
+
+`acquisition_job`: `id`, `track_id`, `variant_key`, `state`, `phase`,
+`admin_priority`, `attempts`, `next_attempt_at`, `locked_by`, `lease_expires_at`,
+`lease_recoveries`, `cancel_requested`, `bytes_done`, `bytes_total`,
+`progress_updated_at`, `failure_class`, `failure_reason`, `created_at`,
+`first_eligible_at`, `terminal_at`, `resulting_asset_id`.
+
+`job_requester`: `job_id`, `user_id`, `origin`, `state`, `requested_at`,
+`resolved_at`.
+
+`job_attempt` y `job_event` según §1. `job_event` es append-only, con el mismo
+patrón de guardia que `audit_event` (M5b).
+
+**Invariantes como constraints, no como código:**
+
+- Único parcial `(track_id, variant_key)` donde `state NOT IN ('available','failed','cancelled')`.
+- Único parcial `(job_id, user_id)` donde `state IN ('active','paused')`.
+- `CHECK` de `state`, `phase`, `origin`, `failure_class` y `job_requester.state`,
+  cada uno con su enum de dominio. **AT-11 los comprueba**: todo enum de dominio
+  debe ser subconjunto de la tupla del `CHECK` de su migración.
+- `resulting_asset_id` sólo puede estar puesto si `state = 'available'`.
+
+## 4. El puerto y el adaptador
+
+```
+AudioSource
+  probe(track_id, variant_key)  -> formatos ofrecidos
+  acquire(job, on_progress)     -> fichero + metadatos técnicos medidos
+```
+
+Reglas de la frontera, iguales que en `MusicCatalogProvider` (AT-10): ningún tipo,
+campo crudo ni excepción de yt-dlp cruza. La taxonomía de errores es la de ADR-0002
+§5.3, traducida en el adaptador.
+
+**Qué stream se pide.** D-70 dejó `preferred_source_format` **sin fijar** a
+propósito, hasta probar en Android y Windows. Así que el valor por defecto es
+«el mejor audio nativo», y el ajuste existe y es configurable (invariante 5) para
+que la prueba de D-70 se pueda hacer sin tocar código.
+
+**Qué se guarda.** El stream tal y como llega (D-39, D-69). **Sin remux en M13**:
+D-69 lo permite «cuando haga falta», y en M13 no hace falta —nada consume el
+fichero todavía, porque el streaming es M17—. `ffprobe` sólo **mide**; no reescribe.
+
+## 5. Medición y publicación
+
+`ffprobe` rellena `codec`, `bitrate_bps`, `sample_rate_hz`, `channels` y
+`duration_ms_measured`. **Medidos, no declarados**: es lo que exige D-37 y lo que
+ADR-0002 §2.2 pide del puerto. El owner aprobó instalar ffmpeg/ffprobe en la imagen
+(D-115).
+
+Validación antes de publicar: la duración medida debe caer dentro de la tolerancia
+de la pista; si no, el intento falla con «el audio obtenido no corresponde a la
+pista» (ADR-0005 §8, última fila), que es el mismo criterio que M11 aplica a los
+candidatos.
+
+Orden de publicación, y el orden importa: `rename` **antes** de `state = available`.
+Al revés, la pool anunciaría un asset cuyo fichero todavía no está en su sitio.
+
+## 6. Contrato HTTP
+
+- `POST /me/downloads` — cuerpo `{track_id, variant_key}`. Permiso
+  `downloads.request`. Devuelve el job y su estado. **Idempotente**: repetir
+  devuelve el mismo `job_id` sin añadir filas.
+- `GET /me/downloads/{job_id}` — proyección del §11 para **este** solicitante.
+- `DELETE /me/downloads/{job_id}` — retira la solicitud propia (D-35).
+
+**Enmascaramiento (D-83):** quien no tiene relación con el job no ve nada de él —ni
+que existe—. Un `GET` sobre un job ajeno responde igual que un job inexistente, no
+`403`, porque un `403` ya confirmaría que existe.
+
+## 7. Gates
+
+Además de la batería completa:
+
+- **Convergencia bajo concurrencia real** (ADR-0005 §15): N peticiones simultáneas
+  de la misma pista desde usuarios distintos ⇒ **un** job, N solicitantes. Con
+  procesos de verdad contra Postgres, no razonando sobre una ejecución secuencial.
+- **Supervivencia a reinicio**: matar el worker en medio de una descarga ⇒ el job
+  vuelve a `queued` por expiración de lease y acaba bien. Es exactamente lo que
+  Downtify no hace.
+- **Publicación atómica**: en ningún instante existe un `audio_asset` `available`
+  cuyo fichero no esté en su ruta final.
+- **Enmascaramiento**: un usuario sin relación con el job no puede distinguir
+  «no existe» de «existe y no es mío».
+- **AT-11** sobre los cuatro enums nuevos.
+- **Mutación** sobre el pipeline de admisión y la reclamación.
+
+## 8. El toast que mentía
+
+Hallazgo de la fase de discovery, anotado aquí porque M13 es quien lo cierra.
+
+`detail_scaffold.dart` muestra **«Requested · \<título\>»** cuando la identificación
+sale bien. No hay endpoint de descargas ni repositorio que lo pida: la cadena
+termina en la identificación y el toast afirma una solicitud que nadie hizo.
+
+Es el mismo patrón de las últimas dieciséis veces, y van diecisiete: **texto que
+afirma lo que el código no hace**. La diferencia es que esta vez lo encontré
+leyendo antes de implementar, no midiendo después.

@@ -106,12 +106,19 @@ ENTRYPOINT ["melora", "api"]
 # yt-dlp NO va en este `pyproject.toml` (R4: nunca se importa en el proceso
 # `api`, y en el worker se ejecuta siempre como subproceso, nunca en
 # proceso). Vive en un entorno virtual propio y aislado, separado del de la
-# aplicación, tal como exige ADR-0010 §3.5 y §4.2. Ese entorno se resuelve
-# en `/data/toolchain/ytdlp/<version>/` en tiempo de ejecución (es
-# `InstanceState` sin backup, montado como volumen, no parte de la imagen):
-# esta etapa solo dispone el sistema operativo (ffmpeg + Node.js) para que
-# ese mecanismo exista cuando el milestone de adquisición (fase 7 del
-# roadmap) lo implemente. No hay todavía código de dominio que lo use.
+# aplicación, tal como exige ADR-0010 §3.5 y §4.2.
+#
+# **M13 (2026-10-10):** ese entorno aislado ya existe, en
+# `/opt/toolchain/ytdlp`, con la versión fijada y verificada por hash de
+# `toolchain/ytdlp-requirements.txt` (ADR-0010 §4.2, punto 1): es la que se
+# usa por defecto y hace que el worker funcione sin red hacia PyPI.
+#
+# `/data/toolchain/ytdlp/<version>/` sigue siendo el sitio de los entornos
+# **alternativos**, con un enlace `current` al activo. Es `InstanceState` sin
+# backup, montado como volumen y por tanto fuera de la imagen. El cambio en
+# caliente -- descarga verificada, prueba de humo, reversión y auditoría
+# (§4.3) -- es **M24b**; M13 sólo resuelve `current` si existe y, si no, cae a
+# la de la imagen.
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-worker
 
@@ -119,6 +126,23 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg nodejs \
     && rm -rf /var/lib/apt/lists/*
+
+# El entorno propio de yt-dlp. `--require-hashes` lo impone el fichero, que
+# trae los hashes: si PyPI sirviera otra cosa, el build falla en vez de
+# construir una imagen con un binario que nadie verificó.
+#
+# Se instala con `pip` del Python del sistema y **no** con `uv sync`, porque no
+# es una dependencia del proyecto: es una herramienta externa que da la
+# casualidad de estar escrita en Python. Mezclarla con `uv.lock` la convertiría
+# en lo contrario de lo que ADR-0010 pide.
+COPY toolchain/ytdlp-requirements.txt /tmp/ytdlp-requirements.txt
+RUN python -m venv /opt/toolchain/ytdlp \
+    && /opt/toolchain/ytdlp/bin/pip install --no-cache-dir --require-hashes \
+        -r /tmp/ytdlp-requirements.txt \
+    && rm /tmp/ytdlp-requirements.txt \
+    && /opt/toolchain/ytdlp/bin/yt-dlp --version \
+    && chown -R melora:melora /opt/toolchain
+
 USER melora
 
 # El worker no sirve HTTP (AT-2): no se publica ningún puerto. ADR-0010
