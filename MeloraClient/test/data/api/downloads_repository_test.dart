@@ -19,11 +19,21 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 /// Un `Dio` que siempre responde con el estado y cuerpo dados, para poder
 /// ejercitar la traducción sin servidor. Mismo patrón que
 /// `matching_repository_test.dart`.
+///
+/// Captura la `RequestOptions` de la última llamada en [lastRequest]: sin
+/// esto (como estaba antes) el doble devuelve la misma respuesta fija sin
+/// mirar a qué ruta, con qué método o con qué cuerpo se le llamó, así que
+/// nunca podría cazar un `baseUrl + ruta` mal construido -- que es
+/// exactamente el fallo real de M13 (commit 73320a0): faltaba `/api/v1` en
+/// las tres rutas y ninguna prueba se dio cuenta porque ninguna miraba
+/// `options`.
 class _FixedAdapter implements HttpClientAdapter {
   _FixedAdapter(this.statusCode, this.body);
 
   final int? statusCode;
   final Object? body;
+
+  RequestOptions? lastRequest;
 
   @override
   void close({bool force = false}) {}
@@ -34,6 +44,7 @@ class _FixedAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    lastRequest = options;
     if (statusCode == null) {
       throw DioException.connectionError(
         requestOptions: options,
@@ -56,6 +67,22 @@ DownloadsRepository _repo(int? statusCode, Object? body) {
   );
   dio.httpClientAdapter = _FixedAdapter(statusCode, body);
   return DioDownloadsRepository(dio);
+}
+
+/// Como [_repo], pero además devuelve el adaptador para poder inspeccionar
+/// [_FixedAdapter.lastRequest] tras la llamada: las pruebas de ruta/método/
+/// cuerpo lo necesitan; las que solo verifican la traducción de la
+/// respuesta (la mayoría de este fichero) no.
+({DownloadsRepository repository, _FixedAdapter adapter}) _repoCapturing(
+  int? statusCode,
+  Object? body,
+) {
+  final _FixedAdapter adapter = _FixedAdapter(statusCode, body);
+  final Dio dio = Dio(
+    BaseOptions(validateStatus: (int? s) => s != null && s < 300),
+  );
+  dio.httpClientAdapter = adapter;
+  return (repository: DioDownloadsRepository(dio), adapter: adapter);
 }
 
 Future<RequestDownloadResult> _request(int? statusCode, Object? body) {
@@ -332,6 +359,88 @@ void main() {
           (result as DownloadListSuccess).response;
       expect(response.items, hasLength(1));
       expect(response.items.single.jobId, 'job-1');
+    });
+  });
+
+  // El doble de arriba (`_repo`/`_FixedAdapter`) verifica muy bien la
+  // traducción de la respuesta y nada de la petición: responde igual sin
+  // mirar a qué ruta, con qué método o con qué cuerpo se le llamó. Este
+  // grupo es la contraparte: existe únicamente para que un `baseUrl + ruta`
+  // mal construido (el fallo real de M13, commit 73320a0: faltaba
+  // `/api/v1` en las tres rutas) o un cuerpo con una clave mal escrita
+  // (que el servidor respondería con 422, y que tampoco cazaría nadie sin
+  // esto) tengan una prueba que los vea rojos.
+  group('la petición: ruta exacta, método y cuerpo (no derivados del repositorio)', () {
+    test('requestDownload: POST /api/v1/me/downloads con el cuerpo del contrato', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(201, <String, dynamic>{
+            'result': 'created',
+            'download': <String, dynamic>{
+              'job_id': 'job-5',
+              'track_id': 'track-1',
+              'state': 'queued',
+              'bytes_done': null,
+              'bytes_total': null,
+              'percent': null,
+              'speed_bps': null,
+              'eta_s': null,
+            },
+          });
+
+      await built.repository.requestDownload(
+        baseUrl: 'http://melora.test',
+        trackId: 'track-1',
+        variantKey: 'variant-1',
+        origin: explicitDownloadOrigin,
+      );
+
+      final RequestOptions? request = built.adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(
+        request!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads',
+      );
+      expect(request.method, 'POST');
+
+      final Object? sentBody = request.data;
+      expect(sentBody, isA<Map<String, dynamic>>());
+      final Map<String, dynamic> sentJson = sentBody as Map<String, dynamic>;
+      expect(sentJson['track_id'], 'track-1');
+      expect(sentJson['variant_key'], 'variant-1');
+      expect(sentJson['origin'], explicitDownloadOrigin);
+    });
+
+    test('cancelDownload: POST /api/v1/me/downloads/{job_id}/cancel', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'result': 'cancelled'});
+
+      await built.repository.cancelDownload(
+        baseUrl: 'http://melora.test',
+        jobId: 'job-1',
+      );
+
+      final RequestOptions? request = built.adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(
+        request!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads/job-1/cancel',
+      );
+      expect(request.method, 'POST');
+    });
+
+    test('listDownloads: GET /api/v1/me/downloads', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'items': <dynamic>[]});
+
+      await built.repository.listDownloads(baseUrl: 'http://melora.test');
+
+      final RequestOptions? request = built.adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(
+        request!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads',
+      );
+      expect(request.method, 'GET');
     });
   });
 }
