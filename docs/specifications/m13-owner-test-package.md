@@ -1,10 +1,29 @@
 # M13 · Paquete de pruebas del owner
 
-Estado: **pendiente de tu doble verificación** · Milestone: descarga de una pista
+Estado: **pendiente de tu APROBADO** · Milestone: descarga de una pista
 
-Reescrito el 2026-10-11 después de pasarlo yo entero. La versión anterior te
-pedía comprobar cosas que **no se podían comprobar**, y daba por limitaciones
-tres cosas que ya funcionan. Los cambios están explicados en §5.
+Reescrito el 2026-10-11 después de pasarlo yo entero, y **actualizado tras los
+gates**. La versión anterior te pedía comprobar cosas que no se podían
+comprobar; los cambios están en §5.
+
+> **Qué cambió desde que diste el visto bueno a tus pruebas manuales.** Después
+> de aquello pasé la revisión de código y la auditoría de seguridad, y
+> encontraron **tres bloqueantes más**. Por eso te pido que vuelvas a pasarlo:
+> no es el mismo código que probaste.
+>
+> Lo que notarás distinto, y conviene que lo mires a propósito:
+>
+> - **El menú de una fila recién pedida ya no ofrece cosas que no funcionan.**
+>   Antes, tras pulsar Download, aparecían «Try again», «Play» o «Like»
+>   respaldados por el prototipo. Ahora una fila encolada ofrece **sólo
+>   Cancel**, y una ya descargada **nada**. Si ves alguna de las otras, es un
+>   fallo.
+> - **Cancel aparece también nada más pulsar Download**, mientras la pista se
+>   está identificando. Antes el botón salía y desaparecía solo a los diez
+>   segundos; ahora se queda, y cancela de verdad.
+> - **Volver atrás ya no mata la actualización automática.** Si entras a un
+>   álbum, de ahí a otro, y vuelves, el primero sigue refrescándose solo.
+>   Antes se quedaba en «Queued» para siempre.
 
 ## 0. Qué hace M13, en una frase
 
@@ -140,8 +159,29 @@ a «Not on your server» con su botón Download**.
 mensaje dice cancelada y la fila sigue en `Queued`, es el fallo de antes y
 quiero saberlo.
 
-El menú sólo debe ofrecer **Cancel download**. Si ofrece «Reprioritise», avísame:
-el servidor no anuncia esa acción.
+El menú sólo debe ofrecer **Cancel download**. Si ofrece «Reprioritise»,
+«Try again», «Play», «Like» o «Add to playlist», **avísame**: el servidor no
+anuncia ninguna de ésas, y que aparezcan era el último fallo que encontraron
+los gates. Haz la pulsación larga **sin salir de la pantalla** después de
+pulsar Download, que es donde salían.
+
+Pruébalo también **justo al pulsar Download**, mientras la pista aún se está
+identificando: Cancel debe estar ahí y debe cancelar. Antes aparecía y
+desaparecía solo diez segundos después.
+
+### C2 · Volver atrás no mata la actualización automática
+
+**Paso nuevo**, de otro fallo que encontraron los gates.
+
+1. Entra en un álbum y pide una descarga. Déjala en marcha.
+2. **Sin esperar**, abre otro álbum desde esa misma pantalla.
+3. Vuelve atrás con la flecha.
+
+**Qué debe pasar:** el primer álbum sigue actualizándose solo — la fila llega a
+su estado final sin que toques nada.
+
+Antes de este arreglo se quedaba en «Queued» para siempre, que es el síntoma
+que tú reportaste al principio, reapareciendo por otra puerta.
 
 ### D · Elegir una versión a mano
 
@@ -200,7 +240,12 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec -T worker sh
 1. Si algún **mensaje no corresponde** con lo que de verdad pasó.
 2. Si la **fila y el mensaje se contradicen** en la misma pantalla.
 3. Si la fila **no llega sola** a su estado final quedándote mirando.
-4. Si el fichero **suena bien**.
+4. Si el menú de una fila ofrece algo que **no hace nada** al pulsarlo.
+5. Si el fichero **suena bien**.
+
+Y después, tu **APROBADO** o lo que falte para dártelo. Lo pido explícitamente
+porque el que diste el 11 fue sobre tus pruebas manuales, y **después** los
+gates encontraron tres bloqueantes más: no es el mismo código.
 
 ## 5. Qué cambió en este paquete, y por qué
 
