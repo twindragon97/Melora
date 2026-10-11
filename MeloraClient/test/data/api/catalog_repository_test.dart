@@ -86,6 +86,16 @@ void main() {
       final ArtistListSuccess success = result as ArtistListSuccess;
       expect(success.response.items, hasLength(1));
       expect(success.response.items.single.id, 'artist-1');
+
+      // La ruta en sí nunca se afirmaba aquí: un doble que sólo revisa el
+      // cuerpo de la respuesta no vería un `baseUrl + ruta` mal construido
+      // (el fallo real de M13, commit 73320a0, fue justo ese, en otro
+      // repositorio, y ninguna prueba de su clase lo cazó).
+      expect(
+        adapter.lastRequest?.uri.toString(),
+        'https://music.melora.io/api/v1/artists',
+      );
+      expect(adapter.lastRequest?.method, 'GET');
     });
 
     test('limit y cursor viajan como query parameters', () async {
@@ -98,6 +108,11 @@ void main() {
         cursor: 'opaque-cursor-xyz',
       );
 
+      expect(
+        adapter.lastRequest?.uri.path,
+        '/api/v1/artists',
+      );
+      expect(adapter.lastRequest?.method, 'GET');
       expect(adapter.lastRequest?.queryParameters['limit'], 25);
       // El cursor se reenvía tal cual: nunca se interpreta ni se reconstruye.
       expect(
@@ -186,6 +201,13 @@ void main() {
         ).getArtist(baseUrl: 'https://music.melora.io', artistId: 'nope');
 
         expect((result as ArtistDetailFailure).code, CatalogErrorCode.notFound);
+        // La ruta en sí, no sólo el cuerpo: ver "GET /api/v1/artists" más
+        // arriba sobre por qué hace falta.
+        expect(
+          adapter.lastRequest?.uri.toString(),
+          'https://music.melora.io/api/v1/artists/nope',
+        );
+        expect(adapter.lastRequest?.method, 'GET');
       });
 
       test('getAlbum: 503 -> AlbumDetailFailure(unavailable)', () async {
@@ -200,6 +222,11 @@ void main() {
           (result as AlbumDetailFailure).code,
           CatalogErrorCode.unavailable,
         );
+        expect(
+          adapter.lastRequest?.uri.toString(),
+          'https://music.melora.io/api/v1/albums/nope',
+        );
+        expect(adapter.lastRequest?.method, 'GET');
       });
     },
   );

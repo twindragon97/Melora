@@ -17,11 +17,19 @@ import 'package:melora_client/data/api/matching_repository.dart';
 
 /// Un `Dio` que siempre falla con la respuesta dada, para poder ejercitar la
 /// traducción sin servidor.
+///
+/// Captura la `RequestOptions` de la última llamada en [lastRequest]: sin
+/// esto el doble responde igual para cualquier ruta, método o cuerpo, y nunca
+/// podría cazar un `baseUrl + ruta` mal construido -- que es exactamente el
+/// fallo real de M13 (faltaba `/api/v1` en las rutas de descargas, y ninguna
+/// prueba de esa clase lo vio porque ninguna miraba `options`).
 class _FailingAdapter implements HttpClientAdapter {
   _FailingAdapter(this.statusCode, this.body);
 
   final int? statusCode;
   final Object? body;
+
+  RequestOptions? lastRequest;
 
   @override
   void close({bool force = false}) {}
@@ -32,6 +40,7 @@ class _FailingAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    lastRequest = options;
     if (statusCode == null) {
       throw DioException.connectionError(
         requestOptions: options,
@@ -52,6 +61,20 @@ MatchingRepository _repo(int? statusCode, Object? body) {
   final Dio dio = Dio(BaseOptions(validateStatus: (int? s) => s != null && s < 300));
   dio.httpClientAdapter = _FailingAdapter(statusCode, body);
   return DioMatchingRepository(dio);
+}
+
+/// Como [_repo], pero además devuelve el adaptador para poder inspeccionar
+/// [_FailingAdapter.lastRequest] tras la llamada: las pruebas de ruta/método/
+/// cuerpo lo necesitan; las de traducción de respuesta (el resto de este
+/// fichero) no.
+({MatchingRepository repository, _FailingAdapter adapter}) _repoCapturing(
+  int? statusCode,
+  Object? body,
+) {
+  final _FailingAdapter adapter = _FailingAdapter(statusCode, body);
+  final Dio dio = Dio(BaseOptions(validateStatus: (int? s) => s != null && s < 300));
+  dio.httpClientAdapter = adapter;
+  return (repository: DioMatchingRepository(dio), adapter: adapter);
 }
 
 Future<MatchingErrorCode> _codeOfChoice(int? statusCode, Object? body) async {
@@ -128,6 +151,86 @@ void main() {
     expect(
       await _codeOfChoice(429, <String, dynamic>{'code': 'rate_limited'}),
       MatchingErrorCode.network,
+    );
+  });
+
+  // El doble de arriba verifica muy bien la traducción de la respuesta y
+  // nada de la petición: antes de capturar `lastRequest`, respondía igual
+  // sin mirar a qué ruta, con qué método o con qué cuerpo se le llamó. Este
+  // grupo es la contraparte: existe únicamente para que un `baseUrl + ruta`
+  // mal construido (el fallo real de M13, commit 73320a0, en las rutas de
+  // descargas) tenga aquí una prueba equivalente que lo vea rojo.
+  group('la petición: ruta exacta, método y cuerpo (no derivados del repositorio)', () {
+    test('requestResolution: POST /api/v1/tracks/{track_id}/resolution', () async {
+      final ({MatchingRepository repository, _FailingAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{
+            'id': 'r1',
+            'state': 'pending',
+            'needs_your_pick': true,
+          });
+
+      await built.repository.requestResolution(
+        baseUrl: 'http://melora.test',
+        trackId: 'track-1',
+      );
+
+      final RequestOptions? request = built.adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(
+        request!.uri.toString(),
+        'http://melora.test/api/v1/tracks/track-1/resolution',
+      );
+      expect(request.method, 'POST');
+    });
+
+    test('readResolution: GET /api/v1/resolutions/{resolution_id}', () async {
+      final ({MatchingRepository repository, _FailingAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'id': 'r1', 'state': 'pending'});
+
+      await built.repository.readResolution(
+        baseUrl: 'http://melora.test',
+        resolutionId: 'r1',
+      );
+
+      final RequestOptions? request = built.adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(
+        request!.uri.toString(),
+        'http://melora.test/api/v1/resolutions/r1',
+      );
+      expect(request.method, 'GET');
+    });
+
+    test(
+      'choose: POST /api/v1/resolutions/{resolution_id}/choice con el cuerpo del contrato',
+      () async {
+        final ({MatchingRepository repository, _FailingAdapter adapter})
+        built = _repoCapturing(200, <String, dynamic>{
+          'state': 'resolved_manual',
+          'identity_confirmed': true,
+        });
+
+        await built.repository.choose(
+          baseUrl: 'http://melora.test',
+          resolutionId: 'r1',
+          videoId: 'aaaaaaaaaaa',
+        );
+
+        final RequestOptions? request = built.adapter.lastRequest;
+        expect(request, isNotNull);
+        expect(
+          request!.uri.toString(),
+          'http://melora.test/api/v1/resolutions/r1/choice',
+        );
+        expect(request.method, 'POST');
+
+        final Object? sentBody = request.data;
+        expect(sentBody, isA<Map<String, dynamic>>());
+        expect(
+          (sentBody as Map<String, dynamic>)['video_id'],
+          'aaaaaaaaaaa',
+        );
+      },
     );
   });
 }
