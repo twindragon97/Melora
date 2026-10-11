@@ -75,7 +75,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
-from melora.acquisition.models import FailureClass, JobPhase, JobState, RETRYABLE_FAILURES
+from melora.acquisition.models import (
+    FAILURE_CATALOG_MESSAGES,
+    FailureClass,
+    JobPhase,
+    JobState,
+    RETRYABLE_FAILURES,
+)
 from melora.acquisition.publication import AudioValidationError, FfprobeRunner, publish_audio
 from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
 from melora.matching import store as matching_store
@@ -914,12 +920,33 @@ class AcquisitionWorker:
         failure_class: FailureClass,
         failure_reason: str,
     ) -> None:
+        """`failure_reason`, tal como llega aquí, es el detalle **crudo** de
+        quien detectó el fallo: puede ser la línea `ERROR:` de yt-dlp o el
+        `stderr` de ffprobe (`AudioSourceError`/`AudioValidationError`), o un
+        texto ya propio del worker (p. ej. "no se encontró identidad
+        confirmada..."). Lo primero es contenido de un proceso externo y
+        H-2 (auditoría de seguridad M13) prohíbe que llegue tal cual a una
+        columna que una ruta HTTP proyecta (`routes/downloads.py`): puede
+        nombrar rutas internas del servidor, este mismo `job_id` dentro de
+        una ruta de fichero, o -- el día que D-29 traiga credenciales de
+        instancia -- un fichero de cookies o un token. Por eso **solo** el
+        mensaje de catálogo de `FAILURE_CATALOG_MESSAGES` se persiste; el
+        texto crudo se registra en el log del worker (nivel `debug`, nunca
+        expuesto por ninguna ruta) y nada más.
+        """
         job_id = claimed.id
         now = self._clock()
+        logger.debug(
+            "job_id=%s failure_class=%s detalle crudo (no persistido): %s",
+            job_id,
+            failure_class.value,
+            failure_reason,
+        )
+        catalog_reason = FAILURE_CATALOG_MESSAGES[failure_class]
         disposition = decide_failure_disposition(
             attempts_before=claimed.attempts,
             failure_class=failure_class,
-            failure_reason=failure_reason,
+            failure_reason=catalog_reason,
             settings=self._settings,
             random_unit=self._random_unit,
         )
@@ -955,7 +982,7 @@ class AcquisitionWorker:
                     "attempt_no": attempt_no,
                     "ended_at": now,
                     "error_class": failure_class.value,
-                    "error_detail": failure_reason,
+                    "error_detail": catalog_reason,
                     "bytes_done": 0,
                 },
             )
@@ -965,7 +992,7 @@ class AcquisitionWorker:
                 kind=event_kind,
                 from_state=JobState.DOWNLOADING,
                 to_state=to_state,
-                detail=failure_reason,
+                detail=catalog_reason,
             )
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
         logger.info(

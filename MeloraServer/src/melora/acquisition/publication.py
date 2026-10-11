@@ -64,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.acquisition.models import FailureClass
 from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
+from melora.platform.subprocess_env import minimal_subprocess_env
 
 #: Reutiliza el mismo criterio que M11 aplica a los candidatos de matching
 #: (`matching/scoring.py::_duration_filter`), no se inventa un umbral nuevo
@@ -108,7 +109,16 @@ FfprobeRunner = Callable[[Sequence[str]], Awaitable[tuple[int, bytes, bytes]]]
 
 async def _default_ffprobe_runner(argv: Sequence[str]) -> tuple[int, bytes, bytes]:
     process = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        *argv,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        # H-1 (auditoría de seguridad M13), confirmado ejecutando un hijo real
+        # y preguntándole qué veía: sin `env=` explícito el hijo hereda
+        # `os.environ` completo, incluida `MELORA_DB_WORKER_PASSWORD`. Ver el
+        # docstring de `minimal_subprocess_env` (mismo helper que
+        # `providers/youtube_music_audio.py`, para que las tres llamadas no
+        # diverjan).
+        env=minimal_subprocess_env(),
     )
     stdout_bytes, stderr_bytes = await process.communicate()
     return process.returncode, stdout_bytes, stderr_bytes

@@ -126,3 +126,49 @@ class FailureClass(StrEnum):
 RETRYABLE_FAILURES = frozenset(
     {FailureClass.TRANSIENT, FailureClass.UNAVAILABLE, FailureClass.RATE_LIMITED}
 )
+
+
+#: Mensaje persistido en `acquisition_job.failure_reason` / `job_attempt
+#: .error_detail` / `job_event.detail` (hallazgo H-2, auditoría de seguridad
+#: M13). **Uno fijo por clase, nunca el texto que vino de un proceso
+#: externo**: el detalle crudo de yt-dlp (`_first_error_line` en
+#: `providers/youtube_music_audio.py`) o de ffprobe (`_run_text` en
+#: `acquisition/publication.py`) puede traer rutas internas del servidor,
+#: este mismo `job_id` dentro de una ruta de fichero, o -- el día que D-29
+#: traiga credenciales de instancia -- el nombre de un fichero de cookies o
+#: un token. ADR-0005 §11 y el comentario de la migración `0016` piden "texto
+#: legible, sin secretos": un catálogo fijo es la única forma de cumplir esa
+#: promesa pase lo que pase en el proceso externo. `worker.py::_finish_failure`
+#: es el único punto que sustituye; el detalle crudo se sigue viendo, pero
+#: sólo en el log del worker (nivel `debug`), nunca en una columna que una
+#: ruta HTTP pueda devolver (`routes/downloads.py`).
+#:
+#: Completo a propósito -- un miembro de `FailureClass` sin entrada aquí
+#: lanzaría `KeyError` dentro del worker en producción -- y una prueba
+#: (`test_acquisition_worker.py`) compara `set(FAILURE_CATALOG_MESSAGES)`
+#: contra `set(FailureClass)` para que un valor nuevo del enum no pueda
+#: colarse sin su mensaje.
+FAILURE_CATALOG_MESSAGES: dict[FailureClass, str] = {
+    FailureClass.TRANSIENT: (
+        "No se pudo contactar con el proveedor de audio; se reintentará."
+    ),
+    FailureClass.UNAVAILABLE: (
+        "El proveedor de audio no está disponible en este momento; se reintentará."
+    ),
+    FailureClass.RATE_LIMITED: (
+        "El proveedor pidió bajar el ritmo de descargas; se reintentará más adelante."
+    ),
+    FailureClass.UPSTREAM_CHANGED: (
+        "El proveedor de audio cambió de forma inesperada; hace falta revisar la integración."
+    ),
+    FailureClass.NOT_FOUND: "No se encontró la grabación en el proveedor de audio.",
+    FailureClass.FORBIDDEN: (
+        "El proveedor bloqueó la descarga; hace falta revisar las credenciales de la instancia."
+    ),
+    FailureClass.VALIDATION: (
+        "El audio descargado no superó la validación de duración o formato."
+    ),
+    FailureClass.POISON: (
+        "La descarga falló repetidamente sin completarse; requiere revisión manual."
+    ),
+}

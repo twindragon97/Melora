@@ -28,6 +28,7 @@ import asyncio
 from pathlib import Path
 
 from melora.acquisition.models import FailureClass
+from melora.platform.subprocess_env import minimal_subprocess_env
 from melora.providers.audio_source import (
     AcquiredAudio,
     AcquisitionProgress,
@@ -275,6 +276,13 @@ class YouTubeMusicAudioSource:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # H-1 (auditoría de seguridad M13), confirmado ejecutando un hijo
+            # real y preguntándole qué veía: sin `env=` explícito el hijo
+            # hereda `os.environ` completo, incluida
+            # `MELORA_DB_WORKER_PASSWORD`. Ver el docstring de
+            # `minimal_subprocess_env` para por qué importa en concreto aquí
+            # (yt-dlp ejecuta `node` para resolver *challenges* del origen).
+            env=minimal_subprocess_env(),
         )
         stdout_bytes, stderr_bytes = await process.communicate()
         if process.returncode == 0:
@@ -323,6 +331,9 @@ class YouTubeMusicAudioSource:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # H-1: mismo motivo que en `probe` -- ver su comentario y el
+            # docstring de `minimal_subprocess_env`.
+            env=minimal_subprocess_env(),
         )
         assert process.stdout is not None
         assert process.stderr is not None

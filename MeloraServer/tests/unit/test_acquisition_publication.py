@@ -28,6 +28,7 @@ from melora.acquisition.publication import (
     AudioValidationError,
     PublishedAudioAsset,
     _count_stream_lines,
+    _default_ffprobe_runner,
     _derive_container,
     _destination_path,
     _parse_metadata,
@@ -291,6 +292,53 @@ async def test_probe_audio_ffprobe_con_codigo_de_salida_distinto_de_cero(tmp_pat
 
     with pytest.raises(AudioValidationError):
         await probe_audio(file_path, run_ffprobe=runner)
+
+
+# ---------------------------------------------------------------------------
+# _default_ffprobe_runner: H-1 (auditoría de seguridad M13) -- el subproceso
+# real de ffprobe, a diferencia del resto de este fichero, que dobla
+# `run_ffprobe` (ffprobe no está instalado en este host).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_default_ffprobe_runner_pasa_env_explicito_sin_variables_melora(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirmado ejecutando un hijo real y preguntándole qué veía (ver el
+    docstring de `melora.platform.subprocess_env.minimal_subprocess_env`):
+    sin `env=` explícito, `create_subprocess_exec` pasa `os.environ` entero,
+    y el proceso worker tiene ahí `MELORA_DB_WORKER_PASSWORD`. Esta prueba
+    fija la regresión para `_default_ffprobe_runner`, la tercera de las tres
+    llamadas a subproceso de la cadena de adquisición.
+    """
+    monkeypatch.setenv("MELORA_DB_WORKER_PASSWORD", "x" * 32)
+
+    class _FakeProcess:
+        returncode = 0
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"", b""
+
+    captured_kwargs: dict[str, object] = {}
+
+    async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _FakeProcess:
+        captured_kwargs.update(kwargs)
+        return _FakeProcess()
+
+    import asyncio as asyncio_module
+
+    monkeypatch.setattr(
+        asyncio_module, "create_subprocess_exec", _fake_create_subprocess_exec
+    )
+
+    await _default_ffprobe_runner(["ffprobe", "-v", "error"])
+
+    passed_env = captured_kwargs.get("env")
+    assert passed_env is not None, "falta env= explícito; el hijo heredaría os.environ entero"
+    assert isinstance(passed_env, dict)
+    leaked = [key for key in passed_env if key.startswith("MELORA_")]
+    assert leaked == [], f"variables MELORA_* filtradas al subproceso: {leaked}"
 
 
 # ---------------------------------------------------------------------------

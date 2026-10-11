@@ -123,13 +123,23 @@ class _FakeProcess:
         return self.returncode
 
 
-def _patch_subprocess(monkeypatch: pytest.MonkeyPatch, process: _FakeProcess) -> list[tuple]:
+def _patch_subprocess(
+    monkeypatch: pytest.MonkeyPatch,
+    process: _FakeProcess,
+    *,
+    kwargs_sink: list[dict[str, object]] | None = None,
+) -> list[tuple]:
     """Sustituye `asyncio.create_subprocess_exec` y devuelve la lista de
-    llamadas (argv capturado) para que la prueba pueda inspeccionar los flags."""
+    llamadas (argv capturado) para que la prueba pueda inspeccionar los flags.
+
+    `kwargs_sink`, si se da, recibe además los `kwargs` de cada llamada (p.
+    ej. `env=`) -- lo usan las pruebas de H-1, que no necesitan el argv."""
     calls: list[tuple] = []
 
     async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _FakeProcess:
         calls.append(args)
+        if kwargs_sink is not None:
+            kwargs_sink.append(kwargs)
         return process
 
     import asyncio as asyncio_module
@@ -492,3 +502,49 @@ async def test_probe_lanza_cuando_no_puede_determinar_disponibilidad(
     with pytest.raises(AudioSourceError) as excinfo:
         await source.probe(_VIDEO_ID)
     assert excinfo.value.failure_class is expected
+
+
+# --- H-1 (auditoría de seguridad M13): el subproceso no hereda secretos -----
+
+
+async def test_probe_y_acquire_pasan_env_explicito_sin_variables_melora(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Confirmado ejecutando un hijo real y preguntándole qué veía (ver el
+    docstring de `minimal_subprocess_env`): sin `env=` explícito,
+    `create_subprocess_exec` pasa `os.environ` entero, y el proceso worker
+    tiene ahí `MELORA_DB_WORKER_PASSWORD`. Esta prueba fija la regresión para
+    las dos llamadas de este módulo (`probe` y `acquire`): ninguna variable
+    `MELORA_*` -- la que exista hoy o la que alguien añada mañana -- puede
+    llegar al `env` que se pasa al subproceso.
+    """
+    monkeypatch.setenv("MELORA_DB_WORKER_PASSWORD", "x" * 32)
+    monkeypatch.setenv("MELORA_SECRET_KEY", "y" * 44)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    probe_process = _FakeProcess(
+        stdout_lines=[],
+        stderr_data=b"",
+        returncode=0,
+        stdout_full=f"{_VIDEO_ID}|212".encode("utf-8"),
+    )
+    probe_kwargs: list[dict[str, object]] = []
+    _patch_subprocess(monkeypatch, probe_process, kwargs_sink=probe_kwargs)
+    await source.probe(_VIDEO_ID)
+
+    acquire_process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    acquire_kwargs: list[dict[str, object]] = []
+    _patch_subprocess(monkeypatch, acquire_process, kwargs_sink=acquire_kwargs)
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    for kwargs_calls, label in ((probe_kwargs, "probe"), (acquire_kwargs, "acquire")):
+        assert len(kwargs_calls) == 1
+        passed_env = kwargs_calls[0].get("env")
+        assert passed_env is not None, (
+            f"{label}: falta env= explícito; el hijo heredaría os.environ entero"
+        )
+        assert isinstance(passed_env, dict)
+        leaked = [key for key in passed_env if key.startswith("MELORA_")]
+        assert leaked == [], f"{label}: variables MELORA_* filtradas al subproceso: {leaked}"

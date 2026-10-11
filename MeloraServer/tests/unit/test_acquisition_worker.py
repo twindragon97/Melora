@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from melora.acquisition import store, worker
-from melora.acquisition.models import FailureClass, RETRYABLE_FAILURES
+from melora.acquisition.models import FAILURE_CATALOG_MESSAGES, FailureClass, RETRYABLE_FAILURES
 from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
 from melora.acquisition.worker import (
     AcquisitionWorker,
@@ -523,6 +523,88 @@ async def test_reintentable_sin_cupo_termina_en_failed_en_run_once(
     await w.run_once()
 
     assert engine.has_call("state = 'failed'")
+
+
+# ---------------------------------------------------------------------------
+# H-2 (auditoría de seguridad M13): `failure_reason` nunca lleva el texto
+# crudo de un subproceso externo (yt-dlp/ffprobe) -- solo el mensaje de
+# catálogo de la clase. El detalle crudo solo puede verse en el log, a nivel
+# debug.
+# ---------------------------------------------------------------------------
+
+
+def test_el_catalogo_de_mensajes_cubre_todas_las_clases_de_fallo() -> None:
+    """Guarda de completitud: un miembro nuevo de `FailureClass` sin entrada
+    en `FAILURE_CATALOG_MESSAGES` lanzaría `KeyError` dentro de
+    `_finish_failure` en producción, la primera vez que ese fallo ocurriera
+    de verdad -- esta prueba lo detecta en CI en vez de en un worker real.
+    """
+    assert set(FAILURE_CATALOG_MESSAGES) == set(FailureClass)
+
+
+async def test_fallo_persiste_el_mensaje_de_catalogo_no_el_detalle_crudo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """El detalle crudo se modela aquí con un `stderr` que, si se persistiera
+    tal cual (el fallo que esta prueba cierra), nombraría una ruta interna
+    del servidor y el propio `job_id` dentro de ella -- igual que puede
+    nombrar un fichero de cookies o un token el día que D-29 traiga
+    credenciales de instancia. Lo que tiene que llegar a las tres columnas
+    (`acquisition_job.failure_reason`, `job_attempt.error_detail`,
+    `job_event.detail`) es el mensaje de catálogo de la clase; el texto
+    crudo solo puede aparecer en el log del worker, a nivel `debug`.
+    """
+    claimed = _claimed(attempts=0)
+    job_id = claimed.id
+    raw_detail = (
+        f"yt-dlp no pudo adquirir abc123: ERROR: Destination: "
+        f"/data/tmp/jobs/{job_id}/abc123.webm: Permission denied"
+    )
+    _patch_claim_and_input(monkeypatch, claimed)
+    record_job_event_mock = store.record_job_event
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource(
+        error=AudioSourceError(raw_detail, failure_class=FailureClass.NOT_FOUND)
+    )
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=audio_source,
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    with caplog.at_level("DEBUG", logger="melora.acquisition.worker"):
+        await w.run_once()
+
+    catalog_message = FAILURE_CATALOG_MESSAGES[FailureClass.NOT_FOUND]
+
+    mark_failed_params = next(
+        params for sql, params in engine.connection.calls if "state = 'failed'" in sql
+    )
+    assert mark_failed_params["failure_reason"] == catalog_message
+
+    finish_attempt_params = next(
+        params for sql, params in engine.connection.calls if "UPDATE job_attempt SET" in sql
+    )
+    assert finish_attempt_params["error_detail"] == catalog_message
+
+    assert record_job_event_mock.call_args.kwargs["detail"] == catalog_message
+
+    # Ninguna de las tres columnas persistidas lleva el detalle crudo ni la
+    # ruta interna que contiene.
+    for persisted in (
+        mark_failed_params["failure_reason"],
+        finish_attempt_params["error_detail"],
+        record_job_event_mock.call_args.kwargs["detail"],
+    ):
+        assert str(job_id) not in persisted
+        assert "/data/tmp/jobs" not in persisted
+
+    # El detalle crudo sigue siendo visible, pero solo en el log, y solo a
+    # nivel debug -- nunca en una columna que una ruta HTTP pueda devolver.
+    debug_records = [r for r in caplog.records if r.levelname == "DEBUG"]
+    assert any(raw_detail in r.getMessage() for r in debug_records)
 
 
 async def test_cancelacion_antes_de_adquirir_no_llama_a_acquire(
