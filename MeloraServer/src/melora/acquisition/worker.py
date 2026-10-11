@@ -1,0 +1,1105 @@
+"""El bucle del worker: reclama un job, descarga, publica. ADR-0005 §9.
+
+Encargo de M13 citado literalmente en el prompt de la tarea (ADR-0005 §9):
+reclamación con `SELECT ... FOR UPDATE SKIP LOCKED` + lease condicional, con
+la descarga **siempre después del commit**; heartbeat que renueva el lease
+sin tocar el lock del planificador; reaper que recupera leases vencidos y
+borra el temporal; reintentos con backoff exponencial + jitter y suelo para
+`rate_limited`; progreso acotado a como mucho una escritura por segundo o un
+5 %; cancelación cooperativa en los puntos de control; y job envenenado tras
+`max_lease_recoveries` sin dejar nunca un error.
+
+### Dónde vive el SQL de este módulo, y por qué no en `acquisition/store.py`
+
+El encargo pide explícitamente no tocar `acquisition/store.py` (entregado y
+verificado) y, si hiciera falta una función nueva del store, decirlo en el
+informe en vez de improvisarla. Las operaciones de este módulo (reclamar,
+renovar lease, leer/escribir progreso, decidir reintento/fallo/poison,
+reclamar leases vencidos) no tienen hoy ninguna función equivalente en
+`store.py` -- sólo existen las de admisión y retirada (ADR-0005 §3 y §7). Así
+que el SQL de este encargo vive **aquí**, en el módulo nuevo que el encargo sí
+autoriza a crear, en vez de en los cuatro ficheros marcados como
+no-tocar. Es una decisión de este implementador, no una cita del ADR, y se
+señala en el informe para que se revise: el patrón establecido por
+`service.py`/`store.py` (store.py = SQL, service.py = orquestación, con
+pruebas de orquestación que sustituyen cada función de store.py por un doble,
+ver `test_acquisition_withdraw.py`) sugiere que, en una siguiente pasada, este
+SQL debería moverse a `store.py` para mantener la misma separación. No se
+mueve ahora sólo porque la instrucción de esta tarea lo prohíbe explícitamente.
+
+### Por qué la descarga nunca puede ocurrir dentro de la transacción de reclamación
+
+`_claim_next_job` abre su propia transacción (`async with engine.begin()`),
+hace el `SELECT ... FOR UPDATE SKIP LOCKED` y el `UPDATE` condicional dentro
+de ella, y **termina la función ahí** -- el `async with` se cierra (y por
+tanto confirma) antes de que la función devuelva. Quien llama
+(`AcquisitionWorker.run_once`) sólo ve el resultado ya confirmado y entonces,
+y sólo entonces, invoca `self._audio_source.acquire(...)`. No hay ninguna
+rama de código en la que `acquire` se llame desde dentro de ese `async with`:
+estructuralmente, la conexión de la reclamación ya se devolvió al pool antes
+de que exista la oportunidad de pedirle nada a la red. Las pruebas unitarias
+comprueban esto con un motor falso que registra el orden de las llamadas
+("begin→select→update→commit" antes que "acquire"), no leyendo el código de
+buena fe.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import random
+import shutil
+import socket
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.acquisition import store
+from melora.acquisition.models import FailureClass, JobPhase, JobState, RETRYABLE_FAILURES
+from melora.acquisition.publication import AudioValidationError, publish_audio
+from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
+from melora.matching import store as matching_store
+from melora.providers.audio_source import (
+    AcquiredAudio,
+    AcquisitionProgress,
+    AcquisitionRequest,
+    AudioSource,
+    AudioSourceError,
+)
+
+logger = logging.getLogger(__name__)
+
+#: ADR-0004 §3 / `publication.py`: el temporal de un job vive aquí mientras se
+#: descarga. Sólo el worker lo usa -- `publish_audio` recibe ya la ruta del
+#: fichero descargado, nunca este directorio entero.
+_DEFAULT_TMP_JOBS_ROOT = Path("/data/tmp/jobs")
+
+#: v1 tiene una sola fuente de audio (D-02, D-16): no hay todavía ningún
+#: `source_kind` que leer de `AudioSource.capabilities`, así que se fija aquí
+#: igual que ya hacen las pruebas de `publication.py`. El día que haya una
+#: segunda fuente, esto se convierte en un atributo del adaptador.
+_SOURCE_KIND = "youtube_music"
+
+
+def default_worker_id() -> str:
+    """Un identificador de proceso razonablemente único para `locked_by` y
+    `job_attempt.worker_id`.
+
+    No es un secreto ni necesita serlo (ADR-0005 §11 sólo prohíbe cookies,
+    tokens y URLs firmadas en los logs): es sólo para poder atribuir qué
+    proceso tiene cada lease al leer la tabla a mano durante una incidencia.
+    """
+    return f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+# --- Tipos de datos, sin SQL ni I/O -----------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedJob:
+    """Lo que devuelve una reclamación satisfactoria."""
+
+    id: uuid.UUID
+    track_id: uuid.UUID
+    variant_key: str
+    #: Intentos **ya consumidos** antes de este (0 la primera vez).
+    attempts: int
+
+
+@dataclass(frozen=True, slots=True)
+class JobInput:
+    """Lo que el worker necesita saber de la pista para poder descargarla.
+
+    `video_id` sale de `track_recording` (identidad confirmada, M11);
+    `expected_duration_ms` de `track.duration_ms_canonical`, para que
+    `publish_audio` pueda validar la duración medida contra ella.
+    """
+
+    video_id: str
+    expected_duration_ms: int
+
+
+# --- Backoff (ADR-0005 §8), pura y sin reloj real ---------------------------
+
+
+def compute_backoff(
+    *,
+    attempt_no: int,
+    failure_class: FailureClass,
+    settings: WorkerBackoffSettings,
+    random_unit: Callable[[], float] = random.random,
+) -> timedelta:
+    """`base * 2**(attempt_no - 1)`, topado, con jitter ±`jitter_fraction`, y
+    con el suelo de `rate_limited` si corresponde (ADR-0005 §8).
+
+    `attempt_no` es el número de intento que se **va a hacer** (1 para el
+    primer reintento, no 0): así `attempt_no=1` da `base_seconds` sin topar
+    todavía, que es la lectura literal de "30 s × 2^(n-1)" del encargo.
+
+    `random_unit` se inyecta para que las pruebas no dependan de
+    `random.random()` de verdad: debe devolver un valor en `[0, 1)`, igual que
+    la función que sustituye.
+    """
+    exponent = max(attempt_no - 1, 0)
+    raw_seconds = settings.base_seconds * (2**exponent)
+    capped_seconds = min(raw_seconds, settings.cap_seconds)
+
+    # Jitter simétrico sobre el valor ya topado: un ±20 % de 1800 s sigue
+    # siendo mucho menos que un segundo backoff sin jitter que coincidiera
+    # con el de otro job que falló al mismo tiempo por el mismo corte de red.
+    jitter_span = capped_seconds * settings.jitter_fraction
+    jittered_seconds = capped_seconds + (random_unit() * 2 - 1) * jitter_span
+
+    floor_seconds = (
+        settings.rate_limited_floor_seconds
+        if failure_class is FailureClass.RATE_LIMITED
+        else 0.0
+    )
+    seconds = max(jittered_seconds, floor_seconds, 0.0)
+    return timedelta(seconds=seconds)
+
+
+# --- Qué hacer con un fallo ya clasificado, pura y sin reloj real -----------
+
+
+@dataclass(frozen=True, slots=True)
+class RetryDisposition:
+    """El fallo es reintentable y no se agotaron los intentos: vuelve a `queued`."""
+
+    attempts: int
+    next_attempt_delay: timedelta
+    failure_class: FailureClass
+    failure_reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalFailureDisposition:
+    """El fallo es terminal: a `failed`, sin más reintentos."""
+
+    attempts: int
+    failure_class: FailureClass
+    failure_reason: str
+
+
+FailureDisposition = RetryDisposition | TerminalFailureDisposition
+
+
+def decide_failure_disposition(
+    *,
+    attempts_before: int,
+    failure_class: FailureClass,
+    failure_reason: str,
+    settings: WorkerSettings,
+    random_unit: Callable[[], float] = random.random,
+) -> FailureDisposition:
+    """ADR-0005 §8: reintentable y con cupo -> `RetryDisposition`; si no,
+    terminal. `RETRYABLE_FAILURES` ya decide qué clases son candidatas
+    (`models.py`); esta función sólo añade el cupo de intentos, que es lo que
+    el ADR describe aparte ("un fallo reintentable ... attempts += 1").
+    """
+    attempts_after = attempts_before + 1
+    if failure_class in RETRYABLE_FAILURES and attempts_after < settings.max_attempts:
+        delay = compute_backoff(
+            attempt_no=attempts_after,
+            failure_class=failure_class,
+            settings=settings.backoff,
+            random_unit=random_unit,
+        )
+        return RetryDisposition(
+            attempts=attempts_after,
+            next_attempt_delay=delay,
+            failure_class=failure_class,
+            failure_reason=failure_reason,
+        )
+    return TerminalFailureDisposition(
+        attempts=attempts_after,
+        failure_class=failure_class,
+        failure_reason=failure_reason,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LeaseRequeueDisposition:
+    """El lease venció pero el job todavía no es un job envenenado: vuelve a
+    `queued` con backoff normal, clase `transient` (ADR-0005 §8: "jobs con
+    `lease_expires_at < now()` vuelven a `queued` ... clase `transient`")."""
+
+    attempts: int
+    lease_recoveries: int
+    next_attempt_delay: timedelta
+
+
+@dataclass(frozen=True, slots=True)
+class PoisonDisposition:
+    """Superó `max_lease_recoveries`: a `failed` con `failure_class = poison`."""
+
+    lease_recoveries: int
+
+
+LeaseExpiryDisposition = LeaseRequeueDisposition | PoisonDisposition
+
+
+def decide_lease_expiry_disposition(
+    *,
+    attempts_before: int,
+    lease_recoveries_before: int,
+    settings: WorkerSettings,
+    random_unit: Callable[[], float] = random.random,
+) -> LeaseExpiryDisposition:
+    """ADR-0005 §8: "si supera `max_lease_recoveries` ... pasa a `failed` con
+    `failure_class = poison`". `lease_recoveries_before` es el valor que la
+    fila tenía *antes* de esta recuperación; la comparación es sobre el valor
+    ya incrementado, que es lo que "supera" describe.
+    """
+    lease_recoveries_after = lease_recoveries_before + 1
+    if lease_recoveries_after > settings.max_lease_recoveries:
+        return PoisonDisposition(lease_recoveries=lease_recoveries_after)
+    delay = compute_backoff(
+        attempt_no=attempts_before + 1,
+        failure_class=FailureClass.TRANSIENT,
+        settings=settings.backoff,
+        random_unit=random_unit,
+    )
+    return LeaseRequeueDisposition(
+        attempts=attempts_before + 1,
+        lease_recoveries=lease_recoveries_after,
+        next_attempt_delay=delay,
+    )
+
+
+# --- Progreso acotado (ADR-0005 §11), pura y sin reloj real -----------------
+
+
+class ProgressThrottle:
+    """Decide si un punto de progreso se escribe, sin tocar la base.
+
+    "Como máximo una vez por segundo y job, o cada 5 %, lo que ocurra antes"
+    (ADR-0005 §11): el primer punto siempre se escribe (no hay "antes" con el
+    que comparar), y a partir de ahí se escribe si pasó el intervalo mínimo
+    *o* si el porcentaje avanzó lo bastante desde la última escritura.
+
+    Separada de cualquier escritura real a propósito: así se prueba la regla
+    de cuándo escribir sin necesitar ninguna base de datos ni reloj real.
+    """
+
+    def __init__(
+        self,
+        *,
+        min_interval_seconds: float,
+        min_percent_step: float,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._min_interval_seconds = min_interval_seconds
+        self._min_percent_step = min_percent_step
+        self._monotonic = monotonic
+        self._last_written_at: float | None = None
+        self._last_written_percent: float | None = None
+
+    @staticmethod
+    def _percent_of(progress: AcquisitionProgress) -> float | None:
+        if progress.downloaded_bytes is None or not progress.total_bytes:
+            # D-37: sin `total_bytes` no hay porcentaje honesto que calcular,
+            # ni siquiera para decidir si escribir -- se cae al criterio de
+            # tiempo, que no necesita este dato.
+            return None
+        return 100.0 * progress.downloaded_bytes / progress.total_bytes
+
+    def should_write(self, progress: AcquisitionProgress) -> bool:
+        if self._last_written_at is None:
+            return True
+        now = self._monotonic()
+        if now - self._last_written_at >= self._min_interval_seconds:
+            return True
+        percent = self._percent_of(progress)
+        if percent is None:
+            return False
+        if self._last_written_percent is None:
+            return True
+        return abs(percent - self._last_written_percent) >= self._min_percent_step
+
+    def record_write(self, progress: AcquisitionProgress) -> None:
+        self._last_written_at = self._monotonic()
+        percent = self._percent_of(progress)
+        if percent is not None:
+            self._last_written_percent = percent
+
+
+# --- SQL de este módulo (ver el docstring de arriba sobre por qué aquí) ----
+
+_SELECT_CLAIMABLE_JOB_ID_SQL = text(
+    "SELECT id FROM acquisition_job "
+    "WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= :now) "
+    "ORDER BY next_attempt_at NULLS FIRST, first_eligible_at ASC "
+    "LIMIT 1 "
+    "FOR UPDATE SKIP LOCKED"
+)
+
+#: Reclamación **condicional** (`WHERE ... AND state = 'queued'`), tal y como
+#: pide el encargo, aunque el `SELECT ... FOR UPDATE SKIP LOCKED` de arriba ya
+#: garantiza que ninguna otra transacción tiene la fila bloqueada: es
+#: defensa en profundidad barata, no la garantía principal.
+_CLAIM_JOB_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'downloading', phase = 'probing', "
+    "  locked_by = :worker_id, lease_expires_at = :lease_expires_at "
+    "WHERE id = :job_id AND state = 'queued' "
+    "RETURNING id, track_id, variant_key, attempts"
+)
+
+
+async def _claim_next_job(
+    engine: AsyncEngine,
+    *,
+    worker_id: str,
+    lease_ttl: timedelta,
+    clock: Callable[[], datetime],
+) -> ClaimedJob | None:
+    """Reclama el próximo job elegible, o `None` si no hay ninguno.
+
+    Toda la reclamación -- `SELECT ... FOR UPDATE SKIP LOCKED` y el `UPDATE`
+    condicional -- ocurre dentro de esta única transacción, que se confirma
+    al salir del `async with`. La función **no** descarga nada: quien llama
+    recibe ya el resultado confirmado y decide, aparte, cuándo empezar a
+    descargar (ver el docstring del módulo).
+    """
+    now = clock()
+    async with engine.begin() as connection:
+        candidate_id = await connection.scalar(
+            _SELECT_CLAIMABLE_JOB_ID_SQL, {"now": now}
+        )
+        if candidate_id is None:
+            return None
+        row = (
+            await connection.execute(
+                _CLAIM_JOB_SQL,
+                {
+                    "worker_id": worker_id,
+                    "lease_expires_at": now + lease_ttl,
+                    "job_id": candidate_id,
+                },
+            )
+        ).one_or_none()
+        if row is None:
+            # Entre el SELECT y el UPDATE alguien más movió la fila fuera de
+            # `queued` -- no debería ser alcanzable bajo `FOR UPDATE SKIP
+            # LOCKED` (nadie más puede tener la fila bloqueada a la vez), pero
+            # tratarlo como "no había nada que reclamar" es más honesto que
+            # asumir que `row` existe.
+            return None
+        return ClaimedJob(
+            id=row.id,
+            track_id=row.track_id,
+            variant_key=row.variant_key,
+            attempts=row.attempts,
+        )
+
+
+_RENEW_LEASE_SQL = text(
+    "UPDATE acquisition_job SET lease_expires_at = :lease_expires_at "
+    "WHERE id = :job_id AND locked_by = :worker_id"
+)
+
+
+async def _renew_lease(
+    engine: AsyncEngine,
+    *,
+    job_id: uuid.UUID,
+    worker_id: str,
+    lease_ttl: timedelta,
+    clock: Callable[[], datetime],
+) -> None:
+    """Escritura sobre la propia fila, sin tomar ningún lock del planificador
+    (ADR-0005 §9): no hay `SELECT ... FOR UPDATE` aquí, sólo un `UPDATE`
+    acotado por `id` y `locked_by`.
+    """
+    async with engine.begin() as connection:
+        await connection.execute(
+            _RENEW_LEASE_SQL,
+            {
+                "job_id": job_id,
+                "worker_id": worker_id,
+                "lease_expires_at": clock() + lease_ttl,
+            },
+        )
+
+
+_SET_PHASE_SQL = text("UPDATE acquisition_job SET phase = :phase WHERE id = :job_id")
+
+
+async def _set_phase(engine: AsyncEngine, *, job_id: uuid.UUID, phase: JobPhase) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(_SET_PHASE_SQL, {"job_id": job_id, "phase": phase.value})
+
+
+_READ_CANCEL_REQUESTED_SQL = text(
+    "SELECT cancel_requested FROM acquisition_job WHERE id = :job_id"
+)
+
+
+async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> bool:
+    async with engine.connect() as connection:
+        return bool(
+            await connection.scalar(_READ_CANCEL_REQUESTED_SQL, {"job_id": job_id})
+        )
+
+
+_UPDATE_PROGRESS_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  bytes_done = :bytes_done, bytes_total = :bytes_total, "
+    "  progress_updated_at = :now "
+    "WHERE id = :job_id"
+)
+
+
+async def _write_progress(
+    engine: AsyncEngine,
+    *,
+    job_id: uuid.UUID,
+    progress: AcquisitionProgress,
+    clock: Callable[[], datetime],
+) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            _UPDATE_PROGRESS_SQL,
+            {
+                "job_id": job_id,
+                "bytes_done": progress.downloaded_bytes or 0,
+                "bytes_total": progress.total_bytes,
+                "now": clock(),
+            },
+        )
+
+
+_MARK_AVAILABLE_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'available', phase = NULL, resulting_asset_id = :asset_id, "
+    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+_RETRY_AFTER_FAILURE_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'queued', phase = NULL, attempts = :attempts, "
+    "  next_attempt_at = :next_attempt_at, "
+    "  failure_class = :failure_class, failure_reason = :failure_reason, "
+    "  locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+_MARK_FAILED_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'failed', phase = NULL, attempts = :attempts, "
+    "  failure_class = :failure_class, failure_reason = :failure_reason, "
+    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+_MARK_CANCELLED_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'cancelled', phase = NULL, "
+    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+_INSERT_JOB_ATTEMPT_SQL = text(
+    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id, source_ref) "
+    "VALUES (:id, :job_id, :attempt_no, :worker_id, :source_ref)"
+)
+
+_FINISH_JOB_ATTEMPT_SQL = text(
+    "UPDATE job_attempt SET "
+    "  ended_at = :ended_at, error_class = :error_class, "
+    "  error_detail = :error_detail, bytes_done = :bytes_done "
+    "WHERE job_id = :job_id AND attempt_no = :attempt_no"
+)
+
+_SELECT_TRACK_DURATION_SQL = text(
+    "SELECT duration_ms_canonical FROM track WHERE id = :track_id"
+)
+
+
+async def _load_job_input(
+    connection: AsyncConnection, *, track_id: uuid.UUID
+) -> JobInput | None:
+    """`(video_id, expected_duration_ms)`, o `None` si falta cualquiera de los
+    dos (ver `JobInputMissingError`, que es lo que lanza quien llama)."""
+    identity = await matching_store.confirmed_identity_of(connection, track_id)
+    if identity is None:
+        return None
+    video_id, _confidence = identity
+    duration_ms = await connection.scalar(
+        _SELECT_TRACK_DURATION_SQL, {"track_id": track_id}
+    )
+    if duration_ms is None:
+        return None
+    return JobInput(video_id=video_id, expected_duration_ms=duration_ms)
+
+
+def _purge_job_tmp_dir(tmp_jobs_root: Path, job_id: uuid.UUID) -> None:
+    """Borra `/data/tmp/jobs/<job_id>` si existe. Nunca lanza: un temporal que
+    no se borró es disco desperdiciado, corregible luego; abortar el resto
+    del flujo por un `rmtree` que falla sería peor.
+    """
+    job_dir = tmp_jobs_root / str(job_id)
+    try:
+        shutil.rmtree(job_dir, ignore_errors=True)
+    except OSError:
+        logger.warning("No se pudo borrar el temporal del job %s", job_id, exc_info=True)
+
+
+# --- El worker propiamente dicho --------------------------------------------
+
+
+class AcquisitionWorker:
+    """Reclama, descarga y publica jobs de adquisición, uno detrás de otro.
+
+    Un `AcquisitionWorker` representa el trabajo de un solo proceso; la
+    concurrencia entre **varios** procesos/`worker_id` la da `SKIP LOCKED`,
+    no esta clase (ADR-0005 §9: "varios workers").
+    """
+
+    def __init__(
+        self,
+        *,
+        engine: AsyncEngine,
+        audio_source: AudioSource,
+        settings: WorkerSettings,
+        tmp_jobs_root: Path = _DEFAULT_TMP_JOBS_ROOT,
+        worker_id: str | None = None,
+        clock: Callable[[], datetime] | None = None,
+        random_unit: Callable[[], float] = random.random,
+    ) -> None:
+        self._engine = engine
+        self._audio_source = audio_source
+        self._settings = settings
+        self._tmp_jobs_root = tmp_jobs_root
+        self._worker_id = worker_id or default_worker_id()
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._random_unit = random_unit
+
+    @property
+    def worker_id(self) -> str:
+        return self._worker_id
+
+    def _job_dir(self, job_id: uuid.UUID) -> Path:
+        return self._tmp_jobs_root / str(job_id)
+
+    async def run_once(self) -> bool:
+        """Reclama como mucho un job y lo procesa hasta un estado terminal o
+        hasta que vuelve a `queued`. Devuelve si había algo que reclamar.
+
+        Cualquier excepción **no clasificada** (de red a la base de datos, o
+        un error de programación) se deja propagar tras registrarla: el job
+        se queda `downloading` con su lease, y el reaper es quien lo recupera
+        -- no se inventa aquí una clase de fallo para un error que
+        `youtube_music_audio.py`/`publication.py` no clasificaron.
+        """
+        claimed = await _claim_next_job(
+            self._engine,
+            worker_id=self._worker_id,
+            lease_ttl=timedelta(seconds=self._settings.lease_ttl_seconds),
+            clock=self._clock,
+        )
+        if claimed is None:
+            return False
+
+        try:
+            await self._process_claimed_job(claimed)
+        except Exception:
+            logger.exception(
+                "El job %s falló sin clasificar; se deja al reaper (job_id=%s, "
+                "attempt_no=%d)",
+                claimed.id,
+                claimed.id,
+                claimed.attempts + 1,
+            )
+            raise
+        return True
+
+    async def _process_claimed_job(self, claimed: ClaimedJob) -> None:
+        attempt_no = claimed.attempts + 1
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                _INSERT_JOB_ATTEMPT_SQL,
+                {
+                    "id": uuid.uuid4(),
+                    "job_id": claimed.id,
+                    "attempt_no": attempt_no,
+                    "worker_id": self._worker_id,
+                    "source_ref": None,
+                },
+            )
+
+        heartbeat_task = asyncio.create_task(self._heartbeat_loop(claimed.id))
+        try:
+            await self._run_attempt(claimed, attempt_no=attempt_no)
+        finally:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+
+    async def _heartbeat_loop(self, job_id: uuid.UUID) -> None:
+        """Renueva el lease cada `heartbeat_interval_seconds` hasta que se
+        cancela (ADR-0005 §9: `lease_ttl / 4` en los valores de arranque).
+
+        Una renovación que falla se registra y el bucle sigue: si el fallo
+        persiste, el lease termina venciendo y el reaper recupera el job --
+        el mismo camino que un worker que de verdad cayó, que es justo la
+        garantía que el reaper existe para dar.
+        """
+        lease_ttl = timedelta(seconds=self._settings.lease_ttl_seconds)
+        while True:
+            await asyncio.sleep(self._settings.heartbeat_interval_seconds)
+            try:
+                await _renew_lease(
+                    self._engine,
+                    job_id=job_id,
+                    worker_id=self._worker_id,
+                    lease_ttl=lease_ttl,
+                    clock=self._clock,
+                )
+            except SQLAlchemyError:
+                logger.exception("No se pudo renovar el lease del job %s", job_id)
+
+    async def _run_attempt(self, claimed: ClaimedJob, *, attempt_no: int) -> None:
+        job_id = claimed.id
+
+        if await _is_cancel_requested(self._engine, job_id=job_id):
+            await self._finish_cancelled(claimed, attempt_no=attempt_no)
+            return
+
+        async with self._engine.connect() as connection:
+            job_input = await _load_job_input(connection, track_id=claimed.track_id)
+        if job_input is None:
+            await self._finish_failure(
+                claimed,
+                attempt_no=attempt_no,
+                failure_class=FailureClass.VALIDATION,
+                failure_reason=(
+                    "no se encontró identidad confirmada o duración canónica "
+                    "para la pista al procesar el job"
+                ),
+            )
+            return
+
+        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.FETCHING)
+
+        destination_dir = self._job_dir(job_id)
+        throttle = ProgressThrottle(
+            min_interval_seconds=self._settings.progress_min_interval_seconds,
+            min_percent_step=self._settings.progress_min_percent_step,
+        )
+
+        def on_progress(progress: AcquisitionProgress) -> None:
+            if not throttle.should_write(progress):
+                return
+            throttle.record_write(progress)
+            # `on_progress` es síncrono (puerto `AudioSource`), pero ya
+            # corremos sobre el bucle de eventos de `acquire` -- `create_task`
+            # programa la escritura sin bloquear la lectura del subproceso.
+            # Un fallo de esta escritura puntual no debe tumbar la descarga:
+            # se registra y se sigue, igual que un heartbeat fallido.
+            asyncio.create_task(self._write_progress_without_dying(job_id, progress))
+
+        try:
+            acquired = await self._audio_source.acquire(
+                AcquisitionRequest(
+                    video_id=job_input.video_id, destination_dir=destination_dir
+                ),
+                on_progress,
+            )
+        except AudioSourceError as exc:
+            await self._finish_failure(
+                claimed,
+                attempt_no=attempt_no,
+                failure_class=exc.failure_class,
+                failure_reason=str(exc),
+            )
+            return
+
+        if await _is_cancel_requested(self._engine, job_id=job_id):
+            await self._finish_cancelled(claimed, attempt_no=attempt_no, downloaded=acquired)
+            return
+
+        try:
+            await self._finish_success(
+                claimed,
+                attempt_no=attempt_no,
+                job_input=job_input,
+                acquired=acquired,
+            )
+        except AudioValidationError as exc:
+            # `publish_audio` midió y el fichero no pasó validación (forma de
+            # los streams o duración, ver su docstring): los bytes ya
+            # descargados se descartan con el resto del temporal -- a
+            # diferencia de una publicación satisfactoria, aquí nunca hubo
+            # `rename`, así que no queda nada a medio publicar.
+            await self._finish_failure(
+                claimed,
+                attempt_no=attempt_no,
+                failure_class=exc.failure_class,
+                failure_reason=str(exc),
+            )
+
+    async def _write_progress_without_dying(
+        self, job_id: uuid.UUID, progress: AcquisitionProgress
+    ) -> None:
+        try:
+            await _write_progress(self._engine, job_id=job_id, progress=progress, clock=self._clock)
+        except SQLAlchemyError:
+            logger.exception("No se pudo escribir el progreso del job %s", job_id)
+
+    async def _finish_success(
+        self,
+        claimed: ClaimedJob,
+        *,
+        attempt_no: int,
+        job_input: JobInput,
+        acquired: AcquiredAudio,
+    ) -> None:
+        job_id = claimed.id
+        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING)
+        now = self._clock()
+        async with self._engine.begin() as connection:
+            # `publish_audio` mide, valida, hashea y renombra **antes** de
+            # escribir ninguna fila (ver su docstring); el `UPDATE` de
+            # `acquisition_job` sólo puede ocurrir después, en la misma
+            # transacción, para que el job pase a `available` atómicamente
+            # con el asset que lo respalda.
+            published = await publish_audio(
+                connection,
+                track_id=claimed.track_id,
+                downloaded_file=acquired.file_path,
+                expected_duration_ms=job_input.expected_duration_ms,
+                source_kind=_SOURCE_KIND,
+                source_ref=job_input.video_id,
+                acquired_by_source_id=None,
+                clock=self._clock,
+            )
+            await connection.execute(
+                _MARK_AVAILABLE_SQL,
+                {"job_id": job_id, "asset_id": published.asset_id, "now": now},
+            )
+            await connection.execute(
+                _FINISH_JOB_ATTEMPT_SQL,
+                {
+                    "job_id": job_id,
+                    "attempt_no": attempt_no,
+                    "ended_at": now,
+                    "error_class": None,
+                    "error_detail": None,
+                    "bytes_done": acquired.file_path.stat().st_size
+                    if acquired.file_path.exists()
+                    else 0,
+                },
+            )
+            await store.record_job_event(
+                connection,
+                job_id=job_id,
+                kind="published",
+                from_state=JobState.DOWNLOADING,
+                to_state=JobState.AVAILABLE,
+            )
+        logger.info(
+            "job_id=%s track_id=%s attempt_no=%d error_class=none: publicado "
+            "(reused_existing_asset=%s)",
+            job_id,
+            claimed.track_id,
+            attempt_no,
+            published.reused_existing_asset,
+        )
+
+    async def _finish_failure(
+        self,
+        claimed: ClaimedJob,
+        *,
+        attempt_no: int,
+        failure_class: FailureClass,
+        failure_reason: str,
+    ) -> None:
+        job_id = claimed.id
+        now = self._clock()
+        disposition = decide_failure_disposition(
+            attempts_before=claimed.attempts,
+            failure_class=failure_class,
+            failure_reason=failure_reason,
+            settings=self._settings,
+            random_unit=self._random_unit,
+        )
+        async with self._engine.begin() as connection:
+            if isinstance(disposition, RetryDisposition):
+                await connection.execute(
+                    _RETRY_AFTER_FAILURE_SQL,
+                    {
+                        "job_id": job_id,
+                        "attempts": disposition.attempts,
+                        "next_attempt_at": now + disposition.next_attempt_delay,
+                        "failure_class": disposition.failure_class.value,
+                        "failure_reason": disposition.failure_reason,
+                    },
+                )
+                event_kind = "attempt_failed_retry"
+                to_state = JobState.QUEUED
+            else:
+                await connection.execute(
+                    _MARK_FAILED_SQL,
+                    {
+                        "job_id": job_id,
+                        "attempts": disposition.attempts,
+                        "failure_class": disposition.failure_class.value,
+                        "failure_reason": disposition.failure_reason,
+                        "now": now,
+                    },
+                )
+                event_kind = "attempt_failed_terminal"
+                to_state = JobState.FAILED
+            await connection.execute(
+                _FINISH_JOB_ATTEMPT_SQL,
+                {
+                    "job_id": job_id,
+                    "attempt_no": attempt_no,
+                    "ended_at": now,
+                    "error_class": failure_class.value,
+                    "error_detail": failure_reason,
+                    "bytes_done": 0,
+                },
+            )
+            await store.record_job_event(
+                connection,
+                job_id=job_id,
+                kind=event_kind,
+                from_state=JobState.DOWNLOADING,
+                to_state=to_state,
+                detail=failure_reason,
+            )
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        logger.info(
+            "job_id=%s track_id=%s attempt_no=%d error_class=%s: %s",
+            job_id,
+            claimed.track_id,
+            attempt_no,
+            failure_class.value,
+            event_kind,
+        )
+
+    async def _finish_cancelled(
+        self,
+        claimed: ClaimedJob,
+        *,
+        attempt_no: int,
+        downloaded: AcquiredAudio | None = None,
+    ) -> None:
+        """D-35/ADR-0005 §7.4: el worker aborta en su punto de control. Los
+        bytes ya descargados (si los hay) se descartan junto con el
+        temporal -- a diferencia de `validating`, que nunca se cancela
+        (D-03), aquí el job **no** llegó a validar, así que no hay ningún
+        asset que la pool pudiera aprovechar.
+        """
+        job_id = claimed.id
+        now = self._clock()
+        # Bytes ya en disco en el momento de cancelar, sólo para que
+        # `job_attempt` refleje lo que de verdad se llegó a bajar -- se
+        # descartan igual que el resto del temporal, esto no es progreso
+        # que sobreviva al intento.
+        bytes_done = (
+            downloaded.file_path.stat().st_size
+            if downloaded is not None and downloaded.file_path.exists()
+            else 0
+        )
+        async with self._engine.begin() as connection:
+            await connection.execute(_MARK_CANCELLED_SQL, {"job_id": job_id, "now": now})
+            await connection.execute(
+                _FINISH_JOB_ATTEMPT_SQL,
+                {
+                    "job_id": job_id,
+                    "attempt_no": attempt_no,
+                    "ended_at": now,
+                    "error_class": None,
+                    "error_detail": "cancelado cooperativamente",
+                    "bytes_done": bytes_done,
+                },
+            )
+            await store.record_job_event(
+                connection,
+                job_id=job_id,
+                kind="cancelled_cooperatively",
+                from_state=JobState.DOWNLOADING,
+                to_state=JobState.CANCELLED,
+            )
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        logger.info(
+            "job_id=%s track_id=%s attempt_no=%d error_class=none: cancelado "
+            "cooperativamente",
+            job_id,
+            claimed.track_id,
+            attempt_no,
+        )
+
+    # --- Reaper: leases vencidos (ADR-0005 §9) ------------------------------
+
+    async def reap_expired_leases(self) -> int:
+        """Recupera todos los jobs cuyo lease ya venció. Devuelve cuántos.
+
+        Un job a la vez, cada uno en su propia transacción corta: así el
+        `FOR UPDATE SKIP LOCKED` de cada iteración no mantiene bloqueada
+        ninguna fila más tiempo del que tarda su propio `UPDATE`, y varios
+        reapers (de varios procesos) pueden correr a la vez sin pisarse --
+        el reaper **no** necesita el lock del planificador (ADR-0005 §9).
+        """
+        recovered = 0
+        while await self._reap_one_expired_lease():
+            recovered += 1
+        return recovered
+
+    _SELECT_EXPIRED_LEASE_JOB_SQL = text(
+        "SELECT id, attempts, lease_recoveries FROM acquisition_job "
+        "WHERE state = 'downloading' AND lease_expires_at < :now "
+        "ORDER BY lease_expires_at ASC "
+        "LIMIT 1 "
+        "FOR UPDATE SKIP LOCKED"
+    )
+
+    async def _reap_one_expired_lease(self) -> bool:
+        now = self._clock()
+        async with self._engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    self._SELECT_EXPIRED_LEASE_JOB_SQL, {"now": now}
+                )
+            ).one_or_none()
+            if row is None:
+                return False
+            job_id = row.id
+            disposition = decide_lease_expiry_disposition(
+                attempts_before=row.attempts,
+                lease_recoveries_before=row.lease_recoveries,
+                settings=self._settings,
+                random_unit=self._random_unit,
+            )
+            if isinstance(disposition, PoisonDisposition):
+                await connection.execute(
+                    _MARK_FAILED_SQL,
+                    {
+                        "job_id": job_id,
+                        "attempts": row.attempts,
+                        "failure_class": FailureClass.POISON.value,
+                        "failure_reason": (
+                            f"lease vencido {disposition.lease_recoveries} veces sin "
+                            "dejar nunca un error; job envenenado"
+                        ),
+                        "now": now,
+                    },
+                )
+                await store.record_job_event(
+                    connection,
+                    job_id=job_id,
+                    kind="lease_expired_poison",
+                    from_state=JobState.DOWNLOADING,
+                    to_state=JobState.FAILED,
+                )
+                logger.error(
+                    "job_id=%s error_class=poison: lease vencido %d veces, job "
+                    "envenenado",
+                    job_id,
+                    disposition.lease_recoveries,
+                )
+            else:
+                await connection.execute(
+                    text(
+                        "UPDATE acquisition_job SET "
+                        "  state = 'queued', phase = NULL, attempts = :attempts, "
+                        "  lease_recoveries = :lease_recoveries, "
+                        "  next_attempt_at = :next_attempt_at, "
+                        "  failure_class = :failure_class, "
+                        "  failure_reason = :failure_reason, "
+                        "  locked_by = NULL, lease_expires_at = NULL "
+                        "WHERE id = :job_id"
+                    ),
+                    {
+                        "job_id": job_id,
+                        "attempts": disposition.attempts,
+                        "lease_recoveries": disposition.lease_recoveries,
+                        "next_attempt_at": now + disposition.next_attempt_delay,
+                        "failure_class": FailureClass.TRANSIENT.value,
+                        "failure_reason": "lease vencido; el worker no renovó a tiempo",
+                    },
+                )
+                await store.record_job_event(
+                    connection,
+                    job_id=job_id,
+                    kind="lease_expired_requeued",
+                    from_state=JobState.DOWNLOADING,
+                    to_state=JobState.QUEUED,
+                )
+                logger.warning(
+                    "job_id=%s error_class=transient: lease vencido, reencolado "
+                    "(lease_recoveries=%d)",
+                    job_id,
+                    disposition.lease_recoveries,
+                )
+        # El borrado del temporal es I/O de sistema de ficheros, fuera de la
+        # transacción -- no hay "rollback" de un `rmtree`, igual que
+        # `publication.py` mantiene el `rename` fuera de la suya.
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        return True
+
+    # --- El bucle completo ---------------------------------------------------
+
+    async def run_forever(self, stop_event: asyncio.Event) -> None:
+        """Reclama y procesa jobs hasta el apagado, con el reaper corriendo
+        en su propio ritmo.
+
+        Un fallo no clasificado de `run_once` (ver su docstring) se registra
+        y el bucle sigue con el siguiente job: un solo job roto de forma
+        imprevista no puede tumbar al proceso entero, igual que
+        `worker/main.py::_run_purge_without_dying` ya protege la purga de
+        auditoría.
+        """
+        reaper_task = asyncio.create_task(self._reaper_loop(stop_event))
+        try:
+            while not stop_event.is_set():
+                try:
+                    claimed_something = await self.run_once()
+                except Exception:
+                    # Ya se registró dentro de `run_once`; aquí sólo se evita
+                    # que el bucle entero muera por un job roto.
+                    claimed_something = True
+                if not claimed_something:
+                    try:
+                        await asyncio.wait_for(
+                            stop_event.wait(),
+                            timeout=self._settings.job_poll_interval_seconds,
+                        )
+                    except TimeoutError:
+                        pass
+        finally:
+            reaper_task.cancel()
+            try:
+                await reaper_task
+            except asyncio.CancelledError:
+                pass
+
+    async def _reaper_loop(self, stop_event: asyncio.Event) -> None:
+        while not stop_event.is_set():
+            try:
+                recovered = await self.reap_expired_leases()
+                if recovered:
+                    logger.info("reaper: %d job(s) recuperado(s)", recovered)
+            except SQLAlchemyError:
+                logger.exception("El reaper de leases vencidos ha fallado")
+            try:
+                await asyncio.wait_for(
+                    stop_event.wait(), timeout=self._settings.heartbeat_interval_seconds
+                )
+            except TimeoutError:
+                pass

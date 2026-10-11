@@ -322,6 +322,22 @@ def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:
     return value
 
 
+def parse_float_env(name: str, raw: str, *, minimum: float | None = None) -> float:
+    """Mismo motivo que `parse_int_env`, para los ajustes del worker (lease,
+    heartbeat, backoff) que se miden en segundos fraccionarios y no en
+    enteros.
+    """
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigurationError(f"{name}={raw!r} no es un número válido.") from exc
+    if minimum is not None and value < minimum:
+        raise ConfigurationError(
+            f"{name}={value} está por debajo del mínimo permitido ({minimum})."
+        )
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class DatabaseRoleCredentials:
     """Credenciales de un rol de PostgreSQL para un host/puerto/base ya conocidos.
@@ -908,6 +924,129 @@ def load_acquisition_settings() -> "AcquisitionSettings":
         max_active_requests_per_user=parse_int_env(
             MAX_ACTIVE_REQUESTS_PER_USER_ENV, raw, minimum=1
         )
+    )
+
+
+# --- Bucle del worker de adquisición (M13, ADR-0005 §9) ---------------------
+#
+# A diferencia de la cuota de arriba, el ADR sí da valores de arranque
+# concretos para todos éstos, así que cada uno tiene un valor por defecto en
+# `WorkerSettings` -- lo que queda abierto a nivel de operador es poder
+# *cambiarlos*, no inventarlos (ver el docstring de `WorkerBackoffSettings`).
+WORKER_LEASE_TTL_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_LEASE_TTL_SECONDS"
+WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS_ENV = (
+    f"{_ENV_PREFIX}WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS"
+)
+WORKER_JOB_POLL_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_JOB_POLL_INTERVAL_SECONDS"
+WORKER_MAX_ATTEMPTS_ENV = f"{_ENV_PREFIX}WORKER_MAX_ATTEMPTS"
+WORKER_MAX_LEASE_RECOVERIES_ENV = f"{_ENV_PREFIX}WORKER_MAX_LEASE_RECOVERIES"
+WORKER_PROGRESS_MIN_INTERVAL_SECONDS_ENV = (
+    f"{_ENV_PREFIX}WORKER_PROGRESS_MIN_INTERVAL_SECONDS"
+)
+WORKER_PROGRESS_MIN_PERCENT_STEP_ENV = f"{_ENV_PREFIX}WORKER_PROGRESS_MIN_PERCENT_STEP"
+WORKER_BACKOFF_BASE_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_BASE_SECONDS"
+WORKER_BACKOFF_CAP_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_CAP_SECONDS"
+WORKER_BACKOFF_JITTER_FRACTION_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_JITTER_FRACTION"
+WORKER_RATE_LIMITED_FLOOR_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_RATE_LIMITED_FLOOR_SECONDS"
+
+
+def load_worker_settings() -> "WorkerSettings":
+    """Lee el bucle del worker de adquisición: lease, heartbeat, reintentos,
+    backoff y el acotado de progreso (ADR-0005 §9, §8, §11).
+
+    Importación perezosa, mismo motivo que `load_acquisition_settings`: no
+    todo proceso que carga este módulo necesita arrastrar el dominio de
+    Acquisition.
+    """
+    from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
+
+    load_dotenv_into_environ()
+
+    defaults = WorkerSettings()
+    backoff_defaults = defaults.backoff
+
+    return WorkerSettings(
+        lease_ttl_seconds=parse_float_env(
+            WORKER_LEASE_TTL_SECONDS_ENV,
+            _optional(WORKER_LEASE_TTL_SECONDS_ENV, str(defaults.lease_ttl_seconds)),
+            minimum=1,
+        ),
+        heartbeat_interval_seconds=parse_float_env(
+            WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS_ENV,
+            _optional(
+                WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS_ENV,
+                str(defaults.heartbeat_interval_seconds),
+            ),
+            minimum=1,
+        ),
+        job_poll_interval_seconds=parse_float_env(
+            WORKER_JOB_POLL_INTERVAL_SECONDS_ENV,
+            _optional(
+                WORKER_JOB_POLL_INTERVAL_SECONDS_ENV,
+                str(defaults.job_poll_interval_seconds),
+            ),
+            minimum=0,
+        ),
+        max_attempts=parse_int_env(
+            WORKER_MAX_ATTEMPTS_ENV,
+            _optional(WORKER_MAX_ATTEMPTS_ENV, str(defaults.max_attempts)),
+            minimum=1,
+        ),
+        max_lease_recoveries=parse_int_env(
+            WORKER_MAX_LEASE_RECOVERIES_ENV,
+            _optional(
+                WORKER_MAX_LEASE_RECOVERIES_ENV, str(defaults.max_lease_recoveries)
+            ),
+            minimum=0,
+        ),
+        progress_min_interval_seconds=parse_float_env(
+            WORKER_PROGRESS_MIN_INTERVAL_SECONDS_ENV,
+            _optional(
+                WORKER_PROGRESS_MIN_INTERVAL_SECONDS_ENV,
+                str(defaults.progress_min_interval_seconds),
+            ),
+            minimum=0,
+        ),
+        progress_min_percent_step=parse_float_env(
+            WORKER_PROGRESS_MIN_PERCENT_STEP_ENV,
+            _optional(
+                WORKER_PROGRESS_MIN_PERCENT_STEP_ENV,
+                str(defaults.progress_min_percent_step),
+            ),
+            minimum=0,
+        ),
+        backoff=WorkerBackoffSettings(
+            base_seconds=parse_float_env(
+                WORKER_BACKOFF_BASE_SECONDS_ENV,
+                _optional(
+                    WORKER_BACKOFF_BASE_SECONDS_ENV, str(backoff_defaults.base_seconds)
+                ),
+                minimum=0,
+            ),
+            cap_seconds=parse_float_env(
+                WORKER_BACKOFF_CAP_SECONDS_ENV,
+                _optional(
+                    WORKER_BACKOFF_CAP_SECONDS_ENV, str(backoff_defaults.cap_seconds)
+                ),
+                minimum=0,
+            ),
+            jitter_fraction=parse_float_env(
+                WORKER_BACKOFF_JITTER_FRACTION_ENV,
+                _optional(
+                    WORKER_BACKOFF_JITTER_FRACTION_ENV,
+                    str(backoff_defaults.jitter_fraction),
+                ),
+                minimum=0,
+            ),
+            rate_limited_floor_seconds=parse_float_env(
+                WORKER_RATE_LIMITED_FLOOR_SECONDS_ENV,
+                _optional(
+                    WORKER_RATE_LIMITED_FLOOR_SECONDS_ENV,
+                    str(backoff_defaults.rate_limited_floor_seconds),
+                ),
+                minimum=0,
+            ),
+        ),
     )
 
 
