@@ -222,14 +222,6 @@ void main() {
       );
     });
 
-    test('404 -> notFound', () async {
-      final RequestDownloadResult result = await _request(404, null);
-      expect(
-        (result as RequestDownloadFailure).code,
-        DownloadsErrorCode.notFound,
-      );
-    });
-
     test('409 -> identityUnconfirmed', () async {
       final RequestDownloadResult result = await _request(409, null);
       expect(
@@ -269,6 +261,41 @@ void main() {
       expect(
         (result as RequestDownloadFailure).code,
         DownloadsErrorCode.invalidResponse,
+      );
+    });
+  });
+
+  // El servidor ahora distingue, bajo el mismo 404, "la ruta no existe"
+  // de "la pista no existe" -- antes el cliente los confundía en uno solo
+  // (hallazgo del owner: una imagen de servidor sin la ruta le hizo buscar
+  // el problema en la pista). Estas pruebas cubren los tres cuerpos que
+  // un 404 de este contrato puede traer.
+  group('404: route_not_found frente a not_found', () {
+    test('code "api.route_not_found" -> serverRouteMissing', () async {
+      final RequestDownloadResult result = await _request(404, <String, dynamic>{
+        'code': 'api.route_not_found',
+      });
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.serverRouteMissing,
+      );
+    });
+
+    test('code "not_found" -> notFound', () async {
+      final RequestDownloadResult result = await _request(404, <String, dynamic>{
+        'code': 'not_found',
+      });
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.notFound,
+      );
+    });
+
+    test('sin "code" en el cuerpo (servidor anterior a este cambio) -> notFound', () async {
+      final RequestDownloadResult result = await _request(404, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.notFound,
       );
     });
   });

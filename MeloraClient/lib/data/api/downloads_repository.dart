@@ -7,9 +7,11 @@
 /// de negocio vive aquí.
 ///
 /// A diferencia de `matching_repository.dart`, el contrato de descargas no
-/// documenta un campo `code` en el cuerpo de error: los cinco errores se
-/// distinguen solo por el estado HTTP, así que [DownloadsErrorCode] se deriva
-/// de él directamente, igual que ya hace `_translate` con el `403` ahí.
+/// documenta un campo `code` en el cuerpo de error para la mayoría de casos:
+/// los errores se distinguen por el estado HTTP, igual que ya hace
+/// `_translate` con el `403`. La excepción es el `404`: el servidor ahora
+/// manda dos códigos distintos bajo ese mismo estado (`api.route_not_found`
+/// frente a `not_found`), así que ahí sí hace falta mirar el cuerpo.
 library;
 
 import 'package:dio/dio.dart';
@@ -26,8 +28,15 @@ enum DownloadsErrorCode {
   /// `403`: la cuenta no tiene `downloads.request`.
   forbidden,
 
-  /// `404`: la pista no existe.
+  /// `404` con `code: "not_found"` (o sin `code`, servidor anterior a este
+  /// cambio): la pista no existe.
   notFound,
+
+  /// `404` con `code: "api.route_not_found"`: la ruta no existe en este
+  /// servidor. No es un dato ausente, es un despliegue desactualizado o
+  /// incompleto (el hallazgo del owner: una imagen anterior a que la ruta
+  /// existiera le hizo buscar el problema en la pista durante un buen rato).
+  serverRouteMissing,
 
   /// `409`: la identidad de la pista no está confirmada todavía.
   identityUnconfirmed,
@@ -192,12 +201,26 @@ class DioDownloadsRepository implements DownloadsRepository {
     }
     return switch (response.statusCode) {
       403 => DownloadsErrorCode.forbidden,
-      404 => DownloadsErrorCode.notFound,
+      404 => _translateNotFound(response),
       409 => DownloadsErrorCode.identityUnconfirmed,
       422 => DownloadsErrorCode.argumentsInconsistent,
       429 => DownloadsErrorCode.quotaExceeded,
       _ => DownloadsErrorCode.network,
     };
+  }
+
+  /// Un `404` de este contrato puede significar dos cosas distintas desde
+  /// que el servidor distingue `api.route_not_found` de `not_found` en el
+  /// `code` del cuerpo `problem+json`. Si el cuerpo no trae `code` -- un
+  /// servidor anterior a ese cambio --, se asume `notFound`: es el único
+  /// significado que ese servidor conocía para un `404` aquí.
+  DownloadsErrorCode _translateNotFound(Response<dynamic> response) {
+    final Map<String, dynamic>? body = _asJsonMap(response.data);
+    final Object? code = body?['code'];
+    if (code == 'api.route_not_found') {
+      return DownloadsErrorCode.serverRouteMissing;
+    }
+    return DownloadsErrorCode.notFound;
   }
 }
 

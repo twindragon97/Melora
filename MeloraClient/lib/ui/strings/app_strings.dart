@@ -1192,6 +1192,13 @@ abstract final class AppStrings {
   // pista había desaparecido).
   static const String downloadTrackNotFound =
       "This server doesn't recognize that track.";
+
+  /// `404` con `code: "api.route_not_found"`: la ruta no existe en este
+  /// servidor. No es la pista -- es el servidor el que le falta algo --, así
+  /// que el texto apunta ahí y no a "intenta de nuevo" ni a nada sobre la
+  /// pista, para no repetir el malentendido de `downloadTrackNotFound`.
+  static const String downloadServerOutdated =
+      "This server doesn't support downloads yet. It may need an update.";
   static const String downloadIdentityNotConfirmed =
       "This track's identity isn't confirmed yet. Try again in a moment.";
   static const String downloadRequestInvalid =

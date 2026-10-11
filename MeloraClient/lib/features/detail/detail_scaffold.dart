@@ -856,6 +856,7 @@ String _downloadResultMessageFor(
 String _downloadErrorMessageFor(DownloadsErrorCode code) => switch (code) {
   DownloadsErrorCode.forbidden => AppStrings.downloadNotAllowed,
   DownloadsErrorCode.notFound => AppStrings.downloadTrackNotFound,
+  DownloadsErrorCode.serverRouteMissing => AppStrings.downloadServerOutdated,
   DownloadsErrorCode.identityUnconfirmed =>
     AppStrings.downloadIdentityNotConfirmed,
   DownloadsErrorCode.argumentsInconsistent => AppStrings.downloadRequestInvalid,
