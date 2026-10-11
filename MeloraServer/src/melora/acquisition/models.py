@@ -78,12 +78,29 @@ class RequesterOrigin(StrEnum):
 
 
 class RequesterState(StrEnum):
-    """Estado de la relación entre un usuario y un job, no del job."""
+    """Estado de la relación entre un usuario y un job, no del job.
+
+    `fulfilled` **no** es miembro de este enum, aunque el `CHECK` de la
+    migración `0016` (`_REQUESTER_STATES`) sí lo admite -- AT-11 permite
+    justo eso, un esquema más permisivo que lo que Python produce hoy (ver
+    su docstring). Se retiró aquí (revisión de código, M13) porque ningún
+    camino del pipeline lo escribía nunca: el worker deja el job en
+    `available` (`worker.py::_MARK_AVAILABLE_SQL`) sin tocar `job_requester`,
+    así que una fila `active` se quedaba `active` para siempre después de
+    que su job terminara -- `list_own_downloads` lo listaba indefinidamente
+    pese a decir lo contrario, y `mark_requester_cancelled` podía "cancelar"
+    con éxito una descarga que ya estaba en la pool. Añadirlo de verdad exige
+    que el worker escriba la transición al publicar y repasar cada consulta
+    que distingue `active`/`paused` de un estado cerrado (`count_active_requests`,
+    `find_previous_failure`, `attach_requester`, `mark_requester_cancelled`,
+    `list_own_downloads`, `find_own_active_job_states`) -- cambio de alcance
+    mayor que esta corrección y fuera de ella. Mientras tanto, documentarlo
+    como si existiera era peor que no tenerlo.
+    """
 
     ACTIVE = "active"
     PAUSED = "paused"
     CANCELLED = "cancelled"
-    FULFILLED = "fulfilled"
 
 
 #: Los que ocupan el único parcial de `(job_id, user_id)`: pedir dos veces no

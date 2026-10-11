@@ -294,9 +294,8 @@ _COUNT_ACTIVE_REQUESTS_SQL = text(
 async def count_active_requests(connection: AsyncConnection, *, user_id: uuid.UUID) -> int:
     """Cuántas solicitudes **activas** tiene ya este usuario (ADR-0005 §5.7).
 
-    Ni diferidas (M14, no existen todavía) ni históricas (`fulfilled`,
-    `cancelled`, o un job ya terminal) cuentan: la tabla de §5.7 las excluye
-    explícitamente.
+    Ni diferidas (M14, no existen todavía) ni históricas (`cancelled`, o un
+    job ya terminal) cuentan: la tabla de §5.7 las excluye explícitamente.
     """
     return (
         await connection.execute(_COUNT_ACTIVE_REQUESTS_SQL, {"user_id": user_id})
@@ -584,10 +583,10 @@ async def attach_requester(
 ) -> uuid.UUID:
     """Adjunta a este usuario como solicitante del job, o reactiva el que ya tenía.
 
-    Si el usuario tenía una fila `cancelled` o `fulfilled` para este mismo
-    job -- un interés anterior que ya se cerró --, el `ON CONFLICT` no la
-    cubre (están fuera del índice parcial) y esto inserta una fila **nueva**:
-    es un interés distinto, no la reactivación del viejo (ADR-0005 §7,
+    Si el usuario tenía una fila `cancelled` para este mismo job -- un
+    interés anterior que ya se cerró --, el `ON CONFLICT` no la cubre (está
+    fuera del índice parcial) y esto inserta una fila **nueva**: es un
+    interés distinto, no la reactivación del viejo (ADR-0005 §7,
     "cancelar/volver a pedir").
 
     También limpia `cancel_requested` si estaba puesto (H3): adjuntar a un
@@ -675,12 +674,22 @@ async def mark_requester_cancelled(
     cancela**, y nunca toca a los demás -- por eso el `WHERE` lleva tanto
     `job_id` como `user_id`.
 
-    Devuelve si había algo que marcar. `False` cubre, sin distinguirlos a
-    propósito, tres situaciones: el usuario nunca fue solicitante de este job,
-    ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia), o
-    ya estaba `fulfilled`. Las tres son "nada que hacer" para quien llama, y
+    Devuelve si había algo que marcar. `False` cubre, sin distinguirlas a
+    propósito, dos situaciones: el usuario nunca fue solicitante de este job,
+    o ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia).
     D-83 exige además que la primera (job ajeno, o inexistente si `job_id` no
     se pudo bloquear en `lock_job`) no se pueda separar de la segunda.
+
+    **Hueco conocido, fuera de esta corrección (revisión de código, M13):**
+    esto marca `cancelled` cualquier fila `active`/`paused`, sin mirar el
+    estado del job. Si el job ya es terminal (p.ej. `available`, publicado
+    por el worker) pero su solicitante seguía `active` -- hoy siempre, porque
+    nada escribe `RequesterState.FULFILLED` al publicar, ver `models.py` --
+    esto la marca `cancelled` igualmente y `withdraw_request` devuelve
+    `WITHDRAWN`: un "cancelado" sobre una descarga que ya terminó. Cerrarlo
+    de verdad exige la escritura de `fulfilled` en el publicado del worker,
+    que es justo el cambio de alcance mayor que el docstring de
+    `RequesterState` señala y no se hace aquí.
     """
     row = (
         await connection.execute(
@@ -866,6 +875,7 @@ _LIST_OWN_DOWNLOADS_SQL = text(
     "FROM job_requester jr "
     "JOIN acquisition_job j ON j.id = jr.job_id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
+    f"  AND j.state NOT IN ({_TERMINAL_STATES_SQL}) "
     "ORDER BY jr.requested_at ASC"
 )
 
@@ -873,7 +883,8 @@ _LIST_OWN_DOWNLOADS_SQL = text(
 async def list_own_downloads(
     connection: AsyncConnection, *, user_id: uuid.UUID
 ) -> list[OwnDownloadSnapshot]:
-    """Las solicitudes **vivas** (`active`/`paused`) de este usuario, y solo las suyas.
+    """Las solicitudes **vivas** de este usuario sobre un job **no terminal**, y
+    solo las suyas.
 
     El filtro `jr.user_id = :user_id` es la frontera de aislamiento (D-83):
     esta consulta no tiene ningún camino para devolver la fila de otro
@@ -881,9 +892,18 @@ async def list_own_downloads(
     es exactamente el índice pensado para esta consulta -- "la consulta de
     «mis descargas»", dice su comentario de migración.
 
-    No incluye `cancelled` ni `fulfilled`: son relaciones ya cerradas, y esta
-    colección es la de polling de lo que todavía importa seguir mirando, no
-    un historial (fuera de alcance de M13; ver `m13-download.md` §2).
+    No incluye `cancelled`: es una relación ya cerrada por quien la pidió.
+    Tampoco incluye un `job` ya terminal (`available`/`failed`/`cancelled`,
+    `_TERMINAL_STATES_SQL`) aunque `jr.state` siguiera en `active`/`paused` --
+    mismo criterio que ya aplican `_COUNT_ACTIVE_REQUESTS_SQL` y
+    `_FIND_OWN_ACTIVE_JOB_STATES_SQL`, y por el mismo motivo: nada escribe hoy
+    `RequesterState.FULFILLED` cuando el worker publica (ver el comentario de
+    `RequesterState` en `models.py`), así que sin este segundo filtro una
+    descarga ya terminada se quedaría listada **para siempre** -- justo lo
+    que este docstring, antes de este arreglo, afirmaba que no pasaba sin que
+    la consulta lo garantizara. Esta colección es la de polling de lo que
+    todavía importa seguir mirando, no un historial (fuera de alcance de M13;
+    ver `m13-download.md` §2).
     """
     rows = (
         await connection.execute(_LIST_OWN_DOWNLOADS_SQL, {"user_id": user_id})
