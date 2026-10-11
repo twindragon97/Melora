@@ -1248,3 +1248,88 @@ proveedor, no se escribe de memoria.
 - 698 unitarias + 3 skip y 558 de integración, ejecutadas y en verde.
 - **D-114 abierta** (no bloqueante): el orden de las palabras en la consulta
   decide si la grabación correcta aparece. No se toca sin corpus (D-60).
+
+## M13 — Descarga de una pista · **pendiente del APROBADO final**
+
+Pulsas Download y el servidor se la descarga de verdad de YouTube Music, la
+mide, la valida y la guarda en la pool — y la app dice la verdad sobre lo que
+ha pasado, en el mensaje **y** en la fila.
+
+El owner aprobó **sus pruebas manuales el 2026-10-11**. Después los gates
+encontraron tres bloqueantes más, y esta entrada queda sin APROBADO a
+propósito: esa palabra es suya y le toca darla sobre lo que hay ahora, no sobre
+lo que había entonces.
+
+### Los gates: pasados dos veces
+
+| | Primera vuelta | Tras los arreglos |
+|---|---|---|
+| Revisión de código | **BLOCK** (3) | PASS |
+| Auditoría de seguridad | PASS, 4 hallazgos | PASS |
+
+**Aislamiento entre usuarios: ninguna vulnerabilidad confirmada**, que era el
+riesgo mayor del milestone. La auditoría comprobó que el filtro por `user_id`
+no se puede esquivar, que el criterio de «solicitante vivo» es el que ya usaba
+el resto del sistema, y —lo que no habíamos previsto— que el `download_summary`
+está filtrado también, porque se deriva de las filas ya enmascaradas.
+
+### El patrón del milestone: texto que afirma lo que el código no hace
+
+Seis veces, y la última la encontró un gate después de que el owner diera por
+buenas sus pruebas:
+
+1. «Requested» sin que nadie pidiera nada *(discovery)*
+2. «Version chosen. Downloading now.» sin pedir nada
+3. «Try again» envenenando el job
+4. La fila diciendo «Not on your server» con la descarga en curso
+5. **«Download request cancelled» sin cancelar nada** — el toast y la fila
+   contradiciéndose en la misma pantalla
+6. **La escritura optimista ofreciendo el vocabulario del prototipo**: tras
+   pulsar Download, la fila ofrecía Try again, Play y Like, respaldados por
+   mocks. El mismo defecto del 5, por la puerta de al lado
+
+### Lo que el owner encontró, y es lo que más dice
+
+Tres síntomas suyos se convirtieron en catorce defectos. Y **tres de ellos
+estaban escritos en el código como tarea de M13** —el botón apagado, los
+permisos sin resolver, el servidor olvidando la descarga—: no había que
+deducirlos, el plan los perdió.
+
+Ninguno de los catorce salió de leer código. Salieron de pulsar botones, de
+parar el worker a propósito y de mutar pruebas que estaban en verde.
+
+### Tres afirmaciones falsas en documentación, corregidas
+
+Las tres del mismo tipo: dar por medido algo inferido.
+
+- Que la mentira de «Retry download» no era alcanzable. Lo era.
+- Que el `503` del catálogo no manda cabecera `Retry-After`. La manda, y desde
+  el 2026-09-28.
+- Un comentario que prescribía cerrar lo de `fulfilled` **desde el worker**. El
+  worker no tiene privilegio sobre `job_requester` y ADR-0003 frontera 7 lo
+  prohíbe: implementarlo al pie de la letra habría roto una frontera.
+
+### Dos divergencias con los ADR, anotadas
+
+- **ADR-0005**: `fulfilled` retirado del enum (nadie lo escribía nunca) y
+  conservado en el `CHECK`; la fila de la tabla de cuota corregida a lo que de
+  verdad hace el trabajo.
+- **ADR-0011 §10.6**: `matching` no tenía fila y ahora tiene
+  `cancel_own_request`, porque se comprobó que la acción **funciona de verdad**
+  y el servidor la estaba escondiendo.
+
+### Lo que queda abierto, dicho
+
+- **La pool no recoge basura.** Un fichero sin registro en la base no lo
+  detecta ni lo recupera nadie.
+- **La pantalla «Downloads» sigue siendo el mock**, y su Cancel llama al
+  simulado. Los lotes son M14.
+- **El progreso pintado es M16.** M13 entrega los datos y que la fila alcance
+  su estado final.
+- **El permiso de cancelar** quedó alineado con ADR-0011, pero `GET
+  /me/downloads` da un mensaje genérico ante un `403`. Inalcanzable hasta M24a.
+- **Una fila fallida no tiene salida en la interfaz** hasta M14: «Try again» no
+  se anuncia y retirarla ya no es posible desde la app.
+- **Dos decisiones del owner pendientes**: el tope de descargas activas por
+  usuario (sin poner a propósito, D-57) y los 2,6 s del toast, que vienen del
+  prototipo y se quedan cortos para los textos largos que M13 añadió.

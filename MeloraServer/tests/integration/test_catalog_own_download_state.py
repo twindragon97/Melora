@@ -17,6 +17,18 @@ D-83, mismo criterio que `test_acquisition_read_own_download_ownership.py`):
 2. Otro usuario, sin relación con ese job, ve la misma fila `not_available`
    -- el aislamiento que D-83 exige y que una consulta sin filtrar por
    `user_id` rompería en silencio.
+
+El mismo hueco existe para el paso 4 de la escalera
+(`own_last_attempt_failed`, alimentado por
+`acquisition/store.py::find_own_previous_failures`): tenía prueba unitaria
+de que la escalera lo usa bien (`tests/unit/test_track_row.py`), pero
+ninguna de que la ruta lo rellene. Dos pruebas más, mismo criterio D-83
+aplicado a un intento fallido en vez de a uno en vuelo:
+
+3. El usuario con un job `failed` y un solicitante propio vivo ve la fila
+   `failed`.
+4. El mismo job, pedido por otro usuario, ve `not_available` -- un fallo
+   ajeno no se puede deducir desde la fila, igual que una descarga ajena.
 """
 
 from __future__ import annotations
@@ -256,7 +268,62 @@ async def _insert_queued_job(
     return job_id
 
 
-# --- La prueba ----------------------------------------------------------
+async def _insert_failed_job(
+    test_db_env: Settings,
+    *,
+    track_id: uuid.UUID,
+    variant_key: str,
+    requester_user_id: uuid.UUID,
+    requester_state: str = "active",
+) -> uuid.UUID:
+    """Un `acquisition_job` `failed`, con un solicitante para `requester_user_id`.
+
+    Sin `resulting_asset_id`: a diferencia de `available`,
+    `ck_acquisition_job_available_needs_asset` no exige nada para `failed`,
+    así que no hace falta sembrar `audio_asset` (mismo atajo que ya usa
+    `test_acquisition_withdraw_sql.py::_insert_job`).
+
+    `requester_state` por defecto `'active'` para el caso que importa
+    (`find_own_previous_failures` exige `jr.state <> 'cancelled'`); un valor
+    `'cancelled'` existe para la prueba de retirada, que demuestra la otra
+    mitad de esa misma condición.
+    """
+    job_id = uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO acquisition_job "
+                    "(id, track_id, variant_key, state, created_at, first_eligible_at, "
+                    " terminal_at) "
+                    "VALUES (:id, :track_id, :variant_key, 'failed', :now, :now, :now)"
+                ),
+                {
+                    "id": job_id,
+                    "track_id": track_id,
+                    "variant_key": variant_key,
+                    "now": datetime.now(timezone.utc),
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+                    "VALUES (:id, :job_id, :user_id, 'explicit_download', :state)"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "job_id": job_id,
+                    "user_id": requester_user_id,
+                    "state": requester_state,
+                },
+            )
+    finally:
+        await engine.dispose()
+    return job_id
+
+
+# --- Las pruebas ----------------------------------------------------------
 
 
 async def test_quien_pidio_la_descarga_ve_la_fila_queued_y_otro_usuario_no(
@@ -305,3 +372,96 @@ async def test_quien_pidio_la_descarga_ve_la_fila_queued_y_otro_usuario_no(
     )
     assert cuerpo_ajena["download_summary"]["queued"] == 0
     assert cuerpo_ajena["download_summary"]["total"] == 1
+
+
+async def test_quien_tuvo_un_intento_fallido_ve_la_fila_failed_y_otro_usuario_no(
+    test_db_env: Settings,
+) -> None:
+    """Paso 4 de la escalera (`own_last_attempt_failed`), el hermano de la
+    prueba anterior para un job que ya terminó en error en vez de uno en
+    vuelo. Mismas dos mitades y mismo motivo (D-83): sin la segunda, un
+    `find_own_previous_failures` sin filtrar por `user_id` pasaría la
+    prueba igual.
+    """
+    album_id, track_id, variant_key = await _seed_album_con_una_pista(test_db_env)
+
+    cuenta_solicitante, user_id_solicitante = await _cuenta(test_db_env, sufijo="fallo-propio")
+    cuenta_ajena, _user_id_ajena = await _cuenta(test_db_env, sufijo="fallo-ajeno")
+
+    await _insert_failed_job(
+        test_db_env,
+        track_id=track_id,
+        variant_key=variant_key,
+        requester_user_id=user_id_solicitante,
+    )
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token_solicitante = await _entrar(client, cuenta_solicitante)
+        respuesta_solicitante = await client.get(
+            f"/api/v1/albums/{album_id}", headers=_cabecera(token_solicitante)
+        )
+
+        token_ajena = await _entrar(client, cuenta_ajena)
+        respuesta_ajena = await client.get(
+            f"/api/v1/albums/{album_id}", headers=_cabecera(token_ajena)
+        )
+
+    assert respuesta_solicitante.status_code == 200
+    cuerpo_solicitante = respuesta_solicitante.json()
+    item_solicitante = cuerpo_solicitante["items"][0]
+    assert item_solicitante["availability"] == "failed", (
+        "Quien tuvo un intento propio fallido, sin solicitud activa, tiene "
+        f"que ver `failed`; vio {item_solicitante['availability']!r}"
+    )
+    assert cuerpo_solicitante["download_summary"]["failed"] == 1
+    assert cuerpo_solicitante["download_summary"]["total"] == 1
+
+    assert respuesta_ajena.status_code == 200
+    cuerpo_ajena = respuesta_ajena.json()
+    item_ajena = cuerpo_ajena["items"][0]
+    assert item_ajena["availability"] == "not_available", (
+        "D-83: un fallo ajeno no se puede deducir desde la fila, igual que "
+        f"no se puede deducir una descarga ajena; vio {item_ajena['availability']!r}"
+    )
+    assert cuerpo_ajena["download_summary"]["failed"] == 0
+    assert cuerpo_ajena["download_summary"]["total"] == 1
+
+
+async def test_retirar_la_solicitud_fallida_limpia_el_failed(
+    test_db_env: Settings,
+) -> None:
+    """`find_own_previous_failures` excluye `jr.state = 'cancelled'` (regla
+    del §8: cancelar es "ya no me interesa"). Sembrar el requester
+    directamente en `cancelled` -- en vez de pasar por el endpoint de
+    retirada, que es ruta ya probada en otro sitio -- aísla justo esa
+    cláusula del filtro SQL.
+    """
+    album_id, track_id, variant_key = await _seed_album_con_una_pista(test_db_env)
+
+    cuenta_solicitante, user_id_solicitante = await _cuenta(test_db_env, sufijo="fallo-retirado")
+
+    await _insert_failed_job(
+        test_db_env,
+        track_id=track_id,
+        variant_key=variant_key,
+        requester_user_id=user_id_solicitante,
+        requester_state="cancelled",
+    )
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token_solicitante = await _entrar(client, cuenta_solicitante)
+        respuesta = await client.get(
+            f"/api/v1/albums/{album_id}", headers=_cabecera(token_solicitante)
+        )
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    item = cuerpo["items"][0]
+    assert item["availability"] == "not_available", (
+        "Un fallo cuya solicitud propia ya se retiró no debe seguir "
+        f"proyectándose como `failed`; vio {item['availability']!r}"
+    )
+    assert cuerpo["download_summary"]["failed"] == 0
+    assert cuerpo["download_summary"]["total"] == 1
