@@ -636,8 +636,74 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
     final List<TrackListItem> items = List<TrackListItem>.of(list.items);
     items[index] = updated;
-    state = state.copyWith(albumDetailTrackList: list.copyWith(items: items));
+    final TrackListDownloadSummary summary = _summaryAfterAvailabilityChange(
+      summary: list.summary,
+      from: current.availability,
+      to: updated.availability,
+    );
+    state = state.copyWith(
+      albumDetailTrackList: list.copyWith(items: items, summary: summary),
+    );
   }
+}
+
+/// Mueve el resumen de un estado de disponibilidad a otro **sin
+/// recalcularlo entero** (`TrackListDownloadSummary.from(items)` no sirve
+/// aquí: fija `cancelled` a 0 y tiraría el contador real que manda el
+/// servidor -- ver el docstring de esa fábrica).
+///
+/// Solo [Availability.available], `downloading`, `queued`, `needsPick` y
+/// `failed` tienen contador propio en [TrackListDownloadSummary]; `matching`
+/// y `notAvailable` no lo tienen (`notAvailable` es lo que sobra, se deriva
+/// en `_StatusCard`, nunca se guarda), así que una transición hacia o desde
+/// esos dos estados no mueve ningún contador -- que es justo lo que hace
+/// falta para que el resto siga cuadrando con `total`.
+///
+/// `total` nunca cambia aquí: una pista que cambia de estado sigue siendo la
+/// misma pista del álbum, no una pista nueva.
+TrackListDownloadSummary _summaryAfterAvailabilityChange({
+  required TrackListDownloadSummary summary,
+  required Availability from,
+  required Availability to,
+}) {
+  if (from == to) {
+    return summary;
+  }
+  return TrackListDownloadSummary(
+    total: summary.total,
+    available:
+        summary.available +
+        _availabilityDelta(Availability.available, from, to),
+    downloading:
+        summary.downloading +
+        _availabilityDelta(Availability.downloading, from, to),
+    queued: summary.queued + _availabilityDelta(Availability.queued, from, to),
+    needsPick:
+        summary.needsPick +
+        _availabilityDelta(Availability.needsPick, from, to),
+    failed: summary.failed + _availabilityDelta(Availability.failed, from, to),
+    // `cancelled` no es un `Availability`: una solicitud cancelada deja de
+    // existir y la fila vuelve a `notAvailable` (docstring de la clase), así
+    // que ninguna transición de disponibilidad lo toca aquí.
+    cancelled: summary.cancelled,
+  );
+}
+
+/// Cuánto se mueve el contador de [counter] cuando una fila pasa de [from] a
+/// [to]: -1 si salía de ese contador, +1 si entra en él, 0 si no participa.
+int _availabilityDelta(
+  Availability counter,
+  Availability from,
+  Availability to,
+) {
+  int delta = 0;
+  if (from == counter) {
+    delta -= 1;
+  }
+  if (to == counter) {
+    delta += 1;
+  }
+  return delta;
 }
 
 final NotifierProvider<ServerCatalogController, ServerCatalogState>

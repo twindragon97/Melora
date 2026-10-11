@@ -345,83 +345,89 @@ void main() {
       );
     });
 
-    test('si el refresco falla, se dice; no se enseña la copia anterior', () async {
-      // M6-F depende de esto: con el servidor parado, volver a entrar tiene
-      // que decir que no está disponible. Enseñar en silencio una copia que no
-      // se ha podido confirmar sería peor que el error.
-      int llamadas = 0;
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
-          llamadas += 1;
-          if (llamadas == 1) {
-            return ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
-              ),
-            );
-          }
-          return const ArtistListFailure(CatalogErrorCode.unavailable);
-        },
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
+    test(
+      'si el refresco falla, se dice; no se enseña la copia anterior',
+      () async {
+        // M6-F depende de esto: con el servidor parado, volver a entrar tiene
+        // que decir que no está disponible. Enseñar en silencio una copia que no
+        // se ha podido confirmar sería peor que el error.
+        int llamadas = 0;
+        final ProviderContainer container = _containerWith(
+          listArtistsHandler: ({required baseUrl, limit, cursor}) async {
+            llamadas += 1;
+            if (llamadas == 1) {
+              return ArtistListSuccess(
+                ArtistListResponse(
+                  items: <ArtistSummaryResponse>[buildArtistSummary()],
+                  nextCursor: null,
+                ),
+              );
+            }
+            return const ArtistListFailure(CatalogErrorCode.unavailable);
+          },
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
 
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-      await controller.loadArtists();
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        await controller.loadArtists();
+        await controller.loadArtists();
 
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(state.artistListStatus, CatalogListStatus.error);
-      expect(state.artistListError, CatalogErrorCode.unavailable);
-    });
+        final ServerCatalogState state = container.read(
+          serverCatalogControllerProvider,
+        );
+        expect(state.artistListStatus, CatalogListStatus.error);
+        expect(state.artistListError, CatalogErrorCode.unavailable);
+      },
+    );
   });
 
   group('aviso de recomprobación (owner, 2026-09-30)', () {
-    test('refrescar con artistas en pantalla marca isRefreshingArtists', () async {
-      // Con la API parada, el owner vio los cuatro artistas un par de segundos
-      // y luego el error, y preguntó si debía ser así. No: conservar lo
-      // anterior evita el parpadeo, pero sin avisar lo presenta como
-      // confirmado. La bandera es lo que deja a la pantalla decir la verdad.
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
-            ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
+    test(
+      'refrescar con artistas en pantalla marca isRefreshingArtists',
+      () async {
+        // Con la API parada, el owner vio los cuatro artistas un par de segundos
+        // y luego el error, y preguntó si debía ser así. No: conservar lo
+        // anterior evita el parpadeo, pero sin avisar lo presenta como
+        // confirmado. La bandera es lo que deja a la pantalla decir la verdad.
+        final ProviderContainer container = _containerWith(
+          listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
+              ArtistListSuccess(
+                ArtistListResponse(
+                  items: <ArtistSummaryResponse>[buildArtistSummary()],
+                  nextCursor: null,
+                ),
               ),
-            ),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
 
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-      expect(
-        container.read(serverCatalogControllerProvider).isRefreshingArtists,
-        isFalse,
-      );
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        await controller.loadArtists();
+        expect(
+          container.read(serverCatalogControllerProvider).isRefreshingArtists,
+          isFalse,
+        );
 
-      final List<bool> vistos = <bool>[];
-      container.listen(serverCatalogControllerProvider, (previous, next) {
-        vistos.add(next.isRefreshingArtists);
-      });
+        final List<bool> vistos = <bool>[];
+        container.listen(serverCatalogControllerProvider, (previous, next) {
+          vistos.add(next.isRefreshingArtists);
+        });
 
-      await controller.loadArtists();
+        await controller.loadArtists();
 
-      expect(vistos, contains(true), reason: 'tiene que anunciarse en vuelo');
-      expect(
-        container.read(serverCatalogControllerProvider).isRefreshingArtists,
-        isFalse,
-        reason: 'y apagarse al terminar',
-      );
-    });
+        expect(vistos, contains(true), reason: 'tiene que anunciarse en vuelo');
+        expect(
+          container.read(serverCatalogControllerProvider).isRefreshingArtists,
+          isFalse,
+          reason: 'y apagarse al terminar',
+        );
+      },
+    );
 
     test('la primera carga no se marca como recomprobación', () async {
       // Sin artistas en pantalla no hay nada que presentar como confirmado:
@@ -487,35 +493,51 @@ void main() {
     });
   });
 
-  group(
-    'applyDownloadResult (M13, hallazgo del owner): la fila refleja lo que '
-    'el servidor ya dijo, sin volver a preguntar nada',
-    () {
-      Future<ProviderContainer> loadedAlbum() async {
-        final ProviderContainer container = _containerWith(
-          getAlbumHandler: ({required String baseUrl, required String albumId}) async =>
-              AlbumDetailSuccess(buildAlbumDetailResponse()),
-        );
-        addTearDown(container.dispose);
-        await _signIn(container);
-        await container
-            .read(serverCatalogControllerProvider.notifier)
-            .loadAlbum('album-1');
-        return container;
-      }
+  group('applyDownloadResult (M13, hallazgo del owner): la fila refleja lo que '
+      'el servidor ya dijo, sin volver a preguntar nada', () {
+    Future<ProviderContainer> loadedAlbum() async {
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler:
+            ({required String baseUrl, required String albumId}) async =>
+                AlbumDetailSuccess(buildAlbumDetailResponse()),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadAlbum('album-1');
+      return container;
+    }
 
-      TrackListItem rowOf(ProviderContainer container) => container
-          .read(serverCatalogControllerProvider)
-          .albumDetailTrackList!
-          .items
-          .single;
+    TrackListItem rowOf(ProviderContainer container) => container
+        .read(serverCatalogControllerProvider)
+        .albumDetailTrackList!
+        .items
+        .single;
 
-      test('el álbum arranca con la fila en notAvailable (control)', () async {
-        final ProviderContainer container = await loadedAlbum();
-        expect(rowOf(container).availability, Availability.notAvailable);
-      });
+    TrackListDownloadSummary summaryOf(ProviderContainer container) => container
+        .read(serverCatalogControllerProvider)
+        .albumDetailTrackList!
+        .summary;
 
-      test('created: la fila pasa a lo que diga download.state (queued)', () async {
+    // Misma fórmula que `_StatusCard.build` (detail_scaffold.dart): el
+    // chip "Not on your server" nunca se guarda, se deriva de lo que sobra.
+    int notAvailableOf(TrackListDownloadSummary s) =>
+        s.total -
+        s.available -
+        s.downloading -
+        s.queued -
+        s.needsPick -
+        s.failed;
+
+    test('el álbum arranca con la fila en notAvailable (control)', () async {
+      final ProviderContainer container = await loadedAlbum();
+      expect(rowOf(container).availability, Availability.notAvailable);
+    });
+
+    test(
+      'created: la fila pasa a lo que diga download.state (queued)',
+      () async {
         final ProviderContainer container = await loadedAlbum();
 
         container
@@ -546,9 +568,57 @@ void main() {
         );
         expect(row.availableActions, contains(TrackAction.cancelDownload));
         expect(row.availableActions, contains(TrackAction.reprioritise));
-      });
 
-      test('joined: ya había un job en marcha -> downloading', () async {
+        // El hallazgo del owner: el resumen de la cabecera tiene que moverse
+        // con la fila, no quedarse diciendo "1 Not on your server" mientras
+        // la fila ya dice "Queued".
+        final TrackListDownloadSummary summary = summaryOf(container);
+        expect(
+          summary.total,
+          1,
+          reason: 'una fila que cambia de estado sigue siendo la misma pista',
+        );
+        expect(summary.queued, 1);
+        expect(summary.available, 0);
+        expect(notAvailableOf(summary), 0);
+      },
+    );
+
+    test('joined: ya había un job en marcha -> downloading', () async {
+      final ProviderContainer container = await loadedAlbum();
+
+      container
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult(
+            'track-1',
+            const RequestDownloadResponse(
+              result: DownloadResult.joined,
+              download: DownloadInfoResponse(
+                jobId: 'job-1',
+                trackId: 'track-1',
+                state: 'downloading',
+                bytesDone: null,
+                bytesTotal: null,
+                percent: null,
+                speedBps: null,
+                etaS: null,
+              ),
+            ),
+          );
+
+      final TrackListItem row = rowOf(container);
+      expect(row.availability, Availability.downloading);
+      expect(row.availableActions, contains(TrackAction.cancelDownload));
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.reprioritise)),
+        reason: 'downloading no ofrece reprioritise, solo queued',
+      );
+    });
+
+    test(
+      'already_in_pool: "On your server" -- el servidor dice que ya la tiene',
+      () async {
         final ProviderContainer container = await loadedAlbum();
 
         container
@@ -556,11 +626,135 @@ void main() {
             .applyDownloadResult(
               'track-1',
               const RequestDownloadResponse(
-                result: DownloadResult.joined,
+                result: DownloadResult.alreadyInPool,
+                track: TrackResponse(
+                  id: 'track-1',
+                  title: 'Test Track',
+                  artists: <TrackArtistResponse>[],
+                  album: TrackAlbumRefResponse(
+                    albumId: 'album-1',
+                    title: 'Test Album',
+                    artwork: null,
+                  ),
+                  durationMs: 200000,
+                  isrc: null,
+                  variant: TrackVariantResponse(
+                    versionType: 'original',
+                    explicitness: 'clean',
+                    versionLabel: null,
+                    remasterYear: null,
+                    isOfficialAudio: true,
+                  ),
+                  variantKey: 'variant-key-1',
+                  availability: SharedTrackAvailability.available,
+                  artwork: null,
+                ),
+              ),
+            );
+
+        final TrackListItem row = rowOf(container);
+        expect(row.availability, Availability.available);
+        expect(row.availableActions, contains(TrackAction.play));
+
+        final TrackListDownloadSummary summary = summaryOf(container);
+        expect(summary.total, 1);
+        expect(summary.available, 1);
+        expect(summary.queued, 0);
+        expect(notAvailableOf(summary), 0);
+      },
+    );
+
+    test(
+      'queued -> available: el origen baja a 0 y no solo el destino sube a 1 '
+      '(el owner vuelve a pulsar Download y el servidor ya la tiene)',
+      () async {
+        final ProviderContainer container = await loadedAlbum();
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+
+        // Primero: la fila pasa de `notAvailable` (sin contador) a `queued`
+        // (con contador), igual que el test de `created` de arriba.
+        controller.applyDownloadResult(
+          'track-1',
+          const RequestDownloadResponse(
+            result: DownloadResult.created,
+            download: DownloadInfoResponse(
+              jobId: 'job-1',
+              trackId: 'track-1',
+              state: 'queued',
+              bytesDone: null,
+              bytesTotal: null,
+              percent: null,
+              speedBps: null,
+              etaS: null,
+            ),
+          ),
+        );
+        expect(summaryOf(container).queued, 1);
+
+        // Segundo: el owner vuelve a pulsar Download y el servidor dice que
+        // ya la tiene. La fila pasa de `queued` a `available` -- las dos
+        // puntas de esta transición **sí** tienen contador propio, así que
+        // es la única forma de que una mutación que anule el decremento
+        // (`delta -= 1` -> `delta -= 0`) se note: sin el decremento,
+        // `queued` se quedaría en 1 para siempre aunque `available` suba.
+        controller.applyDownloadResult(
+          'track-1',
+          const RequestDownloadResponse(
+            result: DownloadResult.alreadyInPool,
+            track: TrackResponse(
+              id: 'track-1',
+              title: 'Test Track',
+              artists: <TrackArtistResponse>[],
+              album: TrackAlbumRefResponse(
+                albumId: 'album-1',
+                title: 'Test Album',
+                artwork: null,
+              ),
+              durationMs: 200000,
+              isrc: null,
+              variant: TrackVariantResponse(
+                versionType: 'original',
+                explicitness: 'clean',
+                versionLabel: null,
+                remasterYear: null,
+                isOfficialAudio: true,
+              ),
+              variantKey: 'variant-key-1',
+              availability: SharedTrackAvailability.available,
+              artwork: null,
+            ),
+          ),
+        );
+
+        final TrackListDownloadSummary summary = summaryOf(container);
+        expect(
+          summary.queued,
+          0,
+          reason: 'el origen tiene que bajar, no solo quedarse',
+        );
+        expect(summary.available, 1);
+        expect(summary.total, 1);
+        expect(notAvailableOf(summary), 0);
+      },
+    );
+
+    test(
+      'previous_failure_skipped: dice que falló, no finge un reintento',
+      () async {
+        final ProviderContainer container = await loadedAlbum();
+
+        container
+            .read(serverCatalogControllerProvider.notifier)
+            .applyDownloadResult(
+              'track-1',
+              const RequestDownloadResponse(
+                result: DownloadResult.previousFailureSkipped,
                 download: DownloadInfoResponse(
                   jobId: 'job-1',
                   trackId: 'track-1',
-                  state: 'downloading',
+                  state: 'failed',
                   bytesDone: null,
                   bytesTotal: null,
                   percent: null,
@@ -571,116 +765,39 @@ void main() {
             );
 
         final TrackListItem row = rowOf(container);
-        expect(row.availability, Availability.downloading);
-        expect(row.availableActions, contains(TrackAction.cancelDownload));
+        expect(row.availability, Availability.failed);
+        expect(row.availableActions, contains(TrackAction.retryDownload));
         expect(
           row.availableActions,
-          isNot(contains(TrackAction.reprioritise)),
-          reason: 'downloading no ofrece reprioritise, solo queued',
+          isNot(contains(TrackAction.choosePick)),
+          reason: '`failed` solo ofrece retryDownload, nunca choosePick',
         );
-      });
+      },
+    );
 
-      test(
-        'already_in_pool: "On your server" -- el servidor dice que ya la tiene',
-        () async {
-          final ProviderContainer container = await loadedAlbum();
+    test('pista que no está en el álbum cargado: no hace nada', () async {
+      final ProviderContainer container = await loadedAlbum();
 
-          container
-              .read(serverCatalogControllerProvider.notifier)
-              .applyDownloadResult(
-                'track-1',
-                const RequestDownloadResponse(
-                  result: DownloadResult.alreadyInPool,
-                  track: TrackResponse(
-                    id: 'track-1',
-                    title: 'Test Track',
-                    artists: <TrackArtistResponse>[],
-                    album: TrackAlbumRefResponse(
-                      albumId: 'album-1',
-                      title: 'Test Album',
-                      artwork: null,
-                    ),
-                    durationMs: 200000,
-                    isrc: null,
-                    variant: TrackVariantResponse(
-                      versionType: 'original',
-                      explicitness: 'clean',
-                      versionLabel: null,
-                      remasterYear: null,
-                      isOfficialAudio: true,
-                    ),
-                    variantKey: 'variant-key-1',
-                    availability: SharedTrackAvailability.available,
-                    artwork: null,
-                  ),
-                ),
-              );
-
-          final TrackListItem row = rowOf(container);
-          expect(row.availability, Availability.available);
-          expect(row.availableActions, contains(TrackAction.play));
-        },
-      );
-
-      test(
-        'previous_failure_skipped: dice que falló, no finge un reintento',
-        () async {
-          final ProviderContainer container = await loadedAlbum();
-
-          container
-              .read(serverCatalogControllerProvider.notifier)
-              .applyDownloadResult(
-                'track-1',
-                const RequestDownloadResponse(
-                  result: DownloadResult.previousFailureSkipped,
-                  download: DownloadInfoResponse(
-                    jobId: 'job-1',
-                    trackId: 'track-1',
-                    state: 'failed',
-                    bytesDone: null,
-                    bytesTotal: null,
-                    percent: null,
-                    speedBps: null,
-                    etaS: null,
-                  ),
-                ),
-              );
-
-          final TrackListItem row = rowOf(container);
-          expect(row.availability, Availability.failed);
-          expect(row.availableActions, contains(TrackAction.retryDownload));
-          expect(
-            row.availableActions,
-            isNot(contains(TrackAction.choosePick)),
-            reason: '`failed` solo ofrece retryDownload, nunca choosePick',
-          );
-        },
-      );
-
-      test('pista que no está en el álbum cargado: no hace nada', () async {
-        final ProviderContainer container = await loadedAlbum();
-
-        container
-            .read(serverCatalogControllerProvider.notifier)
-            .applyDownloadResult(
-              'track-que-no-esta-en-este-album',
-              const RequestDownloadResponse(
-                result: DownloadResult.created,
-                download: DownloadInfoResponse(
-                  jobId: 'job-9',
-                  trackId: 'track-que-no-esta-en-este-album',
-                  state: 'queued',
-                  bytesDone: null,
-                  bytesTotal: null,
-                  percent: null,
-                  speedBps: null,
-                  etaS: null,
-                ),
+      container
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult(
+            'track-que-no-esta-en-este-album',
+            const RequestDownloadResponse(
+              result: DownloadResult.created,
+              download: DownloadInfoResponse(
+                jobId: 'job-9',
+                trackId: 'track-que-no-esta-en-este-album',
+                state: 'queued',
+                bytesDone: null,
+                bytesTotal: null,
+                percent: null,
+                speedBps: null,
+                etaS: null,
               ),
-            );
+            ),
+          );
 
-        expect(rowOf(container).availability, Availability.notAvailable);
-      });
-    },
-  );
+      expect(rowOf(container).availability, Availability.notAvailable);
+    });
+  });
 }
