@@ -56,3 +56,22 @@ Reglas que salen de ahí:
 5. Al reanudar uno que se quedó corto, pedirle **sólo que entregue lo que
    tiene**, no que siga. Una revisión parcial con hallazgos reales vale; una
    que parece completa y no lo es, no.
+
+6. **Nunca dejar una mutación puesta en código de producción** (2026-10-11).
+   Un agente agotó los turnos con su mutación 2 sin revertir, y yo encontré esa
+   línea leyendo el diff y la diagnostiqué como un defecto del mapeo que
+   contradecía su propio comentario. Puse el valor correcto por el motivo
+   equivocado, y además afirmé que la batería estaba roja y que el agente no la
+   había ejecutado. Las dos cosas eran falsas: la había dejado verde y luego
+   mutó.
+
+   Así que todo encargo que incluya mutaciones lleva dos frases: **revierte
+   antes de informar**, y si te quedas sin turnos, **dilo en la primera línea**.
+   Y al revisar el trabajo de un agente, comprobar `git diff` de `lib`/`src`
+   antes de interpretar una línea rara como defecto: puede ser su andamio.
+
+7. **Exigir la mutación como condición de entrega, no como sugerencia.** El
+   encargo que dijo literalmente «tu prueba no vale si no la has visto ponerse
+   roja, pega la salida» volvió con la salida roja pegada y la mutación
+   revertida y comprobada. Los que la pedían sin esa condición volvieron con
+   mutaciones a medias o sin hacer.
