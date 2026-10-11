@@ -632,3 +632,52 @@ termina en la identificación y el toast afirma una solicitud que nadie hizo.
 Es el mismo patrón de las últimas dieciséis veces, y van diecisiete: **texto que
 afirma lo que el código no hace**. La diferencia es que esta vez lo encontré
 leyendo antes de implementar, no midiendo después.
+
+## 9. Lo que falta por verificar: ninguna ruta del cliente está afirmada
+
+**Decisión del owner (2026-10-11): entra en M13, y va lo último**, después de
+cerrar todo lo demás del milestone.
+
+### 9.1 El hecho, medido
+
+El cliente pedía `POST /me/downloads` sin su prefijo `/api/v1`. El servidor
+devolvía su 404 de enrutado y la app lo contaba como un problema de la pista.
+Lo encontró el owner probando; ninguna de las 683 pruebas podía verlo.
+
+La causa no era la errata, era el doble:
+
+```dart
+Future<ResponseBody> fetch(RequestOptions options, ...) async {
+  ...devuelve la respuesta fija...
+}
+```
+
+`options` no se usaba nunca: misma respuesta para cualquier ruta, método y
+cuerpo. La prueba de que ése era el agujero es que **arreglar el fallo no
+cambió ninguna prueba** — 683 antes, 683 después.
+
+Las tres rutas de descargas ya están afirmadas (ruta completa, método y cuerpo),
+verificadas por mutación: quitar el prefijo pone tres pruebas en rojo, una por
+ruta.
+
+### 9.2 Lo que sigue sin verificar, fichero por fichero
+
+| fichero | estado |
+|---|---|
+| `matching_repository_test.dart` | su `fetch` ignora `options` entero, igual que hacía el de descargas |
+| `catalog_repository_test.dart` | captura la petición pero sólo afirma `queryParameters`; la ruta nunca |
+| `auth_repository_test.dart` | captura la petición y sólo comprueba que la contraseña **no** viaje en la URI — nunca que la URI sea la correcta |
+| `handshake_repository_test.dart` | captura la petición y no afirma la ruta en ningún test |
+
+Hoy funcionan, pero por suerte: nada las protege de la misma errata.
+
+### 9.3 Cómo se cierra
+
+Afirmar, para cada operación de esos cuatro repositorios, **la ruta completa, el
+método y el cuerpo**. Las rutas se escriben a mano desde el contrato del
+servidor, **nunca derivándolas del repositorio que se examina** — ése es el
+error que ya cometió un doble de este mismo milestone, que decidía si una
+sentencia estaba protegida buscando en ella el texto que debía verificar.
+
+Condición de cierre: por cada repositorio, quitar el prefijo de una de sus rutas
+tiene que poner una prueba en rojo, con la salida pegada.
