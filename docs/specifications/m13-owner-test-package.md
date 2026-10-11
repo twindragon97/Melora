@@ -67,6 +67,33 @@ mensajes, y no son intercambiables:
 situación. Si pulsas Download dos veces seguidas en la misma pista, el segundo
 no debería decir «Requested» otra vez.
 
+### M13-CLIENTE-1b · La fila de la pista también cambia
+
+Esto es **nuevo**, y es el fallo que encontraste tú: antes el toast decía la
+verdad y la fila seguía diciendo «Not on server» con su botón Download, como si
+no hubiera pasado nada.
+
+Después de pulsar Download, mira **la fila de la pista**, no el toast:
+
+| lo que respondió el servidor | lo que debe mostrar la fila |
+|---|---|
+| se creó la descarga | **Queued** (o Downloading, si ya iba por ahí) |
+| ya la tenías | **On your server** |
+| te había fallado antes | **Failed** |
+
+Y el botón de la fila tiene que cambiar con ella: si pasa a Queued, **Download
+deja de estar** y aparece Cancel. Una fila encolada que siga ofreciendo
+Download es un fallo.
+
+**Dos cosas que no son fallos:**
+
+- **La fila no avanza sola.** Es la foto del instante en que pediste, no un
+  progreso en vivo: no verás la barra moverse ni el estado pasar a «On your
+  server» cuando el worker termine, hasta que recargues la pantalla. El
+  progreso en vivo es M16.
+- **No verás porcentaje, velocidad ni tiempo restante.** El servidor todavía no
+  los manda (D-37), y preferimos no pintar una barra inventada.
+
 ### M13-CLIENTE-2 · Elegir una versión a mano también pide de verdad
 
 Era la **segunda mentira**, y la encontramos después de cerrar la primera: al
@@ -203,11 +230,23 @@ Nueve defectos reales encontrados, y **los nueve salieron de medir, no de leer**
 
 ### 3.3 Lo que sigue abierto, dicho
 
-- **No hay plazo por intento**: una descarga colgada mantiene el lease vivo y
-  detiene la cola de la instancia. En curso.
-- **La cuota de solicitudes está apagada** en el compose de referencia, así que
-  hoy el único freno es el límite por minuto.
-- **El `fencing` del progreso no tiene prueba**, aunque está implementado.
+Dos cosas que estaban en esta lista **ya están cerradas**, y lo digo porque las
+leíste abiertas:
+
+- El **plazo por intento** existe (`acquire_timeout_seconds`, 600 s, cableado en
+  compose): una descarga colgada ya no detiene la cola.
+- El **`fencing` del progreso ya tiene prueba**, y contra PostgreSQL de verdad,
+  no contra un doble (`test_fencing_en_progreso_lo_impone_postgres_de_verdad`).
+
+Lo que sigue abierto:
+
+- **La cuota de solicitudes por usuario viene sin poner**, y es deliberado: D-57
+  dice que sin ajuste no se inventa un límite. Está cableada
+  (`MELORA_MAX_ACTIVE_REQUESTS_PER_USER`) pero vacía, así que hoy el único freno
+  es el límite por minuto. **Es una decisión tuya, no un defecto**: si quieres un
+  tope, dime el número.
 - **La equidad entre usuarios es M15**: hasta entonces un usuario puede retrasar
   a los demás aunque la cuota esté puesta.
-- Y los tres cabos del cliente del apartado 1.
+- **La pantalla de descargas sigue siendo el mock** y **«Retry download» sigue
+  sin pedir nada** (los dos cabos del apartado 1). Lo que sí quedó conectado hoy
+  es la fila de la pista (M13-CLIENTE-1b).
