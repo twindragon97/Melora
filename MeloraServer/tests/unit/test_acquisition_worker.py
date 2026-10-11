@@ -1,0 +1,629 @@
+"""`acquisition/worker.py`: backoff, disposición de fallos/leases, progreso
+acotado y la máquina de estados de `AcquisitionWorker` (ADR-0005 §8, §9, §11).
+
+Sin red y sin base de datos real: las funciones puras (a-d) se prueban sin
+ningún doble; la máquina de estados (e) sustituye `AudioSource` por un doble
+en memoria y el motor/conexión por un doble que sólo registra qué SQL se
+ejecutó -- igual que `test_acquisition_withdraw.py` hace con `store.py`. Las
+funciones privadas de reclamación/lease/progreso (`_claim_next_job`,
+`_load_job_input`, `_set_phase`, `_is_cancel_requested`, `_renew_lease`) se
+sustituyen entero por dobles: su SQL ya está auditado y verificado aparte
+(ver el docstring del módulo), y lo que aquí importa es qué decide
+`AcquisitionWorker` con su resultado, no si ese SQL en sí es correcto.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from melora.acquisition import store, worker
+from melora.acquisition.models import FailureClass, RETRYABLE_FAILURES
+from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
+from melora.acquisition.worker import (
+    AcquisitionWorker,
+    ClaimedJob,
+    JobInput,
+    LeaseRequeueDisposition,
+    PoisonDisposition,
+    ProgressThrottle,
+    RetryDisposition,
+    TerminalFailureDisposition,
+    compute_backoff,
+    decide_failure_disposition,
+    decide_lease_expiry_disposition,
+)
+from melora.providers.audio_source import AcquiredAudio, AcquisitionProgress
+from melora.providers.audio_source import AudioSourceError
+
+# ---------------------------------------------------------------------------
+# a) compute_backoff (L133) -- ADR-0005 §8
+# ---------------------------------------------------------------------------
+
+_BACKOFF = WorkerBackoffSettings(
+    base_seconds=30.0, cap_seconds=1800.0, jitter_fraction=0.2, rate_limited_floor_seconds=300.0
+)
+
+
+def _no_jitter() -> float:
+    """`random_unit` en el punto medio: `(0.5*2-1) == 0`, jitter nulo."""
+    return 0.5
+
+
+def test_backoff_crece_exponencialmente_antes_del_techo() -> None:
+    """Mutación que esto detecta: cambiar `2**exponent` por algo lineal, o
+    usar `attempt_no` en vez de `attempt_no - 1` como exponente.
+    """
+    seconds = [
+        compute_backoff(
+            attempt_no=n, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=_no_jitter
+        ).total_seconds()
+        for n in (1, 2, 3, 4)
+    ]
+    assert seconds == [30.0, 60.0, 120.0, 240.0]
+
+
+def test_backoff_respeta_el_techo() -> None:
+    """Mutación: quitar el `min(raw_seconds, settings.cap_seconds)`."""
+    seconds = compute_backoff(
+        attempt_no=10,
+        failure_class=FailureClass.TRANSIENT,
+        settings=_BACKOFF,
+        random_unit=_no_jitter,
+    ).total_seconds()
+    assert seconds == 1800.0
+
+
+def test_jitter_se_queda_dentro_de_la_fraccion() -> None:
+    """Con el valor ya topado en 1800 s y ±20 % de jitter, el resultado nunca
+    sale de `[1440, 2160]`. Mutación: aplicar el jitter sobre `raw_seconds`
+    en vez de sobre `capped_seconds`, o usar una fracción fija distinta.
+    """
+    lower = compute_backoff(
+        attempt_no=10, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=lambda: 0.0
+    ).total_seconds()
+    upper = compute_backoff(
+        attempt_no=10, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=lambda: 1.0
+    ).total_seconds()
+    assert lower == pytest.approx(1800.0 * 0.8)
+    assert upper == pytest.approx(1800.0 * 1.2)
+
+
+def test_suelo_de_rate_limited_manda_cuando_el_calculo_normal_es_menor() -> None:
+    """attempt_no=1 da 30 s sin jitter, muy por debajo del suelo de 300 s:
+    el suelo tiene que ganar. Mutación: aplicar el suelo a cualquier clase,
+    o no aplicarlo nunca.
+    """
+    seconds = compute_backoff(
+        attempt_no=1,
+        failure_class=FailureClass.RATE_LIMITED,
+        settings=_BACKOFF,
+        random_unit=_no_jitter,
+    ).total_seconds()
+    assert seconds == 300.0
+
+
+def test_suelo_de_rate_limited_no_baja_un_calculo_ya_mayor() -> None:
+    """attempt_no=5 da 480 s, por encima del suelo: el suelo es un suelo, no
+    un valor fijo. Mutación: sustituir el cálculo entero por el suelo cuando
+    la clase es `rate_limited`.
+    """
+    seconds = compute_backoff(
+        attempt_no=5,
+        failure_class=FailureClass.RATE_LIMITED,
+        settings=_BACKOFF,
+        random_unit=_no_jitter,
+    ).total_seconds()
+    assert seconds == 480.0
+
+
+def test_el_suelo_no_se_aplica_a_otras_clases() -> None:
+    """Mutación: aplicar `rate_limited_floor_seconds` sin comprobar la clase."""
+    seconds = compute_backoff(
+        attempt_no=1,
+        failure_class=FailureClass.TRANSIENT,
+        settings=_BACKOFF,
+        random_unit=_no_jitter,
+    ).total_seconds()
+    assert seconds == 30.0
+
+
+# ---------------------------------------------------------------------------
+# b) decide_failure_disposition (L195) -- ADR-0005 §8
+# ---------------------------------------------------------------------------
+
+_WORKER_SETTINGS = WorkerSettings(max_attempts=5, backoff=_BACKOFF)
+
+
+@pytest.mark.parametrize("failure_class", list(FailureClass))
+def test_cada_clase_de_fallo_con_cupo_decide_segun_retryable_failures(
+    failure_class: FailureClass,
+) -> None:
+    """Parametrizado sobre **todo** el enum: una clase nueva que `models.py`
+    añada sin decidir su política aparecerá aquí y hará fallar la prueba al
+    no estar cubierta por ninguna rama explícita de `RETRYABLE_FAILURES`
+    (la prueba en sí no falla por eso -- lo que sí detecta es una
+    inconsistencia entre esta función y esa fuente de verdad). Mutación:
+    invertir `failure_class in RETRYABLE_FAILURES` en `decide_failure_disposition`.
+    """
+    disposition = decide_failure_disposition(
+        attempts_before=0,
+        failure_class=failure_class,
+        failure_reason="motivo",
+        settings=_WORKER_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    if failure_class in RETRYABLE_FAILURES:
+        assert isinstance(disposition, RetryDisposition)
+        assert disposition.attempts == 1
+    else:
+        assert isinstance(disposition, TerminalFailureDisposition)
+        assert disposition.attempts == 1
+
+
+def test_reintentable_sin_cupo_restante_es_terminal_a_la_primera() -> None:
+    """`max_attempts=5`: con `attempts_before=4`, `attempts_after=5` ya no es
+    `< 5` -- cupo agotado, pasa a terminal aunque la clase sea reintentable.
+    Mutación: usar `<=` en vez de `<` (dejaría reintentar un intento de más).
+    """
+    disposition = decide_failure_disposition(
+        attempts_before=4,
+        failure_class=FailureClass.TRANSIENT,
+        failure_reason="motivo",
+        settings=_WORKER_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    assert isinstance(disposition, TerminalFailureDisposition)
+    assert disposition.attempts == 5
+
+
+def test_reintentable_con_cupo_justo_antes_del_limite_sigue_reintentando() -> None:
+    """El límite exacto importa, no sólo los extremos: `attempts_before=3`
+    (uno menos que el caso anterior) todavía tiene cupo.
+    """
+    disposition = decide_failure_disposition(
+        attempts_before=3,
+        failure_class=FailureClass.TRANSIENT,
+        failure_reason="motivo",
+        settings=_WORKER_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    assert isinstance(disposition, RetryDisposition)
+    assert disposition.attempts == 4
+
+
+def test_no_reintentable_es_terminal_a_la_primera_aunque_haya_cupo() -> None:
+    """`not_found` nunca se reintenta, aunque `attempts_before=0` tenga todo
+    el cupo disponible. Mutación: ignorar `RETRYABLE_FAILURES` y decidir sólo
+    por cupo.
+    """
+    disposition = decide_failure_disposition(
+        attempts_before=0,
+        failure_class=FailureClass.NOT_FOUND,
+        failure_reason="motivo",
+        settings=_WORKER_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    assert isinstance(disposition, TerminalFailureDisposition)
+
+
+# ---------------------------------------------------------------------------
+# c) decide_lease_expiry_disposition (L250) -- ADR-0005 §8
+# ---------------------------------------------------------------------------
+
+_LEASE_SETTINGS = WorkerSettings(max_lease_recoveries=3, backoff=_BACKOFF)
+
+
+@pytest.mark.parametrize(
+    "lease_recoveries_before,expected_type",
+    [
+        (0, LeaseRequeueDisposition),
+        (1, LeaseRequeueDisposition),
+        (2, LeaseRequeueDisposition),  # 2 -> 3, al límite exacto, todavía requeue
+        (3, PoisonDisposition),  # 3 -> 4, supera el límite, poison
+        (4, PoisonDisposition),
+    ],
+)
+def test_limite_exacto_de_recuperaciones_de_lease(
+    lease_recoveries_before: int, expected_type: type
+) -> None:
+    """El contador se prueba uno a uno alrededor del límite, no sólo en los
+    extremos: un error de "uno de más/uno de menos" en `>` vs `>=` es
+    justamente el fallo típico de un contador. Mutación: cambiar `>` por
+    `>=` en `decide_lease_expiry_disposition` (L263).
+    """
+    disposition = decide_lease_expiry_disposition(
+        attempts_before=0,
+        lease_recoveries_before=lease_recoveries_before,
+        settings=_LEASE_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    assert isinstance(disposition, expected_type)
+    assert disposition.lease_recoveries == lease_recoveries_before + 1
+
+
+def test_requeue_de_lease_vencido_usa_backoff_de_clase_transient() -> None:
+    """ADR-0005 §8: la clase de la recuperación de lease es `transient`, no
+    la que tuviera el job antes. Se comprueba indirectamente: con
+    `attempts_before=0` el backoff resultante es el de `attempt_no=1` sin
+    suelo de `rate_limited` (30 s), igual que cualquier `transient`.
+    Mutación: pasar `FailureClass.RATE_LIMITED` en vez de `TRANSIENT` a
+    `compute_backoff` dentro de `decide_lease_expiry_disposition`.
+    """
+    disposition = decide_lease_expiry_disposition(
+        attempts_before=0,
+        lease_recoveries_before=0,
+        settings=_LEASE_SETTINGS,
+        random_unit=_no_jitter,
+    )
+    assert isinstance(disposition, LeaseRequeueDisposition)
+    assert disposition.next_attempt_delay.total_seconds() == 30.0
+
+
+# ---------------------------------------------------------------------------
+# d) ProgressThrottle (L281) -- ADR-0005 §11
+# ---------------------------------------------------------------------------
+
+
+class _FakeMonotonic:
+    """Reloj manual: el valor sólo cambia cuando la prueba lo decide."""
+
+    def __init__(self) -> None:
+        self.value = 0.0
+
+    def __call__(self) -> float:
+        return self.value
+
+
+def _progress(*, downloaded: int | None, total: int | None) -> AcquisitionProgress:
+    return AcquisitionProgress(
+        downloaded_bytes=downloaded, total_bytes=total, speed_bps=None, eta_s=None
+    )
+
+
+def test_el_primer_punto_siempre_se_escribe() -> None:
+    """No hay 'antes' con qué comparar. Mutación: devolver `False` cuando
+    `_last_written_at` es `None`.
+    """
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0)
+    assert throttle.should_write(_progress(downloaded=0, total=100)) is True
+
+
+def test_no_escribe_si_no_paso_el_intervalo_ni_el_porcentaje() -> None:
+    """Mutación: usar `or` en vez de la combinación correcta, o comparar con
+    `>` en vez de `>=` en el intervalo/porcentaje.
+    """
+    clock = _FakeMonotonic()
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0, monotonic=clock)
+    throttle.record_write(_progress(downloaded=10, total=100))  # 10 %
+
+    clock.value = 0.5  # no ha pasado 1 s
+    assert throttle.should_write(_progress(downloaded=12, total=100)) is False  # +2 %, <5 %
+
+
+def test_escribe_al_pasar_el_intervalo_aunque_el_porcentaje_no_avance() -> None:
+    clock = _FakeMonotonic()
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0, monotonic=clock)
+    throttle.record_write(_progress(downloaded=10, total=100))
+
+    clock.value = 1.0  # pasó exactamente el intervalo
+    assert throttle.should_write(_progress(downloaded=10, total=100)) is True  # 0 % de avance
+
+
+def test_escribe_al_pasar_el_porcentaje_aunque_no_haya_pasado_el_segundo() -> None:
+    """Dispara aunque no haya pasado el segundo: la segunda condición se
+    comprueba de forma independiente de la primera.
+    """
+    clock = _FakeMonotonic()
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0, monotonic=clock)
+    throttle.record_write(_progress(downloaded=10, total=100))  # 10 %
+
+    clock.value = 0.1  # muy por debajo del segundo
+    assert throttle.should_write(_progress(downloaded=16, total=100)) is True  # +6 % >= 5 %
+
+
+def test_bytes_total_desconocido_no_se_cuelga_ni_divide_por_cero() -> None:
+    """`total_bytes` en `None`/`0` cae al criterio de tiempo sin lanzar.
+    Mutación: calcular el porcentaje sin comprobar `not progress.total_bytes`.
+    """
+    clock = _FakeMonotonic()
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0, monotonic=clock)
+    throttle.record_write(_progress(downloaded=None, total=None))
+
+    clock.value = 0.1
+    assert throttle.should_write(_progress(downloaded=None, total=0)) is False
+    clock.value = 1.0
+    assert throttle.should_write(_progress(downloaded=None, total=0)) is True
+
+
+# ---------------------------------------------------------------------------
+# e) La máquina de estados de AcquisitionWorker
+# ---------------------------------------------------------------------------
+
+
+class _ExecResult:
+    def __init__(self, row: Any = None) -> None:
+        self._row = row
+
+    def one_or_none(self) -> Any:
+        return self._row
+
+
+class _RecordingConnection:
+    """Registra cada `execute()` como `(texto_sql, params)`.
+
+    No ejecuta SQL de verdad -- el SQL de este módulo ya está auditado
+    (ver el docstring de `worker.py`); lo único que hace falta aquí es saber
+    *a qué fila/estado* apuntó cada llamada, y el texto de un `text()` de
+    SQLAlchemy ya lo dice sin necesitar un motor de verdad.
+    """
+
+    def __init__(self, *, expired_lease_rows: list[Any] | None = None) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._expired_lease_rows = list(expired_lease_rows or [])
+
+    async def execute(self, stmt: Any, params: dict[str, Any] | None = None) -> _ExecResult:
+        sql_text = str(stmt)
+        self.calls.append((sql_text, dict(params or {})))
+        if "SELECT id, attempts, lease_recoveries" in sql_text:
+            row = self._expired_lease_rows.pop(0) if self._expired_lease_rows else None
+            return _ExecResult(row)
+        return _ExecResult(None)
+
+    def has_call(self, substring: str) -> bool:
+        return any(substring in sql_text for sql_text, _ in self.calls)
+
+
+class _Transaction:
+    def __init__(self, connection: _RecordingConnection) -> None:
+        self._connection = connection
+
+    async def __aenter__(self) -> _RecordingConnection:
+        return self._connection
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+
+class _RecordingEngine:
+    def __init__(self, *, expired_lease_rows: list[Any] | None = None) -> None:
+        self.connection = _RecordingConnection(expired_lease_rows=expired_lease_rows)
+
+    def begin(self) -> _Transaction:
+        return _Transaction(self.connection)
+
+    def connect(self) -> _Transaction:
+        return _Transaction(self.connection)
+
+    def has_call(self, substring: str) -> bool:
+        return self.connection.has_call(substring)
+
+
+class _FakeAudioSource:
+    """Doble de `AudioSource`: sólo implementa `acquire`, que es lo único que
+    `AcquisitionWorker` usa en estas pruebas.
+    """
+
+    def __init__(self, *, error: Exception | None = None, impl: Any = None) -> None:
+        self.acquire_calls = 0
+        self._error = error
+        self._impl = impl
+
+    async def probe(self, video_id: str) -> Any:  # pragma: no cover - no usado aquí
+        raise NotImplementedError
+
+    async def acquire(self, request: Any, on_progress: Any = None) -> AcquiredAudio:
+        self.acquire_calls += 1
+        if self._impl is not None:
+            return await self._impl(request, on_progress)
+        if self._error is not None:
+            raise self._error
+        return AcquiredAudio(file_path=Path("/ruta/que/no/existe"))
+
+
+def _claimed(attempts: int = 0) -> ClaimedJob:
+    return ClaimedJob(id=uuid.uuid4(), track_id=uuid.uuid4(), variant_key="default", attempts=attempts)
+
+
+def _patch_claim_and_input(
+    monkeypatch: pytest.MonkeyPatch,
+    claimed: ClaimedJob,
+    *,
+    is_cancel_requested: Any = False,
+) -> None:
+    monkeypatch.setattr(worker, "_claim_next_job", AsyncMock(return_value=claimed))
+    monkeypatch.setattr(
+        worker,
+        "_load_job_input",
+        AsyncMock(return_value=JobInput(video_id="abc123", expected_duration_ms=180_000)),
+    )
+    monkeypatch.setattr(worker, "_set_phase", AsyncMock())
+    if isinstance(is_cancel_requested, list):
+        monkeypatch.setattr(worker, "_is_cancel_requested", AsyncMock(side_effect=is_cancel_requested))
+    else:
+        monkeypatch.setattr(worker, "_is_cancel_requested", AsyncMock(return_value=is_cancel_requested))
+    monkeypatch.setattr(store, "record_job_event", AsyncMock())
+
+
+@pytest.mark.parametrize("failure_class", list(FailureClass))
+async def test_un_fallo_de_cada_clase_lleva_al_job_al_estado_que_dice_la_disposicion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure_class: FailureClass
+) -> None:
+    """Mutación que esto detecta: que `_finish_failure` ignore la disposición
+    y siempre ejecute `_MARK_FAILED_SQL` (o siempre `_RETRY_AFTER_FAILURE_SQL`),
+    o que la ruta de reintentable/terminal se invierta para alguna clase.
+    """
+    claimed = _claimed(attempts=0)
+    _patch_claim_and_input(monkeypatch, claimed)
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource(error=AudioSourceError("boom", failure_class=failure_class))
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=audio_source,
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    claimed_something = await w.run_once()
+
+    assert claimed_something is True
+    if failure_class in RETRYABLE_FAILURES:
+        assert engine.has_call("state = 'queued'")
+        assert not engine.has_call("state = 'failed'")
+    else:
+        assert engine.has_call("state = 'failed'")
+        assert not engine.has_call("state = 'queued'")
+
+
+async def test_reintentable_sin_cupo_termina_en_failed_en_run_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Igual que el test de `decide_failure_disposition`, pero a través del
+    flujo completo: `attempts=4` con `max_attempts=5` agota el cupo aunque la
+    clase sea reintentable.
+    """
+    claimed = _claimed(attempts=4)
+    _patch_claim_and_input(monkeypatch, claimed)
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource(
+        error=AudioSourceError("boom", failure_class=FailureClass.TRANSIENT)
+    )
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=audio_source,
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    await w.run_once()
+
+    assert engine.has_call("state = 'failed'")
+
+
+async def test_cancelacion_antes_de_adquirir_no_llama_a_acquire(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D-35/ADR-0005 §7.4: si ya estaba cancelado al primer punto de control,
+    ni siquiera se llama a `acquire`. Mutación: comprobar la cancelación
+    después de descargar en vez de antes.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed, is_cancel_requested=True)
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource()
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    assert audio_source.acquire_calls == 0
+    assert engine.has_call("state = 'cancelled'")
+
+
+async def test_cancelacion_despues_de_adquirir_descarta_los_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Segundo punto de control: no cancelado antes de descargar, cancelado
+    después. El job cierra como `cancelled`, nunca como `available`.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed, is_cancel_requested=[False, True])
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource()
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    assert audio_source.acquire_calls == 1
+    assert engine.has_call("state = 'cancelled'")
+    assert not engine.has_call("state = 'available'")
+
+
+async def test_un_job_en_validating_no_se_aborta(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D-03: pasado el segundo punto de control (ya con los bytes en disco),
+    `_finish_success`/la publicación no vuelve a comprobar `cancel_requested`
+    -- los bytes ya descargados benefician a toda la pool.
+
+    Se fuerza con `side_effect` de sólo dos elementos: si el código añadiera
+    una tercera comprobación de cancelación dentro de `_finish_success`, el
+    `AsyncMock` se quedaría sin valores y la prueba fallaría con un error en
+    vez de pasar en silencio. Mutación: añadir una comprobación de
+    `cancel_requested` entre `acquire` y la publicación.
+    """
+    claimed = _claimed()
+    is_cancel_mock = AsyncMock(side_effect=[False, False])
+    monkeypatch.setattr(worker, "_claim_next_job", AsyncMock(return_value=claimed))
+    monkeypatch.setattr(
+        worker,
+        "_load_job_input",
+        AsyncMock(return_value=JobInput(video_id="abc123", expected_duration_ms=180_000)),
+    )
+    monkeypatch.setattr(worker, "_set_phase", AsyncMock())
+    monkeypatch.setattr(worker, "_is_cancel_requested", is_cancel_mock)
+    monkeypatch.setattr(store, "record_job_event", AsyncMock())
+    monkeypatch.setattr(
+        worker,
+        "publish_audio",
+        AsyncMock(return_value=SimpleNamespace(asset_id=uuid.uuid4(), reused_existing_asset=False)),
+    )
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource()
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    assert is_cancel_mock.await_count == 2
+    assert engine.has_call("state = 'available'")
+    assert not engine.has_call("state = 'cancelled'")
+
+
+async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR-0005 §9: el heartbeat renueva mientras la descarga está en curso y
+    se cancela (sin dejar la tarea viva) en cuanto el intento termina.
+    Mutación: no cancelar `heartbeat_task` en el `finally` de
+    `_process_claimed_job`, o no esperarlo tras cancelarlo.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(
+        worker,
+        "publish_audio",
+        AsyncMock(return_value=SimpleNamespace(asset_id=uuid.uuid4(), reused_existing_asset=False)),
+    )
+    renew_mock = AsyncMock()
+    monkeypatch.setattr(worker, "_renew_lease", renew_mock)
+    engine = _RecordingEngine()
+
+    async def _slow_acquire(request: Any, on_progress: Any = None) -> AcquiredAudio:
+        await asyncio.sleep(0.05)
+        return AcquiredAudio(file_path=Path("/ruta/que/no/existe"))
+
+    audio_source = _FakeAudioSource(impl=_slow_acquire)
+    settings = WorkerSettings(heartbeat_interval_seconds=0.01, backoff=_BACKOFF)
+    w = AcquisitionWorker(engine=engine, audio_source=audio_source, settings=settings, tmp_jobs_root=tmp_path)
+
+    tasks_before = asyncio.all_tasks()
+    await w.run_once()
+    tasks_after = asyncio.all_tasks()
+
+    assert renew_mock.await_count >= 1
+    assert tasks_after - tasks_before == set()
+    assert engine.has_call("state = 'available'")

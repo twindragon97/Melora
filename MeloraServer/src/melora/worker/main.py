@@ -1,12 +1,19 @@
 """Bucle principal del worker.
 
-En M1 no hay cola de jobs que reclamar (eso llega con ADR-0005 en
-milestones posteriores): el worker comprueba que su esquema coincide con el
-del código (ADR-0010 §3.3.2) y late en estado ocioso hasta recibir una señal
-de apagado ordenado. Entre latidos ejecuta el mantenimiento periódico: hoy, la
-purga por retención de la auditoría (ADR-0006 §13.5), que corre aquí y no en
-`api` porque `audit_purge_expired_batch` está concedida solo a `melora_worker`
-(ADR-0004 §7.1).
+El worker comprueba que su esquema coincide con el del código (ADR-0010
+§3.3.2) y corre dos bucles concurrentes hasta recibir una señal de apagado
+ordenado:
+
+- El bucle de latido/mantenimiento de M1 (`run_idle_loop`): late en el log y
+  ejecuta la purga por retención de la auditoría (ADR-0006 §13.5), que corre
+  aquí y no en `api` porque `audit_purge_expired_batch` está concedida solo a
+  `melora_worker` (ADR-0004 §7.1).
+- El bucle de adquisición de M13 (`AcquisitionWorker.run_forever`, ADR-0005
+  §9): reclama, descarga y publica jobs de la cola, con su reaper de leases
+  vencidos corriendo dentro.
+
+Los dos comparten el mismo `stop_event` y el mismo `engine`, pero son
+independientes entre sí: ninguno espera al otro para avanzar.
 """
 
 from __future__ import annotations
@@ -20,11 +27,13 @@ from collections.abc import Awaitable, Callable
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
-from melora.platform.config import Settings
+from melora.platform.config import Settings, load_worker_settings
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
+from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +128,10 @@ async def run_idle_loop(
     """
     next_purge_at = monotonic()
     while not stop_event.is_set():
-        logger.info("heartbeat: ocioso (M1 no tiene cola de jobs que reclamar)")
+        # Late aunque la cola de adquisición (M13) corra en su propio bucle,
+        # aparte: este latido es sólo el de mantenimiento de M1 (purga de
+        # auditoría), no un indicador de si hay jobs en curso.
+        logger.info("heartbeat: mantenimiento en marcha")
 
         now = monotonic()
         if now >= next_purge_at:
@@ -133,20 +145,35 @@ async def run_idle_loop(
 
 
 async def run(settings: Settings) -> None:
-    """Comprueba el esquema y entra en el bucle de latido hasta el apagado."""
+    """Comprueba el esquema y corre los dos bucles (latido/purga y
+    adquisición) hasta el apagado.
+    """
     await check_schema_or_raise(settings)
 
     stop_event = asyncio.Event()
     _register_shutdown_handlers(asyncio.get_running_loop(), stop_event)
 
     engine = create_worker_engine(settings)
-    logger.info("Worker listo: sin cola de jobs en M1, late en estado ocioso y purga la auditoría")
+    acquisition_worker = AcquisitionWorker(
+        engine=engine,
+        audio_source=YouTubeMusicAudioSource(),
+        # `load_worker_settings()` lee `heartbeat_interval_seconds` de
+        # `WorkerSettings` (ADR-0005 §9: renovación del *lease* de un job).
+        # No confundir con `settings.worker_heartbeat_interval_seconds` de
+        # abajo (M1: el latido de *log* de `run_idle_loop`) -- nombres
+        # parecidos, ajustes y propósitos distintos.
+        settings=load_worker_settings(),
+    )
+    logger.info("Worker listo: late, purga la auditoría y procesa la cola de adquisición")
     try:
-        await run_idle_loop(
-            stop_event,
-            heartbeat_interval_seconds=settings.worker_heartbeat_interval_seconds,
-            purge_interval_seconds=settings.audit_purge_interval_seconds,
-            purge=functools.partial(purge_expired_entries, engine),
+        await asyncio.gather(
+            run_idle_loop(
+                stop_event,
+                heartbeat_interval_seconds=settings.worker_heartbeat_interval_seconds,
+                purge_interval_seconds=settings.audit_purge_interval_seconds,
+                purge=functools.partial(purge_expired_entries, engine),
+            ),
+            acquisition_worker.run_forever(stop_event),
         )
     finally:
         await engine.dispose()
