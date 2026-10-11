@@ -948,6 +948,7 @@ WORKER_BACKOFF_BASE_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_BASE_SECONDS"
 WORKER_BACKOFF_CAP_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_CAP_SECONDS"
 WORKER_BACKOFF_JITTER_FRACTION_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_JITTER_FRACTION"
 WORKER_RATE_LIMITED_FLOOR_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_RATE_LIMITED_FLOOR_SECONDS"
+WORKER_ACQUIRE_TIMEOUT_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_ACQUIRE_TIMEOUT_SECONDS"
 
 
 def load_worker_settings() -> "WorkerSettings":
@@ -1014,6 +1015,14 @@ def load_worker_settings() -> "WorkerSettings":
                 str(defaults.progress_min_percent_step),
             ),
             minimum=0,
+        ),
+        acquire_timeout_seconds=parse_float_env(
+            WORKER_ACQUIRE_TIMEOUT_SECONDS_ENV,
+            _optional(
+                WORKER_ACQUIRE_TIMEOUT_SECONDS_ENV,
+                str(defaults.acquire_timeout_seconds),
+            ),
+            minimum=1,
         ),
         backoff=WorkerBackoffSettings(
             base_seconds=parse_float_env(

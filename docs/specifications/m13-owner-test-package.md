@@ -1,0 +1,182 @@
+# M13 · Paquete de pruebas del owner
+
+Estado: **pendiente de tu prueba** · Milestone: descarga de una pista
+
+## 0. Qué hace M13, en una frase
+
+Pulsas **Download** en una pista y el servidor **se la descarga de verdad** de
+YouTube Music, la mide, la valida y la guarda en la pool — y tu app te dice la
+verdad sobre lo que ha pasado.
+
+## 1. Antes de empezar: tres cosas que NO verás, y no son fallos
+
+Esto es lo primero porque, si no, lo leerás como un fallo y no lo es.
+
+**1. No podrás escuchar la canción dentro de la app.** La reproducción es M17.
+En M13 la canción se descarga y queda en el servidor; para oírla, el paso 4 de
+abajo te la saca a tu disco y la abres con tu reproductor de siempre.
+
+**2. La pantalla de descargas sigue siendo una simulación.** Es el mock de la
+fase de prototipo, con sus lotes y su barra de progreso que avanza sola. Lo
+decidimos así (D-116): M13 conecta **sólo el botón de una pista**, los lotes son
+M14 y el progreso real es M16. El mock está marcado como simulación en el
+código, pero en pantalla **no se distingue**, así que no te fíes de lo que
+muestre esa pantalla: la verdad está en el paso 3 y 4.
+
+**3. «Retry download» del menú de la pista sigue siendo mock.** Y hay un mensaje
+que te remite a él, así que si te sale «falló antes, usa Retry download», ese
+botón todavía no pide nada al servidor. Es el siguiente cabo que queda.
+
+## 2. Tu parte, paso a paso
+
+### Antes: arrancar el servidor
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+### M13-CLIENTE-1 · El botón Download pide de verdad
+
+Es el que cierra el fallo que **tú encontraste**: antes el toast decía
+«Requested» y detrás no había nadie pidiendo nada.
+
+1. Abre la app y entra en **Library → Catalogue**.
+2. Elige un artista, baja a su discografía, entra en un álbum y abre una pista.
+3. Pulsa **Download**.
+
+**Qué debe pasar.** Según lo que responda el servidor verás **uno** de estos
+mensajes, y no son intercambiables:
+
+| mensaje | qué significa |
+|---|---|
+| `Requested · <título>` | se creó la descarga: es el caso normal |
+| `This track is already downloading` | ya había una en marcha, te uniste a ella |
+| `"<título>" is already on your server` | ya la tenías descargada; **no** se creó nada |
+| `"<título>" failed before. Use "Retry download"...` | a ti ya te falló antes |
+
+**Lo que me interesa que mires:** que el mensaje **corresponda** con la
+situación. Si pulsas Download dos veces seguidas en la misma pista, el segundo
+no debería decir «Requested» otra vez.
+
+### M13-CLIENTE-2 · Elegir una versión a mano también pide de verdad
+
+Era la **segunda mentira**, y la encontramos después de cerrar la primera: al
+elegir una versión en «Needs your pick», la app decía *«Version chosen.
+Downloading now.»* y tampoco pedía nada.
+
+1. Provoca la ventana de elección como en M12 (la pista sembrada a propósito con
+   la duración desviada).
+2. Elige una versión de la lista.
+
+**Qué debe pasar.** El mensaje ya no dice «Downloading now» sin más: dice lo que
+el servidor respondió de verdad, igual que la tabla de arriba.
+
+### M13-SERVIDOR-1 · Ver el fichero que se descargó
+
+Esto es lo que demuestra que la descarga es real y no una animación.
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec worker sh -c "find /data/media/audio -type f -printf '%s bytes  %p\n'"
+```
+
+**Qué debe pasar.** Una línea por canción descargada, con su tamaño. El nombre
+del fichero es el `sha256` de su contenido: así es como la pool deduplica bytes
+idénticos sin mirar títulos (ADR-0004 §3).
+
+Y para ver lo que el servidor **midió** de ese fichero, no lo que le dijeron
+(ejecutado y comprobado, la salida de abajo es real):
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec -T worker sh -c 'F=$(find /data/media/audio -type f | head -1); echo "fichero: $F"; ffprobe -v error -show_entries stream=codec_name,sample_rate,channels -show_entries format=duration,bit_rate,size -of default=nw=1 "$F"'
+```
+
+```
+fichero: /data/media/audio/15/e5/15e5d8a7….webm
+codec_name=opus
+sample_rate=48000
+channels=2
+duration=149.181000
+size=2332762
+bit_rate=125097
+```
+
+Esos valores los mide `ffprobe` sobre el fichero, **no** son lo que declaró
+yt-dlp. Es la diferencia que D-37 exige: la calidad que te enseñe la app algún
+día saldrá de aquí.
+
+> Las comillas **simples** alrededor del `sh -c` importan: en PowerShell las
+> dobles harían que el `$F` y el `$(...)` se interpretaran antes de llegar al
+> contenedor, y el comando fallaría.
+
+### M13-SERVIDOR-2 · Escucharla
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec -T worker sh -c 'cat $(find /data/media/audio -type f | head -1)' > "$env:USERPROFILE\Desktop\prueba-melora.webm"
+```
+
+Te deja `prueba-melora.webm` en el Escritorio. Ábrelo con VLC o con el
+reproductor que uses.
+
+**Qué debe pasar.** Suena la canción, completa y sin cortes. Si suena, M13 está
+hecho: el audio salió de YouTube Music, pasó la validación y está en la pool.
+
+## 2.1 Qué te pido que me digas
+
+1. Si los mensajes del toast **corresponden** con lo que pasa, o si alguno
+   miente.
+2. Si el fichero existe y **suena bien**.
+3. Cualquier cosa que te parezca que la app te está contando y no es verdad —
+   es el fallo que este milestone ha tenido tres veces y lo encontraste tú la
+   primera.
+
+## 3. Mi parte: lo ejecutado
+
+### 3.1 La descarga real, medida de punta a punta
+
+Dentro del contenedor, con yt-dlp y ffprobe reales, el rol del worker y la red:
+
+```
+state = available        bytes_done = 2332762
+sha256 = 15e5d8a78dc0633f6731038aa3dc5408fc8adb87848f32c783f6a0230cc1ad16
+opus · 48000 Hz · 2 canales · 125097 bps · 149181 ms   (todo medido)
+fichero en disco: sí, 2332762 bytes, coincide con la base
+restos en el temporal: 0
+```
+
+Ese `sha256` es el mismo que medí a mano el primer día sobre el fichero
+descargado, y los 149 181 ms son la duración que medí entonces.
+
+### 3.2 Los dos gates: BLOCK los dos, y por qué está bien
+
+**Revisión de código: BLOCK.** Y la auditoría de seguridad, también.
+
+No es mala señal: es la señal de que los gates sirven. Las **1425 pruebas
+estaban verdes y M13 no descargaba nada**.
+
+Nueve defectos reales encontrados, y **los nueve salieron de medir, no de leer**:
+
+| defecto | consecuencia |
+|---|---|
+| la cadena partida entre admisión y worker | **ninguna descarga empezaba nunca** |
+| `bytes_done` siempre 0 en éxito | el historial mentía tras una descarga buena |
+| el temporal no se borraba al terminar bien | fuga de disco permanente |
+| el `rename` cruzaba dispositivos | la publicación atómica fallaba en producción |
+| dos toasts del cliente | afirmaban descargas que nadie pedía |
+| el «Try again» envenenaba el job | el reintento dejaba la pista peor que antes |
+| yt-dlp heredaba la contraseña de la base | ejecuta JavaScript del origen remoto |
+| el `stderr` crudo salía a la base y al cliente | filtraba rutas internas del servidor |
+| el hash bloqueaba el bucle de eventos | una descarga **correcta** acababa envenenada |
+
+### 3.3 Lo que sigue abierto, dicho
+
+- **No hay plazo por intento**: una descarga colgada mantiene el lease vivo y
+  detiene la cola de la instancia. En curso.
+- **La cuota de solicitudes está apagada** en el compose de referencia, así que
+  hoy el único freno es el límite por minuto.
+- **El `fencing` del progreso no tiene prueba**, aunque está implementado.
+- **La equidad entre usuarios es M15**: hasta entonces un usuario puede retrasar
+  a los demás aunque la cuota esté puesta.
+- Y los tres cabos del cliente del apartado 1.

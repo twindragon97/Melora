@@ -358,12 +358,30 @@ class YouTubeMusicAudioSource:
             assert process.stderr is not None
             return await process.stderr.read()
 
-        # Las dos tuberías se leen a la vez: si se agotara primero el stdout
-        # y se leyera stderr después, un yt-dlp que llenara el búfer de
-        # stderr mientras todavía escribe progreso dejaría el subproceso
-        # bloqueado para siempre esperando que alguien lo vaciara.
-        _, stderr_bytes = await asyncio.gather(_read_stdout(), _read_stderr())
-        returncode = await process.wait()
+        try:
+            # Las dos tuberías se leen a la vez: si se agotara primero el
+            # stdout y se leyera stderr después, un yt-dlp que llenara el
+            # búfer de stderr mientras todavía escribe progreso dejaría el
+            # subproceso bloqueado para siempre esperando que alguien lo
+            # vaciara.
+            _, stderr_bytes = await asyncio.gather(_read_stdout(), _read_stderr())
+            returncode = await process.wait()
+        except asyncio.CancelledError:
+            # El plazo global de intento (`worker.py`, m13-download.md §4.6)
+            # cancela esta espera cuando yt-dlp no avanza. Dejar de esperar
+            # no basta: sin matarlo aquí, el subproceso queda huérfano
+            # consumiendo red y CPU -- exactamente lo que ese plazo existe
+            # para evitar. Se espera a que `kill()` surta efecto (`wait()`)
+            # antes de propagar, para no dejarlo zombi a nivel de sistema
+            # operativo tampoco.
+            try:
+                process.kill()
+            except ProcessLookupError:
+                # Ya había terminado por su cuenta justo cuando llegó la
+                # cancelación -- no hay nada que matar, sólo recoger.
+                pass
+            await process.wait()
+            raise
 
         if returncode != 0 or final_path is None:
             stderr_text = stderr_bytes.decode("utf-8", errors="replace")

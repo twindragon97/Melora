@@ -11,6 +11,7 @@ incluido que lo desconocido caiga en `upstream_changed`, nunca en
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -120,6 +121,42 @@ class _FakeProcess:
         return self._stdout_full, self._stderr_data
 
     async def wait(self) -> int:
+        return self.returncode
+
+
+class _HangingStdout:
+    """Nunca produce una línea: el cuelgue real que motiva el plazo global
+    de intento (m13-download.md §4.6) -- un yt-dlp que dejó de escribir
+    progreso sin cerrar su stdout, no uno que lanzó un error."""
+
+    def __aiter__(self) -> "_HangingStdout":
+        return self
+
+    async def __anext__(self) -> bytes:
+        await asyncio.Event().wait()
+        raise AssertionError("no debería llegar aquí")  # pragma: no cover
+
+
+class _KillableHangingProcess:
+    """Como `_FakeProcess`, pero su stdout cuelga y registra si `kill()` se
+    llamó -- lo que usa la prueba del plazo global para comprobar que
+    cancelar `acquire()` también mata al subproceso, no sólo deja de
+    esperarlo (ver el comentario de `except asyncio.CancelledError` en
+    `acquire()`)."""
+
+    def __init__(self) -> None:
+        self.stdout = _HangingStdout()
+        self.stderr = _FakeStderr(b"")
+        self.returncode: int | None = None
+        self.killed = False
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+    async def wait(self) -> int:
+        while self.returncode is None:
+            await asyncio.sleep(0)
         return self.returncode
 
 
@@ -424,6 +461,42 @@ async def test_acquire_crea_el_directorio_de_destino_si_falta(
     await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=destino))
 
     assert destino.is_dir()
+
+
+async def test_acquire_mata_el_subproceso_si_lo_cancela_el_plazo_global(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El plazo global de intento vive en `worker.py` (`asyncio.wait_for`
+    alrededor de esta llamada) y cancela esta corutina cuando yt-dlp no
+    avanza. Lo que este módulo tiene que garantizar es que, al recibir esa
+    cancelación, no deja el subproceso huérfano.
+
+    Mutación que esto detecta: quitar el `except asyncio.CancelledError` de
+    `acquire()` (o vaciarlo de su `process.kill()`) deja `process.killed` en
+    `False` -- la cancelación seguiría propagando sin tocar al hijo, que es
+    exactamente el hueco que `m13-download.md` §4.6 describe.
+    """
+    process = _KillableHangingProcess()
+
+    async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _KillableHangingProcess:
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    task = asyncio.ensure_future(
+        source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+    )
+    # Una sola vuelta del bucle de eventos basta para que `acquire()` cree el
+    # subproceso y se quede esperando en el `gather` de las dos tuberías --
+    # el punto exacto en el que un yt-dlp colgado se queda para siempre.
+    await asyncio.sleep(0)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=2.0)
+
+    assert process.killed is True
 
 
 # --- probe(): gratis, y disponibilidad como respuesta legítima --------------

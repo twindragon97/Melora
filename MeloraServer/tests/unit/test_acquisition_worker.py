@@ -580,6 +580,57 @@ async def test_reintentable_sin_cupo_termina_en_failed_en_run_once(
 
 
 # ---------------------------------------------------------------------------
+# Plazo global por intento (hallazgo de revisión de código, m13-download.md
+# §4.6): un `AudioSource.acquire()` que se cuelga -- nunca lanza, nunca
+# termina -- no puede bloquear el job para siempre: sin plazo, el *heartbeat*
+# sigue renovando el lease mientras el proceso viva, y como el worker procesa
+# un job a la vez, eso detiene la cola entera de la instancia.
+# ---------------------------------------------------------------------------
+
+
+async def test_acquire_colgado_vence_el_plazo_global_y_se_clasifica_transient(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutación que esto detecta: quitar el `asyncio.wait_for` de
+    `_run_attempt` (o dejar de engancharlo a `settings.acquire_timeout_seconds`)
+    hace que `acquire` nunca vuelva -- esta prueba lo nota porque el
+    `asyncio.wait_for` *exterior* (puesto para que un fallo del arreglo no
+    cuelgue la batería entera) agota sus 2 s y el `run_once()` interior nunca
+    llega a reencolar nada.
+    """
+    claimed = _claimed(attempts=0)
+    _patch_claim_and_input(monkeypatch, claimed)
+    engine = _RecordingEngine()
+
+    async def _never_finishes(request: Any, on_progress: Any) -> AcquiredAudio:
+        # Un yt-dlp colgado no lanza ni devuelve nunca -- se simula con una
+        # espera que nada va a despertar salvo la cancelación del plazo.
+        await asyncio.Event().wait()
+        raise AssertionError("no debería llegar aquí")  # pragma: no cover
+
+    audio_source = _FakeAudioSource(impl=_never_finishes)
+    settings = WorkerSettings(
+        max_attempts=5, backoff=_BACKOFF, acquire_timeout_seconds=0.05
+    )
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=audio_source,
+        settings=settings,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    claimed_something = await asyncio.wait_for(w.run_once(), timeout=2.0)
+
+    assert claimed_something is True
+    # Reintentable: un cuelgue puede ser pasajero (igual que el 403
+    # anti-bot) -- si se repite, agota los intentos y acaba terminal por el
+    # camino normal, no por una clase nueva inventada para este caso.
+    assert engine.has_call("state = 'queued'")
+    assert not engine.has_call("state = 'failed'")
+
+
+# ---------------------------------------------------------------------------
 # H-2 (auditoría de seguridad M13): `failure_reason` nunca lleva el texto
 # crudo de un subproceso externo (yt-dlp/ffprobe) -- solo el mensaje de
 # catálogo de la clase. El detalle crudo solo puede verse en el log, a nivel

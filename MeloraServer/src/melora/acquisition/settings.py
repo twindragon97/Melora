@@ -83,4 +83,28 @@ class WorkerSettings:
     progress_min_interval_seconds: float = 1.0
     #: ...o cada 5 puntos porcentuales, lo que ocurra antes.
     progress_min_percent_step: float = 5.0
+    #: Plazo global **por intento** alrededor de `AudioSource.acquire()`
+    #: (hallazgo de revisión de código, `m13-download.md` §4.6 corregido el
+    #: 2026-10-12): `--socket-timeout 30` de `youtube_music_audio.py` es por
+    #: socket, no global, así que un yt-dlp colgado (no un error, un proceso
+    #: que simplemente no avanza) mantenía el job vivo indefinidamente -- el
+    #: *heartbeat* renueva el lease mientras el proceso del worker viva, sin
+    #: mirar si la descarga avanza. Y como `run_forever` procesa **un job a
+    #: la vez**, eso detenía la cola entera de la instancia, no sólo ese job.
+    #:
+    #: 600 s (10 min) de arranque: una canción se baja en segundos, incluso
+    #: contando los reintentos internos de yt-dlp (`--retries 10
+    #: --socket-timeout 30` ya puede gastar varios minutos solo reconectando
+    #: antes de bajar el primer byte), así que un plazo de minutos acota el
+    #: caso peor sin estorbar al caso normal. Al agotarse se clasifica
+    #: `TRANSIENT` (reintentable): un cuelgue puede ser pasajero, y si se
+    #: repite, los reintentos se agotan y el job acaba terminal por el
+    #: camino normal -- igual que el 403 anti-bot (m13-download.md §4.5.1).
+    #:
+    #: Refinamiento futuro, deliberadamente no resuelto aquí: detección de
+    #: estancamiento (sin progreso durante N intervalos ⇒ abortar) es más
+    #: precisa que un plazo fijo -- distingue «lento» de «colgado», cosa que
+    #: un plazo global no hace -- pero añade estado que seguir entre
+    #: heartbeats. Un plazo global ya acota el peor caso, que es lo urgente.
+    acquire_timeout_seconds: float = 600.0
     backoff: WorkerBackoffSettings = field(default_factory=WorkerBackoffSettings)

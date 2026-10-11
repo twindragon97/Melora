@@ -843,11 +843,26 @@ class AcquisitionWorker:
             asyncio.create_task(self._write_progress_without_dying(job_id, progress))
 
         try:
-            acquired = await self._audio_source.acquire(
-                AcquisitionRequest(
-                    video_id=job_input.video_id, destination_dir=destination_dir
+            # Plazo global por intento (hallazgo de revisión de código,
+            # m13-download.md §4.6): `--socket-timeout 30` de
+            # `youtube_music_audio.py` es por socket, no global, así que un
+            # yt-dlp colgado -- no un error, un proceso que simplemente no
+            # avanza -- mantenía el job vivo indefinidamente: el *heartbeat*
+            # renueva el lease mientras el proceso del worker viva, sin mirar
+            # si la descarga avanza. Y como `run_forever` procesa un job a la
+            # vez, eso detiene la cola **entera** de la instancia, no sólo
+            # este job. `asyncio.wait_for` cancela `acquire()` al vencer el
+            # plazo; `youtube_music_audio.py` es quien mata el subproceso al
+            # recibir esa cancelación (ver su comentario), así que aquí no
+            # queda ningún hijo huérfano que cerrar.
+            acquired = await asyncio.wait_for(
+                self._audio_source.acquire(
+                    AcquisitionRequest(
+                        video_id=job_input.video_id, destination_dir=destination_dir
+                    ),
+                    on_progress,
                 ),
-                on_progress,
+                timeout=self._settings.acquire_timeout_seconds,
             )
         except AudioSourceError as exc:
             await self._finish_failure(
@@ -855,6 +870,24 @@ class AcquisitionWorker:
                 attempt_no=attempt_no,
                 failure_class=exc.failure_class,
                 failure_reason=str(exc),
+            )
+            return
+        except TimeoutError:
+            # `TRANSIENT`, no una clase nueva: un cuelgue puede ser pasajero,
+            # y si se repite, los reintentos se agotan y el job acaba
+            # terminal por el camino normal -- igual que el 403 anti-bot
+            # (m13-download.md §4.5.1). El mensaje persistido sale del
+            # catálogo como cualquier otro fallo (`_finish_failure`); éste es
+            # sólo el detalle crudo para el log de depuración.
+            await self._finish_failure(
+                claimed,
+                attempt_no=attempt_no,
+                failure_class=FailureClass.TRANSIENT,
+                failure_reason=(
+                    "la adquisición superó el plazo global del intento "
+                    f"({self._settings.acquire_timeout_seconds:.0f} s) sin "
+                    "terminar; posible cuelgue del proveedor de audio"
+                ),
             )
             return
 

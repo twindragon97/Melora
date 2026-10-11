@@ -409,10 +409,21 @@ indefinidamente.
 > sostuviera. Lo que de verdad hereda el lease es la recuperación tras la
 > **muerte** del worker, que sí está verificada por prueba (ADR-0005 §9).
 >
-> El hueco queda **abierto** y pendiente: hace falta o un plazo global por
-> intento, o detección de estancamiento —sin progreso durante N intervalos ⇒
-> abortar y dejar de renovar el lease—. Hasta entonces, una descarga colgada
-> bloquea la cola de la instancia.
+> **Cerrado el 2026-10-12.** Hay un **plazo global por intento**,
+> `acquire_timeout_seconds`, con 600 s de arranque y configurable. Al vencer se
+> clasifica `TRANSIENT` —reintentable con backoff, y si el cuelgue se repite los
+> intentos se agotan y acaba terminal por el camino normal, igual que el 403
+> anti-bot— y **se mata el subproceso**: un `wait_for` que sólo cancela la
+> corrutina dejaría al hijo huérfano consumiendo red y CPU.
+>
+> Los 600 s no son arbitrarios: yt-dlp puede gastar varios minutos sólo
+> reintentando conexión antes de bajar el primer byte (`--retries 10` con
+> `--socket-timeout 30`), así que un plazo de minutos acota el caso peor sin
+> estorbar al normal, donde una canción tarda segundos.
+>
+> **Lo que sigue abierto** es la **detección de estancamiento** —sin progreso
+> durante N intervalos ⇒ abortar—, que es más precisa: un plazo fijo acota el
+> peor caso pero no distingue «lento» de «colgado». Queda como refinamiento.
 
 **Qué se guarda.** El stream tal y como llega (D-39, D-69). **Sin remux en M13**:
 D-69 lo permite «cuando haga falta», y en M13 no hace falta —nada consume el

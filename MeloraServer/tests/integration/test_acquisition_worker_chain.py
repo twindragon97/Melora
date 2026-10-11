@@ -60,7 +60,7 @@ from melora.acquisition.worker import AcquiredAudio, AcquisitionWorker
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
-from melora.providers.audio_source import AudioSourceError
+from melora.providers.audio_source import AcquisitionProgress, AudioSourceError
 
 pytestmark = pytest.mark.asyncio
 
@@ -1005,3 +1005,93 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
         assert fila["bytes_done"] == 0, f"{origen}: no limpió bytes_done"
         assert fila["bytes_total"] is None, f"{origen}: no limpió bytes_total"
         assert fila["progress_updated_at"] is None, f"{origen}: no limpió progress_updated_at"
+
+
+# ---------------------------------------------------------------------------
+# 6) El fencing de progreso (`_write_progress` / `_UPDATE_PROGRESS_SQL`) lo
+# impone PostgreSQL de verdad, igual que 4.5 ya hace para las transiciones.
+#
+# Medido (encargo de este arreglo): quitando "AND locked_by = :worker_id" de
+# `_UPDATE_PROGRESS_SQL`, la batería de adquisición entera seguía en verde --
+# ninguna prueba ejercitaba este camino contra un fencing real, sólo el de
+# las transiciones (`_finish_success`/`_finish_failure`/`_finish_cancelled`).
+#
+# El criterio que se comprueba aquí es **distinto** del de 4.5 a propósito,
+# y ya está en el código (ver el comentario de `_UPDATE_PROGRESS_SQL` en
+# `worker.py`): `_write_progress` no mira `rowcount` y no aborta nada si da
+# 0 -- una escritura de progreso perdida es inocua, porque el siguiente
+# punto lo escribe quien sí es dueño del job ahora. Lo que no es inocuo, y
+# lo que esta prueba vigila, es que un worker zombi (H-5) no deje sus bytes
+# escritos en la fila de un intento que ya no es suyo.
+# ---------------------------------------------------------------------------
+
+
+async def test_fencing_en_progreso_lo_impone_postgres_de_verdad(
+    test_db_env: Settings,
+) -> None:
+    """`_write_progress` sólo toca la fila si `locked_by`/`state` siguen
+    siendo los del worker que escribe. Se siembra el job `downloading` con
+    `locked_by` de **otro** worker directamente en `melora_ci`, y un worker
+    zombi (`worker_id` distinto) intenta escribir progreso -- PostgreSQL,
+    no un doble, decide si el `UPDATE` encuentra la fila.
+    """
+    locked_by_other = "otro-worker-vivo-progreso"
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection,
+                artist_id,
+                variant_key="fencing-progreso",
+                video_id="video-fencing-progreso",
+            )
+            job_id = uuid.uuid4()
+            await connection.execute(
+                text(
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state, locked_by) "
+                    "VALUES (:id, :track_id, :variant_key, 'downloading', :locked_by)"
+                ),
+                {
+                    "id": job_id,
+                    "track_id": track_id,
+                    "variant_key": "fencing-progreso",
+                    "locked_by": locked_by_other,
+                },
+            )
+    finally:
+        await owner_engine.dispose()
+
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        # `worker_id` deliberadamente distinto del `locked_by` ya sembrado:
+        # este worker zombi cree seguir siendo dueño del job (H-5 -- su
+        # propia corrutina sigue viva), pero el lease ya es de otro.
+        await worker_module._write_progress(
+            worker_engine,
+            job_id=job_id,
+            progress=AcquisitionProgress(
+                downloaded_bytes=999_999,
+                total_bytes=1_000_000,
+                speed_bps=None,
+                eta_s=None,
+            ),
+            clock=lambda: datetime.now(timezone.utc),
+            worker_id="worker-zombi-progreso",
+        )
+    finally:
+        await worker_engine.dispose()
+
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT bytes_done, bytes_total, progress_updated_at, locked_by "
+        "FROM acquisition_job WHERE id = :id",
+        {"id": job_id},
+    )
+    assert filas[0]["locked_by"] == locked_by_other
+    assert filas[0]["bytes_done"] == 0, (
+        "el fencing real de Postgres tiene que impedir la escritura: el "
+        "progreso del worker zombi no puede pisar el de otro intento"
+    )
+    assert filas[0]["bytes_total"] is None
+    assert filas[0]["progress_updated_at"] is None

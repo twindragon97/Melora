@@ -237,6 +237,12 @@ services:
       MELORA_WORKER_MAX_LEASE_RECOVERIES: ${MELORA_WORKER_MAX_LEASE_RECOVERIES:-}
       MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS: ${MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS:-}
       MELORA_WORKER_PROGRESS_MIN_PERCENT_STEP: ${MELORA_WORKER_PROGRESS_MIN_PERCENT_STEP:-}
+      # Plazo global por intento alrededor de AudioSource.acquire() (hallazgo
+      # de revisión de código, m13-download.md §4.6): sin esto, un yt-dlp
+      # colgado detiene la cola entera de la instancia (run_forever procesa
+      # un job a la vez). 600 s de arranque -- ver el docstring de
+      # WorkerSettings.acquire_timeout_seconds para el motivo del valor.
+      MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS: ${MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS:-}
       MELORA_WORKER_BACKOFF_BASE_SECONDS: ${MELORA_WORKER_BACKOFF_BASE_SECONDS:-}
       MELORA_WORKER_BACKOFF_CAP_SECONDS: ${MELORA_WORKER_BACKOFF_CAP_SECONDS:-}
       MELORA_WORKER_BACKOFF_JITTER_FRACTION: ${MELORA_WORKER_BACKOFF_JITTER_FRACTION:-}
