@@ -348,11 +348,25 @@ Toda lista compatible devuelve, junto a `items[]`, un resumen **derivado de los 
 | Estado de la fila | Acciones (si el permiso lo permite) |
 |---|---|
 | `not_available` | `download` |
+| `matching` | `cancel_own_request` *(añadida en M13, ver abajo)* |
 | `queued` | `cancel_own_request`, `reprioritize_own` (y la posición en **su** cola) |
 | `downloading` | `cancel_own_request` (progreso en `download_progress`) |
 | `needs_pick` | `choose_version` |
 | `failed` | `try_again` |
 | `available` | `play`, `add_to_queue`, y las de biblioteca (`like`, `add_to_playlist`…) según `user_state` |
+
+> **`matching` no tenía fila, y M13 (2026-10-11) le dio una.** La revisión de
+> código de M13 encontró que era el único estado donde el cliente y el servidor
+> discrepaban: el cliente ofrecía Cancel por D-35 («un Listener cancela sus
+> propias solicitudes») y el servidor no anunciaba nada, así que el botón
+> aparecía al pulsar Download y desaparecía al siguiente sondeo sin que nada
+> hubiera cambiado de estado.
+>
+> Se resolvió **del lado del servidor** porque se comprobó que la acción
+> funciona de verdad: `matching` se deriva de los estados de job `requested` y
+> `resolving`, los dos en `_UNCLAIMED_JOB_STATES`, y `withdraw_request` los
+> trata igual que `queued`. Es decir, el servidor estaba **escondiendo** una
+> capacidad existente, no protegiendo una inexistente.
 
 - **Los permisos mandan, y se revalidan en cada mutación** (D-05): sin `downloads.request` no aparece `download` **y** el `POST` se rechaza igual con `403` (§4a). `cancel_own_request`, `reprioritize_own` y `try_again` dependen de `downloads.manage.own` (ADR-0005 §12).
 - **Nada administrativo se cuela aquí** (D-45): `available_actions[]` nunca incluye acciones sobre solicitudes ajenas ni expone `requested_by`; la gestión global vive en `/admin/downloads` y en `admin.*`, que son **tipos de respuesta distintos** (§8).

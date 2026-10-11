@@ -76,8 +76,16 @@ User --1:1--> UserSchedulerState   (reloj virtual de equidad, §5)
 
 > **Cambio 2026-09-12 (D-56):** desaparece `priority_effective` como columna derivada de "una función de agregación por elegir". Ya no hay tal función: la prioridad global **no** se agrega desde los solicitantes (eso es justamente lo que el owner rechaza). Se sustituye por `first_eligible_at` (para la regla antiinanición del §5.6) y por el estado de equidad por usuario descrito en §5.
 
-`JobRequester` (tabla `job_requester`): `job_id`, `user_id`, `origin`, `eff_local_rank`, `eff_bulk_created_at`, `eff_bulk_id`, `state` (`active` | `paused` | `cancelled` | `fulfilled`), `requested_at`, `resolved_at`. **Aquí y solo aquí vive la atribución de D-45**, con la retención de D-58 (§14). Único parcial `(job_id, user_id)` con `state IN ('active','paused')`. Representa **el interés global del usuario en ese job**, sea cual sea el número de listas desde las que lo pidió.
+`JobRequester` (tabla `job_requester`): `job_id`, `user_id`, `origin`, `eff_local_rank`, `eff_bulk_created_at`, `eff_bulk_id`, `state` (`active` | `paused` | `cancelled` | ~~`fulfilled`~~, ver la nota de M13 más abajo), `requested_at`, `resolved_at`. **Aquí y solo aquí vive la atribución de D-45**, con la retención de D-58 (§14). Único parcial `(job_id, user_id)` con `state IN ('active','paused')`. Representa **el interés global del usuario en ese job**, sea cual sea el número de listas desde las que lo pidió.
 
+
+> **Cambio 2026-10-11 (M13): `fulfilled` retirado del enum, conservado en el esquema.** `RequesterState.FULFILLED` estaba definido y **nadie lo escribía nunca**: al publicar un job, el solicitante se quedaba `active` para siempre. Eso tenía dos síntomas medidos, los dos de la misma forma —el servidor afirmando algo que no era—: `GET /me/downloads` listaba descargas terminadas de forma indefinida, y `mark_requester_cancelled` «cancelaba» con éxito una descarga ya en la pool.
+>
+> Los dos están tapados filtrando por el estado del **job** (`list_own_downloads` excluye los terminales; `mark_requester_cancelled` excluye `available` —sólo ése: cancelar un `failed` es lo que limpia el «te falló antes» de §5.6). El valor se retiró del enum de dominio en vez de escribirlo, porque escribirlo de verdad exigía repasar las seis consultas que distinguen vivo de cerrado.
+>
+> **El `CHECK` de la migración `0016` conserva `'fulfilled'`**, y es correcto: AT-11 exige que todo valor que el código produce esté en el esquema, nunca lo contrario. Una fila con ese estado no rompería nada —la única conversión al enum filtra antes por `('active','paused')`— y se leería como «no viva» en todas partes.
+>
+> **Y no se cierra desde el worker.** La versión inicial de esta corrección decía que hacía falta la transacción de publicación del worker; la auditoría de M13 lo desmintió: la migración `0016` no le concede ningún privilegio sobre `job_requester` —la atribución es dato privado— y ADR-0003 frontera 7 lo prohíbe. Si algún día se cierra, es desde el lado de la API.
 > **Cambio 2026-09-12 (D-82): `requester_rank` desaparece como columna escribible.** La versión anterior asumía **un rango por `(usuario, job)`**, y con lotes solapados eso deja de ser cierto: la misma pista puede ocupar la posición 3 de una playlist y la 40 de otra, del mismo usuario. El rango pasa a ser **derivado** de las relaciones de lote activas, materializado en la tupla ordenable `effective_rank = (eff_local_rank ASC, eff_bulk_created_at DESC, eff_bulk_id ASC)` y **recalculado**, nunca sobrescrito con un valor del cliente. La derivación está en §16.6. Lo que el cliente escribe al arrastrar es la **posición dentro de un lote**, no el rango global.
 
 `origin` ∈ `play_confirm` (D-09) · `explicit_download` · `download_all` (CAP-058) · `playlist_import` (D-31, única vía masiva automática) · `admin`. Es una etiqueta de procedencia heredada del lote (`BulkDownloadRequest.source_kind`), **nunca una rama de comportamiento** (ADR-0003 frontera 12).
@@ -337,7 +345,14 @@ La cuota de la reserva se evalúa **contando los jobs administrativos en curso**
 | **Activas** | `job_requester.state = 'active'` sobre un job en `requested`, `resolving`, `queued`, `downloading` o `validating` | **Sí** |
 | **En cola** | subconjunto de las activas cuyo job está en `queued` (o `awaiting_pick`/`paused`, que están aparcados) | Sí, son activas |
 | **Diferidas** (D-82, §16.7) | `bulk_download_item.state = 'deferred'`: el lote las registró pero **todavía no existe** su fila `job_requester` | **No.** No hay fila, no hay job y no se ha consumido nada. Se admiten solas al liberarse huecos |
-| **Históricas** | `job_requester.state IN ('fulfilled','cancelled')`, o job terminal | **No.** Descargar mucho a lo largo del tiempo no consume cupo |
+| **Históricas** | `job_requester.state = 'cancelled'`, **o job terminal** | **No.** Descargar mucho a lo largo del tiempo no consume cupo |
+
+> La fila de arriba decía `IN ('fulfilled','cancelled')`. Tras retirar
+> `fulfilled` (nota de M13 en §4), **lo que hace el trabajo es «o job
+> terminal»**, que ya estaba escrito y ya estaba implementado:
+> `count_active_requests` une contra `acquisition_job` y excluye los
+> terminales desde antes de M13. Por eso un solicitante `active` perpetuo
+> sobre una descarga acabada **no consume cupo** — comprobado al auditar.
 
 Comportamiento al alcanzar el límite:
 - Petición individual ⇒ rechazo explícito con motivo y con el número de huecos libres. Nunca un job silencioso, nunca un descarte mudo.
