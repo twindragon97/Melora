@@ -6,10 +6,21 @@
 /// que el recurso compartido de catálogo (`TrackResponse`, M6), así que se
 /// reutiliza en vez de duplicar su parseo.
 ///
-/// `percent`, `speed_bps` y `eta_s` de [DownloadInfoResponse] vienen
-/// **siempre `null`** en M13 (`D-37`): ningún worker escribe deltas todavía.
-/// Pintar el progreso es M16, y hasta entonces este cliente no interpola ni
-/// promedia lo que el servidor no manda.
+/// `speed_bps` y `eta_s` de [DownloadInfoResponse] vienen **siempre `null`**
+/// en M13: ningún worker escribe deltas entre dos lecturas todavía.
+///
+/// `percent` **no**, y la versión anterior de este comentario lo afirmaba mal.
+/// El servidor lo deriva de `bytes_done`/`bytes_total` (`_percent` en
+/// `routes/downloads.py`), y el worker sí llena las dos columnas: medido en la
+/// base tras una descarga real, `bytes_done = bytes_total = 4705534`, o sea
+/// `percent = 100.0`. Lo que es cierto es que **al pedir** llega `null`,
+/// porque un job recién nacido no tiene `bytes_total` todavía -- pero
+/// `GET /me/downloads` sobre un job en marcha puede traer un número real.
+///
+/// Pintar el progreso es M16. Hasta entonces este cliente no interpola ni
+/// promedia, y `applyDownloadResult` borra `downloadProgress` en vez de
+/// apoyarse en que `percent` venga vacío (`D-37`): la regla es no inventar un
+/// progreso, no suponer que el servidor no manda ninguno.
 library;
 
 import '../../domain/track.dart' show Availability;
