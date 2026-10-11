@@ -27,6 +27,18 @@ ver `test_acquisition_withdraw.py`) sugiere que, en una siguiente pasada, este
 SQL debería moverse a `store.py` para mantener la misma separación. No se
 mueve ahora sólo porque la instrucción de esta tarea lo prohíbe explícitamente.
 
+**Revisión M2 (posterior a M13):** esa siguiente pasada ocurrió, pero sólo a
+medias y a propósito. Las tres sentencias que devuelven un job a `queued`
+(`retry_job_after_transient_failure`, `requeue_job_after_lease_expiry`, y
+`store.retry_failed_job` que ya vivía en `store.py`) se movieron/consolidaron
+en `store.py` porque habían divergido en silencio: sólo una de las tres
+limpiaba el progreso (`bytes_done`/`bytes_total`/`progress_updated_at`) del
+intento muerto, y un `GET /me/downloads` enseñaba un porcentaje que mentía
+(D-37). El resto del SQL de este módulo (reclamación, lease, progreso,
+`job_attempt`) se queda aquí -- moverlo era una refactorización más grande,
+fuera del alcance de ese arreglo, y la nota de arriba sigue siendo la
+decisión vigente para esa parte.
+
 ### Por qué la descarga nunca puede ocurrir dentro de la transacción de reclamación
 
 `_claim_next_job` abre su propia transacción (`async with engine.begin()`),
@@ -485,15 +497,6 @@ _MARK_AVAILABLE_SQL = text(
     "WHERE id = :job_id"
 )
 
-_RETRY_AFTER_FAILURE_SQL = text(
-    "UPDATE acquisition_job SET "
-    "  state = 'queued', phase = NULL, attempts = :attempts, "
-    "  next_attempt_at = :next_attempt_at, "
-    "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id"
-)
-
 _MARK_FAILED_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
@@ -509,9 +512,28 @@ _MARK_CANCELLED_SQL = text(
     "WHERE id = :job_id"
 )
 
+#: H1 (revisión de M13): `attempt_no` es el ordinal del historial de
+#: `job_attempt` (su clave, junto con `job_id` -- `ux_job_attempt_no_per_job`,
+#: migración `0016`), y **no** se puede derivar de `acquisition_job.attempts`.
+#: Ese contador es el presupuesto de reintentos (ADR-0005 §8) y
+#: `store.retry_failed_job` lo pone a 0 en cada "Try again" a propósito; un
+#: job `failed` reencolado así ya tiene al menos una fila en `job_attempt`
+#: (la de su intento fallido), así que `attempts + 1` volvía a dar
+#: `attempt_no=1` y chocaba con ella (`UniqueViolationError`), dejando el job
+#: `downloading` con lease hasta que el reaper lo recuperaba para repetir el
+#: mismo choque. Aquí se deriva del propio historial:
+#: `COALESCE(MAX(attempt_no), 0) + 1` sobre las filas de este `job_id`,
+#: calculado e insertado en la misma sentencia para no abrir una ventana
+#: entre leer el máximo y escribirlo.
+_LOCK_JOB_FOR_ATTEMPT_SQL = text(
+    "SELECT id FROM acquisition_job WHERE id = :job_id FOR UPDATE"
+)
+
 _INSERT_JOB_ATTEMPT_SQL = text(
     "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id, source_ref) "
-    "VALUES (:id, :job_id, :attempt_no, :worker_id, :source_ref)"
+    "SELECT :id, :job_id, COALESCE(MAX(attempt_no), 0) + 1, :worker_id, :source_ref "
+    "FROM job_attempt WHERE job_id = :job_id "
+    "RETURNING attempt_no"
 )
 
 _FINISH_JOB_ATTEMPT_SQL = text(
@@ -632,27 +654,45 @@ class AcquisitionWorker:
         except Exception:
             logger.exception(
                 "El job %s falló sin clasificar; se deja al reaper (job_id=%s, "
-                "attempt_no=%d)",
+                "intentos_consumidos_antes_de_este=%d)",
                 claimed.id,
                 claimed.id,
-                claimed.attempts + 1,
+                # No se loguea aquí un `attempt_no` estimado: desde el arreglo
+                # de H1 el ordinal real sale del historial de `job_attempt`
+                # (`COALESCE(MAX(attempt_no), 0) + 1`), no de este contador, y
+                # la excepción puede haber ocurrido antes de que la
+                # transacción que lo calcula llegara a confirmar.
+                claimed.attempts,
             )
             raise
         return True
 
     async def _process_claimed_job(self, claimed: ClaimedJob) -> None:
-        attempt_no = claimed.attempts + 1
+        # El `SELECT ... FOR UPDATE` sobre la propia fila del job, dentro de
+        # la misma transacción que el `INSERT`, es lo que impide que dos
+        # workers concurrentes calculen el mismo `attempt_no` para este
+        # `job_id`: en el camino normal nunca hay dos a la vez (el `UPDATE`
+        # condicional de `_claim_next_job` sólo deja ganar a uno), pero un
+        # worker "zombi" -- lease ya vencido y recuperado por el reaper
+        # mientras su `acquire` seguía en curso en segundo plano -- sí podría
+        # llegar tarde a este punto a la vez que el worker que reclamó
+        # después. El lock de fila serializa a ambos: el segundo en llegar
+        # espera a que el primero confirme su `INSERT` antes de leer
+        # `MAX(attempt_no)`, así que siempre ve la fila ya escrita y nunca
+        # repite el ordinal.
         async with self._engine.begin() as connection:
-            await connection.execute(
-                _INSERT_JOB_ATTEMPT_SQL,
-                {
-                    "id": uuid.uuid4(),
-                    "job_id": claimed.id,
-                    "attempt_no": attempt_no,
-                    "worker_id": self._worker_id,
-                    "source_ref": None,
-                },
-            )
+            await connection.execute(_LOCK_JOB_FOR_ATTEMPT_SQL, {"job_id": claimed.id})
+            attempt_no = (
+                await connection.execute(
+                    _INSERT_JOB_ATTEMPT_SQL,
+                    {
+                        "id": uuid.uuid4(),
+                        "job_id": claimed.id,
+                        "worker_id": self._worker_id,
+                        "source_ref": None,
+                    },
+                )
+            ).scalar_one()
 
         heartbeat_task = asyncio.create_task(self._heartbeat_loop(claimed.id))
         try:
@@ -885,15 +925,13 @@ class AcquisitionWorker:
         )
         async with self._engine.begin() as connection:
             if isinstance(disposition, RetryDisposition):
-                await connection.execute(
-                    _RETRY_AFTER_FAILURE_SQL,
-                    {
-                        "job_id": job_id,
-                        "attempts": disposition.attempts,
-                        "next_attempt_at": now + disposition.next_attempt_delay,
-                        "failure_class": disposition.failure_class.value,
-                        "failure_reason": disposition.failure_reason,
-                    },
+                await store.retry_job_after_transient_failure(
+                    connection,
+                    job_id=job_id,
+                    attempts=disposition.attempts,
+                    next_attempt_at=now + disposition.next_attempt_delay,
+                    failure_class=disposition.failure_class.value,
+                    failure_reason=disposition.failure_reason,
                 )
                 event_kind = "attempt_failed_retry"
                 to_state = JobState.QUEUED
@@ -1061,25 +1099,14 @@ class AcquisitionWorker:
                     disposition.lease_recoveries,
                 )
             else:
-                await connection.execute(
-                    text(
-                        "UPDATE acquisition_job SET "
-                        "  state = 'queued', phase = NULL, attempts = :attempts, "
-                        "  lease_recoveries = :lease_recoveries, "
-                        "  next_attempt_at = :next_attempt_at, "
-                        "  failure_class = :failure_class, "
-                        "  failure_reason = :failure_reason, "
-                        "  locked_by = NULL, lease_expires_at = NULL "
-                        "WHERE id = :job_id"
-                    ),
-                    {
-                        "job_id": job_id,
-                        "attempts": disposition.attempts,
-                        "lease_recoveries": disposition.lease_recoveries,
-                        "next_attempt_at": now + disposition.next_attempt_delay,
-                        "failure_class": FailureClass.TRANSIENT.value,
-                        "failure_reason": "lease vencido; el worker no renovó a tiempo",
-                    },
+                await store.requeue_job_after_lease_expiry(
+                    connection,
+                    job_id=job_id,
+                    attempts=disposition.attempts,
+                    lease_recoveries=disposition.lease_recoveries,
+                    next_attempt_at=now + disposition.next_attempt_delay,
+                    failure_class=FailureClass.TRANSIENT.value,
+                    failure_reason="lease vencido; el worker no renovó a tiempo",
                 )
                 await store.record_job_event(
                     connection,

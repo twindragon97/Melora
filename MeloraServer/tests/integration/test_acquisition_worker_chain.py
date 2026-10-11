@@ -51,15 +51,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from melora.acquisition import worker as worker_module
-from melora.acquisition.models import JobState
-from melora.acquisition.service import AcquisitionService, EnsureOutcome
+from melora.acquisition import store, worker as worker_module
+from melora.acquisition.models import FailureClass, JobState
+from melora.acquisition.service import AcquisitionService, EnsureOutcome, OnFailedPolicy
 from melora.acquisition.settings import AcquisitionSettings, WorkerSettings
 from melora.acquisition.models import RequesterOrigin
 from melora.acquisition.worker import AcquiredAudio, AcquisitionWorker
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from melora.providers.audio_source import AudioSourceError
 
 pytestmark = pytest.mark.asyncio
 
@@ -127,6 +128,32 @@ class _FileWritingAudioSource:
         self.acquire_calls += 1
         if self._delay_seconds:
             await asyncio.sleep(self._delay_seconds)
+        request.destination_dir.mkdir(parents=True, exist_ok=True)
+        file_path = request.destination_dir / f"{request.video_id}.webm"
+        file_path.write_bytes(self._content)
+        return AcquiredAudio(file_path=file_path)
+
+
+class _FailOnceThenWriteAudioSource:
+    """Doble de `AudioSource` para H1: falla con un `failure_class` no
+    reintentable en la primera llamada (el job llega a `failed`) y escribe un
+    fichero de verdad en la segunda (tras el "Try again" explícito).
+    """
+
+    def __init__(self, *, content: bytes, failure_class: FailureClass) -> None:
+        self._content = content
+        self._failure_class = failure_class
+        self.acquire_calls = 0
+
+    async def probe(self, video_id: str) -> Any:  # pragma: no cover - no usado aquí
+        raise NotImplementedError
+
+    async def acquire(self, request: Any, on_progress: Any = None) -> AcquiredAudio:
+        self.acquire_calls += 1
+        if self.acquire_calls == 1:
+            raise AudioSourceError(
+                "video no encontrado", failure_class=self._failure_class
+            )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
         file_path.write_bytes(self._content)
@@ -613,3 +640,249 @@ async def test_cancelacion_en_vuelo_aborta_borra_temporal_y_nunca_queda_availabl
     assert filas[0]["resulting_asset_id"] is None
 
     assert not (tmp_jobs_root / str(job_id)).exists(), "el temporal tiene que borrarse al cancelar"
+
+
+# ---------------------------------------------------------------------------
+# 4) H1 -- el "Try again" tras un fallo no puede chocar con el historial.
+# ---------------------------------------------------------------------------
+
+
+async def test_reintento_explicito_tras_fallo_no_colisiona_el_ordinal_del_intento(
+    test_db_env: Settings, tmp_path: Path
+) -> None:
+    """Reproduce exactamente la secuencia de H1: job -> falla (no reintentable,
+    a `failed` en un solo intento) -> "Try again" explícito
+    (`ensure_playable(on_failed=RETRY)`, que resetea `attempts` a 0 pero deja
+    las filas de `job_attempt` tal cual) -> el worker lo reclama otra vez.
+
+    Antes del arreglo, `attempt_no` salía de `acquisition_job.attempts + 1`:
+    tras el reset a 0, el segundo intento recalculaba `attempt_no=1` -- el
+    mismo que ya existía en `job_attempt` del primer intento -- y
+    `ux_job_attempt_no_per_job` (migración `0016`) lo rechazaba con
+    `UniqueViolationError`, dejando el job varado `downloading`. Esta prueba
+    pasa sin esa excepción (si `run_once()` la propagara, la prueba fallaría
+    aquí mismo) y comprueba además que el historial quedó con el ordinal
+    correcto, no sólo que "no explotó".
+    """
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection, artist_id, variant_key="retry-explicito", video_id="video-retry"
+            )
+    finally:
+        await owner_engine.dispose()
+
+    user_id = await _insert_user(test_db_env, suffix="retry")
+
+    app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    service = AcquisitionService(
+        engine=app_engine, settings=AcquisitionSettings(max_active_requests_per_user=None)
+    )
+    try:
+        ensured = await service.ensure_playable(
+            track_id=track_id,
+            variant_key="retry-explicito",
+            user_id=user_id,
+            origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        )
+        assert ensured.outcome is EnsureOutcome.ACCEPTED
+        job_id = ensured.job_id
+        assert job_id is not None
+
+        media_root = tmp_path / "media"
+        tmp_jobs_root = tmp_path / "jobs"
+        content = os.urandom(256)
+        audio_source = _FailOnceThenWriteAudioSource(
+            content=content, failure_class=FailureClass.NOT_FOUND
+        )
+
+        worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+        acquisition_worker = AcquisitionWorker(
+            engine=worker_engine,
+            audio_source=audio_source,
+            settings=WorkerSettings(),
+            tmp_jobs_root=tmp_jobs_root,
+            run_ffprobe=_fake_ffprobe_runner,
+            media_root=media_root,
+        )
+        try:
+            # --- Primer intento: falla con una clase no reintentable (ADR-0005
+            # §8, `NOT_FOUND` no está en `RETRYABLE_FAILURES`) -> directo a
+            # `failed` en un único intento, sin gastar reintentos de por medio.
+            claimed_first = await acquisition_worker.run_once()
+            assert claimed_first is True
+            assert audio_source.acquire_calls == 1
+
+            filas_tras_fallo = await _owner_rows(
+                test_db_env,
+                "SELECT state, attempts FROM acquisition_job WHERE id = :id",
+                {"id": job_id},
+            )
+            assert filas_tras_fallo[0]["state"] == "failed"
+
+            # --- "Try again": mismo job, `attempts` vuelve a 0 (ADR-0005 §8),
+            # pero `job_attempt` conserva la fila del intento fallido.
+            ensured_retry = await service.ensure_playable(
+                track_id=track_id,
+                variant_key="retry-explicito",
+                user_id=user_id,
+                origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+                on_failed=OnFailedPolicy.RETRY,
+            )
+            assert ensured_retry.outcome is EnsureOutcome.ACCEPTED
+            assert ensured_retry.job_id == job_id
+
+            filas_tras_retry = await _owner_rows(
+                test_db_env,
+                "SELECT state, attempts FROM acquisition_job WHERE id = :id",
+                {"id": job_id},
+            )
+            assert filas_tras_retry[0]["state"] == "queued"
+            assert filas_tras_retry[0]["attempts"] == 0
+
+            # --- Segundo intento: el worker lo reclama otra vez. Punto de la
+            # verdad de H1 -- si `attempt_no` siguiera saliendo de `attempts
+            # + 1` (que acaba de resetearse a 0), esto chocaría con la fila
+            # `attempt_no=1` que ya existe y `run_once()` propagaría la
+            # excepción sin clasificar.
+            claimed_second = await acquisition_worker.run_once()
+            assert claimed_second is True
+            assert audio_source.acquire_calls == 2
+        finally:
+            await worker_engine.dispose()
+    finally:
+        await app_engine.dispose()
+
+    filas_finales = await _owner_rows(
+        test_db_env,
+        "SELECT state FROM acquisition_job WHERE id = :id",
+        {"id": job_id},
+    )
+    assert filas_finales[0]["state"] == "available", (
+        "el segundo intento tenía que publicar la pista -- si se quedó en "
+        "otro estado, algo (no necesariamente H1) rompió el camino feliz"
+    )
+
+    filas_intentos = await _owner_rows(
+        test_db_env,
+        "SELECT attempt_no, error_class FROM job_attempt WHERE job_id = :job_id "
+        "ORDER BY attempt_no",
+        {"job_id": job_id},
+    )
+    assert [fila["attempt_no"] for fila in filas_intentos] == [1, 2], (
+        "el historial tiene que tener exactamente dos intentos, con "
+        "ordinales consecutivos y sin colisión"
+    )
+    assert filas_intentos[0]["error_class"] == "not_found"
+    assert filas_intentos[1]["error_class"] is None
+
+
+# ---------------------------------------------------------------------------
+# 5) M2 -- las tres rutas de reencolado dejan el progreso limpio (D-37).
+# ---------------------------------------------------------------------------
+
+
+async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
+    test_db_env: Settings,
+) -> None:
+    """Antes del arreglo, sólo `store.retry_failed_job` limpiaba
+    `bytes_done`/`bytes_total`/`progress_updated_at`; las otras dos rutas
+    (`store.retry_job_after_transient_failure`, usada por el reintento
+    automático tras un fallo reintentable, y `store.requeue_job_after_lease_expiry`,
+    usada por el reaper) dejaban el progreso del intento muerto en la fila --
+    exactamente el dato que D-37 prohíbe. Se siembra un job "sucio" por cada
+    ruta y se llama a la función de `store.py` directamente contra
+    PostgreSQL real.
+    """
+    dirty_now = datetime.now(timezone.utc)
+
+    async def _seed_dirty_job(
+        connection: AsyncConnection, *, artist_id: uuid.UUID, variant_key: str, state: str
+    ) -> uuid.UUID:
+        track_id = await _insert_track_with_recording(
+            connection,
+            artist_id,
+            variant_key=variant_key,
+            video_id=f"video-{variant_key}",
+        )
+        job_id = uuid.uuid4()
+        await connection.execute(
+            text(
+                "INSERT INTO acquisition_job "
+                "(id, track_id, variant_key, state, bytes_done, bytes_total, "
+                " progress_updated_at) "
+                "VALUES (:id, :track_id, :variant_key, :state, 500, 1000, :now)"
+            ),
+            {
+                "id": job_id,
+                "track_id": track_id,
+                "variant_key": variant_key,
+                "state": state,
+                "now": dirty_now,
+            },
+        )
+        return job_id
+
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            job_failed_id = await _seed_dirty_job(
+                connection, artist_id=artist_id, variant_key="progreso-failed", state="failed"
+            )
+            job_transient_id = await _seed_dirty_job(
+                connection,
+                artist_id=artist_id,
+                variant_key="progreso-transient",
+                state="downloading",
+            )
+            job_lease_id = await _seed_dirty_job(
+                connection, artist_id=artist_id, variant_key="progreso-lease", state="downloading"
+            )
+    finally:
+        await owner_engine.dispose()
+
+    app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with app_engine.begin() as connection:
+            await store.retry_failed_job(connection, job_id=job_failed_id)
+            await store.retry_job_after_transient_failure(
+                connection,
+                job_id=job_transient_id,
+                attempts=1,
+                next_attempt_at=dirty_now + timedelta(seconds=30),
+                failure_class=FailureClass.TRANSIENT.value,
+                failure_reason="corte de red",
+            )
+            await store.requeue_job_after_lease_expiry(
+                connection,
+                job_id=job_lease_id,
+                attempts=1,
+                lease_recoveries=1,
+                next_attempt_at=dirty_now + timedelta(seconds=30),
+                failure_class=FailureClass.TRANSIENT.value,
+                failure_reason="lease vencido; el worker no renovó a tiempo",
+            )
+    finally:
+        await app_engine.dispose()
+
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT id, state, bytes_done, bytes_total, progress_updated_at "
+        "FROM acquisition_job WHERE id IN (:a, :b, :c)",
+        {"a": job_failed_id, "b": job_transient_id, "c": job_lease_id},
+    )
+    por_id = {fila["id"]: fila for fila in filas}
+
+    for job_id, origen in (
+        (job_failed_id, "retry_failed_job"),
+        (job_transient_id, "retry_job_after_transient_failure"),
+        (job_lease_id, "requeue_job_after_lease_expiry"),
+    ):
+        fila = por_id[job_id]
+        assert fila["state"] == "queued", f"{origen}: no reencoló a 'queued'"
+        assert fila["bytes_done"] == 0, f"{origen}: no limpió bytes_done"
+        assert fila["bytes_total"] is None, f"{origen}: no limpió bytes_total"
+        assert fila["progress_updated_at"] is None, f"{origen}: no limpió progress_updated_at"

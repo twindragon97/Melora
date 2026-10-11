@@ -1557,6 +1557,42 @@ la regla del owner es no tocar el comportamiento base sin datos que lo
 justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
 corte --, pero uno solo.
 
+#### D-117 · El `201` frente al `200` deja ver qué descargan los demás (**resuelta el 2026-10-12**)
+
+Hallazgo de la auditoría de seguridad de M13, reportado como **riesgo de diseño
+y no como defecto**, porque ADR-0005 lo autoriza literalmente.
+
+Al pedir una pista que **otro usuario** ya está descargando, la respuesta es
+`200 joined` en vez de `201 created`, y el cuerpo trae el progreso **real** de
+ese job: estado, fase, bytes hechos y totales. Repitiéndolo pista a pista, un
+usuario puede enumerar qué están descargando los demás en ese momento.
+
+El ADR lo dice con estas palabras (§3 paso 5): *«se inserta/reactiva el
+`job_requester` y se devuelve **ese** job con su progreso … esto vale igual si
+hasta ese momento el usuario no veía el job porque solo lo habían pedido
+otros»*. Es la convergencia de D-09: pides una pista que otro ya está bajando y
+ves su progreso **en vez de duplicar la descarga**, que es exactamente el valor
+del diseño.
+
+**Decisión del owner: se acepta y se documenta como residuo conocido.**
+
+Lo que se consideró y por qué no:
+
+- **Devolver siempre `201`** quita la señal más limpia pero **no la fuga**: el
+  cuerpo sigue trayendo el progreso de un job que ya existía, así que un 0 %
+  recién creado y un 47 % heredado siguen siendo distinguibles. Media medida.
+- **Servir el progreso contado desde la adhesión** cierra la fuga de verdad,
+  pero **miente sobre el progreso** —diría 0 % de algo que va al 80 %— y eso
+  choca de frente con D-37, que es la regla que M13 ha defendido en cada pieza.
+
+Atenuantes que sostienen la decisión: enumerar exige pedir pista por pista, lo
+que **deja rastro de atribución** en `job_requester` y **consume cuota** de
+solicitudes activas (D-57). Y el ADR razona sobre un usuario que pide porque
+quiere la pista; quien pide para medir se delata en la misma tabla.
+
+Se revisa si alguna vez hay una instancia con usuarios que no se conozcan entre
+sí, que no es el caso de uso de un servidor doméstico autohospedado.
+
 #### D-116 · Cuánto del cliente se conecta de verdad en M13 (**resuelta el 2026-10-12**)
 
 El cliente arrastra un **mock de descargas de 863 líneas** de la fase de

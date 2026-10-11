@@ -349,11 +349,15 @@ def test_bytes_total_desconocido_no_se_cuelga_ni_divide_por_cero() -> None:
 
 
 class _ExecResult:
-    def __init__(self, row: Any = None) -> None:
+    def __init__(self, row: Any = None, scalar: Any = None) -> None:
         self._row = row
+        self._scalar = scalar
 
     def one_or_none(self) -> Any:
         return self._row
+
+    def scalar_one(self) -> Any:
+        return self._scalar
 
 
 class _RecordingConnection:
@@ -368,6 +372,13 @@ class _RecordingConnection:
     def __init__(self, *, expired_lease_rows: list[Any] | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._expired_lease_rows = list(expired_lease_rows or [])
+        # H1: `_INSERT_JOB_ATTEMPT_SQL` ahora calcula `attempt_no` con un
+        # `RETURNING` sobre `COALESCE(MAX(attempt_no), 0) + 1` -- este doble
+        # no tiene una tabla `job_attempt` de verdad contra la que calcularlo,
+        # así que simula el mismo resultado con un contador local: cada
+        # llamada real a esa sentencia habría insertado una fila más, así que
+        # el ordinal siguiente es sencillamente "cuántas veces se llamó".
+        self._next_attempt_no = 1
 
     async def execute(self, stmt: Any, params: dict[str, Any] | None = None) -> _ExecResult:
         sql_text = str(stmt)
@@ -375,6 +386,10 @@ class _RecordingConnection:
         if "SELECT id, attempts, lease_recoveries" in sql_text:
             row = self._expired_lease_rows.pop(0) if self._expired_lease_rows else None
             return _ExecResult(row)
+        if "INSERT INTO job_attempt" in sql_text:
+            attempt_no = self._next_attempt_no
+            self._next_attempt_no += 1
+            return _ExecResult(scalar=attempt_no)
         return _ExecResult(None)
 
     def has_call(self, substring: str) -> bool:
@@ -457,7 +472,8 @@ async def test_un_fallo_de_cada_clase_lleva_al_job_al_estado_que_dice_la_disposi
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure_class: FailureClass
 ) -> None:
     """Mutación que esto detecta: que `_finish_failure` ignore la disposición
-    y siempre ejecute `_MARK_FAILED_SQL` (o siempre `_RETRY_AFTER_FAILURE_SQL`),
+    y siempre ejecute `_MARK_FAILED_SQL` (o siempre
+    `store.retry_job_after_transient_failure`),
     o que la ruta de reintentable/terminal se invierta para alguna clase.
     """
     claimed = _claimed(attempts=0)

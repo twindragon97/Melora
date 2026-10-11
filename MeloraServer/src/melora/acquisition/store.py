@@ -17,6 +17,7 @@ from __future__ import annotations
 import uuid
 import zlib
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -394,6 +395,23 @@ async def create_job_if_absent(
     return None if row is None else row.id
 
 
+# --- Reencolado de un job a `queued` (M2, revisión posterior a M13) --------
+#
+# Tres rutas devuelven un job a `queued`: el reintento manual de abajo (el
+# "Try again" de ADR-0005 §8), el reintento automático tras un fallo
+# clasificado como reintentable, y el reaper tras un lease vencido todavía
+# por debajo de `max_lease_recoveries`. Vivían repartidas entre este módulo y
+# `worker.py` y dos de las tres no limpiaban el progreso (`bytes_done`,
+# `bytes_total`, `progress_updated_at`) del intento muerto -- D-37 prohíbe
+# exactamente eso: un dato que miente sin parecer roto, aquí un porcentaje de
+# una descarga que ya no corre. Las tres quedan juntas aquí a propósito, para
+# que una futura divergencia se note con sólo leer el fichero.
+#
+# `worker.py` conserva el resto de su SQL (reclamación, lease, progreso,
+# `job_attempt`) por la decisión ya documentada en su docstring de módulo:
+# sólo se mueven aquí las tres sentencias de reencolado, que son las que
+# divergieron.
+
 _RETRY_FAILED_JOB_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'queued', attempts = 0, next_attempt_at = NULL, "
@@ -412,8 +430,94 @@ async def retry_failed_job(connection: AsyncConnection, *, job_id: uuid.UUID) ->
     llama "reencolar", y es correcto porque en ese instante **no** hay ningún
     otro job no terminal para esta variante (si lo hubiera, `find_live_job` lo
     habría encontrado antes y el pipeline nunca llega aquí).
+
+    `attempts = 0` es intencional (ADR-0005 §8): es el presupuesto de
+    reintentos, no el ordinal del historial de `job_attempt`. Ese ordinal
+    (`attempt_no`) no se deriva de este contador -- ver el comentario de
+    `worker._INSERT_JOB_ATTEMPT_SQL` sobre por qué confundir los dos producía
+    `UniqueViolationError` al reintentar un job que ya tenía intentos.
     """
     await connection.execute(_RETRY_FAILED_JOB_SQL, {"job_id": job_id})
+
+
+_RETRY_AFTER_TRANSIENT_FAILURE_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'queued', phase = NULL, attempts = :attempts, "
+    "  next_attempt_at = :next_attempt_at, "
+    "  failure_class = :failure_class, failure_reason = :failure_reason, "
+    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
+    "  locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+
+async def retry_job_after_transient_failure(
+    connection: AsyncConnection,
+    *,
+    job_id: uuid.UUID,
+    attempts: int,
+    next_attempt_at: datetime,
+    failure_class: str,
+    failure_reason: str,
+) -> None:
+    """Reencola tras un fallo que `decide_failure_disposition` (`worker.py`)
+    clasificó como reintentable y con cupo (`RetryDisposition`, ADR-0005 §8).
+
+    A diferencia de `retry_failed_job`, `attempts` **no** se pone a 0: ya
+    trae el valor incrementado que decidió la disposición -- es el mismo
+    contador de presupuesto, que aquí avanza en vez de reiniciarse.
+    """
+    await connection.execute(
+        _RETRY_AFTER_TRANSIENT_FAILURE_SQL,
+        {
+            "job_id": job_id,
+            "attempts": attempts,
+            "next_attempt_at": next_attempt_at,
+            "failure_class": failure_class,
+            "failure_reason": failure_reason,
+        },
+    )
+
+
+_REQUEUE_AFTER_LEASE_EXPIRY_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'queued', phase = NULL, attempts = :attempts, "
+    "  lease_recoveries = :lease_recoveries, "
+    "  next_attempt_at = :next_attempt_at, "
+    "  failure_class = :failure_class, failure_reason = :failure_reason, "
+    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
+    "  locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id"
+)
+
+
+async def requeue_job_after_lease_expiry(
+    connection: AsyncConnection,
+    *,
+    job_id: uuid.UUID,
+    attempts: int,
+    lease_recoveries: int,
+    next_attempt_at: datetime,
+    failure_class: str,
+    failure_reason: str,
+) -> None:
+    """Reencola tras un lease vencido que el reaper recupera (ADR-0005 §9),
+    todavía por debajo de `max_lease_recoveries` (`LeaseRequeueDisposition`).
+
+    Ver `retry_job_after_transient_failure` sobre por qué las tres rutas de
+    reencolado tienen que limpiar el mismo progreso.
+    """
+    await connection.execute(
+        _REQUEUE_AFTER_LEASE_EXPIRY_SQL,
+        {
+            "job_id": job_id,
+            "attempts": attempts,
+            "lease_recoveries": lease_recoveries,
+            "next_attempt_at": next_attempt_at,
+            "failure_class": failure_class,
+            "failure_reason": failure_reason,
+        },
+    )
 
 
 #: Adjuntar o reactivar un solicitante (ADR-0005 §3, paso 5/6). El predicado
