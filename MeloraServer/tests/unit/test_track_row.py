@@ -256,10 +256,11 @@ def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> No
     deliberadamente que no lleva permiso son indistinguibles en tiempo de
     ejecución.
 
-    Mientras `SERVED_ACTIONS` esté vacío nada de esto se puede explotar --
-    ninguna acción se emite--, pero M13 añade `download` y M14 las de bulk, y
-    ese es exactamente el momento en que un olvido se convierte en un botón
-    sin autorización. Esta prueba obliga a que la entrada exista.
+    Mientras `SERVED_ACTIONS` estuvo vacío nada de esto se podía explotar --
+    ninguna acción se emitía--, pero M13 ya añadió `download` y
+    `cancel_own_request` (M14 añadirá las de bulk), y ese es exactamente el
+    momento en que un olvido se convierte en un botón sin autorización. Esta
+    prueba obliga a que la entrada exista.
     """
     sin_decidir = sorted(
         action
@@ -291,6 +292,42 @@ def test_el_conjunto_servible_no_contiene_acciones_que_la_tabla_no_conozca() -> 
     assert track_row.SERVED_ACTIONS <= conocidas, (
         "SERVED_ACTIONS contiene acciones que ninguna fila puede ofrecer: "
         f"{sorted(track_row.SERVED_ACTIONS - conocidas)}"
+    )
+
+
+def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
+    """Ancla el contrato real (el valor por defecto de `SERVED_ACTIONS`), no
+    uno hipotético pasado por parámetro como las pruebas anteriores.
+
+    `POST /me/downloads` y `POST /me/downloads/{job_id}/cancel` ya existen
+    (M13, `routes/downloads.py`), así que `download` y `cancel_own_request`
+    tienen que aparecer de verdad con el permiso adecuado -- sin esto, nada
+    detecta que alguien vuelva a vaciar `SERVED_ACTIONS` por accidente, ya
+    que las pruebas de arriba pasan `served_actions` explícito y nunca
+    ejercitan el valor por defecto.
+
+    `reprioritize_own` (sin endpoint, M14) y `try_again` (sin endpoint propio
+    hoy -- se pide con `on_failed` del mismo `POST /me/downloads`, deuda
+    contra ADR-0011 §92) siguen sin servirse a propósito.
+    """
+    assert available_actions(
+        RowAvailability.NOT_AVAILABLE,
+        permissions=frozenset({Permission.DOWNLOADS_REQUEST}),
+    ) == ("download",)
+
+    assert available_actions(
+        RowAvailability.QUEUED,
+        permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+    ) == ("cancel_own_request",)
+
+    assert available_actions(
+        RowAvailability.DOWNLOADING,
+        permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+    ) == ("cancel_own_request",)
+
+    assert (
+        available_actions(RowAvailability.FAILED, permissions=frozenset(Permission))
+        == ()
     )
 
 

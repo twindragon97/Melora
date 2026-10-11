@@ -117,16 +117,24 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     return RowAvailability.NOT_AVAILABLE
 
 
-#: Acciones que **este servidor puede servir de verdad hoy**. M6 no tiene
-#: ningún `POST` de descarga ni de biblioteca, así que está vacío a
-#: propósito: la tabla de ADR-0011 §10.6 dice que `not_available` ofrece
-#: `download`, pero emitir esa acción cuando el endpoint no existe sería
-#: mentir en el contrato (m6-catalog.md §4, §6.3) y el cliente dibujaría un
-#: botón habilitado sobre nada. M13 añade `"download"` a este conjunto (una
-#: sola línea, el día que `POST /me/downloads` exista); M14 añade las
-#: acciones de bulk. La tabla de abajo (`_ACTIONS_BY_AVAILABILITY`) es el
-#: contrato completo y real; este conjunto es lo único que M6 recorta.
-SERVED_ACTIONS: frozenset[str] = frozenset()
+#: Acciones que **este servidor puede servir de verdad hoy**. La tabla de
+#: ADR-0011 §10.6 (`_ACTIONS_BY_AVAILABILITY`, abajo) es el contrato completo;
+#: este conjunto es el recorte real a lo que ya tiene un `POST` detrás --
+#: emitir una acción sin endpoint sería mentir en el contrato (m6-catalog.md
+#: §4, §6.3) y el cliente dibujaría un botón habilitado sobre nada.
+#:
+#: M13 sirve `"download"` (`POST /me/downloads`, `routes/downloads.py`) y
+#: `"cancel_own_request"` (`POST /me/downloads/{job_id}/cancel`, misma ruta):
+#: ambos endpoints ya existen y están probados de punta a punta. No se añade
+#: `"reprioritize_own"` -- no tiene endpoint, es de M14 (bulk) -- ni
+#: `"try_again"`: se pide con el campo `on_failed` del propio `POST
+#: /me/downloads` (ver el docstring de ese módulo, punto 2), un mecanismo que
+#: ese mismo módulo marca como deuda contra ADR-0011 §92, no un endpoint
+#: dedicado con contrato cerrado -- anunciarlo ahora arriesgaría el mismo
+#: síntoma que esta línea corrige para `download`: un botón que parece activo
+#: y en la práctica no hace lo que promete si el cliente no manda
+#: `on_failed=retry`. M14 añade las acciones de bulk.
+SERVED_ACTIONS: frozenset[str] = frozenset({"download", "cancel_own_request"})
 
 # La tabla íntegra de ADR-0011 §10.6. `matching` no tiene fila en el ADR --a
 # diferencia de los otros seis valores de `RowAvailability`-- así que no
