@@ -53,3 +53,21 @@ Melora aplica routing obligatorio por responsabilidad.
    (`agent-boundaries.md`), los agentes de código van **en secuencia**. Pueden
    solaparse con agentes de investigación o auditoría, que trabajan en otro
    subtree o son read-only.
+
+   **Excepción acotada (2026-10-11): cliente y servidor sí pueden solaparse.**
+   `flutter-client-engineer` y `server-engineer` tienen prohibido tocar el
+   subtree del otro **en su propia definición**, no sólo en el encargo, así que
+   no pueden colisionar en un fichero. Y el único recurso compartido real de
+   esta máquina es la base de pruebas `melora_ci`, que usa la batería del
+   servidor y no `flutter test`.
+
+   Dos matices que hacen que la excepción sea estrecha de verdad:
+
+   - **No se extiende a dos agentes del mismo lado.** Dos sobre
+     `MeloraServer/` se pisan los ficheros *y* se pisan `melora_ci`, que es el
+     caso que la regla original protege.
+   - **No se extiende a `test-verifier`**, que puede escribir en cualquiera de
+     los dos lados y usa `melora_ci`.
+
+   Lo hice primero y lo escribí después, que es el orden equivocado; queda
+   dicho para que el próximo caso tenga la regla antes y no al revés.

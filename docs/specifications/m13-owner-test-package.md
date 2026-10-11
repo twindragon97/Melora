@@ -33,8 +33,16 @@ botón todavía no pide nada al servidor. Es el siguiente cabo que queda.
 
 ```powershell
 cd C:\Users\Joel\Documents\Melora\MeloraServer
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
+
+> **El `--build` no es opcional, y te lo digo porque me pasó a mí.** Sin él,
+> compose reutiliza las imágenes que ya tienes construidas, aunque el código
+> haya cambiado. Y como es el contenedor `api` el que aplica las migraciones al
+> arrancar, una imagen `api` vieja deja la base **sin las tablas nuevas**: el
+> botón Download responde «no encuentro esa pista» y el worker entra en un
+> ciclo de reinicios. Eso es exactamente el fallo que viste, y la causa era mi
+> imagen sin reconstruir, no tu prueba.
 
 ### M13-CLIENTE-1 · El botón Download pide de verdad
 
@@ -131,6 +139,29 @@ hecho: el audio salió de YouTube Music, pasó la validación y está en la pool
 3. Cualquier cosa que te parezca que la app te está contando y no es verdad —
    es el fallo que este milestone ha tenido tres veces y lo encontraste tú la
    primera.
+
+## 2.2 Si algo va mal: el primer comando que conviene mirar
+
+El worker **dice en voz alta** cuando la base no está donde él espera, así que
+no hace falta adivinar:
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer
+docker compose -f docker-compose.yml -f docker-compose.dev.yml logs worker --tail 20
+```
+
+Las dos líneas que buscas, comprobadas en ejecución:
+
+```
+INFO melora.worker.main: Esquema verificado: 0016_acquisition
+INFO melora.worker.main: Worker listo: late, purga la auditoría y procesa la cola
+```
+
+Si en su lugar ves `Esquema de base de datos desalineado` repitiéndose, es el
+caso de arriba: la base no está migrada y el worker **se niega a operar contra
+un esquema que no conoce** (ADR-0010 §3.3.2). Se arregla con el `--build`. Que
+se niegue es deliberado y es lo correcto: un worker que opera a ciegas contra un
+esquema desconocido corrompe datos en vez de dar un error.
 
 ## 3. Mi parte: lo ejecutado
 
