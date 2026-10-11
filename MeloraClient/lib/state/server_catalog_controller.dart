@@ -626,13 +626,32 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     }
   }
 
+  /// El álbum que se está sondeando ahora mismo, o `null` si ninguno. Solo
+  /// para que la pantalla de álbum pueda comprobar, en su propio `dispose`,
+  /// si sigue siendo la dueña del objetivo antes de borrarlo -- es un
+  /// recurso compartido entre pantallas y la que se va no puede borrarlo a
+  /// ciegas si otra ya lo reclamó primero.
+  String? get polledAlbumId => _polledAlbumId;
+
   /// Declara qué álbum debe sondearse mientras tenga filas vivas (ADR-0009
-  /// §1). Lo llama la pantalla de álbum en `initState`/`didUpdateWidget`
-  /// con el álbum que está mirando, y con `null` al salir de ella
-  /// (`dispose`). No dispara ninguna petición por sí sola -- eso lo decide
-  /// `loadAlbum` al terminar, que es quien sabe si lo que acaba de llegar
-  /// todavía tiene algo vivo.
+  /// §1). Lo llama la pantalla de álbum en `initState`/`didUpdateWidget`,
+  /// al reaparecer tras desechar la pantalla que la tapaba
+  /// (`RouteAware.didPopNext`), y con `null` al salir de verdad
+  /// (`dispose`, solo si todavía es la dueña). No dispara ninguna petición
+  /// por sí sola -- eso lo decide `loadAlbum` al terminar, que es quien
+  /// sabe si lo que acaba de llegar todavía tiene algo vivo.
   void setAlbumPollingTarget(String? albumId) {
+    // Una pantalla pidiendo sondeo es la prueba de que hay algo en
+    // primer plano reclamándolo: si `_pollingPaused` seguía en `true` por
+    // una pantalla anterior que se desechó sin que le llegara el
+    // `resumed` que lo habría limpiado (p. ej. justo la que perdió esta
+    // carrera), este objetivo no puede quedarse huérfano de sondeo para
+    // siempre solo porque nadie disparó ese `resumed`. Se comprueba antes
+    // del *early return* de abajo a propósito: también cubre reclamar el
+    // mismo álbum que ya era el objetivo.
+    if (albumId != null && _pollingPaused) {
+      _pollingPaused = false;
+    }
     if (_polledAlbumId == albumId) {
       return;
     }

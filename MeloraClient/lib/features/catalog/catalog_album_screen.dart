@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/routing/catalog_album_route_observer.dart';
 import '../../domain/album.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track_list.dart';
@@ -25,7 +26,7 @@ class CatalogAlbumScreen extends ConsumerStatefulWidget {
 }
 
 class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   // Capturado una vez en `initState`, no releído con `ref.read` dentro de
   // `dispose` (sin precedente en el resto de `features/` para eso): la
   // instancia del notifier no cambia mientras el provider siga vivo, así
@@ -43,12 +44,40 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Hay que (re)suscribirse en cada llamada, no solo la primera vez: es
+    // la forma estándar de `RouteAware` (ver sus propios ejemplos), y
+    // `RouteObserver.subscribe` ya es un no-op si la ruta no ha cambiado
+    // (guarda un `Set`, no vuelve a avisar `didPush`).
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route != null) {
+      catalogAlbumRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant CatalogAlbumScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId) {
       _catalogController.setAlbumPollingTarget(widget.albumId);
       _load();
     }
+  }
+
+  // ADR-0009 §1, defecto "Queued eterno": si esta pantalla sigue montada
+  // debajo de un `push` a otro álbum, ni `build` ni `didChangeDependencies`
+  // vuelven a ejecutarse solo por volver a ser la visible (Flutter cachea
+  // el widget de la página de la ruta y lo reutiliza). `didPopNext` es la
+  // única señal fiable de que ha vuelto: hay que reclamar el objetivo de
+  // sondeo tal como lo haría un `initState`/`didUpdateWidget` propios, y
+  // recargar para que la foto que se ve no sea la del álbum que tapaba a
+  // este (el estado de detalle es compartido por todas las pantallas de
+  // álbum del catálogo).
+  @override
+  void didPopNext() {
+    _catalogController.setAlbumPollingTarget(widget.albumId);
+    _load();
   }
 
   // ADR-0009 §1, regla de higiene 2: Flutter no garantiza que un `Timer`
@@ -70,7 +99,18 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _catalogController.setAlbumPollingTarget(null);
+    catalogAlbumRouteObserver.unsubscribe(this);
+    // El objetivo de sondeo es un recurso **compartido** entre pantallas de
+    // álbum (ADR-0009 §1): esta sólo puede borrarlo si todavía es la dueña.
+    // `didPopNext` se dispara al reaparecer *antes* de que la pantalla que
+    // tapaba a esta llegue a desecharse de verdad (su `dispose` es
+    // asíncrono, al terminar la animación de salida) -- sin esta guarda, ese
+    // `dispose` tardío pisaría con `null` el objetivo que la pantalla
+    // reaparecida ya había reclamado, resucitando el mismo "Queued" eterno
+    // que esto corrige.
+    if (_catalogController.polledAlbumId == widget.albumId) {
+      _catalogController.setAlbumPollingTarget(null);
+    }
     super.dispose();
   }
 

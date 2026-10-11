@@ -5,6 +5,7 @@
 /// completas por encima del shell (`m0-client-architecture.md` §10).
 library;
 
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/onboarding/connect_screen.dart';
@@ -31,6 +32,7 @@ import '../../features/library/library_index_screens.dart';
 import '../../features/onboarding/splash_screen.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/shell/mobile_shell.dart';
+import 'catalog_album_route_observer.dart';
 import 'routes.dart';
 
 /// Construye las cuatro rutas de detalle (`album/:id`, `artist/:id`,
@@ -153,6 +155,11 @@ GoRouter buildMobileRouter() {
             ],
           ),
           StatefulShellBranch(
+            // `CatalogAlbumScreen` es la única pantalla de esta rama (de
+            // hecho, de toda la app) que necesita saber cuándo vuelve a ser
+            // la visible tras desechar la que la tapaba (ADR-0009 §1): de
+            // ahí el `RouteObserver`, que ninguna otra rama necesita.
+            observers: <NavigatorObserver>[catalogAlbumRouteObserver],
             routes: <RouteBase>[
               GoRoute(
                 path: Routes.library,
