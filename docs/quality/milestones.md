@@ -1260,6 +1260,11 @@ encontraron tres bloqueantes más, y esta entrada queda sin APROBADO a
 propósito: esa palabra es suya y le toca darla sobre lo que hay ahora, no sobre
 lo que había entonces.
 
+Cierre medido: **1465 passed, 3 skipped** en el servidor y **713** en el
+cliente, migración `0016` aplicada, y siete descargas reales verificadas de
+punta a punta desde la app — con su `sha256` comprobado contra el fichero
+extraído a Windows.
+
 ### Los gates: pasados dos veces
 
 | | Primera vuelta | Tras los arreglos |
