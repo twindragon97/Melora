@@ -1,0 +1,480 @@
+"""`acquisition/publication.py`: parseo de `ffprobe`, validación y orquestación.
+
+`ffprobe` no está instalado en este host (solo en la imagen del worker,
+según la nota del encargo), así que ninguna prueba de aquí ejecuta el
+binario real: `run_ffprobe` se sustituye siempre por un doble que devuelve
+texto ya canónico. Lo que importa probar -- y lo que de verdad arriesga
+guardar un dato falso -- es el parseo y la validación (forma de los
+streams, duración); la escritura en base de datos se comprueba con un
+`AsyncConnection` doble (mismo patrón que `test_acquisition_withdraw.py`),
+nunca contra PostgreSQL real -- eso es integración, encargo aparte.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from melora.acquisition.models import FailureClass
+from melora.acquisition.publication import (
+    AudioValidationError,
+    PublishedAudioAsset,
+    _count_stream_lines,
+    _derive_container,
+    _destination_path,
+    _parse_metadata,
+    _sha256_of_file,
+    _storage_ref,
+    _validate_duration,
+    _validate_stream_shape,
+    probe_audio,
+    publish_audio,
+)
+
+# ---------------------------------------------------------------------------
+# Fixture de metadatos: el fichero "bueno" medido por el encargo (opus/webm).
+# ---------------------------------------------------------------------------
+
+_GOOD_METADATA_JSON = json.dumps(
+    {
+        "streams": [{"codec_name": "opus", "sample_rate": "48000", "channels": 2}],
+        "format": {"format_name": "matroska,webm", "duration": "149.181000", "bit_rate": "125097"},
+    }
+)
+
+
+def _good_probed_audio():
+    return _parse_metadata(_GOOD_METADATA_JSON)
+
+
+# ---------------------------------------------------------------------------
+# _count_stream_lines
+# ---------------------------------------------------------------------------
+
+
+def test_count_stream_lines_cuenta_lineas_no_vacias():
+    assert _count_stream_lines("0\n") == 1
+    assert _count_stream_lines("") == 0
+    assert _count_stream_lines("0\n1\n") == 2
+    assert _count_stream_lines("\n\n") == 0
+
+
+# ---------------------------------------------------------------------------
+# _parse_metadata
+# ---------------------------------------------------------------------------
+
+
+def test_parse_metadata_fichero_bueno_opus_webm():
+    probed = _good_probed_audio()
+    assert probed.codec == "opus"
+    assert probed.sample_rate_hz == 48000
+    assert probed.channels == 2
+    assert probed.bitrate_bps == 125097
+    assert probed.duration_ms_measured == 149181
+    assert probed.format_name_raw == "matroska,webm"
+
+
+def test_parse_metadata_json_invalido():
+    with pytest.raises(AudioValidationError):
+        _parse_metadata("esto no es json")
+
+
+def test_parse_metadata_sin_streams():
+    payload = json.dumps({"streams": [], "format": {"duration": "1", "bit_rate": "1", "format_name": "x"}})
+    with pytest.raises(AudioValidationError):
+        _parse_metadata(payload)
+
+
+def test_parse_metadata_bit_rate_na_no_se_inventa_un_numero():
+    """El caso real medido: ffprobe da `"N/A"` cuando no sabe el bitrate.
+    Convertirlo en 0 sería un dato falso (D-37); se rechaza en su lugar.
+    """
+    payload = json.dumps(
+        {
+            "streams": [{"codec_name": "opus", "sample_rate": "48000", "channels": 2}],
+            "format": {"format_name": "matroska,webm", "duration": "149.18", "bit_rate": "N/A"},
+        }
+    )
+    with pytest.raises(AudioValidationError):
+        _parse_metadata(payload)
+
+
+def test_parse_metadata_campo_ausente():
+    payload = json.dumps(
+        {
+            "streams": [{"codec_name": "opus", "sample_rate": "48000", "channels": 2}],
+            "format": {"format_name": "matroska,webm", "duration": "149.18"},
+        }
+    )
+    with pytest.raises(AudioValidationError):
+        _parse_metadata(payload)
+
+
+# ---------------------------------------------------------------------------
+# _validate_stream_shape
+# ---------------------------------------------------------------------------
+
+
+def test_validate_stream_shape_acepta_un_audio_cero_video():
+    _validate_stream_shape(video_stream_count=0, audio_stream_count=1)
+
+
+def test_validate_stream_shape_rechaza_video_pegado():
+    """El caso medido: un `.mp4` con un stream de vídeo pegado. El bitrate
+    de formato (106 379) sería un dato falso si se aceptara este fichero.
+    """
+    with pytest.raises(AudioValidationError):
+        _validate_stream_shape(video_stream_count=1, audio_stream_count=1)
+
+
+@pytest.mark.parametrize("audio_count", [0, 2])
+def test_validate_stream_shape_rechaza_distinto_de_un_audio(audio_count):
+    with pytest.raises(AudioValidationError):
+        _validate_stream_shape(video_stream_count=0, audio_stream_count=audio_count)
+
+
+# ---------------------------------------------------------------------------
+# _validate_duration
+# ---------------------------------------------------------------------------
+
+
+def test_validate_duration_dentro_de_tolerancia_no_lanza():
+    _validate_duration(measured_ms=149181, expected_ms=149000, tolerance_ms=15000)
+
+
+def test_validate_duration_fuera_de_tolerancia_lanza():
+    with pytest.raises(AudioValidationError):
+        _validate_duration(measured_ms=149181, expected_ms=100000, tolerance_ms=15000)
+
+
+def test_validate_duration_en_el_limite_exacto_no_lanza():
+    # delta == tolerancia: "hasta aquí se permite" (matching/settings.py).
+    _validate_duration(measured_ms=115000, expected_ms=100000, tolerance_ms=15000)
+
+
+# ---------------------------------------------------------------------------
+# _derive_container
+# ---------------------------------------------------------------------------
+
+
+def test_derive_container_usa_la_extension_del_fichero(tmp_path: Path):
+    assert _derive_container(tmp_path / "abc.webm") == "webm"
+    assert _derive_container(tmp_path / "abc.WEBM") == "webm"
+    assert _derive_container(tmp_path / "abc.m4a") == "m4a"
+
+
+def test_derive_container_sin_extension_lanza(tmp_path: Path):
+    with pytest.raises(ValueError):
+        _derive_container(tmp_path / "sin_extension")
+
+
+# ---------------------------------------------------------------------------
+# _destination_path / _storage_ref
+# ---------------------------------------------------------------------------
+
+
+def test_destination_path_sigue_el_layout_de_adr_0004():
+    content_sha256 = "ab" + "cd" + "e" * 60
+    destination = _destination_path(Path("/data/media/audio"), content_sha256, "webm")
+    assert destination == Path("/data/media/audio/ab/cd") / f"{content_sha256}.webm"
+
+
+def test_storage_ref_es_relativo_y_no_lleva_barra_inicial():
+    content_sha256 = "ab" + "cd" + "e" * 60
+    storage_ref = _storage_ref(content_sha256, "webm")
+    assert storage_ref == f"audio/ab/cd/{content_sha256}.webm"
+    assert not storage_ref.startswith("/")
+
+
+# ---------------------------------------------------------------------------
+# _sha256_of_file
+# ---------------------------------------------------------------------------
+
+
+def test_sha256_of_file_coincide_con_hashlib(tmp_path: Path):
+    payload = b"contenido de prueba, no es audio de verdad"
+    file_path = tmp_path / "fichero.bin"
+    file_path.write_bytes(payload)
+
+    assert _sha256_of_file(file_path) == hashlib.sha256(payload).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# probe_audio: orquesta las llamadas a ffprobe (dobladas)
+# ---------------------------------------------------------------------------
+
+
+def _fake_runner(responses_by_select_streams: dict[str | None, tuple[int, bytes, bytes]]):
+    """Un doble de `FfprobeRunner`: decide qué responder mirando el valor
+    que sigue a `-select_streams` en el argv (o `None` para la llamada de
+    metadatos, que usa `a:0`, no `v` ni `a` a secas).
+    """
+
+    calls: list[list[str]] = []
+
+    async def runner(argv):
+        calls.append(list(argv))
+        if "-select_streams" in argv:
+            idx = argv.index("-select_streams")
+            flag = argv[idx + 1]
+        else:
+            flag = None
+        key = "v" if flag == "v" else "a" if flag == "a" else None
+        return responses_by_select_streams[key]
+
+    runner.calls = calls  # type: ignore[attr-defined]
+    return runner
+
+
+@pytest.mark.asyncio
+async def test_probe_audio_camino_feliz_hace_las_tres_llamadas_en_orden(tmp_path: Path):
+    file_path = tmp_path / "pista.webm"
+    file_path.write_bytes(b"x")
+
+    runner = _fake_runner(
+        {
+            "v": (0, b"", b""),
+            "a": (0, b"0\n", b""),
+            None: (0, _GOOD_METADATA_JSON.encode("utf-8"), b""),
+        }
+    )
+
+    probed = await probe_audio(file_path, run_ffprobe=runner)
+
+    assert probed.codec == "opus"
+    assert probed.bitrate_bps == 125097
+    # Tres llamadas, en el orden: vídeo, audio, metadatos.
+    assert len(runner.calls) == 3
+    assert runner.calls[0][runner.calls[0].index("-select_streams") + 1] == "v"
+    assert runner.calls[1][runner.calls[1].index("-select_streams") + 1] == "a"
+    assert runner.calls[2][runner.calls[2].index("-select_streams") + 1] == "a:0"
+
+
+@pytest.mark.asyncio
+async def test_probe_audio_con_video_pegado_no_pide_metadatos(tmp_path: Path):
+    """Corta en dos llamadas: si la forma ya es inválida, pedir metadatos
+    sería un subproceso de más para un resultado que se descarta igual.
+    """
+    file_path = tmp_path / "pista.mp4"
+    file_path.write_bytes(b"x")
+
+    runner = _fake_runner(
+        {
+            "v": (0, b"0\n", b""),
+            "a": (0, b"0\n", b""),
+            None: (0, _GOOD_METADATA_JSON.encode("utf-8"), b""),
+        }
+    )
+
+    with pytest.raises(AudioValidationError):
+        await probe_audio(file_path, run_ffprobe=runner)
+
+    assert len(runner.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_probe_audio_ffprobe_con_codigo_de_salida_distinto_de_cero(tmp_path: Path):
+    file_path = tmp_path / "pista.webm"
+    file_path.write_bytes(b"x")
+
+    async def runner(argv):
+        return (1, b"", b"Invalid data found when processing input")
+
+    with pytest.raises(AudioValidationError):
+        await probe_audio(file_path, run_ffprobe=runner)
+
+
+# ---------------------------------------------------------------------------
+# publish_audio: orquestación completa con una conexión doblada.
+# ---------------------------------------------------------------------------
+
+
+def _good_runner():
+    return _fake_runner(
+        {
+            "v": (0, b"", b""),
+            "a": (0, b"0\n", b""),
+            None: (0, _GOOD_METADATA_JSON.encode("utf-8"), b""),
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_publish_audio_camino_feliz_renombra_antes_de_escribir_en_bd(tmp_path: Path):
+    downloaded_file = tmp_path / "tmp_job" / "abc123.webm"
+    downloaded_file.parent.mkdir(parents=True)
+    payload = b"contenido de audio simulado"
+    downloaded_file.write_bytes(payload)
+
+    media_root = tmp_path / "media" / "audio"
+    track_id = uuid.uuid4()
+    new_asset_id = uuid.uuid4()
+
+    connection = AsyncMock()
+    connection.scalar = AsyncMock(return_value=new_asset_id)
+    connection.execute = AsyncMock()
+
+    result = await publish_audio(
+        connection,
+        track_id=track_id,
+        downloaded_file=downloaded_file,
+        expected_duration_ms=149000,
+        source_kind="youtube_music",
+        source_ref="dQw4w9WgXcQ",
+        acquired_by_source_id=None,
+        media_root=media_root,
+        run_ffprobe=_good_runner(),
+    )
+
+    expected_sha256 = hashlib.sha256(payload).hexdigest()
+    expected_destination = media_root / expected_sha256[0:2] / expected_sha256[2:4] / f"{expected_sha256}.webm"
+
+    # Paso 4 (rename) sí ocurrió, y el temporal ya no está: eso solo se
+    # puede comprobar si de verdad pasó antes de que la función devolviera.
+    assert not downloaded_file.exists()
+    assert expected_destination.read_bytes() == payload
+
+    assert isinstance(result, PublishedAudioAsset)
+    assert result.asset_id == new_asset_id
+    assert result.reused_existing_asset is False
+    assert result.content_sha256 == expected_sha256
+    assert result.storage_ref == f"audio/{expected_sha256[0:2]}/{expected_sha256[2:4]}/{expected_sha256}.webm"
+
+    # El INSERT de audio_asset llevó los metadatos medidos, no inventados.
+    insert_args = connection.scalar.call_args_list[0]
+    params = insert_args.args[1]
+    assert params["codec"] == "opus"
+    assert params["bitrate_bps"] == 125097
+    assert params["sample_rate_hz"] == 48000
+    assert params["channels"] == 2
+    assert params["container"] == "webm"
+    assert params["content_sha256"] == expected_sha256
+
+    # track_asset se enlazó al asset recién creado.
+    track_asset_args = connection.execute.call_args_list[0]
+    track_asset_params = track_asset_args.args[1]
+    assert track_asset_params["track_id"] == track_id
+    assert track_asset_params["asset_id"] == new_asset_id
+    assert track_asset_params["is_primary"] is True
+
+
+@pytest.mark.asyncio
+async def test_publish_audio_falla_validacion_sin_tocar_disco_ni_bd(tmp_path: Path):
+    """Si la medición no pasa, no se publica nada (orden del encargo): ni
+    `rename`, ni `INSERT`. El temporal queda donde estaba.
+    """
+    downloaded_file = tmp_path / "tmp_job" / "abc123.mp4"
+    downloaded_file.parent.mkdir(parents=True)
+    downloaded_file.write_bytes(b"contenido con video pegado")
+
+    connection = AsyncMock()
+    connection.scalar = AsyncMock()
+    connection.execute = AsyncMock()
+
+    runner = _fake_runner(
+        {
+            "v": (0, b"0\n", b""),  # hay un stream de vídeo: forma inválida
+            "a": (0, b"0\n", b""),
+            None: (0, _GOOD_METADATA_JSON.encode("utf-8"), b""),
+        }
+    )
+
+    with pytest.raises(AudioValidationError) as excinfo:
+        await publish_audio(
+            connection,
+            track_id=uuid.uuid4(),
+            downloaded_file=downloaded_file,
+            expected_duration_ms=149000,
+            source_kind="youtube_music",
+            source_ref="dQw4w9WgXcQ",
+            acquired_by_source_id=None,
+            media_root=tmp_path / "media" / "audio",
+            run_ffprobe=runner,
+        )
+
+    assert excinfo.value.failure_class is FailureClass.VALIDATION
+    assert downloaded_file.exists()
+    connection.scalar.assert_not_called()
+    connection.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_publish_audio_duplicado_de_bytes_reutiliza_el_asset_existente(tmp_path: Path):
+    """El `INSERT ... ON CONFLICT DO NOTHING` no devuelve fila: otra
+    publicación (de este job o de otro, antes o en carrera) ya tiene esta
+    `content_sha256`. Se reutiliza su id en vez de duplicar o fallar.
+    """
+    downloaded_file = tmp_path / "tmp_job" / "abc123.webm"
+    downloaded_file.parent.mkdir(parents=True)
+    payload = b"bytes que ya existian en la pool"
+    downloaded_file.write_bytes(payload)
+
+    media_root = tmp_path / "media" / "audio"
+    existing_asset_id = uuid.uuid4()
+
+    connection = AsyncMock()
+    # Primera llamada a scalar: el INSERT, sin fila (conflicto). Segunda: el
+    # SELECT por hash, que sí encuentra la fila existente.
+    connection.scalar = AsyncMock(side_effect=[None, existing_asset_id])
+    connection.execute = AsyncMock()
+
+    result = await publish_audio(
+        connection,
+        track_id=uuid.uuid4(),
+        downloaded_file=downloaded_file,
+        expected_duration_ms=149000,
+        source_kind="youtube_music",
+        source_ref="dQw4w9WgXcQ",
+        acquired_by_source_id=None,
+        media_root=media_root,
+        run_ffprobe=_good_runner(),
+    )
+
+    assert result.asset_id == existing_asset_id
+    assert result.reused_existing_asset is True
+    # El enlace sigue haciéndose, con el asset reutilizado.
+    track_asset_params = connection.execute.call_args_list[0].args[1]
+    assert track_asset_params["asset_id"] == existing_asset_id
+
+
+@pytest.mark.asyncio
+async def test_publish_audio_destino_ya_existente_no_es_error(tmp_path: Path):
+    """El caso del encargo: otro job ya dejó el fichero final con los mismos
+    bytes. `os.replace` lo sustituye sin lanzar -- sobrescribir con bytes
+    idénticos no cambia nada observable.
+    """
+    downloaded_file = tmp_path / "tmp_job" / "abc123.webm"
+    downloaded_file.parent.mkdir(parents=True)
+    payload = b"bytes duplicados"
+    downloaded_file.write_bytes(payload)
+
+    expected_sha256 = hashlib.sha256(payload).hexdigest()
+    media_root = tmp_path / "media" / "audio"
+    existing_destination = media_root / expected_sha256[0:2] / expected_sha256[2:4] / f"{expected_sha256}.webm"
+    existing_destination.parent.mkdir(parents=True)
+    existing_destination.write_bytes(payload)
+
+    connection = AsyncMock()
+    connection.scalar = AsyncMock(return_value=uuid.uuid4())
+    connection.execute = AsyncMock()
+
+    result = await publish_audio(
+        connection,
+        track_id=uuid.uuid4(),
+        downloaded_file=downloaded_file,
+        expected_duration_ms=149000,
+        source_kind="youtube_music",
+        source_ref="dQw4w9WgXcQ",
+        acquired_by_source_id=None,
+        media_root=media_root,
+        run_ffprobe=_good_runner(),
+    )
+
+    assert existing_destination.read_bytes() == payload
+    assert not downloaded_file.exists()
+    assert result.content_sha256 == expected_sha256
