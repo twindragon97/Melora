@@ -11,11 +11,14 @@ import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -483,4 +486,201 @@ void main() {
       );
     });
   });
+
+  group(
+    'applyDownloadResult (M13, hallazgo del owner): la fila refleja lo que '
+    'el servidor ya dijo, sin volver a preguntar nada',
+    () {
+      Future<ProviderContainer> loadedAlbum() async {
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required String baseUrl, required String albumId}) async =>
+              AlbumDetailSuccess(buildAlbumDetailResponse()),
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+        await container
+            .read(serverCatalogControllerProvider.notifier)
+            .loadAlbum('album-1');
+        return container;
+      }
+
+      TrackListItem rowOf(ProviderContainer container) => container
+          .read(serverCatalogControllerProvider)
+          .albumDetailTrackList!
+          .items
+          .single;
+
+      test('el álbum arranca con la fila en notAvailable (control)', () async {
+        final ProviderContainer container = await loadedAlbum();
+        expect(rowOf(container).availability, Availability.notAvailable);
+      });
+
+      test('created: la fila pasa a lo que diga download.state (queued)', () async {
+        final ProviderContainer container = await loadedAlbum();
+
+        container
+            .read(serverCatalogControllerProvider.notifier)
+            .applyDownloadResult(
+              'track-1',
+              const RequestDownloadResponse(
+                result: DownloadResult.created,
+                download: DownloadInfoResponse(
+                  jobId: 'job-1',
+                  trackId: 'track-1',
+                  state: 'queued',
+                  bytesDone: null,
+                  bytesTotal: null,
+                  percent: null,
+                  speedBps: null,
+                  etaS: null,
+                ),
+              ),
+            );
+
+        final TrackListItem row = rowOf(container);
+        expect(row.availability, Availability.queued);
+        expect(
+          row.downloadProgress,
+          isNull,
+          reason: 'D-37: sin percent/speed/eta reales no se finge una barra',
+        );
+        expect(row.availableActions, contains(TrackAction.cancelDownload));
+        expect(row.availableActions, contains(TrackAction.reprioritise));
+      });
+
+      test('joined: ya había un job en marcha -> downloading', () async {
+        final ProviderContainer container = await loadedAlbum();
+
+        container
+            .read(serverCatalogControllerProvider.notifier)
+            .applyDownloadResult(
+              'track-1',
+              const RequestDownloadResponse(
+                result: DownloadResult.joined,
+                download: DownloadInfoResponse(
+                  jobId: 'job-1',
+                  trackId: 'track-1',
+                  state: 'downloading',
+                  bytesDone: null,
+                  bytesTotal: null,
+                  percent: null,
+                  speedBps: null,
+                  etaS: null,
+                ),
+              ),
+            );
+
+        final TrackListItem row = rowOf(container);
+        expect(row.availability, Availability.downloading);
+        expect(row.availableActions, contains(TrackAction.cancelDownload));
+        expect(
+          row.availableActions,
+          isNot(contains(TrackAction.reprioritise)),
+          reason: 'downloading no ofrece reprioritise, solo queued',
+        );
+      });
+
+      test(
+        'already_in_pool: "On your server" -- el servidor dice que ya la tiene',
+        () async {
+          final ProviderContainer container = await loadedAlbum();
+
+          container
+              .read(serverCatalogControllerProvider.notifier)
+              .applyDownloadResult(
+                'track-1',
+                const RequestDownloadResponse(
+                  result: DownloadResult.alreadyInPool,
+                  track: TrackResponse(
+                    id: 'track-1',
+                    title: 'Test Track',
+                    artists: <TrackArtistResponse>[],
+                    album: TrackAlbumRefResponse(
+                      albumId: 'album-1',
+                      title: 'Test Album',
+                      artwork: null,
+                    ),
+                    durationMs: 200000,
+                    isrc: null,
+                    variant: TrackVariantResponse(
+                      versionType: 'original',
+                      explicitness: 'clean',
+                      versionLabel: null,
+                      remasterYear: null,
+                      isOfficialAudio: true,
+                    ),
+                    variantKey: 'variant-key-1',
+                    availability: SharedTrackAvailability.available,
+                    artwork: null,
+                  ),
+                ),
+              );
+
+          final TrackListItem row = rowOf(container);
+          expect(row.availability, Availability.available);
+          expect(row.availableActions, contains(TrackAction.play));
+        },
+      );
+
+      test(
+        'previous_failure_skipped: dice que falló, no finge un reintento',
+        () async {
+          final ProviderContainer container = await loadedAlbum();
+
+          container
+              .read(serverCatalogControllerProvider.notifier)
+              .applyDownloadResult(
+                'track-1',
+                const RequestDownloadResponse(
+                  result: DownloadResult.previousFailureSkipped,
+                  download: DownloadInfoResponse(
+                    jobId: 'job-1',
+                    trackId: 'track-1',
+                    state: 'failed',
+                    bytesDone: null,
+                    bytesTotal: null,
+                    percent: null,
+                    speedBps: null,
+                    etaS: null,
+                  ),
+                ),
+              );
+
+          final TrackListItem row = rowOf(container);
+          expect(row.availability, Availability.failed);
+          expect(row.availableActions, contains(TrackAction.retryDownload));
+          expect(
+            row.availableActions,
+            isNot(contains(TrackAction.choosePick)),
+            reason: '`failed` solo ofrece retryDownload, nunca choosePick',
+          );
+        },
+      );
+
+      test('pista que no está en el álbum cargado: no hace nada', () async {
+        final ProviderContainer container = await loadedAlbum();
+
+        container
+            .read(serverCatalogControllerProvider.notifier)
+            .applyDownloadResult(
+              'track-que-no-esta-en-este-album',
+              const RequestDownloadResponse(
+                result: DownloadResult.created,
+                download: DownloadInfoResponse(
+                  jobId: 'job-9',
+                  trackId: 'track-que-no-esta-en-este-album',
+                  state: 'queued',
+                  bytesDone: null,
+                  bytesTotal: null,
+                  percent: null,
+                  speedBps: null,
+                  etaS: null,
+                ),
+              ),
+            );
+
+        expect(rowOf(container).availability, Availability.notAvailable);
+      });
+    },
+  );
 }

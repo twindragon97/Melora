@@ -18,12 +18,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/catalog_repository.dart';
 import '../data/api/catalog_responses.dart';
 import '../data/api/catalog_result.dart';
+import '../data/api/downloads_responses.dart';
 import '../domain/album.dart';
 import '../domain/artist.dart';
 import '../domain/artwork.dart';
 import '../domain/session.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../domain/user.dart';
 import 'session_controller.dart';
 
 /// `limit` por defecto de `GET /api/v1/artists` (M6 §4: 50 por defecto, 200
@@ -582,6 +584,59 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           albumDetailError: code,
         );
     }
+  }
+
+  /// Pinta en la fila de [trackId] el estado que acaba de devolver
+  /// `POST /me/downloads`, sin volver a pedir nada (hallazgo del owner,
+  /// M13): la respuesta ya trae el estado del job, así que la fila puede
+  /// reflejarlo de inmediato en vez de quedarse en `notAvailable` mientras
+  /// el toast dice otra cosa.
+  ///
+  /// Esto **no** es progreso en vivo -- eso es M16, con polling -- sino la
+  /// foto del instante en que se pidió: la fila se queda así hasta que la
+  /// pantalla se recargue. Por eso `downloadProgress` se borra explícitamente
+  /// en vez de reusar el de la fila anterior: `percent`/`speed_bps`/`eta_s`
+  /// llegan siempre `null` en M13 (`D-37`), y pintar una barra sin dato real
+  /// sería fingir un progreso que nadie midió. (`TrackListItem.copyWith` no
+  /// sirve aquí: su patrón `campo ?? this.campo` no puede expresar "borra
+  /// esto", así que la fila se reconstruye entera en vez de partir de la
+  /// anterior.)
+  ///
+  /// Si no hay álbum cargado o [trackId] no es una de sus filas, no hace
+  /// nada: la pista se pudo pedir desde una pantalla que no es esta (un
+  /// bulk de M14, u otro álbum que ya no está en memoria).
+  void applyDownloadResult(String trackId, RequestDownloadResponse response) {
+    final TrackList? list = state.albumDetailTrackList;
+    if (list == null) {
+      return;
+    }
+    final int index = list.items.indexWhere(
+      (TrackListItem item) => item.track.id == trackId,
+    );
+    if (index == -1) {
+      return;
+    }
+
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    final TrackListItem current = list.items[index];
+    final TrackListItem provisional = TrackListItem(
+      track: current.track,
+      artwork: current.artwork,
+      availability: response.rowAvailability,
+      downloadProgress: null,
+      playbackState: current.playbackState,
+      duration: current.duration,
+      availableActions: current.availableActions,
+    );
+    final TrackListItem updated = provisional.copyWith(
+      availableActions: trackActionsFor(provisional, permissions),
+    );
+
+    final List<TrackListItem> items = List<TrackListItem>.of(list.items);
+    items[index] = updated;
+    state = state.copyWith(albumDetailTrackList: list.copyWith(items: items));
   }
 }
 

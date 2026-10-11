@@ -110,6 +110,7 @@ void main() {
         'download': <String, dynamic>{
           'job_id': 'job-1',
           'track_id': 'track-1',
+          'state': 'downloading',
           'bytes_done': null,
           'bytes_total': null,
           'percent': null,
@@ -130,6 +131,7 @@ void main() {
         'download': <String, dynamic>{
           'job_id': 'job-2',
           'track_id': 'track-1',
+          'state': 'queued',
           'bytes_done': null,
           'bytes_total': null,
           'percent': null,
@@ -151,6 +153,7 @@ void main() {
           'download': <String, dynamic>{
             'job_id': 'job-3',
             'track_id': 'track-1',
+            'state': 'failed',
             'bytes_done': null,
             'bytes_total': null,
             'percent': null,
@@ -172,6 +175,7 @@ void main() {
           'download': <String, dynamic>{
             'job_id': 'job-1',
             'track_id': 'track-superviviente',
+            'state': 'downloading',
             'bytes_done': null,
             'bytes_total': null,
             'percent': null,
@@ -193,6 +197,7 @@ void main() {
         'download': <String, dynamic>{
           'job_id': 'job-4',
           'track_id': 'track-1',
+          'state': 'downloading',
           'bytes_done': 1000,
           'bytes_total': 2000,
           'percent': 50.0,
@@ -287,6 +292,7 @@ void main() {
           <String, dynamic>{
             'job_id': 'job-1',
             'track_id': 'track-1',
+            'state': 'downloading',
             'bytes_done': null,
             'bytes_total': null,
             'percent': null,

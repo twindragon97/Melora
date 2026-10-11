@@ -187,6 +187,7 @@ void main() {
             download: DownloadInfoResponse(
               jobId: 'job-1',
               trackId: 'track-1',
+              state: 'queued',
               bytesDone: null,
               bytesTotal: null,
               percent: null,
@@ -252,6 +253,7 @@ void main() {
             download: DownloadInfoResponse(
               jobId: 'job-1',
               trackId: 'track-1',
+              state: 'downloading',
               bytesDone: null,
               bytesTotal: null,
               percent: null,
@@ -287,6 +289,7 @@ void main() {
             download: DownloadInfoResponse(
               jobId: 'job-1',
               trackId: 'track-1',
+              state: 'failed',
               bytesDone: null,
               bytesTotal: null,
               percent: null,

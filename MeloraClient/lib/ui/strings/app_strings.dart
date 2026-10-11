@@ -1184,8 +1184,14 @@ abstract final class AppStrings {
   /// retirado, mismo texto que [needsPickNotAllowed].
   static const String downloadNotAllowed = needsPickNotAllowed;
 
+  // `404`: el servidor no reconoce ese `track_id` ahora mismo. No es lo
+  // mismo que decir que la pista "ya no está" -- eso afirmaría un pasado
+  // (existió y desapareció) que el cliente no conoce; el 404 solo dice que
+  // este servidor no la reconoce (el hallazgo del owner: lo vio con tablas
+  // que faltaban en el servidor, y el texto anterior le hizo pensar que la
+  // pista había desaparecido).
   static const String downloadTrackNotFound =
-      "Melora couldn't find that track on this server anymore.";
+      "This server doesn't recognize that track.";
   static const String downloadIdentityNotConfirmed =
       "This track's identity isn't confirmed yet. Try again in a moment.";
   static const String downloadRequestInvalid =

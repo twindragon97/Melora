@@ -36,6 +36,7 @@ import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
+import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -828,6 +829,13 @@ Future<void> requestRealDownload(
 
   switch (result) {
     case RequestDownloadSuccess(:final response):
+      // El toast decía la verdad y la fila no (hallazgo del owner, M13): la
+      // respuesta ya trae el estado del job, así que la fila se actualiza
+      // con lo mismo que el toast acaba de anunciar, sin volver a pedir
+      // nada (`ServerCatalogController.applyDownloadResult`).
+      ref
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult(trackId, response);
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
       toast.show(_downloadErrorMessageFor(code));

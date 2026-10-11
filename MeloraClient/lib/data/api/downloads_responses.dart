@@ -12,7 +12,30 @@
 /// promedia lo que el servidor no manda.
 library;
 
+import '../../domain/track.dart' show Availability;
 import 'catalog_responses.dart' show TrackResponse;
+
+/// Mapea `download.state` (ADR-0005 §2) a la `Availability` que le toca
+/// pintar a la fila, con el mismo agrupamiento que usa el propio servidor
+/// para proyectar su fila (`interfaces/http/track_row.py`, `OwnJobPhase`):
+/// `requested`/`resolving` -> `matching`, `queued`/`paused` -> `queued`,
+/// `downloading`/`validating` -> `downloading`. `awaiting_pick` es un pick
+/// de **fuente** (D-70) que ningún camino de M13 produce todavía, pero se
+/// traduce a `needsPick` igualmente para no dejar un valor del contrato sin
+/// destino. Un `state` que este cliente no reconoce cae en `matching`: es
+/// la lectura conservadora de "hay un job en marcha, fase desconocida" --
+/// nunca `notAvailable`, que borraría de la vista una solicitud que el
+/// servidor sí aceptó.
+Availability availabilityFromJobState(String state) => switch (state) {
+  'requested' || 'resolving' => Availability.matching,
+  'awaiting_pick' => Availability.needsPick,
+  'queued' || 'paused' => Availability.queued,
+  'downloading' || 'validating' => Availability.downloading,
+  'available' => Availability.available,
+  'failed' => Availability.failed,
+  'cancelled' => Availability.notAvailable,
+  _ => Availability.matching,
+};
 
 /// Las cuatro formas en que puede terminar pedir una descarga. Cerrado a
 /// propósito: un valor que este cliente no reconoce no tiene un significado
@@ -50,6 +73,7 @@ class DownloadInfoResponse {
   const DownloadInfoResponse({
     required this.jobId,
     required this.trackId,
+    required this.state,
     required this.bytesDone,
     required this.bytesTotal,
     required this.percent,
@@ -64,6 +88,11 @@ class DownloadInfoResponse {
       // (ADR-0011): este campo es el `track_id` **vigente**, que puede no
       // coincidir con el que se mandó en la petición.
       trackId: _requireString(json, 'track_id', 'DownloadInfoResponse'),
+      // `JobState` del job (ADR-0005 §2), siempre presente
+      // (`routes/downloads.py _download_body`): es lo que permite pintar la
+      // fila con el estado real sin volver a preguntar nada (hallazgo del
+      // owner, M13).
+      state: _requireString(json, 'state', 'DownloadInfoResponse'),
       bytesDone: _optionalInt(json['bytes_done']),
       bytesTotal: _optionalInt(json['bytes_total']),
       percent: _optionalDouble(json['percent']),
@@ -74,6 +103,7 @@ class DownloadInfoResponse {
 
   final String jobId;
   final String trackId;
+  final String state;
   final int? bytesDone;
   final int? bytesTotal;
   final double? percent;
@@ -113,6 +143,26 @@ class RequestDownloadResponse {
 
   /// Presente en los otros tres casos.
   final DownloadInfoResponse? download;
+
+  /// La `Availability` que la fila de esta pista debe pintar **en el
+  /// instante en que el servidor respondió**, sin pedir nada más (hallazgo
+  /// del owner, M13): antes de esto la fila se quedaba en `notAvailable`
+  /// aunque el `download` ya confirmara lo contrario.
+  ///
+  /// `alreadyInPool` no trae `download` (solo `track`), así que es el único
+  /// caso que no pasa por [availabilityFromJobState]. Los otros tres
+  /// siempre traen `download` según el contrato; si llegara sin él (que no
+  /// debería), `matching` es la misma lectura conservadora que usa
+  /// [availabilityFromJobState] para un `state` desconocido.
+  Availability get rowAvailability {
+    if (result == DownloadResult.alreadyInPool) {
+      return Availability.available;
+    }
+    final DownloadInfoResponse? info = download;
+    return info == null
+        ? Availability.matching
+        : availabilityFromJobState(info.state);
+  }
 }
 
 /// Cuerpo `200` de `POST /me/downloads/{job_id}/cancel`.
