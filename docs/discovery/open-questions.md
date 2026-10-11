@@ -1619,6 +1619,40 @@ sólo estaba el mock. Lo encontró el owner.
 respuesta del catálogo y el `Track` del dominio **lo descartaba**. Sin él no se
 puede pedir una descarga, porque es parte de la clave de convergencia
 `(track_id, variant_key)` (ADR-0001 §8). Entra en el dominio con esta pieza.
+#### D-118 · La sincronización de estados de descarga no convence al owner (**abierta** desde el 2026-10-12, no bloqueante)
+
+Dicho por el owner al aprobar M13: *«quiero mejorar la sincronización
+cliente/servidor de los estados de descarga de las pistas; el calibrar los
+tiempos me sirve ahora pero no estoy del todo satisfecho del cómo se hace»*.
+
+**No es una duda, es una dirección.** Y apunta a algo que el proyecto ya tenía
+decidido: **ADR-0009 §1 eligió SSE como transporte principal y dejó el sondeo
+como *modo degradado obligatorio***. Hoy el degradado es el único modo, porque
+el canal es M19 y todavía no existe. O sea: la insatisfacción no es con una
+implementación mal hecha, es con estar usando a tiempo completo lo que el ADR
+diseñó como plan B.
+
+**Lo que se vio en M13 y respalda la queja**, todo medido:
+
+- La cadencia se eligió sin saber cuánto tarda una descarga. Resultó que **el
+  sondeo era más lento que el hecho que observaba** (10 s frente a 4,7-8,2 s),
+  así que el estado `downloading` no se veía nunca. Calibrado a 2→4→8→10, pero
+  calibrar es ajustar un número, no cambiar el mecanismo.
+- El cliente pide **el álbum entero** para enterarse de que una fila cambió, y
+  cada petición cuesta cuatro consultas en el servidor.
+- Hubo que inventar un reloj lógico de secuencia para que una respuesta en
+  vuelo no pisara una escritura posterior — complejidad que un canal de eventos
+  no necesita.
+- Y dos defectos de M13 existieron **sólo** por el sondeo: dos cadenas
+  programadas a la vez (B2) y el objetivo de sondeo muerto al volver atrás (M1).
+
+**Dónde se resuelve.** M19 según el plan, que sustituye el sondeo por SSE. Lo
+que esta entrada añade es que **el owner lo quiere antes de lo que el orden
+actual sugiere**, y que la decisión de cuándo es suya.
+
+**Lo que NO hay que hacer entre tanto:** seguir afinando números del sondeo
+como si fueran la solución. El ADR ya dice que no lo son.
+
 
 #### D-115 · Alcance de M13, y dónde cae el corte (**resuelta el 2026-10-10**)
 

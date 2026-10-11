@@ -68,6 +68,12 @@ Rechazada: la complejidad de servidor es la de SSE, la de cliente es mayor, y la
 
 **Modo degradado no opcional:** el cliente debe funcionar entero sin el canal. Si el stream falla tres veces consecutivas o el entorno lo bufferiza, MeloraClient pasa a sondear los endpoints de resincronización de ADR-0011 (`/me/state`, `/me/downloads`, `/me/picks`, **`/me/bulk-downloads` y el `GET` de la lista visible**) con un intervalo configurable (arranque: 10 s en pantallas dependientes de descarga, 60 s en el resto) y lo indica en la UI solo si degrada una expectativa visible. Ninguna función del producto puede depender exclusivamente del canal.
 
+> **Y calibrar no es arreglar (D-118, 2026-10-12).** El owner dejó dicho al
+> aprobar M13 que la sincronización de estados «no le convence del todo»
+> aunque los números ya estén ajustados. Tiene razón y este ADR lo anticipaba:
+> el sondeo es el **modo degradado**, y hoy es el único modo porque el canal es
+> M19. Lo que sigue no es afinar más el intervalo.
+>
 > **Calibración medida (2026-10-11, M13).** Los 10 s eran un valor de arranque
 > y §13 los dejaba «a calibrar con una instancia real». Ya hay instancia y ya
 > hay medida: **cinco descargas reales de punta a punta tardaron 4,7 · 6,6 ·
