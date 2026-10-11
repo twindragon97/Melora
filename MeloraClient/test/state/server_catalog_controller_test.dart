@@ -979,8 +979,10 @@ void main() {
       expect(rowOf(container).availability, Availability.queued);
       expect(
         scheduler.delays,
-        <Duration>[kAlbumPollInterval],
-        reason: 'ADR-0009 §1: arranque en 10 s en pantallas de descarga',
+        <Duration>[kAlbumPollRampUp.first],
+        reason:
+            'ADR-0009 §1 + calibración M14: el primer sondeo usa el '
+            'escalón rápido de la rampa, no el tope de 10 s directamente',
       );
 
       await scheduler.fireOldest();
@@ -1179,6 +1181,82 @@ void main() {
         // El tick nuevo sí es el vivo, y sí consulta al servidor.
         await scheduler.fireOldest();
         expect(calls, 2);
+      },
+    );
+
+    test(
+      'el primer sondeo llega antes del intervalo de régimen (calibración '
+      'M14: las cinco descargas de punta a punta del owner contra un '
+      'servidor real tardaron entre 4,7 s y 8,2 s, todas por debajo de los '
+      '10 s de ADR-0009 §1)',
+      () async {
+        final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availability: Availability.queued),
+              ),
+          albumPollScheduler: scheduler.call,
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        controller.setAlbumPollingTarget('album-1');
+        await controller.loadAlbum('album-1');
+
+        expect(
+          scheduler.delays.single,
+          lessThan(kAlbumPollInterval),
+          reason:
+              'con un intervalo fijo de 10 s la descarga entera (4,7-8,2 s '
+              'medidos) terminaba antes de que el sondeo preguntara ni una '
+              'vez: la fila saltaba de "Queued" directa a su duración '
+              'final sin pasar por "Downloading"',
+        );
+      },
+    );
+
+    test(
+      'la cadencia sube por la rampa hasta el tope de 10 s y se queda ahí '
+      '-- no sigue rápida para siempre (un álbum largo, p. ej. "The '
+      'Scarecrow" de ~11 min, no puede recibir un sondeo cada 2 s todo el '
+      'tiempo)',
+      () async {
+        final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availability: Availability.queued),
+              ),
+          albumPollScheduler: scheduler.call,
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        controller.setAlbumPollingTarget('album-1');
+        await controller.loadAlbum('album-1');
+
+        final List<Duration> observed = <Duration>[scheduler.delays.single];
+        for (int i = 0; i < kAlbumPollRampUp.length + 1; i++) {
+          await scheduler.fireOldest();
+          observed.add(scheduler.delays.single);
+        }
+
+        expect(
+          observed,
+          <Duration>[...kAlbumPollRampUp, kAlbumPollInterval, kAlbumPollInterval],
+          reason:
+              'agotada la rampa, converge al tope de ADR-0009 §1 (10 s) y '
+              'se queda ahí -- dos ticks seguidos en el tope, no uno solo, '
+              'para que una rampa que solo llegara a 10 s una vez y '
+              'volviera a bajar también falle aquí',
+        );
       },
     );
   });
