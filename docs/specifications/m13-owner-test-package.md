@@ -1,6 +1,6 @@
 # M13 · Paquete de pruebas del owner
 
-Estado: **pendiente de tu APROBADO** · Milestone: descarga de una pista
+Estado: **APROBADO el 2026-10-12** · Milestone: descarga de una pista
 
 Reescrito el 2026-10-11 después de pasarlo yo entero, y **actualizado tras los
 gates**. La versión anterior te pedía comprobar cosas que no se podían

@@ -1249,16 +1249,23 @@ proveedor, no se escribe de memoria.
 - **D-114 abierta** (no bloqueante): el orden de las palabras en la consulta
   decide si la grabación correcta aparece. No se toca sin corpus (D-60).
 
-## M13 — Descarga de una pista · **pendiente del APROBADO final**
+## M13 — Descarga de una pista · **APROBADO el 2026-10-12**
 
 Pulsas Download y el servidor se la descarga de verdad de YouTube Music, la
 mide, la valida y la guarda en la pool — y la app dice la verdad sobre lo que
 ha pasado, en el mensaje **y** en la fila.
 
 El owner aprobó **sus pruebas manuales el 2026-10-11**. Después los gates
-encontraron tres bloqueantes más, y esta entrada queda sin APROBADO a
-propósito: esa palabra es suya y le toca darla sobre lo que hay ahora, no sobre
-lo que había entonces.
+encontraron tres bloqueantes más, así que se le pidió el APROBADO **otra vez**,
+sobre el código de ahora y no sobre el que había probado. Lo dio el
+**2026-10-12**, tras volver a pasar el paquete con el estado limpio.
+
+Entre una cosa y otra encontró algo más, y la causa resultó ser un número que
+nadie había calibrado: **el sondeo preguntaba cada 10 s y las descargas duran
+4,7-8,2 s**, así que el estado `downloading` no se veía nunca quedándose en la
+pantalla. ADR-0009 dejaba ese intervalo «a calibrar con una instancia real» y
+hasta M13 no había descargas reales que medir. La cadencia arranca ahora en 2 s
+y sube hasta el tope del ADR.
 
 Cierre medido: **1465 passed, 3 skipped** en el servidor y **713** en el
 cliente, migración `0016` aplicada, y siete descargas reales verificadas de
