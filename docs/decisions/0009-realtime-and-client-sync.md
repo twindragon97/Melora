@@ -68,6 +68,21 @@ Rechazada: la complejidad de servidor es la de SSE, la de cliente es mayor, y la
 
 **Modo degradado no opcional:** el cliente debe funcionar entero sin el canal. Si el stream falla tres veces consecutivas o el entorno lo bufferiza, MeloraClient pasa a sondear los endpoints de resincronización de ADR-0011 (`/me/state`, `/me/downloads`, `/me/picks`, **`/me/bulk-downloads` y el `GET` de la lista visible**) con un intervalo configurable (arranque: 10 s en pantallas dependientes de descarga, 60 s en el resto) y lo indica en la UI solo si degrada una expectativa visible. Ninguna función del producto puede depender exclusivamente del canal.
 
+> **Calibración medida (2026-10-11, M13).** Los 10 s eran un valor de arranque
+> y §13 los dejaba «a calibrar con una instancia real». Ya hay instancia y ya
+> hay medida: **cinco descargas reales de punta a punta tardaron 4,7 · 6,6 ·
+> 6,9 · 7,2 y 8,2 segundos**. Es decir, **la descarga entera termina antes de
+> que el sondeo pregunte ni una sola vez**.
+>
+> Lo que el owner vio al probarlo: quedándose en la pantalla, la fila salta de
+> `queued` a su duración y **el estado `downloading` no se ve nunca**; y
+> durante hasta 10 s la fila dice «Queued» con el fichero ya en la pool.
+>
+> **El techo sigue siendo 10 s.** Lo que cambia es cómo se llega a él: la
+> primera consulta se hace pronto (~2 s) y el intervalo se espacia hasta el
+> tope. Rápido cuando pasan cosas, tranquilo después; un intervalo corto fijo
+> habría pedido igual de a menudo durante una descarga de once minutos.
+
 ### 2. Invariante que hace tolerable cualquier pérdida: los eventos transportan estado, no deltas
 
 **Regla dura:** un evento durable describe el **estado actual** de una entidad identificada, nunca una operación incremental ("+1 like", "avanza 3 %"). Consecuencias:
