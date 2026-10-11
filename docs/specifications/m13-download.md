@@ -671,6 +671,35 @@ ruta.
 
 Hoy funcionan, pero por suerte: nada las protege de la misma errata.
 
+### 9.2.1 Las rutas, sacadas del servidor (2026-10-11)
+
+Para que nadie las derive del cliente que está examinando, que es el error que
+este apartado existe para evitar:
+
+```
+matching_repository
+  POST    /api/v1/tracks/{track_id}/resolution
+  GET     /api/v1/resolutions/{resolution_id}
+  POST    /api/v1/resolutions/{resolution_id}/choice
+
+catalog_repository
+  GET     /api/v1/artists
+  GET     /api/v1/artists/{artist_id}
+  GET     /api/v1/albums/{album_id}
+
+auth_repository
+  POST    /api/v1/auth/login                     (routes/auth.py)
+  POST    /api/v1/auth/refresh                   (routes/refresh.py)
+  POST    /api/v1/auth/logout                    (routes/sessions.py)
+  GET     /api/v1/me/bootstrap                   (routes/me.py)
+  GET     /api/v1/me/sessions                    (routes/sessions.py)
+  DELETE  /api/v1/me/sessions/{session_id}       (routes/sessions.py)
+  POST    /api/v1/me/sessions/revoke             (routes/sessions.py)
+
+handshake_repository
+  GET     /api/v1/server                         (routes/server.py)
+```
+
 ### 9.3 Cómo se cierra
 
 Afirmar, para cada operación de esos cuatro repositorios, **la ruta completa, el
