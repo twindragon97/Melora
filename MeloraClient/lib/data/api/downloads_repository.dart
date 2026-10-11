@@ -136,7 +136,7 @@ class DioDownloadsRepository implements DownloadsRepository {
   }) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
-        '${_trim(baseUrl)}/me/downloads',
+        '${_trim(baseUrl)}/api/v1/me/downloads',
         data: <String, dynamic>{
           'track_id': trackId,
           'variant_key': variantKey,
@@ -162,7 +162,7 @@ class DioDownloadsRepository implements DownloadsRepository {
   }) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
-        '${_trim(baseUrl)}/me/downloads/$jobId/cancel',
+        '${_trim(baseUrl)}/api/v1/me/downloads/$jobId/cancel',
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
@@ -180,7 +180,7 @@ class DioDownloadsRepository implements DownloadsRepository {
   Future<DownloadListResult> listDownloads({required String baseUrl}) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
-        '${_trim(baseUrl)}/me/downloads',
+        '${_trim(baseUrl)}/api/v1/me/downloads',
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
