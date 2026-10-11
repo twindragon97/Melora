@@ -19,6 +19,7 @@ TrackListItem _itemWith(Availability availability, String id) {
     isLiked: false,
     trackNumber: 1,
     isExplicit: false,
+    variantKey: 'variant-$id',
   );
   return TrackListItem(
     track: track,

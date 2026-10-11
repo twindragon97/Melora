@@ -13,6 +13,20 @@
 /// otro identificador, las descargas propias se proyectarían como ajenas.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
+///
+/// **SIMULACIÓN.** Desde M13, el botón Download de una pista suelta ya no
+/// pasa por aquí: identifica y pide de verdad contra el servidor
+/// (`detail_scaffold.dart._requestRealDownload`, `data/api/downloads_
+/// repository.dart`). Todo lo demás en esta clase sigue siendo el mock de
+/// la fase de prototipo -- estado en memoria, ningún byte real movido --
+/// marcado método a método con el milestone que lo hará real:
+///
+/// - Lotes (`downloadAll`, `cancelBulk`) y reordenar (`reorderBulk`): M14.
+/// - Progreso por temporizador (`advanceSimulatedProgress` y lo que
+///   promueve/avanza pistas): M16.
+/// - `requestDownload`, `retry`, `choosePick`, `cancelRequest`: sin fecha
+///   todavía. Sirven al resto del prototipo (bulks, reintentos, "Needs your
+///   pick" de M0) y ninguno toca la red.
 library;
 
 import 'dart:async';
@@ -228,6 +242,10 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// (por ejemplo, porque otro usuario ya lo está descargando), no se crea
   /// otro: el usuario se añade como solicitante del existente y a partir
   /// de ahí ve su progreso real.
+  ///
+  /// SIMULACIÓN: en memoria, nunca toca la red. El botón Download de una
+  /// pista ya no llama aquí (M13); este método sigue vivo para el resto del
+  /// prototipo (bulks) y sus pruebas.
   void requestDownload(String trackId) {
     final bool alreadyRequestedDirectly = state.requests.any(
       (DownloadRequest r) => r.bulkId == null && r.trackId == trackId,
@@ -246,6 +264,11 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// Reintenta [trackId]. Solo aplica a `failed` (regla 9): sobre
   /// cualquier otro estado no hace nada y lo dice devolviendo
   /// [DownloadActionResult.invalidState] en vez de ignorarlo en silencio.
+  ///
+  /// SIMULACIÓN: no llama a `POST /me/downloads` con `on_failed`. Opera
+  /// sobre `CatalogController` (el catálogo mock de M0), nunca sobre el
+  /// catálogo real de `ServerCatalogController`; una pista fallida de
+  /// verdad no pasa por aquí.
   DownloadActionResult retry(String trackId) {
     if (_catalog.globalAvailabilityOf(trackId) != Availability.failed) {
       return DownloadActionResult.invalidState;
@@ -263,6 +286,11 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// `queued`; el propio pulso de progreso la promueve a `downloading`
   /// cuando haya hueco, respetando la misma cuota de concurrencia que
   /// cualquier otra pista (regla 5).
+  ///
+  /// SIMULACIÓN: distinto del "Needs your pick" real de M12
+  /// (`needs_pick_controller.dart`, `POST /resolutions/{id}/choice`), que
+  /// es el que de verdad usa la pantalla hoy. Este método opera sobre el
+  /// catálogo mock y sus propios `MatchCandidate` de juguete.
   DownloadActionResult choosePick(String trackId, String candidateId) {
     if (_catalog.globalAvailabilityOf(trackId) != Availability.needsPick) {
       return DownloadActionResult.invalidState;
@@ -286,6 +314,10 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// queda ninguno, se cancela y la pista vuelve a `notAvailable`. Regla
   /// 8: la pista cancelada no tiene estado propio, así que el contador de
   /// cancelaciones lo llevan los bulks afectados, no la pista.
+  ///
+  /// SIMULACIÓN: no llama a `POST /me/downloads/{job_id}/cancel`. Para una
+  /// descarga real pedida por el botón Download, este método no tiene
+  /// ningún efecto sobre el servidor -- solo sobre el catálogo mock.
   void cancelRequest(String trackId) {
     final List<DownloadRequest> toCancel = state.requests
         .where((DownloadRequest r) => r.trackId == trackId)
@@ -340,6 +372,9 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// añadieron a la lista después de la primera llamada se incorporan al
   /// final del orden relativo existente sin tocar reordenaciones previas
   /// del usuario (`reorderBulk`).
+  ///
+  /// SIMULACIÓN (M14): "Download all" es de lotes, y los lotes no son parte
+  /// de esta pieza. Todo lo de abajo es estado en memoria.
   BulkDownloadRequest downloadAll({
     required String sourceListId,
     required String sourceListTitle,
@@ -428,6 +463,8 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// global de descarga del servidor, que puede intercalar solicitudes de
   /// otros usuarios y otros bulks; es solo la prioridad relativa que este
   /// usuario le da a las pistas de esta lista.
+  ///
+  /// SIMULACIÓN (M14): reordenar es de lotes. Estado en memoria.
   void reorderBulk(String bulkId, int oldIndex, int newIndex) {
     final int bulkIndex = state.bulks.indexWhere(
       (BulkDownloadRequest b) => b.id == bulkId,
@@ -459,6 +496,7 @@ class DownloadsController extends Notifier<DownloadsState> {
   /// la descarga sigue), y si el usuario sigue queriendo alguna de esas
   /// pistas desde OTRO bulk activo (o de forma directa), esa relación no
   /// se toca: solo desaparece la relación del bulk cancelado.
+  // SIMULACIÓN (M14): cancelar un bulk es de lotes. Estado en memoria.
   void cancelBulk(String bulkId) {
     final List<DownloadRequest> toCancel = state.requests
         .where((DownloadRequest r) => r.bulkId == bulkId)
@@ -605,6 +643,12 @@ class DownloadsController extends Notifier<DownloadsState> {
 
   // -----------------------------------------------------------------
   // Progreso simulado (regla de `Progreso simulado` de `D-82`).
+  //
+  // SIMULACIÓN (M16): `percent`/`bytesPerSecond`/`etaSeconds` reales llegan
+  // `null` siempre en M13 (`D-37`, ningún worker escribe deltas todavía), y
+  // este bloque entero es el relleno de mientras tanto -- un timer que
+  // inventa avance determinista para que la pantalla de M0 no se vea vacía.
+  // Ninguna de sus pistas corresponde a una descarga real del servidor.
   // -----------------------------------------------------------------
 
   /// Avanza un tick del progreso simulado: primero hace avanzar las

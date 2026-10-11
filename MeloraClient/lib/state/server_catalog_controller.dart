@@ -174,6 +174,9 @@ TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
     isLiked: false,
     trackNumber: item.position,
     isExplicit: track.variant.explicitness == 'explicit',
+    // Mitad de la clave de convergencia del servidor (M13): hace falta tal
+    // cual para poder pedir una descarga de esta pista más adelante.
+    variantKey: track.variantKey,
     format: null,
   );
 

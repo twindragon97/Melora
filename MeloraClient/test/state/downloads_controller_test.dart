@@ -83,6 +83,7 @@ void main() {
         isLiked: false,
         trackNumber: 1,
         isExplicit: false,
+        variantKey: 'variant-$trackId',
       ),
       artwork: const Artwork(id: 'art-fake'),
       availability: availability,

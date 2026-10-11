@@ -1,0 +1,304 @@
+/// `POST /me/downloads` de M13: traducción de las cuatro respuestas y de
+/// los errores en `downloads_repository.dart`.
+///
+/// Mismo motivo que `matching_repository_test.dart`: es la única pieza que
+/// convierte la red en un resultado tipado, y el fallo concreto que pasaría
+/// inadvertido sin estas pruebas es confundir `already_in_pool` con
+/// `created` -- la pantalla diría "Requested" de una pista que ya estaba,
+/// que es justo el hallazgo que esta pieza cierra (M13, detail_scaffold.dart).
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+
+/// Un `Dio` que siempre responde con el estado y cuerpo dados, para poder
+/// ejercitar la traducción sin servidor. Mismo patrón que
+/// `matching_repository_test.dart`.
+class _FixedAdapter implements HttpClientAdapter {
+  _FixedAdapter(this.statusCode, this.body);
+
+  final int? statusCode;
+  final Object? body;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (statusCode == null) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'sin red',
+      );
+    }
+    return ResponseBody.fromString(
+      body == null ? '' : jsonEncode(body),
+      statusCode!,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
+}
+
+DownloadsRepository _repo(int? statusCode, Object? body) {
+  final Dio dio = Dio(
+    BaseOptions(validateStatus: (int? s) => s != null && s < 300),
+  );
+  dio.httpClientAdapter = _FixedAdapter(statusCode, body);
+  return DioDownloadsRepository(dio);
+}
+
+Future<RequestDownloadResult> _request(int? statusCode, Object? body) {
+  return _repo(statusCode, body).requestDownload(
+    baseUrl: 'http://melora.test',
+    trackId: 'track-1',
+    variantKey: 'variant-1',
+    origin: explicitDownloadOrigin,
+  );
+}
+
+Map<String, dynamic> _trackJson() => <String, dynamic>{
+  'id': 'track-1',
+  'title': 'Thunderstruck',
+  'artists': <dynamic>[],
+  'album': <String, dynamic>{
+    'album_id': 'album-1',
+    'title': 'The Razors Edge',
+    'artwork': null,
+  },
+  'duration_ms': 292000,
+  'isrc': null,
+  'variant': <String, dynamic>{
+    'version_type': 'original',
+    'explicitness': 'explicit',
+    'version_label': null,
+    'remaster_year': null,
+    'is_official_audio': true,
+  },
+  'variant_key': 'variant-1',
+  'availability': 'available',
+  'artwork': null,
+};
+
+void main() {
+  group('las cuatro respuestas de éxito', () {
+    test('already_in_pool trae track y no download', () async {
+      final RequestDownloadResult result = await _request(200, <String, dynamic>{
+        'result': 'already_in_pool',
+        'track': _trackJson(),
+      });
+      final RequestDownloadResponse response =
+          (result as RequestDownloadSuccess).response;
+      expect(response.result, DownloadResult.alreadyInPool);
+      expect(response.track?.id, 'track-1');
+      expect(response.download, isNull);
+    });
+
+    test('joined trae el job que ya existía', () async {
+      final RequestDownloadResult result = await _request(200, <String, dynamic>{
+        'result': 'joined',
+        'download': <String, dynamic>{
+          'job_id': 'job-1',
+          'track_id': 'track-1',
+          'bytes_done': null,
+          'bytes_total': null,
+          'percent': null,
+          'speed_bps': null,
+          'eta_s': null,
+        },
+      });
+      final RequestDownloadResponse response =
+          (result as RequestDownloadSuccess).response;
+      expect(response.result, DownloadResult.joined);
+      expect(response.download?.jobId, 'job-1');
+      expect(response.track, isNull);
+    });
+
+    test('created trae el job nuevo', () async {
+      final RequestDownloadResult result = await _request(201, <String, dynamic>{
+        'result': 'created',
+        'download': <String, dynamic>{
+          'job_id': 'job-2',
+          'track_id': 'track-1',
+          'bytes_done': null,
+          'bytes_total': null,
+          'percent': null,
+          'speed_bps': null,
+          'eta_s': null,
+        },
+      });
+      final RequestDownloadResponse response =
+          (result as RequestDownloadSuccess).response;
+      expect(response.result, DownloadResult.created);
+      expect(response.download?.jobId, 'job-2');
+    });
+
+    test(
+      'previous_failure_skipped no es "created": a este usuario ya le falló',
+      () async {
+        final RequestDownloadResult result = await _request(200, <String, dynamic>{
+          'result': 'previous_failure_skipped',
+          'download': <String, dynamic>{
+            'job_id': 'job-3',
+            'track_id': 'track-1',
+            'bytes_done': null,
+            'bytes_total': null,
+            'percent': null,
+            'speed_bps': null,
+            'eta_s': null,
+          },
+        });
+        final RequestDownloadResponse response =
+            (result as RequestDownloadSuccess).response;
+        expect(response.result, DownloadResult.previousFailureSkipped);
+      },
+    );
+
+    test(
+      'el track_id vigente del job puede no ser el pedido (fusión)',
+      () async {
+        final RequestDownloadResult result = await _request(200, <String, dynamic>{
+          'result': 'joined',
+          'download': <String, dynamic>{
+            'job_id': 'job-1',
+            'track_id': 'track-superviviente',
+            'bytes_done': null,
+            'bytes_total': null,
+            'percent': null,
+            'speed_bps': null,
+            'eta_s': null,
+          },
+        });
+        final RequestDownloadResponse response =
+            (result as RequestDownloadSuccess).response;
+        expect(response.download?.trackId, 'track-superviviente');
+      },
+    );
+  });
+
+  group('D-37: percent/speed_bps/eta_s nunca se interpolan', () {
+    test('un valor numérico real se respeta tal cual', () async {
+      final RequestDownloadResult result = await _request(200, <String, dynamic>{
+        'result': 'created',
+        'download': <String, dynamic>{
+          'job_id': 'job-4',
+          'track_id': 'track-1',
+          'bytes_done': 1000,
+          'bytes_total': 2000,
+          'percent': 50.0,
+          'speed_bps': 128000.0,
+          'eta_s': 10,
+        },
+      });
+      final DownloadInfoResponse? download =
+          (result as RequestDownloadSuccess).response.download;
+      expect(download?.bytesDone, 1000);
+      expect(download?.percent, 50.0);
+      expect(download?.etaS, 10);
+    });
+  });
+
+  group('errores, por estado HTTP (sin campo "code" documentado)', () {
+    test('403 -> forbidden', () async {
+      final RequestDownloadResult result = await _request(403, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.forbidden,
+      );
+    });
+
+    test('404 -> notFound', () async {
+      final RequestDownloadResult result = await _request(404, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.notFound,
+      );
+    });
+
+    test('409 -> identityUnconfirmed', () async {
+      final RequestDownloadResult result = await _request(409, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.identityUnconfirmed,
+      );
+    });
+
+    test('422 -> argumentsInconsistent', () async {
+      final RequestDownloadResult result = await _request(422, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.argumentsInconsistent,
+      );
+    });
+
+    test('429 -> quotaExceeded', () async {
+      final RequestDownloadResult result = await _request(429, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.quotaExceeded,
+      );
+    });
+
+    test('sin respuesta es red', () async {
+      final RequestDownloadResult result = await _request(null, null);
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.network,
+      );
+    });
+
+    test('un result desconocido es respuesta inválida, no un quinto caso', () async {
+      final RequestDownloadResult result = await _request(200, <String, dynamic>{
+        'result': 'algo_nuevo',
+      });
+      expect(
+        (result as RequestDownloadFailure).code,
+        DownloadsErrorCode.invalidResponse,
+      );
+    });
+  });
+
+  group('cancelar siempre es "cancelled" (D-83)', () {
+    test('200 cancelled, exista o no el job', () async {
+      final CancelDownloadResult result = await _repo(200, <String, dynamic>{
+        'result': 'cancelled',
+      }).cancelDownload(baseUrl: 'http://melora.test', jobId: 'job-1');
+      expect(
+        (result as CancelDownloadSuccess).response.result,
+        'cancelled',
+      );
+    });
+  });
+
+  group('GET /me/downloads', () {
+    test('parsea solo las solicitudes propias que llegan', () async {
+      final DownloadListResult result = await _repo(200, <String, dynamic>{
+        'items': <dynamic>[
+          <String, dynamic>{
+            'job_id': 'job-1',
+            'track_id': 'track-1',
+            'bytes_done': null,
+            'bytes_total': null,
+            'percent': null,
+            'speed_bps': null,
+            'eta_s': null,
+          },
+        ],
+      }).listDownloads(baseUrl: 'http://melora.test');
+      final DownloadListResponse response =
+          (result as DownloadListSuccess).response;
+      expect(response.items, hasLength(1));
+      expect(response.items.single.jobId, 'job-1');
+    });
+  });
+}

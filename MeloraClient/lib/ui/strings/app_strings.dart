@@ -269,8 +269,7 @@ abstract final class AppStrings {
   /// sesión (revocada, o reutilización de un refresh token detectada).
   /// Reutiliza el mismo hueco de mensaje que `loginInvalidCredentials`, no
   /// una pantalla nueva.
-  static const String loginSessionEnded =
-      'Your session ended. Sign in again.';
+  static const String loginSessionEnded = 'Your session ended. Sign in again.';
 
   /// M5 §4.4 y §11 P3 (decisión del owner, 2026-09-28): si el servidor no
   /// puede decir quién eres justo después de un login correcto, **no se
@@ -591,7 +590,6 @@ abstract final class AppStrings {
   static const String needsPickCancel = 'Cancel';
   static const String needsPickNoCandidates =
       'No versions to choose from right now';
-  static const String needsPickChosen = 'Version chosen. Downloading now.';
 
   /// `D-33`: la confianza se enseña en banda (Alta/Media/Baja), **nunca**
   /// como un porcentaje exacto.
@@ -1161,7 +1159,41 @@ abstract final class AppStrings {
   /// Toast al pedir una descarga, con el formato del prototipo
   /// ("Downloading · Thunderstruck", M:L1095). Se dice "Requested" porque la
   /// pista puede quedar en cola y no empezar todavía.
+  ///
+  /// Solo es la verdad cuando `POST /me/downloads` respondió `created`: antes
+  /// de M13 este mismo texto se enseñaba tras un mock en memoria que nunca
+  /// tocaba la red, afirmando una solicitud que nadie hacía. Las otras tres
+  /// respuestas del servidor (`already_in_pool`, `joined`,
+  /// `previous_failure_skipped`) tienen cada una su propio texto, más abajo,
+  /// porque significan cosas distintas y decir "Requested" en las cuatro
+  /// sería la misma mentira otra vez.
   static String downloadRequestedFor(String title) => 'Requested · $title';
+
+  /// `already_in_pool`: no hubo ninguna solicitud, la pista ya estaba.
+  static String downloadAlreadyOnServer(String title) =>
+      '“$title” is already on your server';
+
+  /// `previous_failure_skipped`: el servidor no reintenta solo una descarga
+  /// que ya le falló a este usuario. "Retry download" es la acción del menú
+  /// de la pista (todavía mock, `D-82`), no algo que este toast dispare por
+  /// sí mismo.
+  static String downloadPreviousFailureSkipped(String title) =>
+      '“$title” failed before. Use “Retry download” to try again.';
+
+  /// `403` de `POST /me/downloads`: mismo permiso que `downloads.request`
+  /// retirado, mismo texto que [needsPickNotAllowed].
+  static const String downloadNotAllowed = needsPickNotAllowed;
+
+  static const String downloadTrackNotFound =
+      "Melora couldn't find that track on this server anymore.";
+  static const String downloadIdentityNotConfirmed =
+      "This track's identity isn't confirmed yet. Try again in a moment.";
+  static const String downloadRequestInvalid =
+      "Melora couldn't process that download request.";
+  static const String downloadQuotaExceeded =
+      'Too many downloads are active right now. Try again shortly.';
+  static const String downloadRequestFailed =
+      "Melora couldn't reach the server to request this download.";
 
   /// Toasts del corazón (M:L914).
   static const String favAdded = 'Added to your Liked Songs';

@@ -35,6 +35,7 @@ TrackListItem _item({required Availability availability}) {
     isLiked: false,
     trackNumber: 1,
     isExplicit: false,
+    variantKey: 'variant-thunder',
   );
   final TrackListItem draft = TrackListItem(
     track: track,

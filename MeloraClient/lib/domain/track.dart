@@ -194,6 +194,7 @@ class Track {
     required this.isLiked,
     required this.trackNumber,
     required this.isExplicit,
+    required this.variantKey,
     this.format,
   });
 
@@ -208,6 +209,14 @@ class Track {
   final bool isLiked;
   final int trackNumber;
   final bool isExplicit;
+
+  /// Mitad de la clave de convergencia `(track_id, variant_key)` que el
+  /// servidor usa para decidir si una descarga ya existe o hay que crearla
+  /// (M13). Sin esto no se puede pedir una descarga de verdad: `track.dart`
+  /// lo descartaba al traducir `TrackResponse` (`catalog_responses.dart`,
+  /// que sí lo recibe) y nadie lo notó hasta que hizo falta mandarlo de
+  /// vuelta en `POST /me/downloads`.
+  final String variantKey;
   final AudioFormatInfo? format;
 
   Track copyWith({
@@ -222,6 +231,7 @@ class Track {
     bool? isLiked,
     int? trackNumber,
     bool? isExplicit,
+    String? variantKey,
     AudioFormatInfo? format,
   }) {
     return Track(
@@ -236,6 +246,7 @@ class Track {
       isLiked: isLiked ?? this.isLiked,
       trackNumber: trackNumber ?? this.trackNumber,
       isExplicit: isExplicit ?? this.isExplicit,
+      variantKey: variantKey ?? this.variantKey,
       format: format ?? this.format,
     );
   }
@@ -257,6 +268,7 @@ class Track {
         other.isLiked == isLiked &&
         other.trackNumber == trackNumber &&
         other.isExplicit == isExplicit &&
+        other.variantKey == variantKey &&
         other.format == format;
   }
 
@@ -273,6 +285,7 @@ class Track {
     isLiked,
     trackNumber,
     isExplicit,
+    variantKey,
     format,
   );
 

@@ -23,6 +23,7 @@ TrackListItem _item({
     isLiked: false,
     trackNumber: 1,
     isExplicit: false,
+    variantKey: 'variant-1',
   );
   return TrackListItem(
     track: track.copyWith(isLiked: isLiked),

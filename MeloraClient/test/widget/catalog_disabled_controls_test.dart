@@ -41,6 +41,7 @@ TrackListItem _fila({
     isLiked: false,
     trackNumber: 1,
     isExplicit: false,
+    variantKey: 'variant-glass-orbit',
   );
   return TrackListItem(
     track: track,

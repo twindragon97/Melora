@@ -136,7 +136,7 @@ void main() {
       ),
     );
 
-    showNeedsPickSheet(pageContext, pageRef, 't1');
+    showNeedsPickSheet(pageContext, pageRef, 't1', variantKey: 'variant-t1');
     await tester.pumpAndSettle();
 
     // Con una sola candidata, el título no dice «varias» (lo vio el owner).

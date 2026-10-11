@@ -35,6 +35,7 @@ Track _track({bool isLiked = false}) {
     isLiked: isLiked,
     trackNumber: 1,
     isExplicit: false,
+    variantKey: 'variant-thunder',
   );
 }
 

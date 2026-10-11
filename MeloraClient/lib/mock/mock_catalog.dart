@@ -419,6 +419,9 @@ List<Track> _tracksFor(_AlbumSeed album) {
         isLiked: false,
         trackNumber: i + 1,
         isExplicit: false,
+        // Mock puro (M0): este catálogo nunca pide una descarga de verdad,
+        // así que el valor no tiene que coincidir con nada del servidor.
+        variantKey: '${album.tracks[i].id}-variant-mock',
         format:
             _globalAvailabilityOf(album.tracks[i].id) == Availability.available
             ? _formatFor(album.tracks[i].duration)

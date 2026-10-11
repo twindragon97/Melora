@@ -1557,6 +1557,33 @@ la regla del owner es no tocar el comportamiento base sin datos que lo
 justifiquen. Ahora hay un dato -- una grabación correcta por debajo del
 corte --, pero uno solo.
 
+#### D-116 · Cuánto del cliente se conecta de verdad en M13 (**resuelta el 2026-10-12**)
+
+El cliente arrastra un **mock de descargas de 863 líneas** de la fase de
+prototipo (`state/downloads_controller.dart`): lotes, reordenar y progreso
+simulado por temporizador, con nueve consumidores incluidas las dos pantallas de
+descargas y los dos shells. Sustituirlo entero sería implementar M14, M15 y M16
+de cliente de golpe.
+
+**Decisión del owner: sólo el botón Download de una pista se conecta de verdad.**
+Su estado sale del servidor y el toast deja de mentir. El resto del mock se
+queda, y **lo que siga siendo simulación se marca como tal en el código**,
+diciendo qué milestone lo hará real. Un mock sin marcar al lado de código real
+es cómo se cuela una demo por una feature.
+
+Contrapartida aceptada: al probar, la pantalla de descargas seguirá enseñando
+entradas simuladas junto a la real. Se avisa en el paquete de pruebas del owner
+para que no se lea como un fallo.
+
+Lo que cierra esta decisión es el hallazgo del discovery de M13: el toast
+«Requested · \<título\>» se mostraba sin que nadie pidiera nada, porque detrás
+sólo estaba el mock. Lo encontró el owner.
+
+**Y destapó un hueco en el modelo de dominio:** `variant_key` llega en la
+respuesta del catálogo y el `Track` del dominio **lo descartaba**. Sin él no se
+puede pedir una descarga, porque es parte de la clave de convergencia
+`(track_id, variant_key)` (ADR-0001 §8). Entra en el dominio con esta pieza.
+
 #### D-115 · Alcance de M13, y dónde cae el corte (**resuelta el 2026-10-10**)
 
 ADR-0005 son 921 líneas y M13 es «descarga de una pista». Tres decisiones del

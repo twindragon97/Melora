@@ -24,6 +24,8 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/downloads_repository.dart';
+import '../../data/api/downloads_responses.dart';
 import '../../domain/artwork.dart';
 import '../../domain/playlist.dart';
 import '../../domain/track.dart';
@@ -699,8 +701,10 @@ void handleTrackAction(
     case TrackAction.goToArtist:
       openScreen(context, ref, Routes.artist(item.track.artistId));
     case TrackAction.download:
-      downloads.requestDownload(trackId);
-      toast.show(AppStrings.downloadRequestedFor(item.track.title));
+      // El botón "Download" explícito ya es la confirmación del usuario
+      // (a diferencia de tocar play sobre una pista ausente, `D-09`): va
+      // directo a identificar y pedir, sin pasar por `_confirmDownload`.
+      _identifyThenDownload(context, ref, item);
     case TrackAction.cancelDownload:
       downloads.cancelRequest(trackId);
       toast.show(AppStrings.downloadCancelled);
@@ -708,7 +712,12 @@ void handleTrackAction(
       downloads.retry(trackId);
       toast.show(AppStrings.downloadRetrying);
     case TrackAction.choosePick:
-      showNeedsPickSheet(context, ref, trackId);
+      showNeedsPickSheet(
+        context,
+        ref,
+        trackId,
+        variantKey: item.track.variantKey,
+      );
     case TrackAction.reprioritise:
       toast.show(AppStrings.downloadReprioritiseHint);
   }
@@ -729,6 +738,13 @@ void handleTrackAction(
 /// **Si el servidor no conoce la pista** -- las playlists del lateral siguen
 /// siendo mocks de M0 -- se dice y no se sigue. Antes esa pista entraba en la
 /// máquina de estados de la demo y parecía descargarse; eso era mentira.
+///
+/// Identificar **no** pide la descarga: solo confirma qué audio es. Hasta que
+/// el owner lo encontró, esta función se paraba ahí y enseñaba "Requested"
+/// igualmente -- el toast afirmaba una solicitud que nadie había mandado
+/// (hallazgo que cierra esta pieza, M13). Cuando la identificación se
+/// resuelve sola (`resolved_auto`), ahora sigue a [_requestRealDownload],
+/// que es quien de verdad llama a `POST /me/downloads`.
 Future<void> _identifyThenDownload(
   BuildContext context,
   WidgetRef ref,
@@ -744,17 +760,101 @@ Future<void> _identifyThenDownload(
 
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
   if (estado.status == NeedsPickStatus.needsChoice) {
-    showNeedsPickSheet(context, ref, item.track.id);
+    showNeedsPickSheet(
+      context,
+      ref,
+      item.track.id,
+      variantKey: item.track.variantKey,
+    );
     return;
   }
 
-  ref.read(toastControllerProvider.notifier).show(
-        estado.status == NeedsPickStatus.settled &&
-                estado.serverState == 'resolved_auto'
-            ? AppStrings.downloadRequestedFor(item.track.title)
-            : needsPickMessageFor(estado),
-      );
+  if (estado.status == NeedsPickStatus.settled &&
+      estado.serverState == 'resolved_auto') {
+    await requestRealDownload(
+      context,
+      ref,
+      trackId: item.track.id,
+      variantKey: item.track.variantKey,
+      title: item.track.title,
+    );
+    return;
+  }
+
+  // `no_candidates`, `transient_failure`, `insufficient_metadata` o un
+  // fallo de la propia identificación: ninguno confirma una identidad, así
+  // que ninguno pide una descarga. `needsPickMessageFor` ya sabe decir cuál
+  // de los tres es.
+  ref.read(toastControllerProvider.notifier).show(needsPickMessageFor(estado));
 }
+
+/// Pide de verdad la descarga de una pista ya identificada.
+///
+/// `POST /me/downloads` puede terminar en cuatro sitios distintos (`downloads_
+/// repository.dart`) y no significan lo mismo: "ya la tenías" no es "pedida",
+/// y a una que falló antes no se la reintenta sola. Cada uno tiene su propio
+/// texto por eso.
+///
+/// Pública y con parámetros escalares -- no un `TrackListItem` -- porque
+/// `needs_pick_screen.dart` la reutiliza tras una elección manual (M13): ese
+/// camino nunca tiene la fila completa, solo lo que el expediente de matching
+/// guarda. Dos sitios decidiendo qué toast corresponde a cada respuesta del
+/// servidor habrían divergido tarde o temprano.
+Future<void> requestRealDownload(
+  BuildContext context,
+  WidgetRef ref, {
+  required String trackId,
+  required String variantKey,
+  required String title,
+}) async {
+  final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+  final ToastController toast = ref.read(toastControllerProvider.notifier);
+  if (baseUrl == null) {
+    toast.show(AppStrings.downloadRequestFailed);
+    return;
+  }
+
+  final RequestDownloadResult result = await ref
+      .read(downloadsRepositoryProvider)
+      .requestDownload(
+        baseUrl: baseUrl,
+        trackId: trackId,
+        variantKey: variantKey,
+        origin: explicitDownloadOrigin,
+      );
+  if (!context.mounted) {
+    return;
+  }
+
+  switch (result) {
+    case RequestDownloadSuccess(:final response):
+      toast.show(_downloadResultMessageFor(response, title));
+    case RequestDownloadFailure(:final code):
+      toast.show(_downloadErrorMessageFor(code));
+  }
+}
+
+String _downloadResultMessageFor(
+  RequestDownloadResponse response,
+  String title,
+) => switch (response.result) {
+  DownloadResult.created => AppStrings.downloadRequestedFor(title),
+  DownloadResult.joined => AppStrings.downloadAlreadyInProgress,
+  DownloadResult.alreadyInPool => AppStrings.downloadAlreadyOnServer(title),
+  DownloadResult.previousFailureSkipped =>
+    AppStrings.downloadPreviousFailureSkipped(title),
+};
+
+String _downloadErrorMessageFor(DownloadsErrorCode code) => switch (code) {
+  DownloadsErrorCode.forbidden => AppStrings.downloadNotAllowed,
+  DownloadsErrorCode.notFound => AppStrings.downloadTrackNotFound,
+  DownloadsErrorCode.identityUnconfirmed =>
+    AppStrings.downloadIdentityNotConfirmed,
+  DownloadsErrorCode.argumentsInconsistent => AppStrings.downloadRequestInvalid,
+  DownloadsErrorCode.quotaExceeded => AppStrings.downloadQuotaExceeded,
+  DownloadsErrorCode.network ||
+  DownloadsErrorCode.invalidResponse => AppStrings.downloadRequestFailed,
+};
 
 /// Confirmación antes de descargar una pista que no está en el servidor
 /// (`D-09`), con el estilo de hoja del prototipo. Sin ella, tocar una canción

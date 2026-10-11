@@ -36,6 +36,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/matching_repository.dart';
 import '../../data/api/matching_responses.dart';
+import '../../state/catalog_controller.dart';
 import '../../state/needs_pick_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -50,8 +51,9 @@ import '../detail/detail_scaffold.dart';
 Future<void> showNeedsPickSheet(
   BuildContext context,
   WidgetRef ref,
-  String trackId,
-) async {
+  String trackId, {
+  required String variantKey,
+}) async {
   // Se pide **antes** de abrir la hoja: el servidor consulta YouTube Music
   // dentro de la petición y puede tardar varios segundos, y una hoja vacía
   // durante ese rato se lee como que no hay nada.
@@ -93,7 +95,13 @@ Future<void> showNeedsPickSheet(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: _pickBody(
+            // El `context` de fuera, no el del `Consumer`: es el mismo que ya
+            // usa `closeMeloraSheet` dos líneas más abajo, y pedir la
+            // descarga tras elegir necesita uno que siga vivo mientras la hoja
+            // se cierra.
+            context,
             sheetRef,
+            variantKey: variantKey,
             onDone: () => closeMeloraSheet(context),
           ),
         ),
@@ -136,7 +144,17 @@ String needsPickMessageFor(NeedsPickState estado) {
 }
 
 /// El cuerpo de la elección, compartido por la hoja y por la pantalla.
-List<Widget> _pickBody(WidgetRef ref, {required VoidCallback onDone}) {
+///
+/// [variantKey] es `null` solo en el camino de deep link
+/// (`NeedsPickScreen`): ahí no hay fila completa de la que sacarlo, solo el
+/// `trackId` de la URL, y sin él no se puede pedir la descarga tras elegir
+/// (`_choose` lo trata como fallo en vez de mandar una clave vacía).
+List<Widget> _pickBody(
+  BuildContext context,
+  WidgetRef ref, {
+  required String? variantKey,
+  required VoidCallback onDone,
+}) {
   final NeedsPickState estado = ref.watch(needsPickControllerProvider);
   if (estado.candidates.isEmpty) {
     return const <Widget>[
@@ -150,17 +168,25 @@ List<Widget> _pickBody(WidgetRef ref, {required VoidCallback onDone}) {
 
   return <Widget>[
     for (final MatchCandidateResponse candidate in estado.candidates)
-      _candidateRow(ref, candidate, onDone: onDone),
+      _candidateRow(
+        context,
+        ref,
+        candidate,
+        variantKey: variantKey,
+        onDone: onDone,
+      ),
     const SizedBox(height: 4),
-    _NoneOfTheseButton(onDone: onDone),
+    _NoneOfTheseButton(variantKey: variantKey, onDone: onDone),
     if (estado.discarded.isNotEmpty)
-      _DiscardedSection(estado: estado, onDone: onDone),
+      _DiscardedSection(estado: estado, variantKey: variantKey, onDone: onDone),
   ];
 }
 
 Widget _candidateRow(
+  BuildContext context,
   WidgetRef ref,
   MatchCandidateResponse candidate, {
+  required String? variantKey,
   required VoidCallback onDone,
 }) {
   return Column(
@@ -179,7 +205,13 @@ Widget _candidateRow(
         ),
         tag: _bandLabel(candidate.band),
         tagColor: _bandColor(candidate.band),
-        onTap: () => _choose(ref, candidate.videoId, onDone: onDone),
+        onTap: () => _choose(
+          context,
+          ref,
+          candidate.videoId,
+          variantKey: variantKey,
+          onDone: onDone,
+        ),
       ),
       // El porqué, debajo y en pequeño. Es lo que convierte "Medium" en algo
       // accionable: sin esto, la banda es una etiqueta sin contenido.
@@ -225,9 +257,20 @@ String _subtitleOf(MatchCandidateResponse candidate) {
   return '$cabecera — $resto';
 }
 
+/// Elige una versión y, si la elección confirma una identidad nueva, pide la
+/// descarga de verdad -- el mismo paso que `_identifyThenDownload`
+/// (`detail_scaffold.dart`) hace tras `resolved_auto`.
+///
+/// Antes esta función se paraba en "elegida" sin pedir nada: el toast
+/// `needsPickChosen` ("Version chosen. Downloading now.") afirmaba una
+/// solicitud que nadie había mandado, el mismo hallazgo que M13 cerró para el
+/// botón Download. Es el camino por el que el owner prueba "Needs your pick",
+/// así que elegir a mano no podía seguir sin descargar nada.
 Future<void> _choose(
+  BuildContext context,
   WidgetRef ref,
   String? videoId, {
+  required String? variantKey,
   required VoidCallback onDone,
 }) async {
   final bool aceptado = await ref
@@ -236,20 +279,53 @@ Future<void> _choose(
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
 
   if (!aceptado) {
-    ref.read(toastControllerProvider.notifier).show(needsPickMessageFor(estado));
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(needsPickMessageFor(estado));
     return;
   }
-  ref
-      .read(toastControllerProvider.notifier)
-      .show(
-        estado.error == MatchingErrorCode.notPending
-            // Alguien eligió desde otro dispositivo. No es un error: la
-            // decisión está tomada, y decir "elegida" sería mentir sobre quién.
-            ? AppStrings.needsPickAlreadyDecided
-            : videoId == null
-            ? AppStrings.needsPickDismissed
-            : AppStrings.needsPickChosen,
-      );
+
+  if (videoId == null || estado.error == MatchingErrorCode.notPending) {
+    // "None of these" no confirma ninguna identidad: no hay nada que pedir.
+    // Y si alguien ya eligió desde otro dispositivo, la decisión no es
+    // nuestra -- pedir aquí duplicaría una solicitud que ese otro cliente ya
+    // hizo (o hará).
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(
+          estado.error == MatchingErrorCode.notPending
+              // No es un error: la decisión está tomada, y decir "elegida"
+              // sería mentir sobre quién.
+              ? AppStrings.needsPickAlreadyDecided
+              : AppStrings.needsPickDismissed,
+        );
+    onDone();
+    return;
+  }
+
+  final String? trackId = estado.trackId;
+  if (trackId == null || variantKey == null) {
+    // No debería pasar por la hoja ni por la pantalla con fila completa: el
+    // estado ya fijó `trackId` para aceptar la elección, y `variantKey` solo
+    // falta en el deep link cuando el catálogo no conoce todavía la pista.
+    // Sea cual sea el motivo, mandar una clave vacía sería peor que decir que
+    // falló.
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.downloadRequestFailed);
+    onDone();
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
+  await requestRealDownload(
+    context,
+    ref,
+    trackId: trackId,
+    variantKey: variantKey,
+    title: estado.targetTitle,
+  );
   onDone();
 }
 
@@ -271,8 +347,9 @@ Color _bandColor(MatchBand band) => switch (band) {
 
 /// "None of these" (§13.3 punto 4), que el prototipo no tenía.
 class _NoneOfTheseButton extends ConsumerWidget {
-  const _NoneOfTheseButton({required this.onDone});
+  const _NoneOfTheseButton({required this.variantKey, required this.onDone});
 
+  final String? variantKey;
   final VoidCallback onDone;
 
   @override
@@ -280,7 +357,8 @@ class _NoneOfTheseButton extends ConsumerWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: TextButton(
-        onPressed: () => _choose(ref, null, onDone: onDone),
+        onPressed: () =>
+            _choose(context, ref, null, variantKey: variantKey, onDone: onDone),
         child: Text(
           AppStrings.needsPickNoneOfThese,
           style: AppTypography.body.copyWith(color: AppColors.textMuted),
@@ -306,9 +384,14 @@ class _NoneOfTheseButton extends ConsumerWidget {
 /// Van en gris y con su motivo delante, que es la diferencia honesta: se
 /// ofrecen, pero se dice por qué Melora no las quería.
 class _DiscardedSection extends ConsumerWidget {
-  const _DiscardedSection({required this.estado, required this.onDone});
+  const _DiscardedSection({
+    required this.estado,
+    required this.variantKey,
+    required this.onDone,
+  });
 
   final NeedsPickState estado;
+  final String? variantKey;
   final VoidCallback onDone;
 
   @override
@@ -317,7 +400,9 @@ class _DiscardedSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         TextButton(
-          onPressed: ref.read(needsPickControllerProvider.notifier).toggleDiscarded,
+          onPressed: ref
+              .read(needsPickControllerProvider.notifier)
+              .toggleDiscarded,
           child: Text(
             AppStrings.needsPickDiscardedToggle(
               estado.discarded.length,
@@ -344,7 +429,13 @@ class _DiscardedSection extends ConsumerWidget {
                       initialsFontSize: 14,
                       gloss: CoverGloss.none,
                     ),
-                    onTap: () => _choose(ref, candidate.videoId, onDone: onDone),
+                    onTap: () => _choose(
+                      context,
+                      ref,
+                      candidate.videoId,
+                      variantKey: variantKey,
+                      onDone: onDone,
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(
@@ -387,13 +478,22 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
     // `microtask` porque `initState` no puede modificar providers mientras el
     // árbol se construye.
     Future<void>.microtask(
-      () => ref.read(needsPickControllerProvider.notifier).start(widget.trackId),
+      () =>
+          ref.read(needsPickControllerProvider.notifier).start(widget.trackId),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final NeedsPickState estado = ref.watch(needsPickControllerProvider);
+    // El deep link solo trae el `trackId` de la URL, no la fila completa: se
+    // busca en el catálogo ya cargado. Si la pista no está (playlists mock de
+    // M0, o catálogo aún no observado), `_choose` lo trata como fallo en vez
+    // de pedir con una clave vacía.
+    final String? variantKey = ref
+        .read(catalogControllerProvider.notifier)
+        .trackById(widget.trackId)
+        ?.variantKey;
     return Scaffold(
       backgroundColor: AppColors.app,
       body: SafeArea(
@@ -445,7 +545,9 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
               ),
               const SizedBox(height: 16),
               ..._pickBody(
+                context,
                 ref,
+                variantKey: variantKey,
                 onDone: () {
                   if (context.canPop()) {
                     context.pop();
