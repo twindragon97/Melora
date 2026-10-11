@@ -387,7 +387,15 @@ def build_downloads_router(
     @router.post(
         "/api/v1/me/downloads/{job_id}/cancel",
         include_in_schema=False,
-        **requires_permission(Permission.DOWNLOADS_REQUEST),
+        # ADR-0011 §10.6 ata `cancel_own_request` a `downloads.manage.own`, y
+        # `track_row.py` (`_ACTION_REQUIRED_PERMISSION`) ya anuncia la fila
+        # con ese permiso -- esta ruta llevaba `downloads.request`, que es el
+        # de `download`, no el de cancelar. No era alcanzable mientras los
+        # tres paquetes de rol concedan ambos juntos, pero en cuanto exista
+        # concesión por usuario, revocar solo `downloads.manage.own` no
+        # habría quitado la capacidad de cancelar: un bypass del permiso que
+        # el contrato declara, no una exigencia de más.
+        **requires_permission(Permission.DOWNLOADS_MANAGE_OWN),
     )
     async def cancel_download(
         request: Request,

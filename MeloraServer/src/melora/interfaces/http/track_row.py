@@ -136,13 +136,18 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #: `on_failed=retry`. M14 añade las acciones de bulk.
 SERVED_ACTIONS: frozenset[str] = frozenset({"download", "cancel_own_request"})
 
-# La tabla íntegra de ADR-0011 §10.6. `matching` no tiene fila en el ADR --a
-# diferencia de los otros seis valores de `RowAvailability`-- así que no
-# ofrece ninguna acción: mientras la resolución está en curso no hay nada
-# que el usuario pueda hacer sobre esa fila todavía.
+# La tabla íntegra de ADR-0011 §10.6, con una excepción decidida hoy por el
+# owner y todavía no escrita en el ADR: `matching` no tiene fila allí, pero sí
+# tiene job -- en fase `requested`/`resolving` (`OwnJobPhase.MATCHING`), que
+# cae en `_UNCLAIMED_JOB_STATES` (`acquisition/service.py`) -- y
+# `withdraw_request` lo cancela de inmediato igual que `queued`. Antes esta
+# fila no anunciaba `cancel_own_request` mientras el job sí lo aceptaba: el
+# cliente ofrecía Cancel por D-35 y el servidor se lo quitaba en el siguiente
+# sondeo sin que nada hubiera cambiado. Server es quien debe anunciar lo que
+# de verdad puede servir, no el cliente quien deba ocultarlo.
 _ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
     RowAvailability.NOT_AVAILABLE: ("download",),
-    RowAvailability.MATCHING: (),
+    RowAvailability.MATCHING: ("cancel_own_request",),
     RowAvailability.NEEDS_PICK: ("choose_version",),
     RowAvailability.QUEUED: ("cancel_own_request", "reprioritize_own"),
     RowAvailability.DOWNLOADING: ("cancel_own_request",),

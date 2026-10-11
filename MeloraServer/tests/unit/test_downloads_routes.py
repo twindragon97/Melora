@@ -473,10 +473,11 @@ async def test_cancelar_responde_igual_haya_o_no_algo_que_retirar() -> None:
     nothing_service = _FakeAcquisitionService(
         withdraw_request_result=WithdrawOutcome.NOTHING_TO_WITHDRAW
     )
+    permissions = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
 
-    async with _client(_app(withdrawn_service)) as client:
+    async with _client(_app(withdrawn_service, permissions=permissions)) as client:
         withdrawn_response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
-    async with _client(_app(nothing_service)) as client:
+    async with _client(_app(nothing_service, permissions=permissions)) as client:
         nothing_response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
 
     assert withdrawn_response.status_code == nothing_response.status_code == 200
@@ -485,14 +486,15 @@ async def test_cancelar_responde_igual_haya_o_no_algo_que_retirar() -> None:
 
 async def test_cancelar_job_ajeno_nunca_403() -> None:
     """ADR-0011 §55: un `403` ya confirmaría que el job existe. Con el
-    permiso concedido (la ruta exige `downloads.request`, no "es el dueño"),
-    la única guarda de pertenencia es `withdraw_request`, y su resultado no
-    debe traducirse nunca a un `403`/`404`.
+    permiso concedido (la ruta exige `downloads.manage.own`, no "es el
+    dueño"), la única guarda de pertenencia es `withdraw_request`, y su
+    resultado no debe traducirse nunca a un `403`/`404`.
     """
     service = _FakeAcquisitionService(
         withdraw_request_result=WithdrawOutcome.NOTHING_TO_WITHDRAW
     )
-    async with _client(_app(service)) as client:
+    permissions = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
+    async with _client(_app(service, permissions=permissions)) as client:
         response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
 
     assert response.status_code not in (403, 404)
@@ -501,7 +503,8 @@ async def test_cancelar_job_ajeno_nunca_403() -> None:
 
 async def test_cancelar_pasa_job_id_y_user_id_correctos() -> None:
     service = _FakeAcquisitionService()
-    async with _client(_app(service)) as client:
+    permissions = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
+    async with _client(_app(service, permissions=permissions)) as client:
         await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
 
     assert service.withdraw_request_calls == [{"job_id": _JOB_ID, "user_id": _USER_ID}]
@@ -511,10 +514,30 @@ async def test_cancelar_base_de_datos_no_disponible_503() -> None:
     service = _FakeAcquisitionService(
         withdraw_request_result=DatabaseUnavailableError("caída")
     )
-    async with _client(_app(service)) as client:
+    permissions = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
+    async with _client(_app(service, permissions=permissions)) as client:
         response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
 
     assert response.status_code == 503
+
+
+async def test_cancelar_exige_downloads_manage_own_no_downloads_request() -> None:
+    """El hallazgo de la auditoría: la ruta anunciaba `cancel_own_request`
+    atado a `downloads.manage.own` (`track_row.py`, ADR-0011 §10.6) pero
+    la exigía con `downloads.request`, el permiso de `download`. Tener
+    `downloads.request` sin `downloads.manage.own` -- hoy inalcanzable, los
+    tres paquetes de rol conceden ambos juntos, pero no en cuanto exista
+    concesión por usuario -- tiene que seguir rechazando con `403`, nunca
+    colarse por el permiso equivocado.
+    """
+    service = _FakeAcquisitionService()
+    permissions = frozenset({Permission.DOWNLOADS_REQUEST})
+    async with _client(_app(service, permissions=permissions)) as client:
+        response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+    assert service.withdraw_request_calls == []
 
 
 # --- El cuerpo: `extra=forbid` y validación básica de pydantic -------------

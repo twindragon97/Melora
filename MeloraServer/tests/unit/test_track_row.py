@@ -152,8 +152,15 @@ def test_con_download_servido_pero_sin_permiso_no_aparece() -> None:
     assert resultado == ()
 
 
-def test_matching_no_ofrece_ninguna_accion_aunque_todo_este_servido() -> None:
-    """La tabla de ADR-0011 §10.6 no tiene fila para `matching`."""
+def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
+    """`matching` no tiene fila en ADR-0011 §10.6, pero sí tiene job -- en
+    fase `requested`/`resolving` -- y ese job es cancelable de verdad
+    (`_UNCLAIMED_JOB_STATES`, `acquisition/service.py`). Antes esta fila no
+    anunciaba nada y el cliente ofrecía Cancel por su cuenta (D-35): un
+    parpadeo entre "aparece" y "desaparece sin que nada cambiara" en el
+    estado más frecuente del flujo. El resto de la tabla de `matching` sigue
+    vacío a propósito.
+    """
     todas_las_acciones = frozenset(
         {
             "download",
@@ -172,7 +179,23 @@ def test_matching_no_ofrece_ninguna_accion_aunque_todo_este_servido() -> None:
         permissions=frozenset(Permission),
         served_actions=todas_las_acciones,
     )
+    assert resultado == ("cancel_own_request",)
+
+
+def test_matching_exige_downloads_manage_own_para_cancelar() -> None:
+    resultado = available_actions(
+        RowAvailability.MATCHING,
+        permissions=frozenset(),
+        served_actions=frozenset({"cancel_own_request"}),
+    )
     assert resultado == ()
+
+    con_permiso = available_actions(
+        RowAvailability.MATCHING,
+        permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+        served_actions=frozenset({"cancel_own_request"}),
+    )
+    assert con_permiso == ("cancel_own_request",)
 
 
 def test_queued_exige_downloads_manage_own_para_cancelar_y_reordenar() -> None:
@@ -322,6 +345,11 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
 
     assert available_actions(
         RowAvailability.DOWNLOADING,
+        permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+    ) == ("cancel_own_request",)
+
+    assert available_actions(
+        RowAvailability.MATCHING,
         permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
     ) == ("cancel_own_request",)
 
