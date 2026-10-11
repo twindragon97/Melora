@@ -4,6 +4,8 @@
 // estado al cerrar sesión. Usa `FakeCatalogRepository` (`test/support/`):
 // ninguna de estas pruebas depende de que haya un servidor levantado.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
@@ -29,10 +31,19 @@ import '../support/fake_token_store.dart';
 
 const String _serverUrl = 'https://music.melora.io';
 
+/// Nunca dispara -- es el override por defecto de `albumPollSchedulerProvider`
+/// en los tests que no ejercitan el sondeo. Sin esto, cualquier prueba que
+/// deje una fila en `queued`/`downloading` (por ejemplo, el grupo de
+/// `applyDownloadResult`) programaría un `Timer` real de 10 s
+/// (`kAlbumPollInterval`) con el planificador de producción, que
+/// sobreviviría al `container.dispose()` de la prueba.
+void _noAlbumPolling(Duration delay, void Function() onElapsed) {}
+
 ProviderContainer _containerWith({
   ListArtistsHandler? listArtistsHandler,
   GetArtistHandler? getArtistHandler,
   GetAlbumHandler? getAlbumHandler,
+  AlbumPollScheduler? albumPollScheduler,
 }) {
   return ProviderContainer(
     overrides: [
@@ -64,6 +75,9 @@ ProviderContainer _containerWith({
           getAlbumHandler: getAlbumHandler,
         ),
       ),
+      albumPollSchedulerProvider.overrideWithValue(
+        albumPollScheduler ?? _noAlbumPolling,
+      ),
     ],
   );
 }
@@ -90,6 +104,38 @@ ArtistListResult _page(List<ArtistSummaryResponse> items, String? nextCursor) {
   return ArtistListSuccess(
     ArtistListResponse(items: items, nextCursor: nextCursor),
   );
+}
+
+/// Planificador manual del sondeo de álbum (ADR-0009 §1): en vez de un
+/// `Timer` real de 10 s, guarda cada tick programado y deja que el test
+/// decida cuándo "pasa" -- mismo patrón que `_ManualScheduler` de
+/// `playback_controller_test.dart`, adaptado para poder inspeccionar varios
+/// ticks en cola (aquí puede quedar uno pendiente mientras el test pausa o
+/// reanuda el ciclo de vida).
+class _ManualAlbumPollScheduler {
+  final List<Duration> delays = <Duration>[];
+  final List<void Function()> _pending = <void Function()>[];
+
+  void call(Duration delay, void Function() onElapsed) {
+    delays.add(delay);
+    _pending.add(onElapsed);
+  }
+
+  bool get isEmpty => _pending.isEmpty;
+  int get pendingCount => _pending.length;
+
+  /// Dispara el tick más antiguo programado, como si su `delay` ya hubiera
+  /// pasado, y deja que el `Future` que desencadena (`loadAlbum`, dentro de
+  /// `_onAlbumPollTick`) progrese del todo antes de devolver el control al
+  /// test. El reloj de producción (`kAlbumPollInterval`) nunca corre en
+  /// este archivo: el tiempo lo avanza este planificador, a voluntad del
+  /// test.
+  Future<void> fireOldest() async {
+    final void Function() callback = _pending.removeAt(0);
+    delays.removeAt(0);
+    callback();
+    await pumpEventQueue();
+  }
 }
 
 void main() {
@@ -798,6 +844,193 @@ void main() {
           );
 
       expect(rowOf(container).availability, Availability.notAvailable);
+    });
+  });
+
+  group('sondeo del álbum (ADR-0009 §1, el owner se queda mirando "Queued" '
+      'eternamente aunque el job ya haya terminado)', () {
+    TrackListItem rowOf(ProviderContainer container) => container
+        .read(serverCatalogControllerProvider)
+        .albumDetailTrackList!
+        .items
+        .single;
+
+    test('sin filas vivas, loadAlbum no programa ningún sondeo', () async {
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async =>
+            AlbumDetailSuccess(buildAlbumDetailResponse()),
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadAlbum('album-1');
+
+      expect(rowOf(container).availability, Availability.notAvailable);
+      expect(
+        scheduler.isEmpty,
+        isTrue,
+        reason:
+            'un álbum sin nada en curso no debe generar ni una petición '
+            'extra',
+      );
+    });
+
+    test('una fila viva se consulta y acaba en su estado final, y el sondeo '
+        'se para solo', () async {
+      int calls = 0;
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          // La primera carga ya encuentra la pista `queued` (p. ej. el
+          // owner la pidió y volvió a entrar); la segunda llamada es el
+          // propio sondeo, y para entonces el servidor ya terminó.
+          return AlbumDetailSuccess(
+            buildAlbumDetailResponse(
+              availability: calls == 1
+                  ? Availability.queued
+                  : Availability.available,
+            ),
+          );
+        },
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      // Equivalente a que la pantalla de álbum haya hecho
+      // `setAlbumPollingTarget('album-1')` en su `initState`.
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      expect(rowOf(container).availability, Availability.queued);
+      expect(
+        scheduler.delays,
+        <Duration>[kAlbumPollInterval],
+        reason: 'ADR-0009 §1: arranque en 10 s en pantallas de descarga',
+      );
+
+      await scheduler.fireOldest();
+
+      expect(calls, 2);
+      expect(rowOf(container).availability, Availability.available);
+      expect(
+        scheduler.isEmpty,
+        isTrue,
+        reason: 'todas las filas en estado terminal: se para solo',
+      );
+    });
+
+    test('pausar el ciclo de vida deja de consultar', () async {
+      int calls = 0;
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          return AlbumDetailSuccess(
+            buildAlbumDetailResponse(availability: Availability.queued),
+          );
+        },
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      expect(calls, 1);
+      expect(scheduler.pendingCount, 1);
+
+      controller.pauseAlbumPolling();
+      // El tick seguía en la cola del planificador manual -- nada lo
+      // "canceló" de verdad, mismo contrato que `PlaybackScheduler`/
+      // `ToastScheduler` (no son `Timer`s cancelables) -- así que
+      // dispararlo con la pantalla en pausa tiene que ser un no-op.
+      await scheduler.fireOldest();
+      expect(
+        calls,
+        1,
+        reason: 'pausado, el tick que ya estaba en la cola no debe hacer red',
+      );
+
+      controller.resumeAlbumPolling();
+      await pumpEventQueue();
+      expect(
+        calls,
+        2,
+        reason:
+            'reanudar consulta una vez de inmediato (el dato es viejo por '
+            'definición)',
+      );
+    });
+
+    test('respuesta de sondeo en vuelo desde antes de pulsar Download: no '
+        'pisa la fila recién pedida', () async {
+      int calls = 0;
+      final Completer<AlbumDetailResult> staleResponse =
+          Completer<AlbumDetailResult>();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          if (calls == 1) {
+            return AlbumDetailSuccess(buildAlbumDetailResponse());
+          }
+          // La segunda llamada simula el sondeo que ya estaba en vuelo
+          // *antes* de que el owner pulsara Download: no se resuelve
+          // todavía.
+          return staleResponse.future;
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadAlbum('album-1');
+      expect(rowOf(container).availability, Availability.notAvailable);
+
+      final Future<void> inFlightPoll = controller.loadAlbum('album-1');
+
+      controller.applyDownloadResult(
+        'track-1',
+        const RequestDownloadResponse(
+          result: DownloadResult.created,
+          download: DownloadInfoResponse(
+            jobId: 'job-1',
+            trackId: 'track-1',
+            state: 'queued',
+            bytesDone: null,
+            bytesTotal: null,
+            percent: null,
+            speedBps: null,
+            etaS: null,
+          ),
+        ),
+      );
+      expect(rowOf(container).availability, Availability.queued);
+
+      // La respuesta vieja llega ahora: se calculó con datos de antes
+      // de pedir la descarga.
+      staleResponse.complete(AlbumDetailSuccess(buildAlbumDetailResponse()));
+      await inFlightPoll;
+
+      expect(
+        rowOf(container).availability,
+        Availability.queued,
+        reason:
+            'una respuesta más vieja que la escritura optimista no '
+            'puede devolver la fila a "Not on your server"',
+      );
     });
   });
 }

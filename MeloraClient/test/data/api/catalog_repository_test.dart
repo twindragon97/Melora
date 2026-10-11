@@ -203,4 +203,83 @@ void main() {
       });
     },
   );
+
+  group(
+    'cuánto pide esperar el servidor: cabecera y cuerpo no son lo mismo',
+    () {
+      // El sondeo de álbum (ADR-0009 §1) decide con esto cuándo reintentar, y
+      // el servidor no usa siempre el mismo sitio. Medido el 2026-10-11:
+      // `rate_limit.py:201` pone cabecera y campo en su `429`, pero el `503`
+      // de catálogo pone **solo** el campo (`routes/catalog.py:129`), porque
+      // `problem_response` no emite cabecera. Leyendo solo la cabecera, la
+      // sugerencia del `503` se perdía en silencio.
+
+      Future<AlbumDetailFailure> fallarCon(ResponseBody respuesta) async {
+        final AlbumDetailResult resultado = await _repositoryWith(
+          _FakeAdapter((_) => respuesta),
+        ).getAlbum(baseUrl: 'https://music.melora.io', albumId: 'album-1');
+        return resultado as AlbumDetailFailure;
+      }
+
+      test('503 con solo retry_after_s en el cuerpo: se lee igual', () async {
+        final AlbumDetailFailure fallo = await fallarCon(
+          _jsonResponse(503, <String, dynamic>{
+            'type': 'about:blank',
+            'title': 'No disponible',
+            'code': 'unavailable',
+            'detail': 'detalle de prueba',
+            // Tal cual lo manda el servidor hoy: número, no texto, y sin
+            // cabecera que lo acompañe.
+            'retry_after_s': 5,
+          }),
+        );
+
+        expect(
+          fallo.retryAfter,
+          const Duration(seconds: 5),
+          reason:
+              'el servidor pidió 5 s en el cuerpo; ignorarlos deja al sondeo '
+              'esperando su propio backoff de 10-20-40 s',
+        );
+      });
+
+      test('la cabecera gana cuando vienen las dos', () async {
+        final AlbumDetailFailure fallo = await fallarCon(
+          ResponseBody.fromString(
+            jsonEncode(<String, dynamic>{
+              'type': 'about:blank',
+              'title': 'Demasiadas peticiones',
+              'code': 'rate_limited',
+              'detail': 'detalle de prueba',
+              'retry_after_s': 30,
+            }),
+            429,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>['application/problem+json'],
+              'retry-after': <String>['7'],
+            },
+          ),
+        );
+
+        expect(
+          fallo.retryAfter,
+          const Duration(seconds: 7),
+          reason:
+              'la cabecera es el mecanismo HTTP estándar y lo que vería un '
+              'intermediario, así que manda sobre el campo del cuerpo',
+        );
+      });
+
+      test(
+        'sin ninguno de los dos: null, y quien llama usa su backoff',
+        () async {
+          final AlbumDetailFailure fallo = await fallarCon(
+            _problem(503, 'unavailable'),
+          );
+
+          expect(fallo.retryAfter, isNull);
+        },
+      );
+    },
+  );
 }

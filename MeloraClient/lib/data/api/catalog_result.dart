@@ -73,7 +73,18 @@ class AlbumDetailSuccess extends AlbumDetailResult {
 }
 
 class AlbumDetailFailure extends AlbumDetailResult {
-  const AlbumDetailFailure(this.code);
+  const AlbumDetailFailure(this.code, {this.retryAfter});
 
   final CatalogErrorCode code;
+
+  /// Cuánto pide esperar el servidor, si lo dijo (`429`/`503`). Solo lo usa
+  /// el sondeo de ADR-0009 §1 (regla de higiene "ante error, no machaques");
+  /// el resto de llamadas a `getAlbum` lo ignora.
+  ///
+  /// Sale de la cabecera `Retry-After` **o** del campo `retry_after_s` del
+  /// cuerpo `problem+json`, porque el servidor no usa siempre el mismo: el
+  /// `429` del limitador manda los dos y el `503` del catálogo manda solo el
+  /// campo. `null` si no venía ninguno de los dos o si el fallo no vino de una
+  /// respuesta HTTP (sin red).
+  final Duration? retryAfter;
 }

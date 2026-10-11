@@ -13,6 +13,8 @@
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_repository.dart';
@@ -377,7 +379,71 @@ class ServerCatalogState {
       'albumDetailStatus: $albumDetailStatus)';
 }
 
+/// Intervalo de sondeo en pantallas dependientes de descarga (ADR-0009 §1,
+/// arranque: 10 s). El álbum es la pantalla dependiente de descarga de M6;
+/// otras listas tendrán el suyo cuando les llegue su milestone.
+const Duration kAlbumPollInterval = Duration(seconds: 10);
+
+/// Techo del espaciado entre sondeos tras errores consecutivos (regla de
+/// higiene "ante error, no machaques" del encargo de sondeo). Sin tope, un
+/// fallo persistente duplicaría el intervalo sin límite hasta minutos
+/// disparatados.
+const Duration kAlbumPollMaxBackoff = Duration(minutes: 2);
+
+/// Planifica el siguiente sondeo de álbum. Mismo patrón que
+/// `toast_controller.dart#ToastScheduler` y `playback_controller.dart
+/// #PlaybackScheduler`: en producción es un `Timer`; en tests, un
+/// planificador manual que el test dispara a voluntad, para no depender del
+/// reloj real ni de esperas reales.
+typedef AlbumPollScheduler =
+    void Function(Duration delay, void Function() onElapsed);
+
+void realAlbumPollScheduler(Duration delay, void Function() onElapsed) {
+  Timer(delay, onElapsed);
+}
+
+final Provider<AlbumPollScheduler> albumPollSchedulerProvider =
+    Provider<AlbumPollScheduler>((Ref ref) => realAlbumPollScheduler);
+
 class ServerCatalogController extends Notifier<ServerCatalogState> {
+  /// Álbum que la pantalla visible quiere ver sondeado (ADR-0009 §1), o
+  /// `null` si ninguna pantalla lo ha pedido. Lo fija
+  /// `setAlbumPollingTarget`, nunca `loadAlbum`: cargar un álbum y querer
+  /// que se sondee son cosas distintas (una carga puede venir de un sitio
+  /// que no es la pantalla de álbum, por ejemplo un bulk de M14).
+  String? _polledAlbumId;
+
+  /// Ciclo de vida de la app en primer plano/segundo plano (regla de
+  /// higiene 2 del encargo): mientras sea `true`, ningún tick programado
+  /// hace red, aunque su generación siga siendo la vigente.
+  bool _pollingPaused = false;
+
+  /// Token de invalidación de los temporizadores ya programados. El
+  /// planificador inyectable (`AlbumPollScheduler`) no devuelve un
+  /// `Timer` cancelable -- mismo contrato que `PlaybackScheduler` y
+  /// `ToastScheduler` -- así que "cancelar" aquí significa "subir la
+  /// generación": cualquier tick que llegue con una generación vieja se
+  /// ignora en cuanto se ejecuta, sin tocar la red.
+  int _pollGeneration = 0;
+
+  /// Errores de sondeo consecutivos, para espaciar los reintentos (regla de
+  /// higiene 6: "ante error, no machaques"). Se reinicia a 0 en cuanto un
+  /// sondeo tiene éxito.
+  int _consecutiveAlbumPollErrors = 0;
+
+  /// Reloj lógico de escrituras sobre `albumDetailTrackList`: cada
+  /// `loadAlbum` reserva el siguiente número antes de pedir al servidor, y
+  /// `applyDownloadResult` también avanza este mismo contador al escribir
+  /// de forma optimista. `_appliedAlbumLoadSequence` guarda el número de la
+  /// última escritura que de verdad se aplicó. Una respuesta de `loadAlbum`
+  /// cuyo número sea menor que el ya aplicado es más vieja que lo que ya
+  /// se ve en pantalla y se descarta sin tocar el estado -- es la defensa
+  /// contra el sondeo en vuelo *antes* de pulsar Download que vuelve
+  /// *después*: sin esto, pisaría la fila optimista con un "Not on your
+  /// server" calculado con datos de antes de pedir la descarga.
+  int _nextAlbumLoadSequence = 0;
+  int _appliedAlbumLoadSequence = 0;
+
   @override
   ServerCatalogState build() {
     // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
@@ -398,6 +464,12 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
       if (wasAuthenticated && !isAuthenticated) {
         state = const ServerCatalogState.initial();
+        // El sondeo de ADR-0009 §1 no sobrevive a la sesión que lo pidió:
+        // sin esto, un tick ya programado antes de cerrar sesión seguiría
+        // vivo (aunque inofensivo, porque `loadAlbum` ya no tiene
+        // `baseUrl` y se para en el primer early-return).
+        _polledAlbumId = null;
+        _pollGeneration++;
       }
     });
     return const ServerCatalogState.initial();
@@ -554,36 +626,175 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     }
   }
 
+  /// Declara qué álbum debe sondearse mientras tenga filas vivas (ADR-0009
+  /// §1). Lo llama la pantalla de álbum en `initState`/`didUpdateWidget`
+  /// con el álbum que está mirando, y con `null` al salir de ella
+  /// (`dispose`). No dispara ninguna petición por sí sola -- eso lo decide
+  /// `loadAlbum` al terminar, que es quien sabe si lo que acaba de llegar
+  /// todavía tiene algo vivo.
+  void setAlbumPollingTarget(String? albumId) {
+    if (_polledAlbumId == albumId) {
+      return;
+    }
+    _polledAlbumId = albumId;
+    _consecutiveAlbumPollErrors = 0;
+    // Invalida cualquier tick ya programado para el álbum que se deja de
+    // mirar: sin esto, cambiar de álbum y volver no detendría el sondeo
+    // del anterior.
+    _pollGeneration++;
+  }
+
+  /// Pausa el sondeo sin tocar la red (regla de higiene 4: el manejador de
+  /// pausa es síncrono). Se llama desde `inactive`/`hidden`/`paused`/
+  /// `detached` del ciclo de vida de la app.
+  void pauseAlbumPolling() {
+    _pollingPaused = true;
+    _pollGeneration++;
+  }
+
+  /// Reanuda el sondeo al volver a primer plano. El dato visible es viejo
+  /// por definición (regla de higiene 3), así que se vuelve a pedir el
+  /// álbum de inmediato; la propia `loadAlbum` decide, al terminar, si hace
+  /// falta reprogramar el intervalo.
+  void resumeAlbumPolling() {
+    if (!_pollingPaused) {
+      return;
+    }
+    _pollingPaused = false;
+    final String? albumId = _polledAlbumId;
+    if (albumId != null) {
+      unawaited(loadAlbum(albumId));
+    }
+  }
+
   /// `GET /api/v1/albums/{album_id}`.
+  ///
+  /// Mismo patrón de refresco silencioso que `loadArtists` (M6-E): si el
+  /// álbum que se pide ya es el que se ve en pantalla, una recarga (manual
+  /// o de sondeo) no vuelve a `loading` -- repintar el esqueleto cada 10 s
+  /// sería un parpadeo peor que el síntoma que el sondeo viene a arreglar.
+  /// Navegar a un álbum **distinto** sí pasa por `loading`/`error` como
+  /// siempre: `hasVisibleAlbum` compara el id, no solo "hay algo pintado".
   Future<void> loadAlbum(String albumId) async {
     final String? baseUrl = _baseUrl();
     if (baseUrl == null) {
       return;
     }
 
-    state = state.copyWith(
-      albumDetailStatus: CatalogDetailStatus.loading,
-      clearAlbumDetailError: true,
-    );
+    final bool hasVisibleAlbum =
+        state.albumDetailAlbum?.id == albumId &&
+        state.albumDetailTrackList != null;
+    if (!hasVisibleAlbum) {
+      state = state.copyWith(
+        albumDetailStatus: CatalogDetailStatus.loading,
+        clearAlbumDetailError: true,
+      );
+    }
 
+    final int mySequence = ++_nextAlbumLoadSequence;
     final AlbumDetailResult result = await ref
         .read(catalogRepositoryProvider)
         .getAlbum(baseUrl: baseUrl, albumId: albumId);
 
+    if (mySequence < _appliedAlbumLoadSequence) {
+      // Una escritura más reciente ya se aplicó mientras esta petición
+      // seguía en vuelo -- otra carga que terminó antes, o una descarga
+      // optimista (`applyDownloadResult`) pedida después de que esta
+      // empezara. Aplicarla ahora pisaría con datos más viejos lo que ya
+      // se ve en pantalla.
+      return;
+    }
+
     switch (result) {
       case AlbumDetailSuccess(:final response):
+        _appliedAlbumLoadSequence = mySequence;
+        _consecutiveAlbumPollErrors = 0;
+        final TrackList trackList = _trackListFromAlbumDetail(response);
         state = state.copyWith(
           albumDetailStatus: CatalogDetailStatus.loaded,
           albumDetailAlbum: _albumFromDetail(response),
-          albumDetailTrackList: _trackListFromAlbumDetail(response),
+          albumDetailTrackList: trackList,
           clearAlbumDetailError: true,
         );
-      case AlbumDetailFailure(:final code):
-        state = state.copyWith(
-          albumDetailStatus: CatalogDetailStatus.error,
-          albumDetailError: code,
-        );
+        _scheduleNextAlbumPollIfNeeded(albumId, trackList);
+      case AlbumDetailFailure(:final code, :final retryAfter):
+        if (!hasVisibleAlbum) {
+          state = state.copyWith(
+            albumDetailStatus: CatalogDetailStatus.error,
+            albumDetailError: code,
+          );
+        }
+        // Con álbum ya visible, un sondeo fallido no lo tira (regla de
+        // higiene 5: "el sondeo solo observa"): se ignora en pantalla y
+        // solo mueve el espaciado del próximo intento.
+        _scheduleNextAlbumPollAfterError(albumId, retryAfter);
     }
+  }
+
+  /// Programa el próximo sondeo si, tras una carga con éxito, [albumId]
+  /// sigue siendo el álbum que la pantalla quiere ver sondeado y todavía
+  /// le queda alguna fila viva. Es la regla de higiene 1: sin filas vivas,
+  /// no hay temporizador -- el sondeo se para solo.
+  void _scheduleNextAlbumPollIfNeeded(String albumId, TrackList trackList) {
+    if (_polledAlbumId != albumId || _pollingPaused) {
+      return;
+    }
+    if (!hasLiveAcquisitionRows(trackList.items)) {
+      return;
+    }
+    _scheduleAlbumPollTick(albumId, kAlbumPollInterval);
+  }
+
+  /// Igual que [_scheduleNextAlbumPollIfNeeded] pero tras un fallo: solo
+  /// reprograma si la última foto conocida de este álbum todavía tenía
+  /// algo vivo (un error de lectura no puede resucitar un sondeo que ya se
+  /// había parado por falta de filas vivas), y espacia el intento según el
+  /// `Retry-After` del servidor o, si no vino, el backoff local.
+  void _scheduleNextAlbumPollAfterError(String albumId, Duration? retryAfter) {
+    if (_polledAlbumId != albumId || _pollingPaused) {
+      return;
+    }
+    final TrackList? current = state.albumDetailTrackList;
+    if (current == null ||
+        current.id != albumId ||
+        !hasLiveAcquisitionRows(current.items)) {
+      return;
+    }
+    _consecutiveAlbumPollErrors++;
+    _scheduleAlbumPollTick(albumId, retryAfter ?? _albumPollBackoffDelay());
+  }
+
+  /// Espaciado tras errores consecutivos (regla de higiene 6): dobla en
+  /// cada fallo seguido hasta [kAlbumPollMaxBackoff], en vez de insistir
+  /// cada [kAlbumPollInterval] contra un servidor que ya está respondiendo
+  /// mal.
+  Duration _albumPollBackoffDelay() {
+    final int exponent = _consecutiveAlbumPollErrors.clamp(1, 10);
+    final Duration delay = kAlbumPollInterval * (1 << (exponent - 1));
+    return delay > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : delay;
+  }
+
+  void _scheduleAlbumPollTick(String albumId, Duration delay) {
+    final int tickGeneration = _pollGeneration;
+    final AlbumPollScheduler schedule = ref.read(albumPollSchedulerProvider);
+    schedule(delay, () => _onAlbumPollTick(albumId, tickGeneration));
+  }
+
+  void _onAlbumPollTick(String albumId, int tickGeneration) {
+    if (!ref.mounted) {
+      // El contenedor se desechó (cierre de sesión, hot restart) mientras
+      // este tick esperaba: tocar `state` aquí reventaría.
+      return;
+    }
+    if (tickGeneration != _pollGeneration) {
+      // Generación obsoleta: se cambió de álbum, se pausó o se reanudó
+      // mientras este tick esperaba su turno.
+      return;
+    }
+    if (_polledAlbumId != albumId || _pollingPaused) {
+      return;
+    }
+    unawaited(loadAlbum(albumId));
   }
 
   /// Pinta en la fila de [trackId] el estado que acaba de devolver
@@ -592,9 +803,11 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// reflejarlo de inmediato en vez de quedarse en `notAvailable` mientras
   /// el toast dice otra cosa.
   ///
-  /// Esto **no** es progreso en vivo -- eso es M16, con polling -- sino la
-  /// foto del instante en que se pidió: la fila se queda así hasta que la
-  /// pantalla se recargue. Por eso `downloadProgress` se borra explícitamente
+  /// Esto **no** es progreso por byte -- `percent`/`speed_bps`/`eta_s` siguen
+  /// siendo de M16 -- sino la foto del instante en que se pidió: sin el
+  /// sondeo de `loadAlbum` (ADR-0009 §1, `_scheduleNextAlbumPollIfNeeded`
+  /// más abajo), esta fila se habría quedado así hasta recargar la
+  /// pantalla a mano. Por eso `downloadProgress` se borra explícitamente
   /// en vez de reusar el de la fila anterior: `percent`/`speed_bps`/`eta_s`
   /// llegan siempre `null` en M13 (`D-37`), y pintar una barra sin dato real
   /// sería fingir un progreso que nadie midió. (`TrackListItem.copyWith` no
@@ -616,6 +829,15 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     if (index == -1) {
       return;
     }
+
+    // Marca esta escritura como la más reciente conocida (sondeo de
+    // ADR-0009 §1, "cuidado con una cosa concreta" del encargo): un
+    // `GET /albums/{id}` que ya estuviera en vuelo *antes* de este pulso de
+    // Download se calculó con datos de antes de pedir la descarga, así que
+    // si responde después no puede pisar esta fila. `loadAlbum` descarta
+    // cualquier respuesta cuyo número sea anterior a
+    // `_appliedAlbumLoadSequence`.
+    _appliedAlbumLoadSequence = ++_nextAlbumLoadSequence;
 
     final Set<Permission> permissions = ref
         .read(sessionControllerProvider)
@@ -641,9 +863,12 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       from: current.availability,
       to: updated.availability,
     );
-    state = state.copyWith(
-      albumDetailTrackList: list.copyWith(items: items, summary: summary),
-    );
+    final TrackList updatedList = list.copyWith(items: items, summary: summary);
+    state = state.copyWith(albumDetailTrackList: updatedList);
+    // Un Download recién pedido puede ser justo lo que deja la primera fila
+    // viva de este álbum (ADR-0009 §1): si todavía no había sondeo
+    // corriendo porque no hacía falta, esto es lo que lo arranca.
+    _scheduleNextAlbumPollIfNeeded(list.id, updatedList);
   }
 }
 

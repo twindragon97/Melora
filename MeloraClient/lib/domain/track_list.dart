@@ -417,6 +417,30 @@ List<TrackAction> trackActionsFor(
 /// - `matching`, `queued`, `downloading`, `needsPick` y `failed` solo se
 ///   ven en su estado real si [userIsRequester] o [viewerCanSeeGlobalQueue]
 ///   son ciertos; en caso contrario se proyectan como `notAvailable`.
+/// Hay alguna fila todavía en curso de adquisición (`matching`, `queued` o
+/// `downloading`). Es la regla de arranque/parada del sondeo de ADR-0009
+/// §1: mientras sea cierto, la pantalla que depende de descargas tiene que
+/// seguir sondeando al servidor; en cuanto deja de serlo, el temporizador se
+/// para solo. `needsPick` y `failed` esperan una acción del usuario y no
+/// avanzan por sí solos, así que no cuentan como "vivos" para este
+/// propósito, aunque tampoco sean el destino final de la pista.
+bool hasLiveAcquisitionRows(List<TrackListItem> items) {
+  for (final TrackListItem item in items) {
+    switch (item.availability) {
+      case Availability.matching:
+      case Availability.queued:
+      case Availability.downloading:
+        return true;
+      case Availability.notAvailable:
+      case Availability.needsPick:
+      case Availability.failed:
+      case Availability.available:
+        break;
+    }
+  }
+  return false;
+}
+
 Availability projectAvailabilityForUser({
   required Availability globalState,
   required bool userIsRequester,

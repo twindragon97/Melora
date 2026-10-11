@@ -112,6 +112,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   String title = 'Test Album',
   String primaryArtistId = 'artist-1',
   String primaryArtistName = 'Test Artist',
+  Availability availability = Availability.notAvailable,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -161,7 +162,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
           inLibrary: false,
           addedAt: null,
         ),
-        availability: Availability.notAvailable,
+        availability: availability,
         playbackState: PlaybackState.idle,
         downloadProgress: null,
         pickRef: null,
@@ -175,13 +176,16 @@ AlbumDetailResponse buildAlbumDetailResponse({
       supportsBulkDownload: false,
       revision: null,
     ),
-    downloadSummary: const DownloadSummaryResponse(
+    // El contador que mueve `availability` sigue a la misma fila: una
+    // prueba que pida `availability: Availability.queued` no debe acabar
+    // con un resumen que diga "0 queued".
+    downloadSummary: DownloadSummaryResponse(
       total: 1,
-      available: 0,
-      downloading: 0,
-      queued: 0,
-      needsPick: 0,
-      failed: 0,
+      available: availability == Availability.available ? 1 : 0,
+      downloading: availability == Availability.downloading ? 1 : 0,
+      queued: availability == Availability.queued ? 1 : 0,
+      needsPick: availability == Availability.needsPick ? 1 : 0,
+      failed: availability == Availability.failed ? 1 : 0,
       cancelled: 0,
     ),
   );

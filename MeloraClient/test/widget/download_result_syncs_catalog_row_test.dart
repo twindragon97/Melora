@@ -152,8 +152,10 @@ void main() {
             catalogRepositoryProvider.overrideWithValue(
               FakeCatalogRepository(
                 getAlbumHandler:
-                    ({required String baseUrl, required String albumId}) async =>
-                        AlbumDetailSuccess(buildAlbumDetailResponse()),
+                    ({
+                      required String baseUrl,
+                      required String albumId,
+                    }) async => AlbumDetailSuccess(buildAlbumDetailResponse()),
               ),
             ),
             downloadsRepositoryProvider.overrideWithValue(downloads),
@@ -164,6 +166,13 @@ void main() {
             // temporizador real del toast queda pendiente tras
             // `pumpAndSettle` y el framework lo reporta como fuga.
             toastSchedulerProvider.overrideWithValue((_, _) {}),
+            // Esta prueba deja la fila en `queued`, así que `applyDownloadResult`
+            // arranca el sondeo de ADR-0009 §1 (`_scheduleNextAlbumPollIfNeeded`):
+            // sin este override, programaría un `Timer` real de 10 s
+            // (`kAlbumPollInterval`) que `pumpAndSettle` reportaría como la
+            // misma clase de fuga que el comentario de arriba ya evita para
+            // el toast.
+            albumPollSchedulerProvider.overrideWithValue((_, _) {}),
           ],
           child: MaterialApp(
             theme: MeloraTheme.mobile(),

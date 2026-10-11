@@ -24,10 +24,21 @@ class CatalogAlbumScreen extends ConsumerStatefulWidget {
   ConsumerState<CatalogAlbumScreen> createState() => _CatalogAlbumScreenState();
 }
 
-class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen> {
+class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
+    with WidgetsBindingObserver {
+  // Capturado una vez en `initState`, no releído con `ref.read` dentro de
+  // `dispose` (sin precedente en el resto de `features/` para eso): la
+  // instancia del notifier no cambia mientras el provider siga vivo, así
+  // que guardarla aquí es suficiente para poder avisar al controlador justo
+  // cuando esta pantalla deja de mirar el álbum.
+  late final ServerCatalogController _catalogController;
+
   @override
   void initState() {
     super.initState();
+    _catalogController = ref.read(serverCatalogControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
+    _catalogController.setAlbumPollingTarget(widget.albumId);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -35,8 +46,32 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen> {
   void didUpdateWidget(covariant CatalogAlbumScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId) {
+      _catalogController.setAlbumPollingTarget(widget.albumId);
       _load();
     }
+  }
+
+  // ADR-0009 §1, regla de higiene 2: Flutter no garantiza que un `Timer`
+  // siga vivo en segundo plano, así que el sondeo no se apoya en eso --se
+  // pausa explícitamente aquí y se reanuda solo en `resumed`.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _catalogController.resumeAlbumPolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _catalogController.pauseAlbumPolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _catalogController.setAlbumPollingTarget(null);
+    super.dispose();
   }
 
   void _load() => ref

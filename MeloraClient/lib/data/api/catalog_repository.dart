@@ -104,7 +104,10 @@ class DioCatalogRepository implements CatalogRepository {
       }
       return AlbumDetailSuccess(AlbumDetailResponse.fromJson(body));
     } on DioException catch (exception) {
-      return AlbumDetailFailure(_translate(exception));
+      return AlbumDetailFailure(
+        _translate(exception),
+        retryAfter: _retryAfter(exception.response),
+      );
     } catch (_) {
       return const AlbumDetailFailure(CatalogErrorCode.invalidResponse);
     }
@@ -116,6 +119,60 @@ class DioCatalogRepository implements CatalogRepository {
 
   Map<String, dynamic>? _asJsonMap(dynamic data) =>
       data is Map<String, dynamic> ? data : null;
+
+  /// Cuánto pide esperar el servidor, en segundos. Solo el sondeo de álbum de
+  /// ADR-0009 §1 lo necesita (regla de higiene "ante error, no machaques").
+  ///
+  /// **Mira los dos sitios, y hace falta**: el servidor no siempre usa el
+  /// mismo. Medido el 2026-10-11 contra `MeloraServer`:
+  ///
+  /// - el `429` del limitador de ritmo pone la **cabecera** y el campo
+  ///   (`rate_limit.py:201`);
+  /// - el `503` de "base de datos no disponible" del catálogo pone **solo el
+  ///   campo** `retry_after_s` del cuerpo, con 5 s
+  ///   (`routes/catalog.py:129`), porque `problem_json.problem_response` no
+  ///   emite cabecera.
+  ///
+  /// Leyendo solo la cabecera, la sugerencia del `503` se perdía en silencio y
+  /// el sondeo esperaba su propio backoff de 10-20-40 s en vez de los 5 s que
+  /// el servidor pedía. Y el docstring de `problem_response` dice que
+  /// `retry_after_s` es "parte fija del contrato, siempre presente... para que
+  /// un cliente que lo lea no dependa de qué `code` llegó", así que leerlo es
+  /// lo que el contrato espera.
+  ///
+  /// La cabecera gana cuando están las dos: es el mecanismo HTTP estándar y lo
+  /// que vería cualquier intermediario. Un valor ausente o ilegible no es un
+  /// error -- se vuelve `null`, y quien llama cae a su propio backoff.
+  Duration? _retryAfter(Response<dynamic>? response) {
+    final int? fromHeader = _positiveSeconds(
+      response?.headers.value('retry-after'),
+    );
+    if (fromHeader != null) {
+      return Duration(seconds: fromHeader);
+    }
+    final Map<String, dynamic>? body = _asJsonMap(response?.data);
+    final int? fromBody = _positiveSeconds(body?['retry_after_s']);
+    return fromBody == null ? null : Duration(seconds: fromBody);
+  }
+
+  /// Segundos no negativos a partir de un texto o un número del contrato.
+  ///
+  /// `retry_after_s` es `float | int | None` en el servidor, así que un `5.0`
+  /// del cuerpo es tan válido como el `"5"` de la cabecera. Se trunca hacia
+  /// abajo a propósito: esperar un poco de menos y volver a recibir la
+  /// indicación es preferible a redondear hacia arriba y añadir latencia que
+  /// el servidor no pidió.
+  int? _positiveSeconds(Object? raw) {
+    final num? value = switch (raw) {
+      final num n => n,
+      final String s => num.tryParse(s.trim()),
+      _ => null,
+    };
+    if (value == null || value.isNaN || value < 0) {
+      return null;
+    }
+    return value.floor();
+  }
 
   /// Traduce el `code` de `problem+json` de `catalog.py` a
   /// [CatalogErrorCode]. Un `401` nunca llega aquí sin más:
