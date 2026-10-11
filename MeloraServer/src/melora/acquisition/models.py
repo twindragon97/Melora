@@ -89,9 +89,18 @@ class RequesterState(StrEnum):
     así que una fila `active` se quedaba `active` para siempre después de
     que su job terminara -- `list_own_downloads` lo listaba indefinidamente
     pese a decir lo contrario, y `mark_requester_cancelled` podía "cancelar"
-    con éxito una descarga que ya estaba en la pool. Añadirlo de verdad exige
-    que el worker escriba la transición al publicar y repasar cada consulta
-    que distingue `active`/`paused` de un estado cerrado (`count_active_requests`,
+    con éxito una descarga que ya estaba en la pool. Las dos consecuencias
+    están cerradas por su lado desde fuera de este enum, sin que `fulfilled`
+    exista todavía como estado explícito: `list_own_downloads` excluye el job
+    cuyo estado ya es terminal, y `mark_requester_cancelled` se niega a marcar
+    `cancelled` sobre un job `available` (su propio docstring, en
+    `store.py`). Lo que ninguna de las dos arregla es la fila en sí: sigue
+    `active` para siempre en vez de pasar a un estado cerrado explícito, así
+    que un repaso que mirase solo `job_requester.state` -- sin unir contra
+    `acquisition_job` como hacen ambas -- seguiría viendo "vivo" lo que no lo
+    está. Añadir `fulfilled` de verdad exige que el worker escriba la
+    transición al publicar y repasar cada consulta que distingue
+    `active`/`paused` de un estado cerrado (`count_active_requests`,
     `find_previous_failure`, `attach_requester`, `mark_requester_cancelled`,
     `list_own_downloads`, `find_own_active_job_states`) -- cambio de alcance
     mayor que esta corrección y fuera de ella. Mientras tanto, documentarlo

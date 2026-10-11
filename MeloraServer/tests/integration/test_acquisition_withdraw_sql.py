@@ -17,6 +17,12 @@ Cubre, con filas sembradas a mano:
   la fila de quien se retira.
 - El enmascaramiento de D-83: job inexistente, job ajeno y job ya retirado
   tienen que dar **el mismo** `WithdrawOutcome.NOTHING_TO_WITHDRAW`.
+- El hueco cerrado en `mark_requester_cancelled` (revisión de código, M13):
+  cancelar sobre un job `available` ya no marca nada (la descarga terminó
+  bien), mientras que cancelar sobre un job `failed` sigue marcando de
+  verdad (limpia el "te falló antes"). Las dos pruebas van juntas a
+  propósito: solo las dos a la vez demuestran que la exclusión es de un
+  estado, no de los tres terminales.
 """
 
 from __future__ import annotations
@@ -141,18 +147,55 @@ async def _insert_user(settings: Settings, *, suffix: str) -> uuid.UUID:
 
 
 async def _insert_job(
-    connection: AsyncConnection, *, track_id: uuid.UUID, state: str
+    connection: AsyncConnection,
+    *,
+    track_id: uuid.UUID,
+    state: str,
+    asset_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
+    """`asset_id` solo hace falta para sembrar un job `available`:
+    `ck_acquisition_job_available_needs_asset` exige `resulting_asset_id` no
+    nulo en ese estado, y `terminal_at` para que un `available` sembrado se
+    parezca a uno real (mismo criterio que
+    `test_acquisition_list_own_downloads.py::_insert_job`).
+    """
     job_id = uuid.uuid4()
     await connection.execute(
         text(
             "INSERT INTO acquisition_job "
-            "(id, track_id, variant_key, state, created_at, first_eligible_at) "
-            "VALUES (:id, :track_id, 'v1', :state, :now, :now)"
+            "(id, track_id, variant_key, state, created_at, first_eligible_at, "
+            " terminal_at, resulting_asset_id) "
+            "VALUES (:id, :track_id, 'v1', :state, :now, :now, :terminal_at, :asset_id)"
         ),
-        {"id": job_id, "track_id": track_id, "state": state, "now": datetime.now(timezone.utc)},
+        {
+            "id": job_id,
+            "track_id": track_id,
+            "state": state,
+            "now": datetime.now(timezone.utc),
+            "terminal_at": datetime.now(timezone.utc) if asset_id is not None else None,
+            "asset_id": asset_id,
+        },
     )
     return job_id
+
+
+async def _insert_asset(connection: AsyncConnection) -> uuid.UUID:
+    """Un `audio_asset` `available` mínimo (mismo patrón que
+    `test_acquisition_list_own_downloads.py::_insert_asset`).
+    """
+    asset_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO audio_asset (id, content_sha256, storage_ref, byte_size, "
+            "container, codec, bitrate_bps, sample_rate_hz, channels, "
+            "duration_ms_measured, source_kind, source_ref, acquired_at, "
+            "acquired_by_source_id, state) "
+            "VALUES (:id, :sha256, 'ref', 1000, 'm4a', 'aac', 128000, 44100, 2, "
+            "200000, 'youtube_music', 'video-id', :now, NULL, 'available')"
+        ),
+        {"id": asset_id, "sha256": uuid.uuid4().hex, "now": datetime.now(timezone.utc)},
+    )
+    return asset_id
 
 
 async def _insert_requester(
@@ -451,3 +494,99 @@ async def test_retirar_dos_veces_la_segunda_devuelve_nothing_to_withdraw(
         test_db_env, "SELECT kind FROM job_event WHERE job_id = :job_id", {"job_id": job_id}
     )
     assert len(eventos) == 1, eventos
+
+
+# --- `mark_requester_cancelled` y el job `available`: un solo estado -------
+#
+# El hueco que esto cierra (revisión de código, M13): nada escribe
+# `RequesterState.FULFILLED` cuando el worker publica, así que el
+# solicitante de un job que ya terminó bien seguía `active` para siempre.
+# Antes de este arreglo, `mark_requester_cancelled` no miraba el estado del
+# job y marcaba esa fila `cancelled` igualmente -- `withdraw_request` volvía
+# `WITHDRAWN`, un "cancelado" sobre una descarga que ya está en la pool
+# (D-03). El arreglo excluye **solo** `available`, no los tres terminales:
+# `failed` sigue marcándose, porque es lo que de verdad limpia el "te falló
+# antes" (`_FIND_PREVIOUS_FAILURE_SQL` filtra `jr.state <> 'cancelled'`) y
+# permite volver a pedir la pista. La segunda prueba de abajo es la que
+# impediría "mejorar" el arreglo excluyendo los tres: si alguien vuelve a
+# añadir `failed` a la exclusión, esa prueba se pone en rojo.
+
+
+async def test_cancelar_sobre_job_available_no_marca_nada(test_db_env: Settings) -> None:
+    """Job `available` + solicitante `active`: cancelar no marca nada.
+
+    La descarga ya terminó bien y su audio ya está en la pool; "cancelarla"
+    sería afirmar algo que no pasó. `withdraw_request` tiene que devolver
+    `NOTHING_TO_WITHDRAW`, y la fila del solicitante -- aunque siga `active`
+    para siempre por el hueco que esto no cierra (ver `models.py::
+    RequesterState`) -- no debe pasar a `cancelled`.
+    """
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track(connection, artist_id)
+            user_id = await _insert_user(test_db_env, suffix="available")
+            asset_id = await _insert_asset(connection)
+            job_id = await _insert_job(
+                connection, track_id=track_id, state="available", asset_id=asset_id
+            )
+            await _insert_requester(connection, job_id=job_id, user_id=user_id)
+    finally:
+        await owner_engine.dispose()
+
+    service = _service(test_db_env)
+    try:
+        outcome = await service.withdraw_request(job_id=job_id, user_id=user_id)
+    finally:
+        await service._engine.dispose()
+
+    assert outcome is WithdrawOutcome.NOTHING_TO_WITHDRAW, (
+        "un job `available` ya terminó bien: cancelar no puede marcar nada"
+    )
+
+    # El job sigue `available` y la fila del solicitante sigue `active`: el
+    # fix no toca ninguna de las dos, solo se niega a escribir `cancelled`.
+    job_row = await _job_row(test_db_env, job_id)
+    assert job_row["state"] == "available"
+    assert await _requester_state(test_db_env, job_id=job_id, user_id=user_id) == "active"
+
+
+async def test_cancelar_sobre_job_failed_si_marca_el_solicitante(
+    test_db_env: Settings,
+) -> None:
+    """Contraprueba: job `failed` + solicitante `active` -- cancelar sí lo marca.
+
+    Es el estado terminal donde retirar tiene un efecto real: limpia el "te
+    falló antes" para que `find_previous_failure` deje de verlo (su SQL
+    filtra `jr.state <> 'cancelled'`), permitiendo volver a pedir la misma
+    variante. Sin esta prueba, un arreglo que excluyera los tres terminales
+    en vez de solo `available` pasaría igual la prueba de arriba.
+    """
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track(connection, artist_id)
+            user_id = await _insert_user(test_db_env, suffix="failed")
+            job_id = await _insert_job(connection, track_id=track_id, state="failed")
+            await _insert_requester(connection, job_id=job_id, user_id=user_id)
+    finally:
+        await owner_engine.dispose()
+
+    service = _service(test_db_env)
+    try:
+        outcome = await service.withdraw_request(job_id=job_id, user_id=user_id)
+    finally:
+        await service._engine.dispose()
+
+    assert outcome is WithdrawOutcome.WITHDRAWN, (
+        "un job `failed` sí tiene algo real que cancelar: limpiar el "
+        "'te falló antes'"
+    )
+
+    job_row = await _job_row(test_db_env, job_id)
+    assert job_row["state"] == "failed", "retirar un `failed` no reabre el job"
+    assert (
+        await _requester_state(test_db_env, job_id=job_id, user_id=user_id) == "cancelled"
+    ), "a diferencia de `available`, aquí sí se marca -- es lo que limpia el fallo previo"

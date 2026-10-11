@@ -659,9 +659,22 @@ async def lock_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> LockedJ
 
 
 _MARK_REQUESTER_CANCELLED_SQL = text(
-    "UPDATE job_requester SET state = 'cancelled', resolved_at = now() "
-    "WHERE job_id = :job_id AND user_id = :user_id AND state IN ('active', 'paused') "
-    "RETURNING id"
+    "UPDATE job_requester AS jr SET state = 'cancelled', resolved_at = now() "
+    "FROM acquisition_job AS j "
+    "WHERE jr.job_id = :job_id AND jr.user_id = :user_id "
+    "  AND jr.state IN ('active', 'paused') "
+    "  AND j.id = jr.job_id "
+    # Solo se excluye `available`, no los otros dos terminales: un job
+    # `available` ya tiene su audio en la pool (D-03), así que "cancelar" ahí
+    # sería mentir -- no hay nada que cancelar, la descarga terminó bien. En
+    # cambio `failed` sí tiene un efecto real que preservar: retirar una
+    # solicitud `failed` es lo que permite volver a pedirla (ver
+    # `_FIND_PREVIOUS_FAILURE_SQL`, que filtra `jr.state <> 'cancelled'`), y
+    # `cancelled` ya está en el estado que esto escribiría, así que excluirlo
+    # sería un no-op disfrazado de regla. Por eso es un solo estado, no los
+    # tres terminales.
+    "  AND j.state <> 'available' "
+    "RETURNING jr.id"
 )
 
 
@@ -675,21 +688,32 @@ async def mark_requester_cancelled(
     `job_id` como `user_id`.
 
     Devuelve si había algo que marcar. `False` cubre, sin distinguirlas a
-    propósito, dos situaciones: el usuario nunca fue solicitante de este job,
-    o ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia).
-    D-83 exige además que la primera (job ajeno, o inexistente si `job_id` no
-    se pudo bloquear en `lock_job`) no se pueda separar de la segunda.
+    propósito, tres situaciones: el usuario nunca fue solicitante de este job,
+    ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia), o
+    el job ya es `available` (ver más abajo). D-83 exige además que "job
+    ajeno" / "job inexistente, si `job_id` no se pudo bloquear en
+    `lock_job`" no se pueda separar de las otras.
 
-    **Hueco conocido, fuera de esta corrección (revisión de código, M13):**
-    esto marca `cancelled` cualquier fila `active`/`paused`, sin mirar el
-    estado del job. Si el job ya es terminal (p.ej. `available`, publicado
-    por el worker) pero su solicitante seguía `active` -- hoy siempre, porque
-    nada escribe `RequesterState.FULFILLED` al publicar, ver `models.py` --
-    esto la marca `cancelled` igualmente y `withdraw_request` devuelve
-    `WITHDRAWN`: un "cancelado" sobre una descarga que ya terminó. Cerrarlo
-    de verdad exige la escritura de `fulfilled` en el publicado del worker,
-    que es justo el cambio de alcance mayor que el docstring de
-    `RequesterState` señala y no se hace aquí.
+    **El job `available` es un caso aparte, no más idempotencia:** `jr.state`
+    sigue siendo `active`/`paused` de verdad (nada escribe
+    `RequesterState.FULFILLED` al publicar, ver `models.py`), así que sin este
+    filtro el `UPDATE` de arriba *sí* encontraría una fila que marcar y
+    `withdraw_request` devolvería `WITHDRAWN` -- un "cancelado" sobre una
+    descarga que ya terminó bien y cuyo audio ya está en la pool (D-03). Por
+    eso el `AND j.state <> 'available'` no es una condición de idempotencia
+    como las otras dos: es la que hace que esta función se niegue a mentir.
+
+    **Cerrado solo en parte (revisión de código, M13; este arreglo):** esto
+    deja de "cancelar" un job `available`. Lo que sigue sin existir es la
+    escritura de `RequesterState.FULFILLED` en sí -- el worker publica sin
+    tocar `job_requester` (`worker.py::_MARK_AVAILABLE_SQL`), así que la fila
+    de este solicitante se queda `active` para siempre en vez de pasar a un
+    estado cerrado explícito. Esta función ya no se deja engañar por eso, pero
+    la fila en sí sigue "viva" según su propio estado; `list_own_downloads`
+    compensa por su lado filtrando también el estado del job
+    (`_LIST_OWN_DOWNLOADS_SQL`). Cerrarlo del todo exige la transacción de
+    publicación del worker, con su propio fencing -- fuera de alcance de esta
+    corrección.
     """
     row = (
         await connection.execute(
