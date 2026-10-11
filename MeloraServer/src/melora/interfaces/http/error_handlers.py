@@ -10,8 +10,15 @@ También resuelve la fila de la matriz de compatibilidad de ADR-0011 §5 para
 una mayor de API que el servidor no sirve: para Starlette, una petición a
 `/api/v2/...` es un 404 de enrutado igual que cualquier otro. Aquí se
 distingue por la forma del camino y se traduce a `api.version_unsupported`
-con la mayor soportada en `detail`, en vez de un `not_found` genérico que no
-le diría al cliente por qué.
+con la mayor soportada en `detail`, en vez de un `api.route_not_found`
+genérico que no le diría al cliente por qué.
+
+`api.route_not_found` es el otro código de esta rama, para una ruta que
+Starlette no pudo encajar por ningún motivo que no sea una mayor no servida.
+No comparte código con el `not_found` de dominio (un recurso que la ruta sí
+sirve pero cuyo dato no existe, p. ej. una pista): son fallos de naturaleza
+distinta -- uno es de despliegue/enrutado, el otro es de dato -- y un
+cliente que decide la UI por `code` necesita distinguirlos.
 """
 
 from __future__ import annotations
@@ -99,11 +106,24 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
                 ),
                 request_id=_request_id(request),
             )
+        # Esta rama es la ruta que Starlette no pudo encajar con ningún
+        # endpoint: un problema de enrutado/despliegue (ruta borrada,
+        # renombrada o -- como pasó hoy -- un contenedor con una imagen
+        # vieja que todavía no tiene la ruta). `not_found` lo usan los
+        # endpoints de dominio para un recurso que sí existe como ruta pero
+        # cuyo dato no está (p. ej. `_ensure_playable_error_response`); si
+        # este caso compartiera ese código, el cliente no podría distinguir
+        # "esa pista no existe" de "este servidor ni siquiera sirve esa
+        # ruta todavía", que es justo la confusión que hizo perder tiempo
+        # buscando en el sitio equivocado un fallo de despliegue.
         return problem_response(
             status_code=404,
-            title="No encontrado",
-            code="not_found",
-            detail="El recurso solicitado no existe.",
+            title="Ruta no encontrada",
+            code="api.route_not_found",
+            detail=(
+                "Esta ruta no existe en este servidor. Puede ser una URL "
+                "incorrecta o una versión de servidor desactualizada."
+            ),
             request_id=_request_id(request),
         )
 

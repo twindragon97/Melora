@@ -52,7 +52,7 @@ Contra el stack Docker levantado y la imagen reconstruida con el código final.
 |---|---|---|
 | 1 | El handshake devuelve exactamente los campos del contrato, sin estadísticas ni nada del catálogo | `{"product_id":"melora","api_version":"v1","minimum_client_version":"0.1.0","authentication_required":true,"server_features":[]}` |
 | 2 | Cabeceras: identificador de petición, caché privada, cuotas | `x-request-id`, `cache-control: private`, `ratelimit-limit: 60` presentes; la cabecera `server` ya no se envía |
-| 3 | Ruta inexistente | `404` en el formato del contrato, con `code: not_found` |
+| 3 | Ruta inexistente | `404` en el formato del contrato, con `code: api.route_not_found` |
 | 4 | Pedir una versión de API que no existe | `404` con `code: api.version_unsupported`, diciendo cuál sí se sirve |
 | 5 | Cliente demasiado antiguo | `426` en una ruta normal; el handshake sigue dando `200` |
 | 6 | Límite de peticiones | Bloqueo exacto en la **petición 61** de la ventana, con `code: rate_limited` |

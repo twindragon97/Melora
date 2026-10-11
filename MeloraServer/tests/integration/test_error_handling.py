@@ -59,7 +59,13 @@ def _client(app: object) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=transport, base_url="http://testserver")
 
 
-async def test_unmatched_route_is_problem_json_not_found() -> None:
+async def test_unmatched_route_is_problem_json_route_not_found() -> None:
+    """Ruta que Starlette no pudo encajar: `api.route_not_found`, distinto
+    del `not_found` de dominio (una pista/recurso que sí existe como ruta
+    pero cuyo dato no está). Confundirlos le costó tiempo real al owner: un
+    despliegue con una imagen vieja sin `/me/downloads` todavía le pareció
+    "esa pista no existe".
+    """
     app = create_app()
 
     async with _client(app) as client:
@@ -68,7 +74,7 @@ async def test_unmatched_route_is_problem_json_not_found() -> None:
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
-    assert body["code"] == "not_found"
+    assert body["code"] == "api.route_not_found"
     assert body["request_id"]
 
 
@@ -90,7 +96,7 @@ async def test_trailing_slash_is_404_not_a_redirect() -> None:
     assert response.status_code == 404
     assert "location" not in response.headers
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["code"] == "not_found"
+    assert response.json()["code"] == "api.route_not_found"
 
 
 async def test_method_not_allowed_is_problem_json() -> None:
@@ -149,17 +155,17 @@ async def test_unsupported_api_major_applies_to_any_path_under_it() -> None:
     assert response.json()["code"] == "api.version_unsupported"
 
 
-async def test_supported_major_with_unknown_route_is_plain_not_found() -> None:
+async def test_supported_major_with_unknown_route_is_plain_route_not_found() -> None:
     """`/api/v1/...` es la mayor servida: un camino inexistente ahí es
-    `not_found`, no `api.version_unsupported` (ese código es solo para una
-    mayor distinta a la servida).
+    `api.route_not_found`, no `api.version_unsupported` (ese código es solo
+    para una mayor distinta a la servida).
     """
     app = create_app()
 
     async with _client(app) as client:
         response = await client.get("/api/v1/algo-que-no-existe")
 
-    assert response.json()["code"] == "not_found"
+    assert response.json()["code"] == "api.route_not_found"
 
 
 async def test_fastapi_validation_error_is_problem_json_422() -> None:
