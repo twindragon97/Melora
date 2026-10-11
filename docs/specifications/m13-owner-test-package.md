@@ -27,6 +27,37 @@ muestre esa pantalla: la verdad está en el paso 3 y 4.
 que te remite a él, así que si te sale «falló antes, usa Retry download», ese
 botón todavía no pide nada al servidor. Es el siguiente cabo que queda.
 
+**4. «Drag to reprioritise» no reordena nada.** Cuando una pista queda encolada,
+la tarjeta de estado del álbum añade *«Tracks download in the order you see
+them. Drag to reprioritise.»*, y la acción `Reprioritise` del menú de la pista
+sólo muestra un aviso que te remite a la pantalla de Downloads — que es el mock.
+**No hay ninguna llamada de reordenar en el repositorio real**, así que arrastrar
+no le dice nada al servidor. Encontrado el 2026-10-11 probando: ese texto
+existía desde el prototipo, pero hasta hoy no se podía llegar a él, porque nunca
+había un «Queued» de verdad que lo hiciera aparecer. Reordenar es M14.
+
+**5. Hay 45 pistas que NUNCA se van a descargar, y no es un fallo.** El catálogo
+mezcla la semilla de demo —Iron Larkspur, Nebula Choir, Midnight Ferris, Coral
+Static…— que es **ficticia** y no existe en YouTube Music, con unas pocas pistas
+reales. Si pulsas Download en una ficticia verás *«Melora couldn't find any
+version of this track»* y la fila no cambiará: **las dos cosas son correctas**,
+no se pidió ninguna descarga porque no hay nada que pedir.
+
+Las que **sí** puedes descargar, todas comprobadas el 2026-10-11 contra YouTube
+Music (las diez nuevas resuelven solas y en banda alta):
+
+| artista | pistas |
+|---|---|
+| AC/DC | Thunderstruck · Back in Black · Hells Bells · You Shook Me All Night Long · Highway to Hell |
+| Avantasia | The Scarecrow · Sign of the Cross · Dying for an Angel |
+| Led Zeppelin | Whole Lotta Love · Stairway to Heaven · Immigrant Song |
+| Queen | Bohemian Rhapsody |
+
+Dos avisos sobre esa lista: **Thunderstruck lleva la duración desviada 10 s a
+propósito** y es la única que abre «Needs your pick» siempre — es la pista para
+probar la elección manual, no un fallo. Y **The Scarecrow dura 11 minutos**, así
+que su descarga tarda bastante más que las demás.
+
 ## 2. Tu parte, paso a paso
 
 ### Antes: arrancar el servidor
