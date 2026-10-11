@@ -576,6 +576,46 @@ void main() {
         s.needsPick -
         s.failed;
 
+    // El servidor solo sirve `download` y `cancel_own_request`
+    // (`SERVED_ACTIONS`, `interfaces/http/track_row.py`): ninguna fila que
+    // salga de `applyDownloadResult` puede ofrecer estas cinco, sin importar
+    // qué disponibilidad traiga la respuesta. Si `trackActionsFor` volviera
+    // a usarse sin recortar (`_servedActionsFor` en
+    // `server_catalog_controller.dart`), esta comprobación es la que debe
+    // ponerse roja.
+    void expectNoUnservedActions(TrackListItem row) {
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.retryDownload)),
+        reason: '"try_again" no tiene endpoint propio todavía (M14)',
+      );
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.reprioritise)),
+        reason: '"reprioritize_own" no está en SERVED_ACTIONS (bulk, M14)',
+      );
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.like)),
+        reason: 'like/unlike no tiene endpoint real todavía',
+      );
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.unlike)),
+        reason: 'like/unlike no tiene endpoint real todavía',
+      );
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.play)),
+        reason: 'el reproductor sigue siendo el simulado de M0',
+      );
+      expect(
+        row.availableActions,
+        isNot(contains(TrackAction.addToPlaylist)),
+        reason: 'addToPlaylist no tiene endpoint real todavía (M8)',
+      );
+    }
+
     test('el álbum arranca con la fila en notAvailable (control)', () async {
       final ProviderContainer container = await loadedAlbum();
       expect(rowOf(container).availability, Availability.notAvailable);
@@ -613,7 +653,15 @@ void main() {
           reason: 'D-37: sin percent/speed/eta reales no se finge una barra',
         );
         expect(row.availableActions, contains(TrackAction.cancelDownload));
-        expect(row.availableActions, contains(TrackAction.reprioritise));
+        expect(
+          row.availableActions,
+          isNot(contains(TrackAction.reprioritise)),
+          reason:
+              'el servidor no sirve "reprioritize_own" todavía '
+              '(SERVED_ACTIONS, track_row.py): ofrecerlo sería un botón que '
+              'promete repriorizar sin que ningún POST lo cumpla',
+        );
+        expectNoUnservedActions(row);
 
         // El hallazgo del owner: el resumen de la cabecera tiene que moverse
         // con la fila, no quedarse diciendo "1 Not on your server" mientras
@@ -660,6 +708,7 @@ void main() {
         isNot(contains(TrackAction.reprioritise)),
         reason: 'downloading no ofrece reprioritise, solo queued',
       );
+      expectNoUnservedActions(row);
     });
 
     test(
@@ -700,7 +749,16 @@ void main() {
 
         final TrackListItem row = rowOf(container);
         expect(row.availability, Availability.available);
-        expect(row.availableActions, contains(TrackAction.play));
+        expectNoUnservedActions(row);
+        expect(
+          row.availableActions,
+          isEmpty,
+          reason:
+              '`available` no tiene ninguna acción en SERVED_ACTIONS: la '
+              'tabla de ADR-0011 §10.6 le daría play/add_to_queue/like/'
+              'add_to_playlist, pero ninguno tiene un POST real detrás en '
+              'M13, así que el servidor no los anuncia y esta fila tampoco',
+        );
 
         final TrackListDownloadSummary summary = summaryOf(container);
         expect(summary.total, 1);
@@ -812,11 +870,20 @@ void main() {
 
         final TrackListItem row = rowOf(container);
         expect(row.availability, Availability.failed);
-        expect(row.availableActions, contains(TrackAction.retryDownload));
+        expectNoUnservedActions(row);
         expect(
           row.availableActions,
           isNot(contains(TrackAction.choosePick)),
-          reason: '`failed` solo ofrece retryDownload, nunca choosePick',
+          reason: '`failed` nunca ofrece choosePick, eso es de `needsPick`',
+        );
+        expect(
+          row.availableActions,
+          isEmpty,
+          reason:
+              '"try_again" no está en SERVED_ACTIONS (docstring de '
+              'track_row.py: pedirlo exige el campo `on_failed`, que este '
+              'cliente no manda todavía) -- ofrecer retryDownload aquí es '
+              'justo el botón que promete un reintento que nadie ejecuta',
         );
       },
     );

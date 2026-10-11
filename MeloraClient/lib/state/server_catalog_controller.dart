@@ -797,6 +797,42 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     unawaited(loadAlbum(albumId));
   }
 
+  /// Espejo en el cliente de `SERVED_ACTIONS`
+  /// (`interfaces/http/track_row.py` en el servidor): las únicas acciones
+  /// que esta escritura optimista puede prometer hoy, porque son las únicas
+  /// con un `POST` real detrás (`routes/downloads.py`). `trackActionsFor`
+  /// conoce el vocabulario completo del prototipo M0 -- `retryDownload`,
+  /// `reprioritise`, `like`, `play`, `addToPlaylist`... -- porque el
+  /// catálogo simulado (`catalog_controller.dart`, D-100) todavía necesita
+  /// ese vocabulario entero y no se toca aquí. Pero tras un resultado real
+  /// del servidor, ofrecer cualquier acción fuera de este conjunto sería un
+  /// botón que parece activo y no hace lo que promete -- el mismo defecto
+  /// que el servidor ya evita no anunciando `try_again` ni
+  /// `reprioritize_own`. Si el servidor empieza a servir más (M14, bulk...),
+  /// esta lista crece con él.
+  static const Set<TrackAction> _servedTrackActions = <TrackAction>{
+    TrackAction.download,
+    TrackAction.cancelDownload,
+  };
+
+  /// Recorta lo que devuelve [trackActionsFor] a [_servedTrackActions]: esa
+  /// función ya decide qué acciones *significan* algo para la fila según su
+  /// disponibilidad y permisos, pero no distingue una escritura real de una
+  /// simulada. Ese tercer filtro -- "¿existe de verdad el endpoint?" -- es
+  /// exactamente lo que `available_actions()` del servidor aplica con
+  /// `served_actions`, y esta escritura optimista tiene que aplicarlo
+  /// también para no mentir mientras el sondeo no ha vuelto a confirmar
+  /// nada.
+  List<TrackAction> _servedActionsFor(
+    TrackListItem item,
+    Set<Permission> permissions,
+  ) {
+    return trackActionsFor(
+      item,
+      permissions,
+    ).where(_servedTrackActions.contains).toList(growable: false);
+  }
+
   /// Pinta en la fila de [trackId] el estado que acaba de devolver
   /// `POST /me/downloads`, sin volver a pedir nada (hallazgo del owner,
   /// M13): la respuesta ya trae el estado del job, así que la fila puede
@@ -807,10 +843,18 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// siendo de M16 -- sino la foto del instante en que se pidió: sin el
   /// sondeo de `loadAlbum` (ADR-0009 §1, `_scheduleNextAlbumPollIfNeeded`
   /// más abajo), esta fila se habría quedado así hasta recargar la
-  /// pantalla a mano. Por eso `downloadProgress` se borra explícitamente
-  /// en vez de reusar el de la fila anterior: `percent`/`speed_bps`/`eta_s`
-  /// llegan siempre `null` en M13 (`D-37`), y pintar una barra sin dato real
-  /// sería fingir un progreso que nadie midió. (`TrackListItem.copyWith` no
+  /// pantalla a mano. Por eso `downloadProgress` se borra explícitamente en
+  /// vez de reusar el de la fila anterior.
+  ///
+  /// **Y no se borra porque el servidor no mande progreso**, que es lo que
+  /// decía antes este comentario y es falso: con `result: "joined"` el cuerpo
+  /// sale de un job ya en marcha, con sus `bytes_done`/`bytes_total`, así que
+  /// `percent` puede venir con un número real (`routes/downloads.py:151`). Se
+  /// borra porque la regla de `D-37` es **no inventar un progreso**, y esta
+  /// fila es la foto de un instante, no una medida que se vaya a refrescar
+  /// byte a byte: pintar una barra aquí prometería un avance que sólo M16
+  /// sostiene. La regla se aguanta sola; la premisa falsa no.
+  /// (`TrackListItem.copyWith` no
   /// sirve aquí: su patrón `campo ?? this.campo` no puede expresar "borra
   /// esto", así que la fila se reconstruye entera en vez de partir de la
   /// anterior.)
@@ -853,7 +897,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       availableActions: current.availableActions,
     );
     final TrackListItem updated = provisional.copyWith(
-      availableActions: trackActionsFor(provisional, permissions),
+      availableActions: _servedActionsFor(provisional, permissions),
     );
 
     final List<TrackListItem> items = List<TrackListItem>.of(list.items);
@@ -921,7 +965,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       availableActions: current.availableActions,
     );
     final TrackListItem updated = provisional.copyWith(
-      availableActions: trackActionsFor(provisional, permissions),
+      availableActions: _servedActionsFor(provisional, permissions),
     );
 
     final List<TrackListItem> items = List<TrackListItem>.of(list.items);

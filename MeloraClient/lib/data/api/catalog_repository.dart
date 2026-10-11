@@ -123,26 +123,27 @@ class DioCatalogRepository implements CatalogRepository {
   /// Cuánto pide esperar el servidor, en segundos. Solo el sondeo de álbum de
   /// ADR-0009 §1 lo necesita (regla de higiene "ante error, no machaques").
   ///
-  /// **Mira los dos sitios, y hace falta**: el servidor no siempre usa el
-  /// mismo. Medido el 2026-10-11 contra `MeloraServer`:
+  /// Mira la **cabecera** primero y el campo `retry_after_s` del cuerpo
+  /// después. La cabecera gana: es el mecanismo HTTP estándar y lo que vería
+  /// cualquier intermediario.
   ///
-  /// - el `429` del limitador de ritmo pone la **cabecera** y el campo
-  ///   (`rate_limit.py:201`);
-  /// - el `503` de "base de datos no disponible" del catálogo pone **solo el
-  ///   campo** `retry_after_s` del cuerpo, con 5 s
-  ///   (`routes/catalog.py:129`), porque `problem_json.problem_response` no
-  ///   emite cabecera.
+  /// **Corrección de un comentario anterior mío, que afirmaba un hecho falso.**
+  /// Decía que el `503` del catálogo manda sólo el campo del cuerpo "porque
+  /// `problem_response` no emite cabecera". Lo primero es mentira: es verdad
+  /// que `problem_response` no la pone, pero `routes/catalog.py` la añade a
+  /// mano justo después, y lo hace desde `7995c94` (2026-09-28). Deduje lo
+  /// segundo de lo primero sin mirar al llamante.
   ///
-  /// Leyendo solo la cabecera, la sugerencia del `503` se perdía en silencio y
-  /// el sondeo esperaba su propio backoff de 10-20-40 s en vez de los 5 s que
-  /// el servidor pedía. Y el docstring de `problem_response` dice que
-  /// `retry_after_s` es "parte fija del contrato, siempre presente... para que
-  /// un cliente que lo lea no dependa de qué `code` llegó", así que leerlo es
-  /// lo que el contrato espera.
+  /// Así que **hoy todos los caminos ponen las dos cosas** y esta rama del
+  /// cuerpo no se alcanza. Se queda por ser fiel al contrato, no por un hueco
+  /// medido: el docstring de `problem_response` dice que `retry_after_s` es
+  /// "parte fija del contrato, siempre presente... para que un cliente que lo
+  /// lea no dependa de qué `code` llegó". Un endpoint que algún día ponga el
+  /// campo y olvide la cabecera seguirá siendo respetado, y ese olvido no se
+  /// notará como un fallo.
   ///
-  /// La cabecera gana cuando están las dos: es el mecanismo HTTP estándar y lo
-  /// que vería cualquier intermediario. Un valor ausente o ilegible no es un
-  /// error -- se vuelve `null`, y quien llama cae a su propio backoff.
+  /// Un valor ausente o ilegible no es un error -- se vuelve `null`, y quien
+  /// llama cae a su propio backoff.
   Duration? _retryAfter(Response<dynamic>? response) {
     final int? fromHeader = _positiveSeconds(
       response?.headers.value('retry-after'),

@@ -81,10 +81,14 @@ class AlbumDetailFailure extends AlbumDetailResult {
   /// el sondeo de ADR-0009 §1 (regla de higiene "ante error, no machaques");
   /// el resto de llamadas a `getAlbum` lo ignora.
   ///
-  /// Sale de la cabecera `Retry-After` **o** del campo `retry_after_s` del
-  /// cuerpo `problem+json`, porque el servidor no usa siempre el mismo: el
-  /// `429` del limitador manda los dos y el `503` del catálogo manda solo el
-  /// campo. `null` si no venía ninguno de los dos o si el fallo no vino de una
+  /// Sale de la cabecera `Retry-After`, y si no estuviera, del campo
+  /// `retry_after_s` del cuerpo `problem+json`. Hoy los dos caminos que lo
+  /// mandan (`429` del limitador y `503` del catálogo) ponen **las dos cosas**,
+  /// así que la lectura del cuerpo es fidelidad al contrato y no el arreglo de
+  /// un hueco: el porqué está en `catalog_repository.dart#_retryAfter`, junto
+  /// con la corrección de lo que este comentario afirmaba antes.
+  ///
+  /// `null` si no venía ninguno de los dos o si el fallo no vino de una
   /// respuesta HTTP (sin red).
   final Duration? retryAfter;
 }
