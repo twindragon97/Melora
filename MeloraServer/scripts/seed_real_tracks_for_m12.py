@@ -43,6 +43,12 @@ el resultado de cada una contra YouTube Music real
 sus resultados. No es un fallo del script: es la razon por la que estos
 resultados nunca se afirman en una prueba automatica, y por la que el caso que
 **tiene** que preguntar no depende de ellos.
+
+Las diez pistas de rock que siguen (Avantasia, Led Zeppelin, AC/DC) son un
+lote aparte, añadido para ampliar la cobertura sin tocar las tres anteriores.
+Sus duraciones tambien se midieron contra YouTube Music real; cada una lleva
+en su `porque` el detalle que la hace interesante (remaster, feat. en el
+titulo del proveedor, tributos/karaokes casi identicos, o album compartido).
 """
 
 from __future__ import annotations
@@ -105,6 +111,103 @@ _TRACKS: tuple[RealTrack, ...] = (
         duration_s=200,
         porque="no se encuentra: Melora dice que no en vez de inventarse algo",
     ),
+    # --- Lote añadido para ampliar la cobertura de rock real (encargo aparte,
+    # no sustituye a las tres anteriores). Duraciones medidas contra YouTube
+    # Music real tomando el primer resultado del artista correcto; no son una
+    # estimación, así que no se ajustan aquí si "parecen" raras.
+    RealTrack(
+        artist="Avantasia",
+        album="The Scarecrow",
+        title="The Scarecrow",
+        duration_s=673,
+        # Dura 11 minutos -- es la pista larga de verdad del lote -- y en el
+        # proveedor su titulo real lleva "(feat. Jorn Lande & Michael Kiske)".
+        # Aqui se guarda el titulo canonico sin el feat., que es justo el caso:
+        # el resolvedor tiene que tolerar que el titulo del proveedor no
+        # coincida literalmente con el del catalogo.
+        porque="pista larga (11 min) con feat. en el titulo del proveedor "
+        "que no coincide literalmente con el del catalogo",
+    ),
+    RealTrack(
+        artist="Avantasia",
+        album="The Metal Opera, Pt. I",
+        title="Sign of the Cross",
+        duration_s=387,
+        porque="rock sinfonico de duracion media, sin desviacion conocida",
+    ),
+    RealTrack(
+        artist="Avantasia",
+        album="The Wicked Symphony",
+        title="Dying for an Angel",
+        duration_s=272,
+        porque="tercera de Avantasia, cada una en su propio album",
+    ),
+    RealTrack(
+        artist="Led Zeppelin",
+        album="Led Zeppelin II",
+        title="Whole Lotta Love",
+        duration_s=335,
+        # En YouTube Music la grabacion esta marcada (Remaster) y el album
+        # aparece como "Led Zeppelin II (Deluxe Edition)", no como el titulo
+        # canonico de aqui. Caso de "tolerar un remaster" contra el catalogo
+        # real: el proveedor y el catalogo no coinciden en edicion ni marca.
+        porque="remaster en el proveedor (album alli: Led Zeppelin II "
+        "(Deluxe Edition)) frente al album canonico del catalogo",
+    ),
+    RealTrack(
+        artist="Led Zeppelin",
+        album="Led Zeppelin IV",
+        title="Stairway to Heaven",
+        duration_s=483,
+        # Mismo caso que Whole Lotta Love: grabacion (Remaster) y en YouTube
+        # Music el album es la recopilacion "Mothership", no "Led Zeppelin IV".
+        porque="remaster en el proveedor (album alli: Mothership) frente al "
+        "album canonico del catalogo",
+    ),
+    RealTrack(
+        artist="Led Zeppelin",
+        album="Led Zeppelin III",
+        title="Immigrant Song",
+        duration_s=147,
+        # Tercera del mismo caso de remaster, y la mas corta del lote: sirve
+        # para ver que la tolerancia no depende de la duracion de la pista.
+        porque="remaster en el proveedor (album alli: Mothership) frente al "
+        "album canonico del catalogo; la mas corta del lote",
+    ),
+    RealTrack(
+        artist="AC/DC",
+        album="Back in Black",
+        title="Back in Black",
+        duration_s=256,
+        # Primera de tres que comparten album -- ver _next_track_no para por
+        # que hizo falta tocar la insercion de album_track.
+        porque="comparte album con Hells Bells y You Shook Me All Night Long",
+    ),
+    RealTrack(
+        artist="AC/DC",
+        album="Back in Black",
+        title="Hells Bells",
+        duration_s=313,
+        # El catalogo del proveedor esta lleno de tributos y karaokes con
+        # duracion casi identica (310-313 s): es el caso de elegir al artista
+        # correcto entre imitadores, no solo la duracion correcta.
+        porque="duracion casi identica a tributos/karaokes (310-313 s): "
+        "hay que elegir al artista correcto, no solo la duracion",
+    ),
+    RealTrack(
+        artist="AC/DC",
+        album="Back in Black",
+        title="You Shook Me All Night Long",
+        duration_s=211,
+        porque="tercera del mismo album que Back in Black y Hells Bells",
+    ),
+    RealTrack(
+        artist="AC/DC",
+        album="Highway to Hell",
+        title="Highway to Hell",
+        duration_s=209,
+        porque="segundo album de AC/DC del lote, pista unica en el suyo",
+    ),
 )
 
 #: El lote, para que el reset de demo pueda deshacerlo entero. `batch_id` es
@@ -149,6 +252,7 @@ async def _insert_track(connection, pista: RealTrack) -> bool:
     artist_id = await _get_or_create_artist(connection, pista.artist)
     album_id = await _get_or_create_album(connection, pista.album, artist_id)
     track_id = uuid.uuid4()
+    track_no = await _next_track_no(connection, album_id)
 
     await connection.execute(
         text(
@@ -178,9 +282,9 @@ async def _insert_track(connection, pista: RealTrack) -> bool:
     await connection.execute(
         text(
             "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
-            "VALUES (:album_id, :track_id, 1, 1)"
+            "VALUES (:album_id, :track_id, 1, :track_no)"
         ),
-        {"album_id": album_id, "track_id": track_id},
+        {"album_id": album_id, "track_id": track_id, "track_no": track_no},
     )
     await _mark_as_demo(connection, "track", track_id)
     return True
@@ -234,6 +338,25 @@ async def _get_or_create_album(connection, title: str, artist_id: uuid.UUID) -> 
     )
     await _mark_as_demo(connection, "album", album_id)
     return album_id
+
+
+async def _next_track_no(connection, album_id: uuid.UUID) -> int:
+    """Siguiente `track_no` libre en `disc_no=1` para ese álbum.
+
+    Hace falta desde que `Back in Black` mete tres pistas en el mismo álbum: la
+    migración 0006 tiene `ux_album_track_position` -- `UNIQUE (album_id,
+    disc_no, track_no)` --, así que fijar `1` para toda pista (como hacía esta
+    función antes de M13) revienta la segunda inserción en cuanto dos pistas
+    comparten álbum.
+    """
+    siguiente = await connection.scalar(
+        text(
+            "SELECT COALESCE(MAX(track_no), 0) + 1 FROM album_track "
+            "WHERE album_id = :album_id AND disc_no = 1"
+        ),
+        {"album_id": album_id},
+    )
+    return siguiente
 
 
 async def _mark_as_demo(connection, entity_type: str, entity_id: uuid.UUID) -> None:
