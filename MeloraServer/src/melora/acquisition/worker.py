@@ -64,7 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
 from melora.acquisition.models import FailureClass, JobPhase, JobState, RETRYABLE_FAILURES
-from melora.acquisition.publication import AudioValidationError, publish_audio
+from melora.acquisition.publication import AudioValidationError, FfprobeRunner, publish_audio
 from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
 from melora.matching import store as matching_store
 from melora.providers.audio_source import (
@@ -576,6 +576,8 @@ class AcquisitionWorker:
         worker_id: str | None = None,
         clock: Callable[[], datetime] | None = None,
         random_unit: Callable[[], float] = random.random,
+        run_ffprobe: FfprobeRunner | None = None,
+        media_root: Path | None = None,
     ) -> None:
         self._engine = engine
         self._audio_source = audio_source
@@ -584,6 +586,20 @@ class AcquisitionWorker:
         self._worker_id = worker_id or default_worker_id()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._random_unit = random_unit
+        # Mismo motivo que `audio_source`/`clock`/`random_unit`: `ffprobe` no
+        # está instalado en este host (solo en la imagen del worker), así que
+        # sin este punto de inyección ninguna prueba podría ejercitar
+        # `publish_audio` sin el binario real.
+        self._run_ffprobe = run_ffprobe
+        # Mismo motivo que `run_ffprobe`: sin esto, `publish_audio` siempre
+        # caía a su valor por defecto (`/data/media/audio`), y ninguna prueba
+        # podía aislar dónde aterrizan los ficheros publicados sin un
+        # `monkeypatch` del nombre importado en este módulo. `None` conserva
+        # el comportamiento de siempre -- se traduce a "no pasar `media_root`"
+        # en la llamada, nunca a pasar `None` literal (`publish_audio` no lo
+        # admite: su parámetro tiene un `Path` concreto por defecto, no una
+        # rama de `None`).
+        self._media_root = media_root
 
     @property
     def worker_id(self) -> str:
@@ -776,6 +792,15 @@ class AcquisitionWorker:
             # `acquisition_job` sólo puede ocurrir después, en la misma
             # transacción, para que el job pase a `available` atómicamente
             # con el asset que lo respalda.
+            #
+            # `media_root` sólo se pasa si hay uno inyectado: `publish_audio`
+            # no tiene una rama de `None` para este parámetro (a diferencia
+            # de `run_ffprobe`), así que pasar `None` literal rompería
+            # `_destination_path`. Omitir la clave deja que `publish_audio`
+            # use su propio valor por defecto, igual que siempre.
+            publish_audio_kwargs: dict[str, Path] = (
+                {"media_root": self._media_root} if self._media_root is not None else {}
+            )
             published = await publish_audio(
                 connection,
                 track_id=claimed.track_id,
@@ -785,6 +810,8 @@ class AcquisitionWorker:
                 source_ref=job_input.video_id,
                 acquired_by_source_id=None,
                 clock=self._clock,
+                run_ffprobe=self._run_ffprobe,
+                **publish_audio_kwargs,
             )
             await connection.execute(
                 _MARK_AVAILABLE_SQL,
@@ -798,9 +825,21 @@ class AcquisitionWorker:
                     "ended_at": now,
                     "error_class": None,
                     "error_detail": None,
-                    "bytes_done": acquired.file_path.stat().st_size
-                    if acquired.file_path.exists()
-                    else 0,
+                    # `published.byte_size`, no un `stat()` sobre
+                    # `acquired.file_path`: `publish_audio` ya hizo
+                    # `os.replace(acquired.file_path, destination)` unas
+                    # líneas antes, así que el fichero ya no existe en esa
+                    # ruta y `.exists()` siempre da `False` -- el historial
+                    # de intentos quedaría con "0 bytes descargados" tras
+                    # una descarga correcta. `publish_audio` midió el tamaño
+                    # **antes** de mover el fichero (ver `PublishedAudioAsset
+                    # .byte_size`), así que ese es el valor autoritativo, no
+                    # una nueva medición. Ninguna prueba unitaria lo había
+                    # visto porque dobla `publish_audio` entero -- el
+                    # `rename` nunca ocurre y el fichero sigue en su sitio --
+                    # y la de integración no llegaba porque la cadena se
+                    # rompía antes (ver `store.py::_CREATE_JOB_SQL`).
+                    "bytes_done": published.byte_size,
                 },
             )
             await store.record_job_event(
@@ -810,6 +849,14 @@ class AcquisitionWorker:
                 from_state=JobState.DOWNLOADING,
                 to_state=JobState.AVAILABLE,
             )
+        # Mismo borrado que ya hacen `_finish_failure` y `_finish_cancelled`:
+        # un job `available` tampoco necesita su temporal -- el fichero ya
+        # vive en el layout final, publicado por `publish_audio`. Faltaba
+        # aquí (encontrado al poner en verde la cadena completa, no estaba
+        # entre los tres arreglos encargados): sin esto, todo intento que
+        # termina con éxito deja su directorio en `tmp_jobs_root` para
+        # siempre, disco que nadie vuelve a reclamar.
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: publicado "
             "(reused_existing_asset=%s)",

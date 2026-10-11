@@ -94,6 +94,46 @@ stream que domina, y la selección es determinista. Queda anotado como hueco
 conocido, no como funcionalidad a medias: no hay ningún control en la UI que
 prometa resolverlo.
 
+### 2.2 La consecuencia de §2.1 que no saqué, y que rompió la cadena entera
+
+**Encontrado el 2026-10-12 midiendo, no leyendo.** Pedí una descarga de verdad
+por el servicio real y miré el estado en la base:
+
+```
+peticion -> outcome=accepted state=requested
+d5c2eae6-... | requested |  | 0 |      <- y ahi se queda para siempre
+```
+
+ADR-0005 §2 define la secuencia `requested → resolving → queued`, y su tabla
+dice que `requested` **no es reclamable** y que `resolving` sí («trabajo
+corto»): un worker coge el job en `resolving`, elige el stream de la fuente y lo
+pasa a `queued`.
+
+Pero §2.1 decidió que **en M13 no hay elección de fuente**, y no saqué la
+consecuencia: eso deja `resolving` como un salto vacío que nadie implementó.
+Medido: un job nace `requested`, el worker sólo reclama `queued`, y los únicos
+sitios que escriben `queued` son el reencolado de un `failed`, el reintento tras
+fallo y el reaper. **Nada mueve un job recién creado.** Ninguna descarga habría
+empezado nunca.
+
+**La decisión:** en M13 la admisión deja el job en **`queued`** al terminar con
+éxito. El trabajo que la secuencia del ADR reparte entre `requested` y
+`resolving` o ya está hecho en la admisión —la identidad, que es E1— o no existe
+todavía —la elección de fuente—. Saltar a un estado que no tiene nada que hacer
+no es fidelidad al ADR: es una cola que no avanza.
+
+Cuando llegue la elección de fuente, la admisión volverá a dejar el job en
+`requested` y un worker lo llevará por `resolving`. Queda dicho aquí para que
+ese día se lea como lo que es: recuperar un salto que M13 se salta a propósito,
+no inventar uno nuevo.
+
+> **Por qué ninguna prueba lo vio, y van veintitrés.** Las del servicio
+> comprueban que el job se crea en `requested`, que es **correcto** según el
+> ADR. Las del worker siembran jobs en `queued` con dobles, que es **correcto**
+> en aislamiento. Las dos capas en verde, y la junta entre ellas sin probar por
+> nadie. Es la firma exacta de los fallos de M11 y M12, y la tercera vez que el
+> hueco nace de mi plan y no de quien lo implementó.
+
 ## 3. Modelo de datos (migración `0016`)
 
 Subconjunto de ADR-0005 §1. **No se crean las columnas de lote** (`eff_local_rank`,
@@ -374,6 +414,57 @@ candidatos.
 
 Orden de publicación, y el orden importa: `rename` **antes** de `state = available`.
 Al revés, la pool anunciaría un asset cuyo fichero todavía no está en su sitio.
+
+### 5.1 El `rename` cruza dispositivos y falla (medido el 2026-10-12)
+
+**La publicación atómica estaba rota en producción tal como está desplegada**, y
+sólo se vio ejecutando una descarga de verdad dentro del contenedor:
+
+```
+OSError: [Errno 18] Invalid cross-device link:
+  '/data/tmp/jobs/<job_id>/b4tTvUmxdeE.webm' -> '/data/media/audio/15/e5/<sha>.webm'
+```
+
+Comprobado aparte, sin red:
+
+```
+/data/tmp    -> overlay      (la capa del contenedor)
+/data/media  -> /dev/sdd     (el volumen)
+
+os.replace entre los dos    -> errno 18, EXDEV
+os.replace dentro de media  -> OK
+```
+
+La causa es el reparto de volúmenes: `docker-compose.yml` monta `media`, `cache`
+e `instance`, y **no monta nada en `/data/tmp`**, así que los temporales del
+worker viven en la capa del contenedor. `os.replace` no mueve ficheros entre
+sistemas de ficheros, y la publicación atómica depende precisamente de ese
+`rename`.
+
+**Por qué ninguna prueba lo vio.** Todas pasan `tmp_path` como raíz de
+temporales **y** como raíz de medios, así que las dos caen en el mismo sistema
+de ficheros y el `rename` funciona. La prueba era correcta; el entorno que
+reproducía, no. Es la primera vez en M13 que el hueco no está entre dos capas de
+código, sino entre el código y **su despliegue**.
+
+**La decisión.** La descarga sigue yendo a `/data/tmp` —ADR-0004 §8.1 excluye
+`/data/tmp` del backup a propósito, y las descargas en vuelo no deben entrar en
+él—, y la publicación pasa a:
+
+1. Si `os.replace` funciona, se usa: es el camino rápido y lo correcto cuando
+   ambas rutas comparten dispositivo.
+2. Si falla con `EXDEV`, se copia a un nombre temporal **dentro del directorio
+   de destino**, se fuerza a disco, y se hace `os.replace` **dentro del volumen
+   de medios**, que sí es atómico.
+
+Así la publicación sigue siendo atómica donde importa —en el destino, que es lo
+que la pool observa— y los bytes en vuelo siguen fuera del backup hasta estar
+validados. Es el patrón de cualquier almacén direccionado por contenido.
+
+**Y queda una precisión pendiente contra ADR-0004 §3**, que describe la
+secuencia como *«descarga en `/data/tmp`, validación, `rename` al layout
+definitivo»* sin advertir que esas dos rutas pueden estar en volúmenes
+distintos. El ADR no está equivocado en la intención, le falta esa condición.
 
 ## 6. Contrato HTTP
 

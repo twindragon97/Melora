@@ -342,9 +342,29 @@ async def find_previous_failure(
 #: el `ON CONFLICT` Postgres no sabe a qué índice se refiere y rechaza la
 #: sentencia con "no unique or exclusion constraint matching the ON CONFLICT
 #: specification".
+#:
+#: El estado inicial es `queued`, no `requested` (m13-download.md §2.2).
+#: ADR-0005 §2 define `requested -> resolving -> queued`, con `resolving`
+#: como el hueco donde un worker elegiría la fuente. Pero en M13 no hay
+#: elección de fuente (§2.1: una sola fuente, un stream siempre domina por
+#: D-70), así que `resolving` no tiene nada que hacer -- y antes de este
+#: cambio nada escribía `queued` para un job recién creado, con lo que
+#: ninguna descarga arrancaba nunca (medido). Saltar a un estado vacío no es
+#: fidelidad al ADR, es una cola que no avanza. Se escribe aquí, en el propio
+#: `INSERT` de la convergencia, y no con un `UPDATE` aparte al final de la
+#: transacción de admisión: la identidad (E1) ya quedó resuelta antes de
+#: llegar a este `INSERT`, así que no hay ningún trabajo pendiente que
+#: justifique que la fila pase, ni que sea observable, por `requested` dentro
+#: de esta misma transacción -- un segundo `UPDATE` sería una escritura extra
+#: sin ningún lector entre medias.
+#:
+#: Cuando exista la elección de fuente, este `INSERT` volverá a dejar
+#: `requested` y un worker hará la transición a `resolving` y luego a
+#: `queued` -- ese día esto se lee como recuperar el salto que M13 se salta
+#: a propósito, no como inventar uno nuevo.
 _CREATE_JOB_SQL = text(
     "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
-    "VALUES (:id, :track_id, :variant_key, 'requested') "
+    "VALUES (:id, :track_id, :variant_key, 'queued') "
     "ON CONFLICT (track_id, variant_key) "
     f"WHERE state NOT IN ({_TERMINAL_STATES_SQL}) "
     "DO NOTHING "
@@ -355,7 +375,8 @@ _CREATE_JOB_SQL = text(
 async def create_job_if_absent(
     connection: AsyncConnection, *, track_id: uuid.UUID, variant_key: str
 ) -> uuid.UUID | None:
-    """Crea el job en `requested`, o `None` si otra transacción ganó la carrera.
+    """Crea el job en `queued` (M13: sin pick de fuente, ver el comentario de
+    `_CREATE_JOB_SQL`), o `None` si otra transacción ganó la carrera.
 
     `None` no es un error: significa que entre la lectura de `find_live_job`
     y este `INSERT` otra petición concurrente creó el job primero -- es

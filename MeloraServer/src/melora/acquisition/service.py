@@ -446,7 +446,10 @@ class AcquisitionService:
                     )
                     if created_id is not None:
                         job_id = created_id
-                        job_state = JobState.REQUESTED
+                        # El job nace en `queued`, no en `requested`
+                        # (m13-download.md §2.2): informar lo que la fila
+                        # recién insertada dice de verdad.
+                        job_state = JobState.QUEUED
                         created = True
                     else:
                         # Perdimos la carrera: otra petición concurrente creó

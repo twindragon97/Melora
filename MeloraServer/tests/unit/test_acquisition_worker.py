@@ -578,7 +578,11 @@ async def test_un_job_en_validating_no_se_aborta(
     monkeypatch.setattr(
         worker,
         "publish_audio",
-        AsyncMock(return_value=SimpleNamespace(asset_id=uuid.uuid4(), reused_existing_asset=False)),
+        AsyncMock(
+            return_value=SimpleNamespace(
+                asset_id=uuid.uuid4(), reused_existing_asset=False, byte_size=0
+            )
+        ),
     )
     engine = _RecordingEngine()
     audio_source = _FakeAudioSource()
@@ -606,7 +610,11 @@ async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
     monkeypatch.setattr(
         worker,
         "publish_audio",
-        AsyncMock(return_value=SimpleNamespace(asset_id=uuid.uuid4(), reused_existing_asset=False)),
+        AsyncMock(
+            return_value=SimpleNamespace(
+                asset_id=uuid.uuid4(), reused_existing_asset=False, byte_size=0
+            )
+        ),
     )
     renew_mock = AsyncMock()
     monkeypatch.setattr(worker, "_renew_lease", renew_mock)
@@ -627,3 +635,60 @@ async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
     assert renew_mock.await_count >= 1
     assert tasks_after - tasks_before == set()
     assert engine.has_call("state = 'available'")
+
+
+async def test_bytes_done_del_camino_de_exito_usa_el_tamano_publicado_no_un_stat_tras_el_rename(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Regresión del bug medido en `worker.py::_finish_success`: `publish_audio`
+    hace `os.replace(acquired.file_path, destino)` **antes** de devolver, así
+    que para cuando `_finish_success` calculaba `bytes_done` la ruta de
+    `acquired.file_path` ya no existía -- `acquired.file_path.stat().st_size
+    if acquired.file_path.exists() else 0` daba siempre `0` tras una descarga
+    correcta.
+
+    Aquí el doble de `publish_audio` borra el fichero (mismo efecto que el
+    `rename` real) antes de devolver, exactamente como lo haría el real. Si
+    `_finish_success` volviera a medir del disco en vez de usar
+    `published.byte_size`, `bytes_done` daría `0` en vez del tamaño publicado
+    y esta prueba lo detectaría.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+
+    downloaded_file = tmp_path / "descargado.webm"
+    downloaded_file.write_bytes(b"contenido de prueba, el tamano real es irrelevante aqui")
+
+    #: Deliberadamente distinto tanto de 0 como del tamaño real del fichero
+    #: de arriba: si la prueba viera ese número, sabríamos que viene de
+    #: `published.byte_size` y no de una medición alternativa cualquiera.
+    _PUBLISHED_BYTE_SIZE = 999_999
+
+    async def _fake_publish_audio(connection: Any, **kwargs: Any) -> Any:
+        # Mismo efecto observable que el `os.replace` real: el fichero deja
+        # de existir en la ruta que tenía `acquired.file_path`.
+        downloaded_file.unlink()
+        return SimpleNamespace(
+            asset_id=uuid.uuid4(),
+            reused_existing_asset=False,
+            byte_size=_PUBLISHED_BYTE_SIZE,
+        )
+
+    monkeypatch.setattr(worker, "publish_audio", _fake_publish_audio)
+
+    async def _acquire_writing_file(request: Any, on_progress: Any = None) -> AcquiredAudio:
+        return AcquiredAudio(file_path=downloaded_file)
+
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource(impl=_acquire_writing_file)
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    finish_attempt_calls = [
+        params for sql_text, params in engine.connection.calls if "bytes_done = :bytes_done" in sql_text
+    ]
+    assert len(finish_attempt_calls) == 1
+    assert finish_attempt_calls[0]["bytes_done"] == _PUBLISHED_BYTE_SIZE

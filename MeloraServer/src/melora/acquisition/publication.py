@@ -14,6 +14,21 @@ entero de este módulo:
     5. **solo entonces** `INSERT audio_asset (state='available')` y enlazar
        `track_asset`
 
+**El paso 4, medido el 2026-10-12 ejecutando una descarga real dentro del
+contenedor, no es un simple `os.replace`.** `docker-compose.yml` monta
+`media`, `cache` e `instance` en volúmenes, y deliberadamente **no** monta
+nada en `/data/tmp` (ADR-0004 §8.1 lo excluye del backup a propósito). Eso
+deja los temporales del worker en la capa del contenedor (overlay) y el
+destino en otro dispositivo (el volumen de medios), y `rename(2)` nunca
+cruza dispositivos: `os.replace` falla con `OSError(errno.EXDEV)`
+("Invalid cross-device link"). Por eso `_publish_bytes_to_destination`
+intenta primero el `rename` directo (el camino rápido, correcto cuando
+ambas rutas comparten dispositivo) y solo si eso falla con `EXDEV` cae a
+copiar+fsync+renombrar dentro del propio volumen de medios -- ver su
+docstring para el detalle. Esto se documenta aquí explícitamente para que
+nadie lo quite por parecer redundante con un `os.replace` que, en las
+pruebas (que usan la misma raíz para origen y destino), nunca falla.
+
 **El paso 4 antes que el 5 no es un detalle de implementación: es la
 garantía.** Si una fila `audio_asset.state = 'available'` pudiera existir
 antes de que el fichero estuviera en su ruta final, cualquier lector de la
@@ -32,9 +47,11 @@ exactamente la publicación. El worker que orquesta jobs es un encargo aparte.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -351,6 +368,14 @@ class PublishedAudioAsset:
     track_id: uuid.UUID
     content_sha256: str
     storage_ref: str
+    #: El tamaño del fichero **ya publicado** (medido antes del `rename`,
+    #: sobre el mismo fichero que luego aterriza en `destination`). Quien
+    #: llama no puede volver a medirlo del disco después de esta llamada: el
+    #: `os.replace` de arriba ya movió el fichero de su ruta de origen, así
+    #: que ese valor es la única fuente fiable (`worker.py::_finish_success`
+    #: lo usa en vez de volver a hacer `stat()` sobre una ruta que ya no
+    #: existe).
+    byte_size: int
     #: `True` cuando otra publicación concurrente o previa ya tenía estos
     #: mismos bytes: esta llamada no creó la fila de `audio_asset`, solo
     #: enlazó `track_asset` a la que ya existía.
@@ -388,6 +413,100 @@ _INSERT_TRACK_ASSET_SQL = text(
     "VALUES (:track_id, :asset_id, :is_primary, 'auto', :bound_at) "
     "ON CONFLICT (track_id, asset_id) DO NOTHING"
 )
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Fuerza a disco la entrada de directorio del `rename`, no solo los
+    bytes del fichero.
+
+    Un `fsync` del fichero (en `_publish_bytes_to_destination`) garantiza que
+    los datos están en disco; no garantiza que el `rename` que lo cuelga del
+    directorio de destino sobreviva a un corte de corriente justo después --
+    esa entrada vive en el directorio contenedor, no en el fichero, y es el
+    "fsync gotcha" conocido de POSIX. Por eso se sincroniza también el
+    directorio tras el `rename` dentro del volumen de medios.
+
+    Solo tiene sentido donde se puede abrir un directorio como descriptor de
+    fichero (Linux, que es donde vive `/data/media` en producción); en
+    Windows -- donde corren las pruebas unitarias -- esa operación no existe
+    y lanzaría, así que un fallo aquí se ignora: no hay nada que forzar y no
+    es motivo para que la publicación entera falle.
+    """
+    try:
+        directory_fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(directory_fd)
+    except OSError:
+        pass
+    finally:
+        os.close(directory_fd)
+
+
+def _publish_bytes_to_destination(source: Path, destination: Path) -> None:
+    """Paso 4: mueve `source` a `destination`, atómico en el destino incluso
+    cuando origen y destino están en sistemas de ficheros distintos.
+
+    **Encontrado el 2026-10-12 ejecutando una descarga real dentro del
+    contenedor, no leyendo código:** `/data/tmp` vive en la capa overlay del
+    contenedor y `/data/media` en un volumen aparte (`docker-compose.yml` no
+    monta nada en `/data/tmp`, y ADR-0004 §8.1 lo excluye del backup a
+    propósito), así que el `os.replace` directo entre ambos falla con
+    `OSError(errno.EXDEV)` -- `rename(2)` nunca cruza dispositivos. Es el
+    motivo de que exista este fallback: sin él, la publicación atómica
+    descrita en el docstring del módulo está rota en producción tal como se
+    despliega hoy, aunque toda prueba que comparta una sola raíz de
+    temporales y medios (como `tmp_path` en las unitarias) no pueda verlo.
+
+    El camino rápido (`os.replace` directo) se intenta siempre primero: es
+    el correcto y el barato cuando ambas rutas sí comparten dispositivo, y
+    no hay que pagar una copia completa del fichero cuando no hace falta.
+    Solo si eso falla con `EXDEV` se cae al fallback, que:
+
+    1. Copia a un nombre temporal **dentro del directorio de destino**
+       (mismo dispositivo que `destination`, así que el `rename` final de
+       este mismo fallback sí es atómico) -- nunca se escribe directamente
+       sobre `destination`, para que un lector de la pool jamás vea una
+       ruta final a medio escribir.
+    2. Fuerza esos bytes a disco (`fsync` del fichero) antes de renombrar:
+       un `rename` atómico sobre bytes que solo existen en caché no protege
+       de un corte de corriente.
+    3. Renombra dentro del volumen de medios (`os.replace`, ahora sí mismo
+       dispositivo) y sincroniza el directorio de destino.
+
+    Si la copia revienta a mitad, se borra el `.part-*` antes de propagar el
+    error: un temporal huérfano dentro del volumen de medios sería peor que
+    el fallo original, porque nadie sabría de dónde salió.
+    """
+    try:
+        os.replace(source, destination)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+
+    tmp_destination = destination.with_name(f"{destination.name}.part-{uuid.uuid4().hex}")
+    try:
+        with source.open("rb") as source_handle, tmp_destination.open("wb") as tmp_handle:
+            shutil.copyfileobj(source_handle, tmp_handle)
+            tmp_handle.flush()
+            os.fsync(tmp_handle.fileno())
+        # Dentro del volumen de medios origen y destino comparten
+        # dispositivo: este `os.replace` sí es atómico, y es el que la pool
+        # observa. Va dentro del mismo `try`: si fallara (disco lleno,
+        # permisos) el `.part-*` tampoco debe sobrevivir, por el mismo
+        # motivo que si hubiera fallado la copia.
+        os.replace(tmp_destination, destination)
+    except BaseException:
+        tmp_destination.unlink(missing_ok=True)
+        raise
+
+    _fsync_directory(destination.parent)
+    # Solo se borra el temporal de `/data/tmp` tras confirmar que la copia
+    # ya quedó publicada -- si algo de arriba hubiera fallado, el original
+    # sigue intacto en su sitio para reintentar.
+    source.unlink()
 
 
 async def publish_audio(
@@ -441,14 +560,17 @@ async def publish_audio(
     # al layout definitivo siempre ocurre antes de que cualquier fila diga
     # `state = 'available'`.
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # `os.replace` es atómico (POSIX `rename(2)`; en Windows, `MoveFileEx`
-    # con `MOVEFILE_REPLACE_EXISTING`) y, si el destino ya existe, lo
-    # sustituye sin lanzar: eso es la deduplicación de bytes funcionando
-    # (ADR-0004 §3), no un error -- si el destino ya estaba ahí es porque
-    # otro job bajó exactamente el mismo contenido, su hash coincide con el
-    # nuestro por construcción, y sobrescribir con bytes idénticos no cambia
-    # nada observable.
-    os.replace(downloaded_file, destination)
+    # `_publish_bytes_to_destination` intenta `os.replace` directo primero
+    # (atómico; POSIX `rename(2)`, en Windows `MoveFileEx` con
+    # `MOVEFILE_REPLACE_EXISTING`) y solo cae a copiar+renombrar dentro del
+    # volumen de medios si cruza dispositivos (ver su docstring: medido en
+    # producción, no una precaución teórica). En cualquiera de los dos
+    # caminos, si el destino ya existe lo sustituye sin lanzar: eso es la
+    # deduplicación de bytes funcionando (ADR-0004 §3), no un error -- si el
+    # destino ya estaba ahí es porque otro job bajó exactamente el mismo
+    # contenido, su hash coincide con el nuestro por construcción, y
+    # sobrescribir con bytes idénticos no cambia nada observable.
+    _publish_bytes_to_destination(downloaded_file, destination)
 
     now = (clock or (lambda: datetime.now(timezone.utc)))()
     candidate_asset_id = uuid.uuid4()
@@ -511,5 +633,6 @@ async def publish_audio(
         track_id=track_id,
         content_sha256=content_sha256,
         storage_ref=_storage_ref(content_sha256, container),
+        byte_size=byte_size,
         reused_existing_asset=reused_existing_asset,
     )

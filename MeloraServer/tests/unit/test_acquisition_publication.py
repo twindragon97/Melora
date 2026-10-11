@@ -12,8 +12,11 @@ nunca contra PostgreSQL real -- eso es integración, encargo aparte.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
+import shutil
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -28,6 +31,7 @@ from melora.acquisition.publication import (
     _derive_container,
     _destination_path,
     _parse_metadata,
+    _publish_bytes_to_destination,
     _sha256_of_file,
     _storage_ref,
     _validate_duration,
@@ -477,4 +481,194 @@ async def test_publish_audio_destino_ya_existente_no_es_error(tmp_path: Path):
 
     assert existing_destination.read_bytes() == payload
     assert not downloaded_file.exists()
+    assert result.content_sha256 == expected_sha256
+
+
+# ---------------------------------------------------------------------------
+# _publish_bytes_to_destination: el fallback a EXDEV.
+#
+# Encontrado el 2026-10-12 ejecutando una descarga real dentro del
+# contenedor: `/data/tmp` (overlay) y `/data/media` (volumen) son
+# dispositivos distintos, y `os.replace` entre ambos falla con
+# `OSError(errno.EXDEV)`. No se puede provocar un EXDEV real dentro de un
+# solo sistema de ficheros (que es todo lo que hay en este host de
+# pruebas), así que se dobla `os.replace` para que lo lance la primera vez.
+# ---------------------------------------------------------------------------
+
+
+def test_publish_bytes_to_destination_camino_rapido_no_copia_si_replace_no_falla(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "origen.webm"
+    source.write_bytes(b"bytes de origen")
+    destination = tmp_path / "destino" / "final.webm"
+    destination.parent.mkdir()
+
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("no debería copiar cuando os.replace no falla")
+
+    monkeypatch.setattr(shutil, "copyfileobj", _fail_if_called)
+
+    _publish_bytes_to_destination(source, destination)
+
+    assert destination.read_bytes() == b"bytes de origen"
+    assert not source.exists()
+    assert list(destination.parent.glob("*.part-*")) == []
+
+
+def test_publish_bytes_to_destination_cae_al_fallback_si_replace_lanza_exdev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "origen.webm"
+    payload = b"bytes que cruzan de /data/tmp a /data/media"
+    source.write_bytes(payload)
+    destination = tmp_path / "destino" / "final.webm"
+    destination.parent.mkdir()
+
+    real_replace = os.replace
+    replace_calls: list[tuple[Path, Path]] = []
+
+    def fake_replace(src, dst):
+        replace_calls.append((Path(src), Path(dst)))
+        if len(replace_calls) == 1:
+            # El primer intento es el directo origen -> destino: el que en
+            # producción cruza de la capa del contenedor al volumen.
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fake_replace)
+
+    _publish_bytes_to_destination(source, destination)
+
+    assert destination.read_bytes() == payload
+    assert not source.exists()
+    # Ningún `.part-*` huérfano: el segundo `os.replace` (dentro del mismo
+    # volumen de medios) lo consumió al renombrarlo a su nombre final.
+    assert list(destination.parent.glob("*.part-*")) == []
+    # Dos intentos de `os.replace`: el directo (EXDEV) y el del fallback.
+    assert len(replace_calls) == 2
+
+
+def test_publish_bytes_to_destination_no_copia_siempre_solo_cuando_hace_falta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Contraparte del anterior: cuando sí hace falta el fallback, la copia
+    se invoca exactamente una vez, no en cada llamada por costumbre.
+    """
+    source = tmp_path / "origen.webm"
+    source.write_bytes(b"contenido")
+    destination = tmp_path / "destino" / "final.webm"
+    destination.parent.mkdir()
+
+    def always_exdev(src, dst):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(os, "replace", always_exdev)
+
+    copy_calls = []
+    real_copyfileobj = shutil.copyfileobj
+
+    def counting_copyfileobj(*args, **kwargs):
+        copy_calls.append(1)
+        return real_copyfileobj(*args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copyfileobj", counting_copyfileobj)
+
+    with pytest.raises(OSError):
+        # `os.replace` siempre lanza EXDEV en esta prueba, incluso para el
+        # `rename` final dentro del propio volumen -- es intencional: solo
+        # queremos aislar que la copia se intentó una única vez antes de
+        # que el fallback mismo fallara, no verificar el camino feliz
+        # completo (ya cubierto arriba).
+        _publish_bytes_to_destination(source, destination)
+
+    assert len(copy_calls) == 1
+    # El `rename` final también falló (EXDEV a secas), y tampoco ahí debe
+    # sobrevivir el `.part-*`.
+    assert list(destination.parent.glob("*.part-*")) == []
+
+
+def test_publish_bytes_to_destination_fallo_a_mitad_de_copia_limpia_el_part_y_propaga(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "origen.webm"
+    source.write_bytes(b"bytes que no van a llegar completos")
+    destination = tmp_path / "destino" / "final.webm"
+    destination.parent.mkdir()
+
+    def always_exdev(src, dst):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(os, "replace", always_exdev)
+
+    def broken_copyfileobj(source_handle, tmp_handle):
+        tmp_handle.write(b"incompleto")
+        raise RuntimeError("fallo simulado a mitad de la copia")
+
+    monkeypatch.setattr(shutil, "copyfileobj", broken_copyfileobj)
+
+    with pytest.raises(RuntimeError, match="fallo simulado"):
+        _publish_bytes_to_destination(source, destination)
+
+    # Ni rastro del temporal en el directorio de destino, y el origen sigue
+    # intacto (no se tocó, para poder reintentar).
+    assert list(destination.parent.glob("*.part-*")) == []
+    assert not destination.exists()
+    assert source.read_bytes() == b"bytes que no van a llegar completos"
+
+
+# ---------------------------------------------------------------------------
+# publish_audio: el camino EXDEV también desde la orquestación completa.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_publish_audio_cae_al_fallback_exdev_y_publica_bytes_correctos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Caso del encargo de punta a punta: `os.replace` falla con EXDEV la
+    primera vez (el `rename` directo) y funciona la segunda (el del
+    fallback, ya dentro del mismo volumen de medios).
+    """
+    downloaded_file = tmp_path / "tmp_job" / "abc123.webm"
+    downloaded_file.parent.mkdir(parents=True)
+    payload = b"bytes que cruzan de /data/tmp a /data/media"
+    downloaded_file.write_bytes(payload)
+
+    media_root = tmp_path / "media" / "audio"
+
+    real_replace = os.replace
+    replace_calls: list[tuple[Path, Path]] = []
+
+    def fake_replace(src, dst):
+        replace_calls.append((Path(src), Path(dst)))
+        if len(replace_calls) == 1:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fake_replace)
+
+    connection = AsyncMock()
+    connection.scalar = AsyncMock(return_value=uuid.uuid4())
+    connection.execute = AsyncMock()
+
+    result = await publish_audio(
+        connection,
+        track_id=uuid.uuid4(),
+        downloaded_file=downloaded_file,
+        expected_duration_ms=149000,
+        source_kind="youtube_music",
+        source_ref="dQw4w9WgXcQ",
+        acquired_by_source_id=None,
+        media_root=media_root,
+        run_ffprobe=_good_runner(),
+    )
+
+    expected_sha256 = hashlib.sha256(payload).hexdigest()
+    destination = media_root / expected_sha256[0:2] / expected_sha256[2:4] / f"{expected_sha256}.webm"
+
+    assert destination.read_bytes() == payload
+    assert not downloaded_file.exists()
+    assert list(destination.parent.glob("*.part-*")) == []
+    assert len(replace_calls) == 2
     assert result.content_sha256 == expected_sha256
