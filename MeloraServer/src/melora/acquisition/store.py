@@ -711,9 +711,17 @@ async def mark_requester_cancelled(
     estado cerrado explícito. Esta función ya no se deja engañar por eso, pero
     la fila en sí sigue "viva" según su propio estado; `list_own_downloads`
     compensa por su lado filtrando también el estado del job
-    (`_LIST_OWN_DOWNLOADS_SQL`). Cerrarlo del todo exige la transacción de
-    publicación del worker, con su propio fencing -- fuera de alcance de esta
-    corrección.
+    (`_LIST_OWN_DOWNLOADS_SQL`).
+
+    **Y no se cierra desde el worker**, aunque la primera versión de este
+    párrafo decía que hacía falta "la transacción de publicación del worker,
+    con su propio fencing". La auditoría de M13 lo corrigió: la migración
+    `0016` **no concede al worker ningún privilegio sobre `job_requester`**,
+    deliberadamente y con el motivo escrito ahí mismo -- la atribución es dato
+    privado y el worker no necesita saber quién espera --, y ADR-0003 frontera
+    7 lo prohíbe. Quien implementara esa frase al pie de la letra tendría que
+    añadir un `GRANT` que rompe la frontera. Si se cierra algún día, es desde
+    el lado de la API.
     """
     row = (
         await connection.execute(

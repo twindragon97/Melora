@@ -98,12 +98,21 @@ class RequesterState(StrEnum):
     `active` para siempre en vez de pasar a un estado cerrado explícito, así
     que un repaso que mirase solo `job_requester.state` -- sin unir contra
     `acquisition_job` como hacen ambas -- seguiría viendo "vivo" lo que no lo
-    está. Añadir `fulfilled` de verdad exige que el worker escriba la
-    transición al publicar y repasar cada consulta que distingue
-    `active`/`paused` de un estado cerrado (`count_active_requests`,
+    está. Añadir `fulfilled` de verdad exige repasar cada consulta que
+    distingue `active`/`paused` de un estado cerrado (`count_active_requests`,
     `find_previous_failure`, `attach_requester`, `mark_requester_cancelled`,
     `list_own_downloads`, `find_own_active_job_states`) -- cambio de alcance
-    mayor que esta corrección y fuera de ella. Mientras tanto, documentarlo
+    mayor que esta corrección y fuera de ella.
+
+    **Y el worker no puede hacerlo**, aunque la versión anterior de este
+    párrafo decía que la salida era «que el worker escriba la transición al
+    publicar». La auditoría de M13 lo corrigió: la migración `0016` no le
+    concede **ningún** privilegio sobre `job_requester`, y lo dice con su
+    motivo (*«la atribución es dato privado y el worker no necesita saber
+    quién espera»*); ADR-0003 frontera 7 lo prohíbe por diseño. Implementar
+    aquello al pie de la letra habría exigido un `GRANT` que rompe esa
+    frontera. Si algún día se cierra, tiene que ser desde el lado de la API.
+    Mientras tanto, documentarlo
     como si existiera era peor que no tenerlo.
     """
 

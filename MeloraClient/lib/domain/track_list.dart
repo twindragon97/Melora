@@ -96,9 +96,24 @@ class TrackListItem {
   final PlaybackState playbackState;
   final Duration duration;
 
-  /// Derivadas con [trackActionsFor]. Ninguna pantalla debe recalcularlas
-  /// por su cuenta: quien construye el `TrackListItem` llama a esa función
-  /// y coloca el resultado aquí.
+  /// De dónde salen depende de quién construye la fila, y desde M13 ya no es
+  /// un solo sitio:
+  ///
+  /// - **Catálogo real**: las manda el servidor en `available_actions[]` y se
+  ///   copian tal cual (`server_catalog_controller.dart`,
+  ///   `_trackListItemFromResponse`). No se derivan aquí, porque el servidor
+  ///   recorta a lo que de verdad puede ejecutar hoy (`SERVED_ACTIONS`).
+  /// - **Escritura optimista** tras pedir o cancelar: se derivan con
+  ///   [trackActionsFor] y **se recortan** a ese mismo conjunto
+  ///   (`_servedActionsFor`), para no ofrecer durante unos segundos una
+  ///   acción que el servidor retiró a propósito.
+  /// - **Catálogo simulado** (M0, `catalog_controller.dart`): [trackActionsFor]
+  ///   entera, que es el vocabulario que el prototipo necesita.
+  ///
+  /// El comentario anterior decía que se derivan siempre con
+  /// [trackActionsFor] y que «ninguna pantalla debe recalcularlas». Las dos
+  /// mitades dejaron de ser ciertas en M13 y conviene que esto no vuelva a
+  /// afirmarlo.
   final List<TrackAction> availableActions;
 
   TrackListItem copyWith({
