@@ -449,12 +449,35 @@ async def _renew_lease(
         )
 
 
-_SET_PHASE_SQL = text("UPDATE acquisition_job SET phase = :phase WHERE id = :job_id")
+#: H-4, extensión (pregunta respondida en este encargo): ¿también aquí, que
+#: no mueve `state`? Sí -- un worker zombi (H-5) escribiendo la fase de un
+#: intento que ya no es suyo es observabilidad que miente igual que
+#: `bytes_done` (ver `_UPDATE_PROGRESS_SQL` más abajo), aunque con menos
+#: impacto porque la fase no sobrevive a ningún cálculo (D-37 es sobre
+#: progreso, no sobre fase). Mismo fencing que las sentencias de transición
+#: (`locked_by` + `state = 'downloading'`, mismo motivo: la fila sólo se
+#: toca si el estado en que está todavía coincide con quien dice tenerla).
+#:
+#: A diferencia de esas sentencias, `_set_phase` (abajo) **no** mira el
+#: `rowcount`: perder esta escritura puntual no deja nada escrito que
+#: mienta -- simplemente la fase no avanzó para un intento que ya no existe
+#: como tal --, así que no hay nada que abortar. Abortar el intento entero
+#: por una escritura de observabilidad perdida sería peor que el problema
+#: que el fencing evita.
+_SET_PHASE_SQL = text(
+    "UPDATE acquisition_job SET phase = :phase "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+)
 
 
-async def _set_phase(engine: AsyncEngine, *, job_id: uuid.UUID, phase: JobPhase) -> None:
+async def _set_phase(
+    engine: AsyncEngine, *, job_id: uuid.UUID, phase: JobPhase, worker_id: str
+) -> None:
     async with engine.begin() as connection:
-        await connection.execute(_SET_PHASE_SQL, {"job_id": job_id, "phase": phase.value})
+        await connection.execute(
+            _SET_PHASE_SQL,
+            {"job_id": job_id, "phase": phase.value, "worker_id": worker_id},
+        )
 
 
 _READ_CANCEL_REQUESTED_SQL = text(
@@ -469,11 +492,25 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
         )
 
 
+#: H-4, extensión (mismo motivo que `_SET_PHASE_SQL` arriba, con más
+#: impacto): sin este fencing, un worker zombi podría escribir `bytes_done`
+#: de un intento que ya no es el suyo -- exactamente el "progreso que
+#: miente" que D-37 prohíbe, mezclando el número del intento muerto con el
+#: del intento vivo que el reaper ya reencoló.
+#:
+#: Igual que `_set_phase`, `_write_progress` (abajo) **no** mira el
+#: `rowcount` y no aborta nada si da 0: una escritura de progreso perdida es
+#: inocua -- el siguiente punto, si lo hay, lo escribe quien sí es dueño del
+#: job ahora --, así que insistir no tiene sentido. Esto es deliberadamente
+#: distinto del criterio de `_MARK_AVAILABLE_SQL`/`_MARK_FAILED_BY_WORKER_SQL`/
+#: `_MARK_CANCELLED_SQL`: ésas sí abortan el resto del cierre del intento
+#: porque lo que protegen (no pisar el historial de otro intento) sólo
+#: importa en el momento del cierre, no en cada punto de progreso.
 _UPDATE_PROGRESS_SQL = text(
     "UPDATE acquisition_job SET "
     "  bytes_done = :bytes_done, bytes_total = :bytes_total, "
     "  progress_updated_at = :now "
-    "WHERE id = :job_id"
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
 )
 
 
@@ -483,6 +520,7 @@ async def _write_progress(
     job_id: uuid.UUID,
     progress: AcquisitionProgress,
     clock: Callable[[], datetime],
+    worker_id: str,
 ) -> None:
     async with engine.begin() as connection:
         await connection.execute(
@@ -492,28 +530,59 @@ async def _write_progress(
                 "bytes_done": progress.downloaded_bytes or 0,
                 "bytes_total": progress.total_bytes,
                 "now": clock(),
+                "worker_id": worker_id,
             },
         )
 
 
+#: H-4 (auditoría de seguridad M13): fencing de lease. Estas tres sentencias
+#: las ejecuta un worker que **cree** seguir siendo dueño del job (su propia
+#: corrutina de `_run_attempt` sigue viva), pero puede llevar ya un lease
+#: vencido -- H-5 es justo lo que hace probable ese escenario: el reaper ya
+#: pudo haber reencolado el job (y borrado su temporal) mientras este mismo
+#: worker seguía bloqueado terminando una descarga sana. Sin `locked_by =
+#: :worker_id AND state = 'downloading'`, un worker así ("zombi") publicaría
+#: `available`/`failed`/`cancelled` sobre un intento que ya no es el suyo --
+#: pisando el reencolado del reaper o, peor, una descarga que otro worker ya
+#: tiene en marcha. Mismo *fencing* que la reclamación condicional de
+#: `_CLAIM_JOB_SQL` ya aplica, por la misma razón: la fila solo se mueve si
+#: el estado en que la deja coincide con quien dice tenerla.
+#:
+#: El reaper (`_reap_one_expired_lease`, más abajo) **no** usa estas
+#: sentencias fenced: él es justamente quien quita el job a un worker zombi,
+#: así que exigirle `locked_by` propio no tendría sentido -- ver
+#: `_MARK_FAILED_BY_REAPER_SQL`, su propia sentencia sin fencing.
 _MARK_AVAILABLE_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'available', phase = NULL, resulting_asset_id = :asset_id, "
     "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id"
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
 )
 
-_MARK_FAILED_SQL = text(
+_MARK_FAILED_BY_WORKER_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id"
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
 )
 
 _MARK_CANCELLED_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'cancelled', phase = NULL, "
+    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+)
+
+#: Sin fencing, a propósito (ver la nota de arriba): la usa únicamente el
+#: reaper, en `_reap_one_expired_lease`, para marcar `poison` un job cuyo
+#: `locked_by` es exactamente el worker zombi que el reaper está recuperando
+#: -- exigirle que coincida con "su propio" `worker_id` no tiene sentido
+#: porque el reaper no es ese worker.
+_MARK_FAILED_BY_REAPER_SQL = text(
+    "UPDATE acquisition_job SET "
+    "  state = 'failed', phase = NULL, attempts = :attempts, "
+    "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
     "WHERE id = :job_id"
 )
@@ -754,7 +823,7 @@ class AcquisitionWorker:
             )
             return
 
-        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.FETCHING)
+        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.FETCHING, worker_id=self._worker_id)
 
         destination_dir = self._job_dir(job_id)
         throttle = ProgressThrottle(
@@ -817,7 +886,7 @@ class AcquisitionWorker:
         self, job_id: uuid.UUID, progress: AcquisitionProgress
     ) -> None:
         try:
-            await _write_progress(self._engine, job_id=job_id, progress=progress, clock=self._clock)
+            await _write_progress(self._engine, job_id=job_id, progress=progress, clock=self._clock, worker_id=self._worker_id)
         except SQLAlchemyError:
             logger.exception("No se pudo escribir el progreso del job %s", job_id)
 
@@ -830,7 +899,7 @@ class AcquisitionWorker:
         acquired: AcquiredAudio,
     ) -> None:
         job_id = claimed.id
-        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING)
+        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING, worker_id=self._worker_id)
         now = self._clock()
         async with self._engine.begin() as connection:
             # `publish_audio` mide, valida, hashea y renombra **antes** de
@@ -859,10 +928,50 @@ class AcquisitionWorker:
                 run_ffprobe=self._run_ffprobe,
                 **publish_audio_kwargs,
             )
-            await connection.execute(
+            result = await connection.execute(
                 _MARK_AVAILABLE_SQL,
-                {"job_id": job_id, "asset_id": published.asset_id, "now": now},
+                {
+                    "job_id": job_id,
+                    "asset_id": published.asset_id,
+                    "now": now,
+                    "worker_id": self._worker_id,
+                },
             )
+            if result.rowcount == 0:
+                # H-4: fencing. El `UPDATE` de arriba no tocó ninguna fila --
+                # ya no somos dueños de este intento (el lease venció y el
+                # reaper, u otro worker, ya movió el job). No escribimos
+                # `job_attempt` ni `job_event` de un intento que ya no es
+                # nuestro: hacerlo pisaría el historial del intento que sí lo
+                # es ahora.
+                #
+                # Qué pasa con lo que `publish_audio` ya hizo (decisión de
+                # este arreglo, no una cita del ADR): el `rename` al layout
+                # final y el `INSERT` de `audio_asset`/`track_asset` ya
+                # corrieron en esta misma transacción y se confirman igual al
+                # salir del `async with` -- no se deshacen. D-03 dice que la
+                # pool de audio es compartida entre usuarios; unos bytes ya
+                # hasheados, validados y en su ruta final son contenido
+                # correcto para *cualquier* job que pida esta misma pista
+                # después, independientemente de qué intento concreto ganó la
+                # carrera de fencing. Tirar ese trabajo bueno solo porque este
+                # intento en concreto llegó tarde sería peor que dejarlo.
+                #
+                # Tampoco purgamos el temporal (`_purge_job_tmp_dir`, más
+                # abajo): el directorio deriva solo de `job_id`, y si el job
+                # ya está en manos de otro intento, ese intento puede estar
+                # escribiendo ahí mismo ahora -- borrarlo le destruiría su
+                # descarga en curso.
+                logger.warning(
+                    "job_id=%s track_id=%s attempt_no=%d: perdimos el lease "
+                    "antes de publicar 'available'; el asset %s ya quedó en "
+                    "la pool compartida (D-03) pero el job ya no es nuestro",
+                    job_id,
+                    claimed.track_id,
+                    attempt_no,
+                    published.asset_id,
+                )
+                return
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
@@ -901,7 +1010,9 @@ class AcquisitionWorker:
         # aquí (encontrado al poner en verde la cadena completa, no estaba
         # entre los tres arreglos encargados): sin esto, todo intento que
         # termina con éxito deja su directorio en `tmp_jobs_root` para
-        # siempre, disco que nadie vuelve a reclamar.
+        # siempre, disco que nadie vuelve a reclamar. Solo se llega aquí
+        # cuando el `UPDATE` fenced de arriba sí fue nuestro (si hubiera sido
+        # fencing, ya habríamos vuelto antes sin purgar).
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: publicado "
@@ -952,9 +1063,10 @@ class AcquisitionWorker:
         )
         async with self._engine.begin() as connection:
             if isinstance(disposition, RetryDisposition):
-                await store.retry_job_after_transient_failure(
+                still_ours = await store.retry_job_after_transient_failure(
                     connection,
                     job_id=job_id,
+                    worker_id=self._worker_id,
                     attempts=disposition.attempts,
                     next_attempt_at=now + disposition.next_attempt_delay,
                     failure_class=disposition.failure_class.value,
@@ -963,18 +1075,37 @@ class AcquisitionWorker:
                 event_kind = "attempt_failed_retry"
                 to_state = JobState.QUEUED
             else:
-                await connection.execute(
-                    _MARK_FAILED_SQL,
+                result = await connection.execute(
+                    _MARK_FAILED_BY_WORKER_SQL,
                     {
                         "job_id": job_id,
                         "attempts": disposition.attempts,
                         "failure_class": disposition.failure_class.value,
                         "failure_reason": disposition.failure_reason,
                         "now": now,
+                        "worker_id": self._worker_id,
                     },
                 )
+                still_ours = result.rowcount > 0
                 event_kind = "attempt_failed_terminal"
                 to_state = JobState.FAILED
+            if not still_ours:
+                # H-4: fencing. No escribimos nada más de un intento que ya
+                # no es nuestro (ver la nota gemela en `_finish_success`); no
+                # hay ningún asset publicado que considerar aquí -- este
+                # camino solo se alcanza tras un fallo, nunca tras
+                # `publish_audio` habiendo escrito nada. Tampoco purgamos el
+                # temporal: puede pertenecer ya a otro intento en marcha.
+                logger.warning(
+                    "job_id=%s track_id=%s attempt_no=%d failure_class=%s: "
+                    "perdimos el lease antes de poder registrar el fallo; "
+                    "el job ya no es nuestro",
+                    job_id,
+                    claimed.track_id,
+                    attempt_no,
+                    failure_class.value,
+                )
+                return
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
@@ -1029,7 +1160,26 @@ class AcquisitionWorker:
             else 0
         )
         async with self._engine.begin() as connection:
-            await connection.execute(_MARK_CANCELLED_SQL, {"job_id": job_id, "now": now})
+            result = await connection.execute(
+                _MARK_CANCELLED_SQL,
+                {"job_id": job_id, "now": now, "worker_id": self._worker_id},
+            )
+            if result.rowcount == 0:
+                # H-4: fencing (ver la nota gemela en `_finish_success`). Los
+                # bytes ya descargados nunca pasaron por `publish_audio` en
+                # este camino (ver el docstring de arriba: no hay asset que
+                # considerar), así que no hay nada que deba sobrevivir salvo
+                # el temporal -- y ese tampoco se purga aquí, porque puede ser
+                # ya el de otro intento en marcha.
+                logger.warning(
+                    "job_id=%s track_id=%s attempt_no=%d: perdimos el lease "
+                    "antes de poder registrar la cancelación; el job ya no "
+                    "es nuestro",
+                    job_id,
+                    claimed.track_id,
+                    attempt_no,
+                )
+                return
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
@@ -1100,7 +1250,7 @@ class AcquisitionWorker:
             )
             if isinstance(disposition, PoisonDisposition):
                 await connection.execute(
-                    _MARK_FAILED_SQL,
+                    _MARK_FAILED_BY_REAPER_SQL,
                     {
                         "job_id": job_id,
                         "attempts": row.attempts,

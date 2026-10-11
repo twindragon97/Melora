@@ -780,6 +780,110 @@ async def test_reintento_explicito_tras_fallo_no_colisiona_el_ordinal_del_intent
 
 
 # ---------------------------------------------------------------------------
+# 4.5) H-4 -- el fencing de lease lo impone PostgreSQL de verdad.
+#
+# El doble unitario (`test_acquisition_worker.py::_RecordingConnection`)
+# decide si simula una sentencia fenced por **identidad del objeto** `text()`
+# de producción, nunca por su contenido -- medido por mutación, un `WHERE`
+# debilitado (p. ej. quitar "AND state = 'downloading'" y dejar intacto
+# "locked_by = :worker_id") no cambia esa clasificación, así que ningún doble
+# puede delatar esa mutación por construcción. Aquí no hay doble: se siembra
+# el job `downloading` con `locked_by` de **otro** worker directamente en
+# `melora_ci` y es PostgreSQL real quien decide si el `UPDATE` encuentra la
+# fila.
+# ---------------------------------------------------------------------------
+
+
+async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
+    test_db_env: Settings, tmp_path: Path
+) -> None:
+    """`_MARK_FAILED_BY_WORKER_SQL` contra PostgreSQL real: un worker con el
+    lease ya perdido (H-5 -- zombi: su propia corrutina de `_run_attempt`
+    sigue viva, pero el reaper ya le quitó el job) no debe poder cerrar un
+    intento que ya no es suyo. Se llama a `_finish_failure` directamente
+    (como ya hace este fichero con `_claim_next_job`/`reap_expired_leases`
+    más arriba): `run_once()` no llegaría a este job porque ya no está
+    `queued`, así que invocar el método interno es el único punto de entrada
+    real para este escenario.
+    """
+    locked_by_other = "otro-worker-vivo"
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection, artist_id, variant_key="fencing-failed", video_id="video-fencing-failed"
+            )
+            job_id = uuid.uuid4()
+            await connection.execute(
+                text(
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state, locked_by) "
+                    "VALUES (:id, :track_id, :variant_key, 'downloading', :locked_by)"
+                ),
+                {
+                    "id": job_id,
+                    "track_id": track_id,
+                    "variant_key": "fencing-failed",
+                    "locked_by": locked_by_other,
+                },
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id) "
+                    "VALUES (:id, :job_id, 1, :worker_id)"
+                ),
+                {"id": uuid.uuid4(), "job_id": job_id, "worker_id": locked_by_other},
+            )
+    finally:
+        await owner_engine.dispose()
+
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        # `worker_id` deliberadamente distinto del `locked_by` ya sembrado:
+        # este worker cree seguir siendo dueño del intento, pero el lease ya
+        # es de otro.
+        acquisition_worker = AcquisitionWorker(
+            engine=worker_engine,
+            audio_source=_NeverCalledAudioSource(),
+            settings=WorkerSettings(),
+            tmp_jobs_root=tmp_path / "jobs",
+            worker_id="worker-zombi",
+        )
+        claimed = worker_module.ClaimedJob(
+            id=job_id, track_id=track_id, variant_key="fencing-failed", attempts=0
+        )
+        await acquisition_worker._finish_failure(
+            claimed,
+            attempt_no=1,
+            failure_class=FailureClass.VALIDATION,
+            failure_reason="motivo de prueba, nunca se persiste",
+        )
+    finally:
+        await worker_engine.dispose()
+
+    filas_job = await _owner_rows(
+        test_db_env,
+        "SELECT state, locked_by, failure_class FROM acquisition_job WHERE id = :id",
+        {"id": job_id},
+    )
+    assert filas_job[0]["state"] == "downloading", (
+        "el fencing real de Postgres tiene que impedir el cierre: el job "
+        "sigue siendo del otro worker"
+    )
+    assert filas_job[0]["locked_by"] == locked_by_other
+    assert filas_job[0]["failure_class"] is None
+
+    filas_attempt = await _owner_rows(
+        test_db_env,
+        "SELECT ended_at FROM job_attempt WHERE job_id = :job_id AND attempt_no = 1",
+        {"job_id": job_id},
+    )
+    assert filas_attempt[0]["ended_at"] is None, (
+        "no se debe cerrar un intento que ya no es nuestro"
+    )
+
+
+# ---------------------------------------------------------------------------
 # 5) M2 -- las tres rutas de reencolado dejan el progreso limpio (D-37).
 # ---------------------------------------------------------------------------
 
@@ -798,8 +902,15 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
     """
     dirty_now = datetime.now(timezone.utc)
 
+    retrying_worker_id = "worker-progreso-transient"
+
     async def _seed_dirty_job(
-        connection: AsyncConnection, *, artist_id: uuid.UUID, variant_key: str, state: str
+        connection: AsyncConnection,
+        *,
+        artist_id: uuid.UUID,
+        variant_key: str,
+        state: str,
+        locked_by: str | None = None,
     ) -> uuid.UUID:
         track_id = await _insert_track_with_recording(
             connection,
@@ -812,8 +923,9 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
             text(
                 "INSERT INTO acquisition_job "
                 "(id, track_id, variant_key, state, bytes_done, bytes_total, "
-                " progress_updated_at) "
-                "VALUES (:id, :track_id, :variant_key, :state, 500, 1000, :now)"
+                " progress_updated_at, locked_by) "
+                "VALUES (:id, :track_id, :variant_key, :state, 500, 1000, :now, "
+                " :locked_by)"
             ),
             {
                 "id": job_id,
@@ -821,6 +933,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 "variant_key": variant_key,
                 "state": state,
                 "now": dirty_now,
+                "locked_by": locked_by,
             },
         )
         return job_id
@@ -837,6 +950,11 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 artist_id=artist_id,
                 variant_key="progreso-transient",
                 state="downloading",
+                # H-4: `retry_job_after_transient_failure` ahora exige
+                # fencing (`locked_by = :worker_id`) -- se siembra ya
+                # "reclamado" por el mismo worker que la llamada de abajo va
+                # a usar, igual que lo dejaría `_claim_next_job` de verdad.
+                locked_by=retrying_worker_id,
             )
             job_lease_id = await _seed_dirty_job(
                 connection, artist_id=artist_id, variant_key="progreso-lease", state="downloading"
@@ -851,6 +969,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
             await store.retry_job_after_transient_failure(
                 connection,
                 job_id=job_transient_id,
+                worker_id=retrying_worker_id,
                 attempts=1,
                 next_attempt_at=dirty_now + timedelta(seconds=30),
                 failure_class=FailureClass.TRANSIENT.value,

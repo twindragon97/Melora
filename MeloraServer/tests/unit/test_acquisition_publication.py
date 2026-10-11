@@ -12,17 +12,20 @@ nunca contra PostgreSQL real -- eso es integración, encargo aparte.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import hashlib
 import json
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
+from melora.acquisition import publication
 from melora.acquisition.models import FailureClass
 from melora.acquisition.publication import (
     AudioValidationError,
@@ -720,3 +723,139 @@ async def test_publish_audio_cae_al_fallback_exdev_y_publica_bytes_correctos(
     assert list(destination.parent.glob("*.part-*")) == []
     assert len(replace_calls) == 2
     assert result.content_sha256 == expected_sha256
+
+
+# ---------------------------------------------------------------------------
+# H-5 (auditoría de seguridad M13): el hash y la copia tienen que correr en
+# un hilo aparte (`asyncio.to_thread`), no en el bucle de eventos.
+# ---------------------------------------------------------------------------
+
+
+#: Comprobado por mutación (informe de este encargo): con una sola prueba que
+#: bloqueaba *las dos* llamadas (hash y copia) a la vez, quitar el `to_thread`
+#: de **una sola** de ellas no bajaba el contador lo bastante -- la otra
+#: llamada, todavía en su propio hilo, seguía cediendo el bucle el tiempo
+#: suficiente para pasar el umbral (quitar solo el del hash: ~32 ticks, pasa
+#: igual). Sólo quitar *las dos* lo delataba. Separadas en dos pruebas, cada
+#: una bloquea **solo** la llamada que quiere vigilar y dejar la otra
+#: instantánea -- así cada `to_thread` tiene una prueba que se pone roja por
+#: sí sola si se quita, sin depender de que la otra llamada compense.
+async def _run_publish_audio_with_ticker(
+    tmp_path: Path, *, run_ffprobe=None
+) -> int:
+    """Ejecuta `publish_audio` con un "ticker" corriendo a la vez y devuelve
+    cuántas veces avanzó. Factoriza lo que las dos pruebas de abajo comparten
+    -- el propio `publish_audio`, la conexión doblada, el ticker -- dejando
+    que cada una sólo decida qué bloquea y qué no.
+    """
+    downloaded_file = tmp_path / "tmp_job" / "pista.webm"
+    downloaded_file.parent.mkdir(parents=True)
+    downloaded_file.write_bytes(b"contenido de prueba, no es audio de verdad")
+
+    connection = AsyncMock()
+    connection.scalar = AsyncMock(return_value=uuid.uuid4())
+    connection.execute = AsyncMock()
+
+    tick_count = 0
+    stop = False
+
+    async def _ticker() -> None:
+        nonlocal tick_count
+        while not stop:
+            await asyncio.sleep(0.01)
+            tick_count += 1
+
+    ticker_task = asyncio.create_task(_ticker())
+    try:
+        await publish_audio(
+            connection,
+            track_id=uuid.uuid4(),
+            downloaded_file=downloaded_file,
+            expected_duration_ms=149000,
+            source_kind="youtube_music",
+            source_ref="dQw4w9WgXcQ",
+            acquired_by_source_id=None,
+            media_root=tmp_path / "media" / "audio",
+            run_ffprobe=run_ffprobe or _good_runner(),
+        )
+    finally:
+        stop = True
+        await ticker_task
+    return tick_count
+
+
+#: ~0.2 s bloqueados con un tick cada ~0.01 s: si la llamada vigilada de
+#: verdad corrió en un hilo aparte, el bucle de eventos siguió libre mientras
+#: tanto y el contador avanzó muchas veces (~20 en el caso ideal). El umbral
+#: se deja bajo (10) para no ser frágil frente a jitter del scheduler, sin
+#: dejar pasar el caso roto (0 o casi 0 ticks, que es lo que daría un bucle
+#: bloqueado por *esta* llamada en concreto).
+_BLOCK_SECONDS = 0.2
+_MIN_TICKS = 10
+
+
+@pytest.mark.asyncio
+async def test_hash_no_bloquea_el_bucle_de_eventos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si `_sha256_of_file` corriera sin `to_thread`, bloquearía el bucle de
+    eventos del worker -- y con él `_heartbeat_loop` (`worker.py`), que vive
+    del mismo bucle. Ver el docstring de módulo de H-5 para el escenario
+    completo (lease que vence mientras la descarga va bien).
+
+    Sólo el hash bloquea aquí (0.2 s); la copia es instantánea -- así un
+    `to_thread` quitado *solo* del hash no puede esconderse detrás de los
+    ticks que cedería la copia si ésta también bloqueara.
+    """
+
+    def _blocking_hash(path: Path) -> str:
+        time.sleep(_BLOCK_SECONDS)
+        return "a" * 64
+
+    def _instant_copy(source: Path, destination: Path) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(source.read_bytes())
+        source.unlink()
+
+    monkeypatch.setattr(publication, "_sha256_of_file", _blocking_hash)
+    monkeypatch.setattr(publication, "_publish_bytes_to_destination", _instant_copy)
+
+    tick_count = await _run_publish_audio_with_ticker(tmp_path)
+
+    assert tick_count >= _MIN_TICKS, (
+        f"solo {tick_count} ticks durante el hash: parece estar bloqueando "
+        "el bucle de eventos (falta to_thread)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_copia_no_bloquea_el_bucle_de_eventos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Misma propiedad que la prueba gemela de arriba, para
+    `_publish_bytes_to_destination` -- el camino `EXDEV` (copia completa) es
+    el que corre en producción (ver el docstring del módulo), así que esta
+    ventana es la normal, no un caso raro.
+
+    Sólo la copia bloquea aquí; el hash es instantáneo, por la misma razón
+    de aislamiento que la prueba gemela.
+    """
+
+    def _instant_hash(path: Path) -> str:
+        return "a" * 64
+
+    def _blocking_copy(source: Path, destination: Path) -> None:
+        time.sleep(_BLOCK_SECONDS)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(source.read_bytes())
+        source.unlink()
+
+    monkeypatch.setattr(publication, "_sha256_of_file", _instant_hash)
+    monkeypatch.setattr(publication, "_publish_bytes_to_destination", _blocking_copy)
+
+    tick_count = await _run_publish_audio_with_ticker(tmp_path)
+
+    assert tick_count >= _MIN_TICKS, (
+        f"solo {tick_count} ticks durante la copia: parece estar bloqueando "
+        "el bucle de eventos (falta to_thread)"
+    )

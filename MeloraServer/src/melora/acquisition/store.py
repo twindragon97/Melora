@@ -440,6 +440,18 @@ async def retry_failed_job(connection: AsyncConnection, *, job_id: uuid.UUID) ->
     await connection.execute(_RETRY_FAILED_JOB_SQL, {"job_id": job_id})
 
 
+#: H-4 (auditoría de seguridad M13): fencing. A diferencia de
+#: `requeue_job_after_lease_expiry` (abajo), que es la sentencia del
+#: *reaper* y no lleva `locked_by` -- el reaper es justamente quien le quita
+#: el job a un worker zombi, así que exigirle su propio `locked_by` no tendría
+#: sentido --, esta sentencia la ejecuta el *propio worker* que cree seguir
+#: siendo dueño del intento tras un fallo clasificado como reintentable. Sin
+#: `locked_by = :worker_id AND state = 'downloading'`, un worker con el lease
+#: ya vencido (H-5 es justo lo que hace probable ese escenario) reencolaría
+#: un job que el reaper ya reencoló o que otro worker ya reclamó, pisando su
+#: intento. `rowcount == 0` es la señal de que eso pasó: quien llama
+#: (`worker.py::_finish_failure`) debe tratarlo como "me quitaron el job" y no
+#: escribir nada más.
 _RETRY_AFTER_TRANSIENT_FAILURE_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'queued', phase = NULL, attempts = :attempts, "
@@ -447,7 +459,7 @@ _RETRY_AFTER_TRANSIENT_FAILURE_SQL = text(
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
     "  locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id"
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
 )
 
 
@@ -455,28 +467,35 @@ async def retry_job_after_transient_failure(
     connection: AsyncConnection,
     *,
     job_id: uuid.UUID,
+    worker_id: str,
     attempts: int,
     next_attempt_at: datetime,
     failure_class: str,
     failure_reason: str,
-) -> None:
+) -> bool:
     """Reencola tras un fallo que `decide_failure_disposition` (`worker.py`)
     clasificó como reintentable y con cupo (`RetryDisposition`, ADR-0005 §8).
 
     A diferencia de `retry_failed_job`, `attempts` **no** se pone a 0: ya
     trae el valor incrementado que decidió la disposición -- es el mismo
     contador de presupuesto, que aquí avanza en vez de reiniciarse.
+
+    Devuelve si el `UPDATE` fenced tocó la fila (`True`) o si el job ya no
+    era de `worker_id` (`False`, H-4) -- quien llama decide qué hacer con
+    cada caso, esta función solo informa cuál fue.
     """
-    await connection.execute(
+    result = await connection.execute(
         _RETRY_AFTER_TRANSIENT_FAILURE_SQL,
         {
             "job_id": job_id,
+            "worker_id": worker_id,
             "attempts": attempts,
             "next_attempt_at": next_attempt_at,
             "failure_class": failure_class,
             "failure_reason": failure_reason,
         },
     )
+    return result.rowcount > 0
 
 
 _REQUEUE_AFTER_LEASE_EXPIRY_SQL = text(

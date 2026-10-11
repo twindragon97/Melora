@@ -391,10 +391,28 @@ Los números de robustez, que son configuración y no expresión protegida (D-01
 `--retries 10`, `--fragment-retries 10`, `--extractor-retries 3`,
 `--socket-timeout 30`, `--sleep-requests 1`, `--no-playlist`.
 
-Y un hueco de Downtify que no se hereda: **no tiene timeout global de job**, sólo
+Y un hueco de Downtify: **no tiene timeout global de job**, sólo
 `socket_timeout` por socket, así que una descarga colgada ocupa un permiso
-indefinidamente. Aquí eso lo cubre el lease, que expira y devuelve el job a
-`queued`.
+indefinidamente.
+
+> **Corregido el 2026-10-12.** Esta sección decía que «aquí eso lo cubre el
+> lease, que expira y devuelve el job a `queued`». **Es falso, y lo encontró la
+> revisión de código.** El lease protege de que el worker **muera**, no de que
+> se **cuelgue**: mientras el proceso viva, el *heartbeat* renueva el lease cada
+> 30 s sin mirar si la descarga avanza. Así que un yt-dlp colgado mantiene el
+> job vivo indefinidamente — y como el worker procesa de uno en uno, **detiene
+> la cola entera**, que es exactamente el hueco de Downtify que esta frase
+> presumía de heredar resuelto.
+>
+> Van veinticinco casos de texto que afirma lo que el código no hace, y éste es
+> mío: escribí la comparación favorable sin comprobar que la mecánica la
+> sostuviera. Lo que de verdad hereda el lease es la recuperación tras la
+> **muerte** del worker, que sí está verificada por prueba (ADR-0005 §9).
+>
+> El hueco queda **abierto** y pendiente: hace falta o un plazo global por
+> intento, o detección de estancamiento —sin progreso durante N intervalos ⇒
+> abortar y dejar de renovar el lease—. Hasta entonces, una descarga colgada
+> bloquea la cola de la instancia.
 
 **Qué se guarda.** El stream tal y como llega (D-39, D-69). **Sin remux en M13**:
 D-69 lo permite «cuando haga falta», y en M13 no hace falta —nada consume el

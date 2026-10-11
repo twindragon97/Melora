@@ -562,7 +562,26 @@ async def publish_audio(
     )
 
     byte_size = downloaded_file.stat().st_size
-    content_sha256 = _sha256_of_file(downloaded_file)
+    # H-5 (auditoría de seguridad M13): `_sha256_of_file` lee en bloques
+    # síncronos y `_publish_bytes_to_destination` hace `shutil.copyfileobj` +
+    # `fsync` también síncronos -- ambas, llamadas sin `to_thread`, bloquean
+    # el bucle de eventos del worker mientras corren. `_heartbeat_loop` vive
+    # de ese mismo bucle (`await asyncio.sleep(...)` entre renovaciones), así
+    # que un bucle bloqueado es un heartbeat que no renueva el lease: con un
+    # fichero grande o un volumen lento, el lease puede vencer **mientras la
+    # descarga va bien**, y el reaper la reencola y sube `lease_recoveries`
+    # hasta envenenarla a los `max_lease_recoveries` -- una descarga correcta
+    # acabando como job envenenado. El camino `EXDEV` (copia completa, ver el
+    # docstring de `_publish_bytes_to_destination`) es el que corre en
+    # producción, así que esta ventana es la normal, no un caso raro. `to_thread`
+    # aquí no tiene el riesgo de saturación de M11-3
+    # (`providers/youtube_music.py`): ese hallazgo es del proceso `api`, donde
+    # el ejecutor por defecto también sirve el hasheo de contraseñas bajo
+    # muchas peticiones concurrentes; este módulo vive en el proceso `worker`
+    # (`worker/main.py`), que no hashea contraseñas y procesa un job a la vez
+    # por instancia de `AcquisitionWorker`, así que no hay nada con lo que
+    # ese ejecutor compartido pueda saturarse.
+    content_sha256 = await asyncio.to_thread(_sha256_of_file, downloaded_file)
     container = _derive_container(downloaded_file)
     destination = _destination_path(media_root, content_sha256, container)
 
@@ -580,7 +599,10 @@ async def publish_audio(
     # destino ya estaba ahí es porque otro job bajó exactamente el mismo
     # contenido, su hash coincide con el nuestro por construcción, y
     # sobrescribir con bytes idénticos no cambia nada observable.
-    _publish_bytes_to_destination(downloaded_file, destination)
+    # `to_thread`, mismo motivo que el hash de arriba: `shutil.copyfileobj` +
+    # `os.fsync` del camino `EXDEV` son síncronos y, sin esto, bloquearían el
+    # heartbeat exactamente igual.
+    await asyncio.to_thread(_publish_bytes_to_destination, downloaded_file, destination)
 
     now = (clock or (lambda: datetime.now(timezone.utc)))()
     candidate_asset_id = uuid.uuid4()

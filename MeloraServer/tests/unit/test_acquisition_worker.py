@@ -349,15 +349,49 @@ def test_bytes_total_desconocido_no_se_cuelga_ni_divide_por_cero() -> None:
 
 
 class _ExecResult:
-    def __init__(self, row: Any = None, scalar: Any = None) -> None:
+    def __init__(self, row: Any = None, scalar: Any = None, rowcount: int = 1) -> None:
         self._row = row
         self._scalar = scalar
+        #: H-4: el equivalente, en este doble, del `rowcount` real que
+        #: SQLAlchemy da tras un `UPDATE`. Por defecto `1` ("la fila sí se
+        #: tocó") para que las pruebas que no son sobre *fencing* no tengan
+        #: que preocuparse de esto -- solo las pruebas de H-4 lo fuerzan a `0`
+        #: a través de `_RecordingConnection(fenced_writes_match=False)`.
+        self.rowcount = rowcount
 
     def one_or_none(self) -> Any:
         return self._row
 
     def scalar_one(self) -> Any:
         return self._scalar
+
+
+#: H-4, arreglo de mutación (informe de este encargo): el doble solía decidir
+#: si una sentencia estaba fenced buscando "locked_by = :worker_id" en su
+#: propio texto -- es decir, derivaba su comportamiento del mismo SQL que la
+#: prueba debía vigilar. Medido por mutación: quitar sólo "AND state =
+#: 'downloading'" de `_MARK_AVAILABLE_SQL` (dejando intacto el
+#: "locked_by = :worker_id" del que depende esa búsqueda) no cambiaba en
+#: nada la clasificación del doble, así que la prueba de fencing seguía en
+#: verde con una condición de la vida real debilitada.
+#:
+#: El arreglo: identificar las cuatro sentencias fenced por **identidad del
+#: objeto** `text()` que ya expone el módulo de producción, nunca por su
+#: contenido. Esto hace honesto lo que esta prueba puede afirmar -- cómo
+#: reacciona `AcquisitionWorker` a un `rowcount` dado, no si el SQL real
+#: todavía tiene el `WHERE` correcto -- y es inmune a cualquier mutación del
+#: texto de la sentencia, incluida la que delató el problema. Lo que esta
+#: prueba ya no puede ver (que el propio SQL siga filtrando por
+#: `locked_by`/`state` de verdad) lo cubre, para `_MARK_FAILED_BY_WORKER_SQL`,
+#: la prueba de integración `test_fencing_en_mark_failed_lo_impone_postgres_de_verdad`
+#: (`tests/integration/test_acquisition_worker_chain.py`), contra PostgreSQL
+#: real y sin ningún doble que fingir.
+_FENCED_STATEMENTS = (
+    worker._MARK_AVAILABLE_SQL,
+    worker._MARK_FAILED_BY_WORKER_SQL,
+    worker._MARK_CANCELLED_SQL,
+    store._RETRY_AFTER_TRANSIENT_FAILURE_SQL,
+)
 
 
 class _RecordingConnection:
@@ -369,7 +403,12 @@ class _RecordingConnection:
     SQLAlchemy ya lo dice sin necesitar un motor de verdad.
     """
 
-    def __init__(self, *, expired_lease_rows: list[Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        expired_lease_rows: list[Any] | None = None,
+        fenced_writes_match: bool = True,
+    ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._expired_lease_rows = list(expired_lease_rows or [])
         # H1: `_INSERT_JOB_ATTEMPT_SQL` ahora calcula `attempt_no` con un
@@ -379,6 +418,12 @@ class _RecordingConnection:
         # llamada real a esa sentencia habría insertado una fila más, así que
         # el ordinal siguiente es sencillamente "cuántas veces se llamó".
         self._next_attempt_no = 1
+        # H-4: si `False`, cualquiera de `_FENCED_STATEMENTS` (ver su
+        # comentario arriba sobre por qué se reconocen por identidad y no por
+        # texto) simula "el job ya tiene otro `locked_by`": devuelve
+        # `rowcount=0`, como haría Postgres si el `WHERE` no encontrara
+        # ninguna fila que encajara.
+        self._fenced_writes_match = fenced_writes_match
 
     async def execute(self, stmt: Any, params: dict[str, Any] | None = None) -> _ExecResult:
         sql_text = str(stmt)
@@ -390,6 +435,8 @@ class _RecordingConnection:
             attempt_no = self._next_attempt_no
             self._next_attempt_no += 1
             return _ExecResult(scalar=attempt_no)
+        if any(stmt is fenced for fenced in _FENCED_STATEMENTS):
+            return _ExecResult(rowcount=1 if self._fenced_writes_match else 0)
         return _ExecResult(None)
 
     def has_call(self, substring: str) -> bool:
@@ -408,8 +455,15 @@ class _Transaction:
 
 
 class _RecordingEngine:
-    def __init__(self, *, expired_lease_rows: list[Any] | None = None) -> None:
-        self.connection = _RecordingConnection(expired_lease_rows=expired_lease_rows)
+    def __init__(
+        self,
+        *,
+        expired_lease_rows: list[Any] | None = None,
+        fenced_writes_match: bool = True,
+    ) -> None:
+        self.connection = _RecordingConnection(
+            expired_lease_rows=expired_lease_rows, fenced_writes_match=fenced_writes_match
+        )
 
     def begin(self) -> _Transaction:
         return _Transaction(self.connection)
@@ -472,7 +526,7 @@ async def test_un_fallo_de_cada_clase_lleva_al_job_al_estado_que_dice_la_disposi
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure_class: FailureClass
 ) -> None:
     """Mutación que esto detecta: que `_finish_failure` ignore la disposición
-    y siempre ejecute `_MARK_FAILED_SQL` (o siempre
+    y siempre ejecute `_MARK_FAILED_BY_WORKER_SQL` (o siempre
     `store.retry_job_after_transient_failure`),
     o que la ruta de reintentable/terminal se invierta para alguna clase.
     """
@@ -790,3 +844,194 @@ async def test_bytes_done_del_camino_de_exito_usa_el_tamano_publicado_no_un_stat
     ]
     assert len(finish_attempt_calls) == 1
     assert finish_attempt_calls[0]["bytes_done"] == _PUBLISHED_BYTE_SIZE
+
+
+# ---------------------------------------------------------------------------
+# f) H-4 (auditoría de seguridad M13): fencing de lease en las sentencias de
+# transición del worker.
+#
+# Las cuatro pruebas de abajo comparten la misma forma: `_RecordingEngine(
+# fenced_writes_match=...)` decide si la sentencia fenced de turno "encuentra"
+# la fila (mismo `locked_by`, el caso normal) o no (`locked_by` ajeno -- el
+# escenario que H-5 hace probable: el lease venció mientras la descarga iba
+# bien, el reaper ya reencoló el job, y este worker, que seguía bloqueado,
+# llega tarde a escribir su resultado). Con `fenced_writes_match=False` se
+# afirma la mitad "no escribe nada": ni `job_attempt` ni `job_event` de un
+# intento que ya no es nuestro, y tampoco se purga el temporal (puede ser ya
+# el de otro intento en marcha). Con `True` -- la contraprueba, para que lo
+# anterior no se cumpla trivialmente por no escribir nunca -- el camino de
+# siempre sigue intacto: si las pruebas solo comprobaran el caso `False`, un
+# `_finish_*` que nunca escribiera nada (un bug mucho más grave) las pasaría
+# igual.
+# ---------------------------------------------------------------------------
+
+
+def _assert_attempt_closed_only_when_still_ours(
+    *,
+    engine: "_RecordingEngine",
+    record_job_event_mock: AsyncMock,
+    job_dir: Path,
+    fenced_writes_match: bool,
+) -> None:
+    finish_attempt_calls = [
+        params for sql_text, params in engine.connection.calls if "bytes_done = :bytes_done" in sql_text
+    ]
+    if fenced_writes_match:
+        assert len(finish_attempt_calls) == 1, (
+            "con el locked_by propio, el intento sí debe cerrarse en job_attempt"
+        )
+        assert record_job_event_mock.await_count == 1
+        assert not job_dir.exists(), "el temporal del intento propio sí se purga"
+    else:
+        assert finish_attempt_calls == [], (
+            "con locked_by ajeno, no debe escribirse job_attempt de un intento "
+            "que ya no es nuestro"
+        )
+        assert record_job_event_mock.await_count == 0
+        assert job_dir.exists(), (
+            "el temporal no se purga cuando el fencing corta: puede ser ya el "
+            "de otro intento en marcha"
+        )
+
+
+@pytest.mark.parametrize("fenced_writes_match", [True, False])
+async def test_fencing_en_mark_available(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fenced_writes_match: bool
+) -> None:
+    """`_MARK_AVAILABLE_SQL`, camino de éxito. El asset que `publish_audio`
+    ya "publicó" (aquí, un doble) no se deshace nunca -- eso no es lo que
+    esta prueba comprueba (no hay `audio_asset`/`track_asset` de verdad en
+    este doble); lo que sí comprueba es que, sin el `locked_by` propio, no se
+    escribe el resto del cierre del intento.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    record_job_event_mock = AsyncMock()
+    monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
+    monkeypatch.setattr(
+        worker,
+        "publish_audio",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                asset_id=uuid.uuid4(), reused_existing_asset=False, byte_size=123
+            )
+        ),
+    )
+    job_dir = tmp_path / str(claimed.id)
+    job_dir.mkdir()
+    (job_dir / "en_progreso.part").write_bytes(b"x")
+
+    engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
+    audio_source = _FakeAudioSource()
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    _assert_attempt_closed_only_when_still_ours(
+        engine=engine,
+        record_job_event_mock=record_job_event_mock,
+        job_dir=job_dir,
+        fenced_writes_match=fenced_writes_match,
+    )
+
+
+@pytest.mark.parametrize("fenced_writes_match", [True, False])
+async def test_fencing_en_mark_failed_por_el_worker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fenced_writes_match: bool
+) -> None:
+    """`_MARK_FAILED_BY_WORKER_SQL`, fallo terminal (no reintentable: aquí
+    `FailureClass.VALIDATION`, fuera de `RETRYABLE_FAILURES`)."""
+    claimed = _claimed(attempts=0)
+    _patch_claim_and_input(monkeypatch, claimed)
+    record_job_event_mock = AsyncMock()
+    monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
+    job_dir = tmp_path / str(claimed.id)
+    job_dir.mkdir()
+
+    engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
+    audio_source = _FakeAudioSource(
+        error=AudioSourceError("boom", failure_class=FailureClass.VALIDATION)
+    )
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    _assert_attempt_closed_only_when_still_ours(
+        engine=engine,
+        record_job_event_mock=record_job_event_mock,
+        job_dir=job_dir,
+        fenced_writes_match=fenced_writes_match,
+    )
+
+
+@pytest.mark.parametrize("fenced_writes_match", [True, False])
+async def test_fencing_en_retry_tras_fallo_transitorio(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fenced_writes_match: bool
+) -> None:
+    """`store.retry_job_after_transient_failure`, fallo reintentable con
+    cupo (`FailureClass.TRANSIENT`, dentro de `RETRYABLE_FAILURES`)."""
+    claimed = _claimed(attempts=0)
+    _patch_claim_and_input(monkeypatch, claimed)
+    record_job_event_mock = AsyncMock()
+    monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
+    job_dir = tmp_path / str(claimed.id)
+    job_dir.mkdir()
+
+    engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
+    audio_source = _FakeAudioSource(
+        error=AudioSourceError("boom", failure_class=FailureClass.TRANSIENT)
+    )
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=audio_source,
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    await w.run_once()
+
+    # La sentencia de reencolado se invoca siempre -- lo que varía con el
+    # fencing no es si se llama, sino si de verdad escribe algo (su
+    # `rowcount`, que decide `_RecordingConnection`) y, por tanto, si el resto
+    # del cierre del intento sigue adelante.
+    assert engine.has_call("state = 'queued'")
+    _assert_attempt_closed_only_when_still_ours(
+        engine=engine,
+        record_job_event_mock=record_job_event_mock,
+        job_dir=job_dir,
+        fenced_writes_match=fenced_writes_match,
+    )
+
+
+@pytest.mark.parametrize("fenced_writes_match", [True, False])
+async def test_fencing_en_mark_cancelled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fenced_writes_match: bool
+) -> None:
+    """`_MARK_CANCELLED_SQL`, cancelación cooperativa tras adquirir (segundo
+    punto de control)."""
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed, is_cancel_requested=[False, True])
+    record_job_event_mock = AsyncMock()
+    monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
+    job_dir = tmp_path / str(claimed.id)
+    job_dir.mkdir()
+
+    engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
+    audio_source = _FakeAudioSource()
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    _assert_attempt_closed_only_when_still_ours(
+        engine=engine,
+        record_job_event_mock=record_job_event_mock,
+        job_dir=job_dir,
+        fenced_writes_match=fenced_writes_match,
+    )
