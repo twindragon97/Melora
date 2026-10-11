@@ -710,3 +710,40 @@ sentencia estaba protegida buscando en ella el texto que debía verificar.
 
 Condición de cierre: por cada repositorio, quitar el prefijo de una de sus rutas
 tiene que poner una prueba en rojo, con la salida pegada.
+
+### 9.4 Cerrado el 2026-10-11
+
+Los cinco repositorios del cliente afirman ya la ruta que piden, el método y el
+cuerpo cuando lo llevan. **Antes de hoy no lo hacía ninguno.**
+
+| repositorio | rutas | commit |
+|---|---|---|
+| `downloads_repository` | 3 | `1a47bcc` |
+| `matching_repository` | 3 | `f68786b` |
+| `catalog_repository` | 3 | `f68786b` |
+| `auth_repository` | 7 | `d72b697` |
+| `handshake_repository` | 1 | `d72b697` |
+
+La condición de cierre se cumplió **más fuerte de lo pedido**: en vez de mutar
+una ruta por repositorio, se mutaron todas las de cada fichero a la vez.
+
+```
+descargas                    3 rutas  ->   3 rojas
+matching + catálogo          6 rutas  ->   7 rojas
+auth + handshake             8 rutas  ->   8 rojas
+```
+
+Una roja por ruta, así que ninguna quedó cubierta sólo de rebote por otra.
+
+Un hallazgo del camino que merece quedar escrito, porque es la forma más
+engañosa de este hueco: `auth_repository_test` **sí** capturaba la petición, y
+la usaba para comprobar que la contraseña nunca viaja en la URI ni en las
+cabeceras. Esa prueba es buena y sigue intacta. Pero nadie comprobaba que la
+URI fuera **la correcta** — estaba verificado que el login no filtra la
+contraseña, y no que el login vaya al sitio. Un fichero con pruebas de
+seguridad serias puede tener el hueco igual.
+
+Y el recuento que cierra el apartado: el fallo que lo abrió —`POST
+/me/downloads` sin su prefijo— lo encontró el owner pulsando un botón, las 683
+pruebas de entonces no podían verlo, y arreglarlo no cambió ninguna. Hoy ese
+mismo fallo pone **21 pruebas en rojo** repartidas en cinco ficheros.
