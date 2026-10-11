@@ -8,12 +8,17 @@ aquí para exigir sesión -- ninguna ruta exige un permiso del catálogo para
 responder.
 
 Eso no quiere decir que las tres respuestas sean idénticas para cualquier
-sesión. Desde M13, `GET /albums/{album_id}` sí personaliza `available_actions`
-de cada fila: resuelve los permisos efectivos del solicitante una vez por
-petición (`PermissionStore`, igual que `routes/me.py`) y los pasa a
-`track_row.py` para decidir qué acciones anunciar (D-05: sin
-`downloads.request` no aparece `download`). `list_artists` y `get_artist` no
-llevan filas con acciones y no pagan esa consulta.
+sesión. Desde M13, `GET /albums/{album_id}` sí personaliza cada fila en dos
+sentidos, cada uno resuelto **una vez por petición, nunca una vez por fila**:
+los permisos efectivos del solicitante (`PermissionStore`, igual que
+`routes/me.py`), que deciden qué acciones anunciar (D-05: sin
+`downloads.request` no aparece `download`); y su propio estado de descarga
+(`AcquisitionService.read_own_track_acquisition_states`, con los `track_id`
+de todas las pistas del álbum a la vez), que decide si la fila está
+`queued`/`downloading`/`failed` en vez de `not_available` para *ese* usuario
+(ADR-0011 §10.2, pasos 3 y 4; D-83: nunca por el job de otro). `list_artists`
+y `get_artist` no llevan filas con acciones ni con estado de descarga y no
+pagan ninguna de las dos consultas.
 
 Traduce HTTP puro: parseo de query/ruta, mapeo de `CatalogStore` (lecturas
 de dominio) y `track_row.py` (proyección por fila) a la forma exacta de
@@ -33,6 +38,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from melora.acquisition.models import JobState
+from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
 from melora.catalog.queries import (
     AlbumDetail,
     AlbumSummary,
@@ -54,6 +61,7 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
+    OwnJobPhase,
     RowAvailabilityInputs,
     available_actions,
     derive_row_availability,
@@ -62,6 +70,34 @@ from melora.interfaces.http.track_row import (
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
+
+# Paso 3 de la escalera (ADR-0011 §10.2): a qué `OwnJobPhase` se proyecta cada
+# `JobState` **no terminal** de un job con solicitante propio vivo. Los
+# valores coinciden a propósito con los de `OwnJobPhase` -- ver su docstring
+# en `track_row.py` sobre por qué `requested`/`resolving` son `matching`,
+# `queued`/`paused` son `queued` y `downloading`/`validating` son
+# `downloading`. `awaiting_pick` queda sin entrada: en M13 ningún camino lo
+# produce (D-70, una sola fuente), y `.get()` devolviendo `None` para un
+# estado inalcanzable es más honesto que inventarle una fase.
+_OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
+    JobState.REQUESTED: OwnJobPhase.MATCHING,
+    JobState.RESOLVING: OwnJobPhase.MATCHING,
+    JobState.QUEUED: OwnJobPhase.QUEUED,
+    JobState.PAUSED: OwnJobPhase.QUEUED,
+    JobState.DOWNLOADING: OwnJobPhase.DOWNLOADING,
+    JobState.VALIDATING: OwnJobPhase.DOWNLOADING,
+}
+
+
+def _own_job_phase(state: JobState | None) -> OwnJobPhase | None:
+    """`None` si no hay job activo propio, o si su estado no se traduce (ver
+    `_OWN_JOB_PHASE_BY_STATE`) -- los dos casos son "ninguna fase" para la
+    escalera de `track_row.py`.
+    """
+    if state is None:
+        return None
+    return _OWN_JOB_PHASE_BY_STATE.get(state)
+
 
 # Igual que en `routes/me.py` y `routes/sessions.py`: no es parte del
 # contrato, es el margen que esta implementación da tras un fallo de base de
@@ -241,15 +277,22 @@ def _track_list_item_body(
     *,
     position: int,
     permissions: frozenset[Permission],
+    own_acquisition_states: OwnTrackAcquisitionStates,
 ) -> _BuiltRow:
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
-        # M6 §3.2: las tres últimas entradas de la precedencia valen siempre
-        # "ninguna" -- no existen todavía el matching (M11) ni la descarga
-        # (M13) -- pero se rellenan como parámetros reales, no se omiten.
+        # `has_own_pending_pick` queda fijo en `False`: es del subsistema de
+        # matching (M11/M12, pick de identidad), no del de adquisición (M13),
+        # y no tiene fuente todavía en esta ruta -- mezclarlo aquí duplicaría
+        # trabajo de otro milestone en vez de resolver el suyo. Ver el
+        # informe de este arreglo.
         has_own_pending_pick=False,
-        own_active_job_phase=None,
-        own_last_attempt_failed=False,
+        own_active_job_phase=_own_job_phase(
+            own_acquisition_states.active_job_state_for(track.id)
+        ),
+        own_last_attempt_failed=own_acquisition_states.previous_attempt_failed_for(
+            track.id
+        ),
     )
     row_availability = derive_row_availability(row_inputs)
     actions = available_actions(
@@ -286,10 +329,19 @@ def _track_list_item_body(
 
 
 def _album_detail_body(
-    detail: AlbumDetail, *, permissions: frozenset[Permission]
+    detail: AlbumDetail,
+    *,
+    permissions: frozenset[Permission],
+    own_acquisition_states: OwnTrackAcquisitionStates,
 ) -> dict[str, object]:
     rows = [
-        _track_list_item_body(track, detail, position=position, permissions=permissions)
+        _track_list_item_body(
+            track,
+            detail,
+            position=position,
+            permissions=permissions,
+            own_acquisition_states=own_acquisition_states,
+        )
         for position, track in enumerate(detail.tracks, start=1)
     ]
     return {
@@ -315,7 +367,9 @@ def _album_detail_body(
 
 
 def build_catalog_router(
-    catalog_store: CatalogStore, permission_store: PermissionStore
+    catalog_store: CatalogStore,
+    permission_store: PermissionStore,
+    acquisition_service: AcquisitionService,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -443,9 +497,35 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
+        # Misma regla que los permisos, justo arriba: una sola consulta por
+        # lote (pasos 3 y 4 de ADR-0011 §10.2) con los `track_id` de **todas**
+        # las pistas del álbum, no una por fila. Sin esto, el servidor
+        # olvidaba la descarga propia en cuanto el cliente volvía a pedir el
+        # álbum -- el job seguía `queued` en la base, pero la fila volvía a
+        # proyectar `not_available` porque `own_active_job_phase` llegaba fijo
+        # en `None` (ver el informe de este arreglo).
+        try:
+            own_acquisition_states = (
+                await acquisition_service.read_own_track_acquisition_states(
+                    user_id=session.user_id,
+                    track_ids=[track.id for track in detail.tracks],
+                )
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.album.get: base de datos no disponible al leer "
+                "el estado de descarga propio (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
         return JSONResponse(
             status_code=200,
-            content=_album_detail_body(detail, permissions=effective.permissions),
+            content=_album_detail_body(
+                detail,
+                permissions=effective.permissions,
+                own_acquisition_states=own_acquisition_states,
+            ),
         )
 
     return router

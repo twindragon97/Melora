@@ -51,6 +51,7 @@ para que se revise.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -204,6 +205,33 @@ class EnsuredAvailability:
     #: solicitante activo, `failed` con `skip`, o convergencia sobre un job
     #: vivo (propio o ajeno, incluida la carrera perdida).
     created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OwnTrackAcquisitionStates:
+    """Lo que `routes/catalog.py` necesita de adquisición, por pista, para
+    proyectar un `TrackList` entero (ADR-0011 §10.2, pasos 3 y 4) en **una
+    sola consulta de cada clase por petición**, no una por fila.
+
+    Los dos campos son deliberadamente ralos (solo traen entrada para las
+    pistas con algo que contar): la ausencia de `track_id` en
+    `active_job_states` significa "sin job activo propio" -- que incluye
+    tanto "no hay ningún job" como "hay uno, pero de otro usuario" (D-83,
+    docstring de `store.find_own_active_job_states`) -- y la ausencia en
+    `previously_failed_track_ids` significa "sin `failed` previo sin
+    retirar". `RowAvailabilityInputs` ya trata ambas ausencias como su valor
+    "ninguna" (`None` / `False`), así que no hace falta normalizar aquí a una
+    entrada explícita por pista.
+    """
+
+    active_job_states: Mapping[uuid.UUID, JobState]
+    previously_failed_track_ids: frozenset[uuid.UUID]
+
+    def active_job_state_for(self, track_id: uuid.UUID) -> JobState | None:
+        return self.active_job_states.get(track_id)
+
+    def previous_attempt_failed_for(self, track_id: uuid.UUID) -> bool:
+        return track_id in self.previously_failed_track_ids
 
 
 #: Regla 3 de ADR-0005 §7: job "no reclamado". En cualquiera de estos estados
@@ -613,6 +641,36 @@ class AcquisitionService:
             raise DatabaseUnavailableError(
                 "No se pudo leer las descargas."
             ) from exc
+
+    async def read_own_track_acquisition_states(
+        self, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+    ) -> OwnTrackAcquisitionStates:
+        """Pasos 3 y 4 de la escalera (ADR-0011 §10.2) para un lote de pistas.
+
+        Pensada para `GET /albums/{album_id}` (`routes/catalog.py`): se pide
+        **una vez por petición**, con los `track_id` de todas las pistas del
+        álbum, nunca una vez por fila -- mismo criterio que ya aplica la
+        consulta de permisos de esa misma ruta. Dos lecturas cortas sobre la
+        misma conexión (sin transacción: un `GET` no escribe nada y no
+        necesita la atomicidad que sí exige `ensure_playable`), igual que
+        `read_own_download`/`list_own_downloads` de aquí arriba.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                active_job_states = await store.find_own_active_job_states(
+                    connection, user_id=user_id, track_ids=track_ids
+                )
+                previously_failed_track_ids = await store.find_own_previous_failures(
+                    connection, user_id=user_id, track_ids=track_ids
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer el estado de descarga propio de estas pistas."
+            ) from exc
+        return OwnTrackAcquisitionStates(
+            active_job_states=active_job_states,
+            previously_failed_track_ids=previously_failed_track_ids,
+        )
 
     async def _enforce_quota(
         self, connection: AsyncConnection, *, user_id: uuid.UUID

@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import uuid
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.models import JobPhase, JobState, RequesterOrigin, RequesterState
@@ -888,3 +889,102 @@ async def list_own_downloads(
         await connection.execute(_LIST_OWN_DOWNLOADS_SQL, {"user_id": user_id})
     ).all()
     return [_own_download_snapshot(row) for row in rows]
+
+
+# --- Lecturas por lote para la proyección de catálogo (M13, ADR-0011 §10.2) -
+#
+# `routes/catalog.py::_track_list_item_body` necesita, por pista, el paso 3
+# (`own_active_job_phase`) y el paso 4 (`own_last_attempt_failed`) de la
+# escalera de precedencia. Un álbum tiene N pistas, así que estas dos
+# funciones se piden **una vez por petición**, con los `track_id` de todas
+# las pistas del álbum a la vez -- nunca una vez por fila -- siguiendo el
+# mismo criterio que ya aplica la consulta de permisos de esa misma ruta
+# (commit `0cf276e`) y el mismo patrón de lote que
+# `catalog/availability.py::load_track_availability`.
+
+_FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
+    "SELECT j.track_id, j.state FROM acquisition_job j "
+    "JOIN job_requester jr ON jr.job_id = j.id "
+    "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
+    "  AND j.track_id IN :track_ids "
+    f"  AND j.state NOT IN ({_TERMINAL_STATES_SQL})"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+async def find_own_active_job_states(
+    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, JobState]:
+    """El job no terminal propio, por pista, para un lote de pistas (p.ej. un álbum).
+
+    `jr.state IN ('active', 'paused')` es el mismo criterio de "solicitante
+    vivo" que ya usan `_FIND_LIVE_REQUESTER_SQL`/`LIVE_REQUESTER_STATES` y
+    `list_own_downloads` -- no se inventa uno distinto aquí. Combinado con
+    `jr.user_id = :user_id`, es la frontera de aislamiento (D-83): un job
+    activo cuyos únicos solicitantes vivos sean *otros* usuarios no produce
+    ninguna fila para este `user_id`, y su ausencia en el `dict` resultante es
+    -- para quien llama -- indistinguible de "no hay ningún job para esta
+    pista". Eso es exactamente lo que pide el docstring de
+    `RowAvailabilityInputs.own_active_job_phase`: los dos casos valen `None`.
+
+    No reutiliza `list_own_downloads`: esa consulta trae **todas** las
+    descargas vivas del usuario (pensada para el endpoint de
+    resincronización, que sí necesita el total), y aquí el conjunto de
+    interés -- los `track_id` de un álbum concreto -- ya se conoce de
+    antemano y es pequeño. Acotar con `track_id IN (...)` evita traer y
+    descartar en Python el resto de descargas del usuario que no tienen nada
+    que ver con este álbum; `list_own_downloads` no acota por pista porque no
+    tiene por qué.
+
+    A lo sumo una fila por `track_id`: lo impone el único parcial
+    `ux_acquisition_job_active_per_variant` (como ya aprovecha `find_live_job`)
+    combinado con que, en M13, el `variant_key` de cualquier job de una pista
+    es siempre el propio de esa pista (`track_variant_key`) -- no hay pick de
+    fuente todavía que permita más de un job vivo por pista.
+    """
+    if not track_ids:
+        return {}
+    rows = (
+        await connection.execute(
+            _FIND_OWN_ACTIVE_JOB_STATES_SQL,
+            {"user_id": user_id, "track_ids": list(track_ids)},
+        )
+    ).all()
+    return {row.track_id: JobState(row.state) for row in rows}
+
+
+_FIND_OWN_PREVIOUS_FAILURES_SQL = text(
+    "SELECT DISTINCT j.track_id FROM acquisition_job j "
+    "JOIN job_requester jr ON jr.job_id = j.id "
+    "WHERE j.track_id IN :track_ids AND j.state = 'failed' "
+    "  AND jr.user_id = :user_id AND jr.state <> 'cancelled'"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+async def find_own_previous_failures(
+    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+) -> frozenset[uuid.UUID]:
+    """Qué pistas de un lote tienen, para este usuario, un `failed` previo sin retirar.
+
+    Versión por lote de `find_previous_failure`, con la misma exclusión de
+    `jr.state = 'cancelled'` (regla del §8: cancelar es "ya no me interesa",
+    y la política de `on_failed` de este usuario es sobre lo que sigue
+    abierto para él). Un reintento ("Try again", `retry_failed_job`) reencola
+    el **mismo** `job_id` en vez de crear uno nuevo, así que un job ya
+    reencolado deja de estar `state = 'failed'` y esta consulta deja de
+    contarlo sin que haga falta excluirlo a mano.
+
+    No filtra por `variant_key`: en M13 el `variant_key` de cualquier job de
+    un `track_id` es siempre el propio de esa pista (no hay pick de fuente
+    todavía, igual que en `find_own_active_job_states`), así que acotar solo
+    por `track_id` es equivalente a acotar por `(track_id, variant_key)` y
+    evita tener que mandar también los `variant_key` de cada pista del lote.
+    """
+    if not track_ids:
+        return frozenset()
+    rows = (
+        await connection.execute(
+            _FIND_OWN_PREVIOUS_FAILURES_SQL,
+            {"user_id": user_id, "track_ids": list(track_ids)},
+        )
+    ).all()
+    return frozenset(row.track_id for row in rows)
