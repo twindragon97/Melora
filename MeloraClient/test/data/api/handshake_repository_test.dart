@@ -418,4 +418,20 @@ void main() {
       expect(header, 'melora-flutter/$kMeloraClientVersion (windows)');
     },
   );
+
+  // M13 §9: mismo agujero que en `auth_repository_test.dart` -- el doble
+  // capturaba la petición pero ninguna prueba afirmaba la ruta completa. La
+  // ruta de abajo es la del servidor (`routes/server.py`), no una lectura de
+  // este repositorio.
+  test('fetchHandshake: GET /api/v1/server', () async {
+    final _FakeAdapter adapter = _FakeAdapter(
+      (_) => _jsonResponse(200, _validHandshakeBody()),
+    );
+    await _repositoryWith(adapter).fetchHandshake('https://music.melora.io');
+
+    final RequestOptions? request = adapter.lastRequest;
+    expect(request, isNotNull);
+    expect(request!.method, 'GET');
+    expect(request.uri.toString(), 'https://music.melora.io/api/v1/server');
+  });
 }

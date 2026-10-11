@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/api_client.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/session_management_result.dart';
 
 /// Doble del transporte de `dio`: nunca abre un socket de verdad. Cada
 /// prueba decide qué responde (o qué excepción lanza) para una petición, y
@@ -384,5 +385,163 @@ void main() {
         secretPassword,
       );
     });
+  });
+
+  // M13 §9: el cliente llamaba a `/me/downloads` sin `/api/v1`, el servidor
+  // respondía su 404 de enrutado, y ninguna prueba lo detectaba porque nunca
+  // se afirmaba la ruta completa -- solo el resultado de dominio que el doble
+  // ya había decidido devolver. Las rutas de abajo son las del servidor,
+  // repartidas en cuatro routers (`routes/auth.py`, `routes/refresh.py`,
+  // `routes/sessions.py`, `routes/me.py`), no una lectura de este repositorio.
+  group('M13 §9: cada petición de auth lleva su ruta completa con /api/v1', () {
+    test('login: POST /api/v1/auth/login con el cuerpo esperado', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, _validLoginBody()),
+      );
+      await _login(_repositoryWith(adapter));
+
+      final RequestOptions? request = adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(request!.method, 'POST');
+      expect(
+        request.uri.toString(),
+        'https://music.melora.io/api/v1/auth/login',
+      );
+      // Solo se afirman las claves del cuerpo, nunca el valor de la
+      // contraseña (es un valor de prueba fijo del propio fichero, no una
+      // contraseña real, y de todos modos no se repite en ningún informe).
+      final Map<String, dynamic> body = request.data as Map<String, dynamic>;
+      expect(
+        body.keys.toSet(),
+        <String>{'username', 'password', 'remember_device'},
+      );
+      expect(body['username'], 'test_user');
+      expect(body['remember_device'], isTrue);
+    });
+
+    test(
+      'refresh: POST /api/v1/auth/refresh con refresh_token en el cuerpo',
+      () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _jsonResponse(200, <String, dynamic>{}),
+        );
+        final DioAuthRepository repository = _repositoryWith(adapter);
+
+        await repository.refresh(
+          baseUrl: 'https://music.melora.io',
+          refreshToken: 'a-refresh-token-value',
+        );
+
+        final RequestOptions? request = adapter.lastRequest;
+        expect(request, isNotNull);
+        expect(request!.method, 'POST');
+        expect(
+          request.uri.toString(),
+          'https://music.melora.io/api/v1/auth/refresh',
+        );
+        expect(request.data, <String, dynamic>{
+          'refresh_token': 'a-refresh-token-value',
+        });
+      },
+    );
+
+    test('logout: POST /api/v1/auth/logout', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, <String, dynamic>{}),
+      );
+      final DioAuthRepository repository = _repositoryWith(adapter);
+
+      await repository.logout(baseUrl: 'https://music.melora.io');
+
+      final RequestOptions? request = adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(request!.method, 'POST');
+      expect(
+        request.uri.toString(),
+        'https://music.melora.io/api/v1/auth/logout',
+      );
+    });
+
+    test('bootstrap: GET /api/v1/me/bootstrap', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, <String, dynamic>{}),
+      );
+      final DioAuthRepository repository = _repositoryWith(adapter);
+
+      await repository.bootstrap(baseUrl: 'https://music.melora.io');
+
+      final RequestOptions? request = adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(request!.method, 'GET');
+      expect(
+        request.uri.toString(),
+        'https://music.melora.io/api/v1/me/bootstrap',
+      );
+    });
+
+    test('listSessions: GET /api/v1/me/sessions', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _jsonResponse(200, <String, dynamic>{}),
+      );
+      final DioAuthRepository repository = _repositoryWith(adapter);
+
+      await repository.listSessions(baseUrl: 'https://music.melora.io');
+
+      final RequestOptions? request = adapter.lastRequest;
+      expect(request, isNotNull);
+      expect(request!.method, 'GET');
+      expect(
+        request.uri.toString(),
+        'https://music.melora.io/api/v1/me/sessions',
+      );
+    });
+
+    test(
+      'revokeSession: DELETE /api/v1/me/sessions/{session_id}',
+      () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _jsonResponse(200, <String, dynamic>{}),
+        );
+        final DioAuthRepository repository = _repositoryWith(adapter);
+
+        await repository.revokeSession(
+          baseUrl: 'https://music.melora.io',
+          sessionId: '0f1c2d3e-session',
+        );
+
+        final RequestOptions? request = adapter.lastRequest;
+        expect(request, isNotNull);
+        expect(request!.method, 'DELETE');
+        expect(
+          request.uri.toString(),
+          'https://music.melora.io/api/v1/me/sessions/0f1c2d3e-session',
+        );
+      },
+    );
+
+    test(
+      'revokeSessions: POST /api/v1/me/sessions/revoke con el scope en el '
+      'cuerpo',
+      () async {
+        final _FakeAdapter adapter = _FakeAdapter(
+          (_) => _jsonResponse(200, <String, dynamic>{'revoked_count': 2}),
+        );
+        final DioAuthRepository repository = _repositoryWith(adapter);
+
+        await repository.revokeSessions(
+          baseUrl: 'https://music.melora.io',
+          scope: SessionRevokeScope.others,
+        );
+
+        final RequestOptions? request = adapter.lastRequest;
+        expect(request, isNotNull);
+        expect(request!.method, 'POST');
+        expect(
+          request.uri.toString(),
+          'https://music.melora.io/api/v1/me/sessions/revoke',
+        );
+        expect(request.data, <String, dynamic>{'scope': 'others'});
+      },
+    );
   });
 }
