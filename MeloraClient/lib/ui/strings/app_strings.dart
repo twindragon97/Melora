@@ -1221,6 +1221,31 @@ abstract final class AppStrings {
   static const String downloadCancelled = 'Download request cancelled';
   static const String downloadRetrying = 'Trying that download again';
 
+  /// Cuando `GET /me/downloads` no lista ninguna solicitud propia para esta
+  /// pista: no hay nada que cancelar (ya terminó, falló, se canceló antes, o
+  /// esa solicitud nunca llegó a existir para este usuario). Decirlo así, en
+  /// vez de "cancelado", es lo que evita repetir el defecto medido por el
+  /// owner -- un toast que afirma más de lo que el servidor confirmó.
+  static const String downloadCancelNothingToCancel =
+      "There's no active download of yours to cancel.";
+
+  /// `403` de `POST .../cancel`: falta `downloads.manage.own`
+  /// (ADR-0011 §10.6).
+  static const String downloadCancelNotAllowed =
+      "You don't have permission to cancel downloads.";
+
+  /// `404` con `code: "api.route_not_found"`: igual que
+  /// [downloadServerOutdated], pero para la ruta de cancelar.
+  static const String downloadCancelServerOutdated =
+      "This server doesn't support cancelling downloads yet. It may need an "
+      'update.';
+
+  /// Cualquier otro fallo al cancelar -- de red, de `GET /me/downloads` al
+  /// buscar el `job_id`, o una respuesta que no encaja con el contrato.
+  /// Nunca dice "cancelado": nada se confirmó.
+  static const String downloadCancelFailed =
+      "Melora couldn't reach the server to cancel this download.";
+
   /// `D-09`: si la pista ya se está descargando para este usuario, no se crea
   /// otra solicitud; solo se le enseña el progreso que ya existe.
   static const String downloadAlreadyInProgress =

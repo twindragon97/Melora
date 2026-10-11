@@ -707,8 +707,12 @@ void handleTrackAction(
       // directo a identificar y pedir, sin pasar por `_confirmDownload`.
       _identifyThenDownload(context, ref, item);
     case TrackAction.cancelDownload:
-      downloads.cancelRequest(trackId);
-      toast.show(AppStrings.downloadCancelled);
+      // El toast decía "cancelado" aunque nadie llamara al servidor (el
+      // defecto medido por el owner): `downloads.cancelRequest` era el
+      // controlador simulado de M0 y operaba sobre su propia lista en
+      // memoria, muda si la pista no estaba ahí. Cablear el repositorio
+      // real es el mismo patrón que `requestRealDownload`, más abajo.
+      _cancelRealDownload(context, ref, trackId: trackId);
     case TrackAction.retryDownload:
       downloads.retry(trackId);
       toast.show(AppStrings.downloadRetrying);
@@ -863,6 +867,110 @@ String _downloadErrorMessageFor(DownloadsErrorCode code) => switch (code) {
   DownloadsErrorCode.quotaExceeded => AppStrings.downloadQuotaExceeded,
   DownloadsErrorCode.network ||
   DownloadsErrorCode.invalidResponse => AppStrings.downloadRequestFailed,
+};
+
+/// Cancela de verdad la descarga pendiente de [trackId] (M13, cierre del
+/// defecto medido por el owner: pulsación larga -> hoja -> "Cancel
+/// download" mostraba el toast de éxito sin que ninguna petición saliera).
+///
+/// **De dónde sale el `job_id`.** La fila solo conoce el `track_id`, y
+/// `POST .../cancel` pide el `job_id`. No se guarda el que devolvió
+/// `requestDownload` (`RequestDownloadResponse.download.jobId`) porque ese
+/// valor solo cubriría una descarga pedida *desde esta misma sesión*: una
+/// pedida antes, en otro dispositivo o en una sesión anterior -- que es
+/// justo la que lleva un rato en marcha y la que el usuario más querrá
+/// cancelar -- no habría quedado en memoria aquí. En vez de inventar un
+/// estado nuevo para guardarlo, se resuelve con lo que ya existe:
+/// `GET /me/downloads` (`listDownloads`), que devuelve **solo las
+/// solicitudes propias** del usuario autenticado con su `job_id` y su
+/// `track_id` (ADR-0011 §9, fila de la tabla de `/me/downloads`). Buscar
+/// ahí el `trackId` de esta fila, justo antes de cancelar, es además la
+/// única confirmación de la que este cliente puede fiarse de que el job es
+/// del usuario: `POST .../cancel` responde siempre `200` sin distinguirlo
+/// (`D-83`), así que el `200` solo. No basta para decir "cancelado" -- la
+/// pertenencia hay que haberla comprobado antes, mirando la propia lista.
+///
+/// Si la pista no aparece en esa lista, no hay nada propio que cancelar
+/// (ya se descargó, falló, se canceló antes, o nunca llegó a pedirse desde
+/// este usuario) y no se llama a `cancel` en absoluto: llamarlo igual
+/// "funcionaría" (el `200` enmascarado lo disimularía) pero el toast
+/// afirmaría una cancelación que no existió.
+Future<void> _cancelRealDownload(
+  BuildContext context,
+  WidgetRef ref, {
+  required String trackId,
+}) async {
+  final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+  final ToastController toast = ref.read(toastControllerProvider.notifier);
+  if (baseUrl == null) {
+    toast.show(AppStrings.downloadCancelFailed);
+    return;
+  }
+
+  final DownloadsRepository repository = ref.read(downloadsRepositoryProvider);
+  final DownloadListResult listResult = await repository.listDownloads(
+    baseUrl: baseUrl,
+  );
+  if (!context.mounted) {
+    return;
+  }
+  if (listResult is DownloadListFailure) {
+    toast.show(AppStrings.downloadCancelFailed);
+    return;
+  }
+
+  final List<DownloadInfoResponse> ownRequests =
+      (listResult as DownloadListSuccess).response.items;
+  final String? jobId = _ownJobIdFor(trackId, ownRequests);
+  if (jobId == null) {
+    toast.show(AppStrings.downloadCancelNothingToCancel);
+    return;
+  }
+
+  final CancelDownloadResult cancelResult = await repository.cancelDownload(
+    baseUrl: baseUrl,
+    jobId: jobId,
+  );
+  if (!context.mounted) {
+    return;
+  }
+
+  switch (cancelResult) {
+    case CancelDownloadSuccess():
+      // Encontrarla en `listDownloads` ya confirmó que el job es del
+      // usuario (comentario de la función); el `200` de `cancel` es lo que
+      // confirma que la petición se mandó y el servidor la procesó. Entre
+      // los dos, y solo entre los dos, el toast puede decir "cancelado".
+      ref
+          .read(serverCatalogControllerProvider.notifier)
+          .applyCancelResult(trackId);
+      toast.show(AppStrings.downloadCancelled);
+    case CancelDownloadFailure(:final code):
+      toast.show(_cancelErrorMessageFor(code));
+  }
+}
+
+/// El `job_id` propio de [trackId], si `GET /me/downloads` lo lista. `null`
+/// si esta pista no tiene ninguna solicitud propia ahora mismo.
+String? _ownJobIdFor(String trackId, List<DownloadInfoResponse> ownRequests) {
+  for (final DownloadInfoResponse request in ownRequests) {
+    if (request.trackId == trackId) {
+      return request.jobId;
+    }
+  }
+  return null;
+}
+
+String _cancelErrorMessageFor(DownloadsErrorCode code) => switch (code) {
+  DownloadsErrorCode.forbidden => AppStrings.downloadCancelNotAllowed,
+  DownloadsErrorCode.serverRouteMissing =>
+    AppStrings.downloadCancelServerOutdated,
+  DownloadsErrorCode.notFound ||
+  DownloadsErrorCode.identityUnconfirmed ||
+  DownloadsErrorCode.argumentsInconsistent ||
+  DownloadsErrorCode.quotaExceeded ||
+  DownloadsErrorCode.network ||
+  DownloadsErrorCode.invalidResponse => AppStrings.downloadCancelFailed,
 };
 
 /// Confirmación antes de descargar una pista que no está en el servidor

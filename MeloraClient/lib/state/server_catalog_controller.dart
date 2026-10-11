@@ -870,6 +870,70 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     // corriendo porque no hacía falta, esto es lo que lo arranca.
     _scheduleNextAlbumPollIfNeeded(list.id, updatedList);
   }
+
+  /// Pinta en la fila de [trackId] el resultado de cancelar su descarga
+  /// (M13, el hallazgo del owner: el toast decía "cancelado" sin que nadie
+  /// llamara al servidor, y la fila se quedaba tal cual).
+  ///
+  /// Mismo patrón que [applyDownloadResult] -- sin volver a pedir nada --
+  /// porque quien llama (`detail_scaffold.dart._cancelRealDownload`) ya solo
+  /// invoca esto después de que `POST .../cancel` respondiera `200` **para
+  /// un `job_id` que salió de la propia lista de descargas del usuario**
+  /// (`GET /me/downloads`), que es la única confirmación de la que este
+  /// cliente puede fiarse (`D-83`: el `200` de cancelar no distingue por sí
+  /// solo un job propio de uno ajeno o inexistente).
+  ///
+  /// Sin solicitud propia activa, la fila vuelve a `notAvailable` -- no hay
+  /// un estado "cancelled" en [Availability] (docstring de
+  /// [TrackListDownloadSummary]), así que no hace falta más que eso. No
+  /// reprograma el sondeo: cancelar quita una fila viva, nunca añade una.
+  ///
+  /// Si no hay álbum cargado o [trackId] no es una de sus filas, no hace
+  /// nada: la pista se pudo cancelar desde una pantalla que no es esta.
+  void applyCancelResult(String trackId) {
+    final TrackList? list = state.albumDetailTrackList;
+    if (list == null) {
+      return;
+    }
+    final int index = list.items.indexWhere(
+      (TrackListItem item) => item.track.id == trackId,
+    );
+    if (index == -1) {
+      return;
+    }
+
+    // Misma regla que `applyDownloadResult`: esta escritura es la más
+    // reciente conocida, así que un sondeo en vuelo con datos de antes de
+    // cancelar no puede pisarla al responder después.
+    _appliedAlbumLoadSequence = ++_nextAlbumLoadSequence;
+
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    final TrackListItem current = list.items[index];
+    final TrackListItem provisional = TrackListItem(
+      track: current.track,
+      artwork: current.artwork,
+      availability: Availability.notAvailable,
+      downloadProgress: null,
+      playbackState: current.playbackState,
+      duration: current.duration,
+      availableActions: current.availableActions,
+    );
+    final TrackListItem updated = provisional.copyWith(
+      availableActions: trackActionsFor(provisional, permissions),
+    );
+
+    final List<TrackListItem> items = List<TrackListItem>.of(list.items);
+    items[index] = updated;
+    final TrackListDownloadSummary summary = _summaryAfterAvailabilityChange(
+      summary: list.summary,
+      from: current.availability,
+      to: updated.availability,
+    );
+    final TrackList updatedList = list.copyWith(items: items, summary: summary);
+    state = state.copyWith(albumDetailTrackList: updatedList);
+  }
 }
 
 /// Mueve el resumen de un estado de disponibilidad a otro **sin
