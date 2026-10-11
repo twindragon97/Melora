@@ -734,7 +734,12 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// Programa el próximo sondeo si, tras una carga con éxito, [albumId]
   /// sigue siendo el álbum que la pantalla quiere ver sondeado y todavía
   /// le queda alguna fila viva. Es la regla de higiene 1: sin filas vivas,
-  /// no hay temporizador -- el sondeo se para solo.
+  /// no hay temporizador -- el sondeo se para solo. Y, lo mismo de
+  /// importante aunque no tenga número de regla propio: **nunca más de
+  /// uno** -- cada llamada a [_scheduleAlbumPollTick] invalida cualquier
+  /// tick agendado antes, así que una segunda llamada (p. ej. un Download
+  /// pulsado mientras ya había un tick esperando) no deja dos cadenas
+  /// corriendo en paralelo.
   void _scheduleNextAlbumPollIfNeeded(String albumId, TrackList trackList) {
     if (_polledAlbumId != albumId || _pollingPaused) {
       return;
@@ -775,6 +780,19 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   }
 
   void _scheduleAlbumPollTick(String albumId, Duration delay) {
+    // La invariante no es solo "sin filas vivas, no hay temporizador"
+    // (higiene 1): es "nunca más de uno vivo a la vez". `AlbumPollScheduler`
+    // no devuelve un `Timer` cancelable, así que no hay forma de matar el
+    // tick ya programado antes de programar este -- salvo subir la propia
+    // generación, que es lo que `_onAlbumPollTick` ya comprueba. Al subirla
+    // aquí, *cualquier* tick agendado antes de esta llamada queda con una
+    // generación vieja y se ignora en cuanto llegue, aunque nadie haya
+    // pausado ni cambiado de álbum. Sin este incremento, un segundo
+    // `loadAlbum` que termine con éxito mientras el primer tick todavía
+    // espera (Download pulsado a mitad de un intervalo, o
+    // `resumeAlbumPolling` solapado con un tick en vuelo) deja dos cadenas
+    // de temporizadores vivas en paralelo.
+    _pollGeneration++;
     final int tickGeneration = _pollGeneration;
     final AlbumPollScheduler schedule = ref.read(albumPollSchedulerProvider);
     schedule(delay, () => _onAlbumPollTick(albumId, tickGeneration));

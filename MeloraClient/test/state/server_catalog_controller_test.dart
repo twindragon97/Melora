@@ -1099,5 +1099,87 @@ void main() {
             'puede devolver la fila a "Not on your server"',
       );
     });
+
+    test(
+      'pedir otra descarga con una fila ya viva no deja dos temporizadores '
+      'corriendo en paralelo (camino A de la revisión M13 B2): el tick '
+      'viejo, agendado antes del segundo Download, tiene que ser un no-op',
+      () async {
+        int calls = 0;
+        final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async {
+            calls++;
+            return AlbumDetailSuccess(
+              buildAlbumDetailResponse(availability: Availability.queued),
+            );
+          },
+          albumPollScheduler: scheduler.call,
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        controller.setAlbumPollingTarget('album-1');
+        await controller.loadAlbum('album-1');
+        expect(calls, 1);
+        expect(
+          scheduler.pendingCount,
+          1,
+          reason: 'la primera carga, con una fila queued, arranca una cadena',
+        );
+
+        // Segundo Download sobre la misma fila mientras el primer tick
+        // sigue pendiente: el hallazgo de la revisión es que esto programaba
+        // una SEGUNDA cadena en vez de invalidar la primera.
+        controller.applyDownloadResult(
+          'track-1',
+          const RequestDownloadResponse(
+            result: DownloadResult.created,
+            download: DownloadInfoResponse(
+              jobId: 'job-2',
+              trackId: 'track-1',
+              state: 'queued',
+              bytesDone: null,
+              bytesTotal: null,
+              percent: null,
+              speedBps: null,
+              etaS: null,
+            ),
+          ),
+        );
+        expect(
+          scheduler.pendingCount,
+          2,
+          reason:
+              'el planificador manual no cancela de verdad -- mismo '
+              'contrato que el de producción -- así que el segundo '
+              '`schedule()` deja un tick más en la cola. La invariante no '
+              'se ve aquí: se ve en que el viejo, al disparar, no toque '
+              'la red (abajo).',
+        );
+
+        // El tick viejo (agendado antes del segundo Download) dispara
+        // primero: con la invariante "uno como mucho", su generación ya
+        // quedó obsoleta al programar el segundo, así que no debe tocar
+        // la red.
+        await scheduler.fireOldest();
+        expect(
+          calls,
+          1,
+          reason:
+              'el tick viejo es un no-op: solo la cadena más reciente está '
+              'viva. Sin subir `_pollGeneration` al programar el segundo '
+              'tick, este también dispararía `loadAlbum` y habría dos '
+              'peticiones por intervalo en vez de una',
+        );
+
+        // El tick nuevo sí es el vivo, y sí consulta al servidor.
+        await scheduler.fireOldest();
+        expect(calls, 2);
+      },
+    );
   });
 }
