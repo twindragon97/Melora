@@ -366,7 +366,7 @@ def create_app(
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
-    app.include_router(build_catalog_router(catalog_store))
+    app.include_router(build_catalog_router(catalog_store, permission_store))
     app.include_router(
         build_matching_router(resolution_service, resolution_rate_limiter)
     )

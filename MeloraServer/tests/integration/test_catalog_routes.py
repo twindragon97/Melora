@@ -409,12 +409,62 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert item["download_progress"] is None
     assert item["pick_ref"] is None
     assert item["failure"] is None
-    assert item["available_actions"] == []
+    # M13: la cuenta de prueba es `Role.LISTENER`, que trae `downloads.request`
+    # de serie (D-05), y la fila está `not_available` -- la única acción que
+    # `_ACTIONS_BY_AVAILABILITY` ofrece ahí es `download`. Antes de M13 esto
+    # afirmaba `== []` porque `SERVED_ACTIONS` estaba vacío; con el segundo
+    # candado también abierto, el resultado correcto es que aparezca.
+    assert item["available_actions"] == ["download"]
     assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
     assert item["track"]["availability"] == "metadata_only"
     assert item["track"]["artwork"] is None
     assert item["track"]["album"]["artwork"] is None
     assert item["track"]["isrc"] is None
+
+
+async def test_sin_downloads_request_no_aparece_download_en_la_fila(
+    test_db_env: Settings,
+) -> None:
+    """D-05: sin `downloads.request` no aparece `download`, aunque la fila
+    esté `not_available` y `download` sea una acción servida.
+
+    Es el lado negativo de `test_album_sin_audio_trae_la_forma_exacta_de_
+    trackListItem`. Sin esta prueba, un servidor que ignorase los permisos
+    por completo -- o que los resolviese mal -- pasaría igual la prueba
+    positiva con cualquier cuenta `LISTENER` (el paquete del rol ya trae el
+    permiso) y solo esta revocación individual lo distingue de verdad.
+    `available_actions()` falla cerrado (ninguna entrada -> no se emite), así
+    que un botón visible aquí es exactamente el que el `POST
+    /me/downloads` rechazaría con `403`.
+    """
+    _artist_id, album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    cuenta = await _cuenta(test_db_env)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    text(
+                        "INSERT INTO user_permission_grant "
+                        "(user_id, permission, granted, created_at) "
+                        "SELECT id, 'downloads.request', false, now() "
+                        "FROM app_user WHERE username = :username"
+                    ),
+                    {"username": cuenta.username},
+                )
+    finally:
+        await engine.dispose()
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, cuenta)
+        respuesta = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    item = respuesta.json()["items"][0]
+    assert item["availability"] == "not_available"
+    assert "download" not in item["available_actions"]
+    assert item["available_actions"] == []
 
 
 async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(

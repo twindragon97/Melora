@@ -4,9 +4,16 @@
 Los tres son **session-only** (`requires_session_only()`): ADR-0006 §1 no
 tiene ningún permiso `catalog.*` en su catálogo congelado de 25, y M6 no
 inventa uno paralelo (m6-catalog.md §4). `AuthenticatedSession` solo sirve
-aquí para exigir sesión -- ninguna de las tres rutas filtra ni personaliza su
-contenido por usuario, y así se queda hasta que exista biblioteca privada
-(M8) o matching (M11).
+aquí para exigir sesión -- ninguna ruta exige un permiso del catálogo para
+responder.
+
+Eso no quiere decir que las tres respuestas sean idénticas para cualquier
+sesión. Desde M13, `GET /albums/{album_id}` sí personaliza `available_actions`
+de cada fila: resuelve los permisos efectivos del solicitante una vez por
+petición (`PermissionStore`, igual que `routes/me.py`) y los pasa a
+`track_row.py` para decidir qué acciones anunciar (D-05: sin
+`downloads.request` no aparece `download`). `list_artists` y `get_artist` no
+llevan filas con acciones y no pagan esa consulta.
 
 Traduce HTTP puro: parseo de query/ruta, mapeo de `CatalogStore` (lecturas
 de dominio) y `track_row.py` (proyección por fila) a la forma exacta de
@@ -38,6 +45,8 @@ from melora.catalog.queries import (
     UnknownAlbumError,
     UnknownArtistError,
 )
+from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
@@ -59,16 +68,15 @@ logger = logging.getLogger(__name__)
 # datos, y las tres rutas comparten el mismo valor que el resto del servidor.
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
-# En M6 nadie tiene permisos de descarga porque no hay ninguna acción
-# servible (`SERVED_ACTIONS` está vacío): `available_actions()` recorta por
-# `served_actions` antes de mirar permisos, así que el resultado es `()`
-# tanto si aquí hay un permiso real como si no. Pedir los permisos
-# verdaderos del solicitante -- otra consulta más, en cada fila de cada
-# página -- sería trabajo pagado para un resultado que ya está decidido.
-# M13, cuando añada `"download"` a `SERVED_ACTIONS`, es también el momento de
-# resolver los permisos reales aquí (`PermissionStore`, como hace
-# `routes/me.py`).
-_NO_PERMISSIONS: frozenset = frozenset()
+# M13: `SERVED_ACTIONS` ya no está vacío (`"download"`, `"cancel_own_request"`),
+# así que el segundo candado de `available_actions()` -- los permisos reales
+# del solicitante -- ya puede decidir algo, y hay que resolverlo de verdad
+# (`PermissionStore`, como hace `routes/me.py`). Lo que M6 decidió aquí sigue
+# en pie: **una consulta por petición, no una por fila**. Un álbum tiene N
+# pistas y cada una pasa por `_track_list_item_body`; cargar los permisos ahí
+# dentro repetiría la misma consulta N veces para la misma sesión. Por eso se
+# resuelve una sola vez en el endpoint (`get_album`) y se pasa hacia abajo
+# como parámetro explícito -- nunca se relee desde dentro de la fila.
 
 
 def _request_id(request: Request) -> str | None:
@@ -228,7 +236,11 @@ class _BuiltRow(NamedTuple):
 
 
 def _track_list_item_body(
-    track: AlbumTrack, album: AlbumDetail, *, position: int
+    track: AlbumTrack,
+    album: AlbumDetail,
+    *,
+    position: int,
+    permissions: frozenset[Permission],
 ) -> _BuiltRow:
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
@@ -241,7 +253,7 @@ def _track_list_item_body(
     )
     row_availability = derive_row_availability(row_inputs)
     actions = available_actions(
-        row_availability, permissions=_NO_PERMISSIONS, served_actions=SERVED_ACTIONS
+        row_availability, permissions=permissions, served_actions=SERVED_ACTIONS
     )
     body: dict[str, object] = {
         # ADR-0011 §10.1 dice literalmente "posición estable, **no el
@@ -273,9 +285,11 @@ def _track_list_item_body(
     return _BuiltRow(body=body, availability=row_availability)
 
 
-def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
+def _album_detail_body(
+    detail: AlbumDetail, *, permissions: frozenset[Permission]
+) -> dict[str, object]:
     rows = [
-        _track_list_item_body(track, detail, position=position)
+        _track_list_item_body(track, detail, position=position, permissions=permissions)
         for position, track in enumerate(detail.tracks, start=1)
     ]
     return {
@@ -300,7 +314,9 @@ def _album_detail_body(detail: AlbumDetail) -> dict[str, object]:
     }
 
 
-def build_catalog_router(catalog_store: CatalogStore) -> APIRouter:
+def build_catalog_router(
+    catalog_store: CatalogStore, permission_store: PermissionStore
+) -> APIRouter:
     router = APIRouter()
 
     @router.get(
@@ -383,6 +399,53 @@ def build_catalog_router(catalog_store: CatalogStore) -> APIRouter:
             )
             return _database_unavailable_response(request_id)
 
-        return JSONResponse(status_code=200, content=_album_detail_body(detail))
+        # Una sola consulta de permisos por petición, después de confirmar
+        # que el álbum existe (no tiene sentido pagarla para un 404) y antes
+        # de construir ninguna fila: `_track_list_item_body` recibe el
+        # resultado ya resuelto y no vuelve a preguntar, aunque el álbum
+        # tenga N pistas.
+        try:
+            effective = await permission_store.load(
+                session.user_id, Role(session.role)
+            )
+        except UnknownUserError:
+            # La cuenta desapareció entre validar la sesión y leer sus
+            # permisos -- la misma ventana de carrera que documenta
+            # `routes/me.py`. La diferencia es que aquí el recurso es
+            # catálogo compartido, no el perfil del solicitante, así que cabría
+            # pensar en servir la página igualmente (con permisos vacíos, sin
+            # acciones) ya que los datos no son suyos. Se descarta: la sesión
+            # ya pasó `require_session`, así que lo único que falló es
+            # resolver *quién* la tiene detrás, y eso es un problema de
+            # identidad, no de este recurso -- una sesión que ya no
+            # corresponde a ninguna cuenta no es válida para pedir nada,
+            # catálogo incluido. Tratarla aquí como válida (aunque fuese con
+            # cero permisos) dejaría a un cliente viendo 200 en `/albums/*` y
+            # 401 en `/me/bootstrap` para la misma sesión muerta, una
+            # inconsistencia que solo retrasa que el cliente reaccione y
+            # vuelva a autenticarse. Mismo código que `me.py`.
+            logger.warning(
+                "catalog.album.get: la cuenta ya no existe (request_id=%s)",
+                request_id,
+            )
+            return problem_response(
+                status_code=401,
+                title="No autenticado",
+                code="auth.session_revoked",
+                detail="La sesión ha terminado.",
+                request_id=request_id,
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.album.get: base de datos no disponible al leer "
+                "permisos (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(
+            status_code=200,
+            content=_album_detail_body(detail, permissions=effective.permissions),
+        )
 
     return router
