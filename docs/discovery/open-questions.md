@@ -2269,3 +2269,29 @@ camino real ejercita.
 streaming, y sigue en pie con su receta. Son dos usos de ffmpeg distintos y no
 deben confundirse al implementar — uno produce el asset canónico una vez, el
 otro produciría un derivado desechable por sesión.
+
+### D-121 · Retirar `playback.use` corta la reproducción en curso (decidida el 2026-10-12)
+
+**De dónde sale.** Al implementar M17 P3, el endpoint de bytes comprueba en
+cada petición que la sesión del ticket siga viva, pero **no** vuelve a
+comprobar el permiso: `playback.use` sólo se mira al emitir el ticket. Con un
+TTL de 6 h, retirarle el permiso a alguien no cortaba nada.
+
+**La asimetría que eso dejaba, y que nadie decidió.** Cerrar sesión o
+desactivar la cuenta corta en menos de un segundo (ADR-0006 §9.2), porque se
+comprueba por petición. Retirar el permiso no cortaba en seis horas. Salió sola
+de que una cosa se comprobaba por petición y la otra no.
+
+**Decisión del owner:** comprobar también el permiso en cada petición de bytes.
+
+**El coste, medido antes de preguntar.** No es un viaje extra a la base: la
+consulta de sesión viva **ya se ejecuta en cada petición de rango** —es lo que
+sostiene la garantía de «menos de un segundo»— y **ya lee `app_user`**. Los
+permisos son el rol (que está en esa misma fila) más las excepciones de su
+tabla, así que esto es un `JOIN` más en una consulta que ya corre.
+
+**Lo que se descartó, y por qué.** Bajar el TTL del ticket para estrechar la
+ventana: el ADR eligió 6 h por un motivo concreto —que una pista larga con
+pausas y reintentos de `Range` no se quede sin autorización a mitad— así que
+cambiarlo estropearía algo que funciona para mitigar a medias otra cosa, y la
+ventana seguiría existiendo.
