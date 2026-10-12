@@ -273,6 +273,26 @@ Reglas:
 9. `Cache-Control: private` siempre. Las imágenes y el audio no pasan por cachés compartidas.
 10. La generación del ticket usa `k_media`, una subclave derivada (§10), no la clave maestra.
 
+11. **Se verifica sólo con la versión activa de `k_media`, así que rotar la
+    clave maestra invalida todos los tickets vivos** (añadido el 2026-10-12 al
+    implementar M17 P1). Conviene decirlo porque el §10 induce a pensar lo
+    contrario: allí las versiones antiguas se conservan «hasta que no queden
+    filas que las usen», y **un ticket no es una fila** — nadie puede
+    enumerarlos ni saber cuándo dejan de existir, sólo esperar su TTL.
+
+    El efecto en la práctica es pequeño y el camino de recuperación ya está
+    escrito: el cliente recibe un `401`, refresca la referencia por la API
+    autenticada y reintenta el mismo `Range` sin reiniciar la pista
+    (ADR-0008 §5.2). Es el mismo camino que para un ticket caducado, sólo que
+    el motivo es firma inválida.
+
+    Lo que **no** se hace, y es la decisión: no se acepta una versión retirada
+    de la clave para que los tickets emitidos antes sigan valiendo. Aceptar
+    firmas de una clave que se está retirando precisamente por sospecha de
+    fuga vaciaría el motivo de rotarla. Quien rote una clave debe saber que
+    corta las reproducciones en curso; con TTL de 6 h, el coste máximo es que
+    cada cliente activo pida una referencia nueva.
+
 Motivo de fondo: D-25 obliga a autenticar los bytes, pero un access token de 15 minutos y una cadena de widgets de imagen y reproductores nativos en Android y Windows son una combinación frágil. El ticket resuelve el desajuste de duración y de transporte **sin** dejar nada público y **sin** renunciar a la revocación real.
 
 ### 10. Gestión de la clave maestra (cierra D-29 y ADR-0004 §6)
