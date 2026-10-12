@@ -461,6 +461,14 @@ Melora se autohospeda en máquinas modestas (mini-PC, NAS, SBC), las mismas para
    > parte de la **ingesta** de una pista nueva, una sola vez, y produce **el**
    > asset canónico de esa pista — no una segunda copia.
    >
+   > **Cómo convertir está escrito, y no debe inventarse al implementarlo:**
+   > AAC a **192 kbps** (por encima del origen, que es lo que limita el daño de
+   > segunda generación), **un solo paso**, **sin remuestrear** (48 kHz), y el
+   > codificador **nativo** de ffmpeg con `-aac_coder twoloop` (su valor por
+   > defecto, medido) más `-aac_is 0 -aac_pns 0`. La receta completa, con lo
+   > medido separado de lo sólo razonado, está en
+   > `docs/discovery/open-questions.md` bajo D-70bis.
+   >
    > **Residuo que esto abre:** hay que medir cada cuánto ocurre de verdad. Si
    > resultara frecuente, la decisión merece revisarse, porque el supuesto que
    > la sostiene es «es raro».

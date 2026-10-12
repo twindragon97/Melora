@@ -685,7 +685,11 @@ canciones imposibles de tener.
 
 **Residuo abierto:** medir cada cuánto ocurre de verdad. El supuesto que
 sostiene la decisión es «es raro»; si resultara frecuente, hay que revisarla.
+
 **Pendiente de implementar:** `acquisition.preferred_source_format` **existe
+sólo en el ADR**, no en el código. Hoy se pide `bestaudio` y que todo saliera
+en Opus era consecuencia de lo que ofrece la fuente, no una decisión. Entra en
+M17 o antes.
 
 **Cómo convertir, para que no se invente al implementarlo (2026-10-12).** El
 owner preguntó si hay alguna técnica para no dañar mucho el audio. Investigado:
@@ -710,12 +714,31 @@ la imagen del worker trae ffmpeg 7.1.5 con `aac` y **sin `libfdk_aac`**
 igual para este caso: FDK es claramente mejor **por debajo de 128k**, y a
 **192k el nativo es competitivo** — justo el punto donde esta receta trabaja.
 
+**Opciones del codificador, medidas en nuestra propia imagen** (`ffmpeg -h
+encoder=aac`, 2026-10-12). Se midió porque las fuentes web se contradicen: una
+de 2019 afirmaba que el `aac_coder` por defecto había pasado a `fast`, y en
+esta build **no es cierto**.
+
+| opción | por defecto aquí | decisión | por qué |
+|---|---|---|---|
+| `-aac_coder` | `twoloop` | dejar | es el adecuado a bitrate alto, y ya es el que viene |
+| `-aac_tns` | `true` | dejar | el conformado temporal de ruido también ayuda a 192k |
+| `-aac_is` | `true` | **`0`** | el estéreo por intensidad descarta fase en bandas altas para ahorrar bits |
+| `-aac_pns` | `true` | **`0`** | sustituye bandas ruidosas por ruido sintetizado en vez de codificarlas |
+| `-ar` | — | no tocar | 48 kHz aparece en las frecuencias soportadas; no hace falta remuestrear |
+
+Las dos que se desactivan son técnicas pensadas para **bitrates bajos**: a 192k
+y desde una fuente ya comprimida no compran nada y sólo pueden restar. Queda
+marcado como **razonado, no medido** —tiene fundamento, pero no hay escucha
+comparada que lo respalde— y su efecto es de segundo orden frente al bitrate.
+
+**El techo es el origen, no el codificador.** Un Opus de 130k ya descartó
+contenido que ningún AAC va a recuperar; pasado cierto punto, subir calidad
+sólo gasta disco.
+
 **Consecuencia aceptada:** el fichero convertido pesa más que el AAC nativo que
 se habría descargado (192k frente a ~130k). Se gasta bitrate para comprar
 calidad en una pista que ya es de segunda generación, y sólo en el caso raro.
-sólo en el ADR**, no en el código. Hoy se pide `bestaudio` y que todo saliera
-en Opus era consecuencia de lo que ofrece la fuente, no una decisión. Entra en
-M17 o antes.
 
 ### D-71 · YouTube Music Premium: opcional (resuelta el 2026-09-12)
 - Premium **nunca es obligatorio**. Melora debe funcionar con acceso anónimo o normal como **baseline obligatorio**.
