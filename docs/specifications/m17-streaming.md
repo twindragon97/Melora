@@ -81,7 +81,7 @@ worktrees sigan rotos en esta máquina.
 | P2 | `POST /api/v1/media/tickets` y la referencia de audio en la fila | `server-engineer` | Depende de P0 y P1 |
 | P3 | El endpoint de bytes: `Range`, `206`, `416`, `HEAD`, `ETag`, `X-Melora-*` + **pruebas unitarias** | `server-engineer` | La tabla de ADR-0008 §5.2 es la especificación, literal |
 | P4 | Pruebas de **integración**: seek real, rango no satisfacible, ticket caducado, ticket de otro usuario, ticket de otro asset, cierre de sesión cortando la reproducción | `test-verifier` | Pieza aparte por regla medida: sembrar la BD cuesta media docena de turnos |
-| P4b | `acquisition.preferred_source_format` con `aac` de fábrica, y rebajar los dos assets Opus de la pool | `server-engineer` + yo | Añadida el 2026-10-12 al medir que la pool estaba mixta. Bloquea P5: sin esto el spike mediría Opus |
+| ~~P4b~~ | ~~`acquisition.preferred_source_format` y rebajar los dos assets Opus~~ | `server-engineer` + yo | **Hecha el 2026-10-12.** La pool es ahora `aac`/`m4a` a 129,4 k, sin avisos de incumplimiento en el worker. Verificado contra la pila real: `HEAD` da 200 con `audio/mp4` y las cabeceras `X-Melora-*` medidas, y `bytes=100-199` da 206 con su `Content-Range` |
 | P5 | **Spike de motor de audio medido**, Windows y Android | `flutter-client-engineer` | Ver §4. Entrega medición, no código de producto |
 | P6 | ADR del motor elegido | yo (Opus) | Dependencia mayor → ADR obligatorio (`architecture.md`) |
 | P7 | Camino de reproducción mínima en el cliente | `flutter-client-engineer` | Después de P6 |
