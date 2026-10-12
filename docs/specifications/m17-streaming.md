@@ -81,6 +81,7 @@ worktrees sigan rotos en esta máquina.
 | P2 | `POST /api/v1/media/tickets` y la referencia de audio en la fila | `server-engineer` | Depende de P0 y P1 |
 | P3 | El endpoint de bytes: `Range`, `206`, `416`, `HEAD`, `ETag`, `X-Melora-*` + **pruebas unitarias** | `server-engineer` | La tabla de ADR-0008 §5.2 es la especificación, literal |
 | P4 | Pruebas de **integración**: seek real, rango no satisfacible, ticket caducado, ticket de otro usuario, ticket de otro asset, cierre de sesión cortando la reproducción | `test-verifier` | Pieza aparte por regla medida: sembrar la BD cuesta media docena de turnos |
+| P4b | `acquisition.preferred_source_format` con `aac` de fábrica, y rebajar los dos assets Opus de la pool | `server-engineer` + yo | Añadida el 2026-10-12 al medir que la pool estaba mixta. Bloquea P5: sin esto el spike mediría Opus |
 | P5 | **Spike de motor de audio medido**, Windows y Android | `flutter-client-engineer` | Ver §4. Entrega medición, no código de producto |
 | P6 | ADR del motor elegido | yo (Opus) | Dependencia mayor → ADR obligatorio (`architecture.md`) |
 | P7 | Camino de reproducción mínima en el cliente | `flutter-client-engineer` | Después de P6 |
@@ -111,9 +112,27 @@ Dos rutas a medir, no a razonar:
 la pool servido por nuestro endpoint, por HTTP con `Range`, en Windows y en
 Android, y comprobar **R-C2** (seek por byte-offset) y **R-C3** (reintento de
 rango tras corte de red sin reiniciar la pista). **R-C1 se reduce**: con la
-pool uniforme, ya no hace falta exigir Opus en WebM — y la pool está vacía, así
-que no hay legado que lo obligue. Eso **amplía** los motores viables y hay que
-anotarlo en el ADR.
+pool uniforme, ya no hace falta exigir Opus en WebM, y eso **amplía** los
+motores viables. Hay que anotarlo en el ADR.
+
+> **Corregido el 2026-10-12.** Esta sección decía que la pool estaba vacía «así
+> que no hay legado que lo obligue». **Medido: no lo estaba.** Sus dos assets
+> eran **Opus/WebM**, descargados en la prueba manual de M13 antes de que el
+> owner fijara AAC, y seguían siendo Opus porque
+> `acquisition.preferred_source_format` no existía en el código: el worker
+> pedía `bestaudio` y se quedaba con lo que diera la fuente.
+>
+> O sea que la pool ya estaba **mixta**, y medir el motor sobre ella habría
+> medido el formato equivocado — y habría resucitado el veto a Media Foundation
+> justo por el caso que D-70 quería eliminar.
+>
+> **Decisión del owner (2026-10-12):** implementar el ajuste con `aac` de
+> fábrica (pieza **P4b**), borrar esos dos assets y volver a descargarlos ya en
+> AAC/M4A. Así el gate de códecs se mide sobre el formato que la pool va a
+> tener de verdad, no sobre dos restos.
+>
+> La lección, que es la de siempre en este proyecto: la frase estaba escrita
+> como un hecho y era una suposición de hace un día.
 
 ## 5. Lo que cierra M17
 
