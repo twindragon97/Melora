@@ -18,6 +18,7 @@ import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/melora_tooltip.dart';
 import '../../ui/strings/app_strings.dart';
 
 class DesktopQueuePanel extends ConsumerWidget {
@@ -277,7 +278,7 @@ class _QueueRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 9),
-            Tooltip(
+            MeloraTooltip(
               message: AppStrings.queueRemove,
               child: Hoverable(
                 onTap: onRemove,

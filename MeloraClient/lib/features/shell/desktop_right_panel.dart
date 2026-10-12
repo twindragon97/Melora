@@ -11,6 +11,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/melora_tooltip.dart';
 import '../../ui/strings/app_strings.dart';
 import 'desktop_now_playing_panel.dart';
 import 'desktop_queue_panel.dart';
@@ -76,7 +77,7 @@ class DesktopRightPanel extends StatelessWidget {
                 const SizedBox(width: 4),
                 tab(DesktopRightPanelTab.queue, AppStrings.playerQueue),
                 const SizedBox(width: 4),
-                Tooltip(
+                MeloraTooltip(
                   message: AppStrings.desktopHidePanel,
                   child: Hoverable(
                     onTap: onCollapse,

@@ -197,4 +197,62 @@ void main() {
       semanticsHandle.dispose();
     },
   );
+
+  testWidgets(
+    'cada tooltip de la shell tiene su propio nodo de semantica, no uno '
+    'fundido con el nodo accionable de su ancla (apaño de '
+    'flutter/flutter#182444 via MeloraTooltip)',
+    (WidgetTester tester) async {
+      final SemanticsHandle semanticsHandle = tester.ensureSemantics();
+
+      final GoRouter router = await pumpDesktopApp(tester);
+      router.go(Routes.library);
+      await tester.pumpAndSettle();
+
+      final SemanticsNode root = tester
+          .binding
+          // ignore: deprecated_member_use
+          .pipelineOwner
+          .semanticsOwner!
+          .rootSemanticsNode!;
+      final List<SemanticsNode> nodes = _flatten(root);
+
+      // Sólo los tooltips que de verdad están en el árbol en Library a
+      // 1440x900 sin interacción. `desktop_title_bar.dart` y
+      // `desktop_sidebar.dart` también se migraron a [MeloraTooltip] (ver
+      // diff), pero ninguno de los dos aporta un solo nodo de semántica en
+      // este escenario -- con o sin este apaño --, así que no hay nada que
+      // afirmar aquí sobre ellos; y `desktop_queue_panel.dart` necesita una
+      // cola no vacía, que no es el estado por defecto.
+      const Map<String, String> tooltipByShellFile = <String, String>{
+        'desktop_right_panel.dart': AppStrings.desktopHidePanel,
+        'desktop_playback_bar.dart (play)': AppStrings.actionPlay,
+        'desktop_playback_bar.dart (shuffle)': AppStrings.albumShuffle,
+      };
+
+      for (final MapEntry<String, String> entry
+          in tooltipByShellFile.entries) {
+        final SemanticsNode tooltipNode = nodes.firstWhere(
+          (SemanticsNode node) =>
+              node.getSemanticsData().tooltip == entry.value,
+          orElse: () => throw TestFailure(
+            '${entry.key}: no se encontró un nodo con tooltip '
+            '"${entry.value}"',
+          ),
+        );
+        expect(
+          tooltipNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+          reason:
+              '${entry.key}: el nodo del tooltip "${entry.value}" no '
+              'debería cargar también la acción de tap de su ancla -- eso '
+              'significaría que MeloraTooltip no aisló el nodo del tooltip '
+              'en su propio contenedor y volvió a fundirse con el nodo '
+              'accionable (id ${tooltipNode.id})',
+        );
+      }
+
+      semanticsHandle.dispose();
+    },
+  );
 }

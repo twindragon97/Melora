@@ -19,6 +19,7 @@ import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/melora_tooltip.dart';
 import '../../ui/strings/app_strings.dart';
 
 class DesktopPlaybackBar extends ConsumerWidget {
@@ -142,7 +143,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
                       onTap: controller.previous,
                     ),
                     const SizedBox(width: 8),
-                    Tooltip(
+                    MeloraTooltip(
                       message: isPlaying
                           ? AppStrings.playerPause
                           : AppStrings.actionPlay,
@@ -271,7 +272,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(width: 10),
-                  Tooltip(
+                  MeloraTooltip(
                     message: AppStrings.playerQueue,
                     child: Hoverable(
                       onTap: onToggleQueuePanel,
@@ -351,7 +352,7 @@ class _BarIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    return MeloraTooltip(
       message: tooltip,
       child: Hoverable(
         onTap: onTap,
@@ -448,7 +449,7 @@ class DesktopLikeButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Tooltip(
+    return MeloraTooltip(
       message: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       child: Hoverable(
         onTap: () {
