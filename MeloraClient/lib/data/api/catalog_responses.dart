@@ -268,7 +268,6 @@ class TrackResponse {
     required this.variantKey,
     required this.availability,
     required this.artwork,
-    this.assetId,
   });
 
   factory TrackResponse.fromJson(Map<String, dynamic> json) {
@@ -312,7 +311,6 @@ class TrackResponse {
           SharedTrackAvailability.fromWire(availabilityWire) ??
           SharedTrackAvailability.unavailable,
       artwork: _optionalString(json['artwork']),
-      assetId: _assetIdFromAudioField(json['audio']),
     );
   }
 
@@ -326,14 +324,12 @@ class TrackResponse {
   final String variantKey;
   final SharedTrackAvailability availability;
   final String? artwork;
-
-  /// `audio.asset_id` (ADR-0011 §7.1), o `null` si la fila manda `audio:
-  /// null` -- "no hay bytes a los que apuntar" (P7, M17).
-  final String? assetId;
 }
 
-/// `audio: { "asset_id": "..." }` o `audio: null` (ADR-0011 §7.1). Una
-/// forma que no encaje -- `audio` ausente, no siendo un objeto, o sin
+/// `audio: { "asset_id": "..." }` o `audio: null` (ADR-0011 §7.1). El
+/// servidor pone este campo **en la fila** (`item['audio']`), no dentro de
+/// `track`, así que quien parsea esto es `TrackListItemResponse.fromJson`.
+/// Una forma que no encaje -- `audio` ausente, no siendo un objeto, o sin
 /// `asset_id` de texto -- se lee igual que `null`: nunca lanza, nunca
 /// afirma un asset que el servidor no mandó con esa forma exacta.
 String? _assetIdFromAudioField(Object? value) {
@@ -432,6 +428,7 @@ class TrackListItemResponse {
     this.pickRef,
     this.failure,
     required this.availableActions,
+    this.assetId,
   });
 
   factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
@@ -471,6 +468,8 @@ class TrackListItemResponse {
       // §10.6: acciones que este cliente no reconoce se ignoran, nunca
       // hacen fallar el parseo de la fila entera.
       availableActions: TrackAction.listFromWire(rawActions),
+      // ADR-0011 §7.1: la fila lleva `audio: {asset_id}`, no `track`.
+      assetId: _assetIdFromAudioField(json['audio']),
     );
   }
 
@@ -484,6 +483,10 @@ class TrackListItemResponse {
   final String? pickRef;
   final TrackFailureResponse? failure;
   final List<TrackAction> availableActions;
+
+  /// `audio.asset_id` (ADR-0011 §7.1), o `null` si la fila manda `audio:
+  /// null` -- "no hay bytes a los que apuntar" (P7, M17).
+  final String? assetId;
 }
 
 /// `idle` / `loading` / `playing` / `paused` / `error` (ADR-0011 §10.3):

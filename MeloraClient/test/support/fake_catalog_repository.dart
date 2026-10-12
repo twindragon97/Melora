@@ -113,6 +113,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   String primaryArtistId = 'artist-1',
   String primaryArtistName = 'Test Artist',
   Availability availability = Availability.notAvailable,
+  String? assetId,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -168,6 +169,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
         pickRef: null,
         failure: null,
         availableActions: const <TrackAction>[],
+        assetId: assetId,
       ),
     ],
     trackList: TrackListDescriptorResponse(

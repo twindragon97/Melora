@@ -344,61 +344,61 @@ void main() {
     });
   });
 
-  group('TrackResponse.assetId (campo audio, ADR-0011 §7.1, P7 M17)', () {
+  group('TrackListItemResponse.assetId (campo audio en la fila, ADR-0011 '
+      '§7.1, P7 M17)', () {
     test('audio: {asset_id: "..."} expone el asset', () {
-      final TrackResponse track = TrackResponse.fromJson(
-        _trackJsonWithAudio(<String, dynamic>{'asset_id': 'asset-42'}),
+      final TrackListItemResponse item = TrackListItemResponse.fromJson(
+        _itemJsonWithAudio(<String, dynamic>{'asset_id': 'asset-42'}),
       );
-      expect(track.assetId, 'asset-42');
+      expect(item.assetId, 'asset-42');
     });
 
     test('audio: null -> assetId null, sin lanzar', () {
-      final TrackResponse track = TrackResponse.fromJson(
-        _trackJsonWithAudio(null),
+      final TrackListItemResponse item = TrackListItemResponse.fromJson(
+        _itemJsonWithAudio(null),
       );
-      expect(track.assetId, isNull);
+      expect(item.assetId, isNull);
     });
 
     test('audio ausente del todo -> assetId null, sin lanzar', () {
-      final TrackResponse track = TrackResponse.fromJson(
-        _trackJsonWithAudio(null, includeKey: false),
+      final TrackListItemResponse item = TrackListItemResponse.fromJson(
+        _itemJsonWithAudio(null, includeKey: false),
       );
-      expect(track.assetId, isNull);
+      expect(item.assetId, isNull);
     });
 
     test('audio con forma malformada (no es un objeto) -> assetId null', () {
-      final TrackResponse track = TrackResponse.fromJson(
-        _trackJsonWithAudio('no-es-un-objeto'),
+      final TrackListItemResponse item = TrackListItemResponse.fromJson(
+        _itemJsonWithAudio('no-es-un-objeto'),
       );
-      expect(track.assetId, isNull);
+      expect(item.assetId, isNull);
     });
 
     test('audio sin asset_id de texto -> assetId null, sin lanzar', () {
-      final TrackResponse track = TrackResponse.fromJson(
-        _trackJsonWithAudio(<String, dynamic>{'asset_id': 42}),
+      final TrackListItemResponse item = TrackListItemResponse.fromJson(
+        _itemJsonWithAudio(<String, dynamic>{'asset_id': 42}),
       );
-      expect(track.assetId, isNull);
+      expect(item.assetId, isNull);
     });
   });
 }
 
-/// El `track` suelto de `_fullAlbumDetailJson()`, con el campo `audio` que
-/// esa fixture no trae (es anterior a P7) puesto a mano. `includeKey: false`
-/// simula el servidor que ni siquiera manda la clave.
-Map<String, dynamic> _trackJsonWithAudio(
+/// La fila suelta de `_fullAlbumDetailJson()`, con el campo `audio` que esa
+/// fixture no trae (es anterior a P7) puesto a mano **en la fila**, no en
+/// `track` -- es ahí donde lo manda el servidor (ADR-0011 §7.1).
+/// `includeKey: false` simula el servidor que ni siquiera manda la clave.
+Map<String, dynamic> _itemJsonWithAudio(
   Object? audio, {
   bool includeKey = true,
 }) {
   final Map<String, dynamic> cuerpo = _fullAlbumDetailJson();
-  final Map<String, dynamic> item =
-      (cuerpo['items'] as List<dynamic>).first as Map<String, dynamic>;
-  final Map<String, dynamic> track = Map<String, dynamic>.from(
-    item['track'] as Map<String, dynamic>,
+  final Map<String, dynamic> item = Map<String, dynamic>.from(
+    (cuerpo['items'] as List<dynamic>).first as Map<String, dynamic>,
   );
   if (includeKey) {
-    track['audio'] = audio;
+    item['audio'] = audio;
   } else {
-    track.remove('audio');
+    item.remove('audio');
   }
-  return track;
+  return item;
 }

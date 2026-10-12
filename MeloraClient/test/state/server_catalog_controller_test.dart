@@ -622,6 +622,31 @@ void main() {
     });
 
     test(
+      'el assetId del Track viene de la fila (item.assetId), no de track '
+      '(P7, M17): el servidor manda `audio` en el item, nunca dentro de '
+      '`track`',
+      () async {
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler:
+              ({required String baseUrl, required String albumId}) async =>
+                  AlbumDetailSuccess(
+                    buildAlbumDetailResponse(
+                      availability: Availability.available,
+                      assetId: 'asset-42',
+                    ),
+                  ),
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+        await container
+            .read(serverCatalogControllerProvider.notifier)
+            .loadAlbum('album-1');
+
+        expect(rowOf(container).track.assetId, 'asset-42');
+      },
+    );
+
+    test(
       'created: la fila pasa a lo que diga download.state (queued)',
       () async {
         final ProviderContainer container = await loadedAlbum();

@@ -182,7 +182,7 @@ TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
     // cual para poder pedir una descarga de esta pista más adelante.
     variantKey: track.variantKey,
     format: null,
-    assetId: track.assetId,
+    assetId: item.assetId,
   );
 
   return TrackListItem(
@@ -977,16 +977,13 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
         .read(sessionControllerProvider)
         .permissions;
     final TrackListItem current = list.items[index];
-    // `alreadyInPool` manda un `TrackResponse` fresco con el `asset_id` real
-    // (ADR-0011 §7.1): sin copiarlo aquí, la fila pasaba a `available` con
-    // el `assetId` nulo que ya tenía de antes de pedir la descarga, y tocar
-    // Play no habría tenido a qué ticket pedir hasta el siguiente sondeo.
-    final String? freshAssetId = response.track?.assetId;
-    final Track updatedTrack = freshAssetId != null
-        ? current.track.copyWith(assetId: freshAssetId)
-        : current.track;
+    // `alreadyInPool` manda un `TrackResponse` (campo `track`), y ese
+    // objeto nunca trae `audio`: el servidor pone `asset_id` **en la fila**
+    // (ADR-0011 §7.1), no dentro de `track`. El `asset_id` real de una
+    // pista recién disponible llega por el sondeo del álbum, que ya existe
+    // y ya refresca esta fila con lo que `TrackListItemResponse` sí trae.
     final TrackListItem provisional = TrackListItem(
-      track: updatedTrack,
+      track: current.track,
       artwork: current.artwork,
       availability: response.rowAvailability,
       downloadProgress: null,
