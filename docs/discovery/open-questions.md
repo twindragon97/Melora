@@ -623,10 +623,52 @@ Los IDs DT-Q# vienen de `downtify-reuse-matrix.md` (evidencia en `downtify-map.m
 - **Remux sin recodificar audio: permitido** cuando haga falta para compatibilidad de reproducción.
 - **Transcodificación: solo cuando sea realmente necesaria**, o para servir una calidad inferior solicitada.
 
-### D-70 · Formato de origen preferido: sin fijar (resuelta el 2026-09-12)
-- **No se fija todavía** Opus ni AAC como preferencia absoluta. Por ahora se descarga y conserva **el mejor stream nativo disponible**, sin conversión con pérdida.
-- Fijar la preferencia exige **pruebas reales en Android y Windows**, en especial **Windows sin "Web Media Extensions"**.
-- Si ambos funcionan bien, se favorecerá el de mejor calidad y eficiencia. Si hay una diferencia clara de compatibilidad, **manda la compatibilidad**.
+### D-70 · Formato de origen preferido: **AAC/M4A** (fijada el 2026-10-12)
+
+**El owner lo fija en `aac`** al abrir M17: *«vamos a mantener un formato
+unificado para todo lo que se descargue el servidor»*, por la preocupación de
+que los clientes pueden estar en muchos dispositivos distintos.
+
+Es la salida 1 de ADR-0008 §3, que ese ADR ya marcaba como **preferida** sobre
+transcodificar, y aplica el criterio de desempate que el propio D-70 fijó:
+**si hay diferencia clara de compatibilidad, manda la compatibilidad.**
+
+**Lo que esta decisión compra**, y es más de lo que parece: desaparece
+*«el riesgo más alto de este ADR»* (§2.2) — que en Windows falte el paquete
+*Web Media Extensions* y media pool no suene. AAC-LC en M4A es **nativo en
+Windows y en Android** sin componentes opcionales, así que la compatibilidad
+deja de depender de qué motor de reproducción se elija.
+
+**Medido antes de fijarla** (yt-dlp contra YouTube Music real, 2026-10-12, tres
+pistas: Thunderstruck, Bohemian Rhapsody, The Scarecrow):
+
+```
+140  m4a   mp4a.40.2  129-130k  44 kHz   AAC-LC      <- lo que se pedirá
+251  webm  opus       129-134k  48 kHz               <- lo que se pedía
+139  m4a   mp4a.40.5   49k      22 kHz   HE-AAC      <- NO: es el de baja
+```
+
+AAC-LC está disponible **en las tres**, y al mismo escalón de bitrate que el
+Opus que tomábamos. El coste no es bajar de categoría: Opus suena algo mejor a
+igual bitrate y eso es todo. **Ojo con el `139`**: también es M4A pero es
+HE-AAC a 49k; el que se quiere es el `140`.
+
+**Lo que esta decisión NO hace:**
+
+- **No reescribe nada ya descargado** (ADR-0008 §4.4.1). Sólo afecta a
+  descargas futuras. Hoy es irrelevante porque la pool está vacía, pero deja de
+  serlo en cuanto se descargue algo.
+- **No autoriza convertir el asset canónico.** D-69 y §7.9 siguen prohibiendo
+  normalizar formatos por conversión: lo que cambia es **qué stream se pide**,
+  no qué se hace con él después. Coste de CPU: cero.
+- **No cierra la prueba en dispositivo** de ADR-0008 §10. La reduce a trámite
+  —AAC-LC es la casilla «Sí, nativo» en toda la matriz— pero el ADR sigue
+  marcado `Accepted` con un §2 que dice de sí mismo que no está medido.
+
+**Pendiente de implementar:** `acquisition.preferred_source_format` **existe
+sólo en el ADR**, no en el código. Hoy se pide `bestaudio` y que todo saliera
+en Opus era consecuencia de lo que ofrece la fuente, no una decisión. Entra en
+M17 o antes.
 
 ### D-71 · YouTube Music Premium: opcional (resuelta el 2026-09-12)
 - Premium **nunca es obligatorio**. Melora debe funcionar con acceso anónimo o normal como **baseline obligatorio**.

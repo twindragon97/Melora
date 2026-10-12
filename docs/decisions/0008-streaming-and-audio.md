@@ -164,7 +164,31 @@ Solo se transcodifica de verdad en estos dos casos, que son literalmente los de 
 
 | Ajuste | Ámbito | Qué significa exactamente |
 |---|---|---|
-| `acquisition.preferred_source_format` (`auto` \| `opus` \| `aac`) | **Servidor** | **Qué stream se pide a la fuente** en `AudioSource.acquire` (ADR-0002). No es una conversión posterior. **Por D-70, el valor de fábrica es `auto` = "el mejor stream nativo disponible", y no se fija preferencia por códec hasta tener las medidas del §10.** Ver §4.4.1 |
+| `acquisition.preferred_source_format` (`auto` \| `opus` \| `aac`) | **Servidor** | **Qué stream se pide a la fuente** en `AudioSource.acquire` (ADR-0002). No es una conversión posterior. ~~**Por D-70, el valor de fábrica es `auto`…**~~ → **`aac` desde el 2026-10-12**, ver la nota de abajo. Ver §4.4.1 |
+
+> **Cambio 2026-10-12 (D-70 fijada, al abrir M17): el valor de fábrica es `aac`.**
+> El owner pidió «un formato unificado para todo lo que se descargue», por los
+> muchos dispositivos distintos que pueden ser clientes. Es la **salida 1 del
+> §3**, que este ADR ya marcaba como preferida frente a transcodificar, y
+> aplica el criterio de desempate del propio D-70: *si hay diferencia clara de
+> compatibilidad, manda la compatibilidad*.
+>
+> **Consecuencia que conviene ver entera: desaparece el riesgo que el §2.2
+> llama «el más alto de este ADR».** Con la pool en AAC-LC/M4A ya no importa si
+> falta *Web Media Extensions* en Windows, porque esa casilla es «Sí, nativo»
+> en las dos plataformas. Y el disparador 2 del §4.2 —transcodificar porque el
+> cliente no soporta el códec— **queda sin caso en v1**: no se borra, pero no
+> se alcanza. El único disparador vivo es la calidad inferior pedida por el
+> usuario (D-36/D-72).
+>
+> **Medido antes de fijarlo** (yt-dlp contra YouTube Music real, tres pistas):
+> el formato `140` (AAC-LC, `mp4a.40.2`) está disponible en todas a **129-130
+> kbps**, el mismo escalón que el Opus que se venía tomando. No es bajar de
+> categoría. **Cuidado con el `139`**, que también es M4A pero es HE-AAC a 49k.
+>
+> Lo que **no** cambia: no se reescribe lo ya descargado (§4.4.1), no se
+> convierte nada (§7.9 y D-69 siguen en pie) y el coste de CPU sigue siendo
+> cero. Lo que cambia es **qué stream se pide**, no qué se hace con él.
 | `acquisition.preferred_source_quality` | **Servidor** | Igual: selección de stream de origen. Con Premium configurado **(opcional, D-71)** habilita ~256 kbps; sin Premium, el techo es ~128 kbps y eso es un estado plenamente soportado |
 | `playback.quality` (`original`/`high`/`medium`/`low`/`data_saver`) | **Usuario** | Qué se **sirve**, mediante T0 o T2. Nunca cambia lo almacenado. Puede diferir según el tipo de red (§4.7) |
 
