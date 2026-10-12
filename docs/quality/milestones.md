@@ -1410,6 +1410,44 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
   file cache`. El `osc` es una propiedad de vídeo/OSD que la build
   **sólo-audio** de libmpv no tiene, así que es ruido esperable — pero ruido
   que puede tapar un error de verdad, y conviene silenciarlo o explicarlo.
+- **El puente de accesibilidad de Windows escupe errores repetidos.** El owner
+  lo vio en el log:
+  `accessibility_bridge.cc(114) Failed to update ui::AXTree, error: N will not
+  be in the tree and is not the new root`.
+
+  **No es código de Melora**: `accessibility_bridge.cc` es del **motor de
+  Flutter**. Es un fallo conocido con varias incidencias abiertas en
+  `flutter/flutter` (98099, 118221, 182444, 190357), y los disparadores
+  documentados son `ListView` con `Tooltip`, `ReorderableListView`, y un
+  `Slider` dentro de una ruta empujada.
+
+  **Cuál nos toca, medido:** `Tooltip` está en 13 ficheros, entre ellos la
+  barra de reproducción, el panel de cola, el panel derecho, la barra lateral
+  y la barra de título — y «lista con tooltips» es justo el caso de la
+  incidencia 182444. `ReorderableListView` **no** lo usamos (sólo se menciona
+  en un comentario de `queue_controller.dart:174`) y el `Slider` sólo aparece
+  en el tema, no como widget. Así que el sospechoso es el `Tooltip` en las
+  listas del escritorio.
+
+  **Lo que NO es: ruido inofensivo.** La consecuencia documentada es que el
+  árbol de accesibilidad puede quedarse **congelado** durante la vida de la
+  ventana, y entonces un lector de pantalla deja de informar. Es un defecto de
+  accesibilidad, no suciedad del log.
+
+  **Lo que no he medido, y conviene no inventarlo:**
+  - *Qué* activó la semántica. No la activamos nosotros (no hay
+    `ensureSemantics` ni `SemanticsDebugger` en `lib/`), y en la máquina del
+    owner no había lector de pantalla ni lupa corriendo. Pudo ser una consulta
+    UIA de Windows o la instrumentación de depuración.
+  - Que sea **anterior a M17**. Nada de lo que M17 cambió toca tooltips,
+    overlays ni la estructura de semántica, así que es muy probable que ya
+    estuviera — pero no se ha ejecutado una build anterior para comprobarlo.
+
+  **Arreglo:** no está en nuestra mano en el motor. Otros proyectos lo han
+  acotado aguas abajo moviendo de sitio la semántica del overlay que pierde su
+  padre. Las opciones reales son dejarlo anotado, acotarlo buscando qué
+  tooltip concreto lo dispara, o reportarlo arriba con un caso mínimo nuestro.
+
 - **Pausa, seek por la barra, cola y controles de sistema son M18** (D-119). El
   owner los echó en falta de inmediato: no es un defecto del corte, pero sí
   dice en qué orden atacar M18.
