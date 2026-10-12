@@ -2215,3 +2215,57 @@ convierte en una pregunta. Aun así, y como manda §13, **todo esto es
 configuración**: existe un modo baseline que apaga las cuatro comprobaciones y
 devuelve la etapa E a su forma original, para poder comparar cuando haya corpus
 (§15).
+
+### D-119 · El corte de M17: servidor + reproducir mínimo (decidida el 2026-10-12)
+
+**Pregunta.** El plan pone el streaming en M17 y el player en M18
+(`implementation-plan.md:129-130`), pero también pone la **prueba real de
+códecs** como gate que *bloquea cerrar M17* (`:407`). Eso no se puede cumplir:
+oír audio en un dispositivo real exige un decoder, y el decoder llegaba en M18.
+
+**Medido antes de preguntar (2026-10-12):** de M17 no existe **nada**. No hay
+ruta de stream ni manejo de `Range`, no hay `MediaTicket` (ADR-0006 §9 lo
+especifica y no está implementado), y el cliente no tiene paquete de audio en
+`pubspec.yaml`.
+
+**Decisión del owner.** M17 = **servidor + reproducción mínima**:
+
+- ruta de stream con `Range` y `MediaTicket`;
+- un camino de reproducción que **suene de verdad**, con el decoder real, sin
+  UI de player.
+
+**M18 se redefine** como la *experiencia* del player —cola, seek, miniplayer,
+controles de sistema— no como «la reproducción», que pasa a existir ya en M17.
+
+**Por qué este corte y no el limpio por subtree.** Un M17 de servidor puro
+dejaría un paquete de prueba consistente en leer cabeceras HTTP, y el owner
+prueba **comportamiento visible**; «llegan los bytes» no es algo que pueda
+aprobar escuchando. El gate de códecs del plan queda así cumplible dentro de
+M17, que es donde el plan lo puso.
+
+**Consecuencia de proceso:** M17 toca los dos subtrees. Con los worktrees
+roten en esta máquina (`agent-boundaries.md`), los agentes de código van en
+**secuencia**: primero `server-engineer`, después `flutter-client-engineer`.
+
+### D-120 · La transcodificación T2 sale de M17 (decidida el 2026-10-12)
+
+**Decisión del owner.** M17 sirve el fichero tal cual (**T0**) y remuxea cuando
+haga falta (**T1**, lossless y en milisegundos). **T2 —re-codificar—, su caché
+y su ffmpeg de streaming se van** al milestone donde se construya la
+preferencia de calidad de D-72.
+
+**Por qué.** La lista de disparadores de T2 es cerrada (ADR-0008 §4.2) y D-70
+mató el disparador 2 —incompatibilidad de códec—, porque AAC-LC es nativo en
+Android y en Windows. El **único disparador vivo** es la calidad inferior
+pedida por el usuario (D-36, D-72), y eso se midió el 2026-10-12: **no existe
+en ninguna parte del código**, ni en servidor ni en cliente — ni ajuste, ni
+preferencia, ni UI.
+
+Construir T2 ahora sería construir una ruta que **nada puede ejecutar**, y eso
+es exactamente donde M13 enseñó que se esconden los defectos: código que ningún
+camino real ejercita.
+
+**Lo que esto NO cambia.** Nada de D-70bis: esa conversión es **ingesta**, no
+streaming, y sigue en pie con su receta. Son dos usos de ffmpeg distintos y no
+deben confundirse al implementar — uno produce el asset canónico una vez, el
+otro produciría un derivado desechable por sesión.
