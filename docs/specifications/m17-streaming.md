@@ -138,6 +138,20 @@ motores viables. Hay que anotarlo en el ADR.
 
 - El **gate de códecs en dispositivo real** (`implementation-plan.md:419`),
   cumplible por fin gracias a D-119.
+
+  > **Mitad cumplida el 2026-10-12.** El owner confirma que **suena en
+  > Android**: *«perfecto ya suena»*. Eso es la única comprobación de M17 que
+  > ninguna prueba automática podía dar, y viene de sus oídos, no de una
+  > medición mía.
+  >
+  > **Falta Windows.** D-07 fija las dos plataformas como oficiales, así que el
+  > gate no está cerrado con una. La app está compilada y corriendo allí.
+  >
+  > Confirmó también, sin que fuera un defecto, las dos ausencias que el
+  > paquete de prueba le avisaba: **la pausa no corta el audio y no se puede
+  > mover la barra de progreso**. Las dos son M18 por D-119. Que las note es
+  > señal de que el corte de M17 se siente estrecho desde dentro — conviene
+  > tenerlo en cuenta al planificar M18, no como defecto sino como prioridad.
 - Paquete de prueba del owner con comportamiento **audible**, no cabeceras
   HTTP: ése fue el motivo del corte.
 - Revisión y auditoría de seguridad: el endpoint sirve bytes autorizados y el
