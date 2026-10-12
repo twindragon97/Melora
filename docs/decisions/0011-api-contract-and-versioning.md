@@ -230,6 +230,63 @@ solicitante, popularidad ni actividad de otros usuarios. El `asset_id` apunta
 al asset **compartido** de la pool, y la frontera 3 de ADR-0003 (con D-45 y
 D-47) prohíbe que de él se derive quién lo pidió o lo descargó.
 
+#### 7.2 `POST /api/v1/media/tickets`: cuerpo y respuesta (escrito el 2026-10-12, tras M17 P2)
+
+El §7 decía sólo «una lista explícita de referencias». La forma concreta la
+fijó la implementación de M17 P2, y se escribe aquí para que deje de ser una
+decisión suelta dentro de una ruta.
+
+**Petición.** `{"items": [{"kind": "audio", "asset_id": "<uuid>", "profile":
+"original"}]}` — entre 1 y 50 elementos, `profile` opcional con
+`original` por defecto, y campos extra **rechazados** (`422`).
+
+**El cuerpo no tiene campo de usuario, y no puede tenerlo.** `sub` y `sid`
+salen siempre de la sesión autenticada. Un `user_id` en el cuerpo es un `422`,
+no un campo ignorado: ignorarlo en silencio dejaría creer que se puede pedir
+un ticket para otro.
+
+**Respuesta `200`** con `Cache-Control: no-store` —un ticket es una
+credencial, no contenido cacheable—:
+
+```
+{ "tickets":     [ {kind, asset_id, profile, ticket, expires_at, url} ],
+  "unavailable": [ {kind, asset_id, profile} ] }
+```
+
+**El lote es parcial a propósito, y el cliente debe leerlo por referencia.** Un
+asset retirado entretanto no tumba las otras cuarenta y nueve. Si **ninguna**
+referencia es servible, la respuesta sigue siendo `200` con `tickets` vacío:
+la pregunta era por referencia y se responde por referencia. El cliente nunca
+puede dar por hecho que existe `tickets[0]`.
+
+Esto **no** incumple la prohibición del §6 de «devolver un `200` con un cuerpo
+que en realidad es un error». Lo que esa regla prohíbe es el fallo
+**silencioso**; aquí cada referencia que no obtiene ticket aparece nombrada en
+`unavailable`.
+
+**`unavailable` no distingue «no existe» de «no disponible», y es
+deliberado.** Distinguirlos convertiría el endpoint en un oráculo para
+enumerar qué assets contiene la pool compartida, que es exactamente lo que la
+frontera 3 de ADR-0003 (con D-45 y D-47) no quiere conceder.
+
+**Sin limitador por minuto, y es una decisión.** El §6 pide límites en los
+endpoints «que salen a la red o generan trabajo»; emitir un ticket es una
+consulta y un HMAC, y el tope de 50 por petición acota el lote. No está en esa
+lista y no se le añade un limitador por si acaso.
+
+**Perfiles aceptados en v1: `original` y `high`, y nada más** (corregido el
+2026-10-12 al revisar P2). La implementación aceptaba además `medium`, `low` y
+`data_saver`, y eso **se contradice con D-120**: por la regla 3 de ADR-0008
+§5.1 un perfil de bitrate inferior al del asset es **T2**, y D-120 saca T2 de
+M17. Firmar un ticket de `low` sería prometer algo que el servidor no puede
+servir, y el ticket promete lo contrario —«un ticket de `low` no sirve
+`original` ni al revés» (ADR-0006 §9.5)—, así que la ruta de bytes sólo
+podría elegir entre incumplir el ticket o fallar. Los tres perfiles bajos
+vuelven cuando llegue la preferencia de calidad de D-72, que es lo único que
+los hace pedibles. `compat_aac` queda fuera por su propio motivo: es un perfil
+de T2 y además está desactivado por defecto (ADR-0008 §4.3).
+
+
 ### 8. Cómo se refleja ADR-0001 en el contrato
 
 **Recurso `track`** (proyección compartida, idéntica para todos los usuarios — D-03):
