@@ -433,7 +433,37 @@ Melora se autohospeda en máquinas modestas (mini-PC, NAS, SBC), las mismas para
 6. **La ruta de streaming no consulta proveedores externos** (frontera 5 de ADR-0003).
 7. **No se desactiva la validación TLS** en ningún punto, tampoco en las descargas de origen (D-48, y `youtube-music.md` §4.2 avisa de que Downtify sí lo hace).
 8. **No se exige YouTube Music Premium para nada** (D-71). El acceso anónimo o normal es el baseline obligatorio: ninguna función del producto puede quedar condicionada a que exista una credencial Premium. Cuando exista, es **capacidad opcional de instancia**, configurable en Administración, **cifrada** (D-29), fuera de los logs, **nunca enviada a ningún cliente**, y eliminable o reemplazable en cualquier momento sin dejar la instancia inoperativa.
-9. **No se convierte el asset canónico solo para normalizar formatos** (D-69). La uniformidad de la pool no es un objetivo.
+9. ~~**No se convierte el asset canónico solo para normalizar formatos** (D-69). La uniformidad de la pool no es un objetivo.~~
+
+   > **Revisado el 2026-10-12 por decisión del owner (D-70bis). La uniformidad
+   > de la pool SÍ es un objetivo, y se admite una excepción acotada.**
+   >
+   > Regla nueva, en dos pasos: **se pide AAC-LC**; y **sólo si la fuente no lo
+   > ofrece**, se descarga el mejor stream disponible y **se convierte a AAC**.
+   >
+   > Esto contradice el texto tachado, y el owner lo decidió sabiéndolo. Lo que
+   > cuesta, dicho antes de decidir y repetido aquí:
+   >
+   > - **Segunda pérdida.** Recomprimir Opus a AAC es audio de segunda
+   >   generación: suena peor que el AAC nativo *y* que el Opus original. No
+   >   es comparable a pedir AAC desde el principio.
+   > - **CPU al ingerir**, proporcional a la duración.
+   >
+   > **Lo que hace la excepción aceptable es su frecuencia.** Medido el
+   > 2026-10-12 sobre tres pistas reales, las tres ofrecían el formato `140`
+   > (AAC-LC, 129-130k). El camino caro es el excepcional, no el normal — y la
+   > alternativa era peor en las dos direcciones: o una pool mezclada que
+   > rompe el objetivo, o canciones que no se pueden tener.
+   >
+   > **Lo que NO cambia:** sigue prohibido convertir lo **ya descargado**
+   > (§4.4.1: cambiar el formato preferido no reescribe la pool), y sigue
+   > prohibido crear variantes de calidad en la pool (§7.3). La conversión es
+   > parte de la **ingesta** de una pista nueva, una sola vez, y produce **el**
+   > asset canónico de esa pista — no una segunda copia.
+   >
+   > **Residuo que esto abre:** hay que medir cada cuánto ocurre de verdad. Si
+   > resultara frecuente, la decisión merece revisarse, porque el supuesto que
+   > la sostiene es «es raro».
 
 ---
 

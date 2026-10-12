@@ -665,6 +665,26 @@ HE-AAC a 49k; el que se quiere es el `140`.
   —AAC-LC es la casilla «Sí, nativo» en toda la matriz— pero el ADR sigue
   marcado `Accepted` con un §2 que dice de sí mismo que no está medido.
 
+
+**D-70bis · Si la fuente no ofrece AAC, se convierte (decidida el 2026-10-12).**
+Confirmación del owner: *«a partir de ahora el formato de audio usado en el
+proyecto es AAC/M4A»*, y ante la pregunta de qué hacer cuando una pista no lo
+ofrezca: *«pedimos por defecto AAC, si no lo devuelve descargamos el mejor y lo
+convertimos al formato AAC»*.
+
+**Contradice ADR-0008 §7.9 y D-69**, y se decidió sabiéndolo; el ADR queda
+revisado en ese punto con la razón. Lo que cuesta, dicho antes de decidir:
+recomprimir Opus a AAC es audio de **segunda generación** —peor que el AAC
+nativo y que el Opus original— y gasta CPU al ingerir, proporcional a la
+duración.
+
+**Lo que la hace aceptable es la frecuencia**: de tres pistas medidas, las tres
+traían AAC-LC nativo. El camino caro es el excepcional. Las alternativas eran
+peores en ambas direcciones: una pool mezclada que rompe el objetivo, o
+canciones imposibles de tener.
+
+**Residuo abierto:** medir cada cuánto ocurre de verdad. El supuesto que
+sostiene la decisión es «es raro»; si resultara frecuente, hay que revisarla.
 **Pendiente de implementar:** `acquisition.preferred_source_format` **existe
 sólo en el ADR**, no en el código. Hoy se pide `bestaudio` y que todo saliera
 en Opus era consecuencia de lo que ofrece la fuente, no una decisión. Entra en
