@@ -14,6 +14,10 @@ un access token caducado no debe perder la reproducción teniendo un ticket
 bueno. Con ticket, la sesión se comprueba contra `session` en cada petición
 (`MediaSessionLiveness`); con Bearer, `require_session` ya lo hace y además se
 exige `playback.use`, que es lo que exigió la emisión del ticket.
+
+El `asset_id` que se autoriza es el que de verdad lleva el camino de la
+petición: se lee de `request.path_params`, nunca de un parámetro propio de
+esta función (auditoría de seguridad M17, H1; ADR-0008 §5.2).
 """
 
 from __future__ import annotations
@@ -29,7 +33,7 @@ from melora.interfaces.http.authentication import (
 from melora.interfaces.http.authorization import require_permission
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE
-from melora.media.ticket import MediaTicketRejected
+from melora.media.ticket import RESOURCE_ID_MISMATCH, MediaTicketRejected
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 
 #: Las comprobaciones de permiso de `authorization.py` son dependencias de
@@ -41,7 +45,6 @@ _require_playback_use = require_permission(Permission.PLAYBACK_USE)
 async def authorize_audio_request(
     request: Request,
     background_tasks: BackgroundTasks,
-    asset_id: str,
     prf: str = Query(default=DEFAULT_PLAYBACK_PROFILE),
     ticket: str | None = Query(default=None),
     authorization: str | None = Header(default=None),
@@ -52,10 +55,29 @@ async def authorize_audio_request(
     `require_session` (`auth.*`), de modo que el cliente sabe si debe refrescar
     la referencia o la sesión. Nunca se registra el ticket.
     """
-    if ticket is None:
+    # `ticket is None` no basta: `?ticket=` (vacío) llega como `""`, no como
+    # `None`, y una cadena vacía nunca es un ticket válido. Tratarla como
+    # presente desactivaría el camino por `Authorization: Bearer` que
+    # ADR-0006 §9.7 promete como alternativa equivalente (auditoría de
+    # seguridad M17, H5): una petición con `?ticket=` vacío y un `Bearer`
+    # válido debe servirse por cabecera, no rechazarse con el motivo del
+    # ticket.
+    if not ticket:
         session = await require_session(request, background_tasks, authorization)
         await _require_playback_use(request, session)
         return
+
+    # El identificador del recurso se lee de `request.path_params`, no se
+    # declara como parámetro propio: si se declarara `asset_id: str` aquí,
+    # FastAPI lo resolvería por *nombre*, y en una ruta que llamara distinto a
+    # su parámetro de camino (la actual es `/api/v1/media/audio/{asset_id}`,
+    # pero una futura no tiene por qué coincidir) pasaría a resolverse como
+    # parámetro de *query* -- un valor que elige quien llama, no el camino que
+    # de verdad sirve el manejador (ADR-0008 §5.2). Un nombre distinto falla
+    # cerrado aquí en vez de abrirse a la query.
+    asset_id = request.path_params.get("asset_id")
+    if asset_id is None:
+        raise SessionAuthenticationError(RESOURCE_ID_MISMATCH)
 
     authorizer: AudioTicketAuthorizer = request.app.state.audio_ticket_authorizer
     try:

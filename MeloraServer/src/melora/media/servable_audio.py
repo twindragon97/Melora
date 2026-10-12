@@ -99,18 +99,37 @@ def resolve_storage_path(media_root: Path, storage_ref: str) -> Path | None:
 
     `storage_ref` viene de la base y la escribe el worker, así que no es entrada
     de usuario; aun así se comprueba, porque servir un fichero fuera de la raíz
-    por una fila corrupta sería leer el disco del servidor. `Path.__truediv__`
-    con un absoluto **descarta** la raíz, y `resolve()` sigue enlaces
-    simbólicos: las dos cosas se cierran con la comprobación final de
-    `relative_to` sobre rutas ya resueltas.
+    por una fila corrupta sería leer el disco del servidor.
+
+    **La garantía de verdad es la comprobación final**: `resolve()` (que sigue
+    enlaces simbólicos) seguido de `is_relative_to` sobre rutas ya resueltas.
+    Todo lo anterior -- normalizar separadores, rechazar `..` y absolutos --
+    es solo para fallar rápido y con un motivo claro en el log; en Windows,
+    `PurePosixPath` mete una ruta con `\\` en una sola parte (ni `".."` ni
+    `is_absolute()` la detectan: auditoría de seguridad M17, H2), así que un
+    día que alguien retire la comprobación final creyendo que el filtro
+    temprano ya basta, volvería a abrir el mismo *path traversal* que esta
+    comprobación cierra.
     """
-    reference = PurePosixPath(storage_ref)
-    if reference.is_absolute() or ".." in reference.parts:
+    # `\\` se normaliza a `/` **antes** de construir `PurePosixPath`, porque
+    # `PurePosixPath` no reconoce `\\` como separador: sin esto, una fila
+    # corrupta con `..\\..\\etc\\passwd` llega al filtro de abajo como una
+    # única parte opaca, en vez de como los componentes `".."` que el filtro
+    # sabe reconocer.
+    reference = PurePosixPath(storage_ref.replace("\\", "/"))
+    # `PurePosixPath("").parts` es `()`: sin esta comprobación, un
+    # `storage_ref` vacío (fila corrupta) no tropezaría con ningún filtro de
+    # abajo y el candidato acabaría siendo la propia raíz de medios, que sí
+    # está "dentro" de sí misma (auditoría de seguridad M17, H3).
+    if not reference.parts or reference.is_absolute() or ".." in reference.parts:
         logger.error("media.audio: storage_ref fuera de la raíz de medios")
         return None
     root = media_root.resolve()
     candidate = (root / Path(*reference.parts)).resolve()
-    if not candidate.is_relative_to(root):
+    # Defensa en profundidad: con partes no vacías ya no debería poder pasar,
+    # pero servir la raíz misma (p. ej. un enlace simbólico interno a ".")
+    # tiene el mismo problema que servirla por una referencia vacía.
+    if candidate == root or not candidate.is_relative_to(root):
         logger.error("media.audio: storage_ref resuelve fuera de la raíz de medios")
         return None
     return candidate

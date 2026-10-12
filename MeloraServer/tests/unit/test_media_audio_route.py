@@ -16,12 +16,13 @@ from uuid import UUID
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession, SessionRejected
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.media_authorization import authorize_audio_request
 from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.servable_audio import ServableAudio
@@ -271,6 +272,24 @@ async def test_authorization_bearer_es_equivalente_al_ticket(tmp_path: Path) -> 
     assert response.content == _CONTENT
 
 
+async def test_un_ticket_vacio_en_la_query_no_desactiva_el_camino_por_bearer(
+    tmp_path: Path,
+) -> None:
+    """H5 (auditoría de seguridad M17): FastAPI entrega `""`, no `None`, para
+    `?ticket=` vacío. Antes del arreglo, eso bastaba para que la guarda tomara
+    el camino del ticket (y lo rechazara con `media_ticket.invalid_signature`)
+    en vez de mirar el `Bearer` válido que también llegó.
+    """
+    harness = _harness(tmp_path)
+
+    response = await _request(
+        harness, ticket="", headers={"Authorization": "Bearer access-token"}
+    )
+
+    assert response.status_code == 200
+    assert response.content == _CONTENT
+
+
 async def test_bearer_sin_playback_use_es_403(tmp_path: Path) -> None:
     harness = _harness(tmp_path, permissions=frozenset())
 
@@ -303,6 +322,44 @@ async def test_un_id_que_no_es_uuid_es_404_si_se_esta_autorizado(tmp_path: Path)
     response = await _request(harness, headers={"Authorization": "Bearer access-token"}, asset="x")
 
     assert response.status_code == 404
+
+
+async def test_la_guarda_liga_el_ticket_al_parametro_de_ruta_no_al_de_query(
+    tmp_path: Path,
+) -> None:
+    """H1 (auditoría de seguridad M17, ADR-0008 §5.2).
+
+    Monta una ruta cuyo parámetro de camino se llama `resource_id` (no
+    `asset_id`) y le engancha la misma guarda. Si la guarda tomara `asset_id`
+    como parámetro propio, FastAPI lo resolvería por nombre contra la
+    *query* -- un valor que elige quien llama -- y un ticket válido para
+    `_ASSET_ID` autorizaría la petición aunque el manejador sirva
+    `_OTHER_ASSET_ID`. La guarda corregida lee `request.path_params`, no
+    encuentra `asset_id` ahí (el parámetro real se llama `resource_id`) y
+    rechaza, sin mirar la query en absoluto.
+    """
+    harness = _harness(tmp_path)
+    router = APIRouter()
+
+    @router.get(
+        "/api/v1/media/mismatch/{resource_id}",
+        dependencies=[Depends(authorize_audio_request)],
+    )
+    async def _mismatched_route(resource_id: str) -> dict[str, str]:  # pragma: no cover
+        return {"served": resource_id}
+
+    harness.app.include_router(router)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=harness.app), base_url="http://testserver"
+    ) as client:
+        response = await client.get(
+            f"/api/v1/media/mismatch/{_OTHER_ASSET_ID}",
+            params={"prf": "original", "ticket": _ticket(), "asset_id": str(_ASSET_ID)},
+        )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "media_ticket.resource_id_mismatch"
 
 
 async def test_el_ticket_nunca_llega_al_log(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
