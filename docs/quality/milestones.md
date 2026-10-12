@@ -1346,7 +1346,7 @@ Las tres del mismo tipo: dar por medido algo inferido.
   usuario (sin poner a propósito, D-57) y los 2,6 s del toast, que vienen del
   prototipo y se quedan cortos para los textos largos que M13 añadió.
 
-## M17 — Streaming y reproducción mínima (2026-10-12)
+## M17 — Streaming y reproducción mínima APROBADO (2026-10-12)
 
 **El gate de códecs en dispositivo real está cumplido**, y es lo único de este
 milestone que ninguna prueba automática podía dar: el owner confirma que suena
