@@ -1345,3 +1345,65 @@ Las tres del mismo tipo: dar por medido algo inferido.
 - **Dos decisiones del owner pendientes**: el tope de descargas activas por
   usuario (sin poner a propósito, D-57) y los 2,6 s del toast, que vienen del
   prototipo y se quedan cortos para los textos largos que M13 añadió.
+
+## M17 — Streaming y reproducción mínima (2026-10-12)
+
+**El gate de códecs en dispositivo real está cumplido**, y es lo único de este
+milestone que ninguna prueba automática podía dar: el owner confirma que suena
+en **Android** (*«perfecto ya suena»*) y en **Windows** (*«ya lo probé en
+windows y también reproduce la música»*). D-07 exige las dos, y están las dos.
+
+### Lo que entregó
+
+Servidor: `MediaTicket` con `res=audio`, `POST /api/v1/media/tickets`, y el
+endpoint de bytes con `Range`, `206`, `416`, `HEAD`, `ETag` fuerte y las
+cabeceras `X-Melora-*`. Sólo T0/T1 (D-120). Cliente: reproducción real con
+`media_kit`/libmpv en Windows y ExoPlayer en Android (ADR-0018).
+
+Baterías: **1694** en servidor y **753** en cliente, con `analyze` limpio.
+
+### Las cuatro cosas que encontró el owner probando, y que 753 pruebas y dos auditorías no vieron
+
+Todas en costuras entre capas, el patrón que se repite desde M11:
+
+1. **`audio` se parseaba de la capa equivocada** — el servidor lo manda en la
+   fila, el cliente lo buscaba dentro de `track`. El identificador llegaba
+   nulo y Play salía por un `return` silencioso.
+2. **El miniplayer buscaba la pista en el catálogo simulado de M0**, donde una
+   pista del servidor no está, y no dibujaba nada.
+3. **La animación tenía dos mitades con dos fuentes** (D-122): el velo se
+   calculaba localmente y las barras leían un valor del servidor que nunca
+   cambia a «sonando».
+4. **La URL del ticket llegaba relativa al motor**, que la trató como un
+   fichero en disco (`FileDataSource` → `ENOENT`).
+
+**Por qué ninguna prueba lo vio, que es lo que importa:** las cinco pruebas
+hermanas del parseo **confirmaban en verde la forma equivocada** — construían
+el `audio` dentro de `track`. Y las de la animación usaban el catálogo
+simulado, donde ese campo sí se calcula en vivo. Dos baterías, cada una
+coherente consigo misma, y el defecto justo en medio.
+
+Los cuatro se arreglaron con la prueba que los habría cazado.
+
+### Lo que queda abierto, dicho
+
+- **Windows se cayó una vez, después de reproducir.** Medido:
+  `runtime_entry.cc: error: Callback invoked after it has been deleted` →
+  `Lost connection to device`. Es un callback nativo entrando en un Dart ya
+  destruido, el patrón típico de una carrera con los finalizadores de
+  `media_kit`. **Visto una vez y no reproducido**: el relanzamiento siguió
+  vivo. Cae de lleno en lo que ADR-0018 §7 declaró **sin medir**
+  («estabilidad y memoria en ejecución larga»), así que no es una sorpresa,
+  es el residuo cobrándose su precio. Hay que reproducirlo antes de arreglarlo.
+- **Dos errores de MPV reproducibles y no fatales** en cada arranque de
+  Windows: `property not found _setProperty(osc, 1)` y `lavf: Failed to create
+  file cache`. El `osc` es una propiedad de vídeo/OSD que la build
+  **sólo-audio** de libmpv no tiene, así que es ruido esperable — pero ruido
+  que puede tapar un error de verdad, y conviene silenciarlo o explicarlo.
+- **Pausa, seek por la barra, cola y controles de sistema son M18** (D-119). El
+  owner los echó en falta de inmediato: no es un defecto del corte, pero sí
+  dice en qué orden atacar M18.
+- **Avisos de licencias de terceros**: la build de libmpv es LGPL (medido), y
+  el fichero de avisos no existe. **Bloquea distribuir, no desarrollar.**
+- **Sin dispositivo Android físico y sin modo release** (ADR-0018 §7).
+- La pool sigue **sin recoger basura**, de M13.
