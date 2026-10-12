@@ -10,6 +10,33 @@
 se quedaba; ahora lo sirve por HTTP con autorización propia, y el cliente lo
 reproduce con el decoder real.
 
+## 1.1 Tres defectos que encontraste en la primera prueba
+
+Tu primera prueba del 2026-10-12 encontró tres cosas. **Ninguna era el audio en
+sí**: eran tres cables distintos mal puestos, y los tres están arreglados.
+
+| lo que viste | lo que era |
+|---|---|
+| no suena nada, sin ningún aviso | el cliente leía `audio` **dentro de `track`**; el servidor lo manda **en la fila**. El identificador llegaba nulo y el Play salía por un `return` silencioso, sin pedir ticket |
+| no se abre el miniplayer | buscaba la pista en el **catálogo simulado de M0**, donde una pista del servidor no está, y no dibujaba nada |
+| la animación sobre la carátula no se mueve | el indicador tenía **dos mitades con dos fuentes**: el velo se calculaba localmente —y por eso sí aparecía— y las barras leían un valor del servidor que nunca cambia a «sonando», porque el servidor no sabe qué reproduce tu dispositivo (**D-122**) |
+
+Los tres se arreglaron con la prueba que los habría cazado. La del tercero es
+explícita: una fila cuyo estado del servidor es `idle` pero que suena
+localmente **debe** animarse.
+
+**Y una corrección por mi parte:** dijiste que antes sí se oía en mis pruebas.
+No es así, y conviene que quede claro: el spike midió estado, posición y
+peticiones de rango, y dejé escrito que la audibilidad era tuya. Nunca tuve un
+«sí suena» — si lo hubiera tenido, el diagnóstico habría empezado en otro sitio.
+
+## 1.2 Ahora también en Windows
+
+Los dos últimos defectos afectaban igual al escritorio: la barra de
+reproducción y el panel lateral tenían el mismo cable al catálogo simulado.
+Decías que no sabías qué pasaba en Windows — pasaba lo mismo. Está arreglado y
+tienes la app compilada en las dos plataformas.
+
 ## 2. Antes de empezar, dos avisos para que no los confundas con fallos
 
 1. **La pausa del mini-player no corta el audio.** Está así a propósito: cablear
