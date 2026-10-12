@@ -1476,9 +1476,39 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
      que es la mitigación que otro reportante tiene en producción. **Se retira
      cuando la corrección aterrice arriba.**
 
-  **Expectativa honesta:** el propio reportante dice que a otros el apaño les
-  **redujo** los errores sin eliminarlos, con mediciones ruidosas. No se
-  promete que desaparezcan.
+  **Resultado del apaño, medido con el owner el 2026-10-12: NO lo elimina.**
+  Con `MeloraTooltip` en los once tooltips de la shell, el owner volvió a
+  pulsar Settings y Library y el error siguió apareciendo (nodo 379). Antes
+  del apaño del shell aparecía con ids bajos (112, 131); después del primer
+  arreglo subió a 690, y con este a 379. Esos números no permiten afirmar una
+  reducción: el id depende de cuántos nodos se hayan creado antes, no de
+  cuántos errores hay. **Así que lo honesto es: sigue ocurriendo, y no se ha
+  medido si ocurre menos.**
+
+  El reportante de la incidencia ya avisaba de que a otros les redujo sin
+  eliminar, con mediciones ruidosas. Nuestro caso es coherente con eso.
+
+  **Qué queda por probar, para quien lo retome:**
+
+  - Bisecar **quitando** los tooltips de la shell por completo (no
+    envolviéndolos): si el error desaparece, la mitigación está en no usar
+    `Tooltip` en esas pantallas; si no, el huérfano viene de otro
+    `OverlayPortal` — quedan el menú de pista y el toast.
+  - Volcar el árbol **en el instante del fallo** y localizar el nodo concreto
+    por su id, con la app ya parcheada. El método está probado: instrumentar
+    `main.dart` con `debugDumpSemanticsTree()` periódico, navegar, y cruzar el
+    id. **Ojo: el id cambia en cada ejecución**, así que el volcado y el error
+    tienen que ser de la misma.
+  - Reportar arriba. Nuestra caracterización es mejor que la de la incidencia
+    original: tenemos el discriminante de ruta inicial contra ruta empujada,
+    que el audio es irrelevante, que hace falta un cliente de accesibilidad
+    enganchado, y el volcado del árbol mal formado.
+
+  **Lo que NO se debe hacer**, y conviene que quede escrito porque es la
+  tentación obvia: silenciar el log, o apagar la semántica con
+  `ExcludeSemantics`. Lo primero esconde un defecto que en release de Windows
+  puede matar el proceso; lo segundo apaga la accesibilidad, que es justo lo
+  que el defecto amenaza.
 
   **Dos apaños documentados que se rechazaron, y por qué:** envolver la app en
   `ExcludeSemantics` apaga la accesibilidad entera —se cambiaría un árbol roto
