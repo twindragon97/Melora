@@ -14,6 +14,22 @@ variables de entorno.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class PreferredSourceFormat(StrEnum):
+    """`acquisition.preferred_source_format` (ADR-0008 §4.4): **qué stream se
+    pide a la fuente**, no una conversión posterior (D-69 la prohíbe).
+
+    `AAC` significa AAC-LC en M4A (`mp4a.40.2`), no "cualquier M4A": YouTube
+    ofrece también HE-AAC a 49 kbps (formato `139`), que es M4A pero no es lo
+    que el owner quiere en la pool.
+    """
+
+    #: El mejor stream de audio nativo que ofrezca la fuente, sea cual sea.
+    AUTO = "auto"
+    OPUS = "opus"
+    AAC = "aac"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +41,11 @@ class AcquisitionSettings:
     #: sobre un job no terminal. Las diferidas, históricas y lo que ya está
     #: `available` nunca cuentan.
     max_active_requests_per_user: int | None = None
+    #: Valor de fábrica `aac` desde el 2026-10-12 (ADR-0008 §4.4, cierre de
+    #: D-70): el owner pidió un formato unificado por la variedad de
+    #: dispositivos cliente. Sólo afecta a descargas futuras; no reescribe la
+    #: pool.
+    preferred_source_format: PreferredSourceFormat = PreferredSourceFormat.AAC
 
 
 @dataclass(frozen=True, slots=True)

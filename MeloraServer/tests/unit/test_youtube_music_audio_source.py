@@ -17,10 +17,13 @@ from pathlib import Path
 import pytest
 
 from melora.acquisition.models import FailureClass
+from melora.acquisition.settings import PreferredSourceFormat
 from melora.providers.audio_source import AcquisitionRequest, AudioSourceError
 from melora.providers.youtube_music_audio import (
     YouTubeMusicAudioSource,
+    _FORMAT_SELECTORS,
     _classify_stderr,
+    _parse_codec_line,
     _parse_final_line,
     _parse_progress_line,
     _resolve_binary_path,
@@ -339,7 +342,7 @@ def test_override_explicito_gana_a_todo(tmp_path: Path) -> None:
 # --- acquire(): argv, progreso y clasificación de errores -------------------
 
 
-async def test_acquire_pide_bestaudio_y_nunca_bestaudio_best(
+async def test_acquire_pide_aac_por_defecto_y_nunca_bestaudio_best(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeProcess(
@@ -367,7 +370,7 @@ async def test_acquire_pide_bestaudio_y_nunca_bestaudio_best(
     argv = calls[0]
     assert "-f" in argv
     format_index = argv.index("-f")
-    assert argv[format_index + 1] == "bestaudio"
+    assert argv[format_index + 1] == "bestaudio[ext=m4a][acodec=mp4a.40.2]/bestaudio"
     assert "bestaudio/best" not in argv
     # Downtify debilita TLS y descarga un solver remoto; D-48, ADR-0010 §4.3
     # y .claude/rules/security.md lo prohíben -- esta prueba falla si alguien
@@ -621,3 +624,206 @@ async def test_probe_y_acquire_pasan_env_explicito_sin_variables_melora(
         assert isinstance(passed_env, dict)
         leaked = [key for key in passed_env if key.startswith("MELORA_")]
         assert leaked == [], f"{label}: variables MELORA_* filtradas al subproceso: {leaked}"
+
+
+# --- acquisition.preferred_source_format (ADR-0008 §4.4, D-70) --------------
+
+
+def test_el_valor_de_fabrica_del_adaptador_es_aac() -> None:
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    assert source._preferred_source_format is PreferredSourceFormat.AAC
+
+
+def test_hay_un_selector_por_cada_valor_del_ajuste() -> None:
+    assert set(_FORMAT_SELECTORS) == set(PreferredSourceFormat)
+
+
+@pytest.mark.parametrize("preferred", list(PreferredSourceFormat))
+def test_ningun_selector_cae_a_best_ni_fija_un_itag(
+    preferred: PreferredSourceFormat,
+) -> None:
+    """`/best` baja un `.mp4` con vídeo pegado (m13-download.md §4.1); y un
+    `itag` fijado a mano (`-f 140`) se rompe en cuanto la fuente renumera."""
+    selector = _FORMAT_SELECTORS[preferred]
+
+    assert selector.endswith("bestaudio")
+    assert "/best/" not in f"{selector}/"
+    assert not any(itag in selector for itag in ("139", "140", "141", "251"))
+
+
+def test_el_selector_aac_exige_aac_lc_y_no_solo_m4a() -> None:
+    """El formato `139` es M4A pero HE-AAC a 49 kbps (`mp4a.40.5`). Con solo
+    `ext=m4a` ganaba cuando faltaba el `140`; el códec exacto lo excluye."""
+    selector = _FORMAT_SELECTORS[PreferredSourceFormat.AAC]
+
+    assert "[acodec=mp4a.40.2]" in selector
+    assert "[ext=m4a]" in selector
+    assert "mp4a.40.5" not in selector
+
+
+def test_el_selector_opus_pide_opus_con_respaldo() -> None:
+    assert (
+        _FORMAT_SELECTORS[PreferredSourceFormat.OPUS]
+        == "bestaudio[acodec=opus]/bestaudio"
+    )
+
+
+def test_el_selector_auto_es_el_bestaudio_de_antes() -> None:
+    assert _FORMAT_SELECTORS[PreferredSourceFormat.AUTO] == "bestaudio"
+
+
+@pytest.mark.parametrize("preferred", list(PreferredSourceFormat))
+async def test_acquire_pasa_a_yt_dlp_el_selector_del_ajuste(
+    preferred: PreferredSourceFormat, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.m4a\n", b"CODEC|mp4a.40.2|m4a\n"],
+        stderr_data=b"",
+        returncode=0,
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(
+        binary_path=Path("/fake/yt-dlp"), preferred_source_format=preferred
+    )
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    argv = list(calls[0])
+    assert argv[argv.index("-f") + 1] == _FORMAT_SELECTORS[preferred]
+    # Se pregunta a yt-dlp qué stream bajó, para poder avisar del respaldo.
+    assert "after_move:CODEC|%(acodec)s|%(ext)s" in argv
+
+
+def test_parse_codec_line_extrae_codec_y_contenedor() -> None:
+    assert _parse_codec_line("CODEC|mp4a.40.2|m4a") == ("mp4a.40.2", "m4a")
+
+
+@pytest.mark.parametrize(
+    "line", ["FINAL|/tmp/a.m4a", "CODEC|solo-un-campo", "CODEC|a|b|c", ""]
+)
+def test_parse_codec_line_ignora_lo_que_no_es_suyo(line: str) -> None:
+    assert _parse_codec_line(line) is None
+
+
+async def _acquire_con_stream(
+    preferred: PreferredSourceFormat,
+    stdout_lines: list[bytes],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    process = _FakeProcess(stdout_lines=stdout_lines, stderr_data=b"", returncode=0)
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(
+        binary_path=Path("/fake/yt-dlp"), preferred_source_format=preferred
+    )
+    result = await source.acquire(
+        AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path)
+    )
+    return result.file_path
+
+
+async def test_aac_cumplido_no_deja_aviso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.AAC,
+        [b"FINAL|/tmp/pg/a.m4a\n", b"CODEC|mp4a.40.2|m4a\n"],
+        tmp_path,
+        monkeypatch,
+    )
+
+    assert caplog.records == []
+
+
+async def test_sin_aac_se_descarga_lo_mejor_avisa_nombrando_la_pista_y_no_falla(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+
+    file_path = await _acquire_con_stream(
+        PreferredSourceFormat.AAC,
+        [b"FINAL|/tmp/pg/a.webm\n", b"CODEC|opus|webm\n"],
+        tmp_path,
+        monkeypatch,
+    )
+
+    assert file_path == Path("/tmp/pg/a.webm")
+    assert len(caplog.records) == 1
+    mensaje = caplog.records[0].getMessage()
+    assert _VIDEO_ID in mensaje
+    assert "opus" in mensaje
+    assert "D-70bis" in mensaje
+
+
+async def test_he_aac_no_cuenta_como_aac_cumplido(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Si lo único que había era el `139` (M4A, HE-AAC 49 kbps), el respaldo lo
+    baja, pero eso no es haber cumplido `aac`: el aviso tiene que salir."""
+    caplog.set_level("WARNING")
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.AAC,
+        [b"FINAL|/tmp/pg/a.m4a\n", b"CODEC|mp4a.40.5|m4a\n"],
+        tmp_path,
+        monkeypatch,
+    )
+
+    assert len(caplog.records) == 1
+    assert "mp4a.40.5" in caplog.records[0].getMessage()
+
+
+async def test_aac_sin_informe_del_stream_avisa_que_no_pudo_comprobarlo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.AAC, [b"FINAL|/tmp/pg/a.m4a\n"], tmp_path, monkeypatch
+    )
+
+    assert len(caplog.records) == 1
+    assert _VIDEO_ID in caplog.records[0].getMessage()
+
+
+async def test_opus_cumplido_no_avisa_e_incumplido_si(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.OPUS,
+        [b"FINAL|/tmp/pg/a.webm\n", b"CODEC|opus|webm\n"],
+        tmp_path,
+        monkeypatch,
+    )
+    assert caplog.records == []
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.OPUS,
+        [b"FINAL|/tmp/pg/a.m4a\n", b"CODEC|mp4a.40.2|m4a\n"],
+        tmp_path,
+        monkeypatch,
+    )
+    assert len(caplog.records) == 1
+
+
+async def test_auto_nunca_avisa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+
+    await _acquire_con_stream(
+        PreferredSourceFormat.AUTO,
+        [b"FINAL|/tmp/pg/a.webm\n", b"CODEC|opus|webm\n"],
+        tmp_path,
+        monkeypatch,
+    )
+    await _acquire_con_stream(
+        PreferredSourceFormat.AUTO, [b"FINAL|/tmp/pg/a.webm\n"], tmp_path, monkeypatch
+    )
+
+    assert caplog.records == []

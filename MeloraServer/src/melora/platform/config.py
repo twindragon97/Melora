@@ -902,28 +902,60 @@ def load_matching_settings() -> "MatchingSettings":
 
 # --- Acquisition (M13, ADR-0005 §5.7, D-57) ---------------------------------
 #
-# **Sin valor por defecto en código.** El ADR es explícito: "no hay ningún
+# **La cuota no tiene valor por defecto en código.** El ADR es explícito: "no hay ningún
 # valor rígido en código", y que no haya cuota es una decisión distinta de que
 # haya una cuota inventada por quien escribe el servicio. Ausente == sin cuota.
+# `preferred_source_format` sí lo tiene (`aac`): lo fijó el owner, ADR-0008 §4.4.
 MAX_ACTIVE_REQUESTS_PER_USER_ENV = f"{_ENV_PREFIX}MAX_ACTIVE_REQUESTS_PER_USER"
+PREFERRED_SOURCE_FORMAT_ENV = f"{_ENV_PREFIX}ACQUISITION_PREFERRED_SOURCE_FORMAT"
+
+
+def parse_preferred_source_format(raw: str) -> "PreferredSourceFormat":
+    """`auto | opus | aac` -> `PreferredSourceFormat`; cualquier otra cosa es
+    `ConfigurationError`.
+
+    A diferencia de `parse_environment`, un valor desconocido **sí** lanza: un
+    `aac` mal escrito que cayera en silencio a otro formato dejaría la pool
+    mixta sin que nadie lo notara, que es exactamente lo que D-70 quiere
+    evitar. La comparación no distingue mayúsculas porque es un ajuste de
+    operador, no una guarda de seguridad.
+    """
+    from melora.acquisition.settings import PreferredSourceFormat
+
+    try:
+        return PreferredSourceFormat(raw.strip().lower())
+    except ValueError as exc:
+        valid_values = ", ".join(member.value for member in PreferredSourceFormat)
+        raise ConfigurationError(
+            f"{PREFERRED_SOURCE_FORMAT_ENV}={raw!r} no es un formato válido "
+            f"(valores admitidos: {valid_values})."
+        ) from exc
 
 
 def load_acquisition_settings() -> "AcquisitionSettings":
-    """Lee la cuota de solicitudes activas por usuario, o `None` si no se fijó.
+    """Lee la cuota de solicitudes activas por usuario (`None` si no se fijó)
+    y el formato de origen preferido (`aac` si no se fijó).
 
     Importación perezosa, mismo motivo que `load_matching_settings`: no todo
     proceso que carga este módulo necesita arrastrar el dominio de Acquisition.
     """
-    from melora.acquisition.settings import AcquisitionSettings
+    from melora.acquisition.settings import AcquisitionSettings, PreferredSourceFormat
 
     load_dotenv_into_environ()
+    preferred_source_format = parse_preferred_source_format(
+        _optional(PREFERRED_SOURCE_FORMAT_ENV, PreferredSourceFormat.AAC.value)
+    )
     raw = os.environ.get(MAX_ACTIVE_REQUESTS_PER_USER_ENV)
     if not raw:
-        return AcquisitionSettings(max_active_requests_per_user=None)
+        return AcquisitionSettings(
+            max_active_requests_per_user=None,
+            preferred_source_format=preferred_source_format,
+        )
     return AcquisitionSettings(
         max_active_requests_per_user=parse_int_env(
             MAX_ACTIVE_REQUESTS_PER_USER_ENV, raw, minimum=1
-        )
+        ),
+        preferred_source_format=preferred_source_format,
     )
 
 

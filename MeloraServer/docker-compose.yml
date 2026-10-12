@@ -243,6 +243,10 @@ services:
       # un job a la vez). 600 s de arranque -- ver el docstring de
       # WorkerSettings.acquire_timeout_seconds para el motivo del valor.
       MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS: ${MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS:-}
+      # Qué stream se pide a la fuente: auto | opus | aac (ADR-0008 §4.4). Vacío
+      # = `aac`, el valor de fábrica desde el 2026-10-12. Solo `worker`: es quien
+      # llama a AudioSource.acquire.
+      MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT: ${MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT:-}
       MELORA_WORKER_BACKOFF_BASE_SECONDS: ${MELORA_WORKER_BACKOFF_BASE_SECONDS:-}
       MELORA_WORKER_BACKOFF_CAP_SECONDS: ${MELORA_WORKER_BACKOFF_CAP_SECONDS:-}
       MELORA_WORKER_BACKOFF_JITTER_FRACTION: ${MELORA_WORKER_BACKOFF_JITTER_FRACTION:-}

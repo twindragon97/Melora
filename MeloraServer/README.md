@@ -143,6 +143,7 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | No (por defecto `5000`) | `lock_timeout` al tomar el advisory lock de migraciones (clave 1, `docs/specifications/advisory-lock-keys.md`) |
 | `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
 | `MELORA_AUDIT_PURGE_INTERVAL_SECONDS` | No (por defecto `3600`) | Intervalo entre purgas de retención de la auditoría (ADR-0006 §13.5). Se comprueba en cada latido, así que el intervalo efectivo se redondea hacia arriba al múltiplo del latido |
+| `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT` | No (por defecto `aac`) | Qué stream se pide a la fuente de audio: `auto` (el mejor nativo), `opus` o `aac` (AAC-LC en M4A). ADR-0008 §4.4. Solo afecta a descargas futuras; no reescribe lo ya descargado. Un valor desconocido impide arrancar el worker |
 
 **Todas las variables de la tabla anterior las pasa `docker-compose.yml` a su
 servicio.** No siempre fue así, y el fallo es fácil de repetir: Compose lee

@@ -25,9 +25,11 @@ silencio.
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 
 from melora.acquisition.models import FailureClass
+from melora.acquisition.settings import PreferredSourceFormat
 from melora.platform.subprocess_env import minimal_subprocess_env
 from melora.providers.audio_source import (
     AcquiredAudio,
@@ -68,6 +70,39 @@ _PROGRESS_FIELD_COUNT = 7  # "PROG" + 6 campos
 #: basename que usa Downtify y que su propio comentario reconoce como frágil.
 _FINAL_PRINT_TEMPLATE = "after_move:FINAL|%(filepath)s"
 _FINAL_LINE_PREFIX = "FINAL|"
+
+#: Qué stream eligió de verdad yt-dlp. Hace falta porque el selector de abajo
+#: lleva un respaldo: sin preguntar qué se bajó, no hay forma de saber si la
+#: preferencia se cumplió o se cayó al respaldo.
+_CODEC_PRINT_TEMPLATE = "after_move:CODEC|%(acodec)s|%(ext)s"
+_CODEC_LINE_PREFIX = "CODEC|"
+
+logger = logging.getLogger(__name__)
+
+#: `acquisition.preferred_source_format` -> selector `-f` de yt-dlp
+#: (ADR-0008 §4.4). Todos terminan en `bestaudio` y **ninguno en `/best`**:
+#: ese respaldo baja un `.mp4` con vídeo pegado (docstring del módulo y
+#: m13-download.md §4.1). El respaldo `bestaudio` es el "como hoy": si la
+#: fuente no ofrece lo preferido, se baja lo mejor que haya y `acquire` lo
+#: avisa; no se falla el trabajo ("canciones que no se pueden tener" está
+#: descartado por el owner). Convertir ese caso a AAC es D-70bis, pendiente.
+#:
+#: **`aac` filtra por `acodec=mp4a.40.2` (AAC-LC), no sólo por `ext=m4a`**: el
+#: formato `139` también es M4A pero es HE-AAC (`mp4a.40.5`) a 49 kbps. Con
+#: sólo `ext=m4a` el `139` ganaba cuando faltaba el `140`; medido contra
+#: yt-dlp 2026.08.19 con listas de formatos sintéticas. Entre los candidatos
+#: que pasan el filtro, la ordenación por defecto de yt-dlp se queda con el
+#: de mayor bitrate, así que no se fija un `itag` a dedo (`-f 140` se rompe
+#: en cuanto la fuente renumera o ofrece uno mejor).
+_FORMAT_SELECTORS: dict[PreferredSourceFormat, str] = {
+    PreferredSourceFormat.AUTO: "bestaudio",
+    PreferredSourceFormat.OPUS: "bestaudio[acodec=opus]/bestaudio",
+    PreferredSourceFormat.AAC: "bestaudio[ext=m4a][acodec=mp4a.40.2]/bestaudio",
+}
+
+_AAC_LC_CODEC = "mp4a.40.2"
+_AAC_LC_CONTAINER = "m4a"
+_OPUS_CODEC = "opus"
 
 #: `NA` es el literal que yt-dlp escribe cuando no sabe un valor. Convertirlo
 #: en `0` sería una barra de progreso que miente (D-37, m13-download.md §4.4).
@@ -152,6 +187,27 @@ def _parse_final_line(line: str) -> Path | None:
         return None
     raw_path = line[len(_FINAL_LINE_PREFIX) :]
     return Path(raw_path) if raw_path else None
+
+
+def _parse_codec_line(line: str) -> tuple[str, str] | None:
+    """`(acodec, ext)` de una línea `CODEC|...`, o `None` si no lo es."""
+    if not line.startswith(_CODEC_LINE_PREFIX):
+        return None
+    fields = line.split("|")
+    if len(fields) != 3:
+        return None
+    _, audio_codec, container = fields
+    return audio_codec, container
+
+
+def _preference_was_honored(
+    preferred: PreferredSourceFormat, audio_codec: str, container: str
+) -> bool:
+    if preferred is PreferredSourceFormat.AAC:
+        return audio_codec == _AAC_LC_CODEC and container == _AAC_LC_CONTAINER
+    if preferred is PreferredSourceFormat.OPUS:
+        return audio_codec == _OPUS_CODEC
+    return True
 
 
 def _first_error_line(stderr_text: str) -> str:
@@ -258,8 +314,14 @@ class YouTubeMusicAudioSource:
         provides_technical_metadata=False,
     )
 
-    def __init__(self, *, binary_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        binary_path: Path | None = None,
+        preferred_source_format: PreferredSourceFormat = PreferredSourceFormat.AAC,
+    ) -> None:
         self._binary_path_override = binary_path
+        self._preferred_source_format = preferred_source_format
 
     def _binary_path(self) -> Path:
         return _resolve_binary_path(self._binary_path_override)
@@ -311,11 +373,13 @@ class YouTubeMusicAudioSource:
         output_template = str(request.destination_dir / "%(id)s.%(ext)s")
         argv = [
             str(self._binary_path()),
-            "-f", "bestaudio",  # nunca "bestaudio/best": m13-download.md §4.1
+            # Nunca "/best" al final: m13-download.md §4.1. Ver `_FORMAT_SELECTORS`.
+            "-f", _FORMAT_SELECTORS[self._preferred_source_format],
             "--newline",
             "--progress",  # obligatorio: sin esto, yt-dlp no emite nada con stdout no-terminal
             "--progress-template", _PROGRESS_TEMPLATE,
             "--print", _FINAL_PRINT_TEMPLATE,
+            "--print", _CODEC_PRINT_TEMPLATE,
             *_ROBUSTNESS_FLAGS,
             "-o", output_template,
             # Hueco preparado para credenciales (D-29, ADR-0010 §4.3 punto 5):
@@ -339,9 +403,10 @@ class YouTubeMusicAudioSource:
         assert process.stderr is not None
 
         final_path: Path | None = None
+        downloaded_stream: tuple[str, str] | None = None
 
         async def _read_stdout() -> None:
-            nonlocal final_path
+            nonlocal final_path, downloaded_stream
             assert process.stdout is not None
             async for raw_line in process.stdout:
                 line = raw_line.decode("utf-8", errors="replace").strip()
@@ -353,6 +418,10 @@ class YouTubeMusicAudioSource:
                 final = _parse_final_line(line)
                 if final is not None:
                     final_path = final
+                    continue
+                stream = _parse_codec_line(line)
+                if stream is not None:
+                    downloaded_stream = stream
 
         async def _read_stderr() -> bytes:
             assert process.stderr is not None
@@ -390,4 +459,37 @@ class YouTubeMusicAudioSource:
                 f"{_first_error_line(stderr_text)}",
                 failure_class=_classify_stderr(stderr_text),
             )
+        self._warn_if_preference_not_honored(request.video_id, downloaded_stream)
         return AcquiredAudio(file_path=final_path)
+
+    def _warn_if_preference_not_honored(
+        self, video_id: str, downloaded_stream: tuple[str, str] | None
+    ) -> None:
+        """Deja rastro de las pistas que la pool recibió en un formato distinto
+        del preferido, para poder encontrarlas cuando exista la conversión
+        (D-70bis). La verdad definitiva queda en `audio_asset.codec`/`.container`;
+        este aviso es lo que las hace buscables en el log. Se nombra por
+        `video_id` porque es lo único de la pista que conoce el adaptador (ver
+        `AcquisitionRequest`)."""
+        preferred = self._preferred_source_format
+        if downloaded_stream is None:
+            if preferred is not PreferredSourceFormat.AUTO:
+                logger.warning(
+                    "video_id=%s: preferred_source_format=%s pero yt-dlp no "
+                    "informó qué stream bajó; no se puede comprobar si se cumplió",
+                    video_id,
+                    preferred.value,
+                )
+            return
+        audio_codec, container = downloaded_stream
+        if _preference_was_honored(preferred, audio_codec, container):
+            return
+        logger.warning(
+            "video_id=%s: preferred_source_format=%s no disponible en la fuente; "
+            "se descargó el mejor audio (acodec=%s, ext=%s) sin convertir "
+            "(conversión pendiente, D-70bis)",
+            video_id,
+            preferred.value,
+            audio_codec,
+            container,
+        )

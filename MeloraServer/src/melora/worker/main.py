@@ -31,7 +31,7 @@ from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
-from melora.platform.config import Settings, load_worker_settings
+from melora.platform.config import Settings, load_acquisition_settings, load_worker_settings
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 
@@ -156,7 +156,9 @@ async def run(settings: Settings) -> None:
     engine = create_worker_engine(settings)
     acquisition_worker = AcquisitionWorker(
         engine=engine,
-        audio_source=YouTubeMusicAudioSource(),
+        audio_source=YouTubeMusicAudioSource(
+            preferred_source_format=load_acquisition_settings().preferred_source_format
+        ),
         # `load_worker_settings()` lee `heartbeat_interval_seconds` de
         # `WorkerSettings` (ADR-0005 §9: renovación del *lease* de un job).
         # No confundir con `settings.worker_heartbeat_interval_seconds` de
