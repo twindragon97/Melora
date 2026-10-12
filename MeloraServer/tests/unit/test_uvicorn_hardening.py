@@ -29,6 +29,7 @@ import pytest
 
 from melora.entrypoints import api_entrypoint
 from melora.platform.config import DatabaseRoleCredentials, Settings
+from melora.platform.logging import MediaTicketRedactionFilter
 
 
 def _settings() -> Settings:
@@ -67,3 +68,24 @@ def test_uvicorn_runs_with_proxy_headers_and_server_header_disabled(
     assert exit_code == 0
     assert captured_kwargs["proxy_headers"] is False
     assert captured_kwargs["server_header"] is False
+
+
+def test_el_log_de_acceso_de_uvicorn_redacta_el_ticket_de_medios(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El MediaTicket va en la URL y Uvicorn registra la ruta con su query."""
+    captured_kwargs: dict[str, Any] = {}
+
+    def _fake_uvicorn_run(*_args: object, **kwargs: object) -> None:
+        captured_kwargs.update(kwargs)
+
+    monkeypatch.setattr(api_entrypoint, "_prepare", _fake_prepare_skips_the_database)
+    monkeypatch.setattr(api_entrypoint.uvicorn, "run", _fake_uvicorn_run)
+
+    api_entrypoint.run(_settings())
+
+    log_config = captured_kwargs["log_config"]
+    attached = log_config["handlers"]["access"]["filters"]
+    assert attached
+    for name in attached:
+        assert log_config["filters"][name]["()"] is MediaTicketRedactionFilter

@@ -93,7 +93,7 @@ async def test_emite_un_ticket_por_referencia_ligado_al_usuario_y_la_sesion() ->
     assets = _FakePlayableAssets(playable=frozenset({_ASSET_A, _ASSET_B}))
 
     response = await _post(
-        _app(assets), {"items": [_item(_ASSET_A), _item(_ASSET_B, "low")]}
+        _app(assets), {"items": [_item(_ASSET_A), _item(_ASSET_B, "high")]}
     )
 
     assert response.status_code == 200
@@ -101,7 +101,7 @@ async def test_emite_un_ticket_por_referencia_ligado_al_usuario_y_la_sesion() ->
     tickets = response.json()["tickets"]
     assert [(t["asset_id"], t["profile"]) for t in tickets] == [
         (str(_ASSET_A), "original"),
-        (str(_ASSET_B), "low"),
+        (str(_ASSET_B), "high"),
     ]
     for entry in tickets:
         claims = verify_media_ticket(
@@ -170,13 +170,13 @@ async def test_sin_playback_use_responde_403_y_no_consulta_ni_firma() -> None:
 async def test_la_url_usa_la_grafia_de_adr_0008_con_prefijo_y_parametro_ticket() -> None:
     assets = _FakePlayableAssets(playable=frozenset({_ASSET_A}))
 
-    entry = (await _post(_app(assets), {"items": [_item(_ASSET_A, "data_saver")]})).json()[
+    entry = (await _post(_app(assets), {"items": [_item(_ASSET_A, "high")]})).json()[
         "tickets"
     ][0]
 
     url = urlsplit(entry["url"])
     assert url.path == f"/api/v1/media/audio/{_ASSET_A}"
-    assert parse_qs(url.query) == {"prf": ["data_saver"], "ticket": [entry["ticket"]]}
+    assert parse_qs(url.query) == {"prf": ["high"], "ticket": [entry["ticket"]]}
 
 
 async def test_la_caducidad_viaja_en_rfc3339_utc() -> None:

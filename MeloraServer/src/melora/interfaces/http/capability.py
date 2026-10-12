@@ -51,6 +51,7 @@ from fastapi import Depends
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.authorization import require_permission
+from melora.interfaces.http.media_authorization import authorize_audio_request
 from melora.interfaces.http.recent_reauth import require_recent_reauth
 
 CAPABILITY_MARKER = "x-melora-capability"
@@ -60,6 +61,11 @@ CAPABILITY_MARKER = "x-melora-capability"
 #: criterio de nomenclatura de D-77 prohíbe en los permisos (el separador es
 #: el punto). Confundirlos es imposible por construcción.
 SESSION_ONLY = "session-only"
+
+#: Valor declarado por la ruta de bytes de audio, que se autoriza con un
+#: MediaTicket **o** con `Authorization: Bearer` (ADR-0006 §9.7). Lleva guion
+#: por la misma razón que `SESSION_ONLY`: no puede confundirse con un permiso.
+MEDIA_TICKET = "media-ticket"
 
 
 def requires_session_only() -> dict[str, object]:
@@ -103,3 +109,16 @@ def requires_recent_reauth(permission: Permission) -> dict[str, object]:
     guards = list(declaration["dependencies"])  # type: ignore[call-overload]
     guards.append(Depends(require_recent_reauth))
     return {**declaration, "dependencies": guards}
+
+
+def requires_media_ticket_or_session() -> dict[str, object]:
+    """Kwargs de la ruta de bytes de audio: declara `MEDIA_TICKET` y exige la guarda.
+
+    No usa `require_session` porque un reproductor nativo no manda cabeceras;
+    AT-6 acepta `authorize_audio_request` en su lugar solo para rutas que
+    declaran `MEDIA_TICKET`. Ver `media_authorization.py`.
+    """
+    return {
+        "openapi_extra": {CAPABILITY_MARKER: MEDIA_TICKET},
+        "dependencies": [Depends(authorize_audio_request)],
+    }

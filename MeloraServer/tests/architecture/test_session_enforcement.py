@@ -261,3 +261,35 @@ def test_la_lista_publica_contiene_solo_endpoints_que_existen() -> None:
             ("GET", "/healthz"),
         }
     )
+
+
+def test_at6_acepta_la_guarda_de_ticket_solo_si_la_ruta_declara_media_ticket() -> None:
+    """La ruta de audio no puede depender de `require_session` (el ticket va en la URL).
+
+    La guarda de ticket la sustituye únicamente cuando la ruta declara
+    `MEDIA_TICKET`; usarla sin declararlo, o declararlo sin la guarda, sigue
+    siendo una violación.
+    """
+    from melora.interfaces.http.capability import CAPABILITY_MARKER, MEDIA_TICKET
+    from melora.interfaces.http.media_authorization import authorize_audio_request
+
+    router = APIRouter()
+    router.add_api_route(
+        "/api/v1/ok", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: MEDIA_TICKET},
+        dependencies=[Depends(authorize_audio_request)],
+    )
+    router.add_api_route(
+        "/api/v1/guarda-sin-declarar", lambda: None, methods=["GET"],
+        dependencies=[Depends(authorize_audio_request)],
+    )
+    router.add_api_route(
+        "/api/v1/declarada-sin-guarda", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: MEDIA_TICKET},
+    )
+    app = _app()
+    app.include_router(router)
+
+    flagged = {violation.path for violation in find_routes_without_session_guard(app)}
+
+    assert flagged == {"/api/v1/guarda-sin-declarar", "/api/v1/declarada-sin-guarda"}

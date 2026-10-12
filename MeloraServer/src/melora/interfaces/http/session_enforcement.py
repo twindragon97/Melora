@@ -56,6 +56,8 @@ from melora.interfaces.http._route_registry import (
     walk_routes,
 )
 from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import CAPABILITY_MARKER, MEDIA_TICKET
+from melora.interfaces.http.media_authorization import authorize_audio_request
 from melora.interfaces.http.public_endpoints import PUBLIC_ENDPOINTS
 
 
@@ -108,7 +110,14 @@ def _depends_on_require_session(route: Any) -> bool:
         # mano): no hay árbol de dependencias que inspeccionar, así que no
         # puede depender de nada.
         return False
-    return require_session in _dependant_call_chain(dependant)
+    calls = list(_dependant_call_chain(dependant))
+    if require_session in calls:
+        return True
+    # La ruta de bytes de audio acepta un MediaTicket en la URL en vez de la
+    # cabecera (ADR-0006 §9.7). Su guarda sustituye a `require_session` solo si
+    # la ruta lo declara; una ruta cualquiera que la use sin declararlo no pasa.
+    declared = (getattr(route, "openapi_extra", None) or {}).get(CAPABILITY_MARKER)
+    return declared == MEDIA_TICKET and authorize_audio_request in calls
 
 
 def find_routes_without_session_guard(app: FastAPI) -> list[UnprotectedRoute]:

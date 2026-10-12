@@ -1,0 +1,57 @@
+"""El MediaTicket de la URL no llega al log de acceso (ADR-0006 §9, regla de seguridad)."""
+
+from __future__ import annotations
+
+import logging
+
+from melora.platform.logging import MediaTicketRedactionFilter
+
+_TICKET = "eyJhbGciOiJub25lIn0.c2VjcmV0bw"
+
+
+def _access_record(request_path: str) -> logging.LogRecord:
+    # La forma de uvicorn.access: (cliente, método, ruta, versión HTTP, estado).
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", request_path, "1.1", 200),
+        None,
+    )
+
+
+def test_el_ticket_se_tapa_y_el_resto_de_la_linea_se_conserva() -> None:
+    record = _access_record(f"/api/v1/media/audio/abc?prf=original&ticket={_TICKET}")
+
+    assert MediaTicketRedactionFilter().filter(record) is True
+
+    message = record.getMessage()
+    assert _TICKET not in message
+    assert "ticket=<redactado>" in message
+    assert "/api/v1/media/audio/abc?prf=original&" in message
+    assert message.endswith("HTTP/1.1\" 200")
+
+
+def test_el_ticket_se_tapa_tambien_si_es_el_primer_parametro_o_hay_otros_detras() -> None:
+    record = _access_record(f"/x?ticket={_TICKET}&prf=high")
+
+    MediaTicketRedactionFilter().filter(record)
+
+    assert record.getMessage().count(_TICKET) == 0
+    assert "prf=high" in record.getMessage()
+
+
+def test_una_linea_sin_ticket_no_cambia() -> None:
+    record = _access_record("/api/v1/server")
+
+    MediaTicketRedactionFilter().filter(record)
+
+    assert "/api/v1/server" in record.getMessage()
+
+
+def test_un_registro_que_no_tiene_la_forma_de_acceso_pasa_sin_romper() -> None:
+    record = logging.LogRecord("x", logging.INFO, __file__, 1, "hola", None, None)
+
+    assert MediaTicketRedactionFilter().filter(record) is True

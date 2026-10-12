@@ -17,10 +17,13 @@ Los pasos 3-5 (compuerta de restauración D-86) no existen todavía: son M25.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from dataclasses import replace
+from typing import Any
 
 import uvicorn
+import uvicorn.config
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.data.keyring_check import verify_or_record_check_value
@@ -29,6 +32,7 @@ from melora.audit.tombstone import read_tombstone_key_versions
 from melora.identity.bootstrap import bootstrap_owner
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import load_keyring
+from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
@@ -78,6 +82,7 @@ def run(settings: Settings) -> int:
         host=serving_settings.api_host,
         port=serving_settings.api_port,
         log_level=serving_settings.log_level.lower(),
+        log_config=_access_log_config_without_tickets(),
         # `proxy_headers` es `True` por defecto en Uvicorn: con eso, su
         # `ProxyHeadersMiddleware` reescribe `scope["client"]` a partir de
         # `X-Forwarded-For` cuando el origen encaja con `forwarded_allow_ips`
@@ -97,6 +102,22 @@ def run(settings: Settings) -> int:
         server_header=False,
     )
     return 0
+
+
+_TICKET_REDACTION_FILTER = "media_ticket_redaction"
+
+
+def _access_log_config_without_tickets() -> dict[str, Any]:
+    """La configuración de logging de Uvicorn con el ticket de medios tapado.
+
+    Parte de la de Uvicorn y solo añade un filtro al manejador de acceso: el
+    resto del formato y de los destinos queda como estaba. Ver
+    `MediaTicketRedactionFilter` para el motivo.
+    """
+    log_config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    log_config["filters"] = {_TICKET_REDACTION_FILTER: {"()": MediaTicketRedactionFilter}}
+    log_config["handlers"]["access"]["filters"] = [_TICKET_REDACTION_FILTER]
+    return log_config
 
 
 def _without_owner_credentials(settings: Settings) -> Settings:

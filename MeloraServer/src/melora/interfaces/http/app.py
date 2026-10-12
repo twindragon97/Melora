@@ -39,6 +39,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -78,7 +79,11 @@ from melora.platform.config import load_acquisition_settings, load_matching_sett
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
+from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
+from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
+from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
+from melora.media.session_liveness import MediaSessionLiveness
 from melora.media.playable_assets import PlayableAssets
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
@@ -284,8 +289,9 @@ def create_app(
     *,
     catalog_provider_factory: Callable[[], MusicCatalogProvider] | None = None,
     keyring: Keyring | None = None,
+    media_root: Path | None = None,
 ) -> FastAPI:
-    """La aplicación. `catalog_provider_factory` y `keyring` existen para las pruebas.
+    """La aplicación. `catalog_provider_factory`, `keyring` y `media_root` existen para las pruebas.
 
     Es un parámetro explícito y no un atributo que se reemplace después
     porque el router captura el servicio por clausura: cambiarlo a posteriori
@@ -404,11 +410,19 @@ def create_app(
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
+    keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
+    app.include_router(build_media_tickets_router(PlayableAssets(app_engine), keyring_provider))
     app.include_router(
-        build_media_tickets_router(
-            PlayableAssets(app_engine),
-            (lambda: keyring) if keyring is not None else _lazy_keyring(),
+        build_media_audio_router(
+            ServableAudioReader(app_engine), media_root or DEFAULT_MEDIA_ROOT
         )
+    )
+    # Lo lee la guarda `authorize_audio_request`, que es una dependencia
+    # genérica y no puede recibirlo por closure (mismo motivo que
+    # `permission_store`, abajo). Comparte el motor con el resto de servicios.
+    app.state.audio_ticket_authorizer = AudioTicketAuthorizer(
+        keyring_provider=keyring_provider,
+        liveness=MediaSessionLiveness(engine=app_engine),
     )
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el

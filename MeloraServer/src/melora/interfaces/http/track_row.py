@@ -126,7 +126,9 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #:
 #: M13 sirve `"download"` (`POST /me/downloads`, `routes/downloads.py`) y
 #: `"cancel_own_request"` (`POST /me/downloads/{job_id}/cancel`, misma ruta):
-#: ambos endpoints ya existen y están probados de punta a punta. No se añade
+#: ambos endpoints ya existen y están probados de punta a punta. M17 añade
+#: `"play"`: `GET /api/v1/media/audio/{asset_id}` (`routes/media_audio.py`) y la
+#: emisión de tickets (`routes/media_tickets.py`) ya existen. No se añade
 #: `"reprioritize_own"` -- no tiene endpoint, es de M14 (bulk) -- ni
 #: `"try_again"`: se pide con el campo `on_failed` del propio `POST
 #: /me/downloads` (ver el docstring de ese módulo, punto 2), un mecanismo que
@@ -135,7 +137,7 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #: síntoma que esta línea corrige para `download`: un botón que parece activo
 #: y en la práctica no hace lo que promete si el cliente no manda
 #: `on_failed=retry`. M14 añade las acciones de bulk.
-SERVED_ACTIONS: frozenset[str] = frozenset({"download", "cancel_own_request"})
+SERVED_ACTIONS: frozenset[str] = frozenset({"download", "cancel_own_request", "play"})
 
 # La tabla íntegra de ADR-0011 §10.6, con una excepción decidida hoy por el
 # owner y todavía no escrita en el ADR: `matching` no tiene fila allí, pero sí
