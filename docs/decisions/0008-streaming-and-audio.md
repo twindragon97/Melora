@@ -386,6 +386,35 @@ GET /api/v1/media/audio/{asset_id}?prf={perfil}&ticket={ticket}
   nombrada, no un agujero: lo que sustituye a la guarda de sesión es otra
   guarda igual de estricta.
 
+> **Matiz añadido el 2026-10-12 tras la auditoría de seguridad de M17.** Lo de
+> arriba —«excepción nombrada, no un agujero»— sigue siendo cierto **para la
+> ruta que existe**, pero tiene un filo que conviene escribir, porque la
+> auditoría lo midió con una ruta FastAPI real:
+>
+> La guarda liga el ticket al recurso **por coincidencia de nombre de
+> parámetro**. Declara un `asset_id` propio, y FastAPI lo toma del *path*
+> únicamente porque la ruta se llama `/api/v1/media/audio/{asset_id}`. En la
+> ruta actual coinciden, y por eso hoy es correcto.
+>
+> **Pero si una ruta futura declarara el marcador `MEDIA_TICKET` y llamara de
+> otra forma a su parámetro de ruta**, FastAPI convertiría `asset_id` en
+> parámetro de *query* — es decir, en un valor que elige quien llama. La
+> guarda validaría firma, alcance y sesión contra **ese** valor mientras el
+> manejador sirviera otro:
+>
+> ```
+> GET /api/v1/media/stream/VICTIMA?asset_id=MIO   ->  200, sirviendo VICTIMA
+> ```
+>
+> Eso rompería las reglas 1 y 5 de ADR-0006 §9 (alcance mínimo; la firma cubre
+> `rid`). **La prueba de arquitectura no lo caza**: comprueba que la guarda
+> está en el árbol de dependencias, no que lo que la guarda autoriza sea lo
+> que el manejador sirve.
+>
+> **Cómo se cierra:** la guarda lee el identificador de
+> `request.path_params` en vez de declararlo como parámetro suyo, de modo que
+> un nombre distinto **falle cerrado** en lugar de abrirse a la query.
+
 **Y un `404` que esta tabla no contemplaba:** un asset `available` cuyo fichero
 no está en disco, cuyo tamaño no coincide con `byte_size`, con contenedor
 desconocido o con `storage_ref` que se sale de la raíz de medios. El motivo es
