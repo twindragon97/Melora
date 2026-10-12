@@ -126,8 +126,8 @@ Owner approval
 | **M14** | Download all y `BulkDownloadRequest` | Slice | M13 |
 | **M15** | Cola, fairness y repriorización | Slice | M14 |
 | **M16** | Progreso individual y de lote (por *polling*) | Slice | M15 |
-| **M17** | Streaming | Slice | M13 |
-| **M18** | Player | Slice | M17 |
+| **M17** | Streaming **y reproducción mínima** (D-119) | Slice | M13 |
+| **M18** | Player: la *experiencia* (cola, seek, miniplayer) — la reproducción ya existe en M17 (D-119) | Slice | M17 |
 | **M19** | SSE y tiempo real (sustituye el *polling* de M16) | Slice | M16, M18 |
 | **M20** | Importación de Spotify | Slice | M14 |
 | **M21** | Vinculación de Last.fm | Slice | M5b |
@@ -340,6 +340,18 @@ Pruebas: descarga simple · petición duplicada · misma pista pedida por dos us
 
 **Streaming (M17, M18).** End-to-end real: `MeloraServer` → `Range` y media ticket → `MeloraClient` → **decoder real**. Pruebas: play · pause · seek · cambio de pista · buffering · interrupción de red · resume · compatibilidad de códecs · elección de calidad · *fallback* de transcodificación. **En Android y Windows.**
 
+> **Repartido el 2026-10-12 (D-119, D-120).** Este párrafo mezclaba dos
+> milestones y una prueba que ya no aplica:
+>
+> - **M17** se queda con `Range`, media ticket, **decoder real** y
+>   compatibilidad de códecs — lo mínimo para que suene, sin UI de player. Es
+>   lo que hace cumplible el gate de códecs, que el plan ya ponía en M17.
+> - **M18** se queda con play · pause · seek · cambio de pista · buffering ·
+>   interrupción de red · resume: la *experiencia* del player.
+> - **Elección de calidad y *fallback* de transcodificación salen de ambos** y
+>   se van con la preferencia de D-72. D-70 dejó la lista de disparadores de
+>   T2 con uno solo, y esa preferencia no existe todavía en el código.
+
 **SSE y tiempo real (M19).** Pruebas: reconexión · replay · ausencia de fuga entre usuarios · progreso de descarga · progreso de lote · eventos de sesión · *fallback* a polling.
 
 > **D-107**: entre los `eventos de sesión` entra echar al dispositivo cuyo
@@ -404,7 +416,7 @@ Architecture Gate cerrado · estados `Accepted` de los ADR · registro de adviso
 |---|---|
 | `UI_GATE` | **Bloquea empezar M1** |
 | Licencia (ADR-0013) | **Bloquea publicar y distribuir.** No bloquea desarrollar |
-| Prueba real de códecs | **Bloquea cerrar M17.** No bloquea empezarlo |
+| Prueba real de códecs | **Bloquea cerrar M17.** No bloquea empezarlo. *(Cumplible desde D-119: M17 incluye reproducción mínima con decoder real.)* |
 | Scheduler Concurrency Gate | **Bloquea cerrar M15** |
 | Diseño del *break-glass* | **Bloquea cerrar M5b** y la recuperación de M25 |
 | Defaults `Pending approval` | **Bloquea cerrar** el milestone que los use |
