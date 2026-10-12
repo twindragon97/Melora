@@ -75,3 +75,36 @@ Reglas que salen de ahí:
    roja, pega la salida» volvió con la salida roja pegada y la mutación
    revertida y comprobada. Los que la pedían sin esa condición volvieron con
    mutaciones a medias o sin hacer.
+
+## La regla de «una pieza» me la salté yo tres veces (2026-10-12, M17)
+
+La regla de arriba existe desde M13 y la escribí yo. En M17, con el cliente, la
+incumplí tres encargos seguidos y los tres se quedaron sin turnos **sin
+entregar informe**:
+
+| encargo | lo que le pedí | cómo acabó |
+|---|---|---|
+| P7, reproducción mínima | implementar **y** probar | sin turnos, sin informe, 1 prueba roja |
+| miniplayer | arreglarlo **y** averiguar qué pasaba con la animación | sin turnos, sin informe (el trabajo sí estaba bien) |
+| D-122 | la animación en ~10 pantallas **y** los dos widgets de escritorio | sin turnos, sin informe, 14 ficheros a medias |
+
+**Lo que lo provocó no fue la dificultad de cada pieza, sino que cada encargo
+llevaba dos.** Y el patrón es fácil de no ver desde fuera: los tres entregaron
+trabajo correcto cuando se les pidió el informe por separado, así que el coste
+no fue trabajo perdido — fue que **yo no sabía en qué estado estaba el árbol**
+hasta pedirlo, y en el tercer caso me encontré un refactor de catorce ficheros
+a mitad.
+
+Dos cosas que sí funcionaron y conviene mantener:
+
+1. **Al reanudar, pedir sólo el informe** y decir explícitamente «no sigas
+   implementando». Los tres entregaron algo aprovechable.
+2. **Medir el árbol yo antes de leer su informe** (`git status`, `analyze`,
+   la batería). En uno de los tres mi medición dio 736 con 4 rojas y resultó
+   ser un estado intermedio: el agente seguía trabajando. Conviene no reportar
+   una medición así sin comprobar si el agente ha terminado.
+
+Y una tercera, nueva: **investigar algo no es una pieza aparte gratis**. «Arregla
+esto y averigua por qué pasa aquello» son dos encargos, aunque el segundo
+parezca sólo mirar. Lo que averiguó sobre la animación valía más que el arreglo
+que le pedí, y casi se pierde por venir pegado a otra tarea.
