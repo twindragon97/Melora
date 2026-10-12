@@ -351,10 +351,11 @@ List<TrackListItem> _items(WidgetRef ref, List<String> trackIds) {
 /// (`showAlbum: true`, M:L1130).
 Widget _row(BuildContext context, WidgetRef ref, TrackListItem item) {
   final Track track = item.track;
+  final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
   return TrackRow(
     item: item,
-    isNowPlaying:
-        ref.watch(playbackControllerProvider).currentTrackId == track.id,
+    isNowPlaying: playback.currentTrackId == track.id,
+    isPlaying: playback.isPlayingTrackId(track.id),
     subtitle: track.albumName == track.title
         ? track.artistName
         : '${track.artistName} · ${track.albumName}',

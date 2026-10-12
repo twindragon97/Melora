@@ -197,9 +197,7 @@ class _Group extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final Color color = AppColors.colorForAvailability(availability);
-    final String? nowPlaying = ref
-        .watch(playbackControllerProvider)
-        .currentTrackId;
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,7 +228,8 @@ class _Group extends ConsumerWidget {
         for (int i = 0; i < items.length; i++)
           TrackRow(
             item: items[i],
-            isNowPlaying: items[i].track.id == nowPlaying,
+            isNowPlaying: items[i].track.id == playback.currentTrackId,
+            isPlaying: playback.isPlayingTrackId(items[i].track.id),
             queuePosition: availability == Availability.queued ? i + 1 : null,
             onAction: (TrackAction action) =>
                 handleTrackAction(context, ref, items[i], action),

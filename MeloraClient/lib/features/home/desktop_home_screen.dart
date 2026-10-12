@@ -531,9 +531,7 @@ class _QuickPicks extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final List<TrackListItem> items = watchTrackItems(ref, trackIds);
-    final String? nowPlaying = ref
-        .watch(playbackControllerProvider)
-        .currentTrackId;
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -547,7 +545,8 @@ class _QuickPicks extends ConsumerWidget {
               index: i + 1,
               item: items[i],
               layout: TrackTableLayout.compact,
-              isNowPlaying: items[i].track.id == nowPlaying,
+              isNowPlaying: items[i].track.id == playback.currentTrackId,
+              isPlaying: playback.isPlayingTrackId(items[i].track.id),
               onTap: () =>
                   handleTrackAction(context, ref, items[i], TrackAction.play),
               onAction: (TrackAction action) =>

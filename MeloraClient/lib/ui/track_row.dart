@@ -98,6 +98,7 @@ class TrackRow extends StatelessWidget {
   const TrackRow({
     required this.item,
     required this.isNowPlaying,
+    this.isPlaying = false,
     this.onTap,
     this.onAction,
     this.onLongPress,
@@ -110,6 +111,13 @@ class TrackRow extends StatelessWidget {
 
   final TrackListItem item;
   final bool isNowPlaying;
+
+  /// Con [isNowPlaying], si el reproductor local suena de verdad (no en
+  /// pausa). Quien construye la fila lo saca de `PlaybackSessionState`
+  /// (`playback.isPlayingTrackId`), nunca de `item.playbackState`: ese campo
+  /// es la foto que trae el servidor y D-122 es justo el defecto de haberlo
+  /// usado aquí.
+  final bool isPlaying;
   final VoidCallback? onTap;
   final ValueChanged<TrackAction>? onAction;
   final VoidCallback? onLongPress;
@@ -163,7 +171,7 @@ class TrackRow extends StatelessWidget {
                       availability == Availability.notAvailable ||
                       availability == Availability.failed,
                   nowPlaying: isNowPlaying,
-                  isPlaying: item.playbackState == PlaybackState.playing,
+                  isPlaying: isPlaying,
                 ),
                 const SizedBox(width: 13),
                 Expanded(child: _texts()),

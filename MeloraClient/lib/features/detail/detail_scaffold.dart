@@ -228,9 +228,7 @@ class DetailScaffold extends ConsumerWidget {
         showDisabledDownloadScaffold: showDisabledDownloadScaffold,
       );
     }
-    final String? nowPlaying = ref
-        .watch(playbackControllerProvider)
-        .currentTrackId;
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     final String gradientKey =
         coverGradientKey ?? coverArtwork?.placeholderGradient ?? 'mix';
     final double topInset = MediaQuery.paddingOf(context).top;
@@ -314,7 +312,8 @@ class DetailScaffold extends ConsumerWidget {
                       padding: const EdgeInsets.only(bottom: 2),
                       child: TrackRow(
                         item: item,
-                        isNowPlaying: item.track.id == nowPlaying,
+                        isNowPlaying: item.track.id == playback.currentTrackId,
+                        isPlaying: playback.isPlayingTrackId(item.track.id),
                         subtitle: rowSubtitle?.call(item.track),
                         showDisabledDownloadScaffold:
                             showDisabledDownloadScaffold,

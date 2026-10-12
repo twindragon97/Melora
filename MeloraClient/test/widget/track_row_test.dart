@@ -159,11 +159,9 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         TrackRow(
-          item: _item(
-            availability: Availability.available,
-            playbackState: PlaybackState.playing,
-          ),
+          item: _item(availability: Availability.available),
           isNowPlaying: true,
+          isPlaying: true,
         ),
       ),
     );
@@ -171,6 +169,34 @@ void main() {
 
     expect(find.byType(EqualizerBars), findsOneWidget);
   });
+
+  // Regresión D-122: el ecualizador tiene que moverse por lo que dice el
+  // reproductor local (`isPlaying`), nunca por `item.playbackState` -- ese
+  // campo es la foto que trae el servidor y para un catálogo real se queda
+  // en `idle` para siempre, aunque la pista esté sonando aquí mismo.
+  testWidgets(
+    'con playbackState=idle del servidor, isPlaying=true sigue animando',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          TrackRow(
+            item: _item(
+              availability: Availability.available,
+              playbackState: PlaybackState.idle,
+            ),
+            isNowPlaying: true,
+            isPlaying: true,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final EqualizerBars bars = tester.widget<EqualizerBars>(
+        find.byType(EqualizerBars),
+      );
+      expect(bars.isAnimating, isTrue);
+    },
+  );
 
   testWidgets('onAction devuelve la TrackAction correcta', (
     WidgetTester tester,
@@ -215,29 +241,28 @@ void main() {
   // Regresión: con la canción en pausa el ecualizador de la fila seguía
   // moviéndose como si sonara.
   group('ecualizador de la pista actual', () {
-    for (final (PlaybackState state, bool animating) in <(PlaybackState, bool)>[
-      (PlaybackState.playing, true),
-      (PlaybackState.paused, false),
+    for (final (bool isPlaying, bool animating) in <(bool, bool)>[
+      (true, true),
+      (false, false),
     ]) {
-      testWidgets('${state.name}: ${animating ? 'se mueve' : 'quieto'}', (
-        WidgetTester tester,
-      ) async {
-        await tester.pumpWidget(
-          _wrap(
-            TrackRow(
-              item: _item(
-                availability: Availability.available,
-                playbackState: state,
+      testWidgets(
+        'isPlaying=$isPlaying: ${animating ? 'se mueve' : 'quieto'}',
+        (WidgetTester tester) async {
+          await tester.pumpWidget(
+            _wrap(
+              TrackRow(
+                item: _item(availability: Availability.available),
+                isNowPlaying: true,
+                isPlaying: isPlaying,
               ),
-              isNowPlaying: true,
             ),
-          ),
-        );
-        final EqualizerBars bars = tester.widget<EqualizerBars>(
-          find.byType(EqualizerBars),
-        );
-        expect(bars.isAnimating, animating);
-      });
+          );
+          final EqualizerBars bars = tester.widget<EqualizerBars>(
+            find.byType(EqualizerBars),
+          );
+          expect(bars.isAnimating, animating);
+        },
+      );
     }
   });
 }

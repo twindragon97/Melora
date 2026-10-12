@@ -184,6 +184,19 @@ class PlaybackSessionState {
   String toString() =>
       'PlaybackSessionState(currentTrackId: '
       '$currentTrackId, playbackState: $playbackState, position: $position)';
+
+  /// Si [trackId] es la pista que este reproductor local tiene cargada **y**
+  /// en marcha ahora mismo (`D-122`).
+  ///
+  /// Es la fuente para la mitad del indicador "esto está sonando" que anima
+  /// el ecualizador. Nunca debe mirarse `TrackListItem.playbackState` para
+  /// esto: ese campo es la foto que trae el servidor, y en v1 el cliente no
+  /// le informa de lo que reproduce aquí, así que para un catálogo del
+  /// servidor se quedaría congelado en `idle` para siempre.
+  bool isPlayingTrackId(String? trackId) =>
+      trackId != null &&
+      trackId == currentTrackId &&
+      playbackState == PlaybackState.playing;
 }
 
 class PlaybackController extends Notifier<PlaybackSessionState> {

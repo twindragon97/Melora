@@ -408,9 +408,7 @@ class _QuickPicks extends ConsumerWidget {
     if (items.isEmpty) {
       return const SizedBox.shrink();
     }
-    final String? nowPlaying = ref
-        .watch(playbackControllerProvider)
-        .currentTrackId;
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
@@ -425,7 +423,8 @@ class _QuickPicks extends ConsumerWidget {
           for (final TrackListItem item in items)
             TrackRow(
               item: item,
-              isNowPlaying: item.track.id == nowPlaying,
+              isNowPlaying: item.track.id == playback.currentTrackId,
+              isPlaying: playback.isPlayingTrackId(item.track.id),
               onTap: () =>
                   handleTrackAction(context, ref, item, TrackAction.play),
               onAction: (TrackAction action) =>

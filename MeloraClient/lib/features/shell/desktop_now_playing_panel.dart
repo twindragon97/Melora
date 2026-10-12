@@ -29,9 +29,14 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
       catalogControllerProvider.notifier,
     );
     ref.watch(catalogControllerProvider);
-    final Track? track = playback.currentTrackId == null
-        ? null
-        : catalog.trackById(playback.currentTrackId!);
+    // Mismo criterio que el mini-player móvil y la barra de reproducción:
+    // la pista que ya trae el estado de reproducción gana sobre el catálogo
+    // simulado, donde una pista del servidor nunca está.
+    final Track? track =
+        playback.track ??
+        (playback.currentTrackId == null
+            ? null
+            : catalog.trackById(playback.currentTrackId!));
 
     if (track == null) {
       return const _PanelEmpty(message: AppStrings.playerNothingPlaying);

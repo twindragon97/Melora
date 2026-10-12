@@ -404,6 +404,7 @@ class _Results extends ConsumerWidget {
     Widget row(TrackListItem item) => TrackRow(
       item: item,
       isNowPlaying: item.track.id == playback.currentTrackId,
+      isPlaying: playback.isPlayingTrackId(item.track.id),
       subtitle: '${item.track.artistName} · ${item.track.albumName}',
       onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
       onAction: (TrackAction action) =>

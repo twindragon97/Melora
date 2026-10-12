@@ -351,6 +351,7 @@ class _Results extends ConsumerWidget {
         showIndex: false,
         item: item,
         isNowPlaying: item.track.id == playback.currentTrackId,
+        isPlaying: playback.isPlayingTrackId(item.track.id),
         onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
         onAction: (TrackAction action) =>
             handleTrackAction(context, ref, item, action),

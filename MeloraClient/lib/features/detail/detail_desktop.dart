@@ -139,6 +139,9 @@ class DesktopDetailView extends ConsumerWidget {
                       item: list.items[i],
                       isNowPlaying:
                           list.items[i].track.id == playback.currentTrackId,
+                      isPlaying: playback.isPlayingTrackId(
+                        list.items[i].track.id,
+                      ),
                       showDisabledDownloadScaffold:
                           showDisabledDownloadScaffold,
                       onTap: () => handleTrackAction(

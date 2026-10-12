@@ -50,6 +50,7 @@ class TrackTableRow extends StatelessWidget {
     required this.index,
     required this.item,
     required this.isNowPlaying,
+    this.isPlaying = false,
     this.layout = TrackTableLayout.full,
     this.showIndex = true,
     this.onTap,
@@ -63,6 +64,11 @@ class TrackTableRow extends StatelessWidget {
   final int index;
   final TrackListItem item;
   final bool isNowPlaying;
+
+  /// Con [isNowPlaying], si el reproductor local suena de verdad (no en
+  /// pausa). Mismo criterio que `TrackRow.isPlaying` (`D-122`): nunca sale de
+  /// `item.playbackState`, que es la foto del servidor.
+  final bool isPlaying;
   final TrackTableLayout layout;
 
   /// Los resultados de búsqueda no llevan columna `#` (D:L268).
@@ -188,7 +194,7 @@ class TrackTableRow extends StatelessWidget {
           gloss: CoverGloss.none,
           dimmed: dimmed,
           nowPlaying: isNowPlaying,
-          isPlaying: item.playbackState == PlaybackState.playing,
+          isPlaying: isPlaying,
         ),
         SizedBox(width: _isCompact ? 11 : 12),
         Expanded(

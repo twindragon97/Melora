@@ -284,4 +284,39 @@ void main() {
     expect(state().position, Duration.zero);
     expect(state().currentTrackId, 'track-que-no-existe');
   });
+
+  // D-122: `isPlayingTrackId` es la fuente local de la mitad del indicador
+  // "esto está sonando" que antes salía de `TrackListItem.playbackState`
+  // (la foto que manda el servidor, y que en v1 nunca refleja Play en este
+  // cliente).
+  group('isPlayingTrackId (D-122)', () {
+    test('true solo con la pista actual y el reproductor en marcha', () {
+      controller().playTrack('track-back-in-black'); // playTrack ya deja playing
+
+      expect(state().isPlayingTrackId('track-back-in-black'), isTrue);
+    });
+
+    test('false si es otra pista, aunque el reproductor esté en marcha', () {
+      controller().playTrack('track-back-in-black');
+
+      expect(state().isPlayingTrackId('otra-pista'), isFalse);
+    });
+
+    test('false en pausa, aunque sea la pista actual', () {
+      controller().playTrack('track-back-in-black'); // playing
+      controller().togglePlayPause(); // paused
+
+      expect(state().isPlayingTrackId('track-back-in-black'), isFalse);
+    });
+
+    test('false sin ninguna pista cargada', () {
+      expect(state().isPlayingTrackId('track-back-in-black'), isFalse);
+    });
+
+    test('false con un trackId nulo', () {
+      controller().playTrack('track-back-in-black');
+
+      expect(state().isPlayingTrackId(null), isFalse);
+    });
+  });
 }

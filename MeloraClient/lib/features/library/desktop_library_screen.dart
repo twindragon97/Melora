@@ -391,9 +391,7 @@ class _TrackRows extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final String? nowPlaying = ref
-        .watch(playbackControllerProvider)
-        .currentTrackId;
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -404,7 +402,8 @@ class _TrackRows extends ConsumerWidget {
               index: 0,
               showIndex: false,
               item: item,
-              isNowPlaying: item.track.id == nowPlaying,
+              isNowPlaying: item.track.id == playback.currentTrackId,
+              isPlaying: playback.isPlayingTrackId(item.track.id),
               onTap: () =>
                   handleTrackAction(context, ref, item, TrackAction.play),
               onAction: (TrackAction action) =>
