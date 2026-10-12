@@ -78,6 +78,10 @@ from melora.platform.config import load_acquisition_settings, load_matching_sett
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
+from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
+from melora.media.playable_assets import PlayableAssets
+from melora.platform.config import load_keyring_settings
+from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -251,12 +255,37 @@ _RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
 _DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
 
 
+def _lazy_keyring() -> Callable[[], Keyring]:
+    """Carga el llavero al primer ticket, no al construir la app.
+
+    `create_app` es síncrona y la llama Uvicorn dentro de un bucle activo, así
+    que no puede leer `user_tombstone` para saber si es un primer arranque. No
+    hace falta: `api_entrypoint._load_keyring_or_fail` ya cargó (o generó) la
+    clave y comprobó su valor de control antes de arrancar Uvicorn. Declarar
+    aquí la versión 1 como "en uso" hace que, si la clave faltara, esto falle
+    cerrado en vez de generar una nueva en silencio.
+    """
+    loaded: Keyring | None = None
+
+    def get() -> Keyring:
+        nonlocal loaded
+        if loaded is None:
+            loaded = load_keyring(
+                load_keyring_settings(),
+                read_versions_in_use=lambda: frozenset({INITIAL_KEY_VERSION}),
+            )
+        return loaded
+
+    return get
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     catalog_provider_factory: Callable[[], MusicCatalogProvider] | None = None,
+    keyring: Keyring | None = None,
 ) -> FastAPI:
-    """La aplicación. `catalog_provider_factory` existe para las pruebas.
+    """La aplicación. `catalog_provider_factory` y `keyring` existen para las pruebas.
 
     Es un parámetro explícito y no un atributo que se reemplace después
     porque el router captura el servicio por clausura: cambiarlo a posteriori
@@ -375,6 +404,12 @@ def create_app(
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
+    app.include_router(
+        build_media_tickets_router(
+            PlayableAssets(app_engine),
+            (lambda: keyring) if keyring is not None else _lazy_keyring(),
+        )
+    )
     # Expuestos para que las pruebas puedan cerrar el motor de base de datos
     # al terminar (`await app.state.login_service.aclose()`, que dispone el
     # motor compartido por los cuatro); ningún código de producción los lee.

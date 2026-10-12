@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
 
 from melora.catalog.availability import TrackAvailability
 from melora.identity.permissions import Permission
@@ -236,6 +237,21 @@ def _is_permitted(action: str, permissions: frozenset[Permission]) -> bool:
     if required is NO_PERMISSION_REQUIRED:
         return True
     return required in permissions
+
+
+def audio_reference(asset_id: UUID | None) -> dict[str, str] | None:
+    """`audio` de la fila (ADR-0011 §7.1): `{"asset_id": ...}` o `None`.
+
+    Lleva el identificador y **nunca el ticket**: un ticket de audio dura 6 h
+    y firmar uno por fila en una lista larga sería firmar cientos que nadie
+    usará; se pide al ir a reproducir, por `POST /api/v1/media/tickets`.
+    Tampoco puede llevar nada que diga quién pidió o descargó el asset: apunta
+    a la pool compartida (frontera 3 de ADR-0003, D-45, D-47). Por eso la
+    función solo recibe el id y no hay dónde colar atribución.
+    """
+    if asset_id is None:
+        return None
+    return {"asset_id": str(asset_id)}
 
 
 def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:

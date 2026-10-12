@@ -63,6 +63,7 @@ from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
     OwnJobPhase,
     RowAvailabilityInputs,
+    audio_reference,
     available_actions,
     derive_row_availability,
     download_summary,
@@ -319,6 +320,7 @@ def _track_list_item_body(
         # en ella todavía, para nadie.
         "user_state": {"is_liked": False, "in_library": False, "added_at": None},
         "availability": row_availability.value,
+        "audio": audio_reference(track.audio_asset_id),
         "playback_state": "idle",
         "download_progress": None,
         "pick_ref": None,

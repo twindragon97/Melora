@@ -80,3 +80,36 @@ async def load_track_availability(
         track_id: resolved.get(track_id, TrackAvailability.METADATA_ONLY)
         for track_id in track_ids
     }
+
+
+# El asset que una fila de pista referencia para reproducir (ADR-0011 §7.1).
+# Solo assets `available`: es la misma condición que hace `available` a la
+# pista en `_AVAILABILITY_BY_TRACK_SQL`, de modo que "hay referencia de audio"
+# y "la disponibilidad compartida es `available`" nunca discrepan. Si una pista
+# tiene varios, gana el primario, luego el enlazado más recientemente, y el id
+# como último desempate para que la elección sea determinista entre llamadas.
+# Es dato de la pool compartida: no lee `job` ni `job_requester` (D-83).
+_PLAYABLE_ASSET_BY_TRACK_SQL = text(
+    "SELECT DISTINCT ON (ta.track_id) ta.track_id, a.id AS asset_id "
+    "FROM track_asset ta "
+    "JOIN audio_asset a ON a.id = ta.asset_id "
+    "WHERE ta.track_id IN :track_ids AND a.state = 'available' "
+    "ORDER BY ta.track_id, ta.is_primary DESC, ta.bound_at DESC, a.id"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+async def load_playable_asset_ids(
+    connection: AsyncConnection, track_ids: Sequence[UUID]
+) -> dict[UUID, UUID]:
+    """`track_id -> asset_id` para las pistas con un asset reproducible.
+
+    A diferencia de `load_track_availability`, **omite** las pistas sin asset
+    reproducible en vez de rellenarlas: la ausencia es el `audio: null` del
+    contrato.
+    """
+    if not track_ids:
+        return {}
+    rows = (
+        await connection.execute(_PLAYABLE_ASSET_BY_TRACK_SQL, {"track_ids": list(track_ids)})
+    ).mappings().all()
+    return {row["track_id"]: row["asset_id"] for row in rows}
