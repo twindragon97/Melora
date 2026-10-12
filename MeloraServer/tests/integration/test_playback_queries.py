@@ -20,6 +20,7 @@ from sqlalchemy import text
 from melora.catalog.availability import load_playable_asset_ids
 from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
+from melora.identity.permissions import Permission
 from melora.media.playable_assets import PlayableAssets
 from melora.media.servable_audio import ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
@@ -429,3 +430,74 @@ async def test_la_caducidad_de_la_sesion_se_mide_con_el_reloj_inyectado(
 
     assert await antes.require_alive(claims) is claims
     assert await despues.require_alive(claims) == MediaTicketRejected(SESSION_NOT_ALIVE)
+
+
+# --- D-121: retirar `playback.use` corta la reproducción ---------------------
+#
+# Las pruebas unitarias de esto usan un motor falso, así que el `LEFT JOIN` con
+# `user_permission_grant` solo devuelve filas de concesión reales aquí.
+
+
+async def _conceder(
+    settings: Settings, user_id: uuid.UUID, permission: Permission, *, granted: bool
+) -> None:
+    """Inserta una fila en `user_permission_grant`; `granted=False` es una revocación."""
+    owner = motor_propietario(settings)
+    try:
+        async with owner.connect() as connection:
+            async with connection.begin():
+                await connection.execute(
+                    text(
+                        "INSERT INTO user_permission_grant "
+                        "(user_id, permission, granted, created_at) "
+                        "VALUES (:user_id, :permission, :granted, :now)"
+                    ),
+                    {
+                        "user_id": user_id,
+                        "permission": permission.value,
+                        "granted": granted,
+                        "now": datetime.now(timezone.utc),
+                    },
+                )
+    finally:
+        await owner.dispose()
+
+
+async def test_revocar_playback_use_corta_la_sesion_que_antes_vivia(
+    test_db_env: Settings, motor_app
+) -> None:
+    user_id, session_id = await _insertar_usuario_y_sesion(test_db_env)
+    claims = _claims(user_id, session_id)
+    liveness = MediaSessionLiveness(engine=motor_app)
+    # Control: sin ninguna fila de concesión, el paquete del rol basta para reproducir.
+    assert await liveness.require_alive(claims) is claims
+
+    await _conceder(test_db_env, user_id, Permission.PLAYBACK_USE, granted=False)
+
+    assert await liveness.require_alive(claims) == MediaTicketRejected(SESSION_NOT_ALIVE)
+
+
+async def test_revocar_otro_permiso_no_corta_la_sesion(test_db_env: Settings, motor_app) -> None:
+    user_id, session_id = await _insertar_usuario_y_sesion(test_db_env)
+    claims = _claims(user_id, session_id)
+    # Una revocación y una concesión de permisos que no son `playback.use`:
+    # el `JOIN` devuelve dos filas y ninguna debe leerse como pérdida del permiso.
+    await _conceder(test_db_env, user_id, Permission.LIBRARY_READ, granted=False)
+    await _conceder(test_db_env, user_id, Permission.USERS_READ, granted=True)
+
+    assert await MediaSessionLiveness(engine=motor_app).require_alive(claims) is claims
+
+
+async def test_revocar_playback_use_a_otro_usuario_no_afecta_a_este(
+    test_db_env: Settings, motor_app
+) -> None:
+    user_id, session_id = await _insertar_usuario_y_sesion(test_db_env)
+    otro_id, otra_sesion_id = await _insertar_usuario_y_sesion(test_db_env)
+    await _conceder(test_db_env, otro_id, Permission.PLAYBACK_USE, granted=False)
+    liveness = MediaSessionLiveness(engine=motor_app)
+
+    assert await liveness.require_alive(_claims(otro_id, otra_sesion_id)) == MediaTicketRejected(
+        SESSION_NOT_ALIVE
+    )
+    claims = _claims(user_id, session_id)
+    assert await liveness.require_alive(claims) is claims
