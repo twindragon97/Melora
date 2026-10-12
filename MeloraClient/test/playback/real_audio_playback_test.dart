@@ -1,0 +1,241 @@
+/// Pruebas de `RealAudioPlayback` (M17 P7, ADR-0018): el camino feliz, el
+/// reintento por estancamiento, y que un segundo estancamiento seguido avisa
+/// en vez de reintentar sin fin. Sin `just_audio` de por medio -- `AudioEngine`
+/// existe justamente para poder sustituirlo por un doble en pruebas unitarias
+/// (ver el docstring de `lib/playback/audio_engine.dart`).
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/media_tickets_repository.dart';
+import 'package:melora_client/data/api/media_tickets_responses.dart';
+import 'package:melora_client/playback/audio_engine.dart';
+import 'package:melora_client/playback/real_audio_playback.dart';
+
+/// Motor falso: registra cada llamada en orden (`load:<url>`, `seek:<ms>`,
+/// `play`, `pause`) para poder comprobar no solo que se llamó, sino el orden
+/// -- en particular que todo `load` va seguido de un `seek` (ADR-0018 §6).
+class _FakeAudioEngine implements AudioEngine {
+  final List<String> calls = <String>[];
+
+  @override
+  bool playing = true;
+
+  @override
+  Duration position = Duration.zero;
+
+  bool throwOnLoad = false;
+
+  @override
+  Future<void> load(String url) async {
+    if (throwOnLoad) {
+      throw Exception('fallo de carga simulado');
+    }
+    calls.add('load:$url');
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek:${position.inMilliseconds}');
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// Repositorio de tickets falso: responde con lo que el test configure, y
+/// registra qué `assetId` se pidió cada vez.
+class _FakeTicketsRepository implements MediaTicketsRepository {
+  final List<String> requestedAssetIds = <String>[];
+  MediaTicketsResult Function(String assetId)? _responder;
+
+  void respondWith({required String url}) {
+    _responder = (String assetId) => MediaTicketsSuccess(
+      MediaTicketsResponse(
+        tickets: <MediaTicketResponse>[
+          MediaTicketResponse(
+            assetId: assetId,
+            profile: kDefaultAudioTicketProfile,
+            ticket: 'ticket-$assetId',
+            url: url,
+            expiresAt: '2030-01-01T00:00:00Z',
+          ),
+        ],
+        unavailableAssetIds: const <String>[],
+      ),
+    );
+  }
+
+  void respondUnavailable() {
+    _responder = (String assetId) => const MediaTicketsSuccess(
+      MediaTicketsResponse(
+        tickets: <MediaTicketResponse>[],
+        unavailableAssetIds: <String>[],
+      ),
+    );
+  }
+
+  @override
+  Future<MediaTicketsResult> requestAudioTicket({
+    required String baseUrl,
+    required String assetId,
+    String profile = kDefaultAudioTicketProfile,
+  }) async {
+    requestedAssetIds.add(assetId);
+    return _responder!(assetId);
+  }
+}
+
+/// Planificador manual: en vez de un `Timer` real, guarda el callback del
+/// vigía y deja que el test decida cuándo "pasa" un intervalo.
+///
+/// Se declara con tipo `Function` (no `void Function()`) a propósito: el
+/// callback real devuelve `Future<void>` aunque `AudioWatchdogScheduler` lo
+/// declare como `void Function()` (el resultado se descarta en producción).
+/// Guardarlo como `Function` y llamarlo de forma dinámica deja recuperar esa
+/// `Future` real para poder esperarla en el test -- sin esto, `elapse()` no
+/// podría garantizar que el tick terminó antes de comprobar el resultado.
+class _ManualScheduler {
+  Function? _pending;
+
+  void schedule(Duration delay, Function onElapsed) {
+    _pending = onElapsed;
+  }
+
+  Future<void> elapse() async {
+    final Function? callback = _pending;
+    _pending = null;
+    final dynamic result = callback?.call();
+    if (result is Future) {
+      await result;
+    }
+  }
+}
+
+void main() {
+  late _FakeAudioEngine engine;
+  late _FakeTicketsRepository tickets;
+  late _ManualScheduler scheduler;
+  late int failedCalls;
+  late RealAudioPlayback playback;
+
+  setUp(() {
+    engine = _FakeAudioEngine();
+    tickets = _FakeTicketsRepository();
+    scheduler = _ManualScheduler();
+    failedCalls = 0;
+    playback = RealAudioPlayback(
+      engine: engine,
+      ticketsRepository: tickets,
+      onPlaybackFailed: () => failedCalls++,
+      scheduler: scheduler.schedule,
+    );
+  });
+
+  test(
+    'camino feliz: pide el ticket, carga, hace seek a cero y reproduce',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(tickets.requestedAssetIds, <String>['asset-1']);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+      ]);
+      expect(failedCalls, 0);
+    },
+  );
+
+  test(
+    'reintento por estancamiento: pide ticket de nuevo y hace seek a la posición guardada',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // Primer tick: la posición avanzó -> no hay estancamiento, se reprograma
+      // sin tocar el motor.
+      engine.position = const Duration(seconds: 5);
+      await scheduler.elapse();
+
+      // Segundo tick: la posición no avanzó desde el anterior -> estancado,
+      // se reintenta desde la posición guardada (5s), no desde cero.
+      await scheduler.elapse();
+
+      expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        // El reintento: cada `load` va seguido de su propio `seek`, nunca el
+        // de la carga anterior (ADR-0018 §6, consecuencia 1).
+        'load:http://stream.test/asset-1',
+        'seek:5000',
+        'play',
+      ]);
+      expect(failedCalls, 0);
+    },
+  );
+
+  test(
+    'un segundo estancamiento seguido avisa en vez de reintentar sin fin',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // La posición nunca avanza de 0: estancado desde el primer tick.
+      await scheduler.elapse(); // 1er estancamiento -> reintenta
+      await scheduler.elapse(); // 2do estancamiento seguido -> avisa
+
+      expect(failedCalls, 1);
+      // Solo un reintento (dos peticiones de ticket en total): el segundo
+      // estancamiento no dispara una tercera.
+      expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+    },
+  );
+
+  test(
+    'recuperarse de un estancamiento permite reintentar otra vez más tarde',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await scheduler.elapse(); // estancado en 0 -> reintenta (ticket #2)
+
+      // Tras el reintento, la posición por fin avanza: ya no está estancado,
+      // así que el próximo estancamiento debe poder reintentar de nuevo.
+      engine.position = const Duration(seconds: 1);
+      await scheduler.elapse(); // se recupera, reprograma
+
+      await scheduler
+          .elapse(); // estancado otra vez -> 2do reintento (ticket #3)
+
+      expect(tickets.requestedAssetIds, <String>[
+        'asset-1',
+        'asset-1',
+        'asset-1',
+      ]);
+      expect(failedCalls, 0);
+    },
+  );
+
+  test('sin ticket disponible: avisa y no toca el motor', () async {
+    tickets.respondUnavailable();
+
+    await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+    expect(failedCalls, 1);
+    expect(engine.calls, isEmpty);
+  });
+}

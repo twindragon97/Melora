@@ -196,6 +196,7 @@ class Track {
     required this.isExplicit,
     required this.variantKey,
     this.format,
+    this.assetId,
   });
 
   final String id;
@@ -219,6 +220,12 @@ class Track {
   final String variantKey;
   final AudioFormatInfo? format;
 
+  /// `track.audio.asset_id` (ADR-0011 §7.1): a qué asset de la pool
+  /// compartida pedir el ticket de reproducción. `null` cuando no hay bytes
+  /// a los que apuntar -- el catálogo simulado de M0 nunca lo rellena, y el
+  /// real lo manda `null` para cualquier pista que no esté `available`.
+  final String? assetId;
+
   Track copyWith({
     String? id,
     String? title,
@@ -233,6 +240,7 @@ class Track {
     bool? isExplicit,
     String? variantKey,
     AudioFormatInfo? format,
+    String? assetId,
   }) {
     return Track(
       id: id ?? this.id,
@@ -248,6 +256,7 @@ class Track {
       isExplicit: isExplicit ?? this.isExplicit,
       variantKey: variantKey ?? this.variantKey,
       format: format ?? this.format,
+      assetId: assetId ?? this.assetId,
     );
   }
 
@@ -269,7 +278,8 @@ class Track {
         other.trackNumber == trackNumber &&
         other.isExplicit == isExplicit &&
         other.variantKey == variantKey &&
-        other.format == format;
+        other.format == format &&
+        other.assetId == assetId;
   }
 
   @override
@@ -287,6 +297,7 @@ class Track {
     isExplicit,
     variantKey,
     format,
+    assetId,
   );
 
   @override

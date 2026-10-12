@@ -1,0 +1,41 @@
+/// Envoltorio de `just_audio.AudioPlayer` detrás de [AudioEngine]
+/// (ADR-0018, M17 P7).
+///
+/// Un `AudioPlayer` por instancia de esta clase, reutilizado entre pistas
+/// (`load` reemplaza la fuente en vez de crear un reproductor nuevo): dos
+/// reproductores en paralelo competirían por el mismo dispositivo de audio,
+/// y nada de M17 necesita más de una pista sonando a la vez.
+library;
+
+import 'package:just_audio/just_audio.dart';
+
+import 'audio_engine.dart';
+
+class JustAudioEngine implements AudioEngine {
+  JustAudioEngine() : _player = AudioPlayer();
+
+  final AudioPlayer _player;
+
+  @override
+  Future<void> load(String url) async {
+    await _player.setUrl(url);
+  }
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  @override
+  bool get playing => _player.playing;
+
+  @override
+  Duration get position => _player.position;
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}

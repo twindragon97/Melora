@@ -1257,6 +1257,14 @@ abstract final class AppStrings {
   static const String nothingToPlayYet =
       'Nothing here is on your server yet. Download something first.';
 
+  /// P7 (M17): el ticket de audio no llegó, o el motor no pudo cargar/
+  /// reproducir la fuente tras reintentarlo una vez. Un mensaje genérico a
+  /// propósito -- `D-37` prohíbe prometer un motivo que el cliente no
+  /// puede distinguir todavía (ticket caducado, asset retirado, corte de
+  /// red real).
+  static const String playbackFailed =
+      "Melora couldn't play this track. Try again in a moment.";
+
   // ---------------------------------------------------------------------
   // Genéricos.
   // ---------------------------------------------------------------------

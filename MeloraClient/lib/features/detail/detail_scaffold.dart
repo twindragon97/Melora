@@ -36,6 +36,7 @@ import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
+import '../../state/real_audio_playback_provider.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
@@ -678,7 +679,7 @@ void handleTrackAction(
           .requestPlay(trackId, item.availability);
       switch (outcome) {
         case PlayRequestOutcome.playing:
-          break;
+          _playRealAudioIfAvailable(ref, item);
         case PlayRequestOutcome.confirmDownload:
           _confirmDownload(context, ref, item);
         case PlayRequestOutcome.showDownloadProgress:
@@ -726,6 +727,27 @@ void handleTrackAction(
     case TrackAction.reprioritise:
       toast.show(AppStrings.downloadReprioritiseHint);
   }
+}
+
+/// Si la pista que acaba de pasar a "now playing" tiene un asset de verdad
+/// (`track.assetId`, ADR-0011 §7.1), pide su ticket y la reproduce con el
+/// decoder real (ADR-0018, M17 P7).
+///
+/// Las pistas del catálogo simulado de M0 nunca llevan `assetId`: ahí no
+/// hay bytes a los que apuntar, y la UI ya queda satisfecha con el estado
+/// simulado de `PlaybackController`, que no cambia por esto. Tampoco se
+/// toca si no hay sesión con servidor -- sin `baseUrl` no hay a quién
+/// pedirle el ticket.
+void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
+  final String? assetId = item.track.assetId;
+  if (assetId == null) {
+    return;
+  }
+  final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+  if (baseUrl == null) {
+    return;
+  }
+  ref.read(realAudioPlaybackProvider).play(baseUrl: baseUrl, assetId: assetId);
 }
 
 /// Identificar primero, y preguntar si Melora duda (M12).

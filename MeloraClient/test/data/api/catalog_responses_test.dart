@@ -306,13 +306,14 @@ void main() {
       // fallaba: dejaba esos dos a null, que §10.7 considera un valor
       // legítimo. En M13 eso habría sido una barra indeterminada y sin
       // velocidad en todas las descargas.
-      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(<String, dynamic>{
-        'progress_percent': 42.5,
-        'downloaded_bytes': 1234567,
-        'total_bytes': 2930000,
-        'speed_bytes_per_second': 180000,
-        'eta_seconds': 9,
-      });
+      final Map<String, dynamic> cuerpo =
+          _albumBodyWithProgress(<String, dynamic>{
+            'progress_percent': 42.5,
+            'downloaded_bytes': 1234567,
+            'total_bytes': 2930000,
+            'speed_bytes_per_second': 180000,
+            'eta_seconds': 9,
+          });
 
       final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
       final DownloadProgress? progreso = album.items.first.downloadProgress;
@@ -330,10 +331,9 @@ void main() {
       // modelo, el caso de arriba fallaría, pero este deja claro por qué --
       // un cuerpo con `percent` y `bytes_per_second` no es contrato válido y
       // no debe colarse como si lo fuera.
-      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(<String, dynamic>{
-        'percent': 42.5,
-        'bytes_per_second': 180000,
-      });
+      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(
+        <String, dynamic>{'percent': 42.5, 'bytes_per_second': 180000},
+      );
 
       final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
       final DownloadProgress? progreso = album.items.first.downloadProgress;
@@ -343,4 +343,62 @@ void main() {
       expect(progreso.bytesPerSecond, isNull);
     });
   });
+
+  group('TrackResponse.assetId (campo audio, ADR-0011 §7.1, P7 M17)', () {
+    test('audio: {asset_id: "..."} expone el asset', () {
+      final TrackResponse track = TrackResponse.fromJson(
+        _trackJsonWithAudio(<String, dynamic>{'asset_id': 'asset-42'}),
+      );
+      expect(track.assetId, 'asset-42');
+    });
+
+    test('audio: null -> assetId null, sin lanzar', () {
+      final TrackResponse track = TrackResponse.fromJson(
+        _trackJsonWithAudio(null),
+      );
+      expect(track.assetId, isNull);
+    });
+
+    test('audio ausente del todo -> assetId null, sin lanzar', () {
+      final TrackResponse track = TrackResponse.fromJson(
+        _trackJsonWithAudio(null, includeKey: false),
+      );
+      expect(track.assetId, isNull);
+    });
+
+    test('audio con forma malformada (no es un objeto) -> assetId null', () {
+      final TrackResponse track = TrackResponse.fromJson(
+        _trackJsonWithAudio('no-es-un-objeto'),
+      );
+      expect(track.assetId, isNull);
+    });
+
+    test('audio sin asset_id de texto -> assetId null, sin lanzar', () {
+      final TrackResponse track = TrackResponse.fromJson(
+        _trackJsonWithAudio(<String, dynamic>{'asset_id': 42}),
+      );
+      expect(track.assetId, isNull);
+    });
+  });
+}
+
+/// El `track` suelto de `_fullAlbumDetailJson()`, con el campo `audio` que
+/// esa fixture no trae (es anterior a P7) puesto a mano. `includeKey: false`
+/// simula el servidor que ni siquiera manda la clave.
+Map<String, dynamic> _trackJsonWithAudio(
+  Object? audio, {
+  bool includeKey = true,
+}) {
+  final Map<String, dynamic> cuerpo = _fullAlbumDetailJson();
+  final Map<String, dynamic> item =
+      (cuerpo['items'] as List<dynamic>).first as Map<String, dynamic>;
+  final Map<String, dynamic> track = Map<String, dynamic>.from(
+    item['track'] as Map<String, dynamic>,
+  );
+  if (includeKey) {
+    track['audio'] = audio;
+  } else {
+    track.remove('audio');
+  }
+  return track;
 }
