@@ -32,9 +32,14 @@
 **Residuo que R-C4 deja abierto, y conviene que no se pierda:** si alguien
 cambiara `acquisition.preferred_source_format` más adelante, §4.4.1 dice que la
 pool **no** se reescribe, así que podría volverse mixta — y sin R-C4 nada
-detectaría una incompatibilidad. Hoy no es un riesgo real (la pool está vacía y
-el valor de fábrica es `aac`), pero es la condición que habría que revisar
-antes de cambiar ese ajuste.
+detectaría una incompatibilidad. Hoy no es un riesgo real, y por un motivo más
+bruto que el ajuste: **la pool está vacía** (se limpió para las pruebas de M13)
+y **el ajuste todavía no existe en el código** — ADR-0008 fija `aac` como valor
+de fábrica, pero lo que el worker pide hoy es `bestaudio` a secas (medido el
+2026-10-12, y es trabajo pendiente anotado en D-70bis). Mientras siga así, el
+formato de la pool lo decide lo que ofrezca la fuente, no una configuración que
+alguien pueda cambiar. La condición a revisar nace el día que ese ajuste exista
+de verdad.
 
 ## 2. Trabajo previo: cerrar dos costuras del contrato — **HECHO (2026-10-12)**
 
