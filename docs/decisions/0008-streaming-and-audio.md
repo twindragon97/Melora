@@ -100,6 +100,22 @@ Esto no elimina el mecanismo de transcodificación: D-39 lo exige y la calidad i
 
 Este ADR no elige el plugin de audio de Flutter —es una decisión del cliente, y debe confirmarla `flutter-client-engineer` con pruebas en dispositivo—, pero **sí fija el contrato que el cliente debe cumplir**, porque de él depende toda la política de transcodificación del servidor:
 
+> **Resuelto el 2026-10-12 por ADR-0018, con las pruebas en dispositivo que
+> este párrafo exigía.** Windows usa `just_audio` + `just_audio_media_kit`
+> (libmpv); Android usa `just_audio` con ExoPlayer.
+>
+> **R-C1 queda rebajado.** La tabla de abajo exige decodificar Opus en WebM
+> *y* AAC-LC en M4A. Con la pool en AAC-LC (D-70, implementado y medido el
+> 2026-10-12) basta AAC-LC, y eso **amplió** los motores viables: el veto de
+> más abajo a «no Media Foundation a secas» venía de Opus/WebM, así que dejó de
+> aplicar por su propio motivo. Medido: Media Foundation **sí** decodifica
+> nuestro AAC-LC y hace seek.
+>
+> Lo que decidió entonces no fue el códec sino **cómo falla cada motor**: ante
+> un corte de red, Media Foundation se queda parado sin emitir error y sin
+> recuperarse, lo que incumple R-C3 salvo que la app lo supla. Los detalles,
+> la licencia LGPL del binario y lo que quedó sin medir están en ADR-0018.
+
 | Requisito | Android | Windows |
 |---|---|---|
 | **R-C1** | El motor de reproducción debe decodificar **Opus en WebM** y **AAC-LC en M4A** sin depender de componentes opcionales del sistema | Igual |

@@ -92,3 +92,10 @@ CLAUDE.local.md
 # empotrarlo mezclaría código GPL de terceros en el historial de un proyecto
 # cuya licencia sigue sin decidir (ADR-0013, D-61/D-80). Se mantiene en disco.
 downtify/
+
+# === Spike desechable del motor de audio (M17 P5) ===
+# App Flutter aparte, de usar y tirar, cuyas conclusiones viven en ADR-0018.
+# No se versiona por dos motivos: sus `build/` pesan decenas de MB, y llevan
+# compilado dentro el MediaTicket con el que se midió -- una credencial que no
+# debe poder entrar en el historial por un `git add -A` distraido.
+MeloraClient/spike_audio/
