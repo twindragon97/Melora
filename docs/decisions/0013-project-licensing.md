@@ -133,6 +133,38 @@ Tensión real, que este ADR **registra sin resolver**:
 4. Política de contribuciones: *inbound = outbound* por defecto, con **DCO** o CLA si el owner quiere conservar la opción de relicenciar más adelante (D-51 deja abierto el escenario comercial; sin CLA, esa puerta se cierra en cuanto haya contribuyentes externos).
 5. Fichero de avisos de terceros (`THIRD-PARTY-LICENSES` / `NOTICE`) y manifiesto de dependencias con licencias, generado en CI.
 6. Verificar la licencia efectiva del **motor de audio de escritorio** de ADR-0008 y del **driver de PostgreSQL** antes de congelar la elección.
+
+> **Punto 6, mitad resuelta el 2026-10-12 (ADR-0018).** El motor de audio de
+> escritorio ya está elegido —`media_kit`/libmpv en Windows— y su licencia
+> efectiva **está medida sobre el binario que se distribuye**, no deducida del
+> paquete:
+>
+> ```
+> mpv v0.36.0-403-g652a1dd907   -Dgpl=false                        → LGPLv2.1+
+> FFmpeg 6.0 (Lavf 60.3.100)    --disable-gpl --disable-nonfree
+>                               --enable-version3                   → LGPLv3
+> ```
+>
+> Importaba medirlo porque **el paquete de Dart es MIT y eso engaña**: lo que
+> se distribuye es un libmpv precompilado que se descarga al compilar, y mpv
+> es **GPL** salvo que se construya con banderas LGPL. Si hubiera sido una
+> build GPL, habría arrastrado a todo el cliente distribuido.
+>
+> **Consecuencia para el punto 5, que deja de ser genérica:** LGPL obliga a
+> incluir sus avisos y a permitir sustituir la biblioteca. El enlace ya es
+> dinámico (es un DLL, se cumple solo), pero **el fichero de avisos de
+> terceros no existe todavía**. Eso **bloquea distribuir**, no desarrollar.
+>
+> **La otra mitad del punto 6, también medida el 2026-10-12:** el driver de
+> PostgreSQL, `asyncpg` 0.31.0, es **Apache-2.0** (leído del fichero de
+> licencia del paquete instalado). No impone condiciones sobre la licencia de
+> Melora; sólo conservar avisos, que es lo que pide el punto 5. **Con esto el
+> punto 6 queda cerrado.**
+>
+> De paso quedan medidos los demás pilares del servidor: `sqlalchemy`,
+> `fastapi` y `alembic` son **MIT**. `uvicorn` **no** se pudo identificar con
+> certeza desde su fichero local, así que **no se afirma aquí**: lo resolverá
+> el manifiesto del punto 5, que es trabajo de CI y no de una lectura a mano.
 7. Aviso explícito sobre contenido de terceros y términos de Last.fm, Spotify y YouTube.
 8. Nombre y marca "Melora" se tratan **aparte** del código: ninguna de las cuatro licencias concede derechos de marca (Apache-2.0 lo dice expresamente en §6).
 
