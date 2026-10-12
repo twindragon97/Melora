@@ -2295,3 +2295,43 @@ ventana: el ADR eligió 6 h por un motivo concreto —que una pista larga con
 pausas y reintentos de `Range` no se quede sin autorización a mitad— así que
 cambiarlo estropearía algo que funciona para mitigar a medias otra cosa, y la
 ventana seguiría existiendo.
+
+### D-122 · Quién manda sobre la animación de «esto está sonando» (decidida el 2026-10-12)
+
+**De dónde sale.** El owner probó M17 y reportó que, al tocar Play, *«la
+pequeña animación que está sobre la carátula no se mueve, como si el audio
+estuviera pausado o no iniciara»*.
+
+**La causa, medida:** ese indicador tiene **dos mitades con dos fuentes
+distintas**, y sólo una era correcta.
+
+| mitad | de dónde sale | resultado |
+|---|---|---|
+| el velo oscuro sobre la carátula | `item.track.id == playback.currentTrackId`, **local** | aparecía bien |
+| las barras del ecualizador | `item.playbackState == playing`, **del wire** | congeladas |
+
+Para el catálogo simulado de M0 las dos funcionan, porque
+`catalog_controller.dart:181` **calcula** `playbackState` en vivo a partir del
+reproductor local. Para el catálogo del servidor,
+`server_catalog_controller.dart:193` lo copia **tal cual del JSON**: es una
+foto fija del momento en que se cargó o se sondeó el álbum.
+
+**Y el servidor no puede saberlo.** En v1 el cliente **no informa** al servidor
+de lo que está reproduciendo: no existe ese canal. Así que ese campo nunca
+pasará a `playing` por haber pulsado Play en este dispositivo, y una animación
+que lo espere se queda quieta para siempre.
+
+**Decisión: para la animación de reproducción local, el autoritativo es el
+cliente.** `isPlaying` se deriva del reproductor local, igual que ya se derivaba
+`nowPlaying`, de modo que las dos mitades del mismo indicador tengan la misma
+fuente. Que discreparan es el defecto.
+
+**Lo que esto NO hace:** no quita `playback_state` del contrato ni lo declara
+inútil. Es la vista del **servidor**, y tendrá sentido cuando haya un canal de
+tiempo real (M19) o estado entre dispositivos. Lo que se corrige es usarlo para
+pintar lo que está sonando **aquí y ahora**, que es lo único que el servidor no
+puede saber.
+
+**Residuo:** el día que exista ese canal, hay que decidir qué gana si las dos
+fuentes discrepan. Hoy no pueden discrepar de forma observable, porque una de
+las dos no se actualiza nunca.
