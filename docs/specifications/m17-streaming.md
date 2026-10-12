@@ -85,7 +85,7 @@ worktrees sigan rotos en esta máquina.
 | ~~P5~~ | ~~Spike de motor de audio medido~~ | `flutter-client-engineer` | **Hecho el 2026-10-12.** Las dos rutas medidas en las dos plataformas; informe en ADR-0018 §3 |
 | ~~P6~~ | ~~ADR del motor elegido~~ | yo (Opus) | **Hecho el 2026-10-12**: ADR-0018. media_kit en Windows, ExoPlayer en Android. Licencia del binario medida: LGPL |
 | ~~P7~~ | ~~Camino de reproducción mínima en el cliente~~ | `flutter-client-engineer` | **Hecha el 2026-10-12.** 733 pruebas, analyze limpio. Incluye el límite de tiempo de ADR-0018 §6.1 |
-| P8 | Revisión y auditoría de seguridad | `code-reviewer`, `security-auditor` | Read-only |
+| ~~P8~~ | ~~Revisión y auditoría de seguridad~~ | `code-reviewer`, `security-auditor` | **Hecha el 2026-10-12.** Revisión: un defecto (`Range` gigante → 500), arreglado. Auditoría: PASS, con H1 estructural arreglado y tres nits cerrados |
 
 ## 4. El motor de audio se elige midiendo, no leyendo
 
