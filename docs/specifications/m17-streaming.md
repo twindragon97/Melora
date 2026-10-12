@@ -1,0 +1,117 @@
+# M17 — Streaming y reproducción mínima
+
+> Estado: **plan**, escrito el 2026-10-12 tras cerrar el Discovery de alcance.
+> Decisiones que lo fijan: **D-119** (el corte), **D-120** (T2 fuera), **D-70**
+> (la pool es AAC/M4A), **D-70bis** (conversión en ingesta, no aquí).
+> Depende de: ADR-0006 §9 (MediaTicket), ADR-0008 §3 y §5 (requisitos de
+> cliente, endpoint y `Range`), ADR-0011 §7 (forma de la referencia).
+
+## 1. Qué entra y qué no
+
+**Entra:**
+
+- `MediaTicket` con `res=audio`: emisión, verificación y ligadura a la sesión.
+- `GET …/media/audio/{asset_id}`: `Range`, `206`, `416`, `HEAD`, `ETag` fuerte,
+  `Accept-Ranges`, las cabeceras `X-Melora-*` y `Cache-Control: private`.
+- Una referencia de audio en el contrato, para que el cliente sepa qué pedir.
+- **Reproducción mínima en el cliente**: que una pista descargada **suene**,
+  con el decoder real, en Android y en Windows. Sin UI de player.
+- El **gate de códecs en dispositivo real**, que es lo que cierra M17.
+
+**No entra, y está decidido, no olvidado:**
+
+| Fuera | Por qué | Dónde va |
+|---|---|---|
+| T2 (re-codificar), su caché, su ffmpeg | D-120: su único disparador vivo es la preferencia de D-72, que no existe en el código | Con D-72 |
+| Reglas 3 y 4 de ADR-0008 §5.1 | Son las ramas de T2; quedan inalcanzables | Con D-72 |
+| **R-C4** (capacidades declaradas en la sesión) | Existe para alimentar la decisión de §5.1, y sin T2 la regla 1 gana siempre. Implementarlo ahora es una columna nueva en `session` que **nada lee** | Con D-72 |
+| Cola, seek de usuario, miniplayer, controles de sistema, buffering, resume | D-119 los redefine como la *experiencia* | M18 |
+| Elección de calidad | Es D-72 | Con D-72 |
+| HLS/DASH | ADR-0008 §5.2 lo descarta para v1 con motivo | — |
+
+**Residuo que R-C4 deja abierto, y conviene que no se pierda:** si alguien
+cambiara `acquisition.preferred_source_format` más adelante, §4.4.1 dice que la
+pool **no** se reescribe, así que podría volverse mixta — y sin R-C4 nada
+detectaría una incompatibilidad. Hoy no es un riesgo real (la pool está vacía y
+el valor de fábrica es `aac`), pero es la condición que habría que revisar
+antes de cambiar ese ajuste.
+
+## 2. Trabajo previo: cerrar dos costuras del contrato
+
+Esto va **antes** de escribir código, porque es precisamente el defecto que
+costó M13 (el prefijo `/api/v1` ausente en tres rutas de
+`downloads_repository.dart`).
+
+- **C1 · La ruta y el nombre del parámetro no coinciden entre ADR.**
+  ADR-0008 §5.2 escribe `GET /media/audio/{asset_id}?prf={perfil}&t={ticket}`;
+  ADR-0011 §7 escribe `GET /api/v1/media/audio/{asset_id}` y su ejemplo de
+  artwork usa `?ticket=`. Hay que **elegir una grafía** y corregir el ADR que
+  no la use. ADR-0011 es el contrato, así que manda él: prefijo `/api/v1` y
+  `?ticket=`.
+- **C2 · La forma de la referencia de audio no está especificada.** ADR-0011
+  §7 muestra la de artwork y para audio sólo da la ruta; su cierre dice que
+  «aquí sólo se fija la forma de la referencia», y no la fija. Hay que decidir
+  si cada fila disponible lleva `audio: {asset_id, …}` o si el cliente obtiene
+  la referencia aparte. Criterio: el propio ADR ya avisa de que
+  `TrackListItem` engorda, y emitir un ticket de 6 h por fila en una lista de
+  200 pistas firma 199 tickets que nadie usará. Apunta a llevar `asset_id` en
+  la fila y emitir el ticket por `POST /api/v1/media/tickets` al ir a
+  reproducir.
+
+Las dos se resuelven con una anotación en los ADR, no con código.
+
+## 3. Piezas, una por encargo
+
+El reparto respeta `agent-boundaries.md`: una pieza por encargo, informe como
+primera obligación, y los agentes de código **en secuencia** mientras los
+worktrees sigan rotos en esta máquina.
+
+| # | Pieza | Agente | Notas |
+|---|---|---|---|
+| P0 | Cerrar C1 y C2 en los ADR | yo (Opus) | Sin código |
+| P1 | `MediaTicket` `res=audio`: emitir, verificar, ligar a `sid`, TTL 6 h + **pruebas unitarias** | `server-engineer` | `k_media` **ya existe** en `platform/keyring.py:95`; no hay que derivar nada nuevo |
+| P2 | `POST /api/v1/media/tickets` y la referencia de audio en la fila | `server-engineer` | Depende de P0 y P1 |
+| P3 | El endpoint de bytes: `Range`, `206`, `416`, `HEAD`, `ETag`, `X-Melora-*` + **pruebas unitarias** | `server-engineer` | La tabla de ADR-0008 §5.2 es la especificación, literal |
+| P4 | Pruebas de **integración**: seek real, rango no satisfacible, ticket caducado, ticket de otro usuario, ticket de otro asset, cierre de sesión cortando la reproducción | `test-verifier` | Pieza aparte por regla medida: sembrar la BD cuesta media docena de turnos |
+| P5 | **Spike de motor de audio medido**, Windows y Android | `flutter-client-engineer` | Ver §4. Entrega medición, no código de producto |
+| P6 | ADR del motor elegido | yo (Opus) | Dependencia mayor → ADR obligatorio (`architecture.md`) |
+| P7 | Camino de reproducción mínima en el cliente | `flutter-client-engineer` | Después de P6 |
+| P8 | Revisión y auditoría de seguridad | `code-reviewer`, `security-auditor` | Read-only |
+
+## 4. El motor de audio se elige midiendo, no leyendo
+
+ADR-0008 §3 **no elige** el plugin y exige que lo confirme
+`flutter-client-engineer` con pruebas en dispositivo. Buscado el 2026-10-12:
+**ninguna fuente verifica AAC/M4A por `Range` en Windows** para ninguno de los
+candidatos. Así que se mide.
+
+Lo que D-70 cambia, y es lo que hace esto una decisión abierta otra vez: §3
+marcaba «**no** Media Foundation a secas» y ese veto venía de **Opus/WebM**,
+que es lo que aporta el paquete opcional Web Media Extensions (el «riesgo más
+alto de este ADR», §2.2). Con la pool en **AAC-LC**, Media Foundation lo
+decodifica nativamente y el veto pierde su motivo.
+
+Dos rutas a medir, no a razonar:
+
+1. `just_audio` + `just_audio_media_kit` — decodificadores **propios**
+   (libmpv/ffmpeg): no depende de componentes opcionales del sistema, a cambio
+   de binario más grande.
+2. `just_audio` + un backend de **Media Foundation / WinRT** — más ligero,
+   depende de los códecs del sistema, que para AAC-LC **son nativos**.
+
+**Criterio de aceptación del spike**, y sólo esto: reproducir un M4A/AAC-LC de
+la pool servido por nuestro endpoint, por HTTP con `Range`, en Windows y en
+Android, y comprobar **R-C2** (seek por byte-offset) y **R-C3** (reintento de
+rango tras corte de red sin reiniciar la pista). **R-C1 se reduce**: con la
+pool uniforme, ya no hace falta exigir Opus en WebM — y la pool está vacía, así
+que no hay legado que lo obligue. Eso **amplía** los motores viables y hay que
+anotarlo en el ADR.
+
+## 5. Lo que cierra M17
+
+- El **gate de códecs en dispositivo real** (`implementation-plan.md:419`),
+  cumplible por fin gracias a D-119.
+- Paquete de prueba del owner con comportamiento **audible**, no cabeceras
+  HTTP: ése fue el motivo del corte.
+- Revisión y auditoría de seguridad: el endpoint sirve bytes autorizados y el
+  ticket viaja en la URL, así que entra de lleno en `security.md`.
