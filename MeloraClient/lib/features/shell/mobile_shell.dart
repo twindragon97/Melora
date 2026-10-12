@@ -275,7 +275,12 @@ class _MiniPlayer extends ConsumerWidget {
     final CatalogController catalog = ref.read(
       catalogControllerProvider.notifier,
     );
-    final Track? track = catalog.trackById(trackId);
+    // El estado de reproducción ya trae la pista que suena cuando quien la
+    // puso a sonar la tenía a mano (`playTrack(..., track: ...)`); solo si
+    // nadie se la dio (llamadas antiguas, caminos de mocks) se cae al
+    // catálogo simulado de M0. Antes se buscaba *solo* ahí, y una pista del
+    // servidor nunca está: el mini-player desaparecía en vez de dibujarse.
+    final Track? track = playback.track ?? catalog.trackById(trackId);
     if (track == null) {
       return const SizedBox.shrink();
     }

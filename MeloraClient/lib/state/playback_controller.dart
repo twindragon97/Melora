@@ -66,6 +66,7 @@ final Provider<PlaybackScheduler> playbackSchedulerProvider =
 class PlaybackSessionState {
   const PlaybackSessionState({
     this.currentTrackId,
+    this.track,
     required this.playbackState,
     required this.position,
     required this.duration,
@@ -80,6 +81,7 @@ class PlaybackSessionState {
   /// Estado inicial: nada reproduciéndose.
   const PlaybackSessionState.initial()
     : currentTrackId = null,
+      track = null,
       playbackState = PlaybackState.idle,
       position = Duration.zero,
       duration = Duration.zero,
@@ -91,6 +93,15 @@ class PlaybackSessionState {
       playingFromRouteTarget = null;
 
   final String? currentTrackId;
+
+  /// Pista que suena ahora, si quien llamó a `playTrack` la tenía a mano.
+  /// Existe para que la UI (el mini-player, sobre todo) no dependa de
+  /// volver a encontrar la pista en el catálogo simulado de M0: una pista
+  /// que viene del servidor nunca está ahí, y además esto sigue funcionando
+  /// después de navegar fuera de la pantalla que la cargó. `null` cuando
+  /// nadie la pasó; en ese caso la UI cae al catálogo simulado, igual que
+  /// antes.
+  final Track? track;
   final PlaybackState playbackState;
   final Duration position;
   final Duration duration;
@@ -107,7 +118,7 @@ class PlaybackSessionState {
 
   /// Copia con reemplazo parcial de los campos que cambian en su sitio
   /// (posición, estado, shuffle, repeat, volumen, mute). `currentTrackId`,
-  /// `playingFromLabel` y `playingFromRouteTarget` solo cambian
+  /// `track`, `playingFromLabel` y `playingFromRouteTarget` solo cambian
   /// construyendo un [PlaybackSessionState] nuevo directamente (mismo
   /// convenio que `SessionState` en `session_controller.dart`), porque son
   /// nulos y `copyWith` con `??` no puede limpiarlos.
@@ -122,6 +133,7 @@ class PlaybackSessionState {
   }) {
     return PlaybackSessionState(
       currentTrackId: currentTrackId,
+      track: track,
       playbackState: playbackState ?? this.playbackState,
       position: position ?? this.position,
       duration: duration ?? this.duration,
@@ -141,6 +153,7 @@ class PlaybackSessionState {
     }
     return other is PlaybackSessionState &&
         other.currentTrackId == currentTrackId &&
+        other.track == track &&
         other.playbackState == playbackState &&
         other.position == position &&
         other.duration == duration &&
@@ -155,6 +168,7 @@ class PlaybackSessionState {
   @override
   int get hashCode => Object.hash(
     currentTrackId,
+    track,
     playbackState,
     position,
     duration,
@@ -187,14 +201,29 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Reproduce [trackId] directamente. No toca la cola en absoluto: si
   /// [trackId] no pertenece a la cola actual, la cola no se reinicia ni se
   /// reordena, solo cambia lo que suena.
-  void playTrack(String trackId, {String? fromLabel, String? fromRouteTarget}) {
-    final Track? track = ref
-        .read(catalogControllerProvider.notifier)
-        .trackById(trackId);
-    final Duration duration = track?.duration ?? Duration.zero;
+  ///
+  /// [track], si se da, es la pista que ya tiene a mano quien llama (por
+  /// ejemplo, `item.track` de una fila de `DetailScaffold`): se guarda tal
+  /// cual en el estado para que la UI (el mini-player, sobre todo) no tenga
+  /// que volver a buscarla en el catálogo simulado de M0, donde una pista
+  /// del servidor nunca está. Si no se da, el estado se queda sin `track` y
+  /// quien lo lea decide su propio respaldo -- la duración, en cambio, sigue
+  /// intentando resolverse de ese catálogo igual que antes, porque no tiene
+  /// otra fuente cuando nadie da la pista.
+  void playTrack(
+    String trackId, {
+    Track? track,
+    String? fromLabel,
+    String? fromRouteTarget,
+  }) {
+    final Duration duration =
+        track?.duration ??
+        ref.read(catalogControllerProvider.notifier).trackById(trackId)?.duration ??
+        Duration.zero;
 
     state = PlaybackSessionState(
       currentTrackId: trackId,
+      track: track,
       playbackState: PlaybackState.playing,
       position: Duration.zero,
       duration: duration,
@@ -225,11 +254,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// usuario a verla, nunca crear una segunda.
   PlayRequestOutcome requestPlay(
     String trackId,
-    Availability projectedAvailability,
-  ) {
+    Availability projectedAvailability, {
+    Track? track,
+  }) {
     switch (projectedAvailability) {
       case Availability.available:
-        playTrack(trackId);
+        playTrack(trackId, track: track);
         return PlayRequestOutcome.playing;
       case Availability.notAvailable:
         return PlayRequestOutcome.confirmDownload;
@@ -348,6 +378,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     _generation++;
     state = PlaybackSessionState(
       currentTrackId: null,
+      track: null,
       playbackState: PlaybackState.idle,
       position: Duration.zero,
       duration: Duration.zero,

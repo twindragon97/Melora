@@ -65,6 +65,37 @@ void main() {
       expect(state().playbackState, PlaybackState.playing);
     });
 
+    test(
+      'available con una Track explícita la guarda en el estado, sin '
+      'buscarla en el catálogo simulado',
+      () {
+        const Track serverTrack = Track(
+          id: 'server-track-not-in-mock-catalog',
+          title: 'Server Only Song',
+          artistId: 'artist-x',
+          artistName: 'Artist X',
+          albumId: 'album-x',
+          albumName: 'Album X',
+          duration: Duration(minutes: 3),
+          artworkId: 'server-track-not-in-mock-catalog',
+          isLiked: false,
+          trackNumber: 1,
+          isExplicit: false,
+          variantKey: 'lossless',
+        );
+
+        final PlayRequestOutcome outcome = controller().requestPlay(
+          serverTrack.id,
+          Availability.available,
+          track: serverTrack,
+        );
+
+        expect(outcome, PlayRequestOutcome.playing);
+        expect(state().track, serverTrack);
+        expect(state().duration, const Duration(minutes: 3));
+      },
+    );
+
     test('notAvailable no reproduce y pide confirmar descarga', () {
       final PlayRequestOutcome outcome = controller().requestPlay(
         'track-thunder',
@@ -185,6 +216,55 @@ void main() {
     expect(after.currentIndex, before.currentIndex);
     expect(after.playingFromLabel, before.playingFromLabel);
     expect(state().currentTrackId, 'track-all-dead-all-dead');
+  });
+
+  group('Track en PlaybackSessionState', () {
+    const Track serverTrack = Track(
+      id: 'server-track-not-in-mock-catalog',
+      title: 'Server Only Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-not-in-mock-catalog',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+    );
+
+    test(
+      'playTrack con una Track que no está en el catálogo simulado la '
+      'guarda igual, y la duración sale de ella, no de cero',
+      () {
+        controller().playTrack(serverTrack.id, track: serverTrack);
+
+        expect(state().track, serverTrack);
+        expect(state().duration, const Duration(minutes: 3));
+      },
+    );
+
+    test(
+      'playTrack sin Track deja el estado sin ella, pero la duración se '
+      'sigue resolviendo del catálogo simulado (compatibilidad hacia atrás)',
+      () {
+        controller().playTrack('track-back-in-black');
+
+        expect(state().track, isNull);
+        expect(state().currentTrackId, 'track-back-in-black');
+        expect(state().duration, greaterThan(Duration.zero));
+      },
+    );
+
+    test('stop() limpia la Track guardada', () {
+      controller().playTrack(serverTrack.id, track: serverTrack);
+      expect(state().track, serverTrack);
+
+      controller().stop();
+
+      expect(state().track, isNull);
+    });
   });
 
   test('una pista fuera del catálogo no programa ticks', () {

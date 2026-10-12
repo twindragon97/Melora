@@ -630,8 +630,22 @@ void playList(WidgetRef ref, TrackList list) {
   final PlaybackController playback = ref.read(
     playbackControllerProvider.notifier,
   );
+  final String nowPlayingTrackId = ref
+      .read(queueControllerProvider.notifier)
+      .nowPlayingTrackId!;
+  // La cola pudo barajarse: se busca por id en vez de asumir
+  // `playableIds.first`, para llevarse la `Track` de verdad de quien quedó
+  // primera.
+  Track? nowPlayingTrack;
+  for (final TrackListItem item in list.items) {
+    if (item.track.id == nowPlayingTrackId) {
+      nowPlayingTrack = item.track;
+      break;
+    }
+  }
   playback.playTrack(
-    ref.read(queueControllerProvider.notifier).nowPlayingTrackId!,
+    nowPlayingTrackId,
+    track: nowPlayingTrack,
     fromLabel: list.title,
     fromRouteTarget: _routeTargetFor(list),
   );
@@ -676,7 +690,7 @@ void handleTrackAction(
     case TrackAction.play:
       final PlayRequestOutcome outcome = ref
           .read(playbackControllerProvider.notifier)
-          .requestPlay(trackId, item.availability);
+          .requestPlay(trackId, item.availability, track: item.track);
       switch (outcome) {
         case PlayRequestOutcome.playing:
           _playRealAudioIfAvailable(ref, item);
