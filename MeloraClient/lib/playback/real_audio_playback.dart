@@ -170,10 +170,28 @@ class RealAudioPlayback {
         .requestAudioTicket(baseUrl: baseUrl, assetId: assetId);
     switch (result) {
       case MediaTicketsSuccess(:final response):
-        return response.ticketFor(assetId)?.url;
+        final String? ticketUrl = response.ticketFor(assetId)?.url;
+        if (ticketUrl == null) {
+          return null;
+        }
+        return _resolveTicketUrl(baseUrl: baseUrl, ticketUrl: ticketUrl);
       case MediaTicketsFailure():
         return null;
     }
+  }
+
+  /// El ticket trae una ruta relativa (ADR-0011 §7: el servidor no asume
+  /// a través de qué host se le llega), así que hay que anclarla contra el
+  /// `baseUrl` de la sesión antes de dársela al motor -- `load()` con una
+  /// ruta sin esquema ni host nunca emite una petición de red, falla en
+  /// silencio del lado del cliente.
+  ///
+  /// `Uri.resolve` en vez de concatenar cadenas: así sobrevive a si
+  /// `baseUrl` trae barra final o no, y no toca la query del ticket (que
+  /// lleva la firma) -- concatenar a mano exigiría recodificarla a mano y
+  /// se arriesga a invalidarla.
+  String _resolveTicketUrl({required String baseUrl, required String ticketUrl}) {
+    return Uri.parse(baseUrl).resolve(ticketUrl).toString();
   }
 
   void _scheduleWatchdog(int generation) {

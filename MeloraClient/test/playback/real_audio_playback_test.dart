@@ -276,6 +276,81 @@ void main() {
   );
 
   test(
+    'el ticket trae una ruta relativa: el motor recibe la URL absoluta, anclada al baseUrl',
+    () async {
+      tickets.respondWith(
+        url: '/api/v1/media/audio/asset-1?prf=original&ticket=abc',
+      );
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(engine.calls, isNotEmpty);
+      final String loadedUrl = engine.calls.first.substring('load:'.length);
+      expect(loadedUrl, startsWith('http://'));
+      expect(loadedUrl, contains('melora.test'));
+      expect(
+        loadedUrl,
+        'http://melora.test/api/v1/media/audio/asset-1?prf=original&ticket=abc',
+      );
+    },
+  );
+
+  test(
+    'baseUrl con barra final y sin ella anclan la misma URL absoluta',
+    () async {
+      tickets.respondWith(
+        url: '/api/v1/media/audio/asset-1?prf=original&ticket=abc',
+      );
+      await playback.play(baseUrl: 'http://melora.test/', assetId: 'asset-1');
+      final String withTrailingSlash = engine.calls.first;
+
+      engine = _FakeAudioEngine();
+      tickets = _FakeTicketsRepository();
+      tickets.respondWith(
+        url: '/api/v1/media/audio/asset-1?prf=original&ticket=abc',
+      );
+      playback = RealAudioPlayback(
+        engine: engine,
+        ticketsRepository: tickets,
+        onPlaybackFailed: () => failedCalls++,
+        scheduler: scheduler.schedule,
+      );
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      final String withoutTrailingSlash = engine.calls.first;
+
+      expect(withTrailingSlash, withoutTrailingSlash);
+    },
+  );
+
+  test(
+    'la query del ticket llega intacta: ni prf ni ticket se recodifican',
+    () async {
+      const String ticketValue = 'eyJhbGci.OiJIUzI1-NiJ9_abc-DEF_123';
+      tickets.respondWith(
+        url: '/api/v1/media/audio/asset-1?prf=original&ticket=$ticketValue',
+      );
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      final String loadedUrl = engine.calls.first.substring('load:'.length);
+      final Uri parsed = Uri.parse(loadedUrl);
+      expect(parsed.queryParameters['prf'], 'original');
+      expect(parsed.queryParameters['ticket'], ticketValue);
+    },
+  );
+
+  test(
+    'si el ticket ya trae una URL absoluta, se respeta tal cual',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(engine.calls.first, 'load:http://stream.test/asset-1');
+    },
+  );
+
+  test(
     'una carga que termina dentro del límite no avisa, ni cuando el vigía corre después',
     () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
