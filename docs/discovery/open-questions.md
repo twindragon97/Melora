@@ -686,6 +686,33 @@ canciones imposibles de tener.
 **Residuo abierto:** medir cada cuánto ocurre de verdad. El supuesto que
 sostiene la decisión es «es raro»; si resultara frecuente, hay que revisarla.
 **Pendiente de implementar:** `acquisition.preferred_source_format` **existe
+
+**Cómo convertir, para que no se invente al implementarlo (2026-10-12).** El
+owner preguntó si hay alguna técnica para no dañar mucho el audio. Investigado:
+**no existe atajo** —decodificar a PCM y volver a codificar *es* la
+transcodificación—, pero sí tres medidas que reducen el daño, y la primera es
+la que cuenta:
+
+1. **Codificar por encima del bitrate de origen.** El daño de segunda
+   generación viene sobre todo de recomprimir al mismo o menor bitrate. De un
+   Opus de ~130k se codifica AAC a **192 kbps**, no a 130. Subir el bitrate
+   **no recupera** lo que el primer códec tiró, pero limita lo que tira el
+   segundo. Hydrogenaudio documenta el caso contrario (256→128: «deterioro muy
+   significativo» frente a 128 desde el original).
+2. **Un solo paso**: decodificar una vez, codificar una vez. Nada de encadenar.
+3. **Sin remuestrear**: Opus es siempre 48 kHz y el AAC se escribe también a
+   48 kHz. (El AAC nativo de la fuente es 44,1 kHz; esa diferencia es inocua y
+   esperable en los ficheros convertidos.)
+
+**Codificador: el nativo de ffmpeg**, y no por preferencia sino por lo que hay:
+la imagen del worker trae ffmpeg 7.1.5 con `aac` y **sin `libfdk_aac`**
+(medido el 2026-10-12; las builds de Debian no lo incluyen por licencia). Da
+igual para este caso: FDK es claramente mejor **por debajo de 128k**, y a
+**192k el nativo es competitivo** — justo el punto donde esta receta trabaja.
+
+**Consecuencia aceptada:** el fichero convertido pesa más que el AAC nativo que
+se habría descargado (192k frente a ~130k). Se gasta bitrate para comprar
+calidad en una pista que ya es de segunda generación, y sólo en el caso raro.
 sólo en el ADR**, no en el código. Hoy se pide `bestaudio` y que todo saliera
 en Opus era consecuencia de lo que ofrece la fuente, no una decisión. Entra en
 M17 o antes.
