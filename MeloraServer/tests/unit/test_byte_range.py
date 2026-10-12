@@ -72,6 +72,15 @@ def test_cualquier_rango_sobre_un_fichero_vacio_es_416() -> None:
         "bytes=-",
         "bytes=99-0",  # último < primero: sintaxis inválida
         "0-99",
+        f"bytes={'9' * 20}-0",  # `first` con más de 19 dígitos
+        f"bytes=0-{'9' * 20}",  # `last` con más de 19 dígitos
+        f"bytes=-{'9' * 20}",  # sufijo `bytes=-N` con más de 19 dígitos
+        # El caso medido que motivó el límite: 5000 dígitos hacían que `int()`
+        # lanzara `ValueError` (pasa de `sys.get_int_max_str_digits()`, 4300),
+        # nadie lo capturaba y el servidor respondía 500 con traza, desde una
+        # cabecera que controla quien llama. Los tres casos de 20 dígitos de
+        # arriba prueban el borde del límite; éste prueba el defecto real.
+        f"bytes=0-{'9' * 5000}",
     ],
 )
 def test_lo_que_no_se_implementa_o_no_se_entiende_se_ignora_y_va_completo(header: str) -> None:

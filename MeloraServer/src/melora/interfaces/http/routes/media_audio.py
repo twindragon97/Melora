@@ -88,9 +88,20 @@ async def _stream_range(path: Path, first_byte: int, length: int) -> AsyncIterat
         while remaining > 0:
             chunk = await asyncio.to_thread(handle.read, min(_CHUNK_BYTES, remaining))
             if not chunk:
-                return
+                break
             remaining -= len(chunk)
             yield chunk
+        if remaining > 0:
+            # Inalcanzable hoy: el almacén es inmutable y direccionado por
+            # contenido, y el tamaño ya se cotejó contra `stat` antes de
+            # llegar aquí. Si algún día deja de serlo, que quede en el log en
+            # vez de como un audio cortado sin ningún rastro.
+            logger.error(
+                "media.audio: lectura corta de %s, faltaron %d de %d bytes",
+                path,
+                remaining,
+                length,
+            )
 
 
 def _not_found(request_id: str | None) -> JSONResponse:

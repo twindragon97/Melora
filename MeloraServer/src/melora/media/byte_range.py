@@ -20,7 +20,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 _BYTES_PREFIX = "bytes="
-_RANGE_SPEC = re.compile(r"^(?P<first>\d*)-(?P<last>\d*)$")
+#: 19 dígitos es más que suficiente para un entero de 64 bits; nada por encima
+#: de eso puede ser un tamaño de fichero real. Limitarlo aquí evita que
+#: `int()` reciba una cadena arbitrariamente larga (desde Python 3.10.7,
+#: `int()` lanza `ValueError` pasados `sys.get_int_max_str_digits()` dígitos).
+_RANGE_SPEC = re.compile(r"^(?P<first>\d{0,19})-(?P<last>\d{0,19})$")
 
 
 class Delivery(StrEnum):
@@ -39,6 +43,12 @@ class DeliveryDecision:
 
     @property
     def length(self) -> int:
+        """Solo tiene sentido con `FULL`/`PARTIAL`: las otras dos arman sus
+        cabeceras aparte y nunca deberían leerlo. Con `first_byte=last_byte=0`
+        por defecto daría `1`, un tamaño inventado; mejor fallar alto y claro.
+        """
+        if self.delivery not in (Delivery.FULL, Delivery.PARTIAL):
+            raise ValueError(f"`length` no tiene sentido con delivery={self.delivery!r}")
         return self.last_byte - self.first_byte + 1
 
 
