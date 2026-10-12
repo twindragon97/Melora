@@ -293,6 +293,39 @@ Reglas:
     corta las reproducciones en curso; con TTL de 6 h, el coste máximo es que
     cada cliente activo pida una referencia nueva.
 
+12. **El ticket no puede aparecer en el log de acceso, y por defecto aparecía**
+    (encontrado e instrumentado el 2026-10-12, M17 P3). El log de acceso de
+    Uvicorn registra la URL **con su query**, así que cada petición de rango
+    escribía un ticket en claro —válido 6 h— en el log. Es el riesgo propio de
+    la decisión de este apartado: poner la credencial en la URL la expone a
+    todo lo que registre URLs.
+
+    Lo cierra `MediaTicketRedactionFilter` (`platform/logging.py`), enganchado
+    al manejador `access` por el `log_config` que construye
+    `entrypoints/api_entrypoint.py`. Conserva el resto de la línea.
+
+    **Medido con un Uvicorn real, con control, el 2026-10-12** —y no sólo con
+    una prueba que sustituye `uvicorn.run`, que es lo único que las unitarias
+    pueden comprobar—:
+
+    ```
+    log_config por defecto:  GET …&ticket=TICKETSECRETO123.FIRMAFALSA456
+    log_config de Melora:    GET …&ticket=<redactado>
+    ```
+
+    El control importa: sin demostrar que el ticket **sí** se filtraría por
+    defecto, el filtro no se sabe si hace algo. Quien añada otro manejador de
+    logs que vea URLs tiene que colgarle este filtro también.
+
+13. **Se comprueba el permiso en cada petición, no sólo al emitir** (D-121,
+    2026-10-12). La regla 2 ya daba revocación de menos de un segundo al cerrar
+    sesión o desactivar la cuenta, porque el `sid` se comprueba por petición;
+    el permiso, en cambio, sólo se miraba al emitir, así que retirar
+    `playback.use` no cortaba una reproducción en curso durante seis horas.
+    Esa asimetría no se decidió: salió de que una cosa se comprobaba por
+    petición y la otra no. Cuesta un `JOIN` en la consulta de sesión viva, que
+    ya se ejecuta en cada petición y ya lee `app_user`.
+
 Motivo de fondo: D-25 obliga a autenticar los bytes, pero un access token de 15 minutos y una cadena de widgets de imagen y reproductores nativos en Android y Windows son una combinación frágil. El ticket resuelve el desajuste de duración y de transporte **sin** dejar nada público y **sin** renunciar a la revocación real.
 
 ### 10. Gestión de la clave maestra (cierra D-29 y ADR-0004 §6)

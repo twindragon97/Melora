@@ -345,6 +345,36 @@ GET /api/v1/media/audio/{asset_id}?prf={perfil}&ticket={ticket}
 | Cabeceras extra | `X-Melora-Codec`, `X-Melora-Bitrate`, `X-Melora-Sample-Rate`, `X-Melora-Channels`, `X-Melora-Profile` — los **datos reales** que D-37 quiere mostrar en el reproductor, sin exigir una segunda petición |
 | Lo que **nunca** aparece | Cualquier dato de atribución, solicitante, popularidad o actividad de otros usuarios (frontera 3 de ADR-0003, D-45, D-47); tampoco si la instancia usa credenciales Premium o no (D-71: es configuración de servidor, no información de cliente, más allá del bitrate real servido) |
 
+
+**Tres cosas que fijó la implementación y no estaban aquí (M17 P3, 2026-10-12):**
+
+- **Todo rechazo de ticket responde `401`**, con su código `media_ticket.*` en
+  el cuerpo: firma inválida, caducado, asset ajeno, perfil ajeno y sesión no
+  viva. Este apartado sólo fijaba el `401` del caducado. Un código de estado
+  distinto por motivo daría un oráculo —se podría distinguir «ese asset no
+  existe» de «ese asset no es tuyo»— y la recuperación del cliente es la misma
+  en todos los casos: refrescar la referencia y reintentar el mismo `Range`.
+
+- **`X-Melora-Duration-Ms`** se añade a la lista de cabeceras. No estaba, pero
+  esta misma tabla dice que `HEAD` debe permitir al cliente conocer «tamaño y
+  **duración** antes de empezar», y sin esta cabecera sólo se conocía el
+  tamaño. El dato sale de `audio_asset.duration_ms_measured`, que es medido, no
+  declarado (D-37).
+
+- **La ruta declara el marcador `MEDIA_TICKET`** y no depende de
+  `require_session`, porque la credencial va en la URL y no en una cabecera.
+  La prueba de arquitectura que exige la guarda de sesión acepta
+  `authorize_audio_request` **sólo** para una ruta que declare ese marcador:
+  declararlo sin la guarda, o usar la guarda sin declararlo, siguen siendo
+  violación, y hay una prueba que fija los dos lados. Es una excepción
+  nombrada, no un agujero: lo que sustituye a la guarda de sesión es otra
+  guarda igual de estricta.
+
+**Y un `404` que esta tabla no contemplaba:** un asset `available` cuyo fichero
+no está en disco, cuyo tamaño no coincide con `byte_size`, con contenedor
+desconocido o con `storage_ref` que se sale de la raíz de medios. El motivo es
+el de la propia tabla: no se sirve un `Content-Length` ni un `ETag` que la
+realidad contradice. Queda registrado, sin el ticket.
 **Por qué el seek funciona con el ticket:** ADR-0006 §9.6 excluye deliberadamente las cabeceras de rango de la firma. El servidor valida el ticket (usuario, sesión, recurso, perfil, caducidad) y **después** resuelve el rango. Un seek es una petición nueva con el mismo ticket; un reintento parcial tras un corte también. No hace falta refirmar nada.
 
 **Caducidad durante la reproducción:** el ticket de audio dura 6 h (ADR-0006 §9.3). Una pista cabe de sobra, pero una cola pausada mucho tiempo no. Regla para el cliente: si una petición devuelve `401` por ticket caducado, **refresca la referencia del recurso por la API autenticada y reintenta el mismo `Range`**, sin reiniciar la pista ni perder la posición. El servidor no alarga el TTL para evitarlo.
