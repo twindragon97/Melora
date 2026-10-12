@@ -39,6 +39,25 @@ void realAudioWatchdogScheduler(Duration delay, void Function() onElapsed) {
 /// `seek` a la posición guardada, reproducir" (ADR-0018 §6, punto 1).
 const Duration audioWatchdogInterval = Duration(seconds: 5);
 
+/// Límite de tiempo para un solo intento de la secuencia `load` + `seek` +
+/// `play`.
+///
+/// Es criterio, no medición: tres veces [audioWatchdogInterval], así que una
+/// carga sana pero lenta tiene margen de sobra, y 15 segundos de silencio ya
+/// están por encima de lo que alguien aguanta antes de dar la app por rota.
+///
+/// Hace falta porque el `catch` de [RealAudioPlayback._loadAndPlay] atrapa
+/// excepciones y futuros rechazados, pero no un `await` que nunca se
+/// resuelve -- y ADR-0018 §3 midió justo eso: en Android/ExoPlayer, cuando
+/// la fuente falla, `seek()` se queda colgado sin lanzar y sin resolverse.
+/// Si pasa durante el reintento del vigía, la cadena de esa generación queda
+/// congelada para siempre sin avisar al usuario: exactamente el fallo que
+/// ADR-0018 §4 descartó en Media Foundation de Windows por "pararse sin
+/// emitir error y sin recuperarse -- el peor modo de fallo posible para un
+/// reproductor". Acotar el tiempo evita que nuestro propio reintento lo
+/// reintroduzca.
+const Duration audioLoadSequenceTimeout = Duration(seconds: 15);
+
 class RealAudioPlayback {
   RealAudioPlayback({
     required AudioEngine engine,
@@ -101,18 +120,46 @@ class RealAudioPlayback {
       _onPlaybackFailed();
       return false;
     }
+
+    // Vence al mismo tiempo que se programaría un tick del vigía, pero por
+    // separado: este límite es de un solo intento, no del estancamiento en
+    // marcha.
+    final Completer<void> timedOut = Completer<void>();
+    _scheduler(audioLoadSequenceTimeout, () {
+      if (!timedOut.isCompleted) {
+        timedOut.complete();
+      }
+    });
+
     try {
       // `load()` no se comporta igual en los dos motores del ADR (media_kit
       // reinicia a 0, ExoPlayer conserva) -- el `seek` explícito de abajo es
       // lo que hace que de a igual cuál haya debajo.
-      await _engine.load(url);
-      await _engine.seek(seekTo);
-      await _engine.play();
+      //
+      // La carrera contra `timedOut` es lo que evita que un `await` colgado
+      // (ADR-0018 §3) deje esta secuencia esperando para siempre: al vencer
+      // el límite se lanza como si fuera la excepción que el `catch` de
+      // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
+      // reintento nuevo, es el que ya existe el que se activa.
+      await Future.any<void>(<Future<void>>[
+        _runLoadSequence(url, seekTo),
+        timedOut.future.then<void>(
+          (_) => throw TimeoutException(
+            'load+seek+play no terminó en $audioLoadSequenceTimeout',
+          ),
+        ),
+      ]);
       return true;
     } catch (_) {
       _onPlaybackFailed();
       return false;
     }
+  }
+
+  Future<void> _runLoadSequence(String url, Duration seekTo) async {
+    await _engine.load(url);
+    await _engine.seek(seekTo);
+    await _engine.play();
   }
 
   Future<String?> _requestTicketUrl({

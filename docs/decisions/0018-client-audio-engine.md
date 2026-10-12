@@ -140,6 +140,40 @@ hay que **incluir los avisos de licencia** y permitir sustituir la biblioteca.
 
 ---
 
+
+### 6.1 Todo intento de carga está acotado en el tiempo (decidido el 2026-10-12, M17 P7)
+
+El §3 midió que en Android/ExoPlayer, cuando la fuente falla, **`seek()` se
+queda colgado**: no lanza y no se resuelve. Eso tiene una consecuencia que al
+implementar P7 resultó no ser teórica: un `try/catch` alrededor de
+`load`+`seek`+`play` atrapa excepciones y futuros rechazados, pero **no un
+`await` que nunca se resuelve**. Si pasaba durante el reintento del vigía, esa
+cadena quedaba congelada para siempre, **sin avisar al usuario**.
+
+**Decisión: cada secuencia `load`+`seek`+`play` corre contra un límite de
+tiempo, y el vencimiento se trata exactamente igual que una excepción** —
+entra por el camino de fallo que ya existía, sin inventar reintentos nuevos.
+
+**El motivo no es nuevo, es el de este mismo ADR.** El §4 descartó Media
+Foundation en Windows porque *se para sin emitir error y sin recuperarse*, y
+llamó a eso «el peor modo de fallo posible para un reproductor». Un reintento
+**nuestro** que se cuelga en silencio reintroduce ese fallo dentro de nuestro
+propio código, y entonces la razón para rechazar un motor se volvería
+incoherente con lo que el cliente hace.
+
+**El número es criterio, no medición:** 15 s, tres veces el intervalo del
+vigía, de modo que una carga sana pero lenta tiene margen de sobra y 15 s de
+silencio ya están por encima de lo que alguien aguanta antes de dar la app por
+rota. Vive en una constante con nombre (`audioLoadSequenceTimeout`), junto a
+la del vigía, para que se pueda ajustar sin buscarla.
+
+**Cómo se comprobó:** con un motor falso cuyo `seek()` devuelve un futuro que
+nunca se completa — el fallo exacto que el §3 midió. Y con la mutación: al
+quitar la rama del límite, la prueba **deja de fallar con un aserto y pasa a
+agotar el tiempo de la propia prueba**, que es la forma más literal posible de
+demostrar que lo que se arregló era un cuelgue y no un error.
+---
+
 ## 7. Lo que **no** se midió
 
 Se escribe para que nadie lo dé por probado:

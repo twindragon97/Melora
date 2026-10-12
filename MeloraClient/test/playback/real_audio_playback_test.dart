@@ -5,6 +5,8 @@
 /// (ver el docstring de `lib/playback/audio_engine.dart`).
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/media_tickets_repository.dart';
 import 'package:melora_client/data/api/media_tickets_responses.dart';
@@ -24,6 +26,10 @@ class _FakeAudioEngine implements AudioEngine {
   Duration position = Duration.zero;
 
   bool throwOnLoad = false;
+
+  /// Simula el `seek()` colgado que ADR-0018 §3 midió en Android/ExoPlayer
+  /// cuando la fuente falla: ni lanza ni se resuelve nunca.
+  bool hangOnSeek = false;
 
   @override
   Future<void> load(String url) async {
@@ -45,6 +51,9 @@ class _FakeAudioEngine implements AudioEngine {
 
   @override
   Future<void> seek(Duration position) async {
+    if (hangOnSeek) {
+      return Completer<void>().future; // nunca se completa, a propósito
+    }
     calls.add('seek:${position.inMilliseconds}');
   }
 
@@ -238,4 +247,51 @@ void main() {
     expect(failedCalls, 1);
     expect(engine.calls, isEmpty);
   });
+
+  test(
+    'un `seek` que nunca se completa acaba avisando por el límite de tiempo, no colgado para siempre',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      engine.hangOnSeek = true;
+
+      final Future<void> future = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-1',
+      );
+
+      // Deja que se resuelva el ticket y se programe el límite de tiempo
+      // antes de "pasarlo" -- si `elapse()` se llamara antes, el
+      // planificador falso todavía no tendría nada pendiente.
+      await Future<void>.delayed(Duration.zero);
+
+      await scheduler.elapse(); // vence el límite: el `seek` nunca iba a volver
+
+      await future;
+
+      expect(failedCalls, 1);
+      // `seek` se quedó colgado, así que nunca llegó a registrarse -- ni
+      // `play`, que iba después en la secuencia.
+      expect(engine.calls, <String>['load:http://stream.test/asset-1']);
+    },
+  );
+
+  test(
+    'una carga que termina dentro del límite no avisa, ni cuando el vigía corre después',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(failedCalls, 0);
+
+      // Lo único pendiente en el planificador a esta altura es el vigía: el
+      // límite de la carga se programó y se sobrescribió sin disparar,
+      // porque la secuencia terminó antes. "Pasar" el vigía no debe
+      // confundirse con un vencimiento del límite.
+      engine.position = const Duration(seconds: 5);
+      await scheduler.elapse();
+
+      expect(failedCalls, 0);
+    },
+  );
 }

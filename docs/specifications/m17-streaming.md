@@ -84,7 +84,7 @@ worktrees sigan rotos en esta máquina.
 | ~~P4b~~ | ~~`acquisition.preferred_source_format` y rebajar los dos assets Opus~~ | `server-engineer` + yo | **Hecha el 2026-10-12.** La pool es ahora `aac`/`m4a` a 129,4 k, sin avisos de incumplimiento en el worker. Verificado contra la pila real: `HEAD` da 200 con `audio/mp4` y las cabeceras `X-Melora-*` medidas, y `bytes=100-199` da 206 con su `Content-Range` |
 | ~~P5~~ | ~~Spike de motor de audio medido~~ | `flutter-client-engineer` | **Hecho el 2026-10-12.** Las dos rutas medidas en las dos plataformas; informe en ADR-0018 §3 |
 | ~~P6~~ | ~~ADR del motor elegido~~ | yo (Opus) | **Hecho el 2026-10-12**: ADR-0018. media_kit en Windows, ExoPlayer en Android. Licencia del binario medida: LGPL |
-| P7 | Camino de reproducción mínima en el cliente | `flutter-client-engineer` | Después de P6 |
+| ~~P7~~ | ~~Camino de reproducción mínima en el cliente~~ | `flutter-client-engineer` | **Hecha el 2026-10-12.** 733 pruebas, analyze limpio. Incluye el límite de tiempo de ADR-0018 §6.1 |
 | P8 | Revisión y auditoría de seguridad | `code-reviewer`, `security-auditor` | Read-only |
 
 ## 4. El motor de audio se elige midiendo, no leyendo
