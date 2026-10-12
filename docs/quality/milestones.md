@@ -1443,10 +1443,52 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
     overlays ni la estructura de semántica, así que es muy probable que ya
     estuviera — pero no se ha ejecutado una build anterior para comprobarlo.
 
-  **Arreglo:** no está en nuestra mano en el motor. Otros proyectos lo han
-  acotado aguas abajo moviendo de sitio la semántica del overlay que pierde su
-  padre. Las opciones reales son dejarlo anotado, acotarlo buscando qué
-  tooltip concreto lo dispara, o reportarlo arriba con un caso mínimo nuestro.
+  **Causa raíz, investigada el 2026-10-12** (`flutter/flutter#182444`,
+  abierta, P2, **sin corrección fusionada**). Del análisis del reportante: el
+  overlay de un `Tooltip` usa `OverlayPortal` y su nodo queda **injertado por
+  identificador de traversal** al hijo del tooltip. Al actualizar la
+  semántica, ese overlay se **desengancha** y *«al hijo del tooltip nunca se
+  le dice que su hijo injertado ha desaparecido»*: ese hijo no envía
+  actualización, el árbol de Windows sigue referenciando un nodo que ya no
+  existe, y `AXTree::Unserialize()` falla.
+
+  Eso explica todo lo medido: por qué hace falta un cliente de accesibilidad
+  enganchado, por qué lo dispara cambiar de pantalla, y por qué con la barra
+  de progreso sonando se repite sin parar.
+
+  **La gravedad es mayor de lo que parecía.** Un comentario de esa incidencia
+  reporta que en **builds de release de Windows el árbol corrupto puede matar
+  el proceso**, porque el motor desreferencia el padre de un nodo tras un
+  `assert` que en release no se compila. Deja de ser ruido de log y pasa a ser
+  un cuelgue potencial en la app distribuida.
+
+  **Lo hecho, en dos pasos y por dos caminos distintos del mismo fallo:**
+
+  1. **Un defecto nuestro, real y arreglado:** el `Stack` del `body` de la
+     shell de escritorio no declaraba límite de semántica, así que un nodo de
+     control acababa parentando el nodo `scopesRoute` de la ruta. Corregido con
+     `explicitChildNodes: true` — y medido por mutación que **ése** es el
+     ajuste que arregla, no el `container: true` que lo acompaña. Tiene prueba
+     de estructura del árbol en `test/widget/desktop_shell_semantics_test.dart`,
+     que no necesita Windows ni lector de pantalla.
+  2. **El apaño del motor:** `MeloraTooltip` (`lib/ui/melora_tooltip.dart`)
+     envuelve el **hijo** de cada `Tooltip` en `Semantics(container: true)`,
+     que es la mitigación que otro reportante tiene en producción. **Se retira
+     cuando la corrección aterrice arriba.**
+
+  **Expectativa honesta:** el propio reportante dice que a otros el apaño les
+  **redujo** los errores sin eliminarlos, con mediciones ruidosas. No se
+  promete que desaparezcan.
+
+  **Dos apaños documentados que se rechazaron, y por qué:** envolver la app en
+  `ExcludeSemantics` apaga la accesibilidad entera —se cambiaría un árbol roto
+  por ninguno— y silenciar el log del motor esconde el defecto y haría creer
+  que está resuelto.
+
+  **Una hipótesis mía que se descartó con medición, para que nadie la repita:**
+  el `Focus(autofocus: true)` de la shell **no** era la causa, aunque el nodo
+  culpable tuviera su firma exacta (`actions: focus`, `flags: isFocusable`).
+  Con `includeSemantics: false` el árbol salía **idéntico, mismo id**.
 
 - **Pausa, seek por la barra, cola y controles de sistema son M18** (D-119). El
   owner los echó en falta de inmediato: no es un defecto del corte, pero sí
