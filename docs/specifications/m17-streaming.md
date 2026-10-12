@@ -36,7 +36,7 @@ detectaría una incompatibilidad. Hoy no es un riesgo real (la pool está vacía
 el valor de fábrica es `aac`), pero es la condición que habría que revisar
 antes de cambiar ese ajuste.
 
-## 2. Trabajo previo: cerrar dos costuras del contrato
+## 2. Trabajo previo: cerrar dos costuras del contrato — **HECHO (2026-10-12)**
 
 Esto va **antes** de escribir código, porque es precisamente el defecto que
 costó M13 (el prefijo `/api/v1` ausente en tres rutas de
@@ -58,7 +58,10 @@ costó M13 (el prefijo `/api/v1` ausente en tres rutas de
   la fila y emitir el ticket por `POST /api/v1/media/tickets` al ir a
   reproducir.
 
-Las dos se resuelven con una anotación en los ADR, no con código.
+Las dos se resolvieron con una anotación en los ADR, no con código: ADR-0008
+§5.2 lleva ya la grafía única (`/api/v1` y `?ticket=`), y ADR-0011 tiene un
+**§7.1** nuevo que fija la forma: la fila lleva `audio: {asset_id}` o `null`, y
+el ticket se emite al reproducir.
 
 ## 3. Piezas, una por encargo
 
@@ -68,7 +71,7 @@ worktrees sigan rotos en esta máquina.
 
 | # | Pieza | Agente | Notas |
 |---|---|---|---|
-| P0 | Cerrar C1 y C2 en los ADR | yo (Opus) | Sin código |
+| ~~P0~~ | ~~Cerrar C1 y C2 en los ADR~~ | yo (Opus) | **Hecho el 2026-10-12**: ADR-0008 §5.2 corregido, ADR-0011 §7.1 fijada |
 | P1 | `MediaTicket` `res=audio`: emitir, verificar, ligar a `sid`, TTL 6 h + **pruebas unitarias** | `server-engineer` | `k_media` **ya existe** en `platform/keyring.py:95`; no hay que derivar nada nuevo |
 | P2 | `POST /api/v1/media/tickets` y la referencia de audio en la fila | `server-engineer` | Depende de P0 y P1 |
 | P3 | El endpoint de bytes: `Range`, `206`, `416`, `HEAD`, `ETag`, `X-Melora-*` + **pruebas unitarias** | `server-engineer` | La tabla de ADR-0008 §5.2 es la especificación, literal |

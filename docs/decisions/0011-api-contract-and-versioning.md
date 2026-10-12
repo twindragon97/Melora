@@ -197,6 +197,39 @@ Todo lo demás responde `401` sin sesión: biblioteca, búsqueda, reproducción,
 - **Perfiles de artwork:** el conjunto de `profile` servidos es el de ADR-0007 §4 y, tras **D-78**, sus valores concretos son **parámetro de implementación**; el contrato trata `profile` como una cadena de un conjunto cerrado que el servidor publica, no como un número fijo en el cliente.
 - **Toda fila de TrackList lleva su referencia de artwork**, tenga o no audio (§10.1, ADR-0007 §5 y §10.5): el artwork no depende del estado de descarga.
 
+#### 7.1 Forma de la referencia de audio (fijada el 2026-10-12, P0 de M17)
+
+Este apartado decía que «aquí sólo se fija la forma de la referencia» y, para
+audio, **sólo daba la ruta**. La forma queda fijada ahora, antes de
+implementarla, porque un contrato a medias se rellena solo y mal.
+
+**La fila lleva el identificador, no el ticket:**
+
+```
+"audio": { "asset_id": "..." }        // o null si no hay asset reproducible
+```
+
+**Y el ticket se emite al ir a reproducir**, por `POST /api/v1/media/tickets`
+con la referencia explícita.
+
+**Por qué asimétrico con artwork, que sí lleva la URL firmada.** Los números
+de este mismo ADR lo deciden: avisa de que `TrackListItem` ya engorda la
+respuesta de listas largas, y un ticket de audio dura **6 h** (ADR-0006 §9.3).
+Firmar uno por fila en una lista de 200 pistas significa firmar 199 tickets que
+nadie usará, y además ponerles una caducidad larga. El artwork es el caso
+contrario: se consume **siempre**, en el mismo scroll que devuelve la lista, y
+por eso allí sí vale la pena el ticket incrustado.
+
+**`audio: null` no sustituye a `availability`.** Son dos cosas: `availability`
+dice qué puede hacer el usuario con la fila, y `audio` dice si hay bytes a los
+que apuntar. El cliente dibuja acciones a partir de `available_actions[]` como
+siempre (§1) y usa `audio` sólo para saber a qué `asset_id` pedir el ticket.
+
+**Lo que esta referencia no puede llevar nunca:** nada de atribución,
+solicitante, popularidad ni actividad de otros usuarios. El `asset_id` apunta
+al asset **compartido** de la pool, y la frontera 3 de ADR-0003 (con D-45 y
+D-47) prohíbe que de él se derive quién lo pidió o lo descargó.
+
 ### 8. Cómo se refleja ADR-0001 en el contrato
 
 **Recurso `track`** (proyección compartida, idéntica para todos los usuarios — D-03):

@@ -309,8 +309,20 @@ elegir(asset, preferencia_de_usuario, capacidades_del_dispositivo) -> (nivel, pe
 Un único endpoint sirve los bytes, autorizado por **MediaTicket** (ADR-0006 §9) o por `Authorization: Bearer`:
 
 ```
-GET /media/audio/{asset_id}?prf={perfil}&t={ticket}
+GET /api/v1/media/audio/{asset_id}?prf={perfil}&ticket={ticket}
 ```
+
+> **Corregido el 2026-10-12 (P0 de M17, costura C1).** Este ADR escribía
+> `GET /media/audio/{asset_id}?prf={perfil}&t={ticket}` y **contradecía al
+> contrato**: ADR-0011 §7 publica la ruta con el prefijo `/api/v1` y su
+> ejemplo de referencia usa `?ticket=`, no `?t=`. Manda ADR-0011, que es el
+> documento de contrato, y aquí queda la grafía única que se implementa.
+>
+> Se corrige **antes** de escribir el endpoint y no después porque este es
+> exactamente el defecto que costó M13: tres rutas de
+> `downloads_repository.dart` escritas sin el prefijo `/api/v1`, que no se
+> vieron hasta que el owner recibió un toast de «no se encuentra esta pista».
+> Dos ADR con dos grafías son esa misma trampa, puesta antes de empezar.
 
 - El campo `prf` del ticket **incluye el perfil**: un ticket de `low` no sirve `original` ni al revés (ADR-0006 §9.5). El perfil no es un parámetro libre.
 - El campo `rid` del ticket es el `asset_id`. Un ticket no vale para otro asset.
