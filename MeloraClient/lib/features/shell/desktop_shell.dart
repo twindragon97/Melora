@@ -202,6 +202,15 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       },
       child: Focus(
         autofocus: true,
+        // Nota (2026-10-12): este `Focus` **no** era la causa del árbol de
+        // semántica mal formado que rompía el puente de accesibilidad de
+        // Windows, aunque su nodo (`actions: focus`, `flags: isFocusable`)
+        // lo señalara. Se probó `includeSemantics: false` aquí y el árbol
+        // salió **idéntico**, con el mismo nodo fusionado y el mismo id, así
+        // que la hipótesis quedó descartada con una medición y el ajuste se
+        // retiró: desactivar la semántica de un `Focus` le quitaría a un
+        // lector de pantalla la anotación de «esto es enfocable» sin arreglar
+        // nada. La causa real y su arreglo están más abajo, en el `body`.
         child: Listener(
           onPointerDown: (PointerDownEvent event) {
             if (event.buttons & kBackMouseButton != 0) {
@@ -212,71 +221,94 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
           },
           child: Scaffold(
             backgroundColor: AppColors.app,
-            body: Stack(
-              children: <Widget>[
-                Column(
-                  children: <Widget>[
-                    DesktopTitleBar(
-                      canGoBack: history.canGoBack,
-                      canGoForward: history.canGoForward,
-                      onBack: _goBack,
-                      onForward: _goForward,
-                      isOnSearch: widget.location == Routes.search,
-                      searchFocusNode: _searchFocusNode,
-                      searchController: _searchController,
-                      onSearchTap: _focusSearch,
-                    ),
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          DesktopSidebar(
-                            location: widget.location,
-                            compact: compactSidebar,
-                          ),
-                          Expanded(
-                            child: ColoredBox(
-                              color: AppColors.app,
-                              child: widget.child,
+            // `container: true` con `explicitChildNodes: true`: sin esto,
+            // los textos y tooltips sueltos del título, la barra de
+            // reproducción y el panel derecho (ninguno es, por sí mismo, un
+            // límite de semántica) se fusionaban hacia arriba en un único
+            // nodo compartido -- y ese nodo terminaba siendo el padre del
+            // nodo `scopesRoute` de la página, en vez de su hermano. Un nodo
+            // de control no debe parentar la ruta (D:2026-10-12, informe de
+            // accesibilidad de Windows). `explicitChildNodes` obliga a cada
+            // trozo de contenido a anotar su propio nodo en vez de colarse
+            // en el primero que encuentre fusionable.
+            //
+            // **Cuál de los dos ajustes arregla, medido por mutación**: con
+            // `explicitChildNodes: false` la prueba de estructura cae; con
+            // `container: false` sigue verde. O sea que lo que corrige el
+            // árbol es `explicitChildNodes`. `container: true` se conserva
+            // porque da al cuerpo su propio nodo en vez de dejarlo sin
+            // límite, pero **no** es la parte que arregla el defecto y no
+            // hay que atribuirle el mérito al leer esto.
+            body: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              child: Stack(
+                children: <Widget>[
+                  Column(
+                    children: <Widget>[
+                      DesktopTitleBar(
+                        canGoBack: history.canGoBack,
+                        canGoForward: history.canGoForward,
+                        onBack: _goBack,
+                        onForward: _goForward,
+                        isOnSearch: widget.location == Routes.search,
+                        searchFocusNode: _searchFocusNode,
+                        searchController: _searchController,
+                        onSearchTap: _focusSearch,
+                      ),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            DesktopSidebar(
+                              location: widget.location,
+                              compact: compactSidebar,
                             ),
-                          ),
-                          if (_rightPanelOpen && !overlayRightPanel) rightPanel,
-                        ],
+                            Expanded(
+                              child: ColoredBox(
+                                color: AppColors.app,
+                                child: widget.child,
+                              ),
+                            ),
+                            if (_rightPanelOpen && !overlayRightPanel)
+                              rightPanel,
+                          ],
+                        ),
+                      ),
+                      DesktopPlaybackBar(
+                        queuePanelOpen:
+                            _rightPanelOpen &&
+                            _rightPanelTab == DesktopRightPanelTab.queue,
+                        onToggleQueuePanel: _toggleQueuePanel,
+                      ),
+                    ],
+                  ),
+                  if (_rightPanelOpen && overlayRightPanel)
+                    Positioned(
+                      top: desktopTitleBarHeight,
+                      right: 0,
+                      bottom: AppSpacing.playbackBarHeight,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: AppColors.overlayShadow,
+                              blurRadius: 40,
+                            ),
+                          ],
+                        ),
+                        child: rightPanel,
                       ),
                     ),
-                    DesktopPlaybackBar(
-                      queuePanelOpen:
-                          _rightPanelOpen &&
-                          _rightPanelTab == DesktopRightPanelTab.queue,
-                      onToggleQueuePanel: _toggleQueuePanel,
+                  if (toast.message != null)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: AppSpacing.playbackBarHeight + 44,
+                      child: Center(child: _Toast(message: toast.message!)),
                     ),
-                  ],
-                ),
-                if (_rightPanelOpen && overlayRightPanel)
-                  Positioned(
-                    top: desktopTitleBarHeight,
-                    right: 0,
-                    bottom: AppSpacing.playbackBarHeight,
-                    child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(
-                            color: AppColors.overlayShadow,
-                            blurRadius: 40,
-                          ),
-                        ],
-                      ),
-                      child: rightPanel,
-                    ),
-                  ),
-                if (toast.message != null)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: AppSpacing.playbackBarHeight + 44,
-                    child: Center(child: _Toast(message: toast.message!)),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
