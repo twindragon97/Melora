@@ -58,7 +58,9 @@ class _FakeAudioEngine implements AudioEngine {
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    calls.add('dispose');
+  }
 }
 
 /// Repositorio de tickets falso: responde con lo que el test configure, y
@@ -339,16 +341,13 @@ void main() {
     },
   );
 
-  test(
-    'si el ticket ya trae una URL absoluta, se respeta tal cual',
-    () async {
-      tickets.respondWith(url: 'http://stream.test/asset-1');
+  test('si el ticket ya trae una URL absoluta, se respeta tal cual', () async {
+    tickets.respondWith(url: 'http://stream.test/asset-1');
 
-      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-      expect(engine.calls.first, 'load:http://stream.test/asset-1');
-    },
-  );
+    expect(engine.calls.first, 'load:http://stream.test/asset-1');
+  });
 
   test(
     'una carga que termina dentro del límite no avisa, ni cuando el vigía corre después',
@@ -369,4 +368,42 @@ void main() {
       expect(failedCalls, 0);
     },
   );
+
+  group('dispose (M18 bugfix: cerrar la ventana mientras suena)', () {
+    test('libera el motor', () async {
+      await playback.dispose();
+
+      expect(engine.calls, <String>['dispose']);
+    });
+
+    test('liberar sin haber reproducido nada no lanza', () async {
+      await expectLater(playback.dispose(), completes);
+    });
+
+    test(
+      'liberar dos veces no lanza, y solo libera el motor una vez',
+      () async {
+        await playback.dispose();
+        await playback.dispose();
+
+        expect(engine.calls, <String>['dispose']);
+      },
+    );
+
+    test('el vigía no vuelve a dispararse después de liberar', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await playback.dispose();
+
+      // Si quedó un tick del vigía pendiente en el planificador, "pasarlo"
+      // tras liberar no debe pedir un ticket nuevo ni avisar de fallo: la
+      // generación ya cambió, igual que al empezar una pista nueva con
+      // `play()`.
+      await scheduler.elapse();
+
+      expect(tickets.requestedAssetIds, <String>['asset-1']);
+      expect(failedCalls, 0);
+    });
+  });
 }

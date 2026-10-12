@@ -87,6 +87,32 @@ class RealAudioPlayback {
   /// reintentar sin fin.
   bool _retriedThisStall = false;
 
+  /// Guarda si ya se liberó, para que [dispose] sea idempotente.
+  bool _disposed = false;
+
+  /// Libera el motor antes de que el proceso termine.
+  ///
+  /// Hace falta engancharlo al cierre de la ventana (`AppLifecycleListener`
+  /// en `melora_app.dart`, M18 bugfix): cerrar mientras suena destruía el
+  /// motor nativo (libmpv en Windows, ExoPlayer en Android) sin pasar por
+  /// aquí, y un callback nativo llegando después sobre un `AudioEngine` ya
+  /// destruido reventaba el proceso -- la carrera de finalizadores que
+  /// motivó este arreglo.
+  ///
+  /// Incrementar `_generation` deja sin efecto cualquier vigía ya
+  /// programado, igual que hace [play] con el tramo anterior cuando empieza
+  /// uno nuevo: su primera comprobación es `generation != _generation`.
+  /// Idempotente -- una segunda llamada, o una llamada sin haber reproducido
+  /// nada antes, no hace nada más que la primera.
+  Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _generation++;
+    await _engine.dispose();
+  }
+
   /// Pide un ticket para [assetId] y reproduce desde el principio.
   Future<void> play({required String baseUrl, required String assetId}) async {
     _generation++;
@@ -190,7 +216,10 @@ class RealAudioPlayback {
   /// `baseUrl` trae barra final o no, y no toca la query del ticket (que
   /// lleva la firma) -- concatenar a mano exigiría recodificarla a mano y
   /// se arriesga a invalidarla.
-  String _resolveTicketUrl({required String baseUrl, required String ticketUrl}) {
+  String _resolveTicketUrl({
+    required String baseUrl,
+    required String ticketUrl,
+  }) {
     return Uri.parse(baseUrl).resolve(ticketUrl).toString();
   }
 

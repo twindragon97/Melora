@@ -2,10 +2,13 @@
 /// router que correspondan al shell resuelto por [LayoutResolver].
 library;
 
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../state/real_audio_playback_provider.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
 import 'routing/mobile_router.dart';
@@ -23,11 +26,43 @@ final Provider<GoRouter> _routerProvider = Provider<GoRouter>((Ref ref) {
       : buildDesktopRouter();
 });
 
-class MeloraApp extends ConsumerWidget {
+class MeloraApp extends ConsumerStatefulWidget {
   const MeloraApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MeloraApp> createState() => _MeloraAppState();
+}
+
+class _MeloraAppState extends ConsumerState<MeloraApp> {
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    // M18 (D-119) no cablea pausa/stop todavía, así que cerrar la ventana es
+    // la única forma que tiene el usuario de parar el audio. Sin este
+    // enganche, cerrar mientras suena destruye el motor nativo (libmpv en
+    // Windows, ExoPlayer en Android) sin pasar por `RealAudioPlayback`, y un
+    // callback nativo que llega después revienta el proceso. `onExitRequested`
+    // puede esperar esta liberación antes de que la ventana se cierre de
+    // verdad -- a diferencia del estado `detached` de `AppLifecycleState`,
+    // que llega después de que el motor nativo ya se destruyó.
+    _lifecycleListener = AppLifecycleListener(
+      onExitRequested: () async {
+        await ref.read(realAudioPlaybackProvider).dispose();
+        return AppExitResponse.exit;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final GoRouter router = ref.watch(_routerProvider);
 

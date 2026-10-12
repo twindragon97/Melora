@@ -16,6 +16,13 @@ class JustAudioEngine implements AudioEngine {
 
   final AudioPlayer _player;
 
+  /// `just_audio`'s `AudioPlayer.dispose()` no es idempotente (lanza si se
+  /// llama dos veces) -- esta clase sí lo es, porque puede liberarse tanto
+  /// desde `RealAudioPlayback.dispose()` (cierre de la ventana) como desde
+  /// `ref.onDispose` del provider que la crea (`real_audio_playback_provider.dart`),
+  /// y ambos caminos pueden darse en el mismo cierre de la app.
+  bool _disposed = false;
+
   @override
   Future<void> load(String url) async {
     await _player.setUrl(url);
@@ -37,5 +44,11 @@ class JustAudioEngine implements AudioEngine {
   Duration get position => _player.position;
 
   @override
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    await _player.dispose();
+  }
 }
