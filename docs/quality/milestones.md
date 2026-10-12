@@ -1387,14 +1387,24 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
 
 ### Lo que queda abierto, dicho
 
-- **Windows se cayó una vez, después de reproducir.** Medido:
-  `runtime_entry.cc: error: Callback invoked after it has been deleted` →
-  `Lost connection to device`. Es un callback nativo entrando en un Dart ya
-  destruido, el patrón típico de una carrera con los finalizadores de
-  `media_kit`. **Visto una vez y no reproducido**: el relanzamiento siguió
-  vivo. Cae de lleno en lo que ADR-0018 §7 declaró **sin medir**
-  («estabilidad y memoria en ejecución larga»), así que no es una sorpresa,
-  es el residuo cobrándose su precio. Hay que reproducirlo antes de arreglarlo.
+- **Cerrar la app de Windows mientras suena la música revienta al salir.**
+  Medido: `runtime_entry.cc: error: Callback invoked after it has been
+  deleted` → `Lost connection to device`. Es un callback nativo entrando en un
+  Dart ya destruido: una carrera con los finalizadores de `media_kit` al
+  destruirse el reproductor.
+
+  **La causa la dio el owner, y yo la había registrado mal.** Escribí «se cayó
+  una vez después de reproducir», como si fuera espontánea. No lo era: *«la
+  cerré manualmente porque no tengo forma de parar la canción»*. O sea que la
+  caída tiene un disparador claro y reproducible — cerrar mientras suena — y
+  no un misterio.
+
+  **Y el encadenamiento es lo interesante:** como M17 no tiene pausa (D-119, es
+  M18), **cerrar la ventana es la única forma de parar la música**. Así que el
+  hueco de M18 obliga a recorrer justo el camino que falla. Eso convierte
+  «cerrar limpiamente» en parte del mínimo de M17, no en trabajo de M18: si la
+  única salida que le queda al usuario termina en un volcado de pila, el
+  milestone no está entregando lo que dice.
 - **Dos errores de MPV reproducibles y no fatales** en cada arranque de
   Windows: `property not found _setProperty(osc, 1)` y `lavf: Failed to create
   file cache`. El `osc` es una propiedad de vídeo/OSD que la build
