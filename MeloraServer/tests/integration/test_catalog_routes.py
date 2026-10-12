@@ -396,7 +396,14 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
         "pick_ref",
         "failure",
         "available_actions",
+        "audio",
     }
+    # `audio` está siempre presente y vale `null` cuando no hay asset
+    # reproducible (ADR-0011 §7.1). Esta prueba es la del álbum **sin** audio,
+    # así que es justo aquí donde se afirma el caso nulo: la clave no se omite,
+    # porque un cliente que distingue "falta la clave" de "vale null" acaba
+    # dependiendo del estado de descarga para saber si puede reproducir.
+    assert item["audio"] is None
     # ADR-0011 §10.1: la identidad de la fila es su **posición**, y
     # explícitamente **no** el `track_id`. Se afirma la desigualdad además de
     # la forma: publicar el id de la pista aquí funcionaría en un álbum y se
