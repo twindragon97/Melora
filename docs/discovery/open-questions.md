@@ -2684,3 +2684,55 @@ cuánto es el `prepare` de ExoPlayer y su buffer por omisión, y cuánto es el
 emulador. En Windows no se percibe, y ahí el motor es `media_kit`/mpv, que
 buferiza de otra forma — así que **la comparación Windows/Android no aísla
 nuestro código**, sólo dice que los dos motores se comportan distinto.
+
+### D-132 · El interceptor pone el Bearer sin comprobar a qué host (abierto el 2026-10-13)
+
+**De dónde sale.** La auditoría de seguridad de los dos cambios de producto del
+2026-10-13, como hallazgo lateral y **anterior** a ellos.
+
+`MeloraClient/lib/data/api/session_interceptor.dart:141-144` añade
+`Authorization: Bearer <token>` **sin comprobar el host de destino**. Por sí
+solo no es explotable: el `Dio` de sesión se construye apuntando al servidor
+elegido. Lo que lo hace alcanzable es un `baseUrl` rancio en el motor de audio:
+
+`MeloraClient/lib/playback/real_audio_playback.dart:598-603` — el reintento del
+vigía remina el ticket con `baseUrl: _baseUrl!`, **el del tramo viejo**. Y
+`changeServer()` (`session_controller.dart:776-783`) comparte
+`_clearUserScopedState`, que hasta hoy no paraba el motor, así que `_baseUrl`
+podía quedar apuntando al **servidor anterior**. Si el usuario, ya en otro
+servidor, reanudaba el asset rancio y el vigía detectaba estancamiento, el mint
+salía contra el host viejo **con el token del usuario actual**.
+
+**Etiquetado sospecha** por el auditor: precondiciones largas y todas previas.
+**La parte alcanzable la cierra el arreglo del logout** (parar el motor en
+`_clearUserScopedState` deja `_baseUrl` en nulo), que es lo que se hizo el mismo
+día.
+
+**Lo que queda abierto, y es lo que da nombre a esta ficha:** que el interceptor
+ponga la credencial **sin lista blanca de host**. Hoy nadie lo puede explotar,
+pero es una propiedad del interceptor, no del motor de audio, y cualquier
+`baseUrl` rancio futuro la vuelve a abrir. Conviene decidir si el interceptor
+debe negarse a firmar peticiones a un host que no sea el de la sesión.
+
+### D-133 · Pausar mientras una carga está en vuelo no la cancela (abierto el 2026-10-13)
+
+**Sospecha**, señalada por la revisión y por la auditoría de forma independiente,
+y **anterior** al trabajo de hoy.
+
+`RealAudioPlayback.play()` fija `_assetId` **síncronamente**, así que durante la
+ventana de carga `_engineHasRealAudioLoaded` ya es `true`. Si el usuario pulsa
+pausa ahí, el controlador manda `_engine.pause()` pero **no** invalida la
+generación de `RealAudioPlayback`, así que el `_runLoadSequence` en vuelo llega
+igualmente a su `play()` y arranca el audio **con la interfaz diciendo
+«pausado»**.
+
+Lo mismo con un `seek` durante la carga: se aplica, luego la secuencia lo
+sobrescribe con su propio seek, y además deja `_lastKnownPosition` alto, lo que
+provoca una falsa alarma del vigía en el primer tick y una recarga de
+«recuperación».
+
+**Es idéntico en la primera reproducción y en el reintento**, así que el
+reintento no introdujo una mentira nueva: reusa la que ya había y sólo ensancha
+la ventana en la que se alcanza. Vecino de **D-128** — las dos son la misma
+pregunta sin contestar: **qué cuenta como «esto no está sonando»**, y quién
+tiene autoridad para decirlo.
