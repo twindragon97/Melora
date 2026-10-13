@@ -2802,3 +2802,37 @@ automática.
 arregla con la pieza que ya existe desde hoy: `playRealAudioForAsset`, el sitio
 único al que puede llamar cualquier disparador. Conviene decidir las dos juntas,
 porque comparten la misma costura.
+
+#### D-135, ampliada: «siguiente» sin nada siguiente borra el reproductor
+
+El owner, aclarando qué botón pulsó —el de la derecha del play/pausa en el
+reproductor grande—: al pulsarlo con una pista sonando y la cola vacía, sale la
+pantalla de **«nada que reproducir»**.
+
+**Es el camino diseñado hoy**, y el punto 3 del paquete sí pasó en lo que
+verificaba: el audio viejo **se calló**, que era el defecto alto de M18. Lo que
+falla es dónde queda la interfaz después: `next()` → `_advanceQueue` → sin
+siguiente → `_finishWithNothingToChain(firedByTrackEnd: false)` → `stop()`, y
+`stop()` borra `track` y `currentTrackId`.
+
+**Y es un error de criterio mío al diseñar el arreglo del final de pista.**
+Distinguí «se acabó sola» de «el usuario la paró» y mandé las acciones
+explícitas a `stop()`. Pero **pulsar «siguiente» no es pedir que se pare**: es
+pedir otra canción. Que no haya otra no convierte la petición en «para y
+olvídalo».
+
+**Tres opciones, y la tercera es la que recomiendo:**
+
+- **(a)** Que «siguiente» sin nada siguiente **no haga nada** (o que el botón se
+  vea deshabilitado). Honesto, y el menos trabajo.
+- **(b)** Que deje la pista **en pantalla, pausada**, igual que el final natural.
+  Reusa `_pauseAtNaturalEnd` y es coherente con lo que el owner ya aprobó para
+  el final.
+- **(c)** **Arreglar la causa:** que tocar una pista **establezca la cola** de su
+  lista, con lo que «siguiente» pasa a tener a dónde ir y el caso raro casi
+  desaparece. Las opciones (a) o (b) siguen hacienda falta como red para el
+  último elemento de la cola.
+
+`stop()` sigue siendo lo correcto para **parar** de verdad, que es lo que hace
+el botón de parar y lo que hace cerrar sesión. El problema no es `stop()`: es
+quién lo llama.
