@@ -2379,3 +2379,46 @@ con el tooltip, se pone roja.
 **Residuo:** quedan tooltips **fuera** de la shell de escritorio. No se tocan
 en este cambio; habrá que decidir si siguen el mismo camino cuando alguno
 vuelva a disparar el defecto.
+
+### D-124 · La posición la manda el controlador, alimentado por el motor (decidida el 2026-10-13)
+
+**Medido antes de preguntar.** Hoy `state/playback_controller.dart` avanza la
+posición con un `Timer` propio (`_scheduleTick`, con guarda de generación), y
+**tres** sitios la pintan: la barra de escritorio, la pantalla de player y el
+miniplayer móvil. El motor de audio, en cambio, **ya expone** `pause()`,
+`seek()`, `position` y `playing` (`playback/audio_engine.dart`): lo que no
+existe es que nadie se lo pida.
+
+**Decisión del owner:** el controlador sigue siendo la **única** fuente que
+lee la interfaz, y su `Timer` simulado se sustituye por lo que informa el
+motor.
+
+**Por qué, y no es preferencia estética:** la alternativa —que la interfaz lea
+el motor directamente— dejaría **dos fuentes** para el mismo dato. Eso es
+exactamente el defecto **D-122** que el owner encontró el 2026-10-12: el velo
+de «esto suena» se calculaba localmente y las barras leían el wire, y las dos
+mitades del mismo indicador discrepaban. Con audio real esa divergencia se
+vuelve un reloj que miente, que es peor que un indicador quieto.
+
+**El matiz que lo hace delicado, y que hay que respetar:** las pistas del
+catálogo **simulado de M0** siguen dependiendo del ticker. Así que el
+controlador tendrá dos modos —alimentado por el motor cuando la pista es real,
+simulado cuando es un mock— y desmontar el ticker a lo bruto rompería las
+pantallas que aún viven de los mocks.
+
+### D-125 · El corte de M18: pausa, seek y posición real (decidida el 2026-10-13)
+
+**Entra:** que **pausa**, **seek** y el **reloj** digan la verdad sobre el
+audio que de verdad está sonando.
+
+**Queda fuera, y está decidido, no olvidado:**
+
+| Fuera | Por qué | Dónde |
+|---|---|---|
+| Cola real: siguiente, anterior, pista tras pista | Trae preguntas propias —qué ocurre al terminar una pista, si se precarga la siguiente, qué pasa si falla— y M17 enseñó que cada costura nueva trae sus defectos | M18b o después |
+| Controles del sistema: teclas de medios, panel de Windows, notificación de Android | **ADR-0018 §7 declaró sin medir** `audio_service` con los dos motores, y en Android `media_kit` no implementa `setAndroidAudioAttributes()`. Es terreno sin medir y no entra en el mismo corte que lo conocido | Milestone propio |
+
+**Por qué este corte.** Es lo que el owner echó en falta en cuanto probó M17
+(*«no funciona la pausa y no puedo adelantar o ir para atrás moviendo su barra
+de progreso»*), y es un trozo que **se puede probar escuchando** — el mismo
+criterio que hizo útil el corte de M17 (D-119).
