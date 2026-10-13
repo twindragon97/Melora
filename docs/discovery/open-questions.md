@@ -2335,3 +2335,47 @@ puede saber.
 **Residuo:** el día que exista ese canal, hay que decidir qué gana si las dos
 fuentes discrepan. Hoy no pueden discrepar de forma observable, porque una de
 las dos no se actualiza nunca.
+
+### D-123 · Los tooltips de escritorio se sustituyen por etiqueta de accesibilidad (decidida el 2026-10-13)
+
+**De dónde sale.** El fallo del puente de accesibilidad de Windows
+(`flutter/flutter#182444`, abierta, sin corrección fusionada) lo disparan los
+`Tooltip`: usan `OverlayPortal`, y al desengancharse su nodo el árbol de
+Windows queda referenciando algo que ya no existe. Consecuencia documentada: el
+árbol se **congela** —un lector de pantalla deja de informar— y hay reportes de
+que en **release de Windows puede matar el proceso**.
+
+**Biseca medida con el owner (2026-10-13).** Una build **sin** ningún `Tooltip`
+en la shell aguantó cambiar de ventana varias veces, navegar rápido por todos
+los menús y navegar **mientras sonaba** una canción: **cero** líneas de
+`accessibility_bridge`. La build anterior, con los mismos tooltips **envueltos
+en `Semantics(container: true)`**, sí fallaba con esas mismas acciones.
+
+**Dos conclusiones, y la segunda corrige un intento previo:**
+
+1. Los tooltips son el disparador.
+2. **Envolverlos no basta.** El apaño que otro proyecto reporta como
+   mitigación en producción no funcionó aquí, y eso se midió antes de
+   descartarlo.
+
+**Y no estaban en el diseño:** cero `title=` o `tooltip` en
+`Melora App Desktop.dc.html`. Los añadimos nosotros, así que quitarlos
+**restaura** fidelidad en vez de quitar algo pedido (`flutter-client.md`: la
+verdad visual son los dos HTML).
+
+**Decisión del owner:** sustituirlos por `Semantics(label:, button: true)`,
+conservando el mismo texto.
+
+**El matiz que hace que no sea un simple borrado.** El `Tooltip` era lo que
+daba **nombre accesible** a esos botones de icono: en el volcado cada nodo
+llevaba `tooltip: "Shuffle"`, `"Mute"`… Quitarlos a secas dejaría la interfaz
+**muda** para un lector de pantalla, cambiando un árbol roto por otro problema
+de accesibilidad. Por eso la etiqueta se conserva y por eso hay una prueba que
+afirma que cada control mantiene su nombre: si alguien quita la etiqueta junto
+con el tooltip, se pone roja.
+
+**Lo que se pierde a propósito:** el cartelito visual al pasar el ratón.
+
+**Residuo:** quedan tooltips **fuera** de la shell de escritorio. No se tocan
+en este cambio; habrá que decidir si siguen el mismo camino cuando alguno
+vuelva a disparar el defecto.
