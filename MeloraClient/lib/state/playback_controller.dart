@@ -380,13 +380,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
         position: Duration.zero,
       );
       _generation++;
-      unawaited(
-        playRealAudioForAsset(
-          readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
-          readPlayer: () => _realAudioPlayback,
-          assetId: assetId,
-        ),
-      );
+      unawaited(_startRealAudioAndReconcile(assetId));
       _scheduleTick();
       return;
     }
@@ -529,13 +523,59 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (assetId == null) {
       return;
     }
-    unawaited(
-      playRealAudioForAsset(
-        readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
-        readPlayer: () => _realAudioPlayback,
-        assetId: assetId,
-      ),
+    unawaited(_startRealAudioAndReconcile(assetId));
+  }
+
+  /// Arranca audio real para [assetId] y, cuando la carga por fin termine
+  /// (ticket por red, `load`, `seek` y "emitir" `play` -- ver
+  /// `RealAudioPlayback.play`), reconcilia el resultado con lo que el
+  /// usuario haya pedido mientras tanto.
+  ///
+  /// Cierra la ventana de la prioridad 1 (revisión M18): `RealAudioPlayback
+  /// .play()` fija su pista cargada **síncronamente** y solo después espera
+  /// el ticket antes de `load`/`seek`/`play` de verdad. Si en esa ventana el
+  /// usuario pulsa pausa, `togglePlayPause` ya ve "hay algo cargado" (esa
+  /// marca síncrona) y manda `pause()` a un motor que todavía no tiene nada
+  /// que pausar -- no-op. `pause()` no incrementa la generación del motor a
+  /// propósito (riesgo 1, `m18-playback-controls.md` §4: una pausa no es un
+  /// estancamiento), así que nada invalida la carga en vuelo, y cuando el
+  /// ticket vuelve el motor se pone a sonar de todas formas, ignorando la
+  /// pausa que el usuario ya había pedido.
+  ///
+  /// El remedio vive aquí, a nivel de controlador, sin tocar ese contrato:
+  /// se espera a que `play()` termine y entonces, si el estado que el
+  /// usuario pidió mientras tanto ya no es `playing`, se manda `pause()` de
+  /// verdad -- ahora sí con algo cargado que pausar. Puede sonar un instante
+  /// antes de callarse (el motor ya emitió su `play()` dentro de la carga,
+  /// `RealAudioPlayback._emitPlay` no se espera a propósito): es un defecto
+  /// conocido y aceptado de este remedio, preferible al que arregla (la
+  /// pista sonando entera e ignorando la pausa).
+  ///
+  /// Si el usuario pausa y vuelve a pulsar play **dentro** de esa misma
+  /// ventana, el estado final es `playing` otra vez antes de que esto se
+  /// resuelva: la condición de abajo ya es falsa, esta reconciliación no
+  /// hace nada, y el motor se queda sonando -- que es lo correcto, porque
+  /// nadie debe pausar una pista que el usuario ya volvió a pedir.
+  ///
+  /// También comprueba que el motor siga teniendo cargado este mismo
+  /// [assetId]: si para cuando esto se resuelve ya hay otra pista real
+  /// cargada (otro `play()` tomó el relevo -- `RealAudioPlayback.play()` ya
+  /// se protege solo contra eso con su propia generación interna), esta
+  /// reconciliación no debe tocar el motor: pausaría audio que no es el
+  /// suyo.
+  Future<void> _startRealAudioAndReconcile(String assetId) async {
+    await playRealAudioForAsset(
+      readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
+      readPlayer: () => _realAudioPlayback,
+      assetId: assetId,
     );
+    if (state.playbackState == PlaybackState.playing) {
+      return;
+    }
+    if (_realAudioPlayback.loadedAssetId != assetId) {
+      return;
+    }
+    unawaited(_realAudioPlayback.pause());
   }
 
   /// Reposiciona dentro de la pista actual. No reinicia el avance de

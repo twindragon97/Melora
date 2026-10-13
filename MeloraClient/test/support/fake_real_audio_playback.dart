@@ -10,6 +10,8 @@
 // órdenes al motor durante una sesión, el segundo para probar que cerrar
 // sesión para el motor sin construirlo de más.
 
+import 'dart:async';
+
 import 'package:melora_client/playback/real_audio_playback.dart';
 
 /// [enginePosition] es la posición que el motor "de verdad" diría si se le
@@ -78,20 +80,50 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   @override
   String? get loadedAssetId => _loadedAssetId;
 
+  /// Si se fija, [play] se queda a medias tras marcar [_loadedAssetId] --
+  /// igual que `RealAudioPlayback.play()`, que fija su `_assetId`
+  /// **síncronamente** y solo después espera el ticket por red -- hasta que
+  /// el test complete esta puerta. Deja modelar en la batería la ventana que
+  /// la revisión de M18 (prioridad 1) encontró entre "ya se sabe qué pista
+  /// suena" y "el motor ya cargó de verdad": sin esta puerta, [play] síncrono
+  /// no deja hueco para que el test intercale una orden (pausa, play de
+  /// nuevo) a mitad de la carga. Mismo patrón que `loadGate` de
+  /// `_FakeAudioEngine` en `real_audio_playback_test.dart`.
+  Completer<void>? playGate;
+
+  /// Aproximación a "el motor de verdad está sonando ahora mismo": la clase
+  /// real no expone un booleano así (no hace falta para producción, ver
+  /// `RealAudioPlayback.hasLoadedTrack` vs. "está sonando"), pero el doble sí
+  /// puede modelarlo porque solo tiene que responder una pregunta de prueba.
+  /// Se pone a `true` cuando [play] por fin termina de "cargar" (tras
+  /// [playGate], si la hay) -- el punto en el que el motor real ya emitió su
+  /// `play()` -- y a `false` con [pause]/[stop]. Sirve para que una prueba de
+  /// la ventana de la prioridad 1 (M18) distinga "la pausa de verdad calló el
+  /// motor" de "la pausa llegó antes de que hubiera nada que callar, y el
+  /// motor se puso a sonar igual cuando la carga terminó".
+  bool isAudiblyPlaying = false;
+
   @override
   Future<void> play({required String baseUrl, required String assetId}) async {
     calls.add('play:$assetId');
     _loadedAssetId = assetId;
+    final Completer<void>? gate = playGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    isAudiblyPlaying = true;
   }
 
   @override
   Future<void> pause() async {
     calls.add('pause');
+    isAudiblyPlaying = false;
   }
 
   @override
   Future<void> resume() async {
     calls.add('resume');
+    isAudiblyPlaying = true;
   }
 
   @override
@@ -103,6 +135,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   Future<void> stop() async {
     calls.add('stop');
     _loadedAssetId = null;
+    isAudiblyPlaying = false;
   }
 
   @override

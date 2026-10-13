@@ -142,4 +142,84 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'quitar la fila posterior a una pista real del servidor quita la pista '
+    'correcta, no la del servidor (índices alineados, par de la prueba de '
+    'arriba)',
+    (WidgetTester tester) async {
+      final ProviderContainer container = _container();
+      addTearDown(container.dispose);
+      container
+          .read(queueControllerProvider.notifier)
+          .setQueue(
+            <String>[
+              'track-thunder',
+              _serverOnlyTrack.id,
+              'track-back-in-black',
+            ],
+            tracksByTrackId: <String, Track>{
+              _serverOnlyTrack.id: _serverOnlyTrack,
+            },
+          );
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack('track-thunder');
+
+      await _pump(tester, container);
+      expect(tester.takeException(), isNull);
+
+      // Esta vez quita la fila posterior a la del servidor ("Back in
+      // Black"), no la del servidor: la de este caso prueba lo que su
+      // nombre afirma, al revés que la de arriba.
+      final Finder removeButtons = find.bySemanticsLabel('Remove');
+      expect(removeButtons, findsNWidgets(2));
+      await tester.tap(removeButtons.at(1));
+      await tester.pump();
+
+      expect(find.text(_serverOnlyTrack.title), findsOneWidget);
+      expect(find.text('Back in Black'), findsNothing);
+      expect(
+        container.read(queueControllerProvider).trackIds,
+        <String>['track-thunder', _serverOnlyTrack.id],
+      );
+    },
+  );
+
+  testWidgets(
+    'pulsación larga sobre una fila de pista real del servidor no abre una '
+    'hoja de acciones vacía (prioridad 3, revisión M18)',
+    (WidgetTester tester) async {
+      final ProviderContainer container = _container();
+      addTearDown(container.dispose);
+      container
+          .read(queueControllerProvider.notifier)
+          .setQueue(
+            <String>['track-thunder', _serverOnlyTrack.id],
+            tracksByTrackId: <String, Track>{
+              _serverOnlyTrack.id: _serverOnlyTrack,
+            },
+          );
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack('track-thunder');
+
+      await _pump(tester, container);
+      expect(tester.takeException(), isNull);
+
+      await tester.longPress(find.text(_serverOnlyTrack.title));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // `_fallbackTrackListItem` fija `availableActions: const []` para una
+      // pista que el catálogo simulado no conoce: sin la guarda de
+      // `showTrackActionSheet`, esto abría una hoja con título y cero filas.
+      // El subtítulo "artista · álbum" solo existe dentro de esa hoja, así
+      // que su ausencia confirma que no se abrió.
+      expect(
+        find.text('${_serverOnlyTrack.artistName} · ${_serverOnlyTrack.albumName}'),
+        findsNothing,
+      );
+    },
+  );
 }

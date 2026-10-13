@@ -2,6 +2,8 @@
 // avance de posición con planificador manual, `RepeatMode`, shuffle,
 // volumen/mute y que cambiar de pista no reinicia la cola.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/session.dart';
@@ -1219,6 +1221,95 @@ void main() {
         fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
         isEmpty,
       );
+    });
+
+    test('pausar durante la ventana de carga del encadenado no deja sonando '
+        'la pista nueva (prioridad 1, revisión M18)', () async {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      // El doble fija `_loadedAssetId` síncronamente (igual que el motor de
+      // verdad fija `_assetId`) y se queda a medias en esta puerta -- modela
+      // la ventana entre "ya se sabe qué pista suena" y "el motor ya cargó
+      // de verdad" que esta prueba ejercita.
+      fakeRealAudio.playGate = Completer<void>();
+      fakeRealAudio.completeTrack(); // el motor avisa del final natural
+
+      // `playTrack` manda `stop()` primero porque el motor seguía teniendo
+      // cargado `asset-real-1` (ver el docstring de `playTrack`): el `stop`
+      // es ruido esperado de este camino, no lo que prueba este caso.
+      expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
+      expect(state().currentTrackId, realTrack2.id);
+      expect(state().playbackState, PlaybackState.playing);
+
+      fakeRealAudio.calls.clear();
+
+      // El usuario pulsa pausa dentro de la ventana: `togglePlayPause` ya ve
+      // la pista nueva como "cargada" (la marca síncrona), así que manda
+      // `pause()` a un motor que todavía no tiene nada que callar -- esto
+      // reproduce el defecto confirmado, no lo arregla por sí solo.
+      controller().togglePlayPause();
+
+      expect(state().playbackState, PlaybackState.paused);
+      expect(fakeRealAudio.calls, <String>['pause']);
+
+      // Se abre la puerta: la carga sigue, el motor real "emite" su propio
+      // `play()` -- sin el arreglo, nadie vuelve a callarlo y se queda
+      // sonando pese a que el usuario pidió pausa.
+      fakeRealAudio.playGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        fakeRealAudio.isAudiblyPlaying,
+        isFalse,
+        reason:
+            'la reconciliación debe volver a pausar el motor cuando la '
+            'carga termina después de que el usuario ya hubiera pedido '
+            'pausa',
+      );
+      expect(state().playbackState, PlaybackState.paused);
+    });
+
+    test('pausar y volver a pulsar play dentro de la misma ventana deja la '
+        'pista nueva sonando (no la pausa la reconciliación tardía)', () async {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      fakeRealAudio.playGate = Completer<void>();
+      fakeRealAudio.completeTrack();
+
+      controller().togglePlayPause(); // pausa...
+      controller().togglePlayPause(); // ...y play, todo dentro de la ventana
+
+      expect(state().playbackState, PlaybackState.playing);
+
+      fakeRealAudio.playGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      // El estado que el usuario pidió por última vez ya es `playing` antes
+      // de que la reconciliación se resuelva: su condición ya es falsa, así
+      // que no manda un `pause()` de más y el motor se queda sonando, que es
+      // lo correcto.
+      expect(fakeRealAudio.isAudiblyPlaying, isTrue);
+      expect(state().playbackState, PlaybackState.playing);
     });
 
     test('si la carga de la pista encadenada falla, el estado queda en '

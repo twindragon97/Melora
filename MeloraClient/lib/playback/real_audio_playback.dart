@@ -195,7 +195,6 @@ class RealAudioPlayback {
     final bool started = await _loadAndPlay(
       baseUrl: baseUrl,
       assetId: assetId,
-      seekTo: Duration.zero,
       generation: myGeneration,
     );
     if (myGeneration != _generation) {
@@ -382,7 +381,6 @@ class RealAudioPlayback {
   Future<bool> _loadAndPlay({
     required String baseUrl,
     required String assetId,
-    required Duration seekTo,
     required int generation,
   }) async {
     final String? url = await _requestTicketUrl(
@@ -418,7 +416,7 @@ class RealAudioPlayback {
       // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
       // reintento nuevo, es el que ya existe el que se activa.
       await Future.any<void>(<Future<void>>[
-        _runLoadSequence(url, seekTo, generation),
+        _runLoadSequence(url, generation),
         timedOut.future.then<void>(
           (_) => throw TimeoutException(
             'load+seek no terminó en $audioLoadSequenceTimeout',
@@ -470,16 +468,30 @@ class RealAudioPlayback {
   /// dentro de la carrera contra [audioLoadSequenceTimeout] en
   /// [_loadAndPlay], y ese futuro no completa al arrancar el sonido (ver
   /// `AudioEngine.play`).
-  Future<void> _runLoadSequence(
-    String url,
-    Duration seekTo,
-    int generation,
-  ) async {
+  ///
+  /// Lee `_lastKnownPosition` **en el momento de hacer el `seek`**, no un
+  /// valor capturado al empezar (revisión de hoy, variante de la ventana de
+  /// la prioridad 1): si [seek] público se llama mientras `load()` todavía
+  /// está en vuelo (el usuario arrastra la barra justo cuando cambia de
+  /// pista), ya deja `_lastKnownPosition` en el punto arrastrado -- leerlo
+  /// aquí en vez de un parámetro fijo es lo que hace que ese `seek` no se
+  /// pierda. Antes, [play] fijaba `seekTo: Duration.zero` una sola vez al
+  /// principio y esta función lo usaba tal cual, así que un `seek` de
+  /// usuario en esa ventana quedaba sin aplicar en el motor **y además**
+  /// dejaba `_lastKnownPosition` por delante de la posición real que
+  /// terminaba sonando (siempre 0:00): el primer tick del vigía veía que la
+  /// posición medida no alcanzaba esa marca y lo trataba como un
+  /// estancamiento, disparando una recuperación (recarga audible) que no
+  /// hacía falta. Leer `_lastKnownPosition` aquí, tarde, dentro de la misma
+  /// llamada que de verdad hace el `seek`, cierra las dos cosas a la vez: el
+  /// motor busca el punto que el usuario pidió, y el vigía ya no tiene nada
+  /// que malinterpretar.
+  Future<void> _runLoadSequence(String url, int generation) async {
     await _engine.load(url);
     if (generation != _generation) {
       return;
     }
-    await _engine.seek(seekTo);
+    await _engine.seek(_lastKnownPosition);
     if (generation != _generation) {
       return;
     }
@@ -598,7 +610,6 @@ class RealAudioPlayback {
     final bool recovered = await _loadAndPlay(
       baseUrl: _baseUrl!,
       assetId: _assetId!,
-      seekTo: _lastKnownPosition,
       generation: generation,
     );
     if (!recovered || generation != _generation) {

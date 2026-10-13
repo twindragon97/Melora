@@ -1089,11 +1089,26 @@ String _routeTargetFor(TrackList list) => switch (list.kind) {
 /// prototipo. Se abre con pulsación larga y con `⋯`; las acciones y su orden
 /// salen de `trackActionsFor`, así que el menú nunca ofrece algo que el estado
 /// o los permisos no permitan.
+///
+/// No-op si [item] no trae ninguna acción (revisión M18, prioridad 3): una
+/// fila de la cola para una pista que solo trae el `assetId` del servidor
+/// (`QueueScreen._fallbackTrackListItem`) fija `availableActions: const []`
+/// a propósito -- no inventa "ir al álbum" ni ninguna otra acción para un id
+/// que el catálogo simulado no conoce -- pero sigue enganchando la
+/// pulsación larga igual que cualquier otra fila. Sin esta guarda, esa
+/// pulsación abría una hoja con título y cero filas, en vez de no pasar
+/// nada. El guard vive aquí, centralizado, porque `showTrackActionSheet`
+/// tiene varios llamadores (cola, descargas, inicio, búsqueda, biblioteca,
+/// `detail_scaffold`) y todos comparten el mismo riesgo si algún día dan una
+/// `TrackListItem` sin acciones.
 void showTrackActionSheet(
   BuildContext context,
   WidgetRef ref,
   TrackListItem item,
 ) {
+  if (item.availableActions.isEmpty) {
+    return;
+  }
   showMeloraSheet<void>(
     context: context,
     title: item.track.title,
