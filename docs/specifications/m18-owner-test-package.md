@@ -59,7 +59,7 @@ Con el servidor arrancado y una pista **real** (no las ficticias del catálogo:
 | 4 | Mueves la barra a la mitad | el audio salta ahí, y el reloj coincide con lo que oyes |
 | 5 | Dejas que la canción **termine sola** | se para limpiamente: **sin aviso de fallo**, la animación se detiene y el botón queda en «reproducir» |
 | 6 | Activas «repetir una» y dejas que termine | **vuelve a empezar y suena** |
-| 7 | Compruebas la duración de la fila | es la del fichero, no la del catálogo (*Thunderstruck* debe decir 4:52, no 5:02) |
+| 7 | Compruebas la duracion de la fila | es la del fichero, no la del catalogo: **Thunderstruck 4:52** (antes 5:02) y **Highway to Hell 3:28** (antes 3:29) |
 
 Las dos plataformas: **Windows** y **Android**.
 
@@ -81,3 +81,14 @@ $env:VCToolsVersion = "14.44.35207"; flutter run -d windows
 
 Para Android, el APK está en
 `MeloraClient\build\app\outputs\flutter-apk\app-debug.apk`.
+
+## 6. Una cosa que arreglé antes de pasártelo
+
+Al preparar esta prueba medí la API corriendo y **seguía respondiendo sin la
+duración medida**, aunque el arreglo estaba commiteado: tu stack de Docker
+**hornea el código del servidor dentro de la imagen**, así que un commit no
+llega hasta reconstruirla. Ya está reconstruida (`api` y `worker`) y medida:
+la API manda 208409 ms y 292883 ms, los números reales de los dos ficheros.
+
+Si no lo hubiera medido, habrías probado y habrías visto el defecto igual que
+antes, con el código bien.
