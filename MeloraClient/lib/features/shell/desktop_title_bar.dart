@@ -13,7 +13,7 @@ import '../../app/theme/app_typography.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
-import '../../ui/melora_tooltip.dart';
+import '../../ui/accessible_label.dart';
 import '../../ui/strings/app_strings.dart';
 import 'desktop_shell.dart'
     show activeDesktopDownloadsCount, desktopTitleBarHeight;
@@ -85,8 +85,8 @@ class DesktopTitleBar extends ConsumerWidget {
           const SizedBox(width: 16),
           _DownloadsChip(count: activeDesktopDownloadsCount(ref)),
           const SizedBox(width: 8),
-          MeloraTooltip(
-            message: AppStrings.navSettings,
+          AccessibleLabel(
+            label: AppStrings.navSettings,
             child: GestureDetector(
               onTap: () => context.go(Routes.settings),
               child: MouseRegion(
@@ -126,8 +126,8 @@ class _HistoryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MeloraTooltip(
-      message: tooltip,
+    return AccessibleLabel(
+      label: tooltip,
       child: Hoverable(
         onTap: onTap,
         builder: (bool hovered) => Container(
@@ -221,8 +221,8 @@ class _SearchBox extends ConsumerWidget {
           ),
           if (hasText) ...<Widget>[
             const SizedBox(width: 8),
-            MeloraTooltip(
-              message: AppStrings.desktopClearSearch,
+            AccessibleLabel(
+              label: AppStrings.desktopClearSearch,
               child: Hoverable(
                 onTap: () =>
                     ref.read(searchQueryControllerProvider.notifier).clear(),

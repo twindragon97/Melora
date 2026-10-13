@@ -19,7 +19,7 @@ import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
-import '../../ui/melora_tooltip.dart';
+import '../../ui/accessible_label.dart';
 import '../../ui/strings/app_strings.dart';
 
 class DesktopPlaybackBar extends ConsumerWidget {
@@ -143,8 +143,8 @@ class DesktopPlaybackBar extends ConsumerWidget {
                       onTap: controller.previous,
                     ),
                     const SizedBox(width: 8),
-                    MeloraTooltip(
-                      message: isPlaying
+                    AccessibleLabel(
+                      label: isPlaying
                           ? AppStrings.playerPause
                           : AppStrings.actionPlay,
                       child: Hoverable(
@@ -272,8 +272,8 @@ class DesktopPlaybackBar extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(width: 10),
-                  MeloraTooltip(
-                    message: AppStrings.playerQueue,
+                  AccessibleLabel(
+                    label: AppStrings.playerQueue,
                     child: Hoverable(
                       onTap: onToggleQueuePanel,
                       builder: (bool hovered) => Container(
@@ -352,8 +352,8 @@ class _BarIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MeloraTooltip(
-      message: tooltip,
+    return AccessibleLabel(
+      label: tooltip,
       child: Hoverable(
         onTap: onTap,
         builder: (bool hovered) => Container(
@@ -449,8 +449,8 @@ class DesktopLikeButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return MeloraTooltip(
-      message: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
+    return AccessibleLabel(
+      label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       child: Hoverable(
         onTap: () {
           ref.read(libraryControllerProvider.notifier).toggleLike(trackId);

@@ -153,14 +153,17 @@ void main() {
 
       bool labelHas(SemanticsNode node, String needle) =>
           node.getSemanticsData().attributedLabel.string.contains(needle);
-      bool tooltipIs(SemanticsNode node, String value) =>
-          node.getSemanticsData().tooltip == value;
+      bool labelIs(SemanticsNode node, String value) =>
+          node.getSemanticsData().attributedLabel.string == value;
       bool isPlaybackBarNode(SemanticsNode node) =>
           labelHas(node, AppStrings.playerNothingPlaying) ||
-          tooltipIs(node, AppStrings.actionPlay);
+          labelIs(node, AppStrings.actionPlay);
 
       final List<SemanticsNode> routeNodes = nodes
-          .where((SemanticsNode node) => node.getSemanticsData().flagsCollection.scopesRoute)
+          .where(
+            (SemanticsNode node) =>
+                node.getSemanticsData().flagsCollection.scopesRoute,
+          )
           .toList();
       expect(
         routeNodes,
@@ -180,10 +183,10 @@ void main() {
       }
 
       final SemanticsNode playButtonNode = nodes.firstWhere(
-        (SemanticsNode node) => tooltipIs(node, AppStrings.actionPlay),
+        (SemanticsNode node) => labelIs(node, AppStrings.actionPlay),
         orElse: () => throw TestFailure(
-          'el boton de play deberia tener su propio nodo de semantica con '
-          'tooltip "${AppStrings.actionPlay}"',
+          'el boton de play deberia tener un nodo de semantica con '
+          'etiqueta "${AppStrings.actionPlay}"',
         ),
       );
       expect(
@@ -199,9 +202,11 @@ void main() {
   );
 
   testWidgets(
-    'cada tooltip de la shell tiene su propio nodo de semantica, no uno '
-    'fundido con el nodo accionable de su ancla (apaño de '
-    'flutter/flutter#182444 via MeloraTooltip)',
+    'cada control de icono de la shell conserva su nombre accesible tras '
+    'retirar el Tooltip visual (flutter/flutter#182444: la biseca del '
+    'owner midió que envolver con Semantics(container: true) no bastaba y '
+    'que quitar el Tooltip sí; AccessibleLabel pasa el mismo texto a '
+    'Semantics.label para no cambiar un árbol roto por una interfaz muda)',
     (WidgetTester tester) async {
       final SemanticsHandle semanticsHandle = tester.ensureSemantics();
 
@@ -217,38 +222,39 @@ void main() {
           .rootSemanticsNode!;
       final List<SemanticsNode> nodes = _flatten(root);
 
-      // Sólo los tooltips que de verdad están en el árbol en Library a
-      // 1440x900 sin interacción. `desktop_title_bar.dart` y
-      // `desktop_sidebar.dart` también se migraron a [MeloraTooltip] (ver
-      // diff), pero ninguno de los dos aporta un solo nodo de semántica en
-      // este escenario -- con o sin este apaño --, así que no hay nada que
-      // afirmar aquí sobre ellos; y `desktop_queue_panel.dart` necesita una
-      // cola no vacía, que no es el estado por defecto.
-      const Map<String, String> tooltipByShellFile = <String, String>{
-        'desktop_right_panel.dart': AppStrings.desktopHidePanel,
-        'desktop_playback_bar.dart (play)': AppStrings.actionPlay,
+      bool labelIs(SemanticsNode node, String value) =>
+          node.getSemanticsData().attributedLabel.string == value;
+
+      // Sólo los controles que de verdad están en el árbol en Library a
+      // 1440x900 sin interacción: los botones centrales de la barra de
+      // reproducción y de volumen no dependen de que haya una pista sonando,
+      // y el de ocultar el panel derecho siempre está montado. `actionPlay`
+      // (estado inicial "Play") ya lo comprueba la prueba anterior.
+      // `desktop_title_bar.dart`, `desktop_sidebar.dart` (botón de crear
+      // playlist) y el corazón de "me gusta" quedan fuera de esta lista
+      // porque no aportan un nodo de semántica en este escenario, o
+      // dependen de una pista cargada; no hay nada que afirmar aquí sobre
+      // ellos. `desktop_queue_panel.dart` necesita una cola no vacía, que
+      // tampoco es el estado por defecto.
+      const Map<String, String> labelByShellFile = <String, String>{
+        'desktop_right_panel.dart (hide panel)': AppStrings.desktopHidePanel,
         'desktop_playback_bar.dart (shuffle)': AppStrings.albumShuffle,
+        'desktop_playback_bar.dart (previous)': AppStrings.playerPrevious,
+        'desktop_playback_bar.dart (next)': AppStrings.playerNext,
+        'desktop_playback_bar.dart (repeat)': AppStrings.playerRepeat,
+        'desktop_playback_bar.dart (queue)': AppStrings.playerQueue,
+        'desktop_playback_bar.dart (mute)': AppStrings.desktopMute,
       };
 
-      for (final MapEntry<String, String> entry
-          in tooltipByShellFile.entries) {
-        final SemanticsNode tooltipNode = nodes.firstWhere(
-          (SemanticsNode node) =>
-              node.getSemanticsData().tooltip == entry.value,
-          orElse: () => throw TestFailure(
-            '${entry.key}: no se encontró un nodo con tooltip '
-            '"${entry.value}"',
-          ),
-        );
+      for (final MapEntry<String, String> entry in labelByShellFile.entries) {
         expect(
-          tooltipNode.getSemanticsData().hasAction(SemanticsAction.tap),
-          isFalse,
+          nodes.any((SemanticsNode node) => labelIs(node, entry.value)),
+          isTrue,
           reason:
-              '${entry.key}: el nodo del tooltip "${entry.value}" no '
-              'debería cargar también la acción de tap de su ancla -- eso '
-              'significaría que MeloraTooltip no aisló el nodo del tooltip '
-              'en su propio contenedor y volvió a fundirse con el nodo '
-              'accionable (id ${tooltipNode.id})',
+              '${entry.key}: no se encontró un nodo de semántica con '
+              'etiqueta "${entry.value}" -- el control debería seguir '
+              'anunciando su nombre a un lector de pantalla aunque ya no '
+              'tenga Tooltip visual',
         );
       }
 

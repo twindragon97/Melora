@@ -17,7 +17,7 @@ import '../../state/library_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
-import '../../ui/melora_tooltip.dart';
+import '../../ui/accessible_label.dart';
 import '../../ui/nav_icon.dart';
 import '../../ui/strings/app_strings.dart';
 import '../onboarding/onboarding_widgets.dart' show meloraLogoAsset;
@@ -121,8 +121,8 @@ class DesktopSidebar extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  MeloraTooltip(
-                    message: AppStrings.createPlaylist,
+                  AccessibleLabel(
+                    label: AppStrings.createPlaylist,
                     child: Hoverable(
                       onTap: () => context.go(Routes.playlistNew),
                       builder: (bool hovered) => Container(
@@ -203,8 +203,8 @@ class _SidebarEntry extends StatelessWidget {
       ),
     );
 
-    return MeloraTooltip(
-      message: compact ? label : '',
+    return AccessibleLabel(
+      label: compact ? label : '',
       child: Hoverable(
         onTap: onTap,
         builder: (bool hovered) => Container(
