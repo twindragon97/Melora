@@ -161,7 +161,12 @@ TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
 TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
   final TrackResponse track = item.track;
   final TrackArtistResponse? primaryArtist = _primaryTrackArtist(track.artists);
-  final Duration duration = Duration(milliseconds: track.durationMs);
+  // D-126: la duración medida del fichero (`audio.duration_ms`) gana sobre
+  // la del catálogo cuando viene -- una pista sin descargar no tiene
+  // fichero del que medir, y ahí se cae a la del catálogo.
+  final Duration duration = Duration(
+    milliseconds: item.measuredDurationMs ?? track.durationMs,
+  );
 
   final Track domainTrack = Track(
     id: track.id,

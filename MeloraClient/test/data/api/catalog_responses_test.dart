@@ -381,6 +381,46 @@ void main() {
       expect(item.assetId, isNull);
     });
   });
+
+  group(
+    'TrackListItemResponse.measuredDurationMs (audio.duration_ms, D-126)',
+    () {
+      test('audio con duration_ms expone la duración medida del fichero', () {
+        final TrackListItemResponse item = TrackListItemResponse.fromJson(
+          _itemJsonWithAudio(<String, dynamic>{
+            'asset_id': 'asset-42',
+            'duration_ms': 208409,
+          }),
+        );
+        expect(item.measuredDurationMs, 208409);
+      });
+
+      test('audio: null -> measuredDurationMs null, sin lanzar', () {
+        final TrackListItemResponse item = TrackListItemResponse.fromJson(
+          _itemJsonWithAudio(null),
+        );
+        expect(item.measuredDurationMs, isNull);
+      });
+
+      test('audio sin duration_ms -> measuredDurationMs null', () {
+        final TrackListItemResponse item = TrackListItemResponse.fromJson(
+          _itemJsonWithAudio(<String, dynamic>{'asset_id': 'asset-42'}),
+        );
+        expect(item.measuredDurationMs, isNull);
+      });
+
+      test('audio con duration_ms que no es entero -> measuredDurationMs '
+          'null, sin lanzar', () {
+        final TrackListItemResponse item = TrackListItemResponse.fromJson(
+          _itemJsonWithAudio(<String, dynamic>{
+            'asset_id': 'asset-42',
+            'duration_ms': 'no-es-un-numero',
+          }),
+        );
+        expect(item.measuredDurationMs, isNull);
+      });
+    },
+  );
 }
 
 /// La fila suelta de `_fullAlbumDetailJson()`, con el campo `audio` que esa

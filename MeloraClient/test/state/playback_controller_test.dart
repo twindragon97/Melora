@@ -215,6 +215,13 @@ void main() {
       expect(state().currentTrackId, 'track-all-dead-all-dead');
       expect(state().playbackState, PlaybackState.playing);
       expect(state().position, Duration.zero);
+      // Pista mock de M0: no hay motor al que pedirle nada.
+      expect(
+        fakeRealAudio.calls.where(
+          (call) => call.startsWith('seek') || call == 'resume',
+        ),
+        isEmpty,
+      );
     });
 
     test('RepeatMode.off para al llegar al final de la cola', () {
@@ -519,6 +526,11 @@ void main() {
       expect(state().currentTrackId, realTrack.id);
       expect(state().playbackState, PlaybackState.playing);
       expect(state().position, Duration.zero);
+      // Pista real: poner la posición a cero no basta, hay que pedirle al
+      // motor que vuelva al principio y siga sonando, o si no la app dice
+      // que suena y queda en silencio.
+      expect(fakeRealAudio.calls, contains('seek:0'));
+      expect(fakeRealAudio.calls, contains('resume'));
     });
 
     test(

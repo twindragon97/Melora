@@ -530,6 +530,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   void _handleTrackEnded() {
     if (state.repeat == RepeatMode.one) {
       state = state.copyWith(position: Duration.zero);
+      if (_isRealTrack) {
+        // Con pista real el motor ya terminó de sonar (D-126): poner la
+        // posición a cero no basta, hay que pedirle que vuelva a empezar.
+        // Con pista mock de M0 no hay motor al que pedírselo.
+        unawaited(_realAudioPlayback.seek(Duration.zero));
+        unawaited(_realAudioPlayback.resume());
+      }
       _scheduleTick();
       return;
     }

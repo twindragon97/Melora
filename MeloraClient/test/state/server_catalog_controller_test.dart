@@ -647,6 +647,44 @@ void main() {
     );
 
     test(
+      'la duración medida del fichero (audio.duration_ms, D-126) gana sobre '
+      'la del catálogo cuando el servidor la manda',
+      () async {
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler:
+              ({required String baseUrl, required String albumId}) async =>
+                  AlbumDetailSuccess(
+                    // Catálogo: 200000 ms (fixture); fichero: 208409 ms --
+                    // dos números distintos a propósito, para que la prueba
+                    // distinga de verdad cuál de los dos ganó.
+                    buildAlbumDetailResponse(measuredDurationMs: 208409),
+                  ),
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+        await container
+            .read(serverCatalogControllerProvider.notifier)
+            .loadAlbum('album-1');
+
+        final TrackListItem row = rowOf(container);
+        expect(row.duration, const Duration(milliseconds: 208409));
+        expect(row.track.duration, const Duration(milliseconds: 208409));
+      },
+    );
+
+    test(
+      'sin audio.duration_ms (pista sin descargar, nada que medir) se usa '
+      'la duración del catálogo',
+      () async {
+        final ProviderContainer container = await loadedAlbum();
+
+        final TrackListItem row = rowOf(container);
+        expect(row.duration, const Duration(milliseconds: 200000));
+        expect(row.track.duration, const Duration(milliseconds: 200000));
+      },
+    );
+
+    test(
       'created: la fila pasa a lo que diga download.state (queued)',
       () async {
         final ProviderContainer container = await loadedAlbum();

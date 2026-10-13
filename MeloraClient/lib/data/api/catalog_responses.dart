@@ -340,6 +340,20 @@ String? _assetIdFromAudioField(Object? value) {
   return assetId is String ? assetId : null;
 }
 
+/// `audio: { "asset_id": "...", "duration_ms": ... }` (ADR-0011 §7.1 §7.2,
+/// D-126): la duración medida del fichero descargado, que no coincide con
+/// la del catálogo (`TrackResponse.durationMs`) -- medido, hasta 9 s de
+/// diferencia. Mismo criterio de tolerancia que [_assetIdFromAudioField]:
+/// una forma que no encaje se lee como "sin duración medida todavía", nunca
+/// lanza.
+int? _audioDurationMsFromField(Object? value) {
+  if (value is! Map<String, dynamic>) {
+    return null;
+  }
+  final Object? durationMs = value['duration_ms'];
+  return durationMs is int ? durationMs : null;
+}
+
 class UserStateResponse {
   const UserStateResponse({
     required this.isLiked,
@@ -429,6 +443,7 @@ class TrackListItemResponse {
     this.failure,
     required this.availableActions,
     this.assetId,
+    this.measuredDurationMs,
   });
 
   factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
@@ -470,6 +485,8 @@ class TrackListItemResponse {
       availableActions: TrackAction.listFromWire(rawActions),
       // ADR-0011 §7.1: la fila lleva `audio: {asset_id}`, no `track`.
       assetId: _assetIdFromAudioField(json['audio']),
+      // D-126: la fila también lleva `audio.duration_ms`, no `track`.
+      measuredDurationMs: _audioDurationMsFromField(json['audio']),
     );
   }
 
@@ -487,6 +504,11 @@ class TrackListItemResponse {
   /// `audio.asset_id` (ADR-0011 §7.1), o `null` si la fila manda `audio:
   /// null` -- "no hay bytes a los que apuntar" (P7, M17).
   final String? assetId;
+
+  /// `audio.duration_ms` (D-126): la duración medida del fichero, o `null`
+  /// si la fila manda `audio: null` o no trae ese campo -- una pista sin
+  /// descargar no tiene fichero del que medir.
+  final int? measuredDurationMs;
 }
 
 /// `idle` / `loading` / `playing` / `paused` / `error` (ADR-0011 §10.3):
