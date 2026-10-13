@@ -1476,7 +1476,26 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
      que es la mitigación que otro reportante tiene en producción. **Se retira
      cuando la corrección aterrice arriba.**
 
-  **Resultado del apaño, medido con el owner el 2026-10-12: NO lo elimina.**
+  > **RESUELTO el 2026-10-13.** Lo que lo cerró fue **quitar los `Tooltip`**,
+  > no envolverlos: ver **D-123**. Los once de la shell de escritorio pasaron a
+  > `AccessibleLabel` (`Semantics(label:, button: true)`), conservando el
+  > nombre accesible y perdiendo sólo el cartelito visual, que ningún HTML de
+  > diseño pedía.
+  >
+  > **Confirmado por el owner con la prueba más dura que habíamos hecho**:
+  > cambiar de ventana varias veces, navegar rápido por todos los menús y
+  > navegar **mientras sonaba** una canción. Cero líneas de
+  > `accessibility_bridge`. Y verificado que la prueba fue real, no benévola:
+  > el log del servidor registra 8 cargas de artista, 10 de álbumes y un
+  > `GET /media/audio -> 206`.
+  >
+  > Lo de abajo se conserva porque documenta **el intento que falló** y por qué
+  > se descartó. Esa es la parte que no se debe borrar: sin ella, alguien
+  > volvería a probar el apaño de envolver en `Semantics(container: true)`
+  > creyendo que nadie lo intentó.
+
+  **Resultado del apaño de envolver, medido con el owner el 2026-10-12: NO lo
+  eliminaba.**
   Con `MeloraTooltip` en los once tooltips de la shell, el owner volvió a
   pulsar Settings y Library y el error siguió apareciendo (nodo 379). Antes
   del apaño del shell aparecía con ids bajos (112, 131); después del primer
