@@ -2897,3 +2897,67 @@ en el catálogo simulado —construyendo la fila con lo que la cola ya sabe, que
 desde hoy incluye la `Track` entera— o si la cola del móvil debe dejar de pasar
 por ese constructor. Lo segundo se parece a lo que ya se hizo en las pantallas
 de D-130.
+
+#### D-136, corregida el 2026-10-13: el panel de escritorio está igual de roto, por otro mecanismo
+
+La ficha decía: *«`desktop_queue_panel.dart` **no** tiene ese problema: no
+filtra, pinta la fila con `track: null` y cae al respaldo»*. **Es falso, y lo
+escribí yo fiándome de lo que afirmó un agente sin comprobarlo.**
+
+Medido por la revisión: `_QueueRow.build` hace
+`if (value == null) return const SizedBox.shrink();`
+(`lib/features/shell/desktop_queue_panel.dart:235`), y `track` sale de
+`catalog.trackById(...)`, que es **sólo** el catálogo simulado. Una pista del
+servidor da `null` ⇒ **fila de altura cero, sin área de toque**. **No hay
+respaldo**: no pinta nada.
+
+Así que **las dos mitades están latentes**, no sólo la móvil: en el móvil la
+fila **no existe** (se descarta en `buildTrackListItems`), en escritorio
+**existe pero es invisible**. El segundo caso es más engañoso, porque el
+contador y el botón «Clear» sí aparecen — que es exactamente lo que el owner
+vio: *«me aparece como Next up Back in Black»* (en realidad la tarjeta de
+«Playing from») y ninguna fila de la pista siguiente.
+
+**Y las pruebas nuevas de esa zona no lo habrían pillado**, porque usan un id
+que **sí** está en el catálogo simulado con un `assetId` sintético: validan el
+**cableado**, no la **alcanzabilidad**. Es una distinción que conviene retener:
+una prueba puede confirmar que el cable está puesto y no decir nada de que
+alguien pueda llegar a tirar de él.
+
+### D-137 · Al terminar una pista con cola detrás, el estado dice «sonando» sin sonar (2026-10-13, bloqueante)
+
+**Encontrado por la revisión**, confirmado leyendo la cadena completa, y es el
+mismo síntoma que el owner ya había reportado por otra puerta.
+
+Al terminar una pista real con otra en la cola, `_handleTrackEnded` →
+`_advanceQueue(firedByTrackEnd: true)` → `playTrack(nextId, track: nextTrack)`.
+D-125 se respeta —**no se arranca audio**— pero `playTrack` deja
+`PlaybackState.playing`, `position: 0` y, desde el cambio de hoy, **la duración
+real**. Y como ahora `state.track != null`, el tick deja de simular y lee la
+posición del motor, que sin pista cargada devuelve cero.
+
+**Qué ve el usuario:** la pista siguiente con **título y duración correctos**,
+el botón en **pausa** (o sea «sonando») y el reloj **clavado en 0:00**. Y
+pulsar play **no hace nada**: `togglePlayPause` va por la rama normal y pide
+`resume()` a un motor que no tiene nada cargado; el estado no es `error`, así
+que tampoco entra el reintento.
+
+**Es el mismo defecto que el owner describió del Play grande** —*«parece que sí
+pero no»*— y el trabajo de hoy lo hizo **más creíble**, porque antes la pista
+siguiente entraba sin título ni duración y se notaba que algo faltaba.
+
+**Tres salidas, y la tercera es decisión de producto:**
+
+- **(a)** Al final natural con pista real, **no avanzar**: quedarse en la pista
+  terminada, pausada, igual que cuando no hay nada detrás
+  (`_pauseAtNaturalEnd`). Es lo más fiel a D-125 y lo más uniforme.
+- **(b)** Avanzar pero dejar el estado en **`paused`**, y que pulsar play
+  **cargue** la pista nueva (hoy sólo haría `resume()` sobre un motor vacío).
+- **(c)** Lo que queda por decidir: **`RepeatMode.all`**. Hoy «repetir una»
+  **sí** reanuda sola al acabar —el owner lo verificó y le pareció bien— pero
+  «repetir todo» no encadenaría. Las dos son órdenes explícitas del usuario de
+  «sigue sonando», así que tratarlas distinto es incoherente. **Pendiente de
+  que el owner lo fije.**
+
+El camino de los **mocks de M0 encadena por diseño y tiene prueba**, así que
+cualquier arreglo tiene que acotarse a pista real.
