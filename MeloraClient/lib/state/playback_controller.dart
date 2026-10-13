@@ -380,17 +380,23 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Simétrico de [next] hacia atrás.
   void previous() => _retreatQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
-  void _advanceQueue({required bool wrapAtEnd}) {
+  /// [firedByTrackEnd] distingue "la pista terminó sola" de "el usuario
+  /// pulsó siguiente": solo en el primer caso, y solo para una pista real,
+  /// quedarse sin nada que encadenar usa [_finishWithNothingToChain] en vez
+  /// de [stop] directo (owner, Android, tras D-130/D-129): pulsar "siguiente"
+  /// explícitamente en el final de la cola sigue parando del todo, igual que
+  /// siempre.
+  void _advanceQueue({required bool wrapAtEnd, bool firedByTrackEnd = false}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
     if (queueState.trackIds.isEmpty) {
-      stop();
+      _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
       return;
     }
     int newIndex = queueState.currentIndex + 1;
     if (newIndex >= queueState.trackIds.length) {
       if (!wrapAtEnd) {
-        stop();
+        _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
         return;
       }
       newIndex = 0;
@@ -398,7 +404,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     queue.jumpTo(newIndex);
     final String? nextId = queue.nowPlayingTrackId;
     if (nextId == null) {
-      stop();
+      _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
       return;
     }
     playTrack(nextId);
@@ -654,9 +660,68 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     // `off` se comporta como "para al final" en el último tramo de la cola
-    // (`_advanceQueue` llama a `stop()` si no hay siguiente); `all` da la
-    // vuelta a la cola.
-    _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
+    // (`_advanceQueue` llama a `_finishWithNothingToChain` si no hay
+    // siguiente); `all` da la vuelta a la cola.
+    _advanceQueue(
+      wrapAtEnd: state.repeat == RepeatMode.all,
+      firedByTrackEnd: true,
+    );
+  }
+
+  /// Qué hacer cuando [_advanceQueue] no tiene nada a lo que encadenar
+  /// (D-125 sigue sin cola propia que arranque la siguiente por su cuenta).
+  ///
+  /// Si [firedByTrackEnd] es `true` y la pista es real (`_isRealTrack`), se
+  /// queda en pantalla, pausada, en vez de desaparecer a "Nothing is playing
+  /// right now" -- medido por el owner en Android: el reproductor a pantalla
+  /// completa se quedaba sin nada que pintar justo al terminar una pista sin
+  /// cola detrás. El camino de los mocks de M0 no cambia -- sigue yendo a
+  /// [stop] tal cual, porque ese comportamiento ya tiene pruebas y pantallas
+  /// que dependen de él, y el defecto medido era solo sobre pista real.
+  /// Tampoco cambia si [firedByTrackEnd] es `false`: eso es `next()`/
+  /// `previous()` agotando la cola por una acción explícita del usuario, que
+  /// sigue siendo "parar", no "pausar".
+  void _finishWithNothingToChain({required bool firedByTrackEnd}) {
+    if (firedByTrackEnd && _isRealTrack) {
+      _pauseAtNaturalEnd();
+      return;
+    }
+    stop();
+  }
+
+  /// Dedo gordo de [stop]: conserva `track`/`currentTrackId` (y el contexto
+  /// "playing from") y deja el estado en `paused` en vez de `idle`, para que
+  /// el mini-player y el reproductor a pantalla completa sigan teniendo algo
+  /// que pintar tras el final natural de una pista real sin nada detrás.
+  ///
+  /// La posición vuelve a cero, no se queda al final: igual que hace
+  /// `RepeatMode.one` en [_handleTrackEnded], además de marcar el estado hay
+  /// que pedirle al motor que rebobine (D-126, el motor no tiene duración
+  /// fiable con la que comparar solo, y `AudioEngine.playing` se queda en
+  /// `true` tras terminar aunque ya no haya nada sonando). Dejarlo a cero
+  /// aquí, en vez de al final, es lo que permite que pulsar play después
+  /// (`togglePlayPause`) baste con un `resume()` liso: el motor ya está
+  /// donde tiene que volver a sonar, sin que `togglePlayPause` necesite un
+  /// caso especial para esta rama.
+  ///
+  /// Llama a `RealAudioPlayback.pause()`, no [stop], para silenciar el motor
+  /// sin que olvide la pista: `stop()` borra `loadedAssetId`, que es la
+  /// autoridad que `_engineHasRealAudioLoaded` usa para decidir si hay algo
+  /// a lo que darle `resume()`/`seek()` -- perderla aquí dejaría "pulsar
+  /// play" sin nada a lo que mandarle la orden. El vigía del motor ya se
+  /// repone solo al terminar la pista (`RealAudioPlayback._handleEngineTrackEnded`
+  /// deja `_watchdogScheduled` en `false` antes de avisar a este
+  /// controlador), así que no hace falta tocarlo aquí.
+  void _pauseAtNaturalEnd() {
+    _generation++;
+    state = state.copyWith(
+      playbackState: PlaybackState.paused,
+      position: Duration.zero,
+    );
+    if (_engineHasRealAudioLoaded) {
+      unawaited(_realAudioPlayback.seek(Duration.zero));
+      unawaited(_realAudioPlayback.pause());
+    }
   }
 }
 

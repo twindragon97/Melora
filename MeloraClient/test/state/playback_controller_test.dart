@@ -591,15 +591,51 @@ void main() {
       assetId: 'asset-real-1',
     );
 
-    test('repeat off, sin siguiente en la cola: el final real para la '
-        'reproducción, igual que el final simulado', () {
+    test('repeat off, sin siguiente en la cola: el final real deja la '
+        'pista en pantalla, pausada, en vez de "Nothing is playing right '
+        'now" (owner, medido en Android)', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
 
       fakeRealAudio.completeTrack();
 
+      expect(state().currentTrackId, realTrack.id);
+      expect(state().track, realTrack);
+      expect(state().playbackState, PlaybackState.paused);
+      expect(state().position, Duration.zero);
+      // El motor se calla con `pause`, no con `stop`: `stop` le haría
+      // olvidar la pista (`loadedAssetId` a null), y entonces pulsar play
+      // después no tendría a quién darle la orden.
+      expect(fakeRealAudio.calls, contains('pause'));
+      expect(fakeRealAudio.calls, isNot(contains('stop')));
+      expect(fakeRealAudio.hasLoadedTrack, isTrue);
+    });
+
+    test('pulsar play sobre la pista terminada la reanuda desde el '
+        'principio, no desde donde se quedó marcado el final', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.completeTrack();
+
+      controller().togglePlayPause();
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, realTrack.id);
+      expect(fakeRealAudio.calls, contains('resume'));
+    });
+
+    test('next() explícito con la cola agotada sigue parando del todo '
+        '(D-125): no todos los "sin siguiente" pasan a pausado, solo el '
+        'final que llega solo', () {
+      queue().setQueue(<String>[realTrack.id]);
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().next();
+
       expect(state().playbackState, PlaybackState.idle);
       expect(state().currentTrackId, isNull);
+      expect(fakeRealAudio.calls, contains('stop'));
     });
 
     test('RepeatMode.one: el final real repite la misma pista', () {
