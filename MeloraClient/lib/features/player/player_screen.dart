@@ -46,8 +46,15 @@ class PlayerScreen extends ConsumerWidget {
     final CatalogController catalog = ref.read(
       catalogControllerProvider.notifier,
     );
-    final String? trackId = playback.currentTrackId;
-    final Track? track = trackId == null ? null : catalog.trackById(trackId);
+    // El estado de reproducción ya trae la pista que suena cuando quien la
+    // puso a sonar la tenía a mano (`playTrack(..., track: ...)`); solo si
+    // nadie se la dio se cae al catálogo simulado de M0, donde una pista del
+    // servidor nunca está (D-122, mismo criterio que el mini-player móvil).
+    final Track? track =
+        playback.track ??
+        (playback.currentTrackId == null
+            ? null
+            : catalog.trackById(playback.currentTrackId!));
 
     if (track == null) {
       return const Scaffold(

@@ -210,6 +210,63 @@ void main() {
     });
   });
 
+  group('reproductor y cola: pista real que el catálogo simulado no conoce', () {
+    // Regresión: `player_screen.dart` y `queue_screen.dart` resolvían la
+    // pista "sonando ahora" solo contra `CatalogController` (el catálogo
+    // simulado de M0), que nunca conoce una pista real del servidor. El
+    // resultado era `track == null` y el estado vacío ("Nothing is playing
+    // right now") con una pista de verdad sonando -- confirmado en
+    // dispositivo con `dumpsys media.audio_flinger` mostrando la posición
+    // avanzando mientras la pantalla decía que no sonaba nada. Mismo
+    // criterio que D-122: usar `playback.track` primero, el catálogo
+    // simulado solo como respaldo.
+    const Track serverOnlyTrack = Track(
+      id: 'server-track-not-in-mock-catalog',
+      title: 'Server Only Song',
+      artistId: 'server-artist-1',
+      artistName: 'Server Artist',
+      albumId: 'server-album-1',
+      albumName: 'Server Album',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-not-in-mock-catalog',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+    );
+
+    Future<ProviderContainer> playingServerOnlyTrack() async {
+      final ProviderContainer container = await _signedIn();
+      container
+          .read(queueControllerProvider.notifier)
+          .setQueue(<String>[serverOnlyTrack.id], fromLabel: 'Server');
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack(serverOnlyTrack.id, track: serverOnlyTrack);
+      return container;
+    }
+
+    testWidgets(
+      'Player dibuja título y artista en vez de "Nothing is playing"',
+      (WidgetTester tester) async {
+        await _pump(tester, await playingServerOnlyTrack(), const PlayerScreen());
+        expect(tester.takeException(), isNull);
+        expect(find.text(AppStrings.playerNothingPlaying), findsNothing);
+        expect(find.text(serverOnlyTrack.title), findsOneWidget);
+        expect(find.text(serverOnlyTrack.artistName), findsOneWidget);
+      },
+    );
+
+    testWidgets('Queue dibuja la pista "sonando ahora"', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, await playingServerOnlyTrack(), const QueueScreen());
+      expect(tester.takeException(), isNull);
+      expect(find.text(serverOnlyTrack.title), findsOneWidget);
+      expect(find.text(serverOnlyTrack.artistName), findsOneWidget);
+    });
+  });
+
   testWidgets('un oyente no ve el bloque de administración del perfil', (
     WidgetTester tester,
   ) async {

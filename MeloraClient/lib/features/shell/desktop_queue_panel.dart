@@ -35,9 +35,15 @@ class DesktopQueuePanel extends ConsumerWidget {
       catalogControllerProvider.notifier,
     );
     final String? nowPlayingId = controller.nowPlayingTrackId;
+    // `QueueController` lleva su propia lista de ids, independiente de
+    // `PlaybackController`; solo cuando los dos coinciden en qué pista suena
+    // es seguro usar la `Track` que `playback` ya trae a mano, porque una
+    // pista real del servidor nunca está en el catálogo simulado de M0
+    // (D-122, mismo criterio que el mini-player móvil y la cola móvil).
     final Track? nowPlaying = nowPlayingId == null
         ? null
-        : catalog.trackById(nowPlayingId);
+        : (nowPlayingId == playback.currentTrackId ? playback.track : null) ??
+              catalog.trackById(nowPlayingId);
     final List<String> upNext = controller.upNextTrackIds;
     final int offset = queue.currentIndex + 1;
 

@@ -2580,3 +2580,64 @@ justo lo que un usuario tiene el primer día o con una red mala.
 **Relacionada con D-128**, que es el caso simétrico: ahí el fallo **no** se
 detecta y el estado miente; aquí se detecta **de más** y mata la reproducción.
 Las dos salen del mismo sitio: qué cuenta como «esto no está sonando».
+
+#### D-129, corregida el 2026-10-13: el disparador era el emulador, no el código
+
+El owner avisó de que el emulador **estaba saturado** y creó uno nuevo con 12 GB.
+Repetida la medición ahí, por el mismo camino del álbum del servidor:
+
+| | emulador saturado | emulador sano |
+|---|---|---|
+| toque → audio sonando | **~15 s** | **~2 s** (12:23:24 → 12:23:26) |
+| resultado | vence el límite, estado `error`, reproductor muerto | suena, y sigue sonando a los 35 s |
+
+**Así que la cadena sigue siendo real pero el disparador no era representativo.**
+Lo que queda en pie de D-129: *si* la carga vence el límite de 15 s, el estado
+pasa a `error`, el motor se para y el botón de play queda muerto hasta volver a
+elegir la canción. Eso es mecánica del código y se vio dos veces. Lo que ya no
+se sostiene es que un usuario lo vaya a encontrar en condiciones normales: con
+una máquina sana la carga tarda **2 segundos**, siete veces menos que el límite.
+
+**Baja de prioridad**, por tanto, y se queda como refuerzo pendiente: la opción
+(a) —que el límite no declare fallo si la carga está progresando— sigue siendo
+lo correcto, y (b) —que play reintente— sigue siendo la red razonable. Ninguna
+de las dos es urgente.
+
+**La lección es de método, y es la segunda vez hoy:** medí en una máquina
+enferma y atribuí al código lo que era del entorno. La primera fue al revés
+—razoné desde la documentación y afirmé un fallo de Android que no existía—.
+Las dos veces el error fue el mismo: **no comprobar que el instrumento estaba
+sano antes de creerle la medida.**
+
+### D-130 · El reproductor a pantalla completa no veía las pistas reales (cerrada el 2026-10-13)
+
+**Encontrado conduciendo el emulador por el camino real del álbum**, que es lo
+que lo destapó: con *Highway to Hell* sonando —comprobado a nivel de sistema,
+`dumpsys media.audio_flinger` mostraba la pista activa avanzando de 154,8 a
+162,9 s en 8 s reales— al abrir el reproductor a pantalla completa la app decía
+**«Nothing is playing right now»**, sin controles. El miniplayer, al mismo
+tiempo, mostraba la pista y la barra al 80%.
+
+**Causa:** `lib/features/player/player_screen.dart:50` resolvía la pista **sólo**
+contra el catálogo simulado de M0 (`catalog.trackById`), donde una pista del
+servidor no está. Idéntico a **D-122**, en ficheros que aquel barrido no
+alcanzó: el reproductor móvil, la cola móvil y —encontrado por el agente— el
+**panel de cola de escritorio**. D-122 cubrió el miniplayer, `DesktopPlaybackBar`
+y `DesktopNowPlayingPanel`, y ahí se quedó.
+
+**Arreglado** con el patrón de D-122 (`playback.track` primero, catálogo
+simulado como respaldo) en los tres ficheros, con pruebas de regresión que usan
+una pista que el catálogo simulado nunca conoce. **Verificado en dispositivo:**
+el reproductor grande muestra pista, controles y barra en 0:24 / **3:28** (la
+duración medida), y arrastrar la barra salta a 1:49 con el audio siguiendo
+activo.
+
+**Por qué no salió en la prueba del owner:** la hizo en **Windows**, cuya barra
+inferior sí estaba arreglada. El reproductor grande de Android estaba vacío para
+toda pista real, y ahí viven la barra grande, repetición, aleatorio y
+siguiente/anterior.
+
+**Séptima aparición del patrón de las dos fuentes**, y la que mejor enseña algo:
+un arreglo por enumeración de ficheros deja los que nadie enumeró. Las seis
+anteriores se cazaron leyendo código; **ésta hizo falta conducir la aplicación
+de verdad.**
