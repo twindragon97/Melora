@@ -108,3 +108,21 @@ Y una tercera, nueva: **investigar algo no es una pieza aparte gratis**. «Arreg
 esto y averigua por qué pasa aquello» son dos encargos, aunque el segundo
 parezca sólo mirar. Lo que averiguó sobre la animación valía más que el arreglo
 que le pedí, y casi se pierde por venir pegado a otra tarea.
+
+## Quien lanza un proceso lo cierra (2026-10-13)
+
+Ver `.claude/rules/background-tasks.md`, escrita después de que al owner se le
+quedaran tareas huérfanas **tres veces en un día** —dos de ellas lanzadas por
+subagentes—.
+
+Lo que conviene retener aquí, porque es sobre el reparto de responsabilidad:
+**un agente que entrega su informe con un proceso suyo todavía vivo no ha
+terminado.** Y la prueba de que la responsabilidad es suya y no del
+orquestador: los dos subagentes que parecían «colgados sin informar» se
+cerraron **solos** en cuanto el orquestador mató sus `find /`. No estaban
+pensando: estaban esperando a un comando que no podía terminar nunca.
+
+Corolario para los encargos: cuando un encargo vaya a necesitar ficheros de
+**fuera del repositorio** —las fuentes de un paquete, por ejemplo—, el encargo
+le da la **ruta**, no le deja buscarla. En este proyecto eso es
+`.dart_tool/package_config.json`, que ya tiene la ruta exacta de cada paquete.
