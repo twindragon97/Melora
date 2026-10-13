@@ -61,6 +61,24 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
     _onTrackEnded?.call();
   }
 
+  /// Callback que `PlaybackController.build()` registró con
+  /// [setOnPlaybackFailed]. El test lo dispara con [failPlayback] para
+  /// simular un fallo del motor (M18 revisión bugfix).
+  void Function()? _onPlaybackFailed;
+
+  @override
+  void setOnPlaybackFailed(void Function() onPlaybackFailed) {
+    _onPlaybackFailed = onPlaybackFailed;
+  }
+
+  /// Simula que el motor avisó de un fallo (ticket denegado, secuencia
+  /// vencida, o segundo estancamiento seguido) sin olvidar él mismo la
+  /// pista -- igual que el motor de verdad, que no toca `_assetId` al
+  /// fallar: es `PlaybackController` quien decide llamar a [stop].
+  void failPlayback() {
+    _onPlaybackFailed?.call();
+  }
+
   /// Simula, sin pasar por [play] (que en producción llama `detail_scaffold`,
   /// no `PlaybackController`), que el motor ya tiene cargada [assetId] --
   /// equivalente a que alguien ya pulsó play sobre esa pista antes de que el
@@ -720,6 +738,99 @@ void main() {
       controller().seek(const Duration(seconds: 5));
       controller().previous();
 
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+  });
+
+  // Hallazgo medio confirmado (revisión de M18): un fallo del motor solo
+  // mostraba un aviso -- `PlaybackController` nunca se enteraba, así que el
+  // estado se quedaba en `playing` con el reloj clavado, y pulsar pausa o
+  // play mandaba órdenes a un motor que ya no tenía nada que reanudar.
+  group('fallo del motor: el estado deja de mentir', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+
+    test('un fallo con pista real sonando saca el estado de "playing" y '
+        'calla el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      fakeRealAudio.failPlayback();
+
+      expect(state().playbackState, PlaybackState.error);
+      expect(fakeRealAudio.calls, contains('stop'));
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+    });
+
+    test('tras el fallo, el reloj no sigue avanzando aunque el '
+        'planificador dispare más ticks', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.enginePosition = const Duration(seconds: 10);
+      scheduler.elapse();
+      expect(state().position, const Duration(seconds: 10));
+
+      fakeRealAudio.failPlayback();
+      // Si quedara un tick vivo leyendo el motor, este cambio se notaría.
+      fakeRealAudio.enginePosition = const Duration(seconds: 42);
+      scheduler.elapse();
+
+      expect(state().position, const Duration(seconds: 10));
+      expect(state().playbackState, PlaybackState.error);
+    });
+
+    test('togglePlayPause en error no manda nada al motor ni arranca el '
+        'reloj simulado para una pista que sí tiene assetId', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.failPlayback();
+      fakeRealAudio.calls.clear();
+
+      controller().togglePlayPause();
+
+      expect(fakeRealAudio.calls, isEmpty);
+      expect(state().playbackState, PlaybackState.error);
+    });
+
+    test('un fallo que llega tarde, después de cambiar a una pista mock, '
+        'no toca el estado de la pista que suena ahora', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      // Cambia a una pista mock: `playTrack` ya calla el motor anterior
+      // (M18 bugfix previo), así que `hasLoadedTrack` vuelve a `false`.
+      controller().playTrack('track-back-in-black');
+
+      // El aviso de la pista real, en camino desde antes, llega tarde.
+      fakeRealAudio.failPlayback();
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'track-back-in-black');
+    });
+
+    test('camino mock: un fallo nunca llega, y si llegara no pediría nada '
+        'al motor ni tocaría un estado que nunca fue real', () {
+      controller().playTrack('track-back-in-black');
+
+      expect(fakeRealAudio.calls, isEmpty);
+
+      // Nunca se registró `setOnPlaybackFailed` para esta sesión (ningún
+      // `assetId` real de por medio): la llamada no hace nada.
+      fakeRealAudio.failPlayback();
+
+      expect(state().playbackState, PlaybackState.playing);
       expect(fakeRealAudio.calls, isEmpty);
     });
   });

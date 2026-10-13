@@ -84,6 +84,16 @@ class _FakeTicketsRepository implements MediaTicketsRepository {
   final List<String> requestedAssetIds = <String>[];
   MediaTicketsResult Function(String assetId)? _responder;
 
+  /// Si se fija, tiene prioridad sobre [_responder]: deja que el test
+  /// decida *cuándo* responde el ticket, no solo con qué -- hace falta para
+  /// simular un ticket que llega tarde, después de que otra pista ya
+  /// invalidó la generación que lo pidió.
+  Future<MediaTicketsResult>? _pendingResponse;
+
+  void respondWithFuture(Future<MediaTicketsResult> response) {
+    _pendingResponse = response;
+  }
+
   void respondWith({required String url}) {
     _responder = (String assetId) => MediaTicketsSuccess(
       MediaTicketsResponse(
@@ -117,6 +127,13 @@ class _FakeTicketsRepository implements MediaTicketsRepository {
     String profile = kDefaultAudioTicketProfile,
   }) async {
     requestedAssetIds.add(assetId);
+    final Future<MediaTicketsResult>? pending = _pendingResponse;
+    if (pending != null) {
+      // Un solo uso: la próxima petición (la de la pista que sí debe
+      // resolverse) vuelve a mirar `_responder`.
+      _pendingResponse = null;
+      return pending;
+    }
     return _responder!(assetId);
   }
 }
@@ -669,6 +686,95 @@ void main() {
 
       expect(playback.hasLoadedTrack, isTrue);
       expect(playback.loadedAssetId, 'asset-1');
+    });
+  });
+
+  group('setOnPlaybackFailed (revisión de M18, hallazgo medio: el '
+      'controlador debe enterarse del fallo, no solo el toast)', () {
+    test('sin ticket disponible: avisa al callback del constructor y al '
+        'registrado con setOnPlaybackFailed', () async {
+      int listenerCalls = 0;
+      playback.setOnPlaybackFailed(() => listenerCalls++);
+      tickets.respondUnavailable();
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(failedCalls, 1);
+      expect(listenerCalls, 1);
+    });
+
+    test(
+      'la secuencia load+seek+play vencida también avisa al listener',
+      () async {
+        int listenerCalls = 0;
+        playback.setOnPlaybackFailed(() => listenerCalls++);
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        engine.hangOnSeek = true;
+
+        final Future<void> future = playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+        await Future<void>.delayed(Duration.zero);
+        await scheduler.elapse();
+        await future;
+
+        expect(listenerCalls, 1);
+      },
+    );
+
+    test(
+      'el segundo estancamiento seguido también avisa al listener',
+      () async {
+        int listenerCalls = 0;
+        playback.setOnPlaybackFailed(() => listenerCalls++);
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        await scheduler.elapse(); // 1er estancamiento -> reintenta
+        await scheduler.elapse(); // 2do estancamiento seguido -> avisa
+
+        expect(listenerCalls, 1);
+      },
+    );
+
+    test('un ticket que llega tarde, después de que otra pista ya empezó, '
+        'no avisa de fallo sobre un tramo que ya no es el vigente', () async {
+      int listenerCalls = 0;
+      playback.setOnPlaybackFailed(() => listenerCalls++);
+      // El ticket de la primera pista nunca responde por sí solo: se
+      // resuelve a mano, después de que la segunda `play()` ya invalidó
+      // esta generación (ver más abajo).
+      final Completer<MediaTicketsResult> staleTicket =
+          Completer<MediaTicketsResult>();
+      tickets.respondWithFuture(staleTicket.future);
+
+      final Future<void> firstPlay = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-1',
+      );
+
+      // Antes de que el primer ticket responda, otra pista real empieza a
+      // sonar -- misma situación que `PlaybackController.playTrack` crea al
+      // cambiar de pista mientras un ticket sigue en vuelo.
+      tickets.respondWith(url: 'http://stream.test/asset-2');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-2');
+
+      // Ahora el ticket de la primera pista "llega" y resulta denegado --
+      // pero ya no describe lo que suena.
+      staleTicket.complete(
+        const MediaTicketsSuccess(
+          MediaTicketsResponse(
+            tickets: <MediaTicketResponse>[],
+            unavailableAssetIds: <String>[],
+          ),
+        ),
+      );
+      await firstPlay;
+
+      expect(listenerCalls, 0);
+      expect(failedCalls, 0);
+      expect(playback.loadedAssetId, 'asset-2');
     });
   });
 

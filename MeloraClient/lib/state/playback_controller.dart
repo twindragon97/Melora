@@ -303,6 +303,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       // el motor (D-126) -- ver `_handleRealTrackEnded`.
       _everTouchedRealAudio = true;
       _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
+      _realAudioPlayback.setOnPlaybackFailed(_handleRealPlaybackFailed);
     }
 
     _generation++;
@@ -343,6 +344,16 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   void togglePlayPause() {
     if (state.currentTrackId == null) {
       // Nada que reproducir ni pausar todavía.
+      return;
+    }
+    if (state.playbackState == PlaybackState.error) {
+      // El motor ya olvidó la pista (`_handleRealPlaybackFailed` llamó a
+      // `stop()`): no hay nada que reanudar. Dejar caer esto en la rama de
+      // abajo arrancaría el reloj simulado de M0 para una pista que sí
+      // tiene `assetId` -- la misma mentira que este arreglo cierra, solo
+      // que con el reloj avanzando en vez de clavado. La salida del
+      // usuario es elegir otra pista (lista, cola, siguiente/anterior),
+      // no este botón.
       return;
     }
     if (state.playbackState == PlaybackState.playing) {
@@ -566,6 +577,43 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     _generation++;
     _handleTrackEnded();
+  }
+
+  /// Reacciona a que el motor avisó de un fallo: ticket denegado o `401`,
+  /// la secuencia `load+seek+play` vencida a los 15 s, o el segundo
+  /// estancamiento seguido que detecta el vigía (`RealAudioPlayback`,
+  /// ADR-0018 §6 -- los errores del motor no llegan a Dart por sí solos,
+  /// así que este callback, registrado en [playTrack] vía
+  /// `setOnPlaybackFailed`, es la única vía). Llega de forma asíncrona,
+  /// igual que [_handleRealTrackEnded].
+  ///
+  /// Antes de esto, el estado se quedaba en `playing` con el reloj clavado
+  /// (hallazgo medio de la revisión de M18): el único aviso era un toast,
+  /// y pulsar pausa o play seguía mandando órdenes a un motor que ya no
+  /// tenía nada que reanudar.
+  ///
+  /// Pasa a `PlaybackState.error`, no `paused`: `paused` prometería que
+  /// pulsar play reanuda el motor donde se quedó, y eso no está
+  /// garantizado tras un fallo (el ticket pudo denegarse antes de cargar
+  /// nada de verdad). `error` no hace esa promesa -- es lo único que, hoy,
+  /// no miente.
+  ///
+  /// Llama a `RealAudioPlayback.stop()` para que el motor olvide la pista:
+  /// si no se hiciera, `_isRealTrack` seguiría viendo `hasLoadedTrack ==
+  /// true` y `togglePlayPause`/`seek` creerían que hay algo real que
+  /// pausar, reanudar o reposicionar.
+  void _handleRealPlaybackFailed() {
+    if (!ref.mounted) {
+      return;
+    }
+    if (!_isRealTrack) {
+      // Tramo obsoleto: ya se cambió de pista o se paró mientras este
+      // aviso estaba en camino.
+      return;
+    }
+    _generation++;
+    unawaited(_realAudioPlayback.stop());
+    state = state.copyWith(playbackState: PlaybackState.error);
   }
 
   void _handleTrackEnded() {

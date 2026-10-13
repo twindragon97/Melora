@@ -90,6 +90,16 @@ class RealAudioPlayback {
   /// (evita el ciclo de imports que sí conocería `PlaybackController`).
   void Function() _onTrackEnded = _doNothing;
 
+  /// Igual que [_onTrackEnded], pero para un fallo del motor (M18 revisión,
+  /// hallazgo medio): `PlaybackController` necesita enterarse de que el
+  /// motor falló para dejar de decir "reproduciendo" con el reloj clavado,
+  /// y eso exige el mismo registro vía setter que [setOnTrackEnded], por el
+  /// mismo motivo (evitar el ciclo de imports). El callback del
+  /// constructor ([_onPlaybackFailed]) sigue existiendo aparte -- hoy solo
+  /// lo usa `real_audio_playback_provider.dart` para el aviso en pantalla,
+  /// que no depende del controlador.
+  void Function() _onPlaybackFailedListener = _doNothing;
+
   static void _doNothing() {}
 
   /// Se incrementa en cada [play]: invalida el vigía de un tramo anterior,
@@ -177,6 +187,7 @@ class RealAudioPlayback {
       baseUrl: baseUrl,
       assetId: assetId,
       seekTo: Duration.zero,
+      generation: myGeneration,
     );
     if (!started || myGeneration != _generation) {
       return;
@@ -289,6 +300,23 @@ class RealAudioPlayback {
     _onTrackEnded = onTrackEnded;
   }
 
+  /// Registra [onPlaybackFailed]: se llama cuando el motor falla (ticket
+  /// denegado o `401`, la secuencia `load+seek+play` vencida a los 15 s, o
+  /// el segundo estancamiento seguido del vigía -- las tres vías que
+  /// invocan [_notifyPlaybackFailed]). Lo fija `PlaybackController` para
+  /// dejar de decir "reproduciendo" cuando no hay audio real detrás.
+  void setOnPlaybackFailed(void Function() onPlaybackFailed) {
+    _onPlaybackFailedListener = onPlaybackFailed;
+  }
+
+  /// Avisa de un fallo del motor a los dos consumidores: el callback del
+  /// constructor (el aviso en pantalla) y quien se haya registrado con
+  /// [setOnPlaybackFailed] (`PlaybackController`, M18 revisión).
+  void _notifyPlaybackFailed() {
+    _onPlaybackFailed();
+    _onPlaybackFailedListener();
+  }
+
   /// Reacciona a que el motor señaló el final de la pista cargada.
   ///
   /// Invalida el vigía de estancamiento ya programado (misma mecánica que
@@ -309,17 +337,28 @@ class RealAudioPlayback {
     _onTrackEnded();
   }
 
+  /// [generation] es la generación vigente cuando quien llama empezó este
+  /// intento (`play()` o el reintento del vigía): si para cuando el ticket
+  /// vuelve ya no coincide con `_generation`, algo más (un `play()` nuevo,
+  /// un `stop()`, un `dispose()`) ya invalidó este tramo, y avisar de fallo
+  /// aquí reportaría sobre una pista que ya no es la que suena -- el mismo
+  /// riesgo que `setOnPlaybackFailed` introduce al darle a este aviso una
+  /// consecuencia de estado real en vez de solo un toast informativo.
   Future<bool> _loadAndPlay({
     required String baseUrl,
     required String assetId,
     required Duration seekTo,
+    required int generation,
   }) async {
     final String? url = await _requestTicketUrl(
       baseUrl: baseUrl,
       assetId: assetId,
     );
+    if (generation != _generation) {
+      return false;
+    }
     if (url == null) {
-      _onPlaybackFailed();
+      _notifyPlaybackFailed();
       return false;
     }
 
@@ -353,7 +392,10 @@ class RealAudioPlayback {
       ]);
       return true;
     } catch (_) {
-      _onPlaybackFailed();
+      if (generation != _generation) {
+        return false;
+      }
+      _notifyPlaybackFailed();
       return false;
     }
   }
@@ -435,7 +477,7 @@ class RealAudioPlayback {
       // Ya se reintentó una vez para este estancamiento y sigue igual: es
       // un fallo real, no un corte pasajero.
       _watchdogScheduled = false;
-      _onPlaybackFailed();
+      _notifyPlaybackFailed();
       return;
     }
     _retriedThisStall = true;
@@ -444,6 +486,7 @@ class RealAudioPlayback {
       baseUrl: _baseUrl!,
       assetId: _assetId!,
       seekTo: _lastKnownPosition,
+      generation: generation,
     );
     if (!recovered || generation != _generation) {
       // Si la generación cambió durante el `await` (una `play()` nueva
