@@ -2836,3 +2836,34 @@ olvídalo».
 `stop()` sigue siendo lo correcto para **parar** de verdad, que es lo que hace
 el botón de parar y lo que hace cerrar sesión. El problema no es `stop()`: es
 quién lo llama.
+
+#### D-135, decidida el 2026-10-13 por el owner
+
+**La cola vacía no es un defecto.** Palabras suyas: *«si no estoy reproduciendo
+una playlist o un disco me parece normal que no haya músicas en cola»*. Así que
+**se descarta** llenar la cola al tocar una pista, que era mi recomendación. El
+estado actual queda **aceptado**, no como deuda.
+
+**Lo que sí cambia:** *«si no hay ninguna música en la cola los botones de
+siguiente y para atrás no deberían de hacer nada, se muestran pero no hacen
+nada si no hay una música en la posición de adelante o atrás»*. Y lo extendió él
+mismo a los bordes: *«esto también cuenta si es la primera música o la última de
+una playlist o disco»*.
+
+O sea: **los dos botones son inertes cuando no hay pista en esa dirección**, en
+vez de llamar a `stop()` y borrar el reproductor. `RepeatMode.all` sigue dando
+la vuelta, porque con repetir-todo la última pista **sí** tiene siguiente.
+
+**Y una pregunta que él dejó abierta a propósito**, y que no se inventa:
+*«ten en cuenta que esto no es así si está activo la reproducción aleatoria pero
+eso no sé si es para más adelante»*. Con aleatorio activo espera otra cosa, pero
+no definió qué. Queda **sin decidir**, y el comportamiento del aleatorio se deja
+exactamente como está hasta que él lo fije. Pendiente de medir qué hace hoy
+—si barajar cambia el orden de la cola y por tanto si al final de la cola
+barajada hay o no siguiente— para poder preguntárselo con datos y no con
+suposiciones.
+
+**Lo que esto corrige de mi parte:** yo había metido la cola vacía, el botón que
+borra el reproductor y el Play grande que no suena en un mismo paquete,
+recomendando arreglarlos juntos. El owner separó bien: de los tres, sólo uno era
+un defecto para él.
