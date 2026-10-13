@@ -3047,3 +3047,53 @@ prototipos): `Queue/Cola`, `Clear/Vaciar`, `Now playing/Reproduciendo`,
 está vacía`, `Open/Abrir`. Más la posición de `Clear`, que **difiere entre
 shells a propósito**: en móvil va en la cabecera de la pantalla, en escritorio
 en la fila del encabezado `Next up`.
+
+### D-139 · El encadenado puede girar en bucle, y minar tickets no tiene límite de tasa (2026-10-13, abierta)
+
+**De la auditoría de seguridad del encadenado.** Veredicto general PASS; esto es
+lo único que cambia de naturaleza.
+
+**El ritmo de la cadena lo fija el motor, no el usuario, y nada lo acota.**
+`_handleTrackEnded` **no mira cuánto audio sonó de verdad** antes del final, y
+`_handleRealTrackEnded` sólo exige `playbackState == playing`. Si un asset carga
+bien pero el motor emite «terminada» casi al instante —fichero de duración ~0,
+pista truncada— con **repetir-todo** el bucle es: ticket → cargar → terminada →
+ticket… **a velocidad de red, indefinidamente y sin que nadie toque nada**.
+
+**Antes de revertir D-125 este bucle no podía existir**, porque el final de
+pista cortaba la cadena.
+
+| pieza | estado |
+|---|---|
+| que no haya límite ninguno, ni cliente ni servidor | **confirmado** |
+| que `POST /api/v1/media/tickets` **no tenga regla de tasa** — es el único endpoint de capacidad sin ella | **confirmado** (las reglas cubren handshake, `/healthz`, login, reauth, refresh y `/me/sessions`) |
+| que el motor emita «terminada» inmediata para un asset de duración ~0 | **sospecha, no medida** |
+
+**Severidad baja y auto-infligida:** el bucle lo sufre la propia cuenta, el
+asset tiene que estar en su cola, la pista es del catálogo compartido y el
+ticket no gana alcance. El coste por iteración son 25 ms de servidor, una línea
+de log y una ida y vuelta de red.
+
+**Dos remedios, cualquiera basta:**
+
+- **(a) Cliente:** romper la cadena cuando el final llega **sin que la posición
+  del motor haya avanzado** de forma apreciable. El dato ya existe
+  (`RealAudioPlayback._lastKnownPosition`) y es el mismo criterio que usa el
+  vigía. Protege además de un caso real y no sólo del degenerado: un fichero
+  corrupto o truncado haría girar la cadena.
+- **(b) Servidor:** una regla de tasa por cuenta sobre `POST /media/tickets`.
+
+**Y un cambio de carácter del registro, que no es vulnerabilidad pero conviene
+tener escrito:** la línea de acceso del servidor pasa a describir **hábitos de
+escucha** —una marca de tiempo por canción, con IP— donde antes describía
+interacciones. Son datos del propio usuario en su propio servidor autoalojado y
+el `asset_id` viaja en el cuerpo, que no se registra. Para un oyente continuo
+son ~20 líneas por hora; es rotación, no filtración.
+
+**Lo que la auditoría confirmó que NO cambia:** misma sesión, mismas guardas y
+literalmente la misma función que la pulsación; la URL firmada sigue sin
+aparecer en ningún log —y no por suerte, sino porque el filtro de redacción
+tapa `ticket=` para **cualquier** ruta antes de cualquier formateador—; y la
+cadena **muere al cerrar sesión** por dos cierres independientes: `stop()` corre
+antes de invalidar, y una petición ya en vuelo no puede llegar a sonar porque al
+volver comprueba la generación.
