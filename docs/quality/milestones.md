@@ -1547,6 +1547,79 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
 - **Sin dispositivo Android físico y sin modo release** (ADR-0018 §7).
 - La pool sigue **sin recoger basura**, de M13.
 
+## M18 — Pausa, seek y final de pista · **prueba del owner superada (2026-10-13)**
+
+El owner ejecutó los **7 puntos** del paquete de prueba y los dio **todos
+correctos**.
+
+### Qué entregó M18
+
+Que los controles **digan la verdad sobre el audio que suena**. En M17 la
+música sonaba pero la app no podía tocarla: el reloj era un cronómetro
+inventado y la pausa movía el icono sin callar el audio.
+
+| pieza | commit |
+|---|---|
+| `RealAudioPlayback` expone `pause`, `resume`, `seek` y publica posición | `c45728a` |
+| El controlador toma la posición del motor para pistas reales, y conserva el ticker para los mocks de M0 | `5ab1cce` |
+| El final de pista **se escucha** (`ProcessingState.completed`) y la duración mostrada es la **medida del fichero** | `c7422d6`, `ec5fbb8`, `133849c` |
+
+### El defecto que encontró el owner, y lo que enseñó
+
+Al terminar una canción salía un aviso de fallo, la animación seguía y el botón
+quedaba en pausa, *«como si esperara a otra canción»*. **Tres síntomas, una
+causa** (D-126): la app infería el final comparando la posición contra la
+duración del **catálogo**, más larga que el audio real —9,1 s de más en
+*Thunderstruck*—, así que la condición nunca se cumplía, el vigía veía la
+posición congelada, la tomaba por un corte y acababa avisando.
+
+**Es la tercera vez que muerde el mismo patrón —dos fuentes para un mismo
+dato—** después de D-122 (las dos mitades del indicador) y del campo `audio`
+leído de la capa equivocada. Las tres vivían en una costura entre capas que
+tenían pruebas verdes **a los dos lados**.
+
+### Dos huecos que encontré yo, no el owner
+
+1. **«Repetir una» dejaba la app diciendo que suena, en silencio.** Con pista
+   real, el final ponía la posición a cero y reiniciaba el reloj sin pedirle al
+   motor que volviera a empezar. Alcanzable en dos toques desde la interfaz.
+   Misma causa que lo anterior, otra puerta de entrada.
+2. **La API corriendo seguía respondiendo sin `audio.duration_ms`** aunque el
+   arreglo estaba commiteado: el stack de Docker **hornea el código del
+   servidor dentro de la imagen**. Sin reconstruir `api` y `worker`, el owner
+   habría probado y habría visto el defecto **con el código bien**, y el
+   diagnóstico habría empezado en el sitio equivocado. Medido contra la API
+   viva tras reconstruir: 208409 ms y 292883 ms, los ficheros reales.
+
+   **Regla que sale de aquí:** un paquete de prueba que dependa de un cambio de
+   servidor se verifica **contra la API corriendo**, no contra el repo ni
+   contra las pruebas.
+
+### Verificación
+
+- Cliente: `flutter analyze` limpio, **794 pruebas** verdes (base 788 + 6
+  nuevas), exit 0.
+- Cada arreglo se vio **rojo con su mutación** antes de darse por bueno.
+- API viva medida tras reconstruir la imagen.
+- Prueba audible del owner: **7/7**.
+
+### Fuera de M18, por decisión explícita
+
+- **Encadenar la cola** (D-125): al terminar una pista la reproducción para.
+- **Controles del sistema** —teclas de medios, panel de Windows, notificación
+  de Android— (ADR-0018 §7, sin medir).
+
+### Dos cosas que este milestone deja peor documentadas de lo que debería
+
+- Tareas en segundo plano colgadas en la máquina del owner: dos `python`
+  leyendo de stdin (uno acumuló 1423 s de CPU) y un `find /` dentro del encargo
+  de un subagente que lo bloqueó **72 minutos**. El owner tuvo que avisar
+  **dos veces**. Causa y regla en memoria; lo que falta es el hábito de barrer
+  huérfanos antes de cerrar cada bloque.
+- Durante la limpieza afirmé que una ventana de Melora abierta era del owner y
+  le dije que la cerrara. **Era mía**, del `flutter run` que yo había lanzado.
+
+
 ## Pendiente operativo, no de ningún milestone: el arranque en frío del `api` (2026-10-13)
 
 El owner vio errores al arrancar Docker y preguntó si eran peligrosos.
