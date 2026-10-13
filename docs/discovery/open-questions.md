@@ -2422,3 +2422,47 @@ audio que de verdad está sonando.
 (*«no funciona la pausa y no puedo adelantar o ir para atrás moviendo su barra
 de progreso»*), y es un trozo que **se puede probar escuchando** — el mismo
 criterio que hizo útil el corte de M17 (D-119).
+
+### D-126 · El final de pista se escucha, no se calcula; y la duración que se muestra es la medida (decidida el 2026-10-13)
+
+**De dónde sale.** El owner probó M18 y reportó que al terminar una canción
+sale el aviso de fallo, la animación sigue y el botón se queda en pausa, *«como
+si esperara a otra canción»*.
+
+**Causa, medida.** La app infería el final comparando `posición >= duración`, y
+compara contra la duración del **catálogo**, que es más larga que el audio:
+
+| pista | catálogo | audio real | diferencia |
+|---|---|---|---|
+| Highway to Hell | 209 000 ms | 208 409 ms | 0,6 s |
+| Thunderstruck | 302 000 ms | 292 883 ms | **9,1 s** |
+
+Así que la condición **nunca se cumple**: la pista no termina nunca para la
+app, el estado sigue en «reproduciendo», y el vigía ve la posición congelada,
+la toma por un corte, reintenta y acaba avisando. Los tres síntomas que vio el
+owner, de una sola causa.
+
+**Es la tercera vez que muerde el mismo patrón** —dos fuentes para el mismo
+dato— después de D-122 (la animación) y del `audio` leído de la capa
+equivocada. Esta vez el dato es la **duración**.
+
+**Y la documentación de `just_audio` explica el síntoma del botón:** al llegar
+al final, el reproductor **se queda en estado «reproduciendo»** con la barra al
+final y sin sonido. O sea que eso no era un defecto del motor, sino su
+comportamiento documentado, y la señal correcta existe: `ProcessingState.completed`.
+
+**Decisión, en dos partes:**
+
+1. **El final de pista se escucha.** El motor publica que ha terminado y el
+   controlador reacciona a eso, en vez de calcularlo comparando números. La
+   propia documentación avisa de que comparar posición con duración es frágil:
+   la duración puede ser desconocida o cambiar, y la posición puede pararse
+   justo antes.
+2. **La duración que se muestra es la medida del fichero**, no la del
+   catálogo, cuando hay fichero. Es lo que exige **D-37** —Melora muestra
+   datos técnicos reales, nunca prometidos— y sin esto el arreglo del punto 1
+   se vería como una canción que se corta nueve segundos antes de acabar.
+
+**Lo que NO se decide aquí:** qué duración mostrar para una pista **sin
+descargar**, que no tiene fichero del que medir. Ahí sigue valiendo la del
+catálogo, y unificarlo del todo merece su propio corte.
