@@ -29,6 +29,7 @@ import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -37,6 +38,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_real_audio_playback.dart';
 import '../support/fake_token_store.dart';
 
 /// Reemplaza a `mock_users.currentUserSessions` (retirado en M4 paso 8: la
@@ -141,6 +143,7 @@ ProviderContainer _containerWith(
   ListSessionsHandler? sessionsHandler,
   RevokeSessionHandler? revokeSessionHandler,
   RevokeSessionsHandler? revokeSessionsHandler,
+  FakeRealAudioPlayback? realAudioPlayback,
 }) {
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
@@ -148,6 +151,8 @@ ProviderContainer _containerWith(
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handler),
       ),
+      if (realAudioPlayback != null)
+        realAudioPlaybackProvider.overrideWithValue(realAudioPlayback),
       authRepositoryProvider.overrideWithValue(
         FakeAuthRepository(
           loginHandler ??
@@ -1178,6 +1183,112 @@ void main() {
       );
     });
   });
+
+  group(
+    'cerrar sesión para el motor de audio real (auditoría de seguridad: '
+    'cruce de datos entre usuarios)',
+    () {
+      // El defecto que la auditoría confirmó explotable: `signOut` invalidaba
+      // `playbackControllerProvider` pero nunca tocaba
+      // `realAudioPlaybackProvider`, que vive en el contenedor raíz y
+      // sobrevive al cierre de sesión -- el motor seguía con el asset y la
+      // URL firmada de quien acababa de salir, y quien entraba después los
+      // heredaba con solo pulsar el Play grande de un álbum.
+      test(
+        'signOut para el motor y olvida la pista cargada',
+        () async {
+          final FakeRealAudioPlayback fakeRealAudio = FakeRealAudioPlayback();
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            realAudioPlayback: fakeRealAudio,
+          );
+          addTearDown(c.dispose);
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+          // Simula el camino real de `playRealAudioForAsset`: el motor llega
+          // a cargar un asset de verdad (lo que deja `hasLoadedTrack` en
+          // `true`), no solo que alguien tocara el provider.
+          await c
+              .read(realAudioPlaybackProvider)
+              .play(baseUrl: _serverUrl, assetId: 'asset-from-user-a');
+          expect(fakeRealAudio.hasLoadedTrack, isTrue);
+
+          await c.read(sessionControllerProvider.notifier).signOut();
+
+          expect(fakeRealAudio.calls, contains('stop'));
+          expect(fakeRealAudio.hasLoadedTrack, isFalse);
+        },
+      );
+
+      test(
+        'changeServer para el motor igual que signOut',
+        () async {
+          final FakeRealAudioPlayback fakeRealAudio = FakeRealAudioPlayback();
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            realAudioPlayback: fakeRealAudio,
+          );
+          addTearDown(c.dispose);
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+          await c
+              .read(realAudioPlaybackProvider)
+              .play(baseUrl: _serverUrl, assetId: 'asset-from-user-a');
+
+          await c.read(sessionControllerProvider.notifier).changeServer();
+
+          expect(fakeRealAudio.calls, contains('stop'));
+          expect(fakeRealAudio.hasLoadedTrack, isFalse);
+        },
+      );
+
+      test(
+        'signOut no construye el motor si nunca se usó audio real en esta '
+        'sesión',
+        () async {
+          // Sin override de `realAudioPlaybackProvider`: si `signOut` lo
+          // leyera sin más, construiría `JustAudioEngine` de verdad (su
+          // constructor crea un `AudioPlayer` de `just_audio`, que depende de
+          // un `MethodChannel` real) y esta prueba reventaría -- exactamente
+          // la razón por la que `PlaybackController` ya evita tocar este
+          // provider cuando nunca ha hecho falta.
+          final ProviderContainer c = _containerWith(_authRequiredHandler);
+          addTearDown(c.dispose);
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+
+          await c.read(sessionControllerProvider.notifier).signOut();
+
+          expect(
+            c.exists(realAudioPlaybackProvider),
+            isFalse,
+            reason:
+                'leer realAudioPlaybackProvider sin que ya exista construye '
+                'JustAudioEngine, que depende de un MethodChannel real y '
+                'revienta en pruebas que no lo sustituyen',
+          );
+        },
+      );
+    },
+  );
 
   group('§8.4 arranque de la app: resume()', () {
     // Hasta la revisión de M4 esta parte no tenía **ninguna** prueba, y es la

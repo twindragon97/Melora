@@ -5,6 +5,8 @@
 /// `StateNotifier` ni `StateProvider` (legacy en 3.x).
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/layout_resolver.dart';
@@ -36,6 +38,7 @@ import 'library_controller.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'queue_controller.dart';
+import 'real_audio_playback_provider.dart';
 import 'search_query_controller.dart';
 import 'toast_controller.dart';
 import 'ui_flags_controller.dart';
@@ -712,6 +715,24 @@ class SessionController extends Notifier<SessionState>
   /// privados que prohíben `D-03` y `D-83`. El catálogo no entra aquí porque
   /// es de la instancia, no de nadie.
   void _clearUserScopedState() {
+    // El motor de audio real (`realAudioPlaybackProvider`) vive en el
+    // contenedor raíz (`melora_app.dart`), no en `playbackControllerProvider`
+    // -- invalidar éste no lo toca, así que sin esto el motor seguía con el
+    // asset y la URL firmada de quien acaba de salir, y quien entra después
+    // los heredaba con solo pulsar play (auditoría de seguridad: cruce de
+    // datos privados entre usuarios, severidad media). `stop()`, no
+    // `dispose()`: el motor es del proceso entero, no de esta sesión, y
+    // `dispose()` es irreversible (ver su docstring en
+    // `real_audio_playback.dart`) -- dejaría a quien entra después sin motor.
+    // `ref.exists` evita construir el motor la primera vez que alguien cierra
+    // sesión sin haber tocado nunca audio real -- igual que
+    // `PlaybackController._everTouchedRealAudio` evita construirlo para
+    // decidir si hay que pararlo, pero sin su mismo punto débil: este flag es
+    // el que ya trae Riverpod sobre el contenedor, no uno propio de un
+    // `Notifier` que este mismo método está a punto de invalidar.
+    if (ref.exists(realAudioPlaybackProvider)) {
+      unawaited(ref.read(realAudioPlaybackProvider).stop());
+    }
     ref
       ..invalidate(libraryControllerProvider)
       ..invalidate(downloadsControllerProvider)
