@@ -234,6 +234,18 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// ya dice que tocar el provider es seguro. Una vez en `true` se queda
   /// así: el provider, construido una vez, se puede volver a leer sin
   /// riesgo.
+  ///
+  /// **De qué depende que esto sea seguro, y no es local a este fichero:**
+  /// la bandera es por *notifier*, así que una frontera de sesión la
+  /// devuelve a `false` mientras el motor, que vive en el contenedor raíz,
+  /// sobrevive. Eso dejaría a `_engineHasRealAudioLoaded` diciendo `false`
+  /// con el motor aún cargado con la pista del usuario anterior -- la
+  /// cadena que la auditoría de seguridad del 2026-10-13 trazó hasta que
+  /// el siguiente usuario reanudaba la pista del anterior. Lo que la cierra
+  /// es que `SessionController._clearUserScopedState` **para el motor**
+  /// antes de invalidar este provider. Si alguien añade un segundo sitio
+  /// que invalide `playbackControllerProvider` sin parar el motor, la
+  /// reabre en silencio.
   bool _everTouchedRealAudio = false;
 
   @override

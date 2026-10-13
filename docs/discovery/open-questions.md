@@ -2736,3 +2736,29 @@ reintento no introdujo una mentira nueva: reusa la que ya había y sólo ensanch
 la ventana en la que se alcanza. Vecino de **D-128** — las dos son la misma
 pregunta sin contestar: **qué cuenta como «esto no está sonando»**, y quién
 tiene autoridad para decirlo.
+
+### D-134 · Si la pausa del motor falla, el audio se queda sin interruptor (abierto el 2026-10-13)
+
+**Sospecha, severidad baja, anterior al trabajo de hoy.** La encontró la
+auditoría al verificar el arreglo del logout.
+
+`RealAudioPlayback.stop()` hace **síncrono** todo lo importante —borra
+`_assetId`, `_baseUrl`, invalida la generación— y deja en vuelo sólo
+`await _engine.pause()`. Eso es exactamente lo que hace el arreglo del logout
+seguro, pero tiene una consecuencia: **si ese `pause()` rechaza** (una
+`PlatformException` del motor nativo), el audio **sigue sonando y ya nada puede
+pararlo**, porque `_assetId` es nulo y entonces `pause`, `resume` y `stop` son
+no-op para siempre. Sólo cerrar la aplicación lo calla. Y el futuro, lanzado con
+`unawaited`, va al manejador de la zona sin `catchError`.
+
+**No es de este commit:** es propiedad de llamar a `stop()` sin esperarlo, y es
+idéntica en `playback_controller.dart:296`, donde ya estaba.
+
+**Dos remedios posibles**, los dos acotados: que `stop()` no borre `_assetId`
+hasta que el `pause()` haya resuelto, o un `catchError` que reintente o avise.
+El primero cambia la propiedad que hace seguro el logout, así que habría que
+medir las dos cosas juntas.
+
+**Pariente de D-128 y D-133.** Las tres son la misma pregunta sin contestar:
+**quién tiene autoridad para decir que algo no está sonando**, y qué pasa cuando
+la orden de callar se pierde.
