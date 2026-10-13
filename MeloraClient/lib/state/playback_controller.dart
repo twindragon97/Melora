@@ -604,7 +604,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   /// Reacciona a que el motor avisó de un fallo: ticket denegado o `401`,
-  /// la secuencia `load+seek+play` vencida a los 15 s, o el segundo
+  /// la secuencia `load+seek` vencida a los 15 s, o el segundo
   /// estancamiento seguido que detecta el vigía (`RealAudioPlayback`,
   /// ADR-0018 §6 -- los errores del motor no llegan a Dart por sí solos,
   /// así que este callback, registrado en [playTrack] vía

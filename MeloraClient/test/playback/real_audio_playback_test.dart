@@ -37,11 +37,14 @@ class _FakeAudioEngine implements AudioEngine {
   /// cuando la fuente falla: ni lanza ni se resuelve nunca.
   bool hangOnSeek = false;
 
-  /// Simula el contrato real de `just_audio`'s `play()` en Android: el
-  /// futuro no completa al arrancar el sonido, completa al terminar la
-  /// pista (o pausarse/detenerse) -- aquí, nunca, porque el test no
-  /// modela ese final. Sirve para probar que `RealAudioPlayback` ya no
-  /// espera este futuro dentro del límite de 15 s.
+  /// Simula lo que el contrato de `just_audio`'s `play()` **permite**, no lo
+  /// medido en Android (ahí, en emulador con la build anterior, resuelve
+  /// pronto): el futuro no completa al arrancar el sonido, completa al
+  /// terminar la pista (o pausarse/detenerse) -- aquí, nunca, porque el test
+  /// no modela ese final. Es una prueba de resiliencia al contrato, no de
+  /// conducta observada: sirve para probar que `RealAudioPlayback` no
+  /// espera este futuro dentro del límite de 15 s, pase lo que pase con la
+  /// plataforma real.
   bool hangOnPlay = false;
 
   /// Callback que `RealAudioPlayback` registró con [setOnTrackEnded]. El
@@ -169,14 +172,29 @@ class _FakeTicketsRepository implements MediaTicketsRepository {
 /// podría garantizar que el tick terminó antes de comprobar el resultado.
 class _ManualScheduler {
   Function? _pending;
+  Duration? _lastScheduledDelay;
 
   /// Si hay algo programado esperando su turno -- lo usa el test del vigía
   /// armado tras un `play()` que nunca resuelve, para comprobar que
   /// `_scheduleWatchdog` sí llegó a ejecutarse.
   bool get hasPending => _pending != null;
 
+  /// El `delay` con el que se programó la última llamada a [schedule].
+  ///
+  /// `hasPending` por sí solo no basta para saber **qué** quedó armado:
+  /// `_pending` es una sola ranura, y tanto el límite de una carga
+  /// ([audioLoadSequenceTimeout]) como el vigía ([audioWatchdogInterval])
+  /// la ocupan con el mismo mecanismo -- tras cualquier carga con ticket
+  /// resoluble, la ranura siempre está ocupada, se haya armado el vigía o
+  /// no. Guardar el `delay` sí distingue: los dos valores son distintos
+  /// (15 s contra 5 s), así que comprobar cuál quedó programado por última
+  /// vez demuestra que fue [_scheduleWatchdog] quien sobrescribió la ranura,
+  /// no solo que algo la ocupa.
+  Duration? get lastScheduledDelay => _lastScheduledDelay;
+
   void schedule(Duration delay, Function onElapsed) {
     _pending = onElapsed;
+    _lastScheduledDelay = delay;
   }
 
   Future<void> elapse() async {
@@ -427,8 +445,9 @@ void main() {
   );
 
   test(
-    'un `play()` que nunca resuelve (el contrato real de just_audio en '
-    'Android) no dispara el fallo de los 15 s, y el vigía queda armado',
+    'un `play()` que nunca resuelve (lo que el contrato de just_audio '
+    'permite, no lo medido en Android) no dispara el fallo de los 15 s, '
+    'y el vigía queda armado',
     () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       engine.hangOnPlay = true;
@@ -445,7 +464,17 @@ void main() {
       // público nunca habría llegado a esta línea (se habría quedado
       // colgado hasta que el test lo forzara con `scheduler.elapse()`, cosa
       // que aquí no se hace a propósito), y mucho menos a armar el vigía.
+      //
+      // `hasPending` no basta: la carga ya ocupó la ranura con el límite de
+      // 15 s antes de que `_scheduleWatchdog` tuviera ocasión de
+      // sobrescribirla, así que seguiría en `true` aunque
+      // `_scheduleWatchdog(myGeneration)` no se llamara nunca. Comprobar el
+      // `delay` programado por última vez sí distingue: solo vale
+      // `audioWatchdogInterval` (5 s) si de verdad fue el vigía quien
+      // sobrescribió la ranura, y no `audioLoadSequenceTimeout` (15 s), que
+      // es lo que quedaría si `_scheduleWatchdog` no se ejecutara.
       expect(scheduler.hasPending, isTrue);
+      expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
     },
     timeout: const Timeout(Duration(seconds: 5)),
   );

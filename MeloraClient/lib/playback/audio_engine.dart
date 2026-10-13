@@ -20,15 +20,18 @@ abstract class AudioEngine {
   /// Arranca la reproducción de lo ya cargado.
   ///
   /// **El futuro que devuelve no completa cuando arranca el sonido.** En
-  /// `just_audio` completa cuando la reproducción termina, se pausa o se
-  /// detiene (`just_audio` 0.10.6, docstring de `AudioPlayer.play()`) --
-  /// confirmado también en la implementación: espera la respuesta de la
-  /// plataforma, y en Android (ExoPlayer) esa respuesta no llega hasta el
-  /// final de la pista. Quien llame a esto **no debe esperar este futuro
-  /// dentro de un límite de tiempo pensado para una operación con fin**
-  /// (`RealAudioPlayback._runLoadSequence` lo emite sin esperarlo por este
-  /// motivo). En Windows (media_kit) sí resuelve enseguida, por eso el fallo
-  /// solo se midió en Android.
+  /// `just_audio` el contrato documentado dice que completa cuando la
+  /// reproducción termina, se pausa o se detiene (`just_audio` 0.10.6,
+  /// docstring de `AudioPlayer.play()`) -- confirmado también en la
+  /// implementación: espera la respuesta de la plataforma, y ese contrato
+  /// **permite** que esa respuesta no llegue hasta el final de la pista en
+  /// cualquier motor, Android (ExoPlayer) incluido. Medido en emulador
+  /// Android con la build anterior, eso no ocurre: `play()` resuelve pronto
+  /// ahí también. Quien llame a esto **no debe esperar este futuro dentro de
+  /// un límite de tiempo pensado para una operación con fin**
+  /// (`RealAudioPlayback._runLoadSequence` lo emite sin esperarlo), como
+  /// endurecimiento frente a lo que el contrato permite, no porque se haya
+  /// observado el fallo.
   Future<void> play();
 
   Future<void> pause();

@@ -51,9 +51,12 @@ const Duration audioWatchdogInterval = Duration(seconds: 5);
 /// **No cubre `play()`** (revisión de hoy): `play()` se emite sin esperar su
 /// terminación (ver [RealAudioPlayback._emitPlay]), porque ese futuro no
 /// completa cuando arranca el sonido -- completa cuando la pista termina, se
-/// pausa o se detiene (`AudioEngine.play`). Meterlo dentro de este límite
-/// haría vencer el límite en cada pista en Android, donde esa respuesta de
-/// plataforma no llega hasta el final.
+/// pausa o se detiene (`AudioEngine.play`). El contrato de `just_audio`
+/// permite que esa respuesta no llegue hasta el final de la pista en
+/// cualquier motor; meterlo dentro de este límite arriesgaría vencerlo en
+/// cada pista si eso ocurriera. Medido en emulador Android con la build
+/// anterior, no ocurre -- el cambio se conserva como endurecimiento frente a
+/// lo que el contrato permite, no porque se haya observado.
 ///
 /// Es criterio, no medición: tres veces [audioWatchdogInterval], así que una
 /// carga sana pero lenta tiene margen de sobra, y 15 segundos de silencio ya
@@ -320,7 +323,7 @@ class RealAudioPlayback {
   }
 
   /// Registra [onPlaybackFailed]: se llama cuando el motor falla (ticket
-  /// denegado o `401`, la secuencia `load+seek+play` vencida a los 15 s, o
+  /// denegado o `401`, la secuencia `load+seek` vencida a los 15 s, o
   /// el segundo estancamiento seguido del vigía -- las tres vías que
   /// invocan [_notifyPlaybackFailed]). Lo fija `PlaybackController` para
   /// dejar de decir "reproduciendo" cuando no hay audio real detrás.
@@ -418,7 +421,7 @@ class RealAudioPlayback {
         _runLoadSequence(url, seekTo, generation),
         timedOut.future.then<void>(
           (_) => throw TimeoutException(
-            'load+seek+play no terminó en $audioLoadSequenceTimeout',
+            'load+seek no terminó en $audioLoadSequenceTimeout',
           ),
         ),
       ]);
@@ -490,9 +493,12 @@ class RealAudioPlayback {
   /// detiene -- no cuando arranca el sonido (docstring de `AudioEngine.play`,
   /// confirmado contra el código de `just_audio` 0.10.6). Esperarlo aquí
   /// habría atado la duración entera de la pista al límite de 15 s de
-  /// [_loadAndPlay] en cualquier motor donde esa respuesta tarde en llegar
-  /// (Android/ExoPlayer, medido; Windows/media_kit resuelve pronto por
-  /// casualidad de su implementación, no por contrato).
+  /// [_loadAndPlay] en cualquier motor donde esa respuesta tarde en llegar --
+  /// el contrato lo permite en cualquiera, Android (ExoPlayer) incluido.
+  /// Medido en emulador Android con la build anterior, esa respuesta no
+  /// tarda (`play()` resuelve pronto ahí también); el cambio se conserva
+  /// como endurecimiento frente a lo que el contrato permite, no porque se
+  /// haya observado el fallo.
   ///
   /// El futuro sin esperar no queda sin vigilar: si `play()` rechaza (fallo
   /// real de arranque, no el fin normal de la pista), se trata como
