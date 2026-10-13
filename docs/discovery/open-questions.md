@@ -2641,3 +2641,46 @@ siguiente/anterior.
 un arreglo por enumeración de ficheros deja los que nadie enumeró. Las seis
 anteriores se cazaron leyendo código; **ésta hizo falta conducir la aplicación
 de verdad.**
+
+### D-131 · El retardo al reproducir y al buscar no es del servidor (medido el 2026-10-13, aparcada por el owner)
+
+**De dónde sale.** El owner, probando en Android: *«noto como un pequeño delay
+de medio segundo a dos segundos… se nota más cuando le das a play… y lo mismo
+cuando muevo su barra de duración… me sorprende que tenga tanto delay si el
+servidor y el emulador están en la misma máquina… no noto ese delay en la
+versión de Windows»*.
+
+**Medido contra la API corriendo, desde la máquina y sin el emulador en medio:**
+
+| operación | mediana |
+|---|---|
+| `POST /api/v1/media/tickets` | **25 ms** |
+| `HEAD` del endpoint de bytes | 5 ms |
+| `GET` con `Range` en medio del fichero (lo que hace un seek) | **15,6 ms** |
+| `GET` con `Range` desde 0 (lo que hace un play) | 5 ms |
+| `GET` del fichero entero, 3 372 205 bytes | 8,8 ms |
+
+**Conclusión: el servidor aporta ~40 ms de los 500–2000 que él percibe.** Y el
+troceado por rangos **funciona**: el log muestra `206 Partial Content` en cada
+seek, así que mover la barra **no** reinicia la descarga —ésa era mi sospecha y
+era falsa—.
+
+**Lo que sí es nuestro, y queda apuntado sin arreglar por decisión del owner:**
+`RealAudioPlayback.play()` pasa `seekTo: Duration.zero` y `_runLoadSequence`
+hace siempre `load` → `seek(seekTo)` → `play`
+(`MeloraClient/lib/playback/real_audio_playback.dart:198` y `:475-487`). Ese
+`seek(0)` es **redundante en un arranque desde cero** —la pista recién cargada
+ya está en 0 en los dos motores— y en ExoPlayer cuesta un ciclo de rebuffer.
+Existe porque al **recargar** los dos motores difieren (ADR-0018 §6: `media_kit`
+reinicia a 0, ExoPlayer conserva), lo cual sigue siendo cierto **para una
+recarga**, no para un arranque.
+
+**Decisión del owner (2026-10-13):** *«deja por ahora el seek(0), pero apúntalo,
+cuando pruebe la app en un dispositivo real si sigue teniendo mucho delay
+tendremos que volver a revisarlo»*.
+
+**Lo que falta por medir cuando se retome:** cuánto del retardo es el `seek(0)`,
+cuánto es el `prepare` de ExoPlayer y su buffer por omisión, y cuánto es el
+emulador. En Windows no se percibe, y ahí el motor es `media_kit`/mpv, que
+buferiza de otra forma — así que **la comparación Windows/Android no aísla
+nuestro código**, sólo dice que los dos motores se comportan distinto.
