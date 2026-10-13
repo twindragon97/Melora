@@ -98,6 +98,38 @@ depende de nada que el motor reporte, con reloj inyectable. Umbral de **1 s**,
 dicho como criterio y no como medición: ninguna pista musical dura menos, y un
 fichero corrupto completa en milisegundos.
 
+**Segunda vuelta, 2026-10-13: el owner rechazó ese arreglo** —*«no me
+convence»*— y pidió investigar cómo lo resuelven las aplicaciones de verdad. De
+ahí salió la regla `.claude/rules/look-at-spotify-first.md`, y lo investigado
+corrigió el diagnóstico:
+
+- Un fichero corrupto **normalmente no produce un final limpio**: ExoPlayer
+  lanza `UnrecognizedInputFormatException` o `ParserException`, que llegan como
+  **error**. El umbral de 1 s atacaba un síntoma que probablemente no se da.
+- **Sí existe un fallo silencioso documentado**, pero es otro: la guía oficial
+  dice que el contenido puede fallar **sin error visible** cuando el dispositivo
+  no soporta un formato de muestreo concreto.
+- **El patrón del sector no juzga pista por pista: acota cuántas veces se
+  intenta.** Un **contador de fallos consecutivos con tope**, que se reinicia
+  cuando algo suena bien.
+
+**Implementado así** en el commit `fa794c6`: al fallar una pista se **avanza a
+la siguiente** —como hacen las apps de streaming con algo que no se puede
+reproducir— hasta un tope de **3**, y entonces se para en `error`. Pulsar play
+reintenta.
+
+**Y una decisión que no copia la fuente a ciegas:** se descartó atar el tope al
+**tamaño de la cola**, que es lo que sugiere el patrón, porque una cola de
+cientos de pistas corruptas tardaría cientos de intentos en pararse — el mismo
+bucle, sólo más largo.
+
+**Lo que queda, y es la pieza que de verdad cierra la pregunta «¿se
+reprodujo?»:** una **contabilidad de reproducción** con la regla **documentada**
+de Last.fm —más de 30 s de duración, y reproducida la mitad o 4 minutos, lo que
+ocurra antes—. Hace falta **igual** para el *scrobbling*, que ya está
+planificado, así que el umbral inventado de 1 s desaparece ahí en vez de
+arreglarse. **Es el bloque 16.**
+
 **Sigue pendiente la otra mitad de la ficha, que es de servidor:** `POST
 /api/v1/media/tickets` es **el único endpoint de capacidad sin límite de tasa**
 (confirmado). El bucle del cliente ya no puede provocarlo, pero el endpoint
@@ -378,6 +410,36 @@ deja de ser una mejora y pasa a ser lo que ese milestone entrega.
 **La regla que sí aplica mientras tanto**, y está en la ficha: **no seguir
 afinando los números del sondeo**. Calibrar un plan B que va a desaparecer es
 trabajo que se tira.
+
+## 16. La contabilidad de reproducción, y el *scrobbling* que la necesita
+
+**Sale de la investigación de D-139** (2026-10-13) y de la regla
+`look-at-spotify-first.md`.
+
+**La pregunta que cierra:** «¿se reprodujo esta pista?». Hoy se responde con un
+umbral **inventado** de 1 segundo de reloj de pared. El sector no lo resuelve
+así: **contabiliza cuánto sonó de verdad**, y la regla está **documentada**.
+
+| referencia | regla |
+|---|---|
+| **Last.fm** (oficial, `last.fm/api/scrobbling`) | la pista debe durar **más de 30 s**, y haberse reproducido **la mitad de su duración o 4 minutos, lo que ocurra antes** |
+| **Spotify** | el umbral conocido para que cuente un *stream* son **30 s** |
+
+**Por qué no es trabajo extra:** Melora tiene **Last.fm planificado** (fase 6 de
+la hoja de ruta), y el *scrobbling* **exige exactamente esta contabilidad**. Así
+que se construye una vez y sirve dos veces: reportar a Last.fm, y decidir que
+una pista que sonó cero no sonó.
+
+**Un detalle de diseño que el umbral actual hace mal, y conviene no repetir:**
+hoy se mide **reloj de pared desde que se emite el play**, así que **el tiempo
+en pausa cuenta como reproducido**. La contabilidad de verdad mide **tiempo
+sonando**, no tiempo transcurrido.
+
+**Y lo que no se decide aquí:** si además se manda telemetría al servidor.
+Existe un estándar para eso —**CMCD, CTA-5004**, que ExoPlayer soporta de
+fábrica y con el que el reproductor informa de búfer, inanición y rendimiento en
+cada petición— pero es otra conversación y otro propósito (diagnóstico de
+entrega, no «cuenta como escuchada»).
 
 ## Dudosos, que el owner decida si son mejoras
 
