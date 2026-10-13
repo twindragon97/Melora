@@ -491,6 +491,13 @@ async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
     assert item["track"]["availability"] == "available"
     assert item["availability"] == "available"
     assert respuesta.json()["download_summary"]["available"] == 1
+    # D-126: la referencia de audio lleva la duración **medida** del fichero
+    # (`_insert_available_asset_for` siembra `duration_ms_measured=200000`),
+    # tomada de `audio_asset`, no del `track.duration_ms` del catálogo -- que
+    # aquí coincide en valor por construcción de la semilla, pero es un campo
+    # distinto.
+    assert item["audio"]["asset_id"]
+    assert item["audio"]["duration_ms"] == 200000
 
 
 # --- Artista y álbum desconocidos --------------------------------------------

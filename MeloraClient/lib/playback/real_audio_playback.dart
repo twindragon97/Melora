@@ -74,12 +74,23 @@ class RealAudioPlayback {
   }) : _engine = engine,
        _ticketsRepository = ticketsRepository,
        _onPlaybackFailed = onPlaybackFailed,
-       _scheduler = scheduler ?? realAudioWatchdogScheduler;
+       _scheduler = scheduler ?? realAudioWatchdogScheduler {
+    _engine.setOnTrackEnded(_handleEngineTrackEnded);
+  }
 
   final AudioEngine _engine;
   final MediaTicketsRepository _ticketsRepository;
   final void Function() _onPlaybackFailed;
   final AudioWatchdogScheduler _scheduler;
+
+  /// Quien de verdad decide qué pasa al terminar una pista (repetir,
+  /// avanzar la cola, parar) es `PlaybackController` (D-126) -- se fija con
+  /// [setOnTrackEnded], no en el constructor, porque quien construye esta
+  /// clase (`real_audio_playback_provider.dart`) no conoce al controlador
+  /// (evita el ciclo de imports que sí conocería `PlaybackController`).
+  void Function() _onTrackEnded = _doNothing;
+
+  static void _doNothing() {}
 
   /// Se incrementa en cada [play]: invalida el vigía de un tramo anterior,
   /// igual que `PlaybackController._generation`.
@@ -224,6 +235,34 @@ class RealAudioPlayback {
   /// Posición actual del motor, de lectura síncrona. `Duration.zero` si
   /// nunca se cargó nada o ya se liberó.
   Duration get position => _hasLoadedTrack ? _engine.position : Duration.zero;
+
+  /// Registra [onTrackEnded]: se llama cuando el motor termina de verdad la
+  /// pista cargada (D-126). Lo fija `PlaybackController` para disparar su
+  /// propio `_handleTrackEnded()` -- esta clase no decide qué pasa después
+  /// (repetir, avanzar la cola, parar), solo detecta y propaga el final.
+  void setOnTrackEnded(void Function() onTrackEnded) {
+    _onTrackEnded = onTrackEnded;
+  }
+
+  /// Reacciona a que el motor señaló el final de la pista cargada.
+  ///
+  /// Invalida el vigía de estancamiento ya programado (misma mecánica que
+  /// [dispose]: incrementar `_generation` deja sin efecto cualquier tick
+  /// pendiente) -- hace falta porque `just_audio` deja `playing == true`
+  /// tras el final (documentado), así que sin esto el próximo tick del
+  /// vigía vería la posición congelada y la tomaría por un estancamiento,
+  /// reintentando una pista que ya terminó.
+  void _handleEngineTrackEnded() {
+    if (!_hasLoadedTrack) {
+      // Nada cargado (o ya liberado): una señal de un motor sin pista en
+      // marcha no debería llegar, pero ignorarla es más seguro que actuar
+      // sobre un estado que no existe.
+      return;
+    }
+    _generation++;
+    _watchdogScheduled = false;
+    _onTrackEnded();
+  }
 
   Future<bool> _loadAndPlay({
     required String baseUrl,

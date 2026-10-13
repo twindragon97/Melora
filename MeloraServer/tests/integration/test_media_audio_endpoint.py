@@ -492,7 +492,10 @@ async def test_la_referencia_de_audio_del_album_es_el_asset_primario_y_sus_bytes
 
     assert album_respuesta.status_code == 200
     audio = album_respuesta.json()["items"][0]["audio"]
-    assert audio == {"asset_id": str(primario)}
+    # D-126: `duration_ms` es el `duration_ms_measured` que `insertar_asset`
+    # (`seed_playback.py`) siembra por defecto, no el `duration_ms_canonical`
+    # del catálogo.
+    assert audio == {"asset_id": str(primario), "duration_ms": 200000}
     url = await _pedir_ticket(cliente, cabecera, uuid.UUID(audio["asset_id"]))
     servido = await cliente.get(url, headers={"Range": "bytes=7-16"})
     assert servido.status_code == 206

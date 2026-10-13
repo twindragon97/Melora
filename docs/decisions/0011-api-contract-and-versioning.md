@@ -212,6 +212,22 @@ implementarla, porque un contrato a medias se rellena solo y mal.
 **Y el ticket se emite al ir a reproducir**, por `POST /api/v1/media/tickets`
 con la referencia explícita.
 
+**Actualizado el 2026-10-13 (D-126): la referencia también lleva la duración
+medida.** El catálogo (`track.duration_ms`) es la del `metadata_only`, y el
+audio real mide menos -- hasta 9 s menos en casos medidos. D-37 exige datos
+técnicos reales, nunca prometidos, y el cliente necesita la duración **antes**
+de reproducir para dibujar la barra de progreso, así que no basta con que ya
+viaje en la cabecera `X-Melora-Duration-Ms` del endpoint de bytes:
+
+```
+"audio": { "asset_id": "...", "duration_ms": 208409 }   // o null si no hay asset reproducible
+```
+
+`duration_ms` es `audio_asset.duration_ms_measured` del asset referenciado, no
+una copia del `duration_ms` de `track`. Igual que el `asset_id`, se trae en la
+misma consulta que ya resuelve el asset reproducible
+(`catalog/availability.py:load_playable_asset_ids`), sin abrir otra.
+
 **Por qué asimétrico con artwork, que sí lleva la URL firmada.** Los números
 de este mismo ADR lo deciden: avisa de que `TrackListItem` ya engorda la
 respuesta de listas largas, y un ticket de audio dura **6 h** (ADR-0006 §9.3).

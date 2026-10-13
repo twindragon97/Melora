@@ -12,6 +12,7 @@ verdad, es el motivo explícito por el que M6 crea `audio_asset` y
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
@@ -82,15 +83,34 @@ async def load_track_availability(
     }
 
 
-# El asset que una fila de pista referencia para reproducir (ADR-0011 §7.1).
-# Solo assets `available`: es la misma condición que hace `available` a la
-# pista en `_AVAILABILITY_BY_TRACK_SQL`, de modo que "hay referencia de audio"
-# y "la disponibilidad compartida es `available`" nunca discrepan. Si una pista
+@dataclass(frozen=True, slots=True)
+class PlayableAsset:
+    """El asset reproducible de una pista, con su duración **medida** (D-126).
+
+    Par inseparable a propósito, no dos campos sueltos: un `asset_id` sin la
+    duración con la que se midió su fichero no sirve para dibujar la barra de
+    progreso (ADR-0011 §7.1), y dos campos independientes arriesgarían que uno
+    quedara `None` mientras el otro no, algo que aquí no puede pasar porque
+    `duration_ms_measured` es columna `NOT NULL` de `audio_asset` (migración
+    `0006_catalog.py`).
+    """
+
+    asset_id: UUID
+    duration_ms_measured: int
+
+
+# El asset que una fila de pista referencia para reproducir (ADR-0011 §7.1),
+# junto con su duración medida (D-126): se trae en la misma consulta porque
+# ya toca `audio_asset`, sin abrir una segunda. Solo assets `available`: es la
+# misma condición que hace `available` a la pista en
+# `_AVAILABILITY_BY_TRACK_SQL`, de modo que "hay referencia de audio" y "la
+# disponibilidad compartida es `available`" nunca discrepan. Si una pista
 # tiene varios, gana el primario, luego el enlazado más recientemente, y el id
 # como último desempate para que la elección sea determinista entre llamadas.
 # Es dato de la pool compartida: no lee `job` ni `job_requester` (D-83).
 _PLAYABLE_ASSET_BY_TRACK_SQL = text(
-    "SELECT DISTINCT ON (ta.track_id) ta.track_id, a.id AS asset_id "
+    "SELECT DISTINCT ON (ta.track_id) ta.track_id, a.id AS asset_id, "
+    "a.duration_ms_measured "
     "FROM track_asset ta "
     "JOIN audio_asset a ON a.id = ta.asset_id "
     "WHERE ta.track_id IN :track_ids AND a.state = 'available' "
@@ -100,8 +120,8 @@ _PLAYABLE_ASSET_BY_TRACK_SQL = text(
 
 async def load_playable_asset_ids(
     connection: AsyncConnection, track_ids: Sequence[UUID]
-) -> dict[UUID, UUID]:
-    """`track_id -> asset_id` para las pistas con un asset reproducible.
+) -> dict[UUID, PlayableAsset]:
+    """`track_id -> PlayableAsset` para las pistas con un asset reproducible.
 
     A diferencia de `load_track_availability`, **omite** las pistas sin asset
     reproducible en vez de rellenarlas: la ausencia es el `audio: null` del
@@ -112,4 +132,9 @@ async def load_playable_asset_ids(
     rows = (
         await connection.execute(_PLAYABLE_ASSET_BY_TRACK_SQL, {"track_ids": list(track_ids)})
     ).mappings().all()
-    return {row["track_id"]: row["asset_id"] for row in rows}
+    return {
+        row["track_id"]: PlayableAsset(
+            asset_id=row["asset_id"], duration_ms_measured=row["duration_ms_measured"]
+        )
+        for row in rows
+    }

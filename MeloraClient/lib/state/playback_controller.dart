@@ -244,7 +244,10 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }) {
     final Duration duration =
         track?.duration ??
-        ref.read(catalogControllerProvider.notifier).trackById(trackId)?.duration ??
+        ref
+            .read(catalogControllerProvider.notifier)
+            .trackById(trackId)
+            ?.duration ??
         Duration.zero;
 
     state = PlaybackSessionState(
@@ -262,6 +265,16 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       playingFromLabel: fromLabel ?? state.playingFromLabel,
       playingFromRouteTarget: fromRouteTarget ?? state.playingFromRouteTarget,
     );
+
+    if (track?.assetId != null) {
+      // Solo se toca `realAudioPlaybackProvider` para una pista real: igual
+      // que `togglePlayPause`/`seek`, no hace falta construir el motor para
+      // una pista del catálogo simulado de M0 (y en pruebas que no
+      // sustituyen ese provider, construirlo sin querer revienta por
+      // depender de un `MethodChannel` real). El final de verdad lo señala
+      // el motor (D-126) -- ver `_handleRealTrackEnded`.
+      _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
+    }
 
     _generation++;
     _scheduleTick();
@@ -476,15 +489,42 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     // Mismo ritmo de tick para las dos clases de pista; lo que cambia es de
     // dónde sale el número (`D-124`): sumar el intervalo es la simulación de
     // M0, leer `position` es preguntarle al motor de verdad.
-    final Duration newPosition = _isRealTrack
-        ? _realAudioPlayback.position
-        : state.position + playbackTickInterval;
+    if (_isRealTrack) {
+      // El final de una pista real no se infiere comparando posición con
+      // duración (D-126: la duración del catálogo no coincide con la del
+      // audio real, así que esa comparación nunca se cumplía). Este tick
+      // solo refresca el número que pinta la barra; el final de verdad
+      // llega por su propio camino, ver `_handleRealTrackEnded`.
+      state = state.copyWith(position: _realAudioPlayback.position);
+      _scheduleTick();
+      return;
+    }
+
+    final Duration newPosition = state.position + playbackTickInterval;
     if (newPosition >= state.duration) {
       _handleTrackEnded();
       return;
     }
     state = state.copyWith(position: newPosition);
     _scheduleTick();
+  }
+
+  /// Reacciona a que el motor de verdad terminó la pista (D-126): se
+  /// registra en [build] vía `RealAudioPlayback.setOnTrackEnded`, así que
+  /// llega de forma asíncrona, fuera del ciclo de [_onTick]. Se descarta si
+  /// ya no describe lo que está sonando ahora (se cambió de pista, se pausó
+  /// o se paró mientras el aviso estaba en camino) -- mismo criterio que
+  /// `_onTick` aplica con `tickGeneration`, pero aquí no hay generación que
+  /// comparar porque esta llamada no viene del planificador de ticks.
+  void _handleRealTrackEnded() {
+    if (!ref.mounted) {
+      return;
+    }
+    if (!_isRealTrack || state.playbackState != PlaybackState.playing) {
+      return;
+    }
+    _generation++;
+    _handleTrackEnded();
   }
 
   void _handleTrackEnded() {

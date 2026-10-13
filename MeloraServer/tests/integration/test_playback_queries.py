@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
-from melora.catalog.availability import load_playable_asset_ids
+from melora.catalog.availability import PlayableAsset, load_playable_asset_ids
 from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Permission
@@ -101,6 +101,15 @@ async def _consultar_tras_sembrar(test_db_env: Settings, motor_app, sembrar):
         return await load_playable_asset_ids(connection, pistas)
 
 
+def _jugable(asset_id: uuid.UUID, *, duration_ms_measured: int = 200_000) -> PlayableAsset:
+    """`PlayableAsset` esperado para un asset sembrado con `insertar_asset`.
+
+    `200_000` es el `duration_ms` por defecto de `insertar_asset`
+    (`seed_playback.py`); ninguna prueba de este bloque lo sobreescribe.
+    """
+    return PlayableAsset(asset_id=asset_id, duration_ms_measured=duration_ms_measured)
+
+
 async def test_gana_el_primario_aunque_sea_el_mas_antiguo(
     test_db_env: Settings, motor_app
 ) -> None:
@@ -123,7 +132,7 @@ async def test_gana_el_primario_aunque_sea_el_mas_antiguo(
 
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
-    assert resultado == {ids["pista"]: ids["primario"]}
+    assert resultado == {ids["pista"]: _jugable(ids["primario"])}
 
 
 async def test_sin_primario_gana_el_enlazado_mas_recientemente(
@@ -151,7 +160,7 @@ async def test_sin_primario_gana_el_enlazado_mas_recientemente(
 
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
-    assert resultado == {ids["pista"]: ids["reciente"]}
+    assert resultado == {ids["pista"]: _jugable(ids["reciente"])}
 
 
 async def test_con_el_mismo_bound_at_gana_el_id_menor_en_cualquier_orden_de_insercion(
@@ -174,7 +183,7 @@ async def test_con_el_mismo_bound_at_gana_el_id_menor_en_cualquier_orden_de_inse
 
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
-    assert resultado == {ids["pista"]: menor}
+    assert resultado == {ids["pista"]: _jugable(menor)}
 
 
 async def test_un_primario_no_disponible_no_gana_al_no_primario_disponible(
@@ -196,7 +205,7 @@ async def test_un_primario_no_disponible_no_gana_al_no_primario_disponible(
 
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
-    assert resultado == {ids["pista"]: ids["disponible"]}
+    assert resultado == {ids["pista"]: _jugable(ids["disponible"])}
 
 
 async def test_la_eleccion_es_independiente_por_pista_y_omite_las_sin_audio(
@@ -231,8 +240,8 @@ async def test_la_eleccion_es_independiente_por_pista_y_omite_las_sin_audio(
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
     assert resultado == {
-        ids["con_primario"]: ids["asset_primario"],
-        ids["con_dos"]: ids["asset_nuevo"],
+        ids["con_primario"]: _jugable(ids["asset_primario"]),
+        ids["con_dos"]: _jugable(ids["asset_nuevo"]),
     }
 
 
@@ -252,7 +261,7 @@ async def test_un_mismo_asset_compartido_por_dos_pistas_se_resuelve_para_ambas(
 
     resultado = await _consultar_tras_sembrar(test_db_env, motor_app, sembrar)
 
-    assert resultado == {ids["una"]: ids["asset"], ids["otra"]: ids["asset"]}
+    assert resultado == {ids["una"]: _jugable(ids["asset"]), ids["otra"]: _jugable(ids["asset"])}
 
 
 # --- ServableAudioReader ----------------------------------------------------

@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.availability import (
+    PlayableAsset,
     TrackAvailability,
     load_playable_asset_ids,
     load_track_availability,
@@ -190,9 +191,9 @@ class AlbumTrack:
     variant: VariantFields
     variant_key: str
     availability: TrackAvailability
-    #: Asset compartido al que apunta `audio.asset_id` de la fila (ADR-0011
-    #: §7.1); `None` si no hay asset reproducible.
-    audio_asset_id: UUID | None
+    #: Asset compartido al que apunta `audio` de la fila, con su duración
+    #: medida (ADR-0011 §7.1, D-126); `None` si no hay asset reproducible.
+    playable_asset: PlayableAsset | None
     artists: tuple[TrackArtistRef, ...]
 
 
@@ -393,7 +394,7 @@ class CatalogStore:
                         )
 
                 availability_by_track = await load_track_availability(connection, track_ids)
-                audio_asset_by_track = await load_playable_asset_ids(connection, track_ids)
+                playable_asset_by_track = await load_playable_asset_ids(connection, track_ids)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer el álbum: la base de datos no respondió."
@@ -415,7 +416,7 @@ class CatalogStore:
                 ),
                 variant_key=row["variant_key"],
                 availability=availability_by_track[row["id"]],
-                audio_asset_id=audio_asset_by_track.get(row["id"]),
+                playable_asset=playable_asset_by_track.get(row["id"]),
                 artists=tuple(artists_by_track.get(row["id"], ())),
             )
             for row in track_rows

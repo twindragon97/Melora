@@ -21,9 +21,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from uuid import UUID
 
-from melora.catalog.availability import TrackAvailability
+from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 
 
@@ -241,19 +240,28 @@ def _is_permitted(action: str, permissions: frozenset[Permission]) -> bool:
     return required in permissions
 
 
-def audio_reference(asset_id: UUID | None) -> dict[str, str] | None:
-    """`audio` de la fila (ADR-0011 §7.1): `{"asset_id": ...}` o `None`.
+def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] | None:
+    """`audio` de la fila (ADR-0011 §7.1): `{"asset_id": ..., "duration_ms": ...}` o `None`.
 
-    Lleva el identificador y **nunca el ticket**: un ticket de audio dura 6 h
-    y firmar uno por fila en una lista larga sería firmar cientos que nadie
-    usará; se pide al ir a reproducir, por `POST /api/v1/media/tickets`.
+    Lleva el identificador y la duración **medida** del fichero (D-126), y
+    **nunca el ticket**: un ticket de audio dura 6 h y firmar uno por fila en
+    una lista larga sería firmar cientos que nadie usará; se pide al ir a
+    reproducir, por `POST /api/v1/media/tickets`. La duración sí viaja aquí,
+    y no solo en la cabecera `X-Melora-Duration-Ms` del endpoint de bytes,
+    porque el cliente la necesita **antes** de reproducir, para dibujar la
+    barra de progreso con el dato real en vez del prometido por el catálogo
+    (D-37).
+
     Tampoco puede llevar nada que diga quién pidió o descargó el asset: apunta
     a la pool compartida (frontera 3 de ADR-0003, D-45, D-47). Por eso la
-    función solo recibe el id y no hay dónde colar atribución.
+    función solo recibe el par asset/duración y no hay dónde colar atribución.
     """
-    if asset_id is None:
+    if playable_asset is None:
         return None
-    return {"asset_id": str(asset_id)}
+    return {
+        "asset_id": str(playable_asset.asset_id),
+        "duration_ms": playable_asset.duration_ms_measured,
+    }
 
 
 def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:

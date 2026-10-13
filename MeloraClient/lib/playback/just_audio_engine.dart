@@ -7,14 +7,28 @@
 /// y nada de M17 necesita más de una pista sonando a la vez.
 library;
 
+import 'dart:async';
+
 import 'package:just_audio/just_audio.dart';
 
 import 'audio_engine.dart';
 
 class JustAudioEngine implements AudioEngine {
-  JustAudioEngine() : _player = AudioPlayer();
+  JustAudioEngine() : _player = AudioPlayer() {
+    _processingStateSubscription = _player.processingStateStream.listen((
+      ProcessingState processingState,
+    ) {
+      if (processingState == ProcessingState.completed) {
+        _onTrackEnded();
+      }
+    });
+  }
 
   final AudioPlayer _player;
+  late final StreamSubscription<ProcessingState> _processingStateSubscription;
+  void Function() _onTrackEnded = _doNothing;
+
+  static void _doNothing() {}
 
   /// `just_audio`'s `AudioPlayer.dispose()` no es idempotente (lanza si se
   /// llama dos veces) -- esta clase sí lo es, porque puede liberarse tanto
@@ -44,11 +58,17 @@ class JustAudioEngine implements AudioEngine {
   Duration get position => _player.position;
 
   @override
+  void setOnTrackEnded(void Function() onTrackEnded) {
+    _onTrackEnded = onTrackEnded;
+  }
+
+  @override
   Future<void> dispose() async {
     if (_disposed) {
       return;
     }
     _disposed = true;
+    await _processingStateSubscription.cancel();
     await _player.dispose();
   }
 }

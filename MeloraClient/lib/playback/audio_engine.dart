@@ -36,5 +36,18 @@ abstract class AudioEngine {
   /// Posición actual, de lectura síncrona.
   Duration get position;
 
+  /// Registra [onTrackEnded] para que se llame cuando el motor termina de
+  /// reproducir la fuente cargada entera (`ProcessingState.completed` en
+  /// `just_audio` -- D-126: comparar posición con duración es frágil
+  /// porque la duración del catálogo no coincide con la del audio real, así
+  /// que esa comparación nunca se cumplía). Como mucho un suscriptor a la
+  /// vez, igual que el resto de este contrato asume una sola pista en
+  /// vuelo: una segunda llamada sustituye a la anterior.
+  ///
+  /// La documentación de `just_audio` advierte que, tras terminar, `playing`
+  /// se queda en `true` -- quien use esta señal no puede apoyarse solo en
+  /// [playing] para saber que el audio sigue sonando de verdad.
+  void setOnTrackEnded(void Function() onTrackEnded);
+
   Future<void> dispose();
 }

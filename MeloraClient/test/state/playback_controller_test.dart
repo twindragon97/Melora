@@ -39,6 +39,21 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
   final List<String> calls = <String>[];
   Duration enginePosition = Duration.zero;
 
+  /// Callback que `PlaybackController.build()` registró con
+  /// [setOnTrackEnded]. El test lo dispara con [completeTrack] para simular
+  /// que el motor de verdad terminó la pista (D-126).
+  void Function()? _onTrackEnded;
+
+  @override
+  void setOnTrackEnded(void Function() onTrackEnded) {
+    _onTrackEnded = onTrackEnded;
+  }
+
+  /// Simula que el motor señaló el final de la pista cargada.
+  void completeTrack() {
+    _onTrackEnded?.call();
+  }
+
   @override
   Duration get position => enginePosition;
 
@@ -111,36 +126,33 @@ void main() {
       expect(state().playbackState, PlaybackState.playing);
     });
 
-    test(
-      'available con una Track explícita la guarda en el estado, sin '
-      'buscarla en el catálogo simulado',
-      () {
-        const Track serverTrack = Track(
-          id: 'server-track-not-in-mock-catalog',
-          title: 'Server Only Song',
-          artistId: 'artist-x',
-          artistName: 'Artist X',
-          albumId: 'album-x',
-          albumName: 'Album X',
-          duration: Duration(minutes: 3),
-          artworkId: 'server-track-not-in-mock-catalog',
-          isLiked: false,
-          trackNumber: 1,
-          isExplicit: false,
-          variantKey: 'lossless',
-        );
+    test('available con una Track explícita la guarda en el estado, sin '
+        'buscarla en el catálogo simulado', () {
+      const Track serverTrack = Track(
+        id: 'server-track-not-in-mock-catalog',
+        title: 'Server Only Song',
+        artistId: 'artist-x',
+        artistName: 'Artist X',
+        albumId: 'album-x',
+        albumName: 'Album X',
+        duration: Duration(minutes: 3),
+        artworkId: 'server-track-not-in-mock-catalog',
+        isLiked: false,
+        trackNumber: 1,
+        isExplicit: false,
+        variantKey: 'lossless',
+      );
 
-        final PlayRequestOutcome outcome = controller().requestPlay(
-          serverTrack.id,
-          Availability.available,
-          track: serverTrack,
-        );
+      final PlayRequestOutcome outcome = controller().requestPlay(
+        serverTrack.id,
+        Availability.available,
+        track: serverTrack,
+      );
 
-        expect(outcome, PlayRequestOutcome.playing);
-        expect(state().track, serverTrack);
-        expect(state().duration, const Duration(minutes: 3));
-      },
-    );
+      expect(outcome, PlayRequestOutcome.playing);
+      expect(state().track, serverTrack);
+      expect(state().duration, const Duration(minutes: 3));
+    });
 
     test('notAvailable no reproduce y pide confirmar descarga', () {
       final PlayRequestOutcome outcome = controller().requestPlay(
@@ -280,16 +292,13 @@ void main() {
       variantKey: 'lossless',
     );
 
-    test(
-      'playTrack con una Track que no está en el catálogo simulado la '
-      'guarda igual, y la duración sale de ella, no de cero',
-      () {
-        controller().playTrack(serverTrack.id, track: serverTrack);
+    test('playTrack con una Track que no está en el catálogo simulado la '
+        'guarda igual, y la duración sale de ella, no de cero', () {
+      controller().playTrack(serverTrack.id, track: serverTrack);
 
-        expect(state().track, serverTrack);
-        expect(state().duration, const Duration(minutes: 3));
-      },
-    );
+      expect(state().track, serverTrack);
+      expect(state().duration, const Duration(minutes: 3));
+    });
 
     test(
       'playTrack sin Track deja el estado sin ella, pero la duración se '
@@ -337,7 +346,9 @@ void main() {
   // cliente).
   group('isPlayingTrackId (D-122)', () {
     test('true solo con la pista actual y el reproductor en marcha', () {
-      controller().playTrack('track-back-in-black'); // playTrack ya deja playing
+      controller().playTrack(
+        'track-back-in-black',
+      ); // playTrack ya deja playing
 
       expect(state().isPlayingTrackId('track-back-in-black'), isTrue);
     });
@@ -386,34 +397,28 @@ void main() {
       assetId: 'asset-real-1',
     );
 
-    test(
-      'pista real: la posición que publica el tick es la del motor, no la '
-      'del reloj simulado',
-      () {
-        controller().playTrack(realTrack.id, track: realTrack);
+    test('pista real: la posición que publica el tick es la del motor, no la '
+        'del reloj simulado', () {
+      controller().playTrack(realTrack.id, track: realTrack);
 
-        // Si el tick sumara el intervalo como el reloj simulado, la
-        // posición pasaría a 1s. El motor dice otra cosa (42s): solo se
-        // puede llegar a ese valor leyéndolo de él.
-        fakeRealAudio.enginePosition = const Duration(seconds: 42);
-        scheduler.elapse();
+      // Si el tick sumara el intervalo como el reloj simulado, la
+      // posición pasaría a 1s. El motor dice otra cosa (42s): solo se
+      // puede llegar a ese valor leyéndolo de él.
+      fakeRealAudio.enginePosition = const Duration(seconds: 42);
+      scheduler.elapse();
 
-        expect(state().position, const Duration(seconds: 42));
-      },
-    );
+      expect(state().position, const Duration(seconds: 42));
+    });
 
-    test(
-      'pista mock: el reloj simulado sigue gobernando aunque el motor '
-      'falso tenga otra posición',
-      () {
-        controller().playTrack('track-back-in-black');
+    test('pista mock: el reloj simulado sigue gobernando aunque el motor '
+        'falso tenga otra posición', () {
+      controller().playTrack('track-back-in-black');
 
-        fakeRealAudio.enginePosition = const Duration(seconds: 99);
-        scheduler.elapse();
+      fakeRealAudio.enginePosition = const Duration(seconds: 99);
+      scheduler.elapse();
 
-        expect(state().position, const Duration(seconds: 1));
-      },
-    );
+      expect(state().position, const Duration(seconds: 1));
+    });
 
     test('togglePlayPause con pista real pausa y reanuda el motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
@@ -443,20 +448,17 @@ void main() {
       expect(state().position, const Duration(seconds: 30));
     });
 
-    test(
-      'seek con pista real sigue recortando a la duración antes de pedirlo '
-      'al motor',
-      () {
-        controller().playTrack(realTrack.id, track: realTrack);
+    test('seek con pista real sigue recortando a la duración antes de pedirlo '
+        'al motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
 
-        controller().seek(const Duration(minutes: 10));
+      controller().seek(const Duration(minutes: 10));
 
-        expect(state().position, const Duration(minutes: 3));
-        expect(fakeRealAudio.calls, <String>[
-          'seek:${const Duration(minutes: 3).inMilliseconds}',
-        ]);
-      },
-    );
+      expect(state().position, const Duration(minutes: 3));
+      expect(fakeRealAudio.calls, <String>[
+        'seek:${const Duration(minutes: 3).inMilliseconds}',
+      ]);
+    });
 
     test('seek con pista mock no toca el motor', () {
       controller().playTrack('track-back-in-black');
@@ -465,6 +467,94 @@ void main() {
 
       expect(fakeRealAudio.calls, isEmpty);
       expect(state().position, const Duration(seconds: 10));
+    });
+
+    test('pista real: aunque la posición del motor alcance o supere la '
+        'duración del catálogo, el tick no la da por terminada (D-126)', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+
+      fakeRealAudio.enginePosition =
+          realTrack.duration + const Duration(seconds: 5);
+      scheduler.elapse();
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().position, realTrack.duration + const Duration(seconds: 5));
+    });
+  });
+
+  group('fin de pista real (D-126: lo señala el motor, no la posición)', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+
+    test('repeat off, sin siguiente en la cola: el final real para la '
+        'reproducción, igual que el final simulado', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+
+      fakeRealAudio.completeTrack();
+
+      expect(state().playbackState, PlaybackState.idle);
+      expect(state().currentTrackId, isNull);
+    });
+
+    test('RepeatMode.one: el final real repite la misma pista', () {
+      controller().cycleRepeat(); // off -> all
+      controller().cycleRepeat(); // all -> one
+      controller().playTrack(realTrack.id, track: realTrack);
+
+      fakeRealAudio.completeTrack();
+
+      expect(state().currentTrackId, realTrack.id);
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().position, Duration.zero);
+    });
+
+    test(
+      'un final real llegado tras pausar se ignora: no para ni avanza la cola',
+      () {
+        controller().playTrack(realTrack.id, track: realTrack);
+        controller().togglePlayPause(); // playing -> paused
+
+        fakeRealAudio.completeTrack();
+
+        expect(state().currentTrackId, realTrack.id);
+        expect(state().playbackState, PlaybackState.paused);
+      },
+    );
+
+    test('un final real llegado tras cambiar de pista se ignora: no toca la '
+        'pista nueva', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      controller().playTrack('track-back-in-black');
+
+      fakeRealAudio.completeTrack();
+
+      expect(state().currentTrackId, 'track-back-in-black');
+      expect(state().playbackState, PlaybackState.playing);
+    });
+
+    test('una pista mock no reacciona a un final señalado por el motor', () {
+      controller().playTrack('track-back-in-black');
+      scheduler.elapse();
+      expect(state().position, const Duration(seconds: 1));
+
+      fakeRealAudio.completeTrack();
+
+      expect(state().currentTrackId, 'track-back-in-black');
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().position, const Duration(seconds: 1));
     });
   });
 }

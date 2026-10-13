@@ -320,7 +320,7 @@ def _track_list_item_body(
         # en ella todavía, para nadie.
         "user_state": {"is_liked": False, "in_library": False, "added_at": None},
         "availability": row_availability.value,
-        "audio": audio_reference(track.audio_asset_id),
+        "audio": audio_reference(track.playable_asset),
         "playback_state": "idle",
         "download_progress": None,
         "pick_ref": None,

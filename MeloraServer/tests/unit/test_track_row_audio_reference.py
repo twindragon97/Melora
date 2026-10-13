@@ -1,21 +1,25 @@
-"""`audio` en la fila de pista (M17 P2, ADR-0011 §7.1), sin base de datos."""
+"""`audio` en la fila de pista (M17 P2, ADR-0011 §7.1, D-126), sin base de datos."""
 
 from __future__ import annotations
 
 import uuid
 
 from melora.acquisition.service import OwnTrackAcquisitionStates
-from melora.catalog.availability import TrackAvailability
+from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.catalog.queries import AlbumDetail, AlbumTrack, VariantFields
 from melora.identity.permissions import Permission
 from melora.interfaces.http.routes.catalog import _track_list_item_body
 from melora.interfaces.http.track_row import audio_reference
 
 _ASSET_ID = uuid.uuid4()
+_DURATION_MS_MEASURED = 208_409
+_PLAYABLE_ASSET = PlayableAsset(
+    asset_id=_ASSET_ID, duration_ms_measured=_DURATION_MS_MEASURED
+)
 
 
 def _track(
-    availability: TrackAvailability, audio_asset_id: uuid.UUID | None
+    availability: TrackAvailability, playable_asset: PlayableAsset | None
 ) -> AlbumTrack:
     return AlbumTrack(
         id=uuid.uuid4(),
@@ -32,7 +36,7 @@ def _track(
         ),
         variant_key="studio",
         availability=availability,
-        audio_asset_id=audio_asset_id,
+        playable_asset=playable_asset,
         artists=(),
     )
 
@@ -64,18 +68,34 @@ def _row(track: AlbumTrack) -> dict[str, object]:
     return built.body
 
 
-def test_la_referencia_lleva_solo_el_asset_id() -> None:
-    assert audio_reference(_ASSET_ID) == {"asset_id": str(_ASSET_ID)}
+def test_la_referencia_lleva_el_asset_id_y_la_duracion_medida() -> None:
+    assert audio_reference(_PLAYABLE_ASSET) == {
+        "asset_id": str(_ASSET_ID),
+        "duration_ms": _DURATION_MS_MEASURED,
+    }
 
 
 def test_sin_asset_la_referencia_es_null() -> None:
     assert audio_reference(None) is None
 
 
-def test_la_fila_disponible_lleva_audio_y_nunca_un_ticket() -> None:
-    row = _row(_track(TrackAvailability.AVAILABLE, _ASSET_ID))
+def test_la_duracion_servida_es_la_medida_no_un_valor_fijo() -> None:
+    """Dos duraciones medidas distintas producen dos referencias distintas.
 
-    assert row["audio"] == {"asset_id": str(_ASSET_ID)}
+    Si la función ignorara `duration_ms_measured` y devolviera un valor
+    cualquiera, esta prueba no lo detectaría comparando con una sola
+    constante -- por eso compara dos assets con duraciones distintas entre sí.
+    """
+    otro_asset = PlayableAsset(asset_id=uuid.uuid4(), duration_ms_measured=292_883)
+
+    assert audio_reference(_PLAYABLE_ASSET)["duration_ms"] == _DURATION_MS_MEASURED
+    assert audio_reference(otro_asset)["duration_ms"] == 292_883
+
+
+def test_la_fila_disponible_lleva_audio_con_duracion_medida_y_nunca_un_ticket() -> None:
+    row = _row(_track(TrackAvailability.AVAILABLE, _PLAYABLE_ASSET))
+
+    assert row["audio"] == {"asset_id": str(_ASSET_ID), "duration_ms": _DURATION_MS_MEASURED}
     assert "ticket" not in str(row)
 
 
