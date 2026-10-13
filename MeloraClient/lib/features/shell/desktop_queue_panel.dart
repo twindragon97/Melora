@@ -167,7 +167,18 @@ class DesktopQueuePanel extends ConsumerWidget {
             onReorder: (int oldIndex, int newIndex) =>
                 controller.reorder(oldIndex + offset, newIndex + offset),
             itemBuilder: (BuildContext context, int index) {
-              final Track? track = catalog.trackById(upNext[index]);
+              // El catálogo simulado manda cuando conoce el id -- es la
+              // misma fuente de la que ya salía el título antes de este
+              // arreglo, y algunas filas usan un id del catálogo simulado a
+              // propósito para una variante real con el mismo id (ver
+              // `trackForTrackId` arriba). Solo cuando el catálogo simulado
+              // no conoce el id en absoluto -- una pista real del servidor
+              // con su propio id, nunca en el catálogo simulado -- se cae a
+              // `trackForTrackId` para no dejar la fila en blanco
+              // (D-136/desktop).
+              final Track? track =
+                  catalog.trackById(upNext[index]) ??
+                  controller.trackForTrackId(upNext[index]);
               return _QueueRow(
                 key: ValueKey<String>('${upNext[index]}-$index'),
                 index: index,

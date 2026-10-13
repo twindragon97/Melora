@@ -106,5 +106,34 @@ void main() {
         expect(find.text(AppStrings.queueNowPlaying.toUpperCase()), findsNothing);
       },
     );
+
+    testWidgets(
+      'dibuja en NEXT UP una pista que el catálogo simulado no conoce',
+      (WidgetTester tester) async {
+        final ProviderContainer container = _container();
+        addTearDown(container.dispose);
+        container
+            .read(queueControllerProvider.notifier)
+            .setQueue(
+              <String>['track-back-in-black', _serverOnlyTrack.id],
+              fromLabel: 'Server',
+              tracksByTrackId: <String, Track>{
+                _serverOnlyTrack.id: _serverOnlyTrack,
+              },
+            );
+        container
+            .read(playbackControllerProvider.notifier)
+            .playTrack('track-back-in-black');
+
+        await tester.pumpWidget(_wrap(container, const DesktopQueuePanel()));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(_serverOnlyTrack.title), findsOneWidget);
+        expect(find.text(_serverOnlyTrack.artistName), findsOneWidget);
+        // "Clear" sigue visible: Next up no está vacío de verdad, solo se
+        // pintaba en blanco antes de este arreglo.
+        expect(find.text(AppStrings.queueClear), findsOneWidget);
+      },
+    );
   });
 }

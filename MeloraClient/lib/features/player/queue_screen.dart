@@ -221,20 +221,91 @@ class QueueScreen extends ConsumerWidget {
     );
   }
 
+  /// Construye una fila por cada id de "Next up", **sin saltarse ninguno**:
+  /// el reordenado y el borrado (`controller.reorder`/`removeAt(offset +
+  /// index)`) asumen que la posición `index` de esta lista es la misma
+  /// posición `index` de `controller.upNextTrackIds`, así que perder un id
+  /// por el camino desalinearía esos índices, no solo dejaría un hueco
+  /// visual.
+  ///
+  /// `CatalogController.buildTrackListItems` descarta en silencio cualquier
+  /// id que no conozca, y una pista real del servidor nunca está en el
+  /// catálogo simulado de M0 (D-136, mismo motivo que `nowPlaying`, arriba).
+  /// Por eso no se le pasa la cola entera: se le pide solo lo que sí conoce,
+  /// y lo que falta se construye aquí con lo que la cola ya sabe de esa
+  /// pista (`QueueController.trackForTrackId`, alimentada por
+  /// `playList`/`handleTrackAction` al encolarla).
   List<TrackListItem> _upNextItems(WidgetRef ref, List<String> trackIds) {
     final SessionState session = ref.watch(sessionControllerProvider);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+    final Set<String> likedTrackIds = ref
+        .watch(libraryControllerProvider)
+        .likedTrackIds;
     ref.watch(catalogControllerProvider);
-    return ref
-        .read(catalogControllerProvider.notifier)
-        .buildTrackListItems(
-          trackIds: trackIds,
-          viewerUserId: session.user?.id ?? '',
-          viewerPermissions: session.permissions,
-          likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
-          nowPlayingTrackId: playback.currentTrackId,
-          nowPlayingState: playback.playbackState,
-        );
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final QueueController queue = ref.read(queueControllerProvider.notifier);
+
+    final List<String> knownToCatalog = <String>[
+      for (final String id in trackIds)
+        if (catalog.trackById(id) != null) id,
+    ];
+    final Map<String, TrackListItem> knownItemsById = <String, TrackListItem>{
+      for (final TrackListItem item in catalog.buildTrackListItems(
+        trackIds: knownToCatalog,
+        viewerUserId: session.user?.id ?? '',
+        viewerPermissions: session.permissions,
+        likedTrackIds: likedTrackIds,
+        nowPlayingTrackId: playback.currentTrackId,
+        nowPlayingState: playback.playbackState,
+      ))
+        item.track.id: item,
+    };
+
+    return <TrackListItem?>[
+      for (final String id in trackIds)
+        knownItemsById[id] ??
+            _fallbackTrackListItem(
+              trackId: id,
+              track: queue.trackForTrackId(id),
+              likedTrackIds: likedTrackIds,
+              playback: playback,
+            ),
+    ].whereType<TrackListItem>().toList(growable: false);
+  }
+
+  /// Fila mínima para una pista que el catálogo simulado no conoce. No
+  /// inventa disponibilidad de descarga ni acciones de descarga/edición: ya
+  /// está en la cola, así que cuenta como `available`, y las acciones que sí
+  /// podrían aplicar (me gusta, añadir a playlist...) quedan fuera de
+  /// alcance de este arreglo en vez de arriesgar una que no esté probada
+  /// para una pista real. `null` solo si ni el catálogo ni la cola conocen
+  /// la pista -- no debería pasar con las vías de encolado actuales
+  /// (`playList`/`handleTrackAction` siempre dan la `Track`), pero no hay
+  /// nada seguro que pintar sin ella.
+  TrackListItem? _fallbackTrackListItem({
+    required String trackId,
+    required Track? track,
+    required Set<String> likedTrackIds,
+    required PlaybackSessionState playback,
+  }) {
+    if (track == null) {
+      return null;
+    }
+    final Track likedTrack = track.copyWith(
+      isLiked: likedTrackIds.contains(trackId),
+    );
+    return TrackListItem(
+      track: likedTrack,
+      artwork: Artwork(id: likedTrack.artworkId),
+      availability: Availability.available,
+      playbackState: trackId == playback.currentTrackId
+          ? playback.playbackState
+          : PlaybackState.idle,
+      duration: likedTrack.duration,
+      availableActions: const <TrackAction>[],
+    );
   }
 }
 
