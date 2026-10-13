@@ -48,11 +48,12 @@ final Provider<RealAudioPlayback> realAudioPlaybackProvider =
 /// resolvía `_playRealAudioIfAvailable` (`detail_scaffold.dart`). El
 /// reintento tras un fallo (`PlaybackController.togglePlayPause` en
 /// `PlaybackState.error`) necesita exactamente la misma guarda, así que
-/// vive aquí en vez de copiarse: cualquier otro disparador futuro (el Play
-/// grande de álbum, tocar en la cola...) tiene ya un sitio al que llamar en
-/// vez de otra copia. `PlaybackController._startRealAudioIfAvailable`
-/// (encadenar la cola con `next()`/`previous()`) ya es uno de esos
-/// disparadores.
+/// vive aquí en vez de copiarse: cualquier otro disparador futuro tiene ya
+/// un sitio al que llamar en vez de otra copia.
+/// `PlaybackController.startRealAudioIfAvailable` (encadenar la cola con
+/// `next()`/`previous()`, y desde la segunda pieza del arreglo también el
+/// Play grande de álbum/playlist y tocar una pista en la cola) ya es uno de
+/// esos disparadores.
 ///
 /// Toma [readBaseUrl] y [readPlayer] en vez de un `Ref` directamente: `Ref`
 /// (controladores) y `WidgetRef` (widgets) declaran `read` con la misma

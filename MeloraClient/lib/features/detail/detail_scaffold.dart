@@ -658,6 +658,12 @@ void playList(WidgetRef ref, TrackList list) {
     fromLabel: list.title,
     fromRouteTarget: _routeTargetFor(list),
   );
+  // El Play grande cambiaba de pista sin pedir nunca audio real: el panel
+  // se actualizaba y el botón pasaba a pausa, pero el reloj se quedaba en
+  // 0:00 (defecto reportado por el owner, 2026-10-13). Mismo disparador que
+  // `next()`/`previous()` -- no-op si `nowPlayingTrack` es una pista mock de
+  // M0 sin `assetId`.
+  playback.startRealAudioIfAvailable(nowPlayingTrack);
 }
 
 /// "Download all" de una lista.

@@ -164,12 +164,32 @@ class QueueScreen extends ConsumerWidget {
                                       final String? next =
                                           controller.nowPlayingTrackId;
                                       if (next != null) {
-                                        ref
-                                            .read(
-                                              playbackControllerProvider
-                                                  .notifier,
-                                            )
-                                            .playTrack(next);
+                                        // `item.track` viene de
+                                        // `buildTrackListItems` contra el
+                                        // catálogo simulado de M0, que nunca
+                                        // trae `assetId`:
+                                        // `controller.trackForTrackId` es la
+                                        // única fuente que sí puede conocer
+                                        // la pista real (alimentada por
+                                        // `playList`/`handleTrackAction`).
+                                        final Track? nextTrack = controller
+                                            .trackForTrackId(next);
+                                        final PlaybackController
+                                        playbackController = ref.read(
+                                          playbackControllerProvider.notifier,
+                                        );
+                                        playbackController.playTrack(
+                                          next,
+                                          track: nextTrack,
+                                        );
+                                        // Toda esta pulsación es un gesto
+                                        // explícito del usuario, igual que
+                                        // `previous()`: siempre puede pedir
+                                        // audio real si lo hay.
+                                        playbackController
+                                            .startRealAudioIfAvailable(
+                                              nextTrack,
+                                            );
                                       }
                                     },
                                   );

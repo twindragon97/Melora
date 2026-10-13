@@ -458,7 +458,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     // viejo si hacía falta; esto es lo único que falta para que el nuevo
     // también suene.
     if (!firedByTrackEnd) {
-      _startRealAudioIfAvailable(nextTrack);
+      startRealAudioIfAvailable(nextTrack);
     }
   }
 
@@ -492,7 +492,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
     // siempre una pulsación explícita, así que siempre puede arrancar audio
     // real si lo hay.
-    _startRealAudioIfAvailable(previousTrack);
+    startRealAudioIfAvailable(previousTrack);
   }
 
   /// Pide al motor que cargue y arranque [track] si es una pista real
@@ -503,7 +503,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Comparte la guarda de `playRealAudioForAsset` (sin servidor conectado,
   /// no pide nada) en vez de duplicarla -- mismo motivo que
   /// `togglePlayPause` y `_playRealAudioIfAvailable` en `detail_scaffold.dart`.
-  void _startRealAudioIfAvailable(Track? track) {
+  ///
+  /// Público (segunda pieza del arreglo, 2026-10-13): el Play grande de
+  /// álbum/playlist y tocar una pista en la cola (móvil y escritorio)
+  /// necesitan exactamente el mismo disparo tras llamar a [playTrack], así
+  /// que reutilizan este método en vez de copiar la guarda otra vez -- el
+  /// comentario de `playRealAudioForAsset` ya anticipaba estos dos
+  /// disparadores.
+  void startRealAudioIfAvailable(Track? track) {
     final String? assetId = track?.assetId;
     if (assetId == null) {
       return;
