@@ -1737,6 +1737,11 @@ puede pedir una descarga, porque es parte de la clave de convergencia
 `(track_id, variant_key)` (ADR-0001 §8). Entra en el dominio con esta pieza.
 #### D-118 · La sincronización de estados de descarga no convence al owner (**abierta** desde el 2026-10-12, no bloqueante)
 
+> **Aplazada por el owner el 2026-10-13:** *«se queda para el futuro, por el
+> momento no se hace la mejora de la sincronización de las descargas»*. Sigue
+> abierta, no se adelanta a M19, y la regla de no seguir afinando los números
+> del sondeo sigue en pie. Recogida en `docs/improvements.md` §15.
+
 Dicho por el owner al aprobar M13: *«quiero mejorar la sincronización
 cliente/servidor de los estados de descarga de las pistas; el calibrar los
 tiempos me sirve ahora pero no estoy del todo satisfecho del cómo se hace»*.

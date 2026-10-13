@@ -335,6 +335,34 @@ Ninguna bloquea nada. Están aquí para que no se redescubran.
 
 ---
 
+## 15. La sincronización de estados de descarga — **aplazada por el owner**
+
+**Ficha D-118**, abierta el **2026-10-12 a la 1:36** con su frase al aprobar
+M13: *«quiero mejorar la sincronización cliente/servidor de los estados de
+descarga de las pistas; el calibrar los tiempos me sirve ahora pero no estoy del
+todo satisfecho del cómo se hace»*.
+
+**Ésta es la mejora que el owner pidió apuntar «para el futuro»**, y la que echó
+en falta el 2026-10-13 al ver que no había una lista unificada. Quedó anotada
+como ficha de discovery, que era el único sitio que existía entonces.
+
+**Lo que la ficha ya aclara, y es lo que le quita urgencia:** no es una
+implementación mal hecha. **ADR-0009 §1 eligió SSE como transporte principal y
+dejó el sondeo como modo degradado obligatorio.** Hoy el degradado es el único
+modo porque el canal en tiempo real es **M19** y todavía no existe. O sea que la
+insatisfacción es con usar a tiempo completo lo que el ADR diseñó como plan B —
+y el plan B está haciendo su trabajo.
+
+**Decisión del owner, 2026-10-13:** *«se queda para el futuro, por el momento no
+se hace la mejora de la sincronización de las descargas»*.
+
+Así que **no se adelanta a M19**: cuando llegue el canal en tiempo real, esto
+deja de ser una mejora y pasa a ser lo que ese milestone entrega.
+
+**La regla que sí aplica mientras tanto**, y está en la ficha: **no seguir
+afinando los números del sondeo**. Calibrar un plan B que va a desaparecer es
+trabajo que se tira.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
@@ -350,21 +378,7 @@ Ninguna bloquea nada. Están aquí para que no se redescubran.
 - **`melora api` devuelve 1 para todo fallo de preparación** (deuda nº 5 de M1).
   ADR-0010 §3.3.5 pide un código por caso, pero lo dice para una tabla S4/S5 que
   **no existe**. Se decidió definirlo cuando llegue. Dudo porque arreglarlo
-  antes de que exista la tabla es inventarse la tabla.
-- **La sincronización de estados de descarga** (**D-118**, abierta desde el
-  2026-10-12). El owner dijo al aprobar M13: *«quiero mejorar la sincronización
-  cliente/servidor de los estados de descarga; no estoy del todo satisfecho del
-  cómo se hace»*. Dudo porque **la respuesta ya está planificada**: ADR-0009 §1
-  eligió SSE y dejó el sondeo como modo degradado obligatorio, y el canal es
-  **M19**. O sea que no es una mejora, es un milestone que el owner quiere antes
-  de lo que el orden actual sugiere — y eso es una decisión suya de
-  priorización, no una entrada de esta lista. **Lo que sí vale como regla
-  mientras tanto, y está escrito en la ficha: no seguir afinando los números del
-  sondeo como si fueran la solución.**
-
----
-
-## Lo que NO está en esta lista a propósito
+  antes de que exista la tabla es inventarse la tabla.## Lo que NO está en esta lista a propósito
 
 - **Encadenar la cola** ya está hecho (M18 revirtió D-125).
 - **Que el Play grande del álbum suene** ya está hecho (M18).
