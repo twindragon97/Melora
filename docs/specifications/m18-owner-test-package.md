@@ -125,3 +125,61 @@ sólo esto, que es corto.
 sigue sonando pasados los 15 segundos —a los 12, 26 y 38 s, con la barra
 avanzando y sin un solo error en el log—, porque una revisión avisó de que
 podía pararse ahí y resultó ser una deducción de la documentación, no un hecho.
+
+## 8. Re-prueba del 2026-10-13, segunda vuelta (tras conducir el emulador)
+
+Entre la §7 y esto pasó lo importante del día: **conduje la aplicación yo** en
+un emulador Android, por el camino real (Biblioteca → Catálogo → AC/DC →
+Highway to Hell), y encontré un defecto que ninguna revisión de código había
+visto y que tu prueba no podía ver **porque la hiciste en Windows**.
+
+### Lo que ya verifiqué yo en Android, y no necesitas repetir
+
+| comprobación | resultado medido |
+|---|---|
+| Duración de la fila del álbum | **3:28**, la del fichero (no 3:29 del catálogo) |
+| La música suena | sí; audio activo a nivel de sistema, avanzando |
+| Carga en frío | **2 segundos** desde el toque |
+| Pausa | congela la barra |
+| Reanudar | sigue desde el mismo punto |
+| Reproductor a pantalla completa | pista, controles y **0:24 / 3:28** |
+| Arrastrar la barra | salta a **1:49** y el audio sigue |
+
+### El defecto que arreglé (D-130)
+
+Con la música sonando, abrir el **reproductor a pantalla completa** mostraba
+«Nothing is playing right now», sin controles. El miniplayer sí la mostraba.
+Causa: esa pantalla buscaba la pista **sólo en el catálogo simulado de M0**,
+donde una del servidor no está. Es el mismo defecto de **D-122**, en los tres
+ficheros que aquel arreglo no alcanzó: reproductor móvil, cola móvil y panel de
+cola de escritorio.
+
+**Por eso tu prueba lo dejó pasar:** en Windows la barra inferior sí estaba
+arreglada; el reproductor grande de **Android** estaba vacío para toda pista
+real, y ahí viven la barra grande, repetición, aleatorio y siguiente/anterior.
+
+### Lo que te queda por probar, y es poco
+
+En **Android**, que es donde no habías mirado:
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 1 | Pista real sonando → abre el reproductor grande | sale la pista con sus controles, **no** «nothing is playing» |
+| 2 | Desde ahí, pulsa **«siguiente»** | el audio viejo **se calla** |
+| 3 | Abre la **cola** con música sonando | muestra la pista que suena, no un hueco |
+| 4 | «Repetir una» y deja que acabe | vuelve a empezar y suena |
+
+Y en **Windows**, sólo esto, porque el panel de cola también cambió:
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 5 | Abre el panel de cola con música sonando | muestra la pista que suena |
+
+### Dos cosas bajadas de prioridad, no las reportes
+
+1. **D-129** —que una carga lenta deja el reproductor muerto— la medí en el
+   emulador **saturado**. En el nuevo la carga tarda 2 s, siete veces menos que
+   el límite, así que la mecánica sigue siendo real pero no es algo que vayas a
+   encontrar. Queda como refuerzo pendiente.
+2. **El play muerto tras un fallo** sigue sin arreglar, y sigue siendo tu
+   decisión si quieres que **play reintente**.
