@@ -1579,3 +1579,38 @@ comprueban precisamente que un rol no puede escribir donde no debe, que un
 registra como `ERROR` cada sentencia que rechaza, así que una batería que
 prueba restricciones **tiene** que dejar ese rastro. Si algún día desaparece,
 el sospechoso es que las pruebas dejaron de ejercitarlas.
+
+### Y la traza de PostgreSQL: recuperación tras un apagado sucio
+
+El owner preguntó también por una traza de PostgreSQL. La secuencia real del
+arranque de hoy:
+
+```
+LOG: database system was interrupted; last known up at 2026-10-12 21:08:01 UTC
+LOG: database system was not properly shut down; automatic recovery in progress
+LOG: redo starts at 0/94EE7E48
+LOG: invalid record length at 0/94EE7F30: expected at least 24, got 0
+LOG: redo done at 0/94EE7EF8 ... elapsed: 0.00 s
+LOG: database system is ready to accept connections
+```
+
+**La línea que asusta no es un error.** `invalid record length ... got 0` es el
+**marcador normal del final del WAL**: la recuperación avanza hasta topar con
+un registro incompleto, que es exactamente donde terminó la última escritura.
+Está registrada como `LOG`, no como `ERROR`. Y la recuperación duró **0,00 s**
+sobre 2 búferes: no había nada apreciable que reconstruir.
+
+**Comprobado, no supuesto:** cero coincidencias de `PANIC`, `corrupt`,
+`checksum`, `could not read block` o pérdida de datos en **todo** el historial
+del contenedor, y los datos siguen ahí (2 assets, 58 pistas, 1 usuario).
+
+**Lo que esto sí revela, y es el único punto accionable:** la base **no se está
+apagando limpiamente**. Por eso corre la recuperación en cada arranque. Hoy fue
+trivial porque no había escrituras en vuelo, pero el hábito correcto es
+`docker compose stop` antes de apagar la máquina. Un apagado en medio de
+escrituras intensas haría la recuperación más larga, y es la clase de cosa que
+sólo duele el día que haya datos que importen.
+
+**Lo que NO hay que hacer:** desactivar `fsync` o tocar la durabilidad para que
+el arranque sea más rápido. Eso cambiaría un mensaje incómodo por riesgo real
+de pérdida.
