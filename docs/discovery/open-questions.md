@@ -2534,3 +2534,49 @@ unos 10 s.
 **Pendiente de decidir:** si la detección debe mirar `engine.playing` en vez de
 —o además de— la terminación del futuro. Afecta a `play()` y a `resume()` por
 igual, así que es una pieza con su propio análisis.
+
+### D-129 · Una carga lenta deja el reproductor muerto (medido el 2026-10-13, abierta)
+
+**Medido en el emulador Android, con la build final de M18, por el camino real
+del álbum del servidor** (no por búsqueda, que es atrezo):
+
+1. Primer toque en la pista en frío: el servidor registra `POST
+   /api/v1/media/tickets` **200** y `GET /api/v1/media/audio/...` **200**, y el
+   log de Android muestra a ExoPlayer creando su `AudioTrack` **unos 15
+   segundos** después del toque. O sea: los bytes llegaron y el audio arrancó,
+   pero tarde.
+2. Ese retraso **vence el límite de 15 s** de `load+seek`, así que entra el
+   camino de fallo. Y con el cambio de hoy un fallo ya no es sólo un aviso:
+   pone el estado en **`error`** y llama a `stop()`. El audio que acababa de
+   arrancar se para.
+3. En `error`, **el botón de play es no-op** por su guardia, así que el
+   reproductor queda **muerto**: la barra en 0:00 y pulsar play no hace nada.
+   Comprobado dos veces.
+4. **Volver a elegir la canción en la lista sí la recupera** y suena, con la
+   barra avanzando. Ésa es la única salida.
+
+**Es una regresión del trabajo de hoy**, y de las que no se ven en pruebas: el
+límite de 15 s se diseñó cuando un fallo sólo producía un aviso y el audio
+seguía sonando. Convertir el fallo en `error` + `stop()` —que era lo correcto
+para «el estado no debe mentir»— le dio al límite un poder que no tenía.
+
+**Por qué no lo vio nadie antes.** En Windows nativo la carga es rápida y no se
+alcanza el límite; la primera medición de hoy en Android fue con la app ya
+caliente. Hace falta una **carga lenta en frío** para reproducirlo, que es
+justo lo que un usuario tiene el primer día o con una red mala.
+
+**Tres opciones, y las dos primeras no se excluyen:**
+
+- **(a)** Que el límite no declare fallo cuando la carga **sí está
+  progresando**. El límite existe para un `await` colgado (ADR-0018 §3), no
+  para una carga lenta que acaba bien.
+- **(b)** Que **play reintente** desde `error`. Convierte un reproductor muerto
+  en uno recuperable, y es lo que el usuario espera de ese botón. Era ya una
+  decisión pendiente del owner por otra vía (el botón muerto); esto la hace
+  más necesaria.
+- **(c)** Subir el límite. Es el parche flojo: no arregla que un fallo real
+  deje el reproductor muerto.
+
+**Relacionada con D-128**, que es el caso simétrico: ahí el fallo **no** se
+detecta y el estado miente; aquí se detecta **de más** y mata la reproducción.
+Las dos salen del mismo sitio: qué cuenta como «esto no está sonando».
