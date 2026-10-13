@@ -253,8 +253,24 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
     (D-37).
 
     Tampoco puede llevar nada que diga quién pidió o descargó el asset: apunta
-    a la pool compartida (frontera 3 de ADR-0003, D-45, D-47). Por eso la
-    función solo recibe el par asset/duración y no hay dónde colar atribución.
+    a la pool compartida (frontera 3 de ADR-0003, D-45, D-47). `playable_asset`
+    es un `PlayableAsset` (objeto extensible, no un `UUID`), así que esa
+    garantía ya no viene de la firma de la función; viene de otras tres cosas,
+    verificadas por revisión y auditoría de seguridad (ambas con veredicto
+    PASS):
+
+    1. `PlayableAsset` tiene un único constructor (`catalog/availability.py`),
+       alimentado por un SQL que solo toca `track_asset` y `audio_asset`: ni
+       una columna por usuario entra ahí.
+    2. La serialización de abajo es lista blanca de dos claves literales, no
+       `asdict()`: añadir un campo al dataclass no lo filtra a la respuesta
+       por sí solo.
+    3. Hay una prueba de contrato con igualdad exacta de dict que se rompe si
+       aparece una tercera clave.
+
+    Quien añada un campo a `PlayableAsset` creyéndolo seguro "porque la
+    función solo recibe el id" se equivoca: tiene que tocar también el
+    literal de abajo para que se filtre.
     """
     if playable_asset is None:
         return None

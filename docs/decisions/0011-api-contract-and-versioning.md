@@ -226,7 +226,7 @@ viaje en la cabecera `X-Melora-Duration-Ms` del endpoint de bytes:
 `duration_ms` es `audio_asset.duration_ms_measured` del asset referenciado, no
 una copia del `duration_ms` de `track`. Igual que el `asset_id`, se trae en la
 misma consulta que ya resuelve el asset reproducible
-(`catalog/availability.py:load_playable_asset_ids`), sin abrir otra.
+(`catalog/availability.py:load_playable_assets`), sin abrir otra.
 
 **Por qué asimétrico con artwork, que sí lleva la URL firmada.** Los números
 de este mismo ADR lo deciden: avisa de que `TrackListItem` ya engorda la

@@ -3,7 +3,7 @@
 Las pruebas unitarias de estas piezas usan un motor falso: comprueban qué se
 hace con el resultado, no qué devuelve la consulta. Aquí se siembran filas de
 verdad y se afirma el comportamiento -- sobre todo el desempate de
-`load_playable_asset_ids`, que ha de ser determinista.
+`load_playable_assets`, que ha de ser determinista.
 
 Se consulta con el motor de `melora_app` (el de producción) y se siembra con
 `melora_owner`, porque así se comprueban también los permisos de lectura.
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
-from melora.catalog.availability import PlayableAsset, load_playable_asset_ids
+from melora.catalog.availability import PlayableAsset, load_playable_assets
 from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Permission
@@ -85,7 +85,7 @@ async def test_playable_assets_solo_devuelve_los_available(
     assert resultado == frozenset({disponible})
 
 
-# --- load_playable_asset_ids: el desempate ----------------------------------
+# --- load_playable_assets: el desempate ----------------------------------
 
 
 async def _consultar_tras_sembrar(test_db_env: Settings, motor_app, sembrar):
@@ -98,7 +98,7 @@ async def _consultar_tras_sembrar(test_db_env: Settings, motor_app, sembrar):
     finally:
         await owner.dispose()
     async with motor_app.connect() as connection:
-        return await load_playable_asset_ids(connection, pistas)
+        return await load_playable_assets(connection, pistas)
 
 
 def _jugable(asset_id: uuid.UUID, *, duration_ms_measured: int = 200_000) -> PlayableAsset:

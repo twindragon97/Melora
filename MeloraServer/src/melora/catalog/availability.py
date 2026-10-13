@@ -118,7 +118,7 @@ _PLAYABLE_ASSET_BY_TRACK_SQL = text(
 ).bindparams(bindparam("track_ids", expanding=True))
 
 
-async def load_playable_asset_ids(
+async def load_playable_assets(
     connection: AsyncConnection, track_ids: Sequence[UUID]
 ) -> dict[UUID, PlayableAsset]:
     """`track_id -> PlayableAsset` para las pistas con un asset reproducible.

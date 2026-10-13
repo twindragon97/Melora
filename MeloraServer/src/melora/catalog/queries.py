@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.catalog.availability import (
     PlayableAsset,
     TrackAvailability,
-    load_playable_asset_ids,
+    load_playable_assets,
     load_track_availability,
 )
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
@@ -394,7 +394,7 @@ class CatalogStore:
                         )
 
                 availability_by_track = await load_track_availability(connection, track_ids)
-                playable_asset_by_track = await load_playable_asset_ids(connection, track_ids)
+                playable_asset_by_track = await load_playable_assets(connection, track_ids)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer el álbum: la base de datos no respondió."

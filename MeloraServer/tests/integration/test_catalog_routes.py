@@ -179,8 +179,17 @@ async def _link_track_artist(
     )
 
 
-async def _insert_available_asset_for(connection: AsyncConnection, track_id: uuid.UUID) -> None:
-    """Un `audio_asset` `available` enlazado a `track_id` (M6 §2.3)."""
+async def _insert_available_asset_for(
+    connection: AsyncConnection, track_id: uuid.UUID, *, duration_ms_measured: int = 200000
+) -> None:
+    """Un `audio_asset` `available` enlazado a `track_id` (M6 §2.3).
+
+    `duration_ms_measured` es distinto por defecto del `duration_ms_canonical`
+    de `_insert_track` solo cuando el llamador lo pide explícitamente: D-126
+    exige que la fila use la duración medida del audio, no la del catálogo, y
+    una prueba que siembra los dos campos con el mismo valor no puede
+    distinguir cuál de los dos leyó el código.
+    """
     asset_id = uuid.uuid4()
     await connection.execute(
         text(
@@ -189,9 +198,14 @@ async def _insert_available_asset_for(connection: AsyncConnection, track_id: uui
             "duration_ms_measured, source_kind, source_ref, acquired_at, "
             "acquired_by_source_id, state) "
             "VALUES (:id, :sha256, 'ref', 1000, 'm4a', 'aac', 128000, 44100, 2, "
-            "200000, 'youtube_music', 'video-id', :now, NULL, 'available')"
+            ":duration_ms_measured, 'youtube_music', 'video-id', :now, NULL, 'available')"
         ),
-        {"id": asset_id, "sha256": uuid.uuid4().hex, "now": datetime.now(timezone.utc)},
+        {
+            "id": asset_id,
+            "sha256": uuid.uuid4().hex,
+            "now": datetime.now(timezone.utc),
+            "duration_ms_measured": duration_ms_measured,
+        },
     )
     await connection.execute(
         text(
@@ -203,9 +217,17 @@ async def _insert_available_asset_for(connection: AsyncConnection, track_id: uui
 
 
 async def _seed_album_con_una_pista(
-    test_db_env: Settings, *, con_asset_disponible: bool = False
+    test_db_env: Settings,
+    *,
+    con_asset_disponible: bool = False,
+    duration_ms_measured: int = 200000,
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
-    """Un artista, un álbum y una pista dentro; opcionalmente con audio ya disponible."""
+    """Un artista, un álbum y una pista dentro; opcionalmente con audio ya disponible.
+
+    `duration_ms_measured` solo se usa cuando `con_asset_disponible` es
+    `True`; el valor por defecto coincide con el `duration_ms_canonical` de
+    `_insert_track` (ver `_insert_available_asset_for`).
+    """
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
@@ -216,7 +238,9 @@ async def _seed_album_con_una_pista(
                 await _link_album_track(connection, album_id, track_id)
                 await _link_track_artist(connection, track_id, artist_id)
                 if con_asset_disponible:
-                    await _insert_available_asset_for(connection, track_id)
+                    await _insert_available_asset_for(
+                        connection, track_id, duration_ms_measured=duration_ms_measured
+                    )
     finally:
         await engine.dispose()
     return artist_id, album_id, track_id
@@ -478,7 +502,7 @@ async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
     test_db_env: Settings,
 ) -> None:
     _artist_id, album_id, _track_id = await _seed_album_con_una_pista(
-        test_db_env, con_asset_disponible=True
+        test_db_env, con_asset_disponible=True, duration_ms_measured=191000
     )
     cuenta = await _cuenta(test_db_env)
     app = create_app(settings=test_db_env)
@@ -492,12 +516,13 @@ async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
     assert item["availability"] == "available"
     assert respuesta.json()["download_summary"]["available"] == 1
     # D-126: la referencia de audio lleva la duración **medida** del fichero
-    # (`_insert_available_asset_for` siembra `duration_ms_measured=200000`),
-    # tomada de `audio_asset`, no del `track.duration_ms` del catálogo -- que
-    # aquí coincide en valor por construcción de la semilla, pero es un campo
-    # distinto.
+    # (`audio_asset.duration_ms_measured`), no la `duration_ms_canonical` del
+    # catálogo (`_insert_track` la siembra en 200000). Se siembran distintas
+    # a propósito -- 191000 frente a 200000 -- para que confundir una fuente
+    # con la otra rompa esta aserción.
     assert item["audio"]["asset_id"]
-    assert item["audio"]["duration_ms"] == 200000
+    assert item["audio"]["duration_ms"] == 191000
+    assert item["audio"]["duration_ms"] != item["track"]["duration_ms"]
 
 
 # --- Artista y álbum desconocidos --------------------------------------------
