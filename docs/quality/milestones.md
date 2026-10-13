@@ -18,6 +18,9 @@ known_issues         deuda aceptada: literales de color en desktop_shell.dart
                      y el tamaño de ese fichero (m0-visual-rework.md §7)
 ```
 
+> La deuda aceptada de este cierre está indexada en
+> [`docs/improvements.md`](../improvements.md) §14.
+
 ---
 
 ## M1 — Technical Foundation
@@ -81,6 +84,10 @@ known_issues         1. El stack solo se ha probado en Windows con Docker
                         la aplique: no hay catálogo cerrado ni autorización
                         todavía. Ambas cosas llegan con la autenticación.
 ```
+
+> Las deudas de esta lista que siguen vivas están indexadas en
+> [`docs/improvements.md`](../improvements.md): la nº 7 y la nº 4 en §14, y las
+> nº 5, nº 6 y nº 8 entre los **dudosos**.
 
 ### Hallazgos de la revisión de código (2026-09-24)
 
@@ -240,6 +247,9 @@ siete del cliente (B1..B7) se aplicaron el 2026-09-25 y están verificadas.
   llevado al estado; y tope de tamaño en la respuesta del handshake.
 
 ### Pregunta pendiente para el owner
+
+> Sigue sin contestar, e indexada en
+> [`docs/improvements.md`](../improvements.md) §9.
 
 Un `429` y un "esto no es un servidor Melora" muestran hoy *"Couldn't connect to
 your server"*, cuando el servidor **sí** contestó. Cambiar ese texto es tocar
@@ -967,6 +977,9 @@ el código esté bien.
 
 ### Pendiente, dicho para que no parezca olvido
 
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
+
 Seis hallazgos menores sobre las pruebas siguen abiertos (§14.2). El más serio:
 del disparador de seudonimización solo se ataca el bloque del **actor**, y las
 revocaciones de la migración `0009` no tienen una prueba por privilegio, así que
@@ -1095,6 +1108,9 @@ Dos cosas más salieron de ahí, y las dos son método:
 
 ### Pendiente, dicho para que no parezca olvido
 
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
+
 - **Los umbrales y los pesos son hipótesis, no medidas.** Calibrarlos necesita
   el corpus que el owner aplazó (D-60); por eso todos son configurables, y por
   eso la re-auditoría encontró cuatro formas de apagar una garantía con una
@@ -1178,6 +1194,9 @@ cada pieza y mal el cable. Y de los seis que encontró el owner, los dos peores
 eran de ese tipo.
 
 ### Pendiente, dicho para que no parezca olvido
+
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
 
 - ~~**D-112**, aprobada y aplazada: pedir la duración que el estante del *Top
   result* nunca da. Es la causa de que `Clandestino` siga preguntando.~~
@@ -1332,6 +1351,9 @@ Las tres del mismo tipo: dar por medido algo inferido.
 
 ### Lo que queda abierto, dicho
 
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
+
 - **La pool no recoge basura.** Un fichero sin registro en la base no lo
   detecta ni lo recupera nadie.
 - **La pantalla «Downloads» sigue siendo el mock**, y su Cancel llama al
@@ -1386,6 +1408,9 @@ coherente consigo misma, y el defecto justo en medio.
 Los cuatro se arreglaron con la prueba que los habría cazado.
 
 ### Lo que queda abierto, dicho
+
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
 
 - **Cerrar la app de Windows mientras suena la música revienta al salir.**
   Medido: `runtime_entry.cc: error: Callback invoked after it has been
@@ -1710,6 +1735,9 @@ proyecto ya ha pasado dos veces.
 
 ### Hallazgos abiertos de ambos informes
 
+> **Los tres primeros se cerraron**, comprobado en el código el 2026-10-13. El
+> cuarto sigue vivo y está en [`docs/improvements.md`](../improvements.md) §4.
+
 Ninguno es grave. Por orden de valor:
 
 1. **La prueba de integración del campo nuevo no discrimina**
@@ -1861,6 +1889,9 @@ de ahí `.claude/rules/background-tasks.md`.
 
 ### Fuera de M18, por decisión explícita
 
+> Lo que de aquí sigue vivo está indexado en
+> [`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
+
 - **Encadenar la cola** (D-125): al terminar una pista la reproducción para.
 - **Controles del sistema** —teclas de medios, panel de Windows, notificación
   de Android— (ADR-0018 §7, sin medir).
@@ -1877,6 +1908,9 @@ de ahí `.claude/rules/background-tasks.md`.
 
 
 ## Pendiente operativo, no de ningún milestone: el arranque en frío del `api` (2026-10-13)
+
+> Indexado como bloque 6 de [`docs/improvements.md`](../improvements.md), que es
+> la lista única de mejoras. El análisis se queda aquí.
 
 El owner vio errores al arrancar Docker y preguntó si eran peligrosos.
 **No lo son**, y conviene que quede dicho por qué, con lo medido:

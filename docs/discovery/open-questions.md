@@ -4,6 +4,10 @@ Fecha: 2026-09-11 · Estado: **sin preguntas bloqueantes abiertas** · Discovery
 Criterio: una pregunta es **[bloqueante]** si la respuesta cambia la navegación, los datos, los permisos o el comportamiento visible, y no hay un valor por defecto seguro.
 Evidencia: `M:Lx` = móvil, `D:Lx` = desktop. CAP-### remite a `feature-matrix.md`.
 Los IDs UI-Q# son estables; no se renumeran.
+**Las fichas abiertas cuyo trabajo está aplazado** —y los residuos que dejan
+algunas fichas ya resueltas— están indexados en
+[`docs/improvements.md`](../improvements.md), que es la lista única de mejoras.
+El análisis se queda aquí; allí sólo están la prioridad y el puntero.
 Los IDs DT-Q# vienen de `downtify-reuse-matrix.md` (evidencia en `downtify-map.md`). Consolidado por la sesión principal (2026-09-11): las duplicadas se fusionan y conservan los dos IDs; los datos de Downtify aparecen como **Cruce Downtify**.
 
 ---

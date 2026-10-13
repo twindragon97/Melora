@@ -178,6 +178,11 @@ demostrar que lo que se arregló era un cuelgue y no un error.
 
 Se escribe para que nadie lo dé por probado:
 
+> Esta lista está indexada como bloque 8 de
+> [`docs/improvements.md`](../improvements.md), la lista única de mejoras: allí
+> figura como un **gate de medición pendiente**, porque cada punto puede
+> convertirse en trabajo o en nada.
+
 - **Que suene.** La confirmación audible es del owner y es el último paso de
   M17.
 - **Dispositivo Android físico**: sólo emulador (imagen de página de 16 KB).

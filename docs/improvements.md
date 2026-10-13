@@ -1,30 +1,42 @@
 # Mejoras pendientes
 
 Lista de trabajo **decidido pero aplazado**. El owner la abrió el 2026-10-13 al
-cerrar M18: *«apúntalo como mejoras y lo dejamos para eso»*.
+cerrar M18: *«apúntalo como mejoras y lo dejamos para eso»*, y el mismo día
+pidió **unificarla**: *«lo suyo es que esté unificado, para que no estén las
+mejoras desperdigadas en diferentes documentos»*.
 
 **Qué entra aquí y qué no.** Entra lo que ya está analizado y no es un defecto
 que rompa lo entregado: piezas decididas sin fecha, refuerzos ante casos que
 hoy no se alcanzan, y preguntas de producto con su documento ya escrito. **No**
 entra un defecto vivo que afecte a lo que el owner usa: eso se arregla en su
-milestone.
+milestone. **Tampoco entra el alcance de un milestone futuro** que ya esté en
+la hoja de ruta —la búsqueda real, Last.fm, los lotes de descarga—: eso no es
+una mejora, es trabajo planificado.
 
-Cada entrada apunta a su ficha en `docs/discovery/open-questions.md`, que es
-donde está el análisis. Esto es un índice de prioridades, no un sitio donde
-repetirlo.
+Cada entrada apunta a donde está el análisis: una ficha de
+`docs/discovery/open-questions.md`, el acta de un milestone en
+`docs/quality/milestones.md`, un plan de `docs/specifications/` o un ADR. Esto
+es un índice de prioridades, no un sitio donde repetirlo.
 
-**Antes de este fichero ya había un sitio, y conviene no acabar con tres.** Lo
-aplazado se anotaba en secciones dentro del acta de cada milestone
-(`docs/quality/milestones.md`), tituladas *«Pendiente, dicho para que no
-parezca olvido»* —hay tres, de M5b, M11 y M12— y *«Pendiente operativo, no de
-ningún milestone»*. **Esas secciones se quedan donde están**, porque el
-análisis pertenece al milestone que lo descubrió; lo que cambia es que **desde
-aquí se apunta a ellas**, para que haya **una sola lista** que mirar.
+**Antes de este fichero no había un sitio, había cuatro convenciones.** Lo
+aplazado se anotaba dentro del documento que lo descubría:
+
+| dónde | con qué título |
+|---|---|
+| `docs/quality/milestones.md` | *«Pendiente, dicho para que no parezca olvido»* (M5b, M11, M12), *«Lo que queda abierto, dicho»* (M13, M17), *«Pendiente operativo, no de ningún milestone»* |
+| `docs/discovery/open-questions.md` | fichas abiertas y residuos dentro de fichas ya resueltas |
+| `docs/specifications/` | secciones *«Qué se queda fuera, y por qué»* y *«No entra, y está decidido, no olvidado»* |
+| `docs/decisions/` | secciones *«Qué queda abierto»* y, en ADR-0018, *«Lo que no se midió»* |
+
+**Esas secciones se quedan donde están**, porque el análisis pertenece al
+documento que lo descubrió; lo que cambia es que **desde aquí se apunta a
+ellas**, y que cada una de ellas **apunta de vuelta aquí**, para que haya **una
+sola lista** que mirar.
 
 El owner lo señaló el 2026-10-13: *«no tenías ya un documento de mejoras
 futuras cuando ayer te dije que apuntaras la mejora?»*. Mi comprobación de
 entonces buscó **ficheros** con ese nombre y no encontró ninguno, así que dije
-que no había sitio. Lo había: no era un fichero, era una convención.
+que no había sitio. Lo había: no era un fichero, eran cuatro convenciones.
 
 ---
 
@@ -52,6 +64,13 @@ manual suena primero.
   repitiendo el nombre del álbum, y si acepta perder el barajado determinista.
 - `jumpTo`, `removeAt`, `reorder` y `clear` **cambian de firma** (~27 usos en
   pruebas). Rotura compilada, no silenciosa.
+
+**Lo que su §7 dejó fuera a propósito**, y que por tanto no es trabajo de esa
+pieza sino candidato suelto para después: autoplay/radio al agotar el contexto
+y *smart shuffle* (los dos piden recomendaciones del servidor, territorio de
+ADR-0014), arrastrar entre secciones, un historial que recupere lo consumido,
+persistir la cola entre arranques (es estado de servidor, ADR-0009), y encolar
+un álbum entero a la cola manual.
 
 ## 2. Que el encadenado no pueda girar en bucle
 
@@ -86,6 +105,11 @@ El patrón común: la aplicación deduce si suena algo en vez de preguntárselo 
 quien lo sabe. Es la misma clase de defecto que apareció **ocho veces** durante
 M18.
 
+**La pieza concreta que D-128 deja apuntada**, y que es la que se tocaría
+primero: decidir si la detección debe mirar `engine.playing` en vez de —o
+además de— la terminación del futuro. Afecta a `play()` y a `resume()` por
+igual.
+
 ## 4. Refuerzos de casos hoy inalcanzables
 
 - **D-136** — que la cola del móvil **conserve el hueco** de una fila sin pista
@@ -95,6 +119,17 @@ M18.
 - **D-132** — el interceptor pone el `Bearer` **sin comprobar el host**. No
   explotable hoy; es una propiedad del interceptor, y cualquier dirección
   rancia futura la reabre.
+- **Validación de rango de la duración medida**
+  (`MeloraClient/lib/data/api/catalog_responses.dart:349`, comprobado vivo el
+  2026-10-13). Se valida la **forma** del campo y no su rango, así que un valor
+  negativo acabaría en el `seek` del motor. La auditoría de M18 lo etiquetó
+  **teórico** —hace falta un servidor hostil, y el servidor sano ya rechaza en
+  la publicación una duración fuera de tolerancia—, pero el remedio es **una
+  línea**. Análisis en `milestones.md` §M18 *«Hallazgos abiertos de ambos
+  informes»*, punto 4.
+- **Honrar un `startIndex` explícito con el aleatorio encendido**
+  (`queue-two-lists.md` §7, **Q6**): hoy ningún sitio de `lib/` pasa
+  `startIndex`, así que es latente, no vivo.
 
 ## 5. Rendimiento, pendiente de medir en un dispositivo real
 
@@ -132,11 +167,232 @@ ADR-0010 §3.3.4 diseñó — **falló cerrado**, que es la propiedad valiosa.
 **Lo que NO hay que hacer:** subir el `start_period` ni meter un `sleep` para
 que no se vea. El fallo cerrado se queda; lo que está mal es cómo se **cuenta**.
 
+**Relacionado:** ADR-0010 *«Qué queda abierto»* punto 12 pide calibrar el
+`start_period` del `api`, el lease de `restore_reconciliation` y el backoff del
+worker **con restauraciones reales**. Es el mismo número, visto desde el ADR.
+
+## 7. ~~Cerrar la app de Windows mientras suena revienta al salir~~ — **ya arreglado**
+
+**Descartado al revisar el inventario, el 2026-10-13.** Entró en esta lista por
+error: el texto decía «no consta arreglado» y **sí consta**.
+
+Lo arregló **M17**, commit `b711f34` («cerrar la app mientras suena ya no
+revienta el proceso»), con la causa diagnosticada: el reproductor **nunca se
+liberaba**, así que el proceso moría con el motor nativo a mitad y un callback
+nativo llegaba sobre un Dart ya destruido. Tocó cuatro ficheros, con prueba.
+Verificado hoy que el arreglo **sigue en el código**:
+`MeloraClient/lib/app/melora_app.dart:52` libera el reproductor al cerrar.
+
+**Se deja escrito en vez de borrarse** porque la confusión es instructiva: el
+acta de M17 describe el defecto con detalle **en su sección de hallazgos**, y el
+barrido lo leyó como si siguiera abierto. Un acta cuenta lo que pasó, incluido
+lo que se arregló después — **leerla como lista de pendientes produce falsos
+positivos**. Es el mismo error de método que cometí yo hoy al buscar ficheros
+por nombre en vez de por contenido.
+
+## 8. Los controles del sistema, y lo que ADR-0018 nunca midió
+
+**Fuera de M18 por decisión explícita** (`milestones.md` §M18 *«Fuera de M18»*),
+y fuera también de `queue-two-lists.md` §7: **teclas de medios, panel de
+Windows y notificación de Android**, con `audio_service` o una sesión de medios
+como vía. **ADR-0018 §7 los deja sin medir**, y ninguna ruta probó esa
+integración.
+
+**El resto de ADR-0018 §7**, que es la lista de lo que no se debe dar por
+probado:
+
+- **Dispositivo Android físico**: sólo emulador (imagen de página de 16 KB).
+- **Modo release en Android** (R8).
+- Seek en un fichero con el átomo `moov` al final.
+- **Estabilidad y memoria en ejecución larga.**
+- Si el `play()` perdido en Windows depende de los códecs de esa máquina, y
+  cualquier Windows distinto de esa build de 11.
+
+Esto no es una tarea sino un **gate de medición** pendiente: cada punto puede
+convertirse en trabajo o en nada, y hoy no se sabe cuál.
+
+## 9. Lo que la reproducción deja sin decidir
+
+Tres preguntas de producto que se dejaron abiertas **a propósito** y que no se
+inventan:
+
+- **El aleatorio en los bordes de la cola** (**D-135**, decidida en su parte
+  principal). El owner fijó que «anterior» y «siguiente» son **inertes** cuando
+  no hay pista en esa dirección, y dejó esto escrito: *«ten en cuenta que esto
+  no es así si está activo la reproducción aleatoria pero eso no sé si es para
+  más adelante»*. Con aleatorio espera otra cosa y **no definió qué**. Antes de
+  preguntárselo hay que **medir qué hace hoy** —si barajar cambia el orden de la
+  cola y por tanto si al final de la barajada hay o no siguiente—, para
+  preguntar con datos.
+- **Qué duración mostrar para una pista sin descargar** (**D-126**, resto). Con
+  fichero se muestra la **medida**, que es lo que exige D-37; sin fichero sigue
+  valiendo la del catálogo, y *«unificarlo del todo merece su propio corte»*.
+- **El texto de error cuando el servidor sí contestó** (`milestones.md` §M2
+  *«Pregunta pendiente para el owner»*). Un `429` y un «esto no es un servidor
+  Melora» muestran *«Couldn't connect to your server»*, que es falso. Cambiarlo
+  toca una pantalla aprobada, así que va como pregunta; el `code` distinguido
+  **ya se conserva en el estado** para el día que se decida.
+
+Y dos decisiones del owner que M13 dejó pendientes (`milestones.md` §M13 *«Lo
+que queda abierto, dicho»*): el **tope de descargas activas por usuario** (hoy
+sin poner a propósito, D-57) y los **2,6 s del toast**, que vienen del prototipo
+y se quedan cortos para los textos largos que M13 añadió.
+
+## 10. Lo que se acumula en el servidor y nadie limpia
+
+Tres entradas del mismo tipo: cosas que crecen sin tope y sin función de
+limpieza. Ninguna urge hoy porque los volúmenes son de desarrollo.
+
+- **La pool no recoge basura.** Un fichero sin registro en la base no lo detecta
+  ni lo recupera nadie. *(Anotado en M13 y repetido en M17 — es el mismo
+  hallazgo las dos veces.)*
+- **Los expedientes de matching no se purgan.** Cada identificación escribe uno,
+  también cuando falla, y la aplicación **no puede borrarlos a propósito** (la
+  migración `0012` se lo impide). Hace falta una función de purga.
+  *(`milestones.md` §M12.)*
+- **No hay bandeja de pendientes** (**D-110** punto 2): si se cierra la ventana
+  de «Needs your pick» sin elegir, nada recuerda que la pista sigue sin
+  resolver.
+
+## 11. El formato de la pool no es el que se decidió
+
+**Ficha D-70bis**, apartado *«Pendiente de implementar»*, y el residuo que
+`m17-streaming.md` deja al dejar R-C4 fuera.
+
+El owner decidió el 2026-10-12 que *«el formato de audio usado en el proyecto es
+AAC/M4A»*, y que si la fuente no lo ofrece se descargue el mejor y se convierta.
+Pero `acquisition.preferred_source_format` **existe sólo en el ADR, no en el
+código**: medido el 2026-10-12, lo que el worker pide es `bestaudio` a secas. O
+sea que **el formato de la pool lo decide hoy lo que ofrezca la fuente**, no la
+decisión.
+
+**Por qué no urge:** la pool está **vacía** (se limpió para las pruebas de M13),
+y de tres pistas medidas las tres traían AAC-LC nativo. **Por qué importa:** si
+la pool se vuelve mixta, nada lo detecta — R-C4, que era el mecanismo para
+detectarlo, se dejó fuera de M17 por no tener lector.
+
+**Residuo de la propia ficha, que es medición y no código:** comprobar **cada
+cuánto** una fuente no ofrece AAC. El supuesto que sostiene la decisión es «es
+raro»; si resultara frecuente, hay que revisarla.
+
+## 12. Calibrar el matching, y que el instrumento de medida sirva
+
+Tres entradas que forman un solo bloque: **no se puede calibrar hasta que haya
+corpus, y el comparador está sesgado.**
+
+- **Los umbrales y los pesos son hipótesis, no medidas**
+  (`milestones.md` §M11). Calibrarlos necesita el corpus que el owner **aplazó**
+  (**D-60**); por eso todos son configurables, y por eso la re-auditoría
+  encontró cuatro formas de apagar una garantía con una variable de entorno.
+- **El modo baseline no apaga la capa de texto** (CR-5 de M11), así que comparar
+  con él mide «Melora con decisiones de Downtify» frente a «Melora», **no**
+  Downtify frente a Melora. Es un defecto del **instrumento**, y mientras siga
+  ahí cualquier comparación que se haga mide otra cosa. De las tres, ésta es la
+  que yo haría primero, porque las otras dos dependen de ella.
+- **El orden de las palabras en la consulta** (**D-114**, abierta desde el
+  2026-10-07, no bloqueante): §3.1 construye *artistas + título* copiando a
+  Downtify, y medido ese orden decide si la grabación correcta aparece.
+  **Recomendación escrita entonces y que sigue valiendo: no tocarlo hoy; queda
+  para la calibración.**
+
+**Lo que NO es una mejora, y conviene no confundirlo:** que *«Bohemian Rhapsody
+(Live Aid)»* no resuelva. Distinguir un directo de otro necesita lugar y fecha,
+y **se decidió dejarlo así** — aceptar `(Live at Live Aid)` obligaría a aceptar
+`(Live at Wembley)`, que es otro concierto. Es una decisión, no una deuda.
+
+## 13. Los avisos de licencias de terceros no existen
+
+`milestones.md` §M17: la build de libmpv es **LGPL** (medido), y el fichero de
+avisos **no existe**.
+
+**Bloquea distribuir, no desarrollar.** Por eso está aquí y no en un milestone:
+hoy no impide nada de lo que el owner hace, y el día que haya que entregar un
+binario a alguien se vuelve un requisito legal, no una mejora.
+
+## 14. Deuda pequeña con remedio conocido
+
+Ninguna bloquea nada. Están aquí para que no se redescubran.
+
+- **La contraseña de `melora_owner` sigue siendo legible en
+  `/proc/<pid>/environ`** del proceso que sirve (deuda nº 7 de M1): `unsetenv`
+  reordena el array de entorno pero no borra la cadena original. El descarte
+  garantiza que ninguna lectura **desde Python** la devuelva, no más. Cerrar la
+  vía pide un mecanismo de fichero de secreto
+  (`MELORA_DB_OWNER_PASSWORD_FILE`). **Es la única entrada de esta sección con
+  carácter de seguridad.**
+- **Seis hallazgos menores sobre las pruebas de M5b siguen abiertos** (§14.2).
+  El más serio: del disparador de seudonimización sólo se ataca el bloque del
+  **actor**, y las revocaciones de la migración `0009` no tienen una prueba por
+  privilegio, así que **regresar uno de los dos `REVOKE` seguiría pasando**. Los
+  cubre mientras tanto `scripts/attack_audit_triggers.py`, que sí los separa.
+- **Literales de color en `desktop_shell.dart` y el tamaño de ese fichero**:
+  deuda aceptada en el cierre de M0 (`m0-visual-rework.md` §7).
+- **No hay canal de declaración de capacidad para WebSockets** (deuda nº 4 de
+  M1): `APIWebSocketRoute` no admite `openapi_extra`, y AT-4 los trata como
+  violación incondicional. **No es trabajo a hacer ahora**: el primer WebSocket
+  real —el canal de eventos de ADR-0009— la romperá a propósito y obligará a
+  diseñar ese canal. Queda anotado para que a nadie le sorprenda.
+
+---
+
+## Dudosos, que el owner decida si son mejoras
+
+- **AT-4 valida que una ruta declare capacidad, no que el valor sea una
+  capacidad reconocida** (deuda nº 8 de M1). El texto de entonces decía que eso
+  *«llega con la autenticación»*, y la autenticación ya llegó (M3, M5). **No he
+  comprobado si se cerró al llegar**, así que no sé si es deuda viva o ya
+  resuelta. Es una comprobación de media hora, no un análisis.
+- **`src/melora/data/engine.py` sin estrenar** (deuda nº 6 de M1):
+  `create_app_engine`, `create_session_factory` y `probe_connection`. El plan
+  escrito era *«lo estrena el primer caso de uso con sesión de base de datos; si
+  ese milestone no lo usa, se borra»*. Dudo porque la salida correcta puede ser
+  **borrar código**, y eso no es una mejora en el sentido de esta lista.
+- **`melora api` devuelve 1 para todo fallo de preparación** (deuda nº 5 de M1).
+  ADR-0010 §3.3.5 pide un código por caso, pero lo dice para una tabla S4/S5 que
+  **no existe**. Se decidió definirlo cuando llegue. Dudo porque arreglarlo
+  antes de que exista la tabla es inventarse la tabla.
+- **La sincronización de estados de descarga** (**D-118**, abierta desde el
+  2026-10-12). El owner dijo al aprobar M13: *«quiero mejorar la sincronización
+  cliente/servidor de los estados de descarga; no estoy del todo satisfecho del
+  cómo se hace»*. Dudo porque **la respuesta ya está planificada**: ADR-0009 §1
+  eligió SSE y dejó el sondeo como modo degradado obligatorio, y el canal es
+  **M19**. O sea que no es una mejora, es un milestone que el owner quiere antes
+  de lo que el orden actual sugiere — y eso es una decisión suya de
+  priorización, no una entrada de esta lista. **Lo que sí vale como regla
+  mientras tanto, y está escrito en la ficha: no seguir afinando los números del
+  sondeo como si fueran la solución.**
+
 ---
 
 ## Lo que NO está en esta lista a propósito
 
 - **Encadenar la cola** ya está hecho (M18 revirtió D-125).
 - **Que el Play grande del álbum suene** ya está hecho (M18).
-- **La búsqueda** sigue siendo atrezo, y eso es alcance de su propio milestone,
-  no una mejora.
+- **Que las colas pinten las filas de las pistas del servidor** ya está hecho
+  (M18, cuarta vuelta de pruebas del owner).
+- **Pausar en el cambio de canción** ya está hecho (M18).
+- **Los tooltips de escritorio y el árbol de accesibilidad roto de Windows** ya
+  están resueltos (**D-123**, confirmado por el owner el 2026-10-13 con la
+  prueba más dura de la jornada: cero líneas de `accessibility_bridge`). El
+  intento que falló —envolver en `Semantics(container: true)`— se conserva
+  documentado en `milestones.md` §M17 **para que nadie lo vuelva a probar**.
+- **D-112** (pedir la duración que el estante del *Top result* no da) está
+  **implementada** desde el 2026-10-07, aunque el acta de M12 la listara como
+  pendiente.
+- **D-96** (una sola sesión por dispositivo) y **D-97** (recordar la dirección
+  del servidor) están **resueltas** desde el 2026-09-28, aunque el acta de M4
+  las deje como «decisiones abiertas».
+- **Los tres primeros hallazgos abiertos de las revisiones de M18** están
+  cerrados, comprobado en el código el 2026-10-13: la prueba de integración ya
+  siembra duraciones distintas, `load_playable_asset_ids` se llama hoy
+  `load_playable_assets`, y el comentario de `audio_reference` ya no sobrevende
+  la garantía. **Sólo sigue vivo el cuarto**, que está en el bloque 4.
+- **La búsqueda** sigue siendo atrezo (**D-127**), y eso es alcance de su propio
+  milestone, no una mejora.
+- **Last.fm, el motor de descargas por lotes, el progreso pintado, el canal de
+  eventos (M19) y la observabilidad de fase 9** son milestones de la hoja de
+  ruta. Lo que las actas dicen de ellos —«los lotes son M14», «el progreso
+  pintado es M16», «una fila fallida no tiene salida hasta M14»— es planificación
+  con destino conocido, no deuda.
+- **El análisis histórico de los milestones se queda donde está.** Las actas
+  cuentan lo que pasó; esta lista sólo dice qué queda por hacer.

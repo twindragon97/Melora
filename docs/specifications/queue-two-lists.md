@@ -368,6 +368,9 @@ nada de lo anterior**.
 
 ## 7. Qué se queda fuera, y por qué
 
+> Lo de esta tabla que sigue siendo trabajo candidato está indexado en
+> [`docs/improvements.md`](../improvements.md), la lista única de mejoras.
+
 | fuera | por qué |
 |---|---|
 | **Autoplay / radio** al agotar el contexto (Spotify sigue con pistas parecidas) | necesita recomendaciones del servidor (territorio de ADR-0014). Y hoy el final de todo tiene un comportamiento que el owner **ya aprobó** (§3.2); cambiarlo es una decisión de producto aparte |

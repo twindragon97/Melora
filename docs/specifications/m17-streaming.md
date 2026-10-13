@@ -20,6 +20,9 @@
 
 **No entra, y está decidido, no olvidado:**
 
+> El residuo que esto deja abierto (el formato real de la pool, D-70bis) está
+> indexado en [`docs/improvements.md`](../improvements.md) §11.
+
 | Fuera | Por qué | Dónde va |
 |---|---|---|
 | T2 (re-codificar), su caché, su ffmpeg | D-120: su único disparador vivo es la preferencia de D-72, que no existe en el código | Con D-72 |

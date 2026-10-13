@@ -502,6 +502,11 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 
 ## Qué queda abierto
 
+> El punto 12 (calibración del `start_period` del `api` y compañía) está
+> indexado en [`docs/improvements.md`](../improvements.md) §6, junto al arranque
+> en frío que lo motiva. El resto de esta lista es fase 9 de la hoja de ruta o
+> detalle de implementación, y por eso no entra en la lista de mejoras.
+
 1. ~~**Confirmación del owner de la recomendación de framework.**~~ → **RESUELTO por D-68 (2026-09-12): FastAPI confirmado**, junto con Python 3.12+, Uvicorn y PostgreSQL 16+. La alternativa Litestar queda documentada en §1.2 y §1.3 punto 6 como registro de la comparación, no como opción viva; reabrirla exigiría revocar D-68 con un ADR que supersede a este.
 2. **[VERIFICAR] si la versión fijada de yt-dlp admite una ruta local para el componente EJS** (§4.3, punto 3). De la respuesta depende que se llegue o no al interruptor del punto 4.
 3. **Qué pista pública se usa como prueba de humo** de la actualización, y qué hacer si deja de estar disponible.
