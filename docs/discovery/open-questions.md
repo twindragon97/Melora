@@ -2466,3 +2466,12 @@ comportamiento documentado, y la señal correcta existe: `ProcessingState.comple
 **Lo que NO se decide aquí:** qué duración mostrar para una pista **sin
 descargar**, que no tiene fichero del que medir. Ahí sigue valiendo la del
 catálogo, y unificarlo del todo merece su propio corte.
+
+**Cerrada el 2026-10-13**, en tres piezas (commits `c7422d6`, `ec5fbb8`,
+`133849c`). Al implementarla apareció una **tercera puerta de entrada al mismo
+defecto** que el owner no había visto: con `RepeatMode.one` y pista real, el
+final de pista ponía la posición a cero y reiniciaba el reloj **sin pedirle al
+motor que volviera a sonar**, así que la app decía «reproduciendo» en silencio.
+Alcanzable en dos toques desde la interfaz (`player_screen.dart:469`,
+`desktop_playback_bar.dart:205`). Arreglado con `seek(0)` + `resume()` para
+pista real; con los mocks de M0 no hay motor al que pedírselo.

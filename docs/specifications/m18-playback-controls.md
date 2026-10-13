@@ -57,7 +57,8 @@ Android—, que ADR-0018 §7 declaró **sin medir**.
 | # | Pieza | Agente |
 |---|---|---|
 | ~~P1~~ | ~~`RealAudioPlayback` expone `pause`, `resume` y `seek`, y publica la **posición**~~ | `flutter-client-engineer` | **Hecha el 2026-10-13.** 771 pruebas, `analyze` limpio |
-| P2 | El controlador toma la **posición** del motor para pistas reales —la **duración** sigue viniendo de `Track.duration`— **y conserva el ticker para los mocks de M0** + pruebas | `flutter-client-engineer` |
+| ~~P2~~ | ~~El controlador toma la **posicion** del motor para pistas reales **y conserva el ticker para los mocks de M0**~~ | `flutter-client-engineer` | **Hecha el 2026-10-13** (`5ab1cce`). 788 pruebas |
+| ~~P2b~~ | ~~El final de pista **se escucha** (`ProcessingState.completed`) en vez de calcularse, y la duracion mostrada es la **medida del fichero**~~ | `flutter-client-engineer` | **Hecha el 2026-10-13** (D-126, `c7422d6` `ec5fbb8` `133849c`). 794 pruebas |
 
 > **Corregido el 2026-10-13: este plan pedía una cosa imposible.** P1 y P2
 > decían «posición **y duración** del motor», y **`AudioEngine` no expone
