@@ -396,7 +396,7 @@ class RealAudioPlayback {
       // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
       // reintento nuevo, es el que ya existe el que se activa.
       await Future.any<void>(<Future<void>>[
-        _runLoadSequence(url, seekTo),
+        _runLoadSequence(url, seekTo, generation),
         timedOut.future.then<void>(
           (_) => throw TimeoutException(
             'load+seek+play no terminó en $audioLoadSequenceTimeout',
@@ -405,11 +405,19 @@ class RealAudioPlayback {
       ]);
       if (generation != _generation) {
         // Este tramo se invalidó (un `stop()`/`play()`/`dispose()` nuevo)
-        // mientras `load+seek+play` estaba en vuelo: sin esto, el `play()`
-        // de abajo ya habría dejado sonando una pista que `stop()` creyó
-        // callada, sin que nada -- ni `hasLoadedTrack`, que ya es `false`
-        // para este tramo -- pudiera volver a tocarla.
-        await _engine.pause();
+        // mientras `load+seek+play` estaba en vuelo. [_runLoadSequence] ya
+        // comprueba la generación entre pasos, así que si lo que invalidó
+        // este tramo fue un `play()` nuevo que tomó el relevo, ese `play()`
+        // nuevo ya está vivo (o en camino) y no hay nada que pausar -- hacerlo
+        // de todas formas callaría audio que no es el obsoleto, sin forma de
+        // distinguir "nadie tomó el relevo" de "alguien ya lo tomó" salvo por
+        // `_hasLoadedTrack` (`stop()`/`dispose()` lo dejan en `false` antes de
+        // su primer `await`; un `play()` nuevo lo deja en `true` igual de
+        // síncrono). Pausar solo cuando no lo haya es lo que cierra el caso
+        // que sí hace falta cerrar: `stop()`/`dispose()` sin nadie detrás.
+        if (!_hasLoadedTrack) {
+          await _engine.pause();
+        }
         return false;
       }
       return true;
@@ -422,9 +430,30 @@ class RealAudioPlayback {
     }
   }
 
-  Future<void> _runLoadSequence(String url, Duration seekTo) async {
+  /// Comprueba la generación entre cada paso, no solo al final de los tres:
+  /// una generación obsoleta no debe llegar nunca a `seek()` ni a `play()`.
+  ///
+  /// Sin esto, un tramo ya invalidado (otro `play()`, un `stop()`, un
+  /// `dispose()`) podía terminar su `load()` tarde y seguir adelante con
+  /// `seek()`/`play()` igualmente -- si para entonces otra pista ya había
+  /// tomado el relevo, el `play()` de la generación vieja hacía sonar un
+  /// golpe corto de la pista equivocada antes de que la guardia posterior al
+  /// `Future.any` lo notara y pausara. Cortar aquí, en vez de solo al final,
+  /// evita las dos cosas a la vez: ni el golpe corto, ni nada que pausar
+  /// después.
+  Future<void> _runLoadSequence(
+    String url,
+    Duration seekTo,
+    int generation,
+  ) async {
     await _engine.load(url);
+    if (generation != _generation) {
+      return;
+    }
     await _engine.seek(seekTo);
+    if (generation != _generation) {
+      return;
+    }
     await _engine.play();
   }
 

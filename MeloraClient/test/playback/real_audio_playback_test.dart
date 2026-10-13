@@ -875,17 +875,87 @@ void main() {
       engine.loadGate!.complete();
       await playFuture;
 
-      // Sin el arreglo, la secuencia terminaría en `play` y el motor
-      // volvería a sonar A pese al `stop()`. Con el arreglo, al ver que
-      // la generación ya no coincide, se vuelve a pausar.
+      // Con la comprobación de generación entre pasos (M18 revisión 2), la
+      // secuencia de A ni siquiera llega a `seek`/`play`: se corta justo
+      // después de `load`, al ver que la generación ya no coincide. La
+      // guardia posterior al `Future.any` vuelve a pausar porque nadie tomó
+      // el relevo (`stop()` sin un `play()` detrás, `hasLoadedTrack` en
+      // falso) -- mismo resultado final que antes (motor en pausa, no
+      // sonando A), pero sin el golpe corto de `play` que el arreglo
+      // anterior sí dejaba pasar.
       expect(engine.calls, <String>[
         'pause',
         'load:http://stream.test/asset-1',
-        'seek:0',
-        'play',
         'pause',
       ]);
       expect(playback.hasLoadedTrack, isFalse);
     });
+
+    test(
+      'dos secuencias load+seek+play solapadas: la obsoleta de A no calla '
+      'a la de B que tomó el relevo, aunque A termine después',
+      () async {
+        // Reproduce el caso del encargo: el ticket de A ya resolvió y su
+        // secuencia está en vuelo (bloqueada en `load()`) cuando llega
+        // "siguiente" -- `stop()` seguido de `play(B)` -- y la cadena
+        // obsoleta de A no termina hasta después de que B ya arrancó.
+        final Completer<void> gateA = Completer<void>();
+        engine.loadGate = gateA;
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+
+        final Future<void> playA = playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        // Deja que el ticket de A se resuelva y la secuencia entre en
+        // `load()`, donde se queda esperando en su propia puerta.
+        await Future<void>.delayed(Duration.zero);
+        expect(engine.calls, isEmpty);
+
+        // "Siguiente": calla el motor y arranca B mientras A sigue en vuelo.
+        await playback.stop();
+        expect(engine.calls, <String>['pause']);
+
+        final Completer<void> gateB = Completer<void>();
+        engine.loadGate = gateB;
+        tickets.respondWith(url: 'http://stream.test/asset-2');
+
+        final Future<void> playB = playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-2',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // B termina su secuencia completa primero.
+        gateB.complete();
+        await playB;
+        expect(engine.calls, <String>[
+          'pause',
+          'load:http://stream.test/asset-2',
+          'seek:0',
+          'play',
+        ]);
+
+        // Solo después termina la de A, ya obsoleta.
+        gateA.complete();
+        await playA;
+
+        // La comprobación entre pasos corta a A justo después de `load`:
+        // nunca llega a `seek` ni a `play`. Y la guardia posterior al
+        // `Future.any` no pausa, porque alguien (B) ya tomó el relevo
+        // (`hasLoadedTrack` cierto) -- sin el arreglo, ese `pause()`
+        // incondicional habría dejado a B sonando en silencio.
+        expect(engine.calls, <String>[
+          'pause',
+          'load:http://stream.test/asset-2',
+          'seek:0',
+          'play',
+          'load:http://stream.test/asset-1',
+        ]);
+        expect(playback.hasLoadedTrack, isTrue);
+        expect(playback.loadedAssetId, 'asset-2');
+      },
+    );
   });
 }
