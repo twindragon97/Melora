@@ -1774,6 +1774,24 @@ el del catálogo simulado de M0. Sin eso, `next()` no puede saber qué fichero
 pedir. El owner eligió arreglar los cinco, y se está haciendo en dos piezas: el
 mecanismo primero.
 
+### Tercera prueba del owner, 2026-10-13: 7 de 7
+
+| # | comprobación | resultado |
+|---|---|---|
+| 1 | el Play grande del álbum suena, y al terminar la primera **encadena** | **bien** |
+| 2 | con «repetir todo», la última da la vuelta y suena | **bien** |
+| 3 | al terminar la última sin repetir, se queda en pantalla pausada | **bien** |
+| 4 | la cola muestra las filas de las pistas del servidor, en las dos plataformas | **bien** |
+| 5 | «repetir una» | **bien** |
+| 6 | «siguiente» sin cola no borra el reproductor | **bien** |
+| 7 | cerrar sesión mientras suena calla la música | **bien** |
+
+**Y no se le pidió el APROBADO al recibir esto**, porque los dos últimos commits
+—el pintado de las colas y el encadenado— aún no habían pasado revisión. Es la
+regla que él mismo pidió por la mañana (`.claude/rules/milestone-gates.md`), y
+es la primera vez en la jornada que se aplica **antes** de pedírselo y no
+después.
+
 ### Fuera de M18, por decisión explícita
 
 - **Encadenar la cola** (D-125): al terminar una pista la reproducción para.
