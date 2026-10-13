@@ -5,8 +5,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/playback/real_audio_playback.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
+import 'package:melora_client/state/real_audio_playback_provider.dart';
 
 /// Planificador manual: en vez de un `Timer` real, guarda el callback y
 /// deja que el test decida cuándo "pasa" cada segundo simulado.
@@ -25,15 +27,59 @@ class _ManualScheduler {
   }
 }
 
+/// Doble de `RealAudioPlayback` (M18 P2): registra qué se le pidió, sin
+/// tocar ningún motor de verdad. `implements` sobre la clase concreta basta
+/// -- solo hace falta cubrir su interfaz pública (`play`, `pause`, `resume`,
+/// `seek`, `position`, `dispose`), nunca sus campos privados.
+///
+/// [enginePosition] es la posición que el motor "de verdad" diría si se le
+/// preguntara: se fija a un valor que el reloj simulado nunca daría para que
+/// la prueba distinga de verdad cuál de las dos fuentes usó el controlador.
+class _FakeRealAudioPlayback implements RealAudioPlayback {
+  final List<String> calls = <String>[];
+  Duration enginePosition = Duration.zero;
+
+  @override
+  Duration get position => enginePosition;
+
+  @override
+  Future<void> play({required String baseUrl, required String assetId}) async {
+    calls.add('play:$assetId');
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+  }
+
+  @override
+  Future<void> resume() async {
+    calls.add('resume');
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek:${position.inMilliseconds}');
+  }
+
+  @override
+  Future<void> dispose() async {
+    calls.add('dispose');
+  }
+}
+
 void main() {
   late ProviderContainer container;
   late _ManualScheduler scheduler;
+  late _FakeRealAudioPlayback fakeRealAudio;
 
   setUp(() {
     scheduler = _ManualScheduler();
+    fakeRealAudio = _FakeRealAudioPlayback();
     container = ProviderContainer(
       overrides: [
         playbackSchedulerProvider.overrideWithValue(scheduler.schedule),
+        realAudioPlaybackProvider.overrideWithValue(fakeRealAudio),
       ],
     );
     addTearDown(container.dispose);
@@ -317,6 +363,108 @@ void main() {
       controller().playTrack('track-back-in-black');
 
       expect(state().isPlayingTrackId(null), isFalse);
+    });
+  });
+
+  // M18 P2 (D-124): el controlador sigue siendo la única fuente que lee la
+  // interfaz, pero el número sale del motor para una pista real y del reloj
+  // simulado para un mock de M0 -- nunca de las dos fuentes a la vez.
+  group('motor real vs. reloj simulado (M18 P2, D-124)', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+
+    test(
+      'pista real: la posición que publica el tick es la del motor, no la '
+      'del reloj simulado',
+      () {
+        controller().playTrack(realTrack.id, track: realTrack);
+
+        // Si el tick sumara el intervalo como el reloj simulado, la
+        // posición pasaría a 1s. El motor dice otra cosa (42s): solo se
+        // puede llegar a ese valor leyéndolo de él.
+        fakeRealAudio.enginePosition = const Duration(seconds: 42);
+        scheduler.elapse();
+
+        expect(state().position, const Duration(seconds: 42));
+      },
+    );
+
+    test(
+      'pista mock: el reloj simulado sigue gobernando aunque el motor '
+      'falso tenga otra posición',
+      () {
+        controller().playTrack('track-back-in-black');
+
+        fakeRealAudio.enginePosition = const Duration(seconds: 99);
+        scheduler.elapse();
+
+        expect(state().position, const Duration(seconds: 1));
+      },
+    );
+
+    test('togglePlayPause con pista real pausa y reanuda el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+
+      controller().togglePlayPause(); // playing -> paused
+      expect(fakeRealAudio.calls, <String>['pause']);
+
+      controller().togglePlayPause(); // paused -> playing
+      expect(fakeRealAudio.calls, <String>['pause', 'resume']);
+    });
+
+    test('togglePlayPause con pista mock no toca el motor', () {
+      controller().playTrack('track-back-in-black');
+
+      controller().togglePlayPause();
+      controller().togglePlayPause();
+
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+
+    test('seek con pista real pide el salto al motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+
+      controller().seek(const Duration(seconds: 30));
+
+      expect(fakeRealAudio.calls, <String>['seek:30000']);
+      expect(state().position, const Duration(seconds: 30));
+    });
+
+    test(
+      'seek con pista real sigue recortando a la duración antes de pedirlo '
+      'al motor',
+      () {
+        controller().playTrack(realTrack.id, track: realTrack);
+
+        controller().seek(const Duration(minutes: 10));
+
+        expect(state().position, const Duration(minutes: 3));
+        expect(fakeRealAudio.calls, <String>[
+          'seek:${const Duration(minutes: 3).inMilliseconds}',
+        ]);
+      },
+    );
+
+    test('seek con pista mock no toca el motor', () {
+      controller().playTrack('track-back-in-black');
+
+      controller().seek(const Duration(seconds: 10));
+
+      expect(fakeRealAudio.calls, isEmpty);
+      expect(state().position, const Duration(seconds: 10));
     });
   });
 }

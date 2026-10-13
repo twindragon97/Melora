@@ -1,11 +1,22 @@
 /// Controlador de reproducción: pista actual, estado de reproducción,
-/// posición simulada, shuffle, repeat, volumen y mute
+/// posición, shuffle, repeat, volumen y mute
 /// (`m0-client-architecture.md` §6, bloque B3b).
 ///
-/// **Nada de audio real.** Este controlador nunca importa `audioplayers`,
-/// `just_audio` ni `media_kit`: solo mantiene estado y avanza la posición
-/// con un planificador determinista inyectable, igual que
-/// `toast_controller.dart`.
+/// Este controlador sigue siendo la **única** fuente que lee la interfaz
+/// (`D-124`): lo que cambia según la pista es de dónde saca la posición, no
+/// quién la expone. Para una pista mock de M0 (`track.assetId == null`) la
+/// posición sigue viniendo del reloj simulado de siempre, avanzado con un
+/// planificador determinista inyectable, igual que `toast_controller.dart`.
+/// Para una pista real (`track.assetId != null`) la posición se lee de
+/// [RealAudioPlayback] (`state/real_audio_playback_provider.dart`), que es
+/// quien de verdad conoce el motor -- este controlador no vuelve a sumar el
+/// intervalo del tick por su cuenta en ese caso, para no inventar un segundo
+/// reloj que pueda discrepar del motor (ése fue el defecto `D-122`: dos
+/// mitades del mismo indicador con fuentes distintas).
+///
+/// La duración, en cambio, nunca viene del motor (`AudioEngine` no la
+/// expone): sigue viniendo de `Track.duration` igual para pistas reales y
+/// simuladas (ver [playTrack]).
 ///
 /// Coordinación con la cola (sin ciclos): [QueueController] es la dueña del
 /// orden de pistas y del índice actual; este controlador es el dueño de la
@@ -22,8 +33,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/track.dart';
+import '../playback/real_audio_playback.dart';
 import 'catalog_controller.dart';
 import 'queue_controller.dart';
+import 'real_audio_playback_provider.dart';
 
 /// Modo de repetición del reproductor.
 enum RepeatMode { off, all, one }
@@ -293,10 +306,16 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (state.playbackState == PlaybackState.playing) {
       _generation++;
       state = state.copyWith(playbackState: PlaybackState.paused);
+      if (_isRealTrack) {
+        unawaited(_realAudioPlayback.pause());
+      }
       return;
     }
     state = state.copyWith(playbackState: PlaybackState.playing);
     _generation++;
+    if (_isRealTrack) {
+      unawaited(_realAudioPlayback.resume());
+    }
     _scheduleTick();
   }
 
@@ -355,7 +374,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// posición: el próximo tick, si sigue reproduciendo, sencillamente suma
   /// un segundo a la posición ya reposicionada.
   void seek(Duration position) {
-    state = state.copyWith(position: _clampToDuration(position));
+    final Duration clamped = _clampToDuration(position);
+    state = state.copyWith(position: clamped);
+    if (_isRealTrack) {
+      unawaited(_realAudioPlayback.seek(clamped));
+    }
   }
 
   /// Activa o desactiva el orden aleatorio.
@@ -404,6 +427,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     );
   }
 
+  /// Si la pista en curso es real (tiene asset de verdad en el servidor,
+  /// `ADR-0011` §7.1) y no un mock del catálogo simulado de M0 -- ver
+  /// `PlaybackSessionState.track`.
+  bool get _isRealTrack => state.track?.assetId != null;
+
+  RealAudioPlayback get _realAudioPlayback =>
+      ref.read(realAudioPlaybackProvider);
+
   Duration _clampToDuration(Duration position) {
     if (position < Duration.zero) {
       return Duration.zero;
@@ -442,7 +473,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
 
-    final Duration newPosition = state.position + playbackTickInterval;
+    // Mismo ritmo de tick para las dos clases de pista; lo que cambia es de
+    // dónde sale el número (`D-124`): sumar el intervalo es la simulación de
+    // M0, leer `position` es preguntarle al motor de verdad.
+    final Duration newPosition = _isRealTrack
+        ? _realAudioPlayback.position
+        : state.position + playbackTickInterval;
     if (newPosition >= state.duration) {
       _handleTrackEnded();
       return;
