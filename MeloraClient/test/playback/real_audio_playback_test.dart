@@ -37,6 +37,13 @@ class _FakeAudioEngine implements AudioEngine {
   /// cuando la fuente falla: ni lanza ni se resuelve nunca.
   bool hangOnSeek = false;
 
+  /// Simula el contrato real de `just_audio`'s `play()` en Android: el
+  /// futuro no completa al arrancar el sonido, completa al terminar la
+  /// pista (o pausarse/detenerse) -- aquí, nunca, porque el test no
+  /// modela ese final. Sirve para probar que `RealAudioPlayback` ya no
+  /// espera este futuro dentro del límite de 15 s.
+  bool hangOnPlay = false;
+
   /// Callback que `RealAudioPlayback` registró con [setOnTrackEnded]. El
   /// test lo dispara llamando [completeTrack] para simular que el motor
   /// llegó a `ProcessingState.completed` (D-126).
@@ -67,6 +74,9 @@ class _FakeAudioEngine implements AudioEngine {
   @override
   Future<void> play() async {
     calls.add('play');
+    if (hangOnPlay) {
+      return Completer<void>().future; // nunca se completa, a propósito
+    }
   }
 
   @override
@@ -159,6 +169,11 @@ class _FakeTicketsRepository implements MediaTicketsRepository {
 /// podría garantizar que el tick terminó antes de comprobar el resultado.
 class _ManualScheduler {
   Function? _pending;
+
+  /// Si hay algo programado esperando su turno -- lo usa el test del vigía
+  /// armado tras un `play()` que nunca resuelve, para comprobar que
+  /// `_scheduleWatchdog` sí llegó a ejecutarse.
+  bool get hasPending => _pending != null;
 
   void schedule(Duration delay, Function onElapsed) {
     _pending = onElapsed;
@@ -409,6 +424,30 @@ void main() {
 
       expect(failedCalls, 0);
     },
+  );
+
+  test(
+    'un `play()` que nunca resuelve (el contrato real de just_audio en '
+    'Android) no dispara el fallo de los 15 s, y el vigía queda armado',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      engine.hangOnPlay = true;
+
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(failedCalls, 0);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+      ]);
+      // Si `play()` todavía se esperara dentro de la carrera, `play()`
+      // público nunca habría llegado a esta línea (se habría quedado
+      // colgado hasta que el test lo forzara con `scheduler.elapse()`, cosa
+      // que aquí no se hace a propósito), y mucho menos a armar el vigía.
+      expect(scheduler.hasPending, isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 5)),
   );
 
   group('dispose (M18 bugfix: cerrar la ventana mientras suena)', () {

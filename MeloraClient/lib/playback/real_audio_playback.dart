@@ -46,8 +46,14 @@ void realAudioWatchdogScheduler(Duration delay, void Function() onElapsed) {
 /// `seek` a la posición guardada, reproducir" (ADR-0018 §6, punto 1).
 const Duration audioWatchdogInterval = Duration(seconds: 5);
 
-/// Límite de tiempo para un solo intento de la secuencia `load` + `seek` +
-/// `play`.
+/// Límite de tiempo para un solo intento de la secuencia `load` + `seek`.
+///
+/// **No cubre `play()`** (revisión de hoy): `play()` se emite sin esperar su
+/// terminación (ver [RealAudioPlayback._emitPlay]), porque ese futuro no
+/// completa cuando arranca el sonido -- completa cuando la pista termina, se
+/// pausa o se detiene (`AudioEngine.play`). Meterlo dentro de este límite
+/// haría vencer el límite en cada pista en Android, donde esa respuesta de
+/// plataforma no llega hasta el final.
 ///
 /// Es criterio, no medición: tres veces [audioWatchdogInterval], así que una
 /// carga sana pero lenta tiene margen de sobra, y 15 segundos de silencio ya
@@ -357,6 +363,19 @@ class RealAudioPlayback {
   /// aquí reportaría sobre una pista que ya no es la que suena -- el mismo
   /// riesgo que `setOnPlaybackFailed` introduce al darle a este aviso una
   /// consecuencia de estado real en vez de solo un toast informativo.
+  ///
+  /// El `true` que devuelve **ya no significa que los tres pasos
+  /// terminaron** (revisión de hoy): significa que `load()` y `seek()`
+  /// terminaron para esta generación y `play()` se **emitió** sobre ella --
+  /// no que el audio ya esté sonando. Es la lectura honesta que queda tras
+  /// sacar `play()` de la carrera contra [audioLoadSequenceTimeout]: ese
+  /// futuro no completa al arrancar el sonido (`AudioEngine.play`), así que
+  /// esperarlo aquí para decidir el `true`/`false` habría sido tan
+  /// incorrecto como esperarlo dentro del límite de tiempo. Quien consume
+  /// este `true` (`play()` público, para armar el vigía) solo necesita
+  /// saber que la secuencia avanzó para esta generación, no que terminó de
+  /// sonar -- el vigía es, precisamente, el mecanismo que vigila si de
+  /// verdad suena.
   Future<bool> _loadAndPlay({
     required String baseUrl,
     required String assetId,
@@ -441,6 +460,13 @@ class RealAudioPlayback {
   /// `Future.any` lo notara y pausara. Cortar aquí, en vez de solo al final,
   /// evita las dos cosas a la vez: ni el golpe corto, ni nada que pausar
   /// después.
+  ///
+  /// `play()` se emite con [_emitPlay] en vez de esperarse (revisión de
+  /// hoy): esta función completa en cuanto lo emite, sin esperar a que el
+  /// motor confirme que sonó -- esperar ese futuro aquí lo habría metido
+  /// dentro de la carrera contra [audioLoadSequenceTimeout] en
+  /// [_loadAndPlay], y ese futuro no completa al arrancar el sonido (ver
+  /// `AudioEngine.play`).
   Future<void> _runLoadSequence(
     String url,
     Duration seekTo,
@@ -454,7 +480,37 @@ class RealAudioPlayback {
     if (generation != _generation) {
       return;
     }
-    await _engine.play();
+    _emitPlay(generation);
+  }
+
+  /// Emite `play()` al motor sin esperar su terminación.
+  ///
+  /// No es un descuido: `AudioEngine.play()` devuelve un futuro que, en
+  /// `just_audio`, completa cuando la pista **termina**, se pausa o se
+  /// detiene -- no cuando arranca el sonido (docstring de `AudioEngine.play`,
+  /// confirmado contra el código de `just_audio` 0.10.6). Esperarlo aquí
+  /// habría atado la duración entera de la pista al límite de 15 s de
+  /// [_loadAndPlay] en cualquier motor donde esa respuesta tarde en llegar
+  /// (Android/ExoPlayer, medido; Windows/media_kit resuelve pronto por
+  /// casualidad de su implementación, no por contrato).
+  ///
+  /// El futuro sin esperar no queda sin vigilar: si `play()` rechaza (fallo
+  /// real de arranque, no el fin normal de la pista), se trata como
+  /// cualquier otro fallo del motor -- pero solo si [generation] sigue
+  /// siendo la vigente para entonces, por el mismo motivo que el resto de
+  /// esta clase descarta avisos de un tramo ya obsoleto (un `stop()` o
+  /// `dispose()` de por medio puede hacer rechazar un `play()` sobre un
+  /// motor ya liberado o ya reusado por otra pista, y eso no describe un
+  /// fallo de lo que suena ahora).
+  void _emitPlay(int generation) {
+    unawaited(
+      _engine.play().catchError((Object error, StackTrace stackTrace) {
+        if (generation != _generation) {
+          return;
+        }
+        _notifyPlaybackFailed();
+      }),
+    );
   }
 
   Future<String?> _requestTicketUrl({
