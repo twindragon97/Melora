@@ -407,18 +407,22 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   /// Pide a la cola que avance de índice y reproduce lo que quede como
-  /// "now playing". Si no hay siguiente y `repeat` no es `all`, se detiene.
+  /// "now playing". Si no hay siguiente (cola vacía o última pista sin
+  /// `repeat == all`), el botón no hace nada: ver [_finishWithNothingToChain].
   void next() => _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
-  /// Simétrico de [next] hacia atrás.
+  /// Simétrico de [next] hacia atrás: si no hay anterior (cola vacía o
+  /// primera pista sin `repeat == all`), tampoco hace nada.
   void previous() => _retreatQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
   /// [firedByTrackEnd] distingue "la pista terminó sola" de "el usuario
-  /// pulsó siguiente": solo en el primer caso, y solo para una pista real,
-  /// quedarse sin nada que encadenar usa [_finishWithNothingToChain] en vez
-  /// de [stop] directo (owner, Android, tras D-130/D-129): pulsar "siguiente"
-  /// explícitamente en el final de la cola sigue parando del todo, igual que
-  /// siempre.
+  /// pulsó siguiente": [_finishWithNothingToChain] solo actúa (pausar una
+  /// pista real al final natural, o parar del todo) en el primer caso. Pulsar
+  /// "siguiente" explícitamente sin que haya nada en esa dirección (owner,
+  /// 2026-10-13) deja el reproductor exactamente como estaba -- mismo
+  /// `playbackState`, misma pista, nada mandado al motor -- en vez de parar,
+  /// que era el defecto reportado (pulsar siguiente en el final de la cola
+  /// vaciaba el reproductor).
   void _advanceQueue({required bool wrapAtEnd, bool firedByTrackEnd = false}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
@@ -443,21 +447,28 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     playTrack(nextId);
   }
 
+  /// Solo la llama [previous] (nunca el final natural de una pista, que no
+  /// tiene sentido "hacia atrás"), así que quedarse sin anterior siempre deja
+  /// el reproductor como estaba -- nunca llama a [stop]. Antes de este cambio
+  /// sí lo hacía, que era el mismo defecto de [_advanceQueue] por el lado de
+  /// "anterior": pulsar el botón en la primera pista de una cola vaciaba el
+  /// reproductor en vez de no hacer nada.
   void _retreatQueue({required bool wrapAtEnd}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
     if (queueState.trackIds.isEmpty) {
-      stop();
       return;
     }
     int newIndex = queueState.currentIndex - 1;
     if (newIndex < 0) {
-      newIndex = wrapAtEnd ? queueState.trackIds.length - 1 : 0;
+      if (!wrapAtEnd) {
+        return;
+      }
+      newIndex = queueState.trackIds.length - 1;
     }
     queue.jumpTo(newIndex);
     final String? previousId = queue.nowPlayingTrackId;
     if (previousId == null) {
-      stop();
       return;
     }
     playTrack(previousId);
@@ -704,6 +715,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Qué hacer cuando [_advanceQueue] no tiene nada a lo que encadenar
   /// (D-125 sigue sin cola propia que arranque la siguiente por su cuenta).
   ///
+  /// Si [firedByTrackEnd] es `false`, es `next()` agotando la cola por una
+  /// pulsación explícita del usuario (owner, 2026-10-13): el botón se queda
+  /// inerte, sin tocar `state` ni el motor, igual que "anterior" en
+  /// [_retreatQueue]. Antes esto llamaba a [stop] y vaciaba el reproductor --
+  /// ése era el defecto reportado.
+  ///
   /// Si [firedByTrackEnd] es `true` y la pista es real (`_isRealTrack`), se
   /// queda en pantalla, pausada, en vez de desaparecer a "Nothing is playing
   /// right now" -- medido por el owner en Android: el reproductor a pantalla
@@ -711,11 +728,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// cola detrás. El camino de los mocks de M0 no cambia -- sigue yendo a
   /// [stop] tal cual, porque ese comportamiento ya tiene pruebas y pantallas
   /// que dependen de él, y el defecto medido era solo sobre pista real.
-  /// Tampoco cambia si [firedByTrackEnd] es `false`: eso es `next()`/
-  /// `previous()` agotando la cola por una acción explícita del usuario, que
-  /// sigue siendo "parar", no "pausar".
   void _finishWithNothingToChain({required bool firedByTrackEnd}) {
-    if (firedByTrackEnd && _isRealTrack) {
+    if (!firedByTrackEnd) {
+      return;
+    }
+    if (_isRealTrack) {
       _pauseAtNaturalEnd();
       return;
     }

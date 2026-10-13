@@ -563,18 +563,19 @@ void main() {
       expect(fakeRealAudio.calls, contains('resume'));
     });
 
-    test('next() explícito con la cola agotada sigue parando del todo '
-        '(D-125): no todos los "sin siguiente" pasan a pausado, solo el '
-        'final que llega solo', () {
+    test('next() explícito con la cola agotada no hace nada (owner, '
+        '2026-10-13): sigue sonando la misma pista, nada se manda al motor '
+        '-- antes esto paraba del todo y vaciaba el reproductor', () {
       queue().setQueue(<String>[realTrack.id]);
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+      final PlaybackSessionState before = state();
 
       controller().next();
 
-      expect(state().playbackState, PlaybackState.idle);
-      expect(state().currentTrackId, isNull);
-      expect(fakeRealAudio.calls, contains('stop'));
+      expect(state(), before);
+      expect(fakeRealAudio.calls, isEmpty);
     });
 
     test('RepeatMode.one: el final real repite la misma pista', () {
@@ -745,6 +746,93 @@ void main() {
       controller().previous();
 
       expect(fakeRealAudio.calls, isEmpty);
+    });
+  });
+
+  // Owner, 2026-10-13: "siguiente"/"anterior" se siguen mostrando pero no
+  // hacen nada si no hay pista en esa dirección -- cola vacía, última pista
+  // (siguiente) o primera pista (anterior), salvo con `RepeatMode.all`, que
+  // sigue dando la vuelta.
+  group('siguiente/anterior sin pista en esa dirección no hacen nada', () {
+    test('next() con la cola vacía no cambia el estado ni toca el motor', () {
+      controller().playTrack('track-back-in-black');
+      final PlaybackSessionState before = state();
+
+      controller().next();
+
+      expect(state(), before);
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+
+    test('previous() con la cola vacía no cambia el estado ni toca el '
+        'motor', () {
+      controller().playTrack('track-back-in-black');
+      final PlaybackSessionState before = state();
+
+      controller().previous();
+
+      expect(state(), before);
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+
+    test('previous() en la primera pista de una cola, sin repetir-todo, no '
+        'hace nada', () {
+      queue().setQueue(<String>[
+        'track-back-in-black',
+        'track-thunder',
+      ], startIndex: 0);
+      controller().playTrack('track-back-in-black');
+      final PlaybackSessionState before = state();
+
+      controller().previous();
+
+      expect(state(), before);
+      expect(container.read(queueControllerProvider).currentIndex, 0);
+    });
+
+    test('next() en la última pista de una cola, sin repetir-todo, no hace '
+        'nada', () {
+      queue().setQueue(<String>[
+        'track-back-in-black',
+        'track-thunder',
+      ], startIndex: 1);
+      controller().playTrack('track-thunder');
+      final PlaybackSessionState before = state();
+
+      controller().next();
+
+      expect(state(), before);
+      expect(container.read(queueControllerProvider).currentIndex, 1);
+    });
+
+    test('next() en la última pista, con RepeatMode.all, da la vuelta a la '
+        'primera', () {
+      controller().cycleRepeat(); // off -> all
+      queue().setQueue(<String>[
+        'track-back-in-black',
+        'track-thunder',
+      ], startIndex: 1);
+      controller().playTrack('track-thunder');
+
+      controller().next();
+
+      expect(state().currentTrackId, 'track-back-in-black');
+      expect(container.read(queueControllerProvider).currentIndex, 0);
+    });
+
+    test('previous() en la primera pista, con RepeatMode.all, da la vuelta '
+        'a la última', () {
+      controller().cycleRepeat(); // off -> all
+      queue().setQueue(<String>[
+        'track-back-in-black',
+        'track-thunder',
+      ], startIndex: 0);
+      controller().playTrack('track-back-in-black');
+
+      controller().previous();
+
+      expect(state().currentTrackId, 'track-thunder');
+      expect(container.read(queueControllerProvider).currentIndex, 1);
     });
   });
 
