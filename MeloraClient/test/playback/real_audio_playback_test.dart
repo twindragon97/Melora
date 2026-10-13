@@ -608,6 +608,70 @@ void main() {
     });
   });
 
+  group('stop (M18 bugfix: callar el motor al avanzar/retroceder la cola)', () {
+    test(
+      'parar sin haber reproducido nada no lanza ni toca el motor',
+      () async {
+        await expectLater(playback.stop(), completes);
+        expect(engine.calls, isEmpty);
+      },
+    );
+
+    test('para: pausa el motor y olvida la pista cargada', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await playback.stop();
+
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'pause',
+      ]);
+      expect(playback.hasLoadedTrack, isFalse);
+      expect(playback.loadedAssetId, isNull);
+    });
+
+    test('tras parar, pausar/reanudar/buscar vuelven a ser no-op', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      await playback.stop();
+      engine.calls.clear();
+
+      await playback.pause();
+      await playback.resume();
+      await playback.seek(const Duration(seconds: 5));
+
+      expect(engine.calls, isEmpty);
+    });
+
+    test('tras parar, el vigía ya programado no reintenta', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await playback.stop();
+      // Si quedó un tick del vigía pendiente, "pasarlo" tras parar no debe
+      // pedir un ticket nuevo ni avisar de fallo -- misma mecánica que
+      // `dispose`: incrementar la generación invalida el tramo anterior.
+      await scheduler.elapse();
+
+      expect(tickets.requestedAssetIds, <String>['asset-1']);
+      expect(failedCalls, 0);
+    });
+
+    test('hasLoadedTrack/loadedAssetId reflejan la pista cargada', () async {
+      expect(playback.hasLoadedTrack, isFalse);
+      expect(playback.loadedAssetId, isNull);
+
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(playback.hasLoadedTrack, isTrue);
+      expect(playback.loadedAssetId, 'asset-1');
+    });
+  });
+
   group('fin de pista real (D-126: el motor lo señala, no la posición)', () {
     test(
       'propaga el final al callback registrado con setOnTrackEnded',

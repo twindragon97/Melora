@@ -221,6 +221,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// de posición es continuo en vez de cortarse cada segundo.
   int _generation = 0;
 
+  /// Si alguna vez se ha empezado a reproducir una pista real en esta
+  /// sesión del controlador.
+  ///
+  /// Sirve solo para decidir si es seguro tocar `realAudioPlaybackProvider`
+  /// -- la primera lectura construye `JustAudioEngine` (M17 P7), que en
+  /// pruebas que no sustituyen ese provider revienta por depender de un
+  /// `MethodChannel` real. **No** es la autoridad sobre si hay audio real
+  /// cargado ahora mismo -- esa es `RealAudioPlayback.hasLoadedTrack`
+  /// (ver [_isRealTrack]), consultada solo cuando esta bandera ya dice que
+  /// tocar el provider es seguro. Una vez en `true` se queda así: el
+  /// provider, construido una vez, se puede volver a leer sin riesgo.
+  bool _everTouchedRealAudio = false;
+
   @override
   PlaybackSessionState build() => const PlaybackSessionState.initial();
 
@@ -266,13 +279,29 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       playingFromRouteTarget: fromRouteTarget ?? state.playingFromRouteTarget,
     );
 
-    if (track?.assetId != null) {
+    final String? newAssetId = track?.assetId;
+
+    // Si el motor sigue teniendo cargada una pista real que ya no es la que
+    // empieza a sonar ahora, hay que callarlo: ni `next()` ni `previous()`
+    // le piden que cargue la pista siguiente (D-125), así que nada más
+    // vuelve a tener autoridad para pararlo si no se hace aquí -- ése era
+    // el defecto confirmado (audio viejo sonando para siempre tras
+    // "siguiente"). Preguntar primero `_everTouchedRealAudio` evita tocar
+    // `realAudioPlaybackProvider` cuando nunca ha hecho falta.
+    if (_everTouchedRealAudio &&
+        _realAudioPlayback.loadedAssetId != null &&
+        _realAudioPlayback.loadedAssetId != newAssetId) {
+      unawaited(_realAudioPlayback.stop());
+    }
+
+    if (newAssetId != null) {
       // Solo se toca `realAudioPlaybackProvider` para una pista real: igual
       // que `togglePlayPause`/`seek`, no hace falta construir el motor para
       // una pista del catálogo simulado de M0 (y en pruebas que no
       // sustituyen ese provider, construirlo sin querer revienta por
       // depender de un `MethodChannel` real). El final de verdad lo señala
       // el motor (D-126) -- ver `_handleRealTrackEnded`.
+      _everTouchedRealAudio = true;
       _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
     }
 
@@ -425,6 +454,9 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
 
   void stop() {
     _generation++;
+    if (_isRealTrack) {
+      unawaited(_realAudioPlayback.stop());
+    }
     state = PlaybackSessionState(
       currentTrackId: null,
       track: null,
@@ -440,10 +472,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     );
   }
 
-  /// Si la pista en curso es real (tiene asset de verdad en el servidor,
-  /// `ADR-0011` §7.1) y no un mock del catálogo simulado de M0 -- ver
-  /// `PlaybackSessionState.track`.
-  bool get _isRealTrack => state.track?.assetId != null;
+  /// Si hay audio real cargado en el motor ahora mismo (`ADR-0011` §7.1).
+  ///
+  /// Pregunta a `RealAudioPlayback.hasLoadedTrack` -- la autoridad real --
+  /// en vez de a `PlaybackSessionState.track`: ese campo es opcional por
+  /// diseño (`null` significa "quien llamó a `playTrack` no la tenía a
+  /// mano", no "no hay audio real"), y usarlo aquí fue el defecto
+  /// confirmado que dejaba el motor sonando después de "siguiente"/
+  /// "anterior" sin que `togglePlayPause` pudiera ya callarlo. El `&&`
+  /// evita tocar `realAudioPlaybackProvider` cuando nunca se ha reproducido
+  /// una pista real en esta sesión (necesario para no construir el motor en
+  /// pruebas que no sustituyen ese provider).
+  bool get _isRealTrack =>
+      _everTouchedRealAudio && _realAudioPlayback.hasLoadedTrack;
 
   RealAudioPlayback get _realAudioPlayback =>
       ref.read(realAudioPlaybackProvider);

@@ -39,6 +39,13 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
   final List<String> calls = <String>[];
   Duration enginePosition = Duration.zero;
 
+  /// Lo que este doble "tiene cargado", igual que `_assetId` en el motor de
+  /// verdad: lo fija [play] y lo que lo simula ([loadTrack]), lo borra
+  /// [stop]. [hasLoadedTrack]/[loadedAssetId] leen de aquí -- son la
+  /// autoridad que `PlaybackController._isRealTrack` consulta desde M18 P2
+  /// bugfix, no `PlaybackSessionState.track`.
+  String? _loadedAssetId;
+
   /// Callback que `PlaybackController.build()` registró con
   /// [setOnTrackEnded]. El test lo dispara con [completeTrack] para simular
   /// que el motor de verdad terminó la pista (D-126).
@@ -54,12 +61,27 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
     _onTrackEnded?.call();
   }
 
+  /// Simula, sin pasar por [play] (que en producción llama `detail_scaffold`,
+  /// no `PlaybackController`), que el motor ya tiene cargada [assetId] --
+  /// equivalente a que alguien ya pulsó play sobre esa pista antes de que el
+  /// test ejercite el controlador.
+  void loadTrack(String assetId) {
+    _loadedAssetId = assetId;
+  }
+
   @override
   Duration get position => enginePosition;
 
   @override
+  bool get hasLoadedTrack => _loadedAssetId != null;
+
+  @override
+  String? get loadedAssetId => _loadedAssetId;
+
+  @override
   Future<void> play({required String baseUrl, required String assetId}) async {
     calls.add('play:$assetId');
+    _loadedAssetId = assetId;
   }
 
   @override
@@ -75,6 +97,12 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
   @override
   Future<void> seek(Duration position) async {
     calls.add('seek:${position.inMilliseconds}');
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    _loadedAssetId = null;
   }
 
   @override
@@ -407,6 +435,11 @@ void main() {
     test('pista real: la posición que publica el tick es la del motor, no la '
         'del reloj simulado', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      // Simula que `detail_scaffold` ya pidió al motor que la cargara (en
+      // producción, `.play()` deja `_assetId` puesto de forma síncrona
+      // antes de que este test pudiera observar nada): `_isRealTrack` ahora
+      // pregunta al motor, no a `state.track`.
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       // Si el tick sumara el intervalo como el reloj simulado, la
       // posición pasaría a 1s. El motor dice otra cosa (42s): solo se
@@ -429,6 +462,7 @@ void main() {
 
     test('togglePlayPause con pista real pausa y reanuda el motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       controller().togglePlayPause(); // playing -> paused
       expect(fakeRealAudio.calls, <String>['pause']);
@@ -448,6 +482,7 @@ void main() {
 
     test('seek con pista real pide el salto al motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       controller().seek(const Duration(seconds: 30));
 
@@ -458,6 +493,7 @@ void main() {
     test('seek con pista real sigue recortando a la duración antes de pedirlo '
         'al motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       controller().seek(const Duration(minutes: 10));
 
@@ -479,6 +515,7 @@ void main() {
     test('pista real: aunque la posición del motor alcance o supere la '
         'duración del catálogo, el tick no la da por terminada (D-126)', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       fakeRealAudio.enginePosition =
           realTrack.duration + const Duration(seconds: 5);
@@ -509,6 +546,7 @@ void main() {
     test('repeat off, sin siguiente en la cola: el final real para la '
         'reproducción, igual que el final simulado', () {
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       fakeRealAudio.completeTrack();
 
@@ -520,6 +558,7 @@ void main() {
       controller().cycleRepeat(); // off -> all
       controller().cycleRepeat(); // all -> one
       controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
 
       fakeRealAudio.completeTrack();
 
@@ -567,6 +606,121 @@ void main() {
       expect(state().currentTrackId, 'track-back-in-black');
       expect(state().playbackState, PlaybackState.playing);
       expect(state().position, const Duration(seconds: 1));
+    });
+  });
+
+  // Defecto confirmado (M18 bugfix): pulsar "siguiente"/"anterior" con una
+  // pista real sonando dejaba el audio viejo sonando para siempre -- ni
+  // `stop()` ni `playTrack` llamaban nunca al motor, y `_isRealTrack`
+  // preguntaba a `state.track` (que ya apuntaba a la pista nueva) en vez de
+  // al motor, así que `togglePlayPause` tampoco podía ya callarlo.
+  group('callar el motor al avanzar/retroceder la cola', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+    const Track realTrack2 = Track(
+      id: 'server-track-real-asset-2',
+      title: 'Real Asset Song 2',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset-2',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-2',
+    );
+
+    test('next() con pista real sonando calla el motor', () {
+      queue().setQueue(<String>[realTrack.id, 'track-thunder'], startIndex: 0);
+      controller().playTrack(realTrack.id, track: realTrack);
+      // Simula que `detail_scaffold` ya pidió al motor que la cargara.
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().next();
+
+      expect(fakeRealAudio.calls, contains('stop'));
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+      expect(state().currentTrackId, 'track-thunder');
+    });
+
+    test('previous() con pista real sonando también calla el motor', () {
+      queue().setQueue(<String>['track-thunder', realTrack.id], startIndex: 1);
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().previous();
+
+      expect(fakeRealAudio.calls, contains('stop'));
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+      expect(state().currentTrackId, 'track-thunder');
+    });
+
+    test('tras next(), togglePlayPause sigue llegando al motor si vuelve a '
+        'sonar una pista real (el motor no se queda sordo para siempre)', () {
+      queue().setQueue(<String>[realTrack.id, 'track-thunder'], startIndex: 0);
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().next(); // calla el motor (defecto confirmado)
+
+      // El usuario vuelve a pulsar play sobre otra pista real:
+      // `detail_scaffold` llamaría aquí a `realAudioPlaybackProvider.play`.
+      controller().playTrack(realTrack2.id, track: realTrack2);
+      fakeRealAudio.loadTrack(realTrack2.assetId!);
+
+      controller().togglePlayPause(); // playing -> paused
+
+      expect(fakeRealAudio.calls, contains('pause'));
+    });
+
+    test('_isRealTrack pregunta al motor, no a `state.track`: togglePlayPause '
+        'alcanza al motor aunque el campo de conveniencia ya esté a null', () {
+      // `_everTouchedRealAudio` queda en `true` desde esta llamada.
+      controller().playTrack(realTrack.id, track: realTrack);
+      // Pasa a una pista mock: `state.track` queda a null (el campo de
+      // conveniencia), igual que tras `next()`/`previous()`.
+      controller().playTrack('track-back-in-black');
+      // El motor, por la razón que sea, sigue teniendo algo cargado --
+      // exactamente la divergencia que antes dejaba a `togglePlayPause`
+      // sordo porque preguntaba a `state.track` en vez de al motor.
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().togglePlayPause();
+
+      expect(fakeRealAudio.calls, contains('pause'));
+    });
+
+    test('next()/togglePlayPause/seek con solo pistas mock nunca piden nada al '
+        'motor (nunca se tocó audio real en la sesión)', () {
+      queue().setQueue(<String>[
+        'track-back-in-black',
+        'track-thunder',
+      ], startIndex: 0);
+      controller().playTrack('track-back-in-black');
+
+      controller().next();
+      controller().togglePlayPause();
+      controller().togglePlayPause();
+      controller().seek(const Duration(seconds: 5));
+      controller().previous();
+
+      expect(fakeRealAudio.calls, isEmpty);
     });
   });
 }

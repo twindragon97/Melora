@@ -124,6 +124,22 @@ class RealAudioPlayback {
   /// cuando no hay nada que pausar, reanudar o reposicionar.
   bool get _hasLoadedTrack => !_disposed && _assetId != null;
 
+  /// Si hay una pista real cargada en el motor ahora mismo.
+  ///
+  /// Es la autoridad para "hay audio real sonando o pausado" -- a
+  /// diferencia de `PlaybackSessionState.track`, que es opcional por diseño
+  /// (quien llama a `playTrack` puede no tenerla a mano) y por eso no sirve
+  /// para esta pregunta: un `track == null` ahí significa "quien llamó no
+  /// la pasó", no "no hay audio real". `PlaybackController` debe consultar
+  /// esto, no ese campo (defecto confirmado: "siguiente"/"anterior" dejaban
+  /// el motor sonando porque preguntaban al campo equivocado).
+  bool get hasLoadedTrack => _hasLoadedTrack;
+
+  /// El asset cargado ahora mismo, o `null` si no hay nada cargado o ya se
+  /// liberó. Permite a quien llama comparar "lo que suena" con "lo que el
+  /// motor tiene cargado" sin duplicar el campo `_assetId` de esta clase.
+  String? get loadedAssetId => _hasLoadedTrack ? _assetId : null;
+
   /// Libera el motor antes de que el proceso termine.
   ///
   /// Hace falta engancharlo al cierre de la ventana (`AppLifecycleListener`
@@ -235,6 +251,35 @@ class RealAudioPlayback {
   /// Posición actual del motor, de lectura síncrona. `Duration.zero` si
   /// nunca se cargó nada o ya se liberó.
   Duration get position => _hasLoadedTrack ? _engine.position : Duration.zero;
+
+  /// Calla el motor y olvida la pista cargada. No-op si nunca se llamó a
+  /// [play] o si ya se liberó.
+  ///
+  /// Hace falta porque `PlaybackController` puede dejar de mostrar una
+  /// pista real como "now playing" (al avanzar o retroceder en la cola,
+  /// D-125: ninguna de las dos pide al motor que cargue la siguiente) sin
+  /// que nada más vuelva a tener autoridad para pararla -- antes de esto,
+  /// esa pista seguía sonando para siempre, porque ni `AudioEngine` ni esta
+  /// clase tenían un método que la callara, y `togglePlayPause` ya creía
+  /// (mirando el campo equivocado) que no había nada real que pausar.
+  ///
+  /// Pausa en vez de pedirle al motor una parada propia: `AudioEngine` no
+  /// expone ninguna (ver el docstring de la clase), y pausar + olvidar
+  /// `_assetId` basta para que [hasLoadedTrack] vuelva a ser `false` y
+  /// [pause]/[resume]/[seek] vuelvan a ser no-op, que es todo lo que un
+  /// "detenido" necesita significar aquí. Invalida el vigía igual que
+  /// [dispose], incrementando `_generation` -- un tick ya programado para
+  /// este tramo no debe reintentar una pista que ya se calló a propósito.
+  Future<void> stop() async {
+    if (!_hasLoadedTrack) {
+      return;
+    }
+    _generation++;
+    _watchdogScheduled = false;
+    _assetId = null;
+    _baseUrl = null;
+    await _engine.pause();
+  }
 
   /// Registra [onTrackEnded]: se llama cuando el motor termina de verdad la
   /// pista cargada (D-126). Lo fija `PlaybackController` para disparar su
