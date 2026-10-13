@@ -1527,3 +1527,55 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
   el fichero de avisos no existe. **Bloquea distribuir, no desarrollar.**
 - **Sin dispositivo Android físico y sin modo release** (ADR-0018 §7).
 - La pool sigue **sin recoger basura**, de M13.
+
+## Pendiente operativo, no de ningún milestone: el arranque en frío del `api` (2026-10-13)
+
+El owner vio errores al arrancar Docker y preguntó si eran peligrosos.
+**No lo son**, y conviene que quede dicho por qué, con lo medido:
+
+```
+api  ERROR Fallo inesperado en la fase de preparación; no se abre el puerto
+     asyncpg.exceptions.CannotConnectNowError: the database system is starting up
+api  ERROR (lo mismo, 2 s después)
+     ...is not yet accepting connections
+postgres FATAL: the database system is starting up        (pids 30-33)
+```
+
+Medido después: `api` con **2 reinicios**, política `unless-stopped`, y al
+tercer intento `Application startup complete` + `Uvicorn running`. O sea que
+**falló cerrado**: se negó a abrir el puerto con la base a medias, murió y
+volvió. Es exactamente lo que ADR-0010 §3.3.4 diseñó —durante la fase de
+preparación no hay socket— así que el sistema se comportó bien.
+
+**Dos cosas que sí merecen arreglo, y ninguna urge:**
+
+1. **El mensaje miente y eso costó preocupación.** Dice «Fallo
+   **inesperado**» para una condición **enteramente esperada** en un arranque
+   en frío. `CannotConnectNowError` es transitoria por definición: merece
+   `WARNING` y un texto que diga que se reintenta, no un `ERROR` con traza que
+   parece una avería. Es el mismo patrón que este proyecto lleva persiguiendo
+   —texto que afirma algo que no es— sólo que esta vez en un log.
+2. **`depends_on: condition: service_healthy` no lo evita, y hay un motivo.**
+   `api` sí declara esa condición sobre `postgres`. Pero esa condición es
+   orquestación de `compose up`: cuando el demonio de Docker (o la máquina) se
+   reinicia, los contenedores vuelven por su **política de reinicio**, y ahí
+   las condiciones de `depends_on` no se reevalúan. Así que en cada arranque en
+   frío de la máquina el `api` va a quemar dos reinicios. Hoy lo salva
+   `unless-stopped`; conviene saber que lo que sostiene el orden es la política
+   de reinicio y no la dependencia declarada.
+
+**Lo que NO hay que hacer:** subir el `start_period` o meter un `sleep` para
+que no se vea. El fallo cerrado es la propiedad valiosa; lo que está mal es
+cómo se **cuenta**.
+
+### Lo que son los otros ERROR del log de PostgreSQL, para que no asusten
+
+El log lleva decenas de `ERROR: permission denied for table ...`,
+`duplicate key value violates ...`, `division by zero` y
+`audit_event es append-only ...`, todos del 2026-10-12 entre las 13:41 y las
+13:43. **Son la batería de pruebas haciendo su trabajo**: esas pruebas
+comprueban precisamente que un rol no puede escribir donde no debe, que un
+`CHECK` rechaza un valor y que la auditoría es de sólo añadir. PostgreSQL
+registra como `ERROR` cada sentencia que rechaza, así que una batería que
+prueba restricciones **tiene** que dejar ese rastro. Si algún día desaparece,
+el sospechoso es que las pruebas dejaron de ejercitarlas.
