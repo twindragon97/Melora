@@ -2867,3 +2867,33 @@ suposiciones.
 borra el reproductor y el Play grande que no suena en un mismo paquete,
 recomendando arreglarlos juntos. El owner separó bien: de los tres, sólo uno era
 un defecto para él.
+
+### D-136 · La cola del móvil descarta en silencio las pistas que el catálogo simulado no conoce (2026-10-13, abierta)
+
+**Hallazgo colateral** de un agente, no pedido, y cambia el valor de media pieza.
+
+`CatalogController.buildTrackListItems` —que la pantalla de cola del móvil usa
+vía `_upNextItems`— **descarta en silencio** (`continue`) cualquier `trackId`
+que no esté en el catálogo **simulado** de M0. Consecuencia: **una pista real
+metida en la cola desde un álbum del servidor nunca aparece como fila en «Next
+up» del móvil**. No es que no suene: es que **no se puede ni tocar**.
+
+`desktop_queue_panel.dart` **no** tiene ese problema: no filtra, pinta la fila
+con `track: null` y cae al respaldo.
+
+**Por qué importa ahora.** El 2026-10-13 se arregló que tocar una fila de la
+cola arranque el audio, en las dos plataformas. En escritorio eso es
+alcanzable; **en el móvil, hoy, no**, porque la fila no existe. El arreglo es
+correcto y necesario, pero su mitad móvil **está latente hasta que se resuelva
+esto**.
+
+**Y es el mismo patrón que D-130**, que costó encontrar: una pantalla que
+resuelve pistas contra el catálogo simulado y se queda muda ante las del
+servidor. La diferencia es que D-130 pintaba un estado vacío y esto **no pinta
+nada**, que es más difícil de ver.
+
+**Qué falta decidir:** si `buildTrackListItems` debe aceptar pistas que no estén
+en el catálogo simulado —construyendo la fila con lo que la cola ya sabe, que
+desde hoy incluye la `Track` entera— o si la cola del móvil debe dejar de pasar
+por ese constructor. Lo segundo se parece a lo que ya se hizo en las pantallas
+de D-130.
