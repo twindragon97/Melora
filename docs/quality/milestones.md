@@ -1730,6 +1730,50 @@ Ninguno es grave. Por orden de valor:
    servidor hostil, y el servidor sano ya rechaza en la publicación una
    duración fuera de tolerancia. Remedio de una línea.
 
+### Segunda prueba del owner, 2026-10-13 tarde: 6 de 7
+
+Tras los arreglos de la revisión y los dos cambios de producto que pidió, el
+owner volvió a probar en **Windows y Android**:
+
+| # | comprobación | resultado |
+|---|---|---|
+| 1 | «siguiente» sin nada siguiente no borra el reproductor | **bien** |
+| 2 | «anterior» igual | **bien** |
+| 3 | reproductor a pantalla completa con pista real (Android) | **bien** |
+| 4 | final de pista: se queda en pantalla, sin golpe de audio | **bien** |
+| 5 | «repetir una» | **bien** |
+| 6 | Play grande del álbum → «siguiente» | **falla el Play grande** |
+| 7 | cerrar sesión mientras suena: la música se calla | **bien** |
+
+**El 6 no es un fallo de los arreglos**, es el hueco que yo venía listando como
+«conocido» — y la captura del owner demuestra que lo estaba contando mal: el
+botón **parece** funcionar (pasa a pausa, el panel lateral carga la pista con su
+duración) y el reloj se queda en **0:00**. Eso no es «un botón que no hace
+nada»: es **la app diciendo que suena sin sonar**, la misma mentira que M18 vino
+a cerrar.
+
+**Y al medirlo no era un sitio, eran cuatro.** De los cinco caminos que cambian
+de canción, **sólo uno arranca el audio**:
+
+| camino | ¿arranca audio? |
+|---|---|
+| tocar una fila (`detail_scaffold.dart:695`) | **sí** |
+| Play grande del álbum (`detail_scaffold.dart:645`) | no |
+| siguiente/anterior (`_advanceQueue`/`_retreatQueue` → `playTrack`) | no |
+| tocar en la cola (`queue_screen.dart:172`, `desktop_queue_panel.dart:182`) | no |
+| historial de la home de escritorio (`desktop_home_screen.dart:254`) | no |
+
+**Consecuencia para la prueba:** el punto 6 tenía dos mitades y la primera
+bloqueó la segunda, así que **«siguiente» dentro de una cola sigue sin
+verificar** — no está probado ni bien ni mal.
+
+**El obstáculo que explica por qué no era un arreglo de una línea:** la cola
+guarda **sólo identificadores** (`queue_controller.dart:33`) y **no existe** forma
+de resolver una pista **del servidor** por identificador — el único buscador es
+el del catálogo simulado de M0. Sin eso, `next()` no puede saber qué fichero
+pedir. El owner eligió arreglar los cinco, y se está haciendo en dos piezas: el
+mecanismo primero.
+
 ### Fuera de M18, por decisión explícita
 
 - **Encadenar la cola** (D-125): al terminar una pista la reproducción para.
