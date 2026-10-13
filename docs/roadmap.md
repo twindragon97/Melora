@@ -72,3 +72,12 @@ Wire media playback, queue and other approved capabilities from discovery.
 ## Phase 9 — Production hardening
 
 Observability, backup/migrations, deployment, reverse proxy docs, security, rate limits, recovery, performance and end-to-end tests.
+
+## Mejoras pendientes
+
+Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de
+casos hoy inalcanzables y preguntas de producto sin contestar— vive en
+[`docs/improvements.md`](improvements.md), abierto el 2026-10-13 al cerrar M18.
+
+No es un milestone: es la lista de la que se saca trabajo cuando toque, con el
+análisis ya hecho y las prioridades razonadas.
