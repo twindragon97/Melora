@@ -40,3 +40,40 @@ final Provider<RealAudioPlayback> realAudioPlaybackProvider =
             ),
       );
     });
+
+/// Pide el ticket de [assetId] sobre el servidor de la sesión activa y lo
+/// reproduce.
+///
+/// Único sitio que junta las dos cosas que hacen falta para arrancar audio
+/// real -- el `assetId` y el `baseUrl` de la sesión -- y que antes solo
+/// resolvía `_playRealAudioIfAvailable` (`detail_scaffold.dart`). El
+/// reintento tras un fallo (`PlaybackController.togglePlayPause` en
+/// `PlaybackState.error`) necesita exactamente la misma guarda, así que
+/// vive aquí en vez de copiarse: cualquier otro disparador futuro (el Play
+/// grande de álbum, encadenar la cola -- D-125, ninguno de los dos es este
+/// encargo) tiene ya un sitio al que llamar en vez de otra copia.
+///
+/// Toma [readBaseUrl] y [readPlayer] en vez de un `Ref` directamente: `Ref`
+/// (controladores) y `WidgetRef` (widgets) declaran `read` con la misma
+/// firma, pero no comparten una superclase pública con la que tipar un
+/// parámetro único -- `ProviderListenable`, el tipo que haría falta para un
+/// lector genérico, tampoco lo exporta `flutter_riverpod` en esta versión.
+/// Recibir dos funciones en vez de un `Ref` es lo que deja que
+/// `detail_scaffold.dart` (que solo tiene `WidgetRef`) y
+/// `PlaybackController` (que solo tiene `Ref`) llamen a la misma guarda sin
+/// copiarla.
+///
+/// No-op si no hay servidor conectado (sin `baseUrl` no hay a quién
+/// pedirle el ticket) -- mismo criterio que ya aplicaba
+/// `_playRealAudioIfAvailable`.
+Future<void> playRealAudioForAsset({
+  required String? Function() readBaseUrl,
+  required RealAudioPlayback Function() readPlayer,
+  required String assetId,
+}) async {
+  final String? baseUrl = readBaseUrl();
+  if (baseUrl == null) {
+    return;
+  }
+  await readPlayer().play(baseUrl: baseUrl, assetId: assetId);
+}

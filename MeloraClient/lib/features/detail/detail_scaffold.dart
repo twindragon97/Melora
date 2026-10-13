@@ -748,19 +748,21 @@ void handleTrackAction(
 ///
 /// Las pistas del catálogo simulado de M0 nunca llevan `assetId`: ahí no
 /// hay bytes a los que apuntar, y la UI ya queda satisfecha con el estado
-/// simulado de `PlaybackController`, que no cambia por esto. Tampoco se
-/// toca si no hay sesión con servidor -- sin `baseUrl` no hay a quién
-/// pedirle el ticket.
+/// simulado de `PlaybackController`, que no cambia por esto. La guarda de
+/// `baseUrl` (sin sesión con servidor no hay a quién pedirle el ticket) vive
+/// en `playRealAudioForAsset` (`state/real_audio_playback_provider.dart`),
+/// compartida con el reintento de `PlaybackController.togglePlayPause` tras
+/// un fallo -- no se duplica aquí.
 void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
   final String? assetId = item.track.assetId;
   if (assetId == null) {
     return;
   }
-  final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-  if (baseUrl == null) {
-    return;
-  }
-  ref.read(realAudioPlaybackProvider).play(baseUrl: baseUrl, assetId: assetId);
+  playRealAudioForAsset(
+    readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
+    readPlayer: () => ref.read(realAudioPlaybackProvider),
+    assetId: assetId,
+  );
 }
 
 /// Identificar primero, y preguntar si Melora duda (M12).

@@ -4,11 +4,13 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/playback/real_audio_playback.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
+import 'package:melora_client/state/session_controller.dart';
 
 /// Planificador manual: en vez de un `Timer` real, guarda el callback y
 /// deja que el test decida cuándo "pasa" cada segundo simulado.
@@ -131,6 +133,29 @@ class _FakeRealAudioPlayback implements RealAudioPlayback {
   }
 }
 
+/// Una sesión con servidor conectado, mismo patrón que
+/// `needs_pick_controller_test.dart` -- el reintento tras un fallo
+/// (`togglePlayPause` en `PlaybackState.error`) necesita `baseUrl`, y
+/// sustituir `SessionController` entero evita construir el de verdad (que
+/// monta un `Dio` y un interceptor reales, innecesario aquí).
+class _SessionWithServer extends SessionController {
+  @override
+  SessionState build() {
+    return const SessionState.initial().copyWith(
+      server: const ServerInfo(
+        serverName: 'Melora',
+        url: 'http://melora.test',
+        productId: 'melora',
+        apiVersion: 'v1',
+        minimumClientVersion: '1.0.0',
+        authenticationRequired: true,
+        serverVersion: '1.4.0',
+        serverFeatures: <String>[],
+      ),
+    );
+  }
+}
+
 void main() {
   late ProviderContainer container;
   late _ManualScheduler scheduler;
@@ -143,6 +168,7 @@ void main() {
       overrides: [
         playbackSchedulerProvider.overrideWithValue(scheduler.schedule),
         realAudioPlaybackProvider.overrideWithValue(fakeRealAudio),
+        sessionControllerProvider.overrideWith(_SessionWithServer.new),
       ],
     );
     addTearDown(container.dispose);
@@ -874,8 +900,14 @@ void main() {
       expect(fakeRealAudio.calls, isEmpty);
     });
 
-    test('togglePlayPause en error no manda nada al motor ni arranca el '
-        'reloj simulado para una pista que sí tiene assetId', () {
+    // Owner, M19: un botón sin respuesta en `error` no tiene más salida que
+    // elegir otra pista en una lista -- en el mini-player móvil, cuyo único
+    // control de transporte es este botón, y en el "Resume" de la home de
+    // escritorio, eso deja un botón muerto sin explicación. Pulsar play en
+    // `error` ahora pide una carga nueva (mismo camino que la primera vez,
+    // `playRealAudioForAsset`), en vez de no hacer nada.
+    test('togglePlayPause en error pide una carga nueva al motor para la '
+        'misma pista y vuelve a "playing" en lo que la carga resuelve', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
       fakeRealAudio.failPlayback();
@@ -883,8 +915,48 @@ void main() {
 
       controller().togglePlayPause();
 
-      expect(fakeRealAudio.calls, isEmpty);
+      expect(fakeRealAudio.calls, <String>['play:${realTrack.assetId}']);
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, realTrack.id);
+      expect(state().position, Duration.zero);
+    });
+
+    test('si el reintento también falla, el estado vuelve a "error" sin '
+        'mentir', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.failPlayback();
+
+      controller().togglePlayPause();
+      expect(state().playbackState, PlaybackState.playing);
+
+      fakeRealAudio.failPlayback();
+
       expect(state().playbackState, PlaybackState.error);
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+    });
+
+    test('cinco reintentos seguidos, los cinco fallando, dejan el estado en '
+        '"error" sin acumular reintentos ni dejar el reloj simulado '
+        'avanzando', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.failPlayback();
+
+      for (int i = 0; i < 5; i++) {
+        controller().togglePlayPause();
+        fakeRealAudio.failPlayback();
+      }
+
+      expect(state().playbackState, PlaybackState.error);
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        hasLength(5),
+      );
+      // Ningún tick simulado quedó vivo entre reintentos: si lo hubiera,
+      // esto haría avanzar `position` por encima de cero.
+      scheduler.elapse();
+      expect(state().position, Duration.zero);
     });
 
     test('un fallo que llega tarde, después de cambiar a una pista mock, '

@@ -37,6 +37,7 @@ import '../playback/real_audio_playback.dart';
 import 'catalog_controller.dart';
 import 'queue_controller.dart';
 import 'real_audio_playback_provider.dart';
+import 'session_controller.dart';
 
 /// Modo de repetición del reproductor.
 enum RepeatMode { off, all, one }
@@ -349,12 +350,32 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     if (state.playbackState == PlaybackState.error) {
       // El motor ya olvidó la pista (`_handleRealPlaybackFailed` llamó a
-      // `stop()`): no hay nada que reanudar. Dejar caer esto en la rama de
-      // abajo arrancaría el reloj simulado de M0 para una pista que sí
-      // tiene `assetId` -- la misma mentira que este arreglo cierra, solo
-      // que con el reloj avanzando en vez de clavado. La salida del
-      // usuario es elegir otra pista (lista, cola, siguiente/anterior),
-      // no este botón.
+      // `stop()`): no hay nada que reanudar con `resume()`. Pulsar play
+      // aquí reintenta la carga desde cero -- mismo camino que la primera
+      // vez (`playRealAudioForAsset`, usado también por
+      // `_playRealAudioIfAvailable` en `detail_scaffold.dart`), para no
+      // duplicar esa guarda aquí. Solo una pista real llega a `error`
+      // (`_handleRealPlaybackFailed` exige `_isRealTrack`), así que
+      // `state.track?.assetId` no debería ser nulo -- se comprueba de
+      // todos modos porque el tipo es anulable.
+      final String? assetId = state.track?.assetId;
+      if (assetId == null) {
+        return;
+      }
+      state = state.copyWith(
+        playbackState: PlaybackState.playing,
+        position: Duration.zero,
+      );
+      _generation++;
+      unawaited(
+        playRealAudioForAsset(
+          readBaseUrl: () =>
+              ref.read(sessionControllerProvider).server?.url,
+          readPlayer: () => _realAudioPlayback,
+          assetId: assetId,
+        ),
+      );
+      _scheduleTick();
       return;
     }
     if (state.playbackState == PlaybackState.playing) {
