@@ -569,6 +569,17 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       readPlayer: () => _realAudioPlayback,
       assetId: assetId,
     );
+    if (!ref.mounted) {
+      // El contenedor pudo desecharse mientras el ticket estaba en vuelo
+      // (cierre de sesión -- `playbackControllerProvider` se invalida en
+      // `session_controller.dart`, y la muerte de sesión completa esa
+      // invalidación antes de que la petición que falló termine). Leer
+      // `state` aquí abajo lanzaría `UnmountedRefException`, y como este
+      // método se llama `unawaited`, quedaría como error asíncrono sin
+      // capturar -- mismo criterio que `_onTick`, `_handleRealTrackEnded` y
+      // `_handleRealPlaybackFailed`, más abajo en este fichero.
+      return;
+    }
     if (state.playbackState == PlaybackState.playing) {
       return;
     }

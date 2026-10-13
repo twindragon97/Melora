@@ -20,6 +20,15 @@ Future<void> showDesktopTrackMenu(
   TrackListItem item,
   Offset globalPosition,
 ) async {
+  // Gemelo de la guarda de `showTrackActionSheet` (móvil, `detail_scaffold
+  // .dart`): `showMenu` exige `items.isNotEmpty` (assert en depuración) y
+  // una pista ya descargada recorta `availableActions` a
+  // `{download, cancelDownload}` sin dejar ninguna disponible
+  // (`server_catalog_controller.dart`), así que la lista vacía no es
+  // exótica -- hallazgo de la revisión de M18.
+  if (item.availableActions.isEmpty) {
+    return;
+  }
   final RenderBox overlay =
       Overlay.of(context).context.findRenderObject()! as RenderBox;
   final TrackAction? chosen = await showMenu<TrackAction>(

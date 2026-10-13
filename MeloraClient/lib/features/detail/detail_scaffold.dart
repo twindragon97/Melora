@@ -36,7 +36,6 @@ import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
-import '../../state/real_audio_playback_provider.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
@@ -766,23 +765,22 @@ void handleTrackAction(
 /// (`track.assetId`, ADR-0011 §7.1), pide su ticket y la reproduce con el
 /// decoder real (ADR-0018, M17 P7).
 ///
-/// Las pistas del catálogo simulado de M0 nunca llevan `assetId`: ahí no
-/// hay bytes a los que apuntar, y la UI ya queda satisfecha con el estado
-/// simulado de `PlaybackController`, que no cambia por esto. La guarda de
-/// `baseUrl` (sin sesión con servidor no hay a quién pedirle el ticket) vive
-/// en `playRealAudioForAsset` (`state/real_audio_playback_provider.dart`),
-/// compartida con el reintento de `PlaybackController.togglePlayPause` tras
-/// un fallo -- no se duplica aquí.
+/// Delega en `PlaybackController.startRealAudioIfAvailable` (y de ahí en
+/// `_startRealAudioAndReconcile`) en vez de llamar a `playRealAudioForAsset`
+/// directamente: era el único disparador de «tocar una fila de pista»
+/// --álbum, playlist, Home, búsqueda, descargas, la fila de escritorio y su
+/// menú contextual, todos pasan por aquí vía `handleTrackAction`-- que se
+/// saltaba la reconciliación de la ventana de carga (hallazgo H1 de la
+/// revisión de M18): pausar dentro de esa ventana dejaba sonando la pista
+/// entera con el botón ya en «pausa».
+///
+/// Las pistas del catálogo simulado de M0 nunca llevan `assetId`; esa guarda
+/// y la de `baseUrl` ya viven dentro de `startRealAudioIfAvailable`, así que
+/// no se repiten aquí.
 void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
-  final String? assetId = item.track.assetId;
-  if (assetId == null) {
-    return;
-  }
-  playRealAudioForAsset(
-    readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
-    readPlayer: () => ref.read(realAudioPlaybackProvider),
-    assetId: assetId,
-  );
+  ref
+      .read(playbackControllerProvider.notifier)
+      .startRealAudioIfAvailable(item.track);
 }
 
 /// Identificar primero, y preguntar si Melora duda (M12).
