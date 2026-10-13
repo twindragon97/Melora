@@ -1547,10 +1547,28 @@ Los cuatro se arreglaron con la prueba que los habría cazado.
 - **Sin dispositivo Android físico y sin modo release** (ADR-0018 §7).
 - La pool sigue **sin recoger basura**, de M13.
 
-## M18 — Pausa, seek y final de pista · **prueba del owner superada (2026-10-13)**
+## M18 — Pausa, seek y final de pista · **APROBADO el 2026-10-13**
 
 El owner ejecutó los **7 puntos** del paquete de prueba y los dio **todos
 correctos**.
+
+> **El orden fue el equivocado, y lo señaló él.** Le pedí el APROBADO **sin
+> haber pasado por `review` ni `security`**, que son dos pasos obligatorios del
+> workflow. Lo notó solo —*«puedes seguir si no te queda nada mas por hacer
+> como la auditoria de seguridad o algo del estilo»*— y pidió que quedara como
+> **regla estricta**: `.claude/rules/milestone-gates.md`.
+>
+> Las dos revisiones se lanzaron **después** de su aprobado, sobre el diff
+> completo de M18 (`e74dbd9~1..HEAD`, 10 ficheros, 361 líneas). Sus hallazgos
+> se cierran o se anotan con decisión explícita, y eso queda aquí abajo.
+>
+> Y comprobando su sospecha sobre **M17**: ahí el orden inicial **sí** fue
+> correcto —auditoría cerrada a las 15:45, paquete a las 15:54—, pero los
+> cuatro commits que arreglaron los defectos que él encontró (`ac0be07`,
+> `346afc1`, `56c788c`, `b711f34`) **nunca se revisaron** antes del APROBADO de
+> las 20:06. Aprobó código que nadie había revisado. Misma forma de fallo: el
+> gate se dio por cumplido por haberlo cumplido una vez, no sobre el árbol
+> entregado.
 
 ### Qué entregó M18
 
