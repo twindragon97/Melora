@@ -126,3 +126,34 @@ Corolario para los encargos: cuando un encargo vaya a necesitar ficheros de
 **fuera del repositorio** —las fuentes de un paquete, por ejemplo—, el encargo
 le da la **ruta**, no le deja buscarla. En este proyecto eso es
 `.dart_tool/package_config.json`, que ya tiene la ruta exacta de cada paquete.
+
+## Tercera reincidencia de «una pieza por encargo» (2026-10-13, M18)
+
+La regla es de M13, la reescribí en M17 tras saltármela tres veces, y en M18 me
+la volví a saltar **tres veces más**. Los tres encargos llevaban varias piezas
+y los tres agentes **se quedaron sin turnos sin informe**:
+
+| encargo | lo que le pedí | cómo acabó |
+|---|---|---|
+| el play que reintenta | reintento + validación de rango | sin turnos, árbol sano, sin informe |
+| pausar en la ventana | 4 prioridades | sin turnos, **un fichero sin compilar** que tiró 6 pruebas |
+| que el arreglo llegue a todos los caminos | 3 prioridades | sin turnos, trabajo hecho, sin informe |
+
+**Lo que ya sabía y volví a ignorar:** no es la dificultad, es el número de
+piezas. Y lo nuevo que enseña M18:
+
+1. **Los one-liners engañan.** Las tres prioridades del último encargo eran de
+   una línea cada una. El trabajo estaba en **las pruebas**, que fue lo que se
+   comió el presupuesto. Contar líneas de producción para estimar un encargo es
+   contar lo que no cuesta.
+2. **Pedir el informe primero funciona, y pedir «sólo lo que tengas» más.** Los
+   tres entregaron informes útiles al reanudarlos con esa instrucción explícita,
+   incluido uno que confesó sin maquillar que no había llegado a ver su prueba
+   en rojo.
+3. **Medir el árbol yo antes de leer el informe sigue siendo obligatorio.** En
+   dos de los tres la medición cambió lo que el informe me habría hecho creer:
+   una vez el árbol estaba sano y el agente parecía colgado, y otra había un
+   error de tipos que tiraba seis pruebas y que el informe aún no mencionaba.
+4. **Comitar antes de mutar.** Revertí una mutación mía con `git checkout` y me
+   llevé por delante el arreglo sin comitar que había debajo. Diez minutos
+   perdidos por no haber comitado primero.

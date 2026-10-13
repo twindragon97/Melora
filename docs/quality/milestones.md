@@ -1792,6 +1792,73 @@ regla que él mismo pidió por la mañana (`.claude/rules/milestone-gates.md`), 
 es la primera vez en la jornada que se aplica **antes** de pedírselo y no
 después.
 
+### Cierre de M18 (2026-10-13)
+
+**APROBADO del owner, en sus palabras:** *«le doy mi aprobado, funciona
+perfectamente en android y windows»*, tras la cuarta vuelta de pruebas.
+
+**Las cuatro pruebas suyas, en orden:**
+
+| vuelta | resultado | qué destapó |
+|---|---|---|
+| 1 | 3 defectos | no sonaba, no se abría el miniplayer, la animación quieta (M17) |
+| 2 | 6 de 7 | el Play grande del álbum «parece que sí pero no» |
+| 3 | 7 de 7 | la cola no mostraba las filas del servidor |
+| 4 | **APROBADO** | — |
+
+**Lo que M18 entregó:** pausa, seek y reloj que dicen la verdad sobre el audio
+real; el final de pista se **escucha** en vez de calcularse; la duración
+mostrada es la **medida del fichero**; y —por decisión del owner, que revirtió
+D-125— al terminar una canción **suena la siguiente**.
+
+**El número que resume el día:** la batería del cliente pasó de **788** a
+**861** pruebas, y el servidor se quedó en 1695. Trece ciclos de revisión y
+auditoría sobre la misma zona.
+
+### Lo que este milestone enseñó, y no es sobre audio
+
+**1. Un defecto con dos fuentes para un mismo dato apareció ocho veces, en
+cuatro pantallas.** El indicador de «sonando», el campo `audio` leído de la
+capa equivocada, la duración del catálogo frente a la medida, `RepeatMode.one`,
+el getter sobrecargado, el reproductor a pantalla completa, y las dos colas.
+**Las siete primeras se cazaron leyendo código; la del reproductor hizo falta
+conducir la aplicación de verdad.**
+
+**2. La regla del gate se pagó sola el mismo día en que el owner la pidió.**
+Por la mañana le pedí el APROBADO **sin** revisión ni auditoría; él lo notó. A
+partir de ahí, **cada ciclo encontró algo**: un defecto alto, dos regresiones
+del propio arreglo, y al final un arreglo que **no llegaba al camino más
+usado**. Ninguno lo habría visto su prueba a mano.
+
+**3. Medir derrota razonar, y el instrumento también se mide.** Dos errores
+míos simétricos: afirmé un fallo de Android deducido de la documentación —y
+medido, no existía—, y luego medí en un emulador saturado y le atribuí al
+código lo que era del entorno. La lección es la misma: **comprobar que el
+instrumento está sano antes de creerle la medida.**
+
+**4. El owner separó mejor que yo lo que yo había agrupado.** Metí la cola
+vacía, el botón que borraba el reproductor y el Play grande en un mismo paquete
+recomendando arreglarlos juntos; de los tres, sólo uno era un defecto para él.
+Y el texto que le confundió **no estaba en el diseño: se inventó al
+implementar** — el prototipo ya decía que la música seguiría sola.
+
+**5. Me salté tres veces la regla de «una pieza por encargo»**, que está
+escrita en `.claude/rules/agent-boundaries.md` desde M13 y que escribí yo. Los
+tres agentes se quedaron sin turnos sin informe. Y dejé huérfanas tres tareas
+en la máquina del owner, que tuvo que avisar **dos veces**; la tercera la
+causaron subagentes haciendo lo que mi memoria prohibía pero que no les llegaba,
+de ahí `.claude/rules/background-tasks.md`.
+
+### Lo que sale de M18 hacia el siguiente trabajo
+
+| ficha | qué es |
+|---|---|
+| **ADR-0019** + `docs/specifications/queue-two-lists.md` | la cola de dos listas al estilo Spotify, decidida por el owner, con camino en cinco etapas y **9 preguntas suyas pendientes** (3 con efecto visible) |
+| **D-139** | el encadenado puede girar en bucle con un fichero corrupto, y minar tickets no tiene límite de tasa |
+| **D-136** | que la cola móvil conserve el hueco de una fila sin pista (latente: hoy inalcanzable) |
+| **D-131** | el `seek(0)` redundante en cada arranque, aparcado hasta probar en un móvil real |
+| **D-133**, **D-134**, **D-128** | las tres son la misma pregunta sin contestar: **quién tiene autoridad para decir que algo no está sonando** |
+
 ### Fuera de M18, por decisión explícita
 
 - **Encadenar la cola** (D-125): al terminar una pista la reproducción para.
