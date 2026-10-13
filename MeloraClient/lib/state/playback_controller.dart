@@ -381,8 +381,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       _generation++;
       unawaited(
         playRealAudioForAsset(
-          readBaseUrl: () =>
-              ref.read(sessionControllerProvider).server?.url,
+          readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
           readPlayer: () => _realAudioPlayback,
           assetId: assetId,
         ),
@@ -409,10 +408,17 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Pide a la cola que avance de índice y reproduce lo que quede como
   /// "now playing". Si no hay siguiente (cola vacía o última pista sin
   /// `repeat == all`), el botón no hace nada: ver [_finishWithNothingToChain].
+  ///
+  /// Si la pista a la que se salta es real y la cola conoce su `assetId`
+  /// (`QueueController.trackForTrackId`), también le pide al motor que la
+  /// cargue y arranque -- antes esto solo cambiaba el índice y dejaba al
+  /// usuario viendo la pista nueva con el reloj clavado en 0:00 (defecto
+  /// medido, 2026-10-13).
   void next() => _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
   /// Simétrico de [next] hacia atrás: si no hay anterior (cola vacía o
-  /// primera pista sin `repeat == all`), tampoco hace nada.
+  /// primera pista sin `repeat == all`), tampoco hace nada. Igual que [next],
+  /// arranca audio real si la pista a la que vuelve lo tiene.
   void previous() => _retreatQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
   /// [firedByTrackEnd] distingue "la pista terminó sola" de "el usuario
@@ -444,7 +450,16 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
       return;
     }
-    playTrack(nextId);
+    final Track? nextTrack = queue.trackForTrackId(nextId);
+    playTrack(nextId, track: nextTrack);
+    // D-125 sigue en pie: el final natural de una pista (`firedByTrackEnd`)
+    // no debe arrancar la siguiente sola. Solo una pulsación explícita de
+    // "siguiente" pide audio real -- `playTrack`, arriba, ya calló el motor
+    // viejo si hacía falta; esto es lo único que falta para que el nuevo
+    // también suene.
+    if (!firedByTrackEnd) {
+      _startRealAudioIfAvailable(nextTrack);
+    }
   }
 
   /// Solo la llama [previous] (nunca el final natural de una pista, que no
@@ -471,7 +486,35 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (previousId == null) {
       return;
     }
-    playTrack(previousId);
+    final Track? previousTrack = queue.trackForTrackId(previousId);
+    playTrack(previousId, track: previousTrack);
+    // A diferencia de `_advanceQueue`, nadie llama aquí con
+    // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
+    // siempre una pulsación explícita, así que siempre puede arrancar audio
+    // real si lo hay.
+    _startRealAudioIfAvailable(previousTrack);
+  }
+
+  /// Pide al motor que cargue y arranque [track] si es una pista real
+  /// (`assetId` conocido). No-op para una pista mock de M0 o para una pista
+  /// real cuyo `assetId` todavía no conoce la cola (ver el docstring de
+  /// `QueueController._tracksById` para cuándo pasa eso).
+  ///
+  /// Comparte la guarda de `playRealAudioForAsset` (sin servidor conectado,
+  /// no pide nada) en vez de duplicarla -- mismo motivo que
+  /// `togglePlayPause` y `_playRealAudioIfAvailable` en `detail_scaffold.dart`.
+  void _startRealAudioIfAvailable(Track? track) {
+    final String? assetId = track?.assetId;
+    if (assetId == null) {
+      return;
+    }
+    unawaited(
+      playRealAudioForAsset(
+        readBaseUrl: () => ref.read(sessionControllerProvider).server?.url,
+        readPlayer: () => _realAudioPlayback,
+        assetId: assetId,
+      ),
+    );
   }
 
   /// Reposiciona dentro de la pista actual. No reinicia el avance de

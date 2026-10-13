@@ -625,6 +625,16 @@ void playList(WidgetRef ref, TrackList list) {
         playableIds,
         fromLabel: list.title,
         fromRouteTarget: _routeTargetFor(list),
+        // Alimenta `QueueController.trackForTrackId` para que `next()`/
+        // `previous()` puedan arrancar audio real al avanzar dentro de esta
+        // cola -- sin esto no hay forma de resolver el `assetId` de una
+        // pista del servidor a partir de solo su id (ver el docstring de
+        // `QueueController._tracksById`).
+        tracksByTrackId: <String, Track>{
+          for (final TrackListItem item in list.items)
+            if (item.availability == Availability.available)
+              item.track.id: item.track,
+        },
       );
   final PlaybackController playback = ref.read(
     playbackControllerProvider.notifier,
@@ -699,10 +709,14 @@ void handleTrackAction(
           toast.show(AppStrings.downloadAlreadyInProgress);
       }
     case TrackAction.playNext:
-      ref.read(queueControllerProvider.notifier).playNext(trackId);
+      ref
+          .read(queueControllerProvider.notifier)
+          .playNext(trackId, track: item.track);
       toast.show(AppStrings.toastPlayingNext);
     case TrackAction.addToQueue:
-      ref.read(queueControllerProvider.notifier).addToQueue(trackId);
+      ref
+          .read(queueControllerProvider.notifier)
+          .addToQueue(trackId, track: item.track);
       toast.show(AppStrings.toastAddedToQueue);
     case TrackAction.addToPlaylist:
       showAddToPlaylistSheet(context, ref, trackId);

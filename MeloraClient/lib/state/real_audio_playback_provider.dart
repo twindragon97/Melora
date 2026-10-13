@@ -34,10 +34,9 @@ final Provider<RealAudioPlayback> realAudioPlaybackProvider =
       return RealAudioPlayback(
         engine: ref.watch(audioEngineProvider),
         ticketsRepository: ref.watch(mediaTicketsRepositoryProvider),
-        onPlaybackFailed: () =>
-            ref.read(toastControllerProvider.notifier).show(
-              AppStrings.playbackFailed,
-            ),
+        onPlaybackFailed: () => ref
+            .read(toastControllerProvider.notifier)
+            .show(AppStrings.playbackFailed),
       );
     });
 
@@ -50,8 +49,10 @@ final Provider<RealAudioPlayback> realAudioPlaybackProvider =
 /// reintento tras un fallo (`PlaybackController.togglePlayPause` en
 /// `PlaybackState.error`) necesita exactamente la misma guarda, así que
 /// vive aquí en vez de copiarse: cualquier otro disparador futuro (el Play
-/// grande de álbum, encadenar la cola -- D-125, ninguno de los dos es este
-/// encargo) tiene ya un sitio al que llamar en vez de otra copia.
+/// grande de álbum, tocar en la cola...) tiene ya un sitio al que llamar en
+/// vez de otra copia. `PlaybackController._startRealAudioIfAvailable`
+/// (encadenar la cola con `next()`/`previous()`) ya es uno de esos
+/// disparadores.
 ///
 /// Toma [readBaseUrl] y [readPlayer] en vez de un `Ref` directamente: `Ref`
 /// (controladores) y `WidgetRef` (widgets) declaran `read` con la misma

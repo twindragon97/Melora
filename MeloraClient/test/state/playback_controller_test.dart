@@ -749,6 +749,147 @@ void main() {
     });
   });
 
+  // Defecto medido por el owner (captura en Windows, 2026-10-13): pulsar el
+  // Play grande, tocar siguiente/anterior, tocar en la cola o el historial
+  // de escritorio cambiaban de pista sin pedir nunca audio real -- el panel
+  // se actualizaba, el botón pasaba a pausa, pero el reloj se quedaba en
+  // 0:00. Este bloque cubre el mecanismo y `next()`/`previous()`: la cola
+  // ahora puede guardar la `Track` de cada id (`setQueue`/`playNext`/
+  // `addToQueue`, parámetro opcional) para que `_advanceQueue`/
+  // `_retreatQueue` sepan qué `assetId` pedir sin preguntarle a ningún
+  // catálogo (que hoy no sabe resolver una pista del servidor por id).
+  group('next()/previous() arrancan audio real si la cola conoce el '
+      'assetId (D-125 ampliada, 2026-10-13)', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+    const Track realTrack2 = Track(
+      id: 'server-track-real-asset-2',
+      title: 'Real Asset Song 2',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset-2',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-2',
+    );
+
+    test('next() hacia una pista real cuyo assetId dio setQueue pide la '
+        'carga al motor de ese asset', () {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      controller().next();
+
+      expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
+      expect(state().currentTrackId, realTrack2.id);
+    });
+
+    test('previous() hacia una pista real cuyo assetId dio setQueue pide la '
+        'carga al motor de ese asset', () {
+      queue().setQueue(
+        <String>[realTrack2.id, realTrack.id],
+        startIndex: 1,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      controller().previous();
+
+      expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
+      expect(state().currentTrackId, realTrack2.id);
+    });
+
+    test('next() hacia una pista mock, sin assetId conocido por la cola, no '
+        'pide nada al motor', () {
+      queue().setQueue(
+        <String>[realTrack.id, 'track-thunder'],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{realTrack.id: realTrack},
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      controller().next();
+
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        isEmpty,
+      );
+      expect(state().currentTrackId, 'track-thunder');
+    });
+
+    test('el final natural de una pista con otra real detrás no pide '
+        'ninguna carga al motor (D-125: terminar no es pulsar siguiente)', () {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      fakeRealAudio.completeTrack(); // el motor avisa del final natural
+
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        isEmpty,
+      );
+    });
+
+    test('next() sin pista siguiente no pide nada al motor aunque la cola '
+        'conozca assetIds', () {
+      queue().setQueue(
+        <String>[realTrack.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{realTrack.id: realTrack},
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      controller().next();
+
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+  });
+
   // Owner, 2026-10-13: "siguiente"/"anterior" se siguen mostrando pero no
   // hacen nada si no hay pista en esa dirección -- cola vacía, última pista
   // (siguiente) o primera pista (anterior), salvo con `RepeatMode.all`, que

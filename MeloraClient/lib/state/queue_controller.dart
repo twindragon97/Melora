@@ -14,6 +14,8 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/track.dart';
+
 /// Estado inmutable de la cola.
 class QueueState {
   const QueueState({
@@ -81,14 +83,55 @@ class QueueController extends Notifier<QueueState> {
   @override
   QueueState build() => const QueueState.initial();
 
+  /// `Track` conocida de cada id, más allá del orden que guarda `state`.
+  ///
+  /// Hace falta porque la cola solo guarda identificadores
+  /// (`QueueState.trackIds`), y `PlaybackController.next()`/`previous()` no
+  /// tienen ninguna otra forma de resolver el `assetId` de la pista a la que
+  /// saltan -- no existe hoy un buscador por id contra el catálogo del
+  /// servidor (`ServerCatalogController` no expone uno; el único
+  /// `trackById` es el del catálogo simulado de M0, que nunca conoce una
+  /// pista real). Vive fuera de `QueueState` a propósito: no es parte del
+  /// orden ni del índice de la cola, así que reordenar/barajar/recortar
+  /// `trackIds` no tiene que mantenerlo sincronizado.
+  ///
+  /// Solo lo rellenan quienes ya tienen la `Track` a mano al insertar
+  /// (`setQueue`/`playNext`/`addToQueue`, los tres con un parámetro
+  /// opcional). Una pista que entra sin ella -- o una pista mock de M0, que
+  /// nunca trae `assetId` -- se queda sin entrada, y [trackForTrackId]
+  /// devuelve `null`: el mismo `null` que `PlaybackController.playTrack` ya
+  /// tolera sin romperse.
+  ///
+  /// Nunca se limpia por completo entre colas: el `assetId` de una pista es
+  /// un hecho fijo suyo, no algo que dependa de en qué cola esté ahora, así
+  /// que una entrada vieja no puede volverse incorrecta por sí sola.
+  final Map<String, Track> _tracksById = <String, Track>{};
+
+  /// `Track` conocida de [trackId] (la que trajo la última llamada a
+  /// `setQueue`/`playNext`/`addToQueue` que la incluyó), o `null` si nadie
+  /// la dio todavía -- ver el docstring de [_tracksById] para cuándo pasa
+  /// eso.
+  Track? trackForTrackId(String trackId) => _tracksById[trackId];
+
   /// Sustituye la cola entera y fija la pista de arranque y el contexto de
   /// "Playing from".
+  ///
+  /// [tracksByTrackId] es opcional y solo lo da quien ya tiene las `Track`
+  /// a mano (una `TrackList` del servidor, por ejemplo): alimenta
+  /// [_tracksById] para que `next()`/`previous()` puedan arrancar audio real
+  /// al llegar a una de estas pistas. Omitirlo dejas la cola funcionando
+  /// igual que antes -- solo orden e índice -- para quien no tenga esos
+  /// datos (el catálogo simulado de M0).
   void setQueue(
     List<String> trackIds, {
     int startIndex = 0,
     String? fromLabel,
     String? fromRouteTarget,
+    Map<String, Track>? tracksByTrackId,
   }) {
+    if (tracksByTrackId != null) {
+      _tracksById.addAll(tracksByTrackId);
+    }
     final List<String> copy = List<String>.of(trackIds);
     final int clampedIndex = copy.isEmpty
         ? -1
@@ -116,7 +159,12 @@ class QueueController extends Notifier<QueueState> {
   /// Inserta [trackId] justo detrás de la pista actual ("Play next"). Si la
   /// cola está vacía, [trackId] pasa a ser la única entrada y la pista
   /// actual.
-  void playNext(String trackId) {
+  ///
+  /// [track], si se da, alimenta [_tracksById] igual que `setQueue`.
+  void playNext(String trackId, {Track? track}) {
+    if (track != null) {
+      _tracksById[trackId] = track;
+    }
     final List<String> updated = List<String>.of(state.trackIds);
     final int insertAt = state.currentIndex < 0 ? 0 : state.currentIndex + 1;
     updated.insert(insertAt.clamp(0, updated.length), trackId);
@@ -127,7 +175,12 @@ class QueueController extends Notifier<QueueState> {
   }
 
   /// Añade [trackId] al final de la cola ("Add to queue").
-  void addToQueue(String trackId) {
+  ///
+  /// [track], si se da, alimenta [_tracksById] igual que `setQueue`.
+  void addToQueue(String trackId, {Track? track}) {
+    if (track != null) {
+      _tracksById[trackId] = track;
+    }
     final List<String> updated = List<String>.of(state.trackIds)..add(trackId);
     state = state.copyWith(
       trackIds: updated,
