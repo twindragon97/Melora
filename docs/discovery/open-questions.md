@@ -2961,3 +2961,44 @@ siguiente entraba sin título ni duración y se notaba que algo faltaba.
 
 El camino de los **mocks de M0 encadena por diseño y tiene prueba**, así que
 cualquier arreglo tiene que acotarse a pista real.
+
+### D-138 · Encadenar al terminar: decidido. Y la cola son dos listas, no una (2026-10-13)
+
+**Decisión del owner, que revierte D-125:** al terminar una canción con otra en
+la cola, **sigue sonando la siguiente**. D-125 («no encadenar») se fijó cuando
+el audio real aún no estaba montado y su motivo era de alcance, no de producto;
+el owner lo ha cambiado al verlo funcionando.
+
+**Y una pregunta de modelo que salió al confirmar cómo lo hace Spotify**, a
+petición suya. Spotify maneja **dos listas**, no una:
+
+| lista | qué es | comportamiento |
+|---|---|---|
+| **«Next in queue»** | lo que el usuario añade a mano con *Add to queue* | se consume una vez y desaparece; **el aleatorio no la toca** |
+| **«Next from \<álbum\>»** | el resto del álbum o playlist que está sonando | es el **contexto**; el aleatorio sí lo baraja |
+
+Y el Play de un álbum lo reproduce **entero**, en orden si el aleatorio está
+apagado, pasando el álbum a ser el contexto.
+
+**Melora tiene una sola cola, y la interfaz insinúa las dos.** El hueco vacío de
+la cola móvil dice literalmente *«Nothing queued — Use Add to queue on any song
+to line it up here»*, o sea que está escrito para la **primera** lista; pero el
+panel de escritorio lista en «Next up» la **segunda**, las pistas del álbum. Dos
+pantallas con dos significados de la misma palabra, y **ninguna muestra hoy en
+el móvil lo que queda del álbum**.
+
+**Eso reencuadra D-136:** lo registré como «la cola del móvil descarta filas».
+Es verdad a nivel de código, pero la pregunta de fondo es **qué lista debería
+estar mostrando esa pantalla**. Arreglar el pintado sin decidir eso deja la
+palabra «Next up» significando dos cosas según la pantalla.
+
+**Queda por decidir** si Melora adopta el modelo de dos listas —y entonces
+`QueueController` necesita separarlas, con el aleatorio aplicándose sólo al
+contexto— o si se queda con una y se unifica el texto y el significado en las
+dos pantallas. **No se decide hoy:** hoy entra encadenar, que es lo que el owner
+pidió, y el pintado de las filas, que ya está en marcha.
+
+Fuentes consultadas: `support.spotify.com/us/article/shuffle-play/`,
+`support.spotify.com/mt/article/now-playing/`, androidcentral.com sobre el
+sub-queue de *Add to queue*, y el hilo de la comunidad de Spotify donde un
+desarrollador observa el cambio de etiqueta «Next in queue» → «Next From».
