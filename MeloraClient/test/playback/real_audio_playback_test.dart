@@ -207,10 +207,24 @@ class _ManualScheduler {
   }
 }
 
+/// Reloj manual para el guard de [minimumRealPlaybackDuration] (D-139): en
+/// vez de `DateTime.now()`, el test decide cuánto tiempo real "pasó" entre
+/// que se emite `play()` y que el motor señala el final, con [advance].
+class _ManualClock {
+  DateTime _current = DateTime(2026);
+
+  DateTime now() => _current;
+
+  void advance(Duration duration) {
+    _current = _current.add(duration);
+  }
+}
+
 void main() {
   late _FakeAudioEngine engine;
   late _FakeTicketsRepository tickets;
   late _ManualScheduler scheduler;
+  late _ManualClock clock;
   late int failedCalls;
   late RealAudioPlayback playback;
 
@@ -218,12 +232,14 @@ void main() {
     engine = _FakeAudioEngine();
     tickets = _FakeTicketsRepository();
     scheduler = _ManualScheduler();
+    clock = _ManualClock();
     failedCalls = 0;
     playback = RealAudioPlayback(
       engine: engine,
       ticketsRepository: tickets,
       onPlaybackFailed: () => failedCalls++,
       scheduler: scheduler.schedule,
+      clock: clock.now,
     );
   });
 
@@ -866,6 +882,8 @@ void main() {
         int trackEndedCalls = 0;
         playback.setOnTrackEnded(() => trackEndedCalls++);
 
+        // Sonó al menos el mínimo exigido (D-139): es un final legítimo.
+        clock.advance(minimumRealPlaybackDuration);
         engine.completeTrack();
 
         expect(trackEndedCalls, 1);
@@ -881,7 +899,10 @@ void main() {
 
         // El motor señala el final antes de que corra ningún tick del
         // vigía -- la posición se queda congelada en 0, como documenta
-        // `just_audio` (`playing` se queda en `true` tras el final).
+        // `just_audio` (`playing` se queda en `true` tras el final). Sonó lo
+        // suficiente según el reloj (D-139), así que es un final legítimo,
+        // no el guard de reproducción nula.
+        clock.advance(minimumRealPlaybackDuration);
         engine.completeTrack();
 
         // Si el vigía programado para este tramo todavía corriera, vería
@@ -909,6 +930,104 @@ void main() {
         engine.completeTrack();
 
         expect(trackEndedCalls, 0);
+      },
+    );
+  });
+
+  group('guard de reproducción nula (D-139: un fichero corrupto que "termina" '
+      'sin sonar no debe encadenar)', () {
+    test(
+      'un final que llega antes del mínimo de reproducción se trata como '
+      'fallo, no como fin legítimo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        int trackEndedCalls = 0;
+        playback.setOnTrackEnded(() => trackEndedCalls++);
+
+        // El reloj no avanza nada: el motor señala `completed` en el mismo
+        // instante en que se emitió `play()` -- el fichero corrupto que
+        // carga sin protestar y no suena de verdad.
+        engine.completeTrack();
+
+        expect(trackEndedCalls, 0);
+        expect(failedCalls, 1);
+      },
+    );
+
+    test(
+      'un final que llega justo por debajo del mínimo también se trata como '
+      'fallo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        clock.advance(
+          minimumRealPlaybackDuration - const Duration(milliseconds: 1),
+        );
+        engine.completeTrack();
+
+        expect(failedCalls, 1);
+      },
+    );
+
+    test(
+      'un final que llega justo al mínimo (o por encima) se trata como '
+      'legítimo y sigue encadenando',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        int trackEndedCalls = 0;
+        playback.setOnTrackEnded(() => trackEndedCalls++);
+
+        clock.advance(minimumRealPlaybackDuration);
+        engine.completeTrack();
+
+        expect(trackEndedCalls, 1);
+        expect(failedCalls, 0);
+      },
+    );
+
+    test(
+      'avisa también al listener registrado con setOnPlaybackFailed, igual '
+      'que el resto de fallos del motor',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+        int listenerCalls = 0;
+        playback.setOnPlaybackFailed(() => listenerCalls++);
+
+        engine.completeTrack();
+
+        expect(listenerCalls, 1);
+      },
+    );
+
+    test(
+      'cada reintento del vigía arma su propio margen: un final legítimo '
+      'tras un reintento no muere por el tiempo ya transcurrido en el '
+      'intento anterior',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        // Deja pasar mucho tiempo de reloj (ya sonando el primer intento)
+        // y provoca un estancamiento, que dispara un reintento -- el
+        // reintento vuelve a emitir `play()` y debe rearmar su propio
+        // margen desde ahí, no heredar el tiempo ya acumulado.
+        clock.advance(const Duration(minutes: 1));
+        await scheduler.elapse(); // estancado en 0 -> reintenta
+
+        int trackEndedCalls = 0;
+        playback.setOnTrackEnded(() => trackEndedCalls++);
+
+        clock.advance(minimumRealPlaybackDuration);
+        engine.completeTrack();
+
+        expect(trackEndedCalls, 1);
+        expect(failedCalls, 0);
       },
     );
   });

@@ -74,16 +74,66 @@ const Duration audioWatchdogInterval = Duration(seconds: 5);
 /// reintroduzca.
 const Duration audioLoadSequenceTimeout = Duration(seconds: 15);
 
+/// Mínimo real transcurrido entre que se emite `play()` ([_emitPlay]) y que
+/// el motor señala el final de la pista ([_handleEngineTrackEnded]) para que
+/// ese final se trate como legítimo en vez de como un fallo (D-139: encadenar
+/// sin comprobar si sonó convierte un fichero corrupto -- cero segundos de
+/// audio real, pero que carga sin protestar -- en un bucle que gira al ritmo
+/// de la red, no al de la música).
+///
+/// **Por qué el reloj de pared, y no la posición del motor.** Las dos
+/// candidatas que parecían obvias no sirven:
+///
+/// - `_lastKnownPosition` la actualizan los ticks del vigía, que corren cada
+///   [audioWatchdogInterval] (5 s). Una pista que muere al instante nunca
+///   llega a su primer tick, así que vale cero tanto en el caso roto como en
+///   uno legítimo más corto que ese intervalo -- no distingue nada.
+/// - La posición del motor leída en el instante de `completed` tampoco: en
+///   `just_audio_media_kit` 2.1.0 (el motor de Windows), `MediaKitPlayer`
+///   hace `_bufferedPosition = _position = Duration.zero` en el propio
+///   listener de `completed` **antes** de marcar `ProcessingState.completed`
+///   (`mediakit_player.dart`, listener de `_player.stream.completed`) -- la
+///   posición ya vale cero para cualquier pista, suene lo que suene, justo
+///   cuando haría falta leerla. En el `AudioPlayer.java` de `just_audio`
+///   (Android/ExoPlayer) no pasa lo mismo: `STATE_ENDED` llama a
+///   `updatePosition()`, que lee `player.getCurrentPosition()` tal cual, sin
+///   reiniciarla -- confirma ADR-0018 §6: los dos motores no se comportan
+///   igual, y aquí la discrepancia habría dejado el guard ciego en Windows.
+///
+/// El reloj de pared no depende de ninguna de las dos rarezas: no lee nada
+/// que el motor reporte, solo cuánto tiempo real pasó entre pedirle al motor
+/// que sonara y que avisara de que terminó. Un fichero corrupto completa casi
+/// al instante (el límite es el IPC/parseo, del orden de milisegundos); una
+/// pista real, aunque sea corta, tarda en sonar lo que dura sonar.
+///
+/// **El umbral es criterio, no medición:** 1 segundo. Ninguna pista de un
+/// catálogo musical dura menos que eso, así que una pista legítimamente
+/// corta tiene margen de sobra; un fichero corrupto que complete en
+/// milisegundos queda muy por debajo, sin ambigüedad entre los dos casos.
+///
+/// Inyectable ([RealAudioPlayback._clock]) por el mismo motivo que
+/// [AudioWatchdogScheduler]: un reloj real en producción, uno manual en
+/// pruebas, para no depender de que el tiempo real pase de verdad durante un
+/// `flutter test`. No es el mismo `DateTime.now()` prohibido en
+/// `playback_controller.dart` -- aquella prohibición es sobre el reloj
+/// simulado de una pista mock de M0, que nunca debe atarse al reloj real;
+/// esto, en cambio, mide cuánto tardó el motor de verdad, que por
+/// definición solo puede medirse contra un reloj real (o su doble en
+/// pruebas).
+const Duration minimumRealPlaybackDuration = Duration(seconds: 1);
+
 class RealAudioPlayback {
   RealAudioPlayback({
     required AudioEngine engine,
     required MediaTicketsRepository ticketsRepository,
     required void Function() onPlaybackFailed,
     AudioWatchdogScheduler? scheduler,
+    DateTime Function()? clock,
   }) : _engine = engine,
        _ticketsRepository = ticketsRepository,
        _onPlaybackFailed = onPlaybackFailed,
-       _scheduler = scheduler ?? realAudioWatchdogScheduler {
+       _scheduler = scheduler ?? realAudioWatchdogScheduler,
+       _clock = clock ?? DateTime.now {
     _engine.setOnTrackEnded(_handleEngineTrackEnded);
   }
 
@@ -91,6 +141,11 @@ class RealAudioPlayback {
   final MediaTicketsRepository _ticketsRepository;
   final void Function() _onPlaybackFailed;
   final AudioWatchdogScheduler _scheduler;
+
+  /// Reloj inyectable para el guard de [minimumRealPlaybackDuration] -- ver
+  /// su docstring para por qué hace falta y por qué no es el `DateTime.now()`
+  /// que `playback_controller.dart` prohíbe.
+  final DateTime Function() _clock;
 
   /// Quien de verdad decide qué pasa al terminar una pista (repetir,
   /// avanzar la cola, parar) es `PlaybackController` (D-126) -- se fija con
@@ -118,6 +173,12 @@ class RealAudioPlayback {
   String? _baseUrl;
   String? _assetId;
   Duration _lastKnownPosition = Duration.zero;
+
+  /// Cuándo se emitió `play()` para el intento en curso (D-139): lo fija
+  /// [_emitPlay], lo lee [_hasPlayedLongEnough]. `null` hasta el primer
+  /// intento -- un final de motor sin esto fijado no puede haber sonado
+  /// nada, así que cuenta como "no tocó el mínimo".
+  DateTime? _playbackStartedAt;
 
   /// Como máximo un reintento por estancamiento detectado: si el segundo
   /// ciclo también se estanca, es un fallo real y se avisa en vez de
@@ -191,6 +252,7 @@ class RealAudioPlayback {
     _assetId = assetId;
     _lastKnownPosition = Duration.zero;
     _retriedThisStall = false;
+    _playbackStartedAt = null;
 
     final bool started = await _loadAndPlay(
       baseUrl: baseUrl,
@@ -346,6 +408,14 @@ class RealAudioPlayback {
   /// tras el final (documentado), así que sin esto el próximo tick del
   /// vigía vería la posición congelada y la tomaría por un estancamiento,
   /// reintentando una pista que ya terminó.
+  ///
+  /// D-139: un final que llega antes de [minimumRealPlaybackDuration] desde
+  /// que se emitió `play()` no se propaga como fin legítimo -- se trata como
+  /// un fallo de reproducción ([_notifyPlaybackFailed]), igual que un ticket
+  /// denegado o una secuencia `load+seek` vencida. Es lo que corta el bucle
+  /// de un fichero corrupto que "termina" al instante: sin esto, encadenar
+  /// (D-125 revertida) le pasaría la siguiente pista, que repite el mismo
+  /// ciclo a ritmo de red en vez de ritmo de música.
   void _handleEngineTrackEnded() {
     if (!_hasLoadedTrack) {
       // Nada cargado (o ya liberado): una señal de un motor sin pista en
@@ -355,7 +425,25 @@ class RealAudioPlayback {
     }
     _generation++;
     _watchdogScheduled = false;
+    if (!_hasPlayedLongEnough()) {
+      _notifyPlaybackFailed();
+      return;
+    }
     _onTrackEnded();
+  }
+
+  /// Si el intento en curso lleva sonando (según el reloj de pared, ver
+  /// [minimumRealPlaybackDuration]) al menos el mínimo exigido para que un
+  /// final del motor se trate como legítimo. `false` si [play] nunca llegó a
+  /// emitir `play()` para este intento -- no debería poder pasar (el motor
+  /// no señala un final sin que antes se le pidiera sonar), pero es la
+  /// lectura más segura ante un valor que no se fijó.
+  bool _hasPlayedLongEnough() {
+    final DateTime? startedAt = _playbackStartedAt;
+    if (startedAt == null) {
+      return false;
+    }
+    return _clock().difference(startedAt) >= minimumRealPlaybackDuration;
   }
 
   /// [generation] es la generación vigente cuando quien llama empezó este
@@ -521,6 +609,11 @@ class RealAudioPlayback {
   /// motor ya liberado o ya reusado por otra pista, y eso no describe un
   /// fallo de lo que suena ahora).
   void _emitPlay(int generation) {
+    // Arranca el reloj del guard de D-139 aquí, no en [play] público: cada
+    // intento dentro de la misma generación (el reintento del vigía reutiliza
+    // `generation`, ver [_onWatchdogTick]) merece su propio margen, porque
+    // cada uno es una pista empezando a sonar de nuevo desde cero.
+    _playbackStartedAt = _clock();
     unawaited(
       _engine.play().catchError((Object error, StackTrace stackTrace) {
         if (generation != _generation) {
