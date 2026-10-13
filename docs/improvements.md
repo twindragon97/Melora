@@ -72,20 +72,36 @@ ADR-0014), arrastrar entre secciones, un historial que recupere lo consumido,
 persistir la cola entre arranques (es estado de servidor, ADR-0009), y encolar
 un álbum entero a la cola manual.
 
-## 2. Que el encadenado no pueda girar en bucle
+## 2. ~~Que el encadenado no pueda girar en bucle~~ — **hecho el 2026-10-13**
 
-**Ficha D-139.** Es la que recomiendo hacer antes que las demás.
+El owner: *«pues arréglalo»*. Commit `56cd0ab`, con prueba y mutación en rojo.
 
-El código no mira **cuánto audio sonó de verdad** antes del final, así que un
-fichero **corrupto o truncado** con «repetir todo» haría girar la cadena
-—pedir permiso, cargar, «terminada», pedir permiso— a velocidad de red.
+**Lo que se hizo:** una pista que «termina» sin haber sonado ya no encadena —
+se trata como fallo, que es lo honesto: el fichero no sonó. El estado pasa a
+`error`, el motor se calla, y pulsar play reintenta.
 
-**Por qué va primera:** no protege de un caso teórico sino de un fichero roto,
-y el owner va a seguir bajando música real. El dato que hace falta ya existe
-(`_lastKnownPosition`, el mismo que usa el vigía de cortes).
+**La señal no fue ninguna de las dos que yo propuse, y el motivo vale guardarlo
+porque es un dato del entorno, no una opinión:**
 
-**Y una pieza de servidor que sale de la misma ficha:** `POST
-/api/v1/media/tickets` es **el único endpoint de capacidad sin límite de tasa**.
+- `_lastKnownPosition` la actualiza el vigía **cada 5 s**, así que una pista que
+  muere al instante nunca llega a su primer tick: vale cero en el caso roto
+  **y** en uno legítimo.
+- Leer la posición del motor al terminar habría sido **ciego en Windows**:
+  `just_audio_media_kit-2.1.0/lib/mediakit_player.dart:131` hace
+  `_bufferedPosition = _position = Duration.zero` **justo antes** de evaluar que
+  terminó. Verificado en el paquete instalado. En Android
+  (`AudioPlayer.java:373`) la posición **sí** se conserva — una asimetría real
+  entre plataformas, no teórica, exactamente de las que avisa **ADR-0018 §6**.
+
+Se usa el **tiempo de reloj** entre emitir `play()` y recibir el aviso, que no
+depende de nada que el motor reporte, con reloj inyectable. Umbral de **1 s**,
+dicho como criterio y no como medición: ninguna pista musical dura menos, y un
+fichero corrupto completa en milisegundos.
+
+**Sigue pendiente la otra mitad de la ficha, que es de servidor:** `POST
+/api/v1/media/tickets` es **el único endpoint de capacidad sin límite de tasa**
+(confirmado). El bucle del cliente ya no puede provocarlo, pero el endpoint
+sigue sin cota.
 
 ## 3. Quién tiene autoridad para decir que algo no está sonando
 
