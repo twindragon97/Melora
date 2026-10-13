@@ -3002,3 +3002,48 @@ Fuentes consultadas: `support.spotify.com/us/article/shuffle-play/`,
 `support.spotify.com/mt/article/now-playing/`, androidcentral.com sobre el
 sub-queue de *Add to queue*, y el hilo de la comunidad de Spotify donde un
 desarrollador observa el cambio de etiqueta «Next in queue» → «Next From».
+
+#### D-138, dato nuevo: el prototipo no cubre las dos listas, y el texto actual se inventó
+
+Leídos los prototipos (`docs/discovery/queue-screen-prototype.md`), **no cubren
+el modelo de dos listas**: tienen tres bloques verticales —`Now playing`,
+`Next up` y la tarjeta `Playing from`— pero **una sola lista de pistas**, sin
+marca de origen por fila. Y **no existe el gesto «Add to queue» en ningún
+prototipo** (cero resultados en los dos ficheros), que es precisamente el gesto
+que crea la distinción. Por eso nunca tuvieron que representarla.
+
+**Así que partir «Next up» en dos es decisión nueva de producto, no una copia
+1:1.** Eso cambia el encuadre: el proyecto exige fidelidad al prototipo, y aquí
+el prototipo no manda porque no dice nada.
+
+**Y una desviación medida, que explica la confusión del owner.** El hueco vacío:
+
+| | texto |
+|---|---|
+| prototipo móvil | *«Melora will keep playing from Rock Classics when this track ends.»* |
+| prototipo escritorio | *«Melora keeps playing from Rock Classics when this track ends.»* |
+| **implementado** (`app_strings.dart:740`) | *«Use Add to queue on any song to line it up here.»* |
+
+El texto implementado **no sale del diseño**: se escribió al implementar, y habla
+de una cola manual que el prototipo nunca tuvo. Es lo que hizo que la captura
+del owner pareciera decir «no hay nada en cola» cuando lo que faltaba era pintar
+las filas del contexto.
+
+**Y el texto del prototipo ya asumía encadenar:** *«Melora **seguirá** con Rock
+Classics cuando acabe esta pista»*. O sea que la decisión del owner de hoy
+—encadenar— **no cambia el rumbo del diseño: lo recupera**. Lo que se desvió fue
+la implementación, en el texto y en el comportamiento (D-125, que se fijó por
+alcance).
+
+**Un conflicto concreto que el diseño nuevo tiene que resolver**, y que el
+prototipo no tiene porque le falta el encabezado: si se pone una sección
+«Next from Rock Classics», **la tarjeta `Playing from` de abajo repite el mismo
+nombre**. Hay que decidir si la tarjeta se mantiene, se integra como encabezado,
+o desaparece.
+
+**Lo reutilizable sin inventar nada** (literales ya existentes en los dos
+prototipos): `Queue/Cola`, `Clear/Vaciar`, `Now playing/Reproduciendo`,
+`Next up/A continuación`, `Playing from/Suena desde`, `Nothing queued/La cola
+está vacía`, `Open/Abrir`. Más la posición de `Clear`, que **difiere entre
+shells a propósito**: en móvil va en la cabecera de la pantalla, en escritorio
+en la fila del encabezado `Next up`.
