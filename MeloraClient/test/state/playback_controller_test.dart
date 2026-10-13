@@ -1343,4 +1343,117 @@ void main() {
       expect(state().playbackState, PlaybackState.playing);
     });
   });
+
+  // Investigación del owner, 2026-10-13 (`look-at-spotify-first.md`): el
+  // umbral de 1 segundo rechazado atacaba el síntoma equivocado; el patrón
+  // del sector es un contador de fallos consecutivos con tope
+  // (`maxConsecutiveRealPlaybackFailures`, hoy 3). Estas pruebas cubren las
+  // tres condiciones de entrega del encargo: el bucle se acota, el caso
+  // bueno sigue encadenando sin límite, y el contador se repone al sonar
+  // algo bien.
+  group('contador de fallos consecutivos (patrón del sector, tope)', () {
+    Track chainTrack(int index) => Track(
+      id: 'chain-track-$index',
+      title: 'Chain Track $index',
+      artistId: 'artist-chain',
+      artistName: 'Artist Chain',
+      albumId: 'album-chain',
+      albumName: 'Album Chain',
+      duration: const Duration(minutes: 3),
+      artworkId: 'chain-track-$index',
+      isLiked: false,
+      trackNumber: index,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-chain-$index',
+    );
+
+    void setUpChainQueue(int trackCount, {RepeatMode repeat = RepeatMode.off}) {
+      final List<Track> tracks = List<Track>.generate(trackCount, chainTrack);
+      queue().setQueue(
+        tracks.map((Track track) => track.id).toList(),
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          for (final Track track in tracks) track.id: track,
+        },
+      );
+      while (state().repeat != repeat) {
+        controller().cycleRepeat();
+      }
+      controller().playTrack(tracks.first.id, track: tracks.first);
+      fakeRealAudio.loadTrack(tracks.first.assetId!);
+    }
+
+    test('una cadena de fallos consecutivos se detiene al llegar al tope, '
+        'con el estado honesto, sin agotar el resto de la cola', () {
+      setUpChainQueue(5);
+
+      fakeRealAudio.failPlayback(); // 1er fallo: avanza a chain-track-1
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-1');
+
+      fakeRealAudio.failPlayback(); // 2º fallo: avanza a chain-track-2
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-2');
+
+      fakeRealAudio.failPlayback(); // 3er fallo: tope alcanzado, se para
+
+      expect(state().playbackState, PlaybackState.error);
+      // Se queda en la pista del tercer intento, no en la primera ni en la
+      // última de la cola: el estado es honesto sobre dónde se paró.
+      expect(state().currentTrackId, 'chain-track-2');
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+      // Solo dos encadenados (chain-track-1 y chain-track-2) llegaron a
+      // pedir carga al motor: chain-track-3 y chain-track-4, el resto de la
+      // cola, nunca se tocaron -- el bucle no llegó a agotarla a ritmo de
+      // red.
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:asset-chain-1', 'play:asset-chain-2'],
+      );
+    });
+
+    test('pistas que suenan y terminan de verdad encadenan sin límite, muy '
+        'por encima del tope de fallos', () {
+      setUpChainQueue(2, repeat: RepeatMode.all);
+
+      // Seis finales legítimos seguidos, el doble del tope: si el contador
+      // de fallos se acoplara por error al final normal de una pista, esto
+      // pararía mucho antes de llegar aquí.
+      for (int i = 0; i < 6; i++) {
+        fakeRealAudio.completeTrack();
+        expect(state().playbackState, PlaybackState.playing);
+      }
+    });
+
+    test('fallo, fallo, una que suena bien: el contador empieza de nuevo, '
+        'y vuelve a aguantar el tope completo antes de pararse', () {
+      setUpChainQueue(7);
+
+      fakeRealAudio.failPlayback(); // fallo 1/3: avanza a chain-track-1
+      fakeRealAudio.failPlayback(); // fallo 2/3: avanza a chain-track-2
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-2');
+
+      fakeRealAudio.completeTrack(); // algo suena bien: repone el contador
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-3');
+
+      // Si el contador no se hubiera repuesto, este sería el fallo 3/3
+      // acumulado y pararía aquí -- en vez de eso, es el 1/3 de un tope
+      // fresco.
+      fakeRealAudio.failPlayback();
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-4');
+
+      fakeRealAudio.failPlayback(); // 2/3 del tope fresco
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-5');
+
+      fakeRealAudio.failPlayback(); // 3/3 del tope fresco: ahora sí se para
+      expect(state().playbackState, PlaybackState.error);
+      expect(state().currentTrackId, 'chain-track-5');
+    });
+  });
 }

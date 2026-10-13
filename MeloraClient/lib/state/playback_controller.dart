@@ -62,6 +62,28 @@ enum PlayRequestOutcome {
 /// aquí).
 const Duration playbackTickInterval = Duration(seconds: 1);
 
+/// Tope de fallos consecutivos del motor antes de parar de encadenar y
+/// avisar (investigación del owner, 2026-10-13, `look-at-spotify-first.md`):
+/// ExoPlayer no ofrece avance automático al fallar, y el patrón que el
+/// sector usa para acotarlo es un contador de fallos consecutivos con tope,
+/// no juzgar la primera pista que falla como si ya fuera el fallo
+/// definitivo -- eso fue el intento rechazado por el owner (un umbral de
+/// 1 segundo de reproducción, que además atacaba el síntoma equivocado).
+///
+/// El patrón del sector sugiere ligar el tope al tamaño de la cola, pero
+/// aquí no se adopta: una cola de cientos de pistas todas corruptas (el
+/// caso que este contador existe para acotar) tardaría cientos de intentos
+/// en pararse, a ritmo de red -- exactamente el bucle que se quiere evitar,
+/// solo que más largo. Un número fijo pequeño acota el daño sin importar
+/// cuántas pistas haya detrás.
+///
+/// Es criterio, no medición: tres intentos. Uno solo no distinguiría un
+/// corte de red pasajero (ya cubierto aparte por el reintento del vigía en
+/// `RealAudioPlayback._retriedThisStall`) de una pista rota; tres ya no
+/// pueden ser casualidad y siguen siendo rápidos de agotar a ritmo de red,
+/// sin dejar sonar un silencio largo disfrazado de progreso.
+const int maxConsecutiveRealPlaybackFailures = 3;
+
 /// Planifica el próximo avance de posición. Mismo patrón que
 /// `toast_controller.dart#ToastScheduler`: en producción es un `Timer`
 /// real; en tests se sustituye por un planificador manual que el test
@@ -248,6 +270,18 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// reabre en silencio.
   bool _everTouchedRealAudio = false;
 
+  /// Fallos de motor consecutivos sin que nada haya sonado de verdad entre
+  /// medias (`maxConsecutiveRealPlaybackFailures`). Solo lo toca el camino
+  /// real: una pista mock de M0 nunca falla, así que nunca llega a
+  /// [_handleRealPlaybackFailed].
+  ///
+  /// Se repone a cero en [_handleTrackEnded] -- "algo sonó bien" -- y
+  /// también al llegar al tope (ver [_handleRealPlaybackFailed]): una vez
+  /// que se para de encadenar y se avisa, un reintento manual posterior
+  /// (`togglePlayPause` en `error`) merece su propio presupuesto, no
+  /// arrancar ya en el tope.
+  int _consecutiveRealPlaybackFailures = 0;
+
   @override
   PlaybackSessionState build() => const PlaybackSessionState.initial();
 
@@ -431,25 +465,37 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// parámetro solo sigue existiendo para la rama de "no hay nada que
   /// encadenar", arriba.
   void _advanceQueue({required bool wrapAtEnd, bool firedByTrackEnd = false}) {
+    if (_tryAdvanceQueueIndex(wrapAtEnd: wrapAtEnd)) {
+      return;
+    }
+    _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
+  }
+
+  /// Mueve la cola a la pista siguiente y la reproduce. Devuelve `false` sin
+  /// tocar nada -- ni cola, ni estado, ni motor -- si no había nada a lo que
+  /// encadenar (cola vacía, o última pista sin `wrapAtEnd`): deja que quien
+  /// llama decida qué hacer con "nada que encadenar", porque [_advanceQueue]
+  /// (final natural o "siguiente" explícito) y [_handleRealPlaybackFailed]
+  /// (un fallo del motor) necesitan resultados distintos en ese caso --
+  /// pausar en pantalla o marcar error, respectivamente -- y compartir solo
+  /// esta mitad evita duplicar el cálculo del índice en los dos sitios.
+  bool _tryAdvanceQueueIndex({required bool wrapAtEnd}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
     if (queueState.trackIds.isEmpty) {
-      _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
-      return;
+      return false;
     }
     int newIndex = queueState.currentIndex + 1;
     if (newIndex >= queueState.trackIds.length) {
       if (!wrapAtEnd) {
-        _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
-        return;
+        return false;
       }
       newIndex = 0;
     }
     queue.jumpTo(newIndex);
     final String? nextId = queue.nowPlayingTrackId;
     if (nextId == null) {
-      _finishWithNothingToChain(firedByTrackEnd: firedByTrackEnd);
-      return;
+      return false;
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
     playTrack(nextId, track: nextTrack);
@@ -464,10 +510,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     //
     // Nota para D-138 (cola de dos listas): cuando exista una lista de
     // "siguiente" que el usuario llenó a mano, intercalada antes del
-    // contexto de álbum/playlist, este es el punto donde `_advanceQueue`
-    // tendría que consultarla primero en vez de `queueState.trackIds` tal
-    // cual -- hoy sigue siendo una sola lista a propósito.
+    // contexto de álbum/playlist, este es el punto donde esto tendría que
+    // consultarla primero en vez de `queueState.trackIds` tal cual -- hoy
+    // sigue siendo una sola lista a propósito.
     startRealAudioIfAvailable(nextTrack);
+    return true;
   }
 
   /// Solo la llama [previous] (nunca el final natural de una pista, que no
@@ -791,6 +838,20 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// si no se hiciera, `_engineHasRealAudioLoaded` seguiría viendo
   /// `hasLoadedTrack == true` y `togglePlayPause`/`seek` creerían que hay
   /// algo real que pausar, reanudar o reposicionar.
+  ///
+  /// Investigación del owner, 2026-10-13 (`look-at-spotify-first.md`): no
+  /// cada fallo para la cadena en seco -- mientras
+  /// [_consecutiveRealPlaybackFailures] siga por debajo del tope, se avanza
+  /// a la siguiente pista de la cola (si la hay) igual que un final
+  /// legítimo, en vez de quedarse en la primera que falla. Solo al llegar
+  /// al tope, o si no hay nada a lo que avanzar, el estado pasa a `error`.
+  ///
+  /// Ignora `RepeatMode.one` a propósito: esa pista acaba de fallar, así
+  /// que reintentar el mismo recurso roto (lo que `RepeatMode.one` haría
+  /// en un final legítimo, ver [_handleTrackEnded]) no tiene sentido --
+  /// avanza a la siguiente de la cola igual que si no hubiera repetición de
+  /// una sola pista activa. Repetir-una indefinidamente sigue intacto para
+  /// una pista que sí suena: ese camino nunca pasa por aquí.
   void _handleRealPlaybackFailed() {
     if (!ref.mounted) {
       return;
@@ -802,10 +863,27 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     _generation++;
     unawaited(_realAudioPlayback.stop());
+    _consecutiveRealPlaybackFailures++;
+    final bool underCap =
+        _consecutiveRealPlaybackFailures < maxConsecutiveRealPlaybackFailures;
+    if (underCap &&
+        _tryAdvanceQueueIndex(wrapAtEnd: state.repeat == RepeatMode.all)) {
+      return;
+    }
+    // Tope alcanzado, o no había nada a lo que encadenar: se repone el
+    // contador para que un reintento manual posterior (`togglePlayPause`
+    // en `error`) empiece con presupuesto propio, no ya en el tope.
+    _consecutiveRealPlaybackFailures = 0;
     state = state.copyWith(playbackState: PlaybackState.error);
   }
 
   void _handleTrackEnded() {
+    // Algo sonó bien (un final legítimo, real o simulado): el contador de
+    // fallos consecutivos del motor se repone aquí, no en cada pista
+    // individual que suena -- este es el único sitio al que llegan los dos
+    // caminos de "terminó de verdad" (`_handleRealTrackEnded` para audio
+    // real, el tick del reloj simulado de M0 para una pista mock).
+    _consecutiveRealPlaybackFailures = 0;
     if (state.repeat == RepeatMode.one) {
       state = state.copyWith(position: Duration.zero);
       if (_engineHasRealAudioLoaded) {
