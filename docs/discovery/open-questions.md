@@ -2762,3 +2762,43 @@ medir las dos cosas juntas.
 **Pariente de D-128 y D-133.** Las tres son la misma pregunta sin contestar:
 **quién tiene autoridad para decir que algo no está sonando**, y qué pasa cuando
 la orden de callar se pierde.
+
+### D-135 · Tocar una pista no establece la cola (medido el 2026-10-13, abierta)
+
+**De dónde sale.** El owner, probando los puntos 4 y 6 del paquete de M18:
+con *Highway to Hell* sonando, la pantalla de cola dice **«Your queue is
+empty»** — en Android y en Windows.
+
+**No es un defecto del arreglo de D-130, y mi punto de prueba estaba mal
+planteado.** La cola está vacía **de verdad**: `QueueController.setQueue` se
+llama desde **dos** sitios en todo `lib/` —`playAll`
+(`MeloraClient/lib/features/detail/detail_scaffold.dart:624`, el botón grande
+del álbum) y el historial de la home de escritorio
+(`features/home/desktop_home_screen.dart:253`)— y **tocar una fila concreta no
+pasa por ninguno**: va `handleTrackAction` → `requestPlay` → `playTrack`, que no
+toca el controlador de cola.
+
+Lo que D-130 arregló sigue siendo correcto y sigue hacienda falta: que **cuando**
+la cola tenga la pista, la cabecera «sonando ahora» la reconozca aunque venga
+del servidor y no del catálogo simulado. Lo que pasa es que hoy ese caso es casi
+inalcanzable, y por una coincidencia desafortunada:
+
+**Los dos huecos se combinan.** El único camino que **llena** la cola es el Play
+grande del álbum, que **no arranca el motor** (hueco conocido). El único que
+**suena** es tocar la fila, que **no llena** la cola. Así que no hay forma de
+tener a la vez cola y audio.
+
+**Qué falta decidir.** Si tocar una pista debe establecer la cola con su lista
+como contexto —el álbum o la playlist desde la que se tocó, con esa pista como
+actual—. Eso es lo que el propio código llama «playing from», y es lo que daría
+sentido a siguiente/anterior.
+
+**Y qué NO decide esto:** encadenar al terminar sigue siendo **D-125** y sigue
+fuera. Establecer la cola y encadenar son dos cosas distintas: la primera es
+contexto para los controles que el usuario pulsa; la segunda es reproducción
+automática.
+
+**Relación con la asimetría del arranque.** Que el Play grande no suene se
+arregla con la pieza que ya existe desde hoy: `playRealAudioForAsset`, el sitio
+único al que puede llamar cualquier disparador. Conviene decidir las dos juntas,
+porque comparten la misma costura.
