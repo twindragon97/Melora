@@ -27,6 +27,12 @@ class _FakeAudioEngine implements AudioEngine {
 
   bool throwOnLoad = false;
 
+  /// Si se fija, `load()` espera a que el test complete esta puerta antes de
+  /// seguir -- deja que el test interleave una llamada (p. ej. `stop()`)
+  /// a mitad de la secuencia `load` + `seek` + `play`, después de que el
+  /// ticket ya se resolvió pero antes de que la secuencia termine.
+  Completer<void>? loadGate;
+
   /// Simula el `seek()` colgado que ADR-0018 §3 midió en Android/ExoPlayer
   /// cuando la fuente falla: ni lanza ni se resuelve nunca.
   bool hangOnSeek = false;
@@ -50,6 +56,10 @@ class _FakeAudioEngine implements AudioEngine {
   Future<void> load(String url) async {
     if (throwOnLoad) {
       throw Exception('fallo de carga simulado');
+    }
+    final Completer<void>? gate = loadGate;
+    if (gate != null) {
+      await gate.future;
     }
     calls.add('load:$url');
   }
@@ -833,5 +843,49 @@ void main() {
         expect(trackEndedCalls, 0);
       },
     );
+  });
+
+  group('carrera entre stop() y una carga en vuelo (M18 bugfix 3: el audio '
+      'resucita sin que nadie pueda callarlo)', () {
+    test('stop() a mitad de load+seek+play deja el motor en pausa, no '
+        'sonando, aunque la secuencia termine después', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      engine.loadGate = Completer<void>();
+
+      final Future<void> playFuture = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-1',
+      );
+
+      // Deja que el ticket se resuelva y `_loadAndPlay` entre en
+      // `load+seek+play` -- se queda esperando en la puerta de `load()`,
+      // dentro de la secuencia, igual que "siguiente" puede llegar
+      // mientras la carga de la pista anterior sigue en vuelo.
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.calls, isEmpty);
+
+      // "Siguiente": calla el motor mientras la carga de A sigue en
+      // vuelo. En producción esto lo dispara `playTrack` llamando a
+      // `RealAudioPlayback.stop()`.
+      await playback.stop();
+      expect(engine.calls, <String>['pause']);
+      expect(playback.hasLoadedTrack, isFalse);
+
+      // La cadena de A, ya en vuelo, sigue y termina la secuencia.
+      engine.loadGate!.complete();
+      await playFuture;
+
+      // Sin el arreglo, la secuencia terminaría en `play` y el motor
+      // volvería a sonar A pese al `stop()`. Con el arreglo, al ver que
+      // la generación ya no coincide, se vuelve a pausar.
+      expect(engine.calls, <String>[
+        'pause',
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'pause',
+      ]);
+      expect(playback.hasLoadedTrack, isFalse);
+    });
   });
 }

@@ -189,7 +189,20 @@ class RealAudioPlayback {
       seekTo: Duration.zero,
       generation: myGeneration,
     );
-    if (!started || myGeneration != _generation) {
+    if (myGeneration != _generation) {
+      // Tramo obsoleto: otra operación (un `play()` nuevo, un `stop()`, un
+      // `dispose()`) ya invalidó este intento y ya dejó `_watchdogScheduled`
+      // como le corresponde a ella -- tocarlo aquí podría borrar el de la
+      // generación vigente.
+      return;
+    }
+    if (!started) {
+      // Mismo criterio que el reintento del vigía (`_onWatchdogTick`): un
+      // fallo de esta generación no deja ningún tick programado para ella.
+      // Hoy no es un fallo vivo -- `PlaybackController` siempre llama
+      // `stop()` al fallar, que ya repone esto -- pero la invariante es de
+      // esta clase, no de quien la usa.
+      _watchdogScheduled = false;
       return;
     }
     _scheduleWatchdog(myGeneration);
@@ -390,6 +403,15 @@ class RealAudioPlayback {
           ),
         ),
       ]);
+      if (generation != _generation) {
+        // Este tramo se invalidó (un `stop()`/`play()`/`dispose()` nuevo)
+        // mientras `load+seek+play` estaba en vuelo: sin esto, el `play()`
+        // de abajo ya habría dejado sonando una pista que `stop()` creyó
+        // callada, sin que nada -- ni `hasLoadedTrack`, que ya es `false`
+        // para este tramo -- pudiera volver a tocarla.
+        await _engine.pause();
+        return false;
+      }
       return true;
     } catch (_) {
       if (generation != _generation) {

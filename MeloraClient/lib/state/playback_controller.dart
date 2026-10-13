@@ -229,9 +229,10 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// pruebas que no sustituyen ese provider revienta por depender de un
   /// `MethodChannel` real. **No** es la autoridad sobre si hay audio real
   /// cargado ahora mismo -- esa es `RealAudioPlayback.hasLoadedTrack`
-  /// (ver [_isRealTrack]), consultada solo cuando esta bandera ya dice que
-  /// tocar el provider es seguro. Una vez en `true` se queda así: el
-  /// provider, construido una vez, se puede volver a leer sin riesgo.
+  /// (ver [_engineHasRealAudioLoaded]), consultada solo cuando esta bandera
+  /// ya dice que tocar el provider es seguro. Una vez en `true` se queda
+  /// así: el provider, construido una vez, se puede volver a leer sin
+  /// riesgo.
   bool _everTouchedRealAudio = false;
 
   @override
@@ -359,14 +360,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (state.playbackState == PlaybackState.playing) {
       _generation++;
       state = state.copyWith(playbackState: PlaybackState.paused);
-      if (_isRealTrack) {
+      if (_engineHasRealAudioLoaded) {
         unawaited(_realAudioPlayback.pause());
       }
       return;
     }
     state = state.copyWith(playbackState: PlaybackState.playing);
     _generation++;
-    if (_isRealTrack) {
+    if (_engineHasRealAudioLoaded) {
       unawaited(_realAudioPlayback.resume());
     }
     _scheduleTick();
@@ -427,9 +428,15 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// posición: el próximo tick, si sigue reproduciendo, sencillamente suma
   /// un segundo a la posición ya reposicionada.
   void seek(Duration position) {
+    if (state.playbackState == PlaybackState.error) {
+      // Mismo criterio que el guard de `togglePlayPause`: el motor ya
+      // olvidó la pista, así que mover la barra aquí sería arrastrarla
+      // sobre un motor vacío sin que nada pueda ya darle play.
+      return;
+    }
     final Duration clamped = _clampToDuration(position);
     state = state.copyWith(position: clamped);
-    if (_isRealTrack) {
+    if (_engineHasRealAudioLoaded) {
       unawaited(_realAudioPlayback.seek(clamped));
     }
   }
@@ -465,7 +472,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
 
   void stop() {
     _generation++;
-    if (_isRealTrack) {
+    if (_engineHasRealAudioLoaded) {
       unawaited(_realAudioPlayback.stop());
     }
     state = PlaybackSessionState(
@@ -483,18 +490,35 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     );
   }
 
-  /// Si hay audio real cargado en el motor ahora mismo (`ADR-0011` §7.1).
+  /// Si la pista que describe el estado ahora mismo es una pista real
+  /// (`D-124`): tiene `assetId`, así que su reloj de posición lo lleva el
+  /// motor y el reloj simulado de M0 no debe tocarla.
+  ///
+  /// Pregunta a `state.track` -- es la única fuente de esta pregunta --
+  /// nunca a `RealAudioPlayback.hasLoadedTrack`: son dos preguntas
+  /// distintas ("¿qué tipo de pista es?" contra "¿tiene el motor algo
+  /// cargado ahora mismo?", esta última es [_engineHasRealAudioLoaded]).
+  /// Confundirlas fue el defecto: una pista real cuyo motor nunca llegó a
+  /// cargar (el botón grande de Play de un álbum/playlist en
+  /// `detail_scaffold.dart`, que nunca pasa por `_playRealAudioIfAvailable`)
+  /// caía en la rama del reloj simulado -- la posición avanzaba 1s por tick
+  /// con el motor mudo, y al llegar a `state.duration` terminaba saltando
+  /// sola a la siguiente pista.
+  bool get _isRealTrack => state.track?.assetId != null;
+
+  /// Si el motor tiene audio real cargado ahora mismo (`ADR-0011` §7.1).
   ///
   /// Pregunta a `RealAudioPlayback.hasLoadedTrack` -- la autoridad real --
-  /// en vez de a `PlaybackSessionState.track`: ese campo es opcional por
-  /// diseño (`null` significa "quien llamó a `playTrack` no la tenía a
-  /// mano", no "no hay audio real"), y usarlo aquí fue el defecto
-  /// confirmado que dejaba el motor sonando después de "siguiente"/
-  /// "anterior" sin que `togglePlayPause` pudiera ya callarlo. El `&&`
-  /// evita tocar `realAudioPlaybackProvider` cuando nunca se ha reproducido
-  /// una pista real en esta sesión (necesario para no construir el motor en
-  /// pruebas que no sustituyen ese provider).
-  bool get _isRealTrack =>
+  /// para las **órdenes** al motor (pausar, reanudar, buscar, parar): sin
+  /// nada cargado no hay a quién darle la orden. El `&&` evita tocar
+  /// `realAudioPlaybackProvider` cuando nunca se ha reproducido una pista
+  /// real en esta sesión (necesario para no construir el motor en pruebas
+  /// que no sustituyen ese provider). Usar esto en vez de `state.track` para
+  /// las órdenes fue el arreglo que cerró el defecto alto de "siguiente"/
+  /// "anterior" dejando el motor sonando para siempre -- no lo rompas. No
+  /// usar esto para decidir de dónde sale el número que avanza la barra:
+  /// esa pregunta es [_isRealTrack].
+  bool get _engineHasRealAudioLoaded =>
       _everTouchedRealAudio && _realAudioPlayback.hasLoadedTrack;
 
   RealAudioPlayback get _realAudioPlayback =>
@@ -599,9 +623,9 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// no miente.
   ///
   /// Llama a `RealAudioPlayback.stop()` para que el motor olvide la pista:
-  /// si no se hiciera, `_isRealTrack` seguiría viendo `hasLoadedTrack ==
-  /// true` y `togglePlayPause`/`seek` creerían que hay algo real que
-  /// pausar, reanudar o reposicionar.
+  /// si no se hiciera, `_engineHasRealAudioLoaded` seguiría viendo
+  /// `hasLoadedTrack == true` y `togglePlayPause`/`seek` creerían que hay
+  /// algo real que pausar, reanudar o reposicionar.
   void _handleRealPlaybackFailed() {
     if (!ref.mounted) {
       return;
@@ -619,7 +643,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   void _handleTrackEnded() {
     if (state.repeat == RepeatMode.one) {
       state = state.copyWith(position: Duration.zero);
-      if (_isRealTrack) {
+      if (_engineHasRealAudioLoaded) {
         // Con pista real el motor ya terminó de sonar (D-126): poner la
         // posición a cero no basta, hay que pedirle que vuelva a empezar.
         // Con pista mock de M0 no hay motor al que pedírselo.
