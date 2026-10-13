@@ -2475,3 +2475,62 @@ motor que volviera a sonar**, así que la app decía «reproduciendo» en silenc
 Alcanzable en dos toques desde la interfaz (`player_screen.dart:469`,
 `desktop_playback_bar.dart:205`). Arreglado con `seek(0)` + `resume()` para
 pista real; con los mocks de M0 no hay motor al que pedírselo.
+
+
+### D-127 · Nota, no defecto: la pantalla de búsqueda es atrezo todavía (2026-10-13)
+
+**Lo que vi, y cómo lo interpreté mal.** Midiendo en un emulador Android
+encontré que la misma pista, *Thunderstruck (Live)*, muestra **4:52** en la fila
+del álbum —la duración del fichero— y **5:02** en la fila de búsqueda y en el
+reproductor abierto desde ahí. Lo escribí como la sexta aparición del patrón
+«dos fuentes para un dato».
+
+**Corregido por el owner el 2026-10-13:** *«ni hemos tocado aún las búsquedas de
+canciones, lo que te estará saliendo es de atrezo»*. La pantalla de búsqueda
+**no está implementada contra el servidor**: sus filas se construyen en
+`MeloraClient/lib/state/catalog_controller.dart:344` con `buildTrackListItems`
+sobre el catálogo simulado de M0. O sea que **el número que muestra no es un
+contrato que se pueda incumplir** — es el del fixture.
+
+Que la fila sonara de verdad no lo contradice: el catálogo local mezcla pistas
+ficticias con las reales que sí tienen fichero en la pool, y *Thunderstruck* es
+una de las reales.
+
+**Y el error de método es mío, no del dato:** mi propia búsqueda me llevó a
+`catalog_controller.dart` —el controlador de los mocks de M0— y aun así redacté
+el hallazgo como defecto del arreglo de D-126. Tener la evidencia correcta
+delante no basta si se la encaja en el patrón que uno viene persiguiendo.
+
+**Lo que queda dicho para cuando la búsqueda se implemente de verdad**, en su
+milestone: sus filas deben pasar por el mapeo del servidor y tomar la duración
+medida, igual que las del álbum (D-126). Es un requisito de esa pieza, no una
+deuda de M18.
+
+### D-128 · Un `play()` colgado con el foco de audio denegado no lo detecta nadie (abierta el 2026-10-13)
+
+**De dónde sale.** La revisión del último commit de M18, leyendo
+`just_audio-0.10.6/lib/just_audio.dart:1098-1121`: si
+`AudioSession.setActive(true)` devuelve `false` —foco de audio denegado: una
+llamada entrante, otra aplicación con foco exclusivo— `just_audio` revierte
+`playing` a `false` y **nunca completa** el futuro de `play()`, que así no
+resuelve ni rechaza jamás.
+
+**Consecuencia:** ese camino perdió su red. Antes, el límite de 15 s vencía y
+acababa en estado `error`. Ahora `_loadAndPlay` devuelve `true`, el vigía se
+arma, y su primer tick se da de baja en silencio al ver `!engine.playing`. O
+sea: **ningún aviso**, y el estado diciendo que suena. La clase de fallo que
+M18 cerró, por una puerta estrecha y dependiente de plataforma.
+
+**El mismo hueco ya existía en `resume()`**
+(`MeloraClient/lib/playback/real_audio_playback.dart:244`), y allí es peor
+porque ni llega a armar el vigía. O sea que **revertir el commit no elimina la
+clase de fallo**, sólo la quita de una de las dos puertas.
+
+**El otro modo de cuelgue sí está cubierto:** si `play()` se cuelga con
+`playing == true`, esa bandera se pone antes del primer `await`, así que el
+vigía ve la posición congelada, reintenta, y avisa al segundo estancamiento en
+unos 10 s.
+
+**Pendiente de decidir:** si la detección debe mirar `engine.playing` en vez de
+—o además de— la terminación del futuro. Afecta a `play()` y a `resume()` por
+igual, así que es una pieza con su propio análisis.

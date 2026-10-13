@@ -1621,6 +1621,115 @@ tenían pruebas verdes **a los dos lados**.
 - API viva medida tras reconstruir la imagen.
 - Prueba audible del owner: **7/7**.
 
+### Revisión y auditoría (lanzadas tras el APROBADO, en contra de la regla nueva)
+
+**Revisión del servidor — PASS**, cero hallazgos altos o medios. Confirmó las
+tres cosas que se le pidieron mirar:
+
+- **La frontera de la pool compartida sigue cerrada**, pero *el cerrojo cambió
+  de sitio*, y eso es lo que importa saber: el argumento original era
+  estructural —`audio_reference` recibía un `UUID`, así que no había dónde colar
+  atribución— y ahora recibe un objeto extensible. Lo que sostiene el
+  invariante hoy es otra cosa: un único constructor que lee sólo
+  `track_asset` + `audio_asset`, una serialización por **lista blanca de dos
+  claves literales** (no `asdict()`), `frozen=True, slots=True`, y una prueba
+  de contrato con igualdad exacta de dict que se rompe si aparece una tercera
+  clave.
+- **La consulta no duplica ni es N+1:** una sola consulta por lote, con
+  `DISTINCT ON (ta.track_id)` y desempate total (`is_primary DESC, bound_at
+  DESC, a.id`, las tres `NOT NULL`). Determinista entre llamadas.
+- **La duración de la fila y la de la cabecera `X-Melora-Duration-Ms` salen de
+  la misma columna** (`audio_asset.duration_ms_measured`), sin copia ni
+  recálculo: **no pueden discrepar**. Que el payload lleve dos duraciones
+  (catálogo y medida) no es el patrón «dos fuentes para un dato»: son dos
+  campos con significados distintos y precedencia escrita.
+
+**Auditoría de seguridad — PASS**, cero hallazgos confirmados.
+
+- Verificó primero que M18 **no toca** la superficie que auditó M17: ni una
+  línea en el minado o verificación de tickets, el endpoint de bytes, la
+  autorización ni `identity/`.
+- **La duración medida no es canal lateral:** ya era legible por cualquier
+  sesión antes de M18 vía la cabecera del endpoint de bytes, y es una propiedad
+  del fichero compartido, idéntica para todos. No permite distinguir *quién*
+  descargó nada.
+- **Ni ticket ni URL firmada llegan a un log**, un `toString()` o la interfaz:
+  cero coincidencias de `print`/`debugPrint`/`logger` en el camino de
+  reproducción, y el mensaje del `TimeoutException` no lleva URL. Importa
+  porque si el motor lanzara una excepción con la URL dentro, no se propaga.
+- **Pausa, reanudar y seek no construyen URL ni piden ticket**: el único camino
+  que produce una URL de medios sigue siendo el `POST /media/tickets`
+  autenticado. Tras el vencimiento de 6 h el modo de fallo es el correcto: 401,
+  el vigía detecta la posición congelada y re-minta por el camino autenticado.
+- **Nada persiste en disco:** `PlaybackSessionState` no gana ningún campo en
+  M18 —sólo cambia de dónde se rellena `position`— y no tiene `toJson`.
+
+### El re-cierre: tres ciclos, y el segundo encontró una regresión del primero
+
+La regla nueva (`.claude/rules/milestone-gates.md`) exige revisar **el árbol que
+se entrega**, no el que se revisó una vez. Aplicada a M18 produjo esto:
+
+| ciclo | qué revisó | resultado |
+|---|---|---|
+| 1 | el diff original de M18 | servidor **PASS**, seguridad **PASS**, cliente **BLOCK** (1 alto) |
+| 2 | los arreglos del ciclo 1 | seguridad **PASS**, cliente **BLOCK** (2 medios, **los dos regresiones del propio arreglo**) |
+| 3 | los arreglos del ciclo 2 | seguridad **PASS** |
+
+**El ciclo 2 es la justificación entera de la regla.** El arreglo del defecto
+alto —hecho con pruebas, con mutación verificada en rojo y con la batería
+verde— había abierto dos huecos nuevos:
+
+1. **Un getter con dos significados.** Al mover la autoridad al motor,
+   `_isRealTrack` pasó de «la pista es real» a «el motor tiene algo cargado», y
+   `_onTick` lo usa para decidir de dónde sale el número de la barra. Para una
+   pista real cuyo motor **nunca se cargó** —el botón grande de Play de un
+   álbum, que no arranca el motor— la rama se invirtió: **la barra avanzaba
+   segundo a segundo sin sonar nada, y al final saltaba sola a la siguiente**.
+
+   Lo revelador es cómo se tapó: dos pruebas existentes **necesitaron añadir
+   `loadTrack()`** al doble del motor para seguir verdes. Ese arnés era el
+   síntoma, y nadie lo leyó como tal en el momento. En producción nadie llama a
+   `loadTrack` en el camino del Play de álbum.
+
+2. **`stop()` no cancelaba una carga en vuelo.** La guardia de generación
+   estaba antes de la secuencia y en el `catch`, pero **no tras el éxito**, así
+   que pulsar «siguiente» durante la carga dejaba que el `play()` llegara
+   después: el audio resucitaba y, con `hasLoadedTrack` ya en falso, **sin
+   interruptor**. El defecto alto original otra vez, detrás de una carrera.
+
+**La lección, que es sobre el patrón y no sobre este código:** arreglar «dos
+fuentes para un dato» **unificando** las dos en una sola respuesta es la
+reacción natural y aquí fue el error. Había **dos preguntas distintas** —«¿es
+real la pista?» y «¿la tiene cargada el motor?»— y hacían falta dos
+respuestas. Unificarlas no cerró la mentira: la movió de sitio.
+
+**Y una pista de proceso que vale más que el arreglo:** cuando un cambio obliga
+a **añadir andamio a pruebas que ya pasaban**, eso no es mantenimiento — es la
+prueba diciendo que el cambio alteró un comportamiento que ella cubría. En este
+proyecto ya ha pasado dos veces.
+
+### Hallazgos abiertos de ambos informes
+
+Ninguno es grave. Por orden de valor:
+
+1. **La prueba de integración del campo nuevo no discrimina**
+   (`tests/integration/test_catalog_routes.py:500`). La semilla deja la
+   duración del catálogo y la medida **con el mismo valor** (200000), así que la
+   aserción seguiría pasando si el mapeo volviera a usar la del catálogo —
+   exactamente la regresión que motiva D-126. La prueba unitaria sí distingue,
+   pero no pasa por el SQL. **Es el hallazgo que de verdad protege algo.**
+2. **El comentario de `audio_reference` sobrevende la garantía**
+   (`track_row.py:256`): sigue diciendo que «no hay dónde colar atribución»,
+   que era cierto por construcción y hoy lo es por convención más prueba. Un
+   mantenedor futuro puede leerlo y añadir un campo creyéndolo seguro.
+3. **Nombre obsoleto:** `load_playable_asset_ids` ya no devuelve ids. El propio
+   diff lo delata (`queries.py:397` renombró su variable).
+4. **Validación de rango ausente** (`catalog_responses.dart:349`): la duración
+   medida se valida en forma pero no en rango, y un valor negativo acabaría en
+   el `seek` del motor. Etiquetado **teórico** por la auditoría: hace falta un
+   servidor hostil, y el servidor sano ya rechaza en la publicación una
+   duración fuera de tolerancia. Remedio de una línea.
+
 ### Fuera de M18, por decisión explícita
 
 - **Encadenar la cola** (D-125): al terminar una pista la reproducción para.

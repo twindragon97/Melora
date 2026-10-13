@@ -92,3 +92,36 @@ la API manda 208409 ms y 292883 ms, los números reales de los dos ficheros.
 
 Si no lo hubiera medido, habrías probado y habrías visto el defecto igual que
 antes, con el código bien.
+
+## 7. Re-prueba tras la revisión (2026-10-13)
+
+Diste el APROBADO y **después** pasó el milestone por revisión y auditoría, que
+es el orden equivocado y ya está corregido como regla
+(`.claude/rules/milestone-gates.md`). Esas revisiones encontraron un defecto
+**alto** y, al arreglarlo, **dos regresiones del propio arreglo**. El árbol que
+aprobaste y el de ahora no son el mismo, así que hay que volver a mirar — pero
+sólo esto, que es corto.
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 1 | Con una pista real sonando, pulsa **«siguiente»** (y luego «anterior») | **el audio viejo se calla**, y la pausa sigue funcionando después. Antes el audio viejo seguía sonando para siempre y la pausa ya no podía callarlo: sólo cerrar la app |
+| 2 | Pulsa una canción y **enseguida otra** | suena **la segunda**. No debe quedarse en silencio diciendo «reproduciendo», ni oírse un golpe corto de la primera |
+| 3 | «Repetir una» con pista real | sigue volviendo a sonar al acabar (ya lo probaste, pero el código de debajo cambió) |
+| 4 | Pulsa el **botón grande de Play de un álbum** del servidor | **no suena** —hueco conocido, no es el defecto— y la barra **se queda en 0:00**. Lo que **no** debe pasar: que la barra avance sola los tres minutos y al final **salte a la siguiente canción**. Eso era la regresión |
+| 5 | Pausa, barra y final de pista | como en la primera prueba: siguen bien |
+
+**Dos cosas que ya sé y no hace falta que reportes:**
+
+1. **La pantalla de búsqueda muestra duraciones del catálogo simulado.** Vi
+   5:02 en vez de 4:52 y lo anoté como defecto; el owner corrigió que la
+   búsqueda **es atrezo todavía** y su número no es un contrato. Queda como
+   requisito del milestone que la implemente (**D-127**).
+
+2. **Tras un fallo de reproducción el botón de play no hace nada** (y el
+   «Resume» de la home de escritorio tampoco). La alternativa es que **play
+   reintente**, que es lo que uno espera, y es trabajo nuevo: **lo decides tú**.
+
+**Lo que ya verifiqué yo, para que no lo repitas:** que en **Android** la música
+sigue sonando pasados los 15 segundos —a los 12, 26 y 38 s, con la barra
+avanzando y sin un solo error en el log—, porque una revisión avisó de que
+podía pararse ahí y resultó ser una deducción de la documentación, no un hecho.
