@@ -56,8 +56,21 @@ Android—, que ADR-0018 §7 declaró **sin medir**.
 
 | # | Pieza | Agente |
 |---|---|---|
-| P1 | `RealAudioPlayback` expone `pause`, `resume` y `seek`, y publica posición y duración + **pruebas unitarias** | `flutter-client-engineer` |
-| P2 | El controlador toma posición y duración del motor para pistas reales, **y conserva el ticker para los mocks de M0** + pruebas | `flutter-client-engineer` |
+| ~~P1~~ | ~~`RealAudioPlayback` expone `pause`, `resume` y `seek`, y publica la **posición**~~ | `flutter-client-engineer` | **Hecha el 2026-10-13.** 771 pruebas, `analyze` limpio |
+| P2 | El controlador toma la **posición** del motor para pistas reales —la **duración** sigue viniendo de `Track.duration`— **y conserva el ticker para los mocks de M0** + pruebas | `flutter-client-engineer` |
+
+> **Corregido el 2026-10-13: este plan pedía una cosa imposible.** P1 y P2
+> decían «posición **y duración** del motor», y **`AudioEngine` no expone
+> duración** — mi propia medición del Discovery sólo listó `play`, `pause`,
+> `seek`, `position` y `playing`, y escribí «duración» de todas formas.
+>
+> Lo cazó el agente de P1 al implementarlo, y además dio la respuesta correcta:
+> la duración ya le llega al controlador desde **`Track.duration`**, para
+> pistas reales y simuladas por igual, sin pasar por el motor. Así que P2 toma
+> **sólo la posición** de aquí.
+>
+> Queda escrito porque es el patrón que este proyecto lleva cazándose: una
+> frase que afirma algo que la medición de al lado no sostiene.
 | P3 | Verificación de extremo a extremo y paquete de prueba del owner | yo + owner |
 
 **P2 es la delicada**, y no por el código: por los dos modos. Las pantallas que

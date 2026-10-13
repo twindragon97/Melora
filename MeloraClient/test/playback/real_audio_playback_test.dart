@@ -406,4 +406,220 @@ void main() {
       expect(failedCalls, 0);
     });
   });
+
+  group('pause, resume y seek (M18 P1)', () {
+    test(
+      'pausar sin haber reproducido nada no lanza ni toca el motor',
+      () async {
+        await expectLater(playback.pause(), completes);
+        expect(engine.calls, isEmpty);
+      },
+    );
+
+    test('reanudar sin haber cargado no lanza ni toca el motor', () async {
+      await expectLater(playback.resume(), completes);
+      expect(engine.calls, isEmpty);
+    });
+
+    test('buscar sin pista no lanza ni toca el motor', () async {
+      await expectLater(
+        playback.seek(const Duration(seconds: 10)),
+        completes,
+      );
+      expect(engine.calls, isEmpty);
+    });
+
+    test('pausa: pide al motor que pause', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await playback.pause();
+
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'pause',
+      ]);
+    });
+
+    test(
+      'reanudar: pide al motor que reproduzca, sin recargar ni pedir ticket de nuevo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+        await playback.pause();
+        engine.playing = false;
+
+        await playback.resume();
+
+        expect(tickets.requestedAssetIds, <String>['asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'pause',
+          'play',
+        ]);
+      },
+    );
+
+    test(
+      'seek: reposiciona el motor sin recargar ni pedir ticket de nuevo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        await playback.seek(const Duration(seconds: 42));
+
+        expect(tickets.requestedAssetIds, <String>['asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'seek:42000',
+        ]);
+      },
+    );
+
+    test(
+      'position: pasa la posición del motor mientras hay pista cargada',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        engine.position = const Duration(seconds: 7);
+
+        expect(playback.position, const Duration(seconds: 7));
+      },
+    );
+
+    test('position: cero si nunca se reprodujo nada', () {
+      expect(playback.position, Duration.zero);
+    });
+
+    test('position: cero tras liberar', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      engine.position = const Duration(seconds: 7);
+
+      await playback.dispose();
+
+      expect(playback.position, Duration.zero);
+    });
+
+    test(
+      'riesgo 1 (m18-playback-controls.md §4): pausar y dejar pasar varios '
+      'ticks del vigía no provoca ninguna recarga',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        await playback.pause();
+        engine.playing = false;
+
+        // Varios ticks: el primero ve la pausa y corta la cadena del vigía;
+        // los siguientes no tienen nada pendiente que "pasar".
+        await scheduler.elapse();
+        await scheduler.elapse();
+        await scheduler.elapse();
+
+        expect(tickets.requestedAssetIds, <String>['asset-1']);
+        expect(failedCalls, 0);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'pause',
+        ]);
+      },
+    );
+
+    test(
+      'reanudar reprograma el vigía: un estancamiento tras reanudar sigue '
+      'detectándose',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        await playback.pause();
+        engine.playing = false;
+        await scheduler.elapse(); // corta la cadena del vigía
+
+        await playback.resume();
+        engine.playing = true;
+
+        // La posición no avanza tras reanudar (sigue en el valor con el que
+        // arrancó la pista): estancado.
+        await scheduler.elapse();
+
+        expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'pause',
+          'play',
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+        ]);
+      },
+    );
+
+    test(
+      'riesgo 2 (ADR-0008 §5.2): un seek que el motor no llega a aplicar no '
+      'hace que el vigía reinicie la pista desde cero',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        // La pista llevaba 10s cuando el usuario busca el minuto 2 (120s),
+        // pero el ticket ya caducó (ADR-0008 §5.2): el `seek` del motor no
+        // lanza (ADR-0018 §6), simplemente no llega a mover la posición real
+        // -- se queda en los 10s de antes del seek.
+        engine.position = const Duration(seconds: 10);
+        await playback.seek(const Duration(seconds: 120));
+
+        await scheduler.elapse(); // el vigía ve 10s <= 120s: estancado
+
+        expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'seek:120000',
+          // El vigía repara desde la última posición que de verdad midió en
+          // el motor (10s): nunca desde cero. No reproduce exactamente el
+          // `Range` que ADR-0008 §5.2 pide reintentar -- `seek()` no puede
+          // distinguir "el 401 me impidió llegar a 120s" de "sí llegué y es
+          // de ahí de donde me he cortado" sin que el motor exponga el error
+          // (riesgo 4), así que usa el dato que sí tiene: la posición medida.
+          // Lo que sí garantiza, y es lo que pide el riesgo 2, es que un
+          // seek fallido nunca hace saltar la pista al principio.
+          'load:http://stream.test/asset-1',
+          'seek:10000',
+          'play',
+        ]);
+      },
+    );
+  });
 }

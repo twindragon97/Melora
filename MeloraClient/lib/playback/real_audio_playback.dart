@@ -7,11 +7,18 @@
 /// de verdad cuando la pista tiene un `assetId` -- quien llama decide
 /// cuándo (`handleTrackAction`, caso `TrackAction.play`).
 ///
-/// Alcance de P7, y lo que queda fuera a propósito: sin cola, sin seek de
-/// usuario, sin pausa/reanudación cableada a los botones del mini-player
-/// (M18). Si el usuario pulsa pausa en la barra de hoy, el audio real sigue
-/// sonando -- es una limitación conocida, no un olvido, y queda dicha en el
-/// informe de la tarea.
+/// M18 P1 añade [pause], [resume] y [seek], y una [position] síncrona para
+/// que P2 alimente al controlador de la interfaz. **No** expone una
+/// duración: `AudioEngine` no la ofrece (solo `play`, `pause`, `seek`,
+/// `position` y `playing`), y no hace falta enseñarle una -- la duración de
+/// la pista, real o mock, ya le llega a `PlaybackController` desde
+/// `Track.duration` (ver `playTrack` en `state/playback_controller.dart`),
+/// sin pasar nunca por el motor. Pedirle duración a este fichero habría sido
+/// una capacidad nueva sin medir; la forma más simple que encaja con lo que
+/// ya hay es no tocar ese reparto.
+///
+/// Sigue sin cola propia (M18 la deja fuera, D-125): cada pista nueva se
+/// pide con [play].
 library;
 
 import 'dart:async';
@@ -90,6 +97,22 @@ class RealAudioPlayback {
   /// Guarda si ya se liberó, para que [dispose] sea idempotente.
   bool _disposed = false;
 
+  /// Si el vigía tiene un tick pendiente para la generación en curso.
+  ///
+  /// Hace falta porque [_onWatchdogTick] deja de reprogramarse en cuanto ve
+  /// `!engine.playing` (pausa): esa cadena se corta a propósito para no
+  /// pelearse con la pausa (riesgo 1, `m18-playback-controls.md` §4). Pero
+  /// eso significa que nadie vuelve a programar un tick cuando se reanuda --
+  /// salvo que [resume] lo haga, y solo cuando de verdad no quede ya uno en
+  /// camino (si no, un `pause()`/`resume()` rápido antes de que el tick
+  /// pendiente llegue a disparar duplicaría la cadena).
+  bool _watchdogScheduled = false;
+
+  /// Si hay algo cargado desde el último [play] (y no se ha liberado):
+  /// condición común de [pause], [resume] y [seek] para no tocar el motor
+  /// cuando no hay nada que pausar, reanudar o reposicionar.
+  bool get _hasLoadedTrack => !_disposed && _assetId != null;
+
   /// Libera el motor antes de que el proceso termine.
   ///
   /// Hace falta engancharlo al cierre de la ventana (`AppLifecycleListener`
@@ -110,6 +133,7 @@ class RealAudioPlayback {
     }
     _disposed = true;
     _generation++;
+    _watchdogScheduled = false;
     await _engine.dispose();
   }
 
@@ -132,6 +156,74 @@ class RealAudioPlayback {
     }
     _scheduleWatchdog(myGeneration);
   }
+
+  /// Pausa la pista en marcha. No-op (no lanza, no toca el motor) si nunca
+  /// se llamó a [play] o si ya se liberó -- "pausar sin nada sonando" es uno
+  /// de los casos que este contrato debe tolerar.
+  ///
+  /// No incrementa `_generation`: el tramo sigue siendo el mismo, solo deja
+  /// de sonar. El vigía ya pendiente lo nota en su próximo tick (mira
+  /// `engine.playing` antes de actuar) y se detiene solo, sin reprogramarse
+  /// -- riesgo 1 de `m18-playback-controls.md` §4.
+  Future<void> pause() async {
+    if (!_hasLoadedTrack) {
+      return;
+    }
+    await _engine.pause();
+  }
+
+  /// Reanuda la pista pausada. No-op si nunca se llamó a [play] o si ya se
+  /// liberó -- "reanudar sin haber cargado" no debe tocar el motor.
+  ///
+  /// A diferencia de [play], no pide un ticket nuevo ni recarga la fuente:
+  /// el motor sigue teniendo la misma cargada, solo estaba en pausa. Si el
+  /// vigía se había detenido por verla en pausa, [resume] es quien tiene que
+  /// reprogramarlo -- pero solo cuando no quede ya un tick en camino (ver
+  /// [_watchdogScheduled]), para no duplicar la cadena.
+  Future<void> resume() async {
+    if (!_hasLoadedTrack) {
+      return;
+    }
+    await _engine.play();
+    if (!_watchdogScheduled) {
+      _scheduleWatchdog(_generation);
+    }
+  }
+
+  /// Reposiciona dentro de la pista en marcha. No-op si nunca se llamó a
+  /// [play] o si ya se liberó -- "buscar sin pista" no debe tocar el motor.
+  ///
+  /// No vuelve a pedir ticket ni recarga por sí mismo: un ticket caducado a
+  /// mitad de pista (ADR-0008 §5.2, hasta 6 h) haría fallar el `seek` del
+  /// motor en silencio (los errores no llegan a Dart, ADR-0018 §6), así que
+  /// intentar distinguir ese caso aquí no serviría de nada -- no hay forma de
+  /// saber, solo con lo que expone [AudioEngine], si el `seek` de verdad
+  /// movió el motor o se quedó donde estaba.
+  ///
+  /// Se guarda [position] como `_lastKnownPosition` **antes** de pedírselo
+  /// al motor (y no al revés) para que un seek hacia atrás no dispare una
+  /// falsa alarma de estancamiento en el próximo tick del vigía -- sin esto,
+  /// comparar la posición medida contra la `_lastKnownPosition` de antes del
+  /// seek (más alta) la haría parecer estancada aunque esté avanzando bien
+  /// desde el nuevo punto. Si el `seek` sí falla en silencio, el vigía ya
+  /// existente lo nota en su próximo tick (la posición medida no avanza) y
+  /// repara desde **la última posición que de verdad midió en el motor**,
+  /// nunca desde cero -- no necesariamente desde el punto exacto de este
+  /// `seek`, porque eso exigiría saber si el fallo ocurrió, y esta clase no
+  /// puede saberlo (riesgo 4). Mismo mecanismo que ya cubre el
+  /// estancamiento en mitad de la reproducción normal, sin duplicar lógica
+  /// de reintento.
+  Future<void> seek(Duration position) async {
+    if (!_hasLoadedTrack) {
+      return;
+    }
+    _lastKnownPosition = position;
+    await _engine.seek(position);
+  }
+
+  /// Posición actual del motor, de lectura síncrona. `Duration.zero` si
+  /// nunca se cargó nada o ya se liberó.
+  Duration get position => _hasLoadedTrack ? _engine.position : Duration.zero;
 
   Future<bool> _loadAndPlay({
     required String baseUrl,
@@ -224,19 +316,24 @@ class RealAudioPlayback {
   }
 
   void _scheduleWatchdog(int generation) {
+    _watchdogScheduled = true;
     _scheduler(audioWatchdogInterval, () => _onWatchdogTick(generation));
   }
 
   Future<void> _onWatchdogTick(int generation) async {
     if (generation != _generation) {
       // Tramo obsoleto: se reprodujo otra pista, o se detuvo, mientras este
-      // tick esperaba su turno.
+      // tick esperaba su turno. No toca `_watchdogScheduled` -- esa bandera
+      // describe la generación actual (que ya pudo haber programado su
+      // propio vigía), no esta ya muerta.
       return;
     }
     if (!_engine.playing) {
       // En pausa o detenido: nada que vigilar. No se reprograma -- si vuelve
       // a reproducir, será a través de un `play()` nuevo con su propia
-      // generación.
+      // generación, o de un `resume()` que ve `_watchdogScheduled` en falso
+      // y reprograma él mismo.
+      _watchdogScheduled = false;
       return;
     }
 
@@ -253,6 +350,7 @@ class RealAudioPlayback {
     if (_retriedThisStall) {
       // Ya se reintentó una vez para este estancamiento y sigue igual: es
       // un fallo real, no un corte pasajero.
+      _watchdogScheduled = false;
       _onPlaybackFailed();
       return;
     }
@@ -264,6 +362,12 @@ class RealAudioPlayback {
       seekTo: _lastKnownPosition,
     );
     if (!recovered || generation != _generation) {
+      // Si la generación cambió durante el `await` (una `play()` nueva
+      // empezó mientras esto se recuperaba), esa `play()` ya dejó la
+      // bandera en el estado que le corresponde a ella -- no se toca aquí.
+      if (generation == _generation) {
+        _watchdogScheduled = false;
+      }
       return;
     }
     _scheduleWatchdog(generation);
