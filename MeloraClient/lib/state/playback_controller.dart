@@ -740,8 +740,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       position: Duration.zero,
     );
     if (_engineHasRealAudioLoaded) {
-      unawaited(_realAudioPlayback.seek(Duration.zero));
+      // Pausa antes de rebobinar, no al revés: `AudioPlayer.seek` no puede
+      // bajar `playing` (solo lo reactiva si ya estaba en marcha), así que
+      // mandar el seek primero reengancharía la plataforma al principio de
+      // la pista antes de que el pause posterior llegue a silenciarla, y
+      // eso sonaría como un golpe corto del arranque de la propia canción.
       unawaited(_realAudioPlayback.pause());
+      unawaited(_realAudioPlayback.seek(Duration.zero));
     }
   }
 }

@@ -637,6 +637,22 @@ void main() {
       expect(fakeRealAudio.hasLoadedTrack, isTrue);
     });
 
+    test('el final real calla el motor antes de rebobinar, no al revés: '
+        '`seek` no puede bajar "playing" (solo lo reactiva), así que '
+        'mandarlo antes del pause reengancharía el motor al principio '
+        'de la pista justo antes de que el pause llegue a silenciarlo', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      fakeRealAudio.completeTrack();
+
+      final int pauseIndex = fakeRealAudio.calls.indexOf('pause');
+      final int seekIndex = fakeRealAudio.calls.indexOf('seek:0');
+      expect(pauseIndex, isNonNegative);
+      expect(seekIndex, isNonNegative);
+      expect(pauseIndex, lessThan(seekIndex));
+    });
+
     test('pulsar play sobre la pista terminada la reanuda desde el '
         'principio, no desde donde se quedó marcado el final', () {
       controller().playTrack(realTrack.id, track: realTrack);
@@ -953,8 +969,11 @@ void main() {
         fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
         hasLength(5),
       );
-      // Ningún tick simulado quedó vivo entre reintentos: si lo hubiera,
-      // esto haría avanzar `position` por encima de cero.
+      // No comprueba que no quede ningún tick vivo (el arnés solo guarda un
+      // callback pendiente a la vez, así que tras cinco reintentos como
+      // mucho hay uno): comprueba que, si queda uno, no hace avanzar
+      // `position`, porque `_onTick` corta por la guarda de estado al no
+      // estar en `playing`.
       scheduler.elapse();
       expect(state().position, Duration.zero);
     });
