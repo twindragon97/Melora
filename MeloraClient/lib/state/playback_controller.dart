@@ -296,11 +296,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     final String? newAssetId = track?.assetId;
 
     // Si el motor sigue teniendo cargada una pista real que ya no es la que
-    // empieza a sonar ahora, hay que callarlo: ni `next()` ni `previous()`
-    // le piden que cargue la pista siguiente (D-125), así que nada más
-    // vuelve a tener autoridad para pararlo si no se hace aquí -- ése era
-    // el defecto confirmado (audio viejo sonando para siempre tras
-    // "siguiente"). Preguntar primero `_everTouchedRealAudio` evita tocar
+    // empieza a sonar ahora, hay que callarlo aquí: este método siempre se
+    // ejecuta antes de que nada (encadenado o pulsación explícita) le pida
+    // al motor que cargue la pista siguiente, así que nada más vuelve a
+    // tener autoridad para pararlo si no se hace aquí -- ése era el defecto
+    // confirmado (audio viejo sonando para siempre tras "siguiente").
+    // Preguntar primero `_everTouchedRealAudio` evita tocar
     // `realAudioPlaybackProvider` cuando nunca ha hecho falta.
     if (_everTouchedRealAudio &&
         _realAudioPlayback.loadedAssetId != null &&
@@ -429,6 +430,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// `playbackState`, misma pista, nada mandado al motor -- en vez de parar,
   /// que era el defecto reportado (pulsar siguiente en el final de la cola
   /// vaciaba el reproductor).
+  ///
+  /// Cuando sí hay una pista siguiente, en cambio, [firedByTrackEnd] ya **no**
+  /// cambia nada: se encadena audio real igual si vino de una pulsación que
+  /// si vino del final natural (owner, 2026-10-13, revierte D-125). Este
+  /// parámetro solo sigue existiendo para la rama de "no hay nada que
+  /// encadenar", arriba.
   void _advanceQueue({required bool wrapAtEnd, bool firedByTrackEnd = false}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
@@ -452,14 +459,21 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
     playTrack(nextId, track: nextTrack);
-    // D-125 sigue en pie: el final natural de una pista (`firedByTrackEnd`)
-    // no debe arrancar la siguiente sola. Solo una pulsación explícita de
-    // "siguiente" pide audio real -- `playTrack`, arriba, ya calló el motor
-    // viejo si hacía falta; esto es lo único que falta para que el nuevo
-    // también suene.
-    if (!firedByTrackEnd) {
-      startRealAudioIfAvailable(nextTrack);
-    }
+    // D-125 revertida (owner, 2026-10-13): "que siga sonando la siguiente"
+    // en vez de parar al terminar una pista con otra en cola. Antes esta
+    // llamada estaba condicionada a `!firedByTrackEnd`; ahora se pide
+    // siempre, tanto si vino de una pulsación explícita de "siguiente" como
+    // del final natural de la pista -- `playTrack`, arriba, ya calló el
+    // motor viejo si hacía falta, y si `nextTrack` no tiene `assetId` (pista
+    // mock o la cola no conoce el `assetId` real, D-136) esto es un no-op y
+    // el tramo sigue por el reloj simulado de M0, igual que antes.
+    //
+    // Nota para D-138 (cola de dos listas): cuando exista una lista de
+    // "siguiente" que el usuario llenó a mano, intercalada antes del
+    // contexto de álbum/playlist, este es el punto donde `_advanceQueue`
+    // tendría que consultarla primero en vez de `queueState.trackIds` tal
+    // cual -- hoy sigue siendo una sola lista a propósito.
+    startRealAudioIfAvailable(nextTrack);
   }
 
   /// Solo la llama [previous] (nunca el final natural de una pista, que no

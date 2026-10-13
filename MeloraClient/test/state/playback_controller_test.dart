@@ -851,8 +851,9 @@ void main() {
       expect(state().currentTrackId, 'track-thunder');
     });
 
-    test('el final natural de una pista con otra real detrás no pide '
-        'ninguna carga al motor (D-125: terminar no es pulsar siguiente)', () {
+    test('el final natural de una pista con otra real detrás SÍ pide la '
+        'carga al motor (D-125 revertida, owner 2026-10-13: que siga '
+        'sonando la siguiente)', () {
       queue().setQueue(
         <String>[realTrack.id, realTrack2.id],
         startIndex: 0,
@@ -867,10 +868,9 @@ void main() {
 
       fakeRealAudio.completeTrack(); // el motor avisa del final natural
 
-      expect(
-        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
-        isEmpty,
-      );
+      expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
+      expect(state().currentTrackId, realTrack2.id);
+      expect(state().playbackState, PlaybackState.playing);
     });
 
     test('next() sin pista siguiente no pide nada al motor aunque la cola '
@@ -1131,6 +1131,125 @@ void main() {
 
       expect(state().playbackState, PlaybackState.playing);
       expect(fakeRealAudio.calls, isEmpty);
+    });
+  });
+
+  // Owner, 2026-10-13: "que siga sonando la siguiente" revierte D-125. Este
+  // bloque cubre lo que el final natural de una pista real hace ahora que
+  // encadena de verdad, más allá del caso ya cubierto en el grupo de
+  // `next()`/`previous()` de arriba (ese solo comprobaba la carga pedida al
+  // motor; aquí se cubren `RepeatMode.all`, el caso sin repetir con una cola
+  // de más de una pista, y que un fallo del motor al cargar la siguiente
+  // encadenada se comporte igual que un fallo tras una pulsación explícita).
+  group('encadenado real (D-125 revertida): la siguiente suena de verdad', () {
+    const Track realTrack = Track(
+      id: 'server-track-real-asset',
+      title: 'Real Asset Song',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-1',
+    );
+    const Track realTrack2 = Track(
+      id: 'server-track-real-asset-2',
+      title: 'Real Asset Song 2',
+      artistId: 'artist-x',
+      artistName: 'Artist X',
+      albumId: 'album-x',
+      albumName: 'Album X',
+      duration: Duration(minutes: 3),
+      artworkId: 'server-track-real-asset-2',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'lossless',
+      assetId: 'asset-real-2',
+    );
+
+    test('RepeatMode.all: el final natural de la última pista real da la '
+        'vuelta a la cola y SÍ pide la carga de la primera', () {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 1,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().cycleRepeat(); // off -> all
+      controller().playTrack(realTrack2.id, track: realTrack2);
+      fakeRealAudio.loadTrack(realTrack2.assetId!);
+      fakeRealAudio.calls.clear();
+
+      fakeRealAudio.completeTrack();
+
+      expect(fakeRealAudio.calls, contains('play:${realTrack.assetId}'));
+      expect(state().currentTrackId, realTrack.id);
+      expect(state().playbackState, PlaybackState.playing);
+      expect(container.read(queueControllerProvider).currentIndex, 0);
+    });
+
+    test('sin repetir, el final natural de la última pista real de una '
+        'cola de más de una pista se queda en pantalla pausada y no pide '
+        'nada al motor (mismo comportamiento que antes de encadenar)', () {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 1,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack2.id, track: realTrack2);
+      fakeRealAudio.loadTrack(realTrack2.assetId!);
+      fakeRealAudio.calls.clear();
+
+      fakeRealAudio.completeTrack();
+
+      expect(state().currentTrackId, realTrack2.id);
+      expect(state().playbackState, PlaybackState.paused);
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        isEmpty,
+      );
+    });
+
+    test('si la carga de la pista encadenada falla, el estado queda en '
+        '"error" y pulsar play reintenta la carga de esa misma pista '
+        '(mismo camino que un fallo tras una pulsación explícita)', () {
+      queue().setQueue(
+        <String>[realTrack.id, realTrack2.id],
+        startIndex: 0,
+        tracksByTrackId: <String, Track>{
+          realTrack.id: realTrack,
+          realTrack2.id: realTrack2,
+        },
+      );
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      fakeRealAudio.calls.clear();
+
+      fakeRealAudio.completeTrack(); // encadena a realTrack2 y pide su carga
+      expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
+
+      fakeRealAudio.failPlayback(); // el ticket de realTrack2 se deniega
+
+      expect(state().playbackState, PlaybackState.error);
+      expect(state().currentTrackId, realTrack2.id);
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+
+      fakeRealAudio.calls.clear();
+      controller().togglePlayPause();
+
+      expect(fakeRealAudio.calls, <String>['play:${realTrack2.assetId}']);
+      expect(state().playbackState, PlaybackState.playing);
     });
   });
 }
