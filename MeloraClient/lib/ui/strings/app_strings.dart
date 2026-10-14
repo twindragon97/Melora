@@ -343,6 +343,9 @@ abstract final class AppStrings {
   static const String searchTitle = 'Search';
   static const String searchHint = 'Songs, artists, albums';
   static const String searchRecent = 'Recent searches';
+  static const String searchRecentClear = 'Clear';
+  static String searchRecentRemove(String query) =>
+      'Remove "$query" from recent searches';
   static const String searchBrowse = 'Browse';
   static const String searchNoResults = 'No results found';
   static const String searchError = 'Search failed. Try again';

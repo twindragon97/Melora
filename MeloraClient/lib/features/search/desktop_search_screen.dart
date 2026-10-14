@@ -18,16 +18,19 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/catalog_responses.dart';
+import '../../data/api/recent_searches_repository.dart' show RecentSearch;
 import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/server_catalog_controller.dart'
     show trackListItemFromResponse;
+import '../../ui/accessible_label.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
@@ -145,18 +148,45 @@ class _Idle extends ConsumerWidget {
     // que Inicio, Biblioteca y las pantallas de detalle. El prototipo las pone
     // lado a lado (D:L235), pero en una ventana real la pantalla parecía
     // partida en dos (petición del owner, 2026-09-23).
+    final List<RecentSearch> recent = ref.watch(
+      recentSearchesControllerProvider.select(
+        (RecentSearchesState state) => state.items,
+      ),
+    );
+    final RecentSearchesController recentController = ref.read(
+      recentSearchesControllerProvider.notifier,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _SmallHeading(AppStrings.searchRecent),
-        const SizedBox(height: 10),
-        for (final String query in mock_catalog.recentSearchQueries)
-          _RecentSearch(
-            query: query,
-            onTap: () =>
-                ref.read(searchQueryControllerProvider.notifier).set(query),
+        if (recent.isNotEmpty) ...<Widget>[
+          Row(
+            children: <Widget>[
+              const Expanded(child: _SmallHeading(AppStrings.searchRecent)),
+              Hoverable(
+                onTap: recentController.clear,
+                builder: (bool hovered) => Text(
+                  AppStrings.searchRecentClear,
+                  style: AppTypography.listValue.copyWith(
+                    color: hovered
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
-        const SizedBox(height: 26),
+          const SizedBox(height: 10),
+          for (final RecentSearch search in recent)
+            _RecentSearch(
+              query: search.query,
+              onTap: () => ref
+                  .read(searchQueryControllerProvider.notifier)
+                  .set(search.query),
+              onRemove: () => recentController.remove(search.id),
+            ),
+          const SizedBox(height: 26),
+        ],
         const _SmallHeading(AppStrings.searchBrowse),
         const SizedBox(height: 12),
         DesktopGrid(
@@ -198,10 +228,15 @@ class _SmallHeading extends StatelessWidget {
 }
 
 class _RecentSearch extends StatelessWidget {
-  const _RecentSearch({required this.query, required this.onTap});
+  const _RecentSearch({
+    required this.query,
+    required this.onTap,
+    required this.onRemove,
+  });
 
   final String query;
   final VoidCallback onTap;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -233,16 +268,30 @@ class _RecentSearch extends StatelessWidget {
             Expanded(
               child: Text(
                 query,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTypography.listTitle.copyWith(
                   fontSize: 13.5,
                   color: AppColors.textSecondary,
                 ),
               ),
             ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: Color(0xFF4E5372),
+            AccessibleLabel(
+              label: AppStrings.searchRecentRemove(query),
+              child: Hoverable(
+                onTap: onRemove,
+                builder: (bool removeHovered) => SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: removeHovered
+                        ? AppColors.textPrimary
+                        : AppColors.textFaint,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -339,6 +388,10 @@ class _Results extends ConsumerWidget {
         (showArtists && !response.artists.isEmpty) ||
         (showAlbums && !response.albums.isEmpty);
     final ExternalStatus externalStatus = response.externalStatus;
+    // §3.1.2: la consulta se graba al actuar sobre uno de sus resultados.
+    void recordSearch() => ref
+        .read(recentSearchesControllerProvider.notifier)
+        .recordCurrentSearch();
 
     final List<Widget> blocks = <Widget>[
       if (showSongs && !response.tracks.isEmpty)
@@ -365,7 +418,10 @@ class _Results extends ConsumerWidget {
                 name: artist.name,
                 subtitle: artist.disambiguation,
                 shell: MeloraShell.desktop,
-                onTap: () => context.go(Routes.catalogArtist(artist.id)),
+                onTap: () {
+                  recordSearch();
+                  context.go(Routes.catalogArtist(artist.id));
+                },
               ),
           ],
           external: <Widget>[
@@ -374,7 +430,10 @@ class _Results extends ConsumerWidget {
               SearchArtistRow(
                 name: artist.name,
                 shell: MeloraShell.desktop,
-                onTap: () => context.go(Routes.externalArtist(artist.browseId)),
+                onTap: () {
+                  recordSearch();
+                  context.go(Routes.externalArtist(artist.browseId));
+                },
               ),
           ],
         ),
@@ -388,7 +447,10 @@ class _Results extends ConsumerWidget {
                 title: album.title,
                 subtitle: album.releaseDate?.year.toString(),
                 shell: MeloraShell.desktop,
-                onTap: () => context.go(Routes.catalogAlbum(album.id)),
+                onTap: () {
+                  recordSearch();
+                  context.go(Routes.catalogAlbum(album.id));
+                },
               ),
           ],
           external: <Widget>[
@@ -401,7 +463,10 @@ class _Results extends ConsumerWidget {
                   if (album.year != null) album.year.toString(),
                 ].join(' · '),
                 shell: MeloraShell.desktop,
-                onTap: () => context.go(Routes.externalAlbum(album.browseId)),
+                onTap: () {
+                  recordSearch();
+                  context.go(Routes.externalAlbum(album.browseId));
+                },
               ),
           ],
         ),
@@ -500,7 +565,12 @@ class _LocalTrackRow extends ConsumerWidget {
         item: item,
         isNowPlaying: item.track.id == playback.currentTrackId,
         isPlaying: playback.isPlayingTrackId(item.track.id),
-        onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
+        onTap: () {
+          ref
+              .read(recentSearchesControllerProvider.notifier)
+              .recordCurrentSearch();
+          handleTrackAction(context, ref, item, TrackAction.play);
+        },
         onAction: (TrackAction action) =>
             handleTrackAction(context, ref, item, action),
         onContextMenu: (Offset position) =>
@@ -521,6 +591,7 @@ class _ExternalTrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
+      // C6: el botón Download llamará aquí a recordCurrentSearch().
       child: TrackTableRow(
         index: 0,
         showIndex: false,

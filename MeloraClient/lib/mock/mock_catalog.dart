@@ -790,13 +790,6 @@ const List<BrowseTile> browseTiles = <BrowseTile>[
   BrowseTile(id: 'genre-classics', title: 'Classics'),
 ];
 
-/// Búsquedas recientes del prototipo (M:L1449).
-const List<String> recentSearchQueries = <String>[
-  'thunderstruck',
-  'metallica',
-  'appetite for destruction',
-];
-
 /// Índice de pista por id, para consultas puntuales sin recorrer la lista.
 final Map<String, Track> _trackIndex = <String, Track>{
   for (final Track track in catalogTracks) track.id: track,

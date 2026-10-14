@@ -19,7 +19,13 @@ import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/recent_searches_repository.dart';
 import '../domain/session.dart';
 import '../domain/spotify_import.dart' show isSpotifyPlaylistUrl;
-import 'search_controller.dart' show kSearchMaxQueryLength;
+import '../data/api/search_responses.dart' show SearchResponse;
+import 'search_controller.dart'
+    show
+        SearchState,
+        SearchStatus,
+        kSearchMaxQueryLength,
+        searchControllerProvider;
 import 'session_controller.dart';
 
 class RecentSearchesState {
@@ -90,6 +96,22 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
         .read(recentSearchesRepositoryProvider)
         .record(baseUrl: baseUrl, query: query);
     _applyListResult(result, generation);
+  }
+
+  /// Graba la consulta que la pantalla de búsqueda tiene ahora, pero solo si
+  /// tiene resultados cargados en pantalla (§3.1.2: nunca una búsqueda vacía).
+  /// Es lo que llaman abrir un resultado e Intro.
+  Future<void> recordCurrentSearch() {
+    final SearchState search = ref.read(searchControllerProvider);
+    final SearchResponse? response = search.response;
+    if (search.status != SearchStatus.loaded ||
+        response == null ||
+        (response.tracks.isEmpty &&
+            response.artists.isEmpty &&
+            response.albums.isEmpty)) {
+      return Future<void>.value();
+    }
+    return record(search.query);
   }
 
   Future<void> remove(String id) {

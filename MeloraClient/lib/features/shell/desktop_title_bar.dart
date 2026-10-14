@@ -10,6 +10,7 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../state/recent_searches_controller.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
@@ -201,6 +202,9 @@ class _SearchBox extends ConsumerWidget {
               onTap: onTap,
               onChanged: (String value) =>
                   ref.read(searchQueryControllerProvider.notifier).set(value),
+              onSubmitted: (_) => ref
+                  .read(recentSearchesControllerProvider.notifier)
+                  .recordCurrentSearch(),
               cursorColor: AppColors.blue,
               style: AppTypography.body.copyWith(
                 fontSize: 13.5,
