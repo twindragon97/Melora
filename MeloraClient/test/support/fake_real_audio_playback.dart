@@ -155,6 +155,19 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
     isAudiblyPlaying = true;
   }
 
+  /// Simula `RealAudioPlayback.restartLoadedTrack()` (defecto confirmado,
+  /// revisión de hoy): rearma [hasPlayedLongEnough] como lo haría el reloj
+  /// de pared real tras reemitir `play()` -- pero **no** toca
+  /// [hasAudiblyProgressed], igual que el motor de verdad, porque esa
+  /// pregunta sigue siendo "¿sonó algo de esta pista desde que se pidió?",
+  /// y repetir-una sigue siendo la misma petición.
+  @override
+  Future<void> restartLoadedTrack() async {
+    calls.add('restart');
+    hasPlayedLongEnough = false;
+    isAudiblyPlaying = true;
+  }
+
   @override
   Future<void> seek(Duration position) async {
     calls.add('seek:${position.inMilliseconds}');

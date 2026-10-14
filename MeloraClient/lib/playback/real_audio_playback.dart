@@ -359,6 +359,47 @@ class RealAudioPlayback {
     }
   }
 
+  /// Vuelve a empezar, desde el principio, la pista ya cargada en el motor.
+  /// No-op si nunca se llamó a [play] o si ya se liberó -- mismo contrato
+  /// que [pause]/[resume]/[seek].
+  ///
+  /// Para repetir-una (defecto confirmado, revisión de hoy): antes de esto,
+  /// `PlaybackController._handleTrackEnded` encadenaba [seek] con
+  /// `Duration.zero` y [resume], y [resume] solo pide `play()` al motor --
+  /// no toca [_playbackStartedAt], que sigue siendo el de la primera vez que
+  /// sonó esta pista. Desde el segundo giro, el guard de D-139
+  /// ([hasPlayedLongEnough]) leía `true` sin más, porque el reloj de pared
+  /// llevaba ya minutos corriendo: un final instantáneo del motor (ticket
+  /// caducado a las 6 h, ADR-0008 §5.2; fichero borrado; enlace caído) se
+  /// colaba como "legítimo" en vez de como fallo, y
+  /// `PlaybackController._handleTrackEnded` repone
+  /// `_consecutiveRealPlaybackFailures` a cero en cada giro -- nada acotaba
+  /// el bucle.
+  ///
+  /// No pide ticket nuevo ni recarga la fuente, igual que [resume]: el motor
+  /// ya tiene la pista cargada, y repetir-una existe precisamente para no
+  /// volver al servidor en cada giro. Lo que hace distinto a [resume] es
+  /// que, al reemitir `play()` con [_emitPlay], rearma [_playbackStartedAt]
+  /// -- cada giro es una pista empezando a sonar de nuevo desde cero, igual
+  /// que ya reconoce [_emitPlay] para el reintento del vigía dentro de la
+  /// misma generación.
+  Future<void> restartLoadedTrack() async {
+    if (!_hasLoadedTrack) {
+      return;
+    }
+    _lastKnownPosition = Duration.zero;
+    await _engine.seek(Duration.zero);
+    if (!_hasLoadedTrack) {
+      // El `seek` cedió el control y, mientras tanto, `stop()`/`dispose()`
+      // olvidó la pista: no hay nada sobre lo que reemitir `play()`.
+      return;
+    }
+    _emitPlay(_generation);
+    if (!_watchdogScheduled) {
+      _scheduleWatchdog(_generation);
+    }
+  }
+
   /// Reposiciona dentro de la pista en marcha. No-op si nunca se llamó a
   /// [play] o si ya se liberó -- "buscar sin pista" no debe tocar el motor.
   ///

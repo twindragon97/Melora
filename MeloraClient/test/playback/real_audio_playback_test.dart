@@ -719,6 +719,116 @@ void main() {
     });
   });
 
+  group('restartLoadedTrack (defecto confirmado, revisión de hoy: repetir-una '
+      'con seek+resume no rearmaba el guard de D-139)', () {
+    test(
+      'sin pista cargada no lanza ni toca el motor',
+      () async {
+        await expectLater(playback.restartLoadedTrack(), completes);
+        expect(engine.calls, isEmpty);
+      },
+    );
+
+    test(
+      'pide al motor que busque el principio y reproduzca, sin recargar ni '
+      'pedir ticket de nuevo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        await playback.restartLoadedTrack();
+
+        expect(tickets.requestedAssetIds, <String>['asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'seek:0',
+          'play',
+        ]);
+      },
+    );
+
+    test(
+      'rearma el reloj del guard de D-139: un final instantáneo tras el '
+      'reinicio no se cuela como legítimo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        // La pista sonó bien el tiempo mínimo antes de este giro -- sin el
+        // arreglo, `hasPlayedLongEnough` ya leería `true` para siempre a
+        // partir de aquí.
+        clock.advance(minimumRealPlaybackDuration);
+        await playback.restartLoadedTrack();
+
+        int trackEndedCalls = 0;
+        playback.setOnTrackEnded(() => trackEndedCalls++);
+
+        // El motor señala el final en el mismo instante del reinicio -- el
+        // caso del ticket caducado o el fichero borrado. Con el reloj
+        // rearmado, esto no toca el mínimo y se trata como fallo.
+        engine.completeTrack();
+
+        expect(trackEndedCalls, 0);
+        expect(failedCalls, 1);
+      },
+    );
+
+    test(
+      'un final que sí tarda el mínimo tras el reinicio sigue tratándose '
+      'como legítimo',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+        clock.advance(minimumRealPlaybackDuration);
+        await playback.restartLoadedTrack();
+
+        int trackEndedCalls = 0;
+        playback.setOnTrackEnded(() => trackEndedCalls++);
+
+        clock.advance(minimumRealPlaybackDuration);
+        engine.completeTrack();
+
+        expect(trackEndedCalls, 1);
+        expect(failedCalls, 0);
+      },
+    );
+
+    test(
+      'reprograma el vigía: un estancamiento tras el reinicio sigue '
+      'detectándose',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        // Camino real de producción: el motor señala un final legítimo
+        // (D-126), que deja `_watchdogScheduled` en falso antes de llamar a
+        // `restartLoadedTrack` (vía el callback que registraría
+        // `PlaybackController`).
+        clock.advance(minimumRealPlaybackDuration);
+        engine.completeTrack();
+
+        await playback.restartLoadedTrack();
+
+        // La posición no avanza tras el reinicio: estancado.
+        await scheduler.elapse();
+
+        expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+          'seek:0',
+          'play',
+          'load:http://stream.test/asset-1',
+          'seek:0',
+          'play',
+        ]);
+      },
+    );
+  });
+
   group('stop (M18 bugfix: callar el motor al avanzar/retroceder la cola)', () {
     test(
       'parar sin haber reproducido nada no lanza ni toca el motor',
@@ -1209,5 +1319,39 @@ void main() {
 
       expect(playback.hasAudiblyProgressed, isFalse);
     });
+
+    test(
+      'sigue en verdadero en el instante de un fallo que llega después de '
+      'haber progresado: progresó, se estancó, el vigía reintentó por su '
+      'cuenta, y volvió a estancarse',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        // La posición avanzó de verdad: deja huella en `hasAudiblyProgressed`
+        // aunque todo lo que pase después sea un estancamiento.
+        engine.position = const Duration(seconds: 5);
+        await scheduler.elapse();
+        expect(playback.hasAudiblyProgressed, isTrue);
+
+        // Primer estancamiento (la posición no avanzó desde el tick
+        // anterior): el vigía reintenta por su cuenta (recarga + seek a la
+        // posición guardada), sin que esta clase lo cuente como un fallo
+        // todavía -- es el propio mecanismo de recuperación, no el tope de
+        // `PlaybackController`.
+        await scheduler.elapse();
+        expect(failedCalls, 0);
+
+        // Segundo estancamiento seguido, tras el reintento: ahora sí es un
+        // fallo real. Lo que prueba esta pieza es que `hasAudiblyProgressed`
+        // sigue en verdadero en ese instante -- sonó antes, aunque el
+        // intento final no sonara nada -- porque solo se repone en el
+        // `play()` público (ver su docstring), nunca dentro de un reintento
+        // interno de la misma generación.
+        await scheduler.elapse();
+        expect(failedCalls, 1);
+        expect(playback.hasAudiblyProgressed, isTrue);
+      },
+    );
   });
 }

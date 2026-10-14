@@ -593,9 +593,11 @@ void main() {
       expect(state().position, Duration.zero);
       // Pista real: poner la posición a cero no basta, hay que pedirle al
       // motor que vuelva al principio y siga sonando, o si no la app dice
-      // que suena y queda en silencio.
-      expect(fakeRealAudio.calls, contains('seek:0'));
-      expect(fakeRealAudio.calls, contains('resume'));
+      // que suena y queda en silencio. `restartLoadedTrack`, no `seek` +
+      // `resume` (defecto confirmado, revisión de hoy): la pareja no rearma
+      // el reloj del guard de D-139 en el motor real, así que desde el
+      // segundo giro cualquier final instantáneo se colaría como legítimo.
+      expect(fakeRealAudio.calls, contains('restart'));
     });
 
     test(

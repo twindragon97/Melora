@@ -991,8 +991,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
         // Con pista real el motor ya terminó de sonar (D-126): poner la
         // posición a cero no basta, hay que pedirle que vuelva a empezar.
         // Con pista mock de M0 no hay motor al que pedírselo.
-        unawaited(_realAudioPlayback.seek(Duration.zero));
-        unawaited(_realAudioPlayback.resume());
+        //
+        // `restartLoadedTrack()`, no `seek` + `resume()` (defecto
+        // confirmado, revisión de hoy): `resume()` no rearma el reloj del
+        // guard de D-139 (`RealAudioPlayback._playbackStartedAt`), así que
+        // desde el segundo giro cualquier final instantáneo del motor se
+        // colaba como legítimo -- ver el docstring de `restartLoadedTrack`.
+        unawaited(_realAudioPlayback.restartLoadedTrack());
       }
       _scheduleTick();
       return;
