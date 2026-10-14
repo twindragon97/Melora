@@ -460,6 +460,11 @@ def is_album_browse_id(value: str) -> bool:
     return _ALBUM_BROWSE_ID_PATTERN.fullmatch(value) is not None
 
 
+def is_artist_browse_id(value: str) -> bool:
+    """Para la frontera HTTP (M7 S22): la misma regla que `get_artist`."""
+    return _ARTIST_BROWSE_ID_PATTERN.fullmatch(value) is not None
+
+
 def _require_browse_id(browse_id: Any, pattern: re.Pattern[str]) -> None:
     """Lanza `UpstreamChanged` si no es una cadena con la forma esperada. Sin E/S."""
     if not isinstance(browse_id, str) or not pattern.fullmatch(browse_id):

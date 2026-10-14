@@ -1,23 +1,29 @@
-"""`GET /api/v1/external/albums/{browse_id}` (M7 S21, `m7-search.md` §3.1.1).
+"""Páginas externas de álbum y artista (M7 S21 y S22, `m7-search.md` §3.1.1).
 
-La página de un álbum que aún no es del servidor. Solo lectura: no escribe en el
-catálogo ni en la auditoría. Solo exige sesión (`requires_session_only`).
+```
+GET /api/v1/external/albums/{browse_id}
+GET /api/v1/external/artists/{browse_id}
+```
+
+Un álbum o artista que aún no es del servidor. Solo lectura: no escriben en el
+catálogo ni en la auditoría. Solo exigen sesión (`requires_session_only`).
 
 **`browse_id`.** Es entrada no confiable que acaba en el proveedor: se valida aquí
-con la regla del propio proveedor (`is_album_browse_id`) y, fuera de forma, es 422
-**sin llamar al proveedor ni gastar cupo**.
+con la regla del propio proveedor (`is_album_browse_id`, `is_artist_browse_id`) y,
+fuera de forma, es 422 **sin llamar al proveedor ni gastar cupo**.
 
-**Sin 404.** Álbum inexistente, proveedor caído o respuesta rota son lo mismo:
-200 con `external.status = "unavailable"`, `album: null` y `tracks: []`. Con el
+**Sin 404.** Inexistente, proveedor caído o respuesta rota son lo mismo: 200 con
+`external.status = "unavailable"`, el recurso `null` y las listas vacías. Con el
 límite por usuario lleno, 200 con `rate_limited`, nunca 429. El limitador es el
 de la búsqueda (la misma instancia de `ExternalSearchService`).
 
-**Pistas.** Pasan por el filtro único de S13 (`split_external_tracks`): las que ya
-son del servidor salen como fila de pista del catálogo, el resto como fila
-externa, siempre en el orden del proveedor y cada `video_id` una sola vez.
+**Pistas.** Las del álbum y las `top_tracks` del artista pasan por el filtro único
+de S13 (`split_external_tracks`): las que ya son del servidor salen como fila de
+pista del catálogo, el resto como fila externa, siempre en el orden del
+proveedor y cada `video_id` una sola vez (`_compose_tracks`).
 
-**Conexiones (§4.3 punto 8).** Primero el proveedor, sin conexión; después una
-conexión corta para cruzar y componer.
+**Conexiones (§4.3 punto 8).** Primero el proveedor, sin conexión; después, solo
+si hay pistas que cruzar, una conexión corta.
 
 **Privacidad.** Ningún registro lleva el `browse_id`.
 """
@@ -39,7 +45,6 @@ from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.external_search import (
     ExternalSearchService,
     ExternalStatus,
-    FetchedAlbum,
 )
 from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
@@ -54,7 +59,8 @@ from melora.interfaces.http.routes.search import (
     request_id_of,
 )
 from melora.platform.errors import DatabaseUnavailableError
-from melora.providers.youtube_music import is_album_browse_id
+from melora.providers.catalog import AlbumRef, CandidateTrack
+from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
 
 logger = logging.getLogger(__name__)
 
@@ -70,21 +76,47 @@ def _external_track_body(track: ExternalTrackRow) -> dict[str, object]:
     }
 
 
-def _empty_body(status: ExternalStatus) -> dict[str, object]:
+def _external_album_body(album: AlbumRef) -> dict[str, object]:
+    return {
+        "browse_id": album.browse_id,
+        "title": album.title,
+        "artists": list(album.artists),
+        "year": album.year,
+    }
+
+
+def _empty_album_body(status: ExternalStatus) -> dict[str, object]:
     return {"album": None, "tracks": [], "external": {"status": status.value}}
+
+
+def _empty_artist_body(status: ExternalStatus) -> dict[str, object]:
+    return {
+        "artist": None,
+        "top_tracks": [],
+        "albums": [],
+        "singles": [],
+        "related": [],
+        "external": {"status": status.value},
+    }
 
 
 async def _compose_tracks(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     session: AuthenticatedSession,
-    fetched: FetchedAlbum,
+    candidates: tuple[CandidateTrack, ...],
+    *,
+    item_id_prefix: str,
 ) -> list[dict[str, object]]:
-    """Una conexión corta: cruza con el catálogo y compone en el orden del proveedor."""
-    assert fetched.album is not None
+    """Una conexión corta: cruza con el catálogo y compone en el orden del proveedor.
+
+    Común a álbum y artista. Sin candidatos no abre ninguna conexión.
+    """
+    if not candidates:
+        return []
     async with engine.connect() as connection:
         split = await split_external_tracks(
-            connection, user_id=session.user_id, candidates=fetched.album.tracks
+            connection, user_id=session.user_id, candidates=candidates
         )
         catalog_track_ids = [match.track_id for match in split.catalog]
         metadata = await load_local_track_metadata(connection, catalog_track_ids)
@@ -100,7 +132,7 @@ async def _compose_tracks(
     external_by_video_id = {row.video_id: row for row in split.external}
     rows: list[dict[str, object]] = []
     seen: set[str] = set()
-    for candidate in fetched.album.tracks:
+    for candidate in candidates:
         video_id = candidate.video_id
         if video_id in seen:
             continue
@@ -117,7 +149,7 @@ async def _compose_tracks(
                     availability=projection.availability,
                     audio=projection.audio,
                     permissions=permissions,
-                    item_id=f"external-album-{position}",
+                    item_id=f"{item_id_prefix}-{position}",
                     position=position,
                 )
             )
@@ -127,6 +159,43 @@ async def _compose_tracks(
             continue
         seen.add(video_id)
     return rows
+
+
+async def _compose_or_problem(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    candidates: tuple[CandidateTrack, ...],
+    *,
+    item_id_prefix: str,
+    request_id: str | None,
+) -> list[dict[str, object]] | JSONResponse:
+    try:
+        return await _compose_tracks(
+            engine, permission_store, session, candidates, item_id_prefix=item_id_prefix
+        )
+    except UnknownUserError:
+        logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
+        return problem_response(
+            status_code=401,
+            title="No autenticado",
+            code="auth.session_revoked",
+            detail="La sesión ha terminado.",
+            request_id=request_id,
+        )
+    except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        logger.error("external page: base de datos no disponible (request_id=%s)", request_id)
+        return database_unavailable_response(request_id)
+
+
+def _invalid_browse_id_response(request_id: str | None, what: str) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Solicitud no válida",
+        code="validation_error",
+        detail=f"El identificador {what} no tiene un formato válido.",
+        request_id=request_id,
+    )
 
 
 def build_external_pages_router(
@@ -149,34 +218,23 @@ def build_external_pages_router(
     ) -> JSONResponse:
         request_id = request_id_of(request)
         if not is_album_browse_id(browse_id):
-            return problem_response(
-                status_code=422,
-                title="Solicitud no válida",
-                code="validation_error",
-                detail="El identificador del álbum no tiene un formato válido.",
-                request_id=request_id,
-            )
+            return _invalid_browse_id_response(request_id, "del álbum")
 
         fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
         if fetched.album is None:
-            return JSONResponse(status_code=200, content=_empty_body(fetched.status))
-
-        try:
-            tracks = await _compose_tracks(engine, permission_store, session, fetched)
-        except UnknownUserError:
-            logger.warning("external album: la cuenta ya no existe (request_id=%s)", request_id)
-            return problem_response(
-                status_code=401,
-                title="No autenticado",
-                code="auth.session_revoked",
-                detail="La sesión ha terminado.",
-                request_id=request_id,
-            )
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-            logger.error("external album: base de datos no disponible (request_id=%s)", request_id)
-            return database_unavailable_response(request_id)
+            return JSONResponse(status_code=200, content=_empty_album_body(fetched.status))
 
         album = fetched.album
+        tracks = await _compose_or_problem(
+            engine,
+            permission_store,
+            session,
+            album.tracks,
+            item_id_prefix="external-album",
+            request_id=request_id,
+        )
+        if isinstance(tracks, JSONResponse):
+            return tracks
         return JSONResponse(
             status_code=200,
             content={
@@ -187,6 +245,51 @@ def build_external_pages_router(
                     "year": album.year,
                 },
                 "tracks": tracks,
+                "external": {"status": fetched.status.value},
+            },
+        )
+
+    @router.get(
+        "/api/v1/external/artists/{browse_id}",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def get_external_artist(
+        browse_id: str,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        if not is_artist_browse_id(browse_id):
+            return _invalid_browse_id_response(request_id, "del artista")
+
+        fetched = await external_search.fetch_artist(user_id=session.user_id, browse_id=browse_id)
+        if fetched.artist is None:
+            return JSONResponse(status_code=200, content=_empty_artist_body(fetched.status))
+
+        artist = fetched.artist
+        top_tracks = await _compose_or_problem(
+            engine,
+            permission_store,
+            session,
+            artist.top_tracks,
+            item_id_prefix="external-artist",
+            request_id=request_id,
+        )
+        if isinstance(top_tracks, JSONResponse):
+            return top_tracks
+        return JSONResponse(
+            status_code=200,
+            content={
+                "artist": {
+                    "browse_id": artist.browse_id,
+                    "name": artist.name,
+                    "monthly_listeners": artist.monthly_listeners,
+                },
+                "top_tracks": top_tracks,
+                "albums": [_external_album_body(a) for a in artist.albums],
+                "singles": [_external_album_body(a) for a in artist.singles],
+                "related": [{"browse_id": r.browse_id, "name": r.name} for r in artist.related],
                 "external": {"status": fetched.status.value},
             },
         )

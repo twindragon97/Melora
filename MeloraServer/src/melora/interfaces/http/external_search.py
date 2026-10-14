@@ -51,6 +51,7 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.providers.catalog import (
     AlbumDetail,
     AlbumRef,
+    ArtistPage,
     CandidateTrack,
     ExternalArtistRef,
     MusicCatalogProvider,
@@ -120,6 +121,14 @@ class FetchedAlbum:
 
     status: ExternalStatus
     album: AlbumDetail | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FetchedArtist:
+    """Lo que dijo el proveedor sobre un artista; con `status` distinto de `ok`, `artist` es `None`."""
+
+    status: ExternalStatus
+    artist: ArtistPage | None = None
 
 
 class _Failure(StrEnum):
@@ -216,6 +225,19 @@ class ExternalSearchService:
         if album is None:
             return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
         return FetchedAlbum(status=ExternalStatus.OK, album=album)
+
+    async def fetch_artist(self, *, user_id: UUID, browse_id: str) -> FetchedArtist:
+        """Página externa de artista (M7 S22): como `fetch_album`, mismo cupo, sin conexión."""
+        allowed, _retry_after = self._limiter.hit(str(user_id))
+        if not allowed:
+            return FetchedArtist(status=ExternalStatus.RATE_LIMITED)
+        try:
+            artist = await self._provider.get_artist(browse_id)
+        except RateLimited:
+            return FetchedArtist(status=ExternalStatus.RATE_LIMITED)
+        except ProviderError:
+            return FetchedArtist(status=ExternalStatus.UNAVAILABLE)
+        return FetchedArtist(status=ExternalStatus.OK, artist=artist)
 
     async def cross(
         self, connection: AsyncConnection, *, user_id: UUID, fetched: FetchedExternal

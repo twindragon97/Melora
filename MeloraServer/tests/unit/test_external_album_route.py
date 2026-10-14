@@ -36,7 +36,14 @@ from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
-from melora.providers.catalog import AlbumDetail, ArtistRef, CandidateTrack
+from melora.providers.catalog import (
+    AlbumDetail,
+    AlbumRef,
+    ArtistPage,
+    ArtistRef,
+    CandidateTrack,
+    ExternalArtistRef,
+)
 from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
 
 _SESSION = AuthenticatedSession(
@@ -272,3 +279,140 @@ async def test_degradado_no_abre_ninguna_conexion(engine: _CountingEngine) -> No
         await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
 
     assert engine.opened == 0
+
+
+# --- S22: página externa de artista -------------------------------------------
+
+_ARTIST_ID = "UC" + "a" * 22
+_EMPTY_ARTIST = {
+    "artist": None,
+    "top_tracks": [],
+    "albums": [],
+    "singles": [],
+    "related": [],
+    "external": {"status": "unavailable"},
+}
+
+
+class _ArtistProvider(_Provider):
+    def __init__(self, engine: _CountingEngine, page: ArtistPage | None = None) -> None:
+        super().__init__(engine)
+        self.page = page
+
+    async def get_artist(self, browse_id: str) -> ArtistPage:
+        self.calls.append(browse_id)
+        self.open_during_calls.append(self._engine.open_now)
+        if self.error is not None:
+            raise self.error
+        assert self.page is not None
+        return self.page
+
+
+def _page(*tracks: CandidateTrack) -> ArtistPage:
+    return ArtistPage(
+        browse_id=_ARTIST_ID,
+        name="AC/DC",
+        monthly_listeners="36.7M",
+        top_tracks=tracks,
+        albums=(AlbumRef("MPREb_a", "Back in Black", ("AC/DC",), 1980),),
+        singles=(AlbumRef("MPREb_s", "Single", ("AC/DC",), None),),
+        related=(ExternalArtistRef("UC" + "b" * 22, "Kiss"),),
+    )
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    ["MPREb_abc123", "UC", "UC" + "a" * 21, "UC" + "a" * 23, "UC" + "a" * 22 + "%0A", "xUC" + "a" * 22],
+)
+async def test_artista_browse_id_fuera_de_formato_es_422_sin_proveedor_ni_cupo(
+    engine: _CountingEngine, browse_id: str
+) -> None:
+    provider = _ArtistProvider(engine, _page())
+    async with _client(engine, provider, rate_limit=1) as client:
+        response = await client.get(f"/api/v1/external/artists/{browse_id}")
+        assert response.status_code == 422
+        ok = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert provider.calls == [_ARTIST_ID]
+    assert ok.json()["external"]["status"] == "ok"
+
+
+async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
+    engine: _CountingEngine,
+) -> None:
+    provider = _ArtistProvider(
+        engine,
+        _page(
+            _track("bbbbbbbbbbb"),
+            _track("aaaaaaaaaaa"),
+            _track("ugcugcugcug", video_type="MUSIC_VIDEO_TYPE_UGC"),
+            _track("bbbbbbbbbbb"),
+        ),
+    )
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["artist"] == {
+        "browse_id": _ARTIST_ID,
+        "name": "AC/DC",
+        "monthly_listeners": "36.7M",
+    }
+    assert body["albums"] == [
+        {"browse_id": "MPREb_a", "title": "Back in Black", "artists": ["AC/DC"], "year": 1980}
+    ]
+    assert body["singles"][0]["year"] is None
+    assert body["related"] == [{"browse_id": "UC" + "b" * 22, "name": "Kiss"}]
+    assert body["external"] == {"status": "ok"}
+    kinds = [("track_id" in row, row.get("video_id")) for row in body["top_tracks"]]
+    assert kinds == [(False, "bbbbbbbbbbb"), (True, None)]
+    assert provider.open_during_calls == [0]
+    assert engine.opened == 1
+
+
+async def test_artista_sin_top_tracks_no_abre_conexion(engine: _CountingEngine) -> None:
+    async with _client(engine, _ArtistProvider(engine, _page())) as client:
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert response.json()["top_tracks"] == []
+    assert engine.opened == 0
+
+
+@pytest.mark.parametrize(
+    "error", [UpstreamChanged("x"), UpstreamUnavailable("x")], ids=["roto", "caido"]
+)
+async def test_artista_proveedor_roto_es_200_unavailable_con_cuerpo_vacio(
+    engine: _CountingEngine, error: Exception
+) -> None:
+    provider = _ArtistProvider(engine)
+    provider.error = error
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == _EMPTY_ARTIST
+    assert engine.opened == 0
+
+
+async def test_artista_limite_del_proveedor_es_200_rate_limited(engine: _CountingEngine) -> None:
+    provider = _ArtistProvider(engine)
+    provider.error = RateLimited("429")
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == {**_EMPTY_ARTIST, "external": {"status": "rate_limited"}}
+
+
+async def test_artista_comparte_cupo_con_el_album(engine: _CountingEngine) -> None:
+    provider = _ArtistProvider(engine, _page())
+    provider.album = _album()
+    async with _client(engine, provider, rate_limit=1) as client:
+        first = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        second = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert first.json()["external"]["status"] == "ok"
+    assert second.status_code == 200
+    assert second.json() == {**_EMPTY_ARTIST, "external": {"status": "rate_limited"}}
+    assert provider.calls == [_BROWSE_ID]
