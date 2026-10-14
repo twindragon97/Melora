@@ -1467,21 +1467,21 @@ void main() {
       setUpChainQueue(4);
 
       // Cada fallo simula el vigía avisando tras un estancamiento a mitad
-      // de pista -- la pista en curso sí llegó a sonar el mínimo exigido
-      // (D-139) antes de estancarse.
-      fakeRealAudio.hasPlayedLongEnough = true;
+      // de pista -- la pista en curso sí llegó a progresar de verdad
+      // (posición avanzada en algún tick) antes de estancarse.
+      fakeRealAudio.hasAudiblyProgressed = true;
       fakeRealAudio.failPlayback(); // avanza a chain-track-1, sin gastar tope
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-1');
 
-      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.hasAudiblyProgressed = true;
       fakeRealAudio.failPlayback(); // avanza a chain-track-2, sigue sin gastar
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-2');
 
       // Si estos tres hubieran contado como "consecutivos sin sonar", este
       // sería el 3/3 y pararía en error.
-      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.hasAudiblyProgressed = true;
       fakeRealAudio.failPlayback();
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-3');
@@ -1523,13 +1523,13 @@ void main() {
         variantKey: 'lossless',
         assetId: 'asset-manual-pick',
       );
-      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.hasAudiblyProgressed = true;
       controller().playTrack(manualPick.id, track: manualPick);
-      // El nuevo intento todavía no ha sonado nada -- lo fija la prueba
+      // El nuevo intento todavía no ha progresado nada -- lo fija la prueba
       // directamente, igual que [setUpChainQueue] hace con la primera
       // pista, sin pasar por el `play()` real.
       fakeRealAudio.loadTrack(manualPick.assetId!);
-      fakeRealAudio.hasPlayedLongEnough = false;
+      fakeRealAudio.hasAudiblyProgressed = false;
 
       // Si el contador no se hubiera repuesto al abandonar chain-track-2,
       // este sería el fallo 3/3 heredado y pararía en error en vez de
@@ -1589,5 +1589,54 @@ void main() {
         <String>['play:asset-chain-0', 'play:asset-chain-0'],
       );
     });
+
+    // Hallazgo alto de la revisión de M18 (`real_audio_playback.dart`): un
+    // reloj de pared no puede distinguir "sonó minutos y se estancó" de "se
+    // emitió `play()` hace segundos y nunca sonó" -- el vigía siempre tarda
+    // más que `minimumRealPlaybackDuration` en poder fallar, así que
+    // `hasPlayedLongEnough` vale `true` en ese instante pase lo que pase.
+    // `hasPlayedLongEnough = true` aquí modela justo esa lectura engañosa
+    // del motor real; `hasAudiblyProgressed = false` modela el hecho real:
+    // la posición nunca avanzó. El controlador debe fiarse de la segunda,
+    // no de la primera -- si leyera `hasPlayedLongEnough`, repondría el
+    // contador en cada fallo y nunca llegaría a `error`, reintentando sin
+    // fin a ritmo de red sobre una pista que nunca suena.
+    test(
+      'con RepeatMode.one, un vigía que falla sin que la posición haya '
+      'avanzado nunca cuenta contra el tope aunque el reloj de pared diga '
+      'que ya sonó lo suficiente: tres giros paran en error, no un cuarto',
+      () {
+        setUpChainQueue(5, repeat: RepeatMode.one);
+
+        fakeRealAudio.hasPlayedLongEnough = true;
+        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.failPlayback(); // 1/3: reintenta, no repone el contador
+
+        expect(state().playbackState, PlaybackState.playing);
+        expect(state().currentTrackId, 'chain-track-0');
+
+        fakeRealAudio.hasPlayedLongEnough = true;
+        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.failPlayback(); // 2/3: sigue sin reponerse
+
+        expect(state().playbackState, PlaybackState.playing);
+        expect(state().currentTrackId, 'chain-track-0');
+
+        fakeRealAudio.hasPlayedLongEnough = true;
+        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.failPlayback(); // 3/3: tope alcanzado, para en error
+
+        expect(state().playbackState, PlaybackState.error);
+        expect(state().currentTrackId, 'chain-track-0');
+        expect(fakeRealAudio.hasLoadedTrack, isFalse);
+        // Exactamente dos reintentos pidieron carga al motor -- no un tercero,
+        // ni un cuarto: el bucle está acotado pese a que el reloj de pared
+        // diga, en los tres fallos, que "ya sonó lo suficiente".
+        expect(
+          fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+          <String>['play:asset-chain-0', 'play:asset-chain-0'],
+        );
+      },
+    );
   });
 }

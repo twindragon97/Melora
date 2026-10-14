@@ -175,15 +175,62 @@ class RealAudioPlayback {
   Duration _lastKnownPosition = Duration.zero;
 
   /// Cuándo se emitió `play()` para el intento en curso (D-139): lo fija
-  /// [_emitPlay], lo lee [_hasPlayedLongEnough]. `null` hasta el primer
+  /// [_emitPlay], lo lee [hasPlayedLongEnough]. `null` hasta el primer
   /// intento -- un final de motor sin esto fijado no puede haber sonado
   /// nada, así que cuenta como "no tocó el mínimo".
+  ///
+  /// Hoy su único consumidor es el guard de D-139 dentro de esta misma
+  /// clase ([_handleEngineTrackEnded]) -- hasta la revisión de M18, hallazgo
+  /// "parada falsa", también lo consultaba `PlaybackController` para decidir
+  /// si un fallo del motor debía contar contra su tope de reintentos, pero un
+  /// reloj de pared no puede distinguir "sonó minutos y se estancó" de "se
+  /// emitió `play()` hace segundos y nunca sonó": las dos lecturas valen
+  /// `true` en cuanto pasa [minimumRealPlaybackDuration], y el vigía tarda
+  /// más que ese mínimo en poder fallar. Esa pregunta ahora la responde
+  /// [hasAudiblyProgressed], que mide avance de posición, no tiempo.
   DateTime? _playbackStartedAt;
 
   /// Como máximo un reintento por estancamiento detectado: si el segundo
   /// ciclo también se estanca, es un fallo real y se avisa en vez de
   /// reintentar sin fin.
   bool _retriedThisStall = false;
+
+  /// Si la posición del motor ha avanzado de verdad en algún tick del vigía
+  /// desde el último [play] público (hallazgo alto de la revisión de M18,
+  /// "el reloj de pared no puede fallar antes de parecer sonado"). Lo fija
+  /// [_onWatchdogTick] en su rama `!stalled` -- la única prueba que esta
+  /// clase tiene de que hubo audio real, porque es la misma comparación que
+  /// ya usa para decidir si reintentar.
+  ///
+  /// Se repone a `false` en el `play()` **público**, no en cada intento
+  /// interno (el reintento del vigía reutiliza la misma generación): es
+  /// deliberado, no un descuido -- la pregunta que [hasAudiblyProgressed]
+  /// responde es "¿ha sonado algo de esta pista desde que se pidió?", no
+  /// "¿ha sonado algo en este intento concreto?". Si un intento anterior de
+  /// la misma generación ya hizo avanzar la posición, un fallo del intento
+  /// siguiente sigue sin ser un "fallo sin sonar".
+  bool _hasAudiblyProgressed = false;
+
+  /// Si de verdad ha sonado audio (la posición del motor avanzó) en algún
+  /// momento desde el último [play] público.
+  ///
+  /// Es la señal que [PlaybackController] debe consultar para decidir si un
+  /// fallo del motor cuenta contra su tope de reintentos consecutivos (M18
+  /// revisión, hallazgo alto): a diferencia de [hasPlayedLongEnough], que
+  /// mide tiempo de reloj desde que se emitió `play()`, esto mide progreso
+  /// real de posición, así que no puede confundir "se emitió `play()` hace
+  /// segundos y nunca sonó" con "llevaba sonando y se estancó" -- las dos
+  /// lecturas del reloj valen lo mismo pasado el mínimo, pero solo una de
+  /// las dos avanzó posición de verdad.
+  ///
+  /// Limitación conocida y aceptada: el vigía tictea cada
+  /// [audioWatchdogInterval] (5 s), así que audio que suena menos de un
+  /// tick antes de un error de motor cuenta como "sin progreso". Es
+  /// conservador en la dirección seria (sigue acotando el bucle); la
+  /// contabilidad fina de cuánto sonó es deuda ya registrada para el
+  /// *scrobbling* de Last.fm (`docs/improvements.md`, bloque 16), no algo
+  /// que esta clase deba resolver ahora.
+  bool get hasAudiblyProgressed => _hasAudiblyProgressed;
 
   /// Guarda si ya se liberó, para que [dispose] sea idempotente.
   bool _disposed = false;
@@ -253,6 +300,7 @@ class RealAudioPlayback {
     _lastKnownPosition = Duration.zero;
     _retriedThisStall = false;
     _playbackStartedAt = null;
+    _hasAudiblyProgressed = false;
 
     final bool started = await _loadAndPlay(
       baseUrl: baseUrl,
@@ -440,19 +488,18 @@ class RealAudioPlayback {
   /// le pidiera sonar), pero es la lectura más segura ante un valor que no
   /// se fijó.
   ///
-  /// Público (M18 revisión, hallazgo "parada falsa"): no solo lo consulta
-  /// [_handleEngineTrackEnded] para decidir si un final de motor es
-  /// legítimo. `PlaybackController` también lo pregunta -- en vez de
-  /// deducirlo por su cuenta -- en dos sitios: al reaccionar a
-  /// `setOnPlaybackFailed` (un fallo que llega tras haber sonado de verdad,
-  /// como el estancamiento del vigía a mitad de pista, no debe contar como
-  /// "consecutivo") y en `playTrack` al abandonar una pista real que
-  /// todavía estaba cargada (elegir otra pista a mano tras escuchar la
-  /// actual casi entera tampoco debe dejar un fallo futuro gastando un
-  /// presupuesto que no le corresponde). No se fija a `false` al terminar o
-  /// fallar -- sigue reflejando el último intento hasta que [play] arranque
-  /// uno nuevo -- porque quien lo consulta siempre lo hace sobre el tramo
-  /// que acaba de dejar de sonar, nunca sobre uno ya reemplazado.
+  /// Público solo por el guard de D-139 dentro de esta clase
+  /// ([_handleEngineTrackEnded]): un final de motor que llega antes de este
+  /// mínimo no es legítimo. **Ya no sirve** para que `PlaybackController`
+  /// decida si un fallo cuenta contra su tope de reintentos -- eso lo hacía
+  /// hasta el hallazgo alto de la revisión de M18, y era incorrecto: el
+  /// vigía no puede fallar antes de que pase [audioWatchdogInterval] por lo
+  /// menos una vez (normalmente dos), que ya es mayor que
+  /// [minimumRealPlaybackDuration], así que este reloj siempre leía `true`
+  /// en el instante del fallo del vigía, hubiera sonado algo o no. Esa
+  /// pregunta la responde ahora [hasAudiblyProgressed]. No se fija a
+  /// `false` al terminar o fallar -- sigue reflejando el último intento
+  /// hasta que [play] arranque uno nuevo.
   bool get hasPlayedLongEnough {
     final DateTime? startedAt = _playbackStartedAt;
     if (startedAt == null) {
@@ -702,6 +749,7 @@ class RealAudioPlayback {
 
     if (!stalled) {
       _retriedThisStall = false;
+      _hasAudiblyProgressed = true;
       _scheduleWatchdog(generation);
       return;
     }

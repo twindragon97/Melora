@@ -1145,4 +1145,69 @@ void main() {
       },
     );
   });
+
+  group('hasAudiblyProgressed (hallazgo alto de la revisión de M18: '
+      'progreso de posición, no reloj de pared)', () {
+    test('falso recién arrancado, antes de que corra ningún tick del vigía',
+        () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      expect(playback.hasAudiblyProgressed, isFalse);
+    });
+
+    test(
+      'sigue en falso en el instante del segundo estancamiento seguido '
+      '(cuando el vigía por fin avisa de fallo), aunque el reloj de pared '
+      'ya marque `hasPlayedLongEnough` en verdadero',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        // 1er estancamiento: reintenta, y el reintento re-emite `play()`,
+        // rearmando `_playbackStartedAt` (cada intento merece su propio
+        // margen, ver [_emitPlay]).
+        await scheduler.elapse();
+
+        // El vigía tarda al menos `audioWatchdogInterval` en volver a
+        // tictear -- de sobra para rebasar `minimumRealPlaybackDuration`
+        // (1s contra 5s): es justo la ventana que el hallazgo alto describe,
+        // en la que el reloj de pared ya diría que "sonó lo suficiente"
+        // aunque la posición del motor nunca avanzó de cero.
+        clock.advance(audioWatchdogInterval);
+        await scheduler.elapse(); // 2do estancamiento seguido -> avisa
+
+        expect(playback.hasPlayedLongEnough, isTrue);
+        expect(playback.hasAudiblyProgressed, isFalse);
+      },
+    );
+
+    test(
+      'pasa a verdadero en el primer tick del vigía en el que la posición sí '
+      'avanzó',
+      () async {
+        tickets.respondWith(url: 'http://stream.test/asset-1');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+        engine.position = const Duration(seconds: 5);
+        await scheduler.elapse(); // avanzó -> no está estancado
+
+        expect(playback.hasAudiblyProgressed, isTrue);
+      },
+    );
+
+    test('vuelve a falso en el siguiente play(), aunque el intento anterior '
+        'sí hubiera progresado', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      engine.position = const Duration(seconds: 5);
+      await scheduler.elapse();
+      expect(playback.hasAudiblyProgressed, isTrue);
+
+      engine.position = Duration.zero;
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-2');
+
+      expect(playback.hasAudiblyProgressed, isFalse);
+    });
+  });
 }

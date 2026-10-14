@@ -113,16 +113,29 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   @override
   bool hasPlayedLongEnough = false;
 
+  /// Lo que [hasAudiblyProgressed] devuelve. En el motor de verdad esto
+  /// refleja si algún tick del vigía vio avanzar la posición desde el
+  /// último [play] público (M18 revisión, hallazgo alto: un reloj de pared
+  /// no sirve para distinguir un fallo sin sonar de un estancamiento a
+  /// mitad de pista). El doble no modela el vigía -- la prueba fija este
+  /// campo directamente, igual que [hasPlayedLongEnough], antes de
+  /// [failPlayback] o antes de llamar a [play] con otra pista. Por defecto
+  /// `false`: un doble recién creado no ha hecho progresar nada.
+  @override
+  bool hasAudiblyProgressed = false;
+
   @override
   Future<void> play({required String baseUrl, required String assetId}) async {
     calls.add('play:$assetId');
     _loadedAssetId = assetId;
     // Igual que `RealAudioPlayback.play()`, que fija `_playbackStartedAt =
-    // null` al principio de cada intento (D-139): un intento recién
-    // arrancado no ha sonado lo suficiente todavía. La prueba que quiera
-    // simular que sí llegó a sonar fija [hasPlayedLongEnough] en `true`
-    // después de este punto, no antes.
+    // null` y `_hasAudiblyProgressed = false` al principio de cada intento
+    // (D-139, M18 revisión): un intento recién arrancado no ha sonado ni
+    // progresado todavía. La prueba que quiera simular que sí llegó a sonar
+    // fija [hasPlayedLongEnough]/[hasAudiblyProgressed] en `true` después de
+    // este punto, no antes.
     hasPlayedLongEnough = false;
+    hasAudiblyProgressed = false;
     final Completer<void>? gate = playGate;
     if (gate != null) {
       await gate.future;
