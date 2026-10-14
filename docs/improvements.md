@@ -743,6 +743,18 @@ buffer y su cache.
 Cambiar el buffer sin medir el efecto en una red lenta de verdad. Sobre
 *localhost* cualquier valor parece bien, así que un cambio así se decide con una
 prueba sobre red real, no aquí.
+## 19. Una prueba de sesiones que falla una vez en la batería larga
+
+Medido el 2026-10-14, durante T2 de M7: en la batería de integración entera
+(663 verdes, 8 min 20 s) falló una vez
+`tests/integration/test_sessions.py::test_delete_one_session_revokes_it_and_its_refresh_family`
+—la lectura posterior de `/me/sessions` dio 401—. Relanzado solo, y otra vez
+junto a la prueba nueva de la búsqueda, pasa (20 y 41 verdes). **No
+investigado**: no toca la búsqueda, pero una prueba de revocación de sesiones
+que falla de vez en cuando puede esconder una carrera real en la revocación,
+así que no se da por ruido sin mirar. Pendiente: reproducirla con la batería
+larga y ver si depende del orden o del reloj.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
