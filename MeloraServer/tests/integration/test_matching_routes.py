@@ -1177,3 +1177,170 @@ async def test_el_limite_por_usuario_corta_antes_de_agotar_el_proveedor(
     assert proveedor.searches == llamadas_al_cortar, (
         "el proveedor recibio llamadas de peticiones ya cortadas"
     )
+
+
+# --- M7 S4 (1/2): los video_id ocupados por otra pista ----------------------
+
+
+async def _ocupar(settings: Settings, video_id: str) -> uuid.UUID:
+    """Hace que otra pista del catálogo tenga identidad confirmada con `video_id`."""
+    otra = await _sembrar_pista(settings)
+    await _owner_execute(
+        settings,
+        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+        "VALUES (:id, :track_id, :video_id, 'matched_auto')",
+        {"id": uuid.uuid4(), "track_id": otra, "video_id": video_id},
+    )
+    return otra
+
+
+async def _pedir(
+    client: httpx.AsyncClient, cabeceras: dict[str, str], track_id: uuid.UUID
+) -> httpx.Response:
+    return await client.post(
+        f"/api/v1/tracks/{track_id}/resolution", headers=cabeceras
+    )
+
+
+async def test_un_candidato_ocupado_por_otra_pista_no_se_elige_y_queda_registrado(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    await _ocupar(test_db_env, "aaaaaaaaaaa")
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "needs_choice"
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT video_id, discard_reason, score IS NOT NULL AS has_score "
+        "FROM match_candidate WHERE resolution_id = :id ORDER BY video_id",
+        {"id": uuid.UUID(respuesta.json()["id"])},
+    )
+    assert filas == [
+        {"video_id": "aaaaaaaaaaa", "discard_reason": "taken_by_other_track", "has_score": True},
+        {"video_id": "bbbbbbbbbbb", "discard_reason": None, "has_score": True},
+    ]
+
+
+async def test_todos_los_candidatos_ocupados_da_no_candidates(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    await _ocupar(test_db_env, "aaaaaaaaaaa")
+    await _ocupar(test_db_env, "bbbbbbbbbbb")
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "no_candidates"
+    assert await _owner_rows(
+        test_db_env, "SELECT 1 FROM track_recording WHERE track_id = :id", {"id": track_id}
+    ) == []
+
+
+async def test_un_pendiente_cuyos_candidatos_se_ocuparon_caduca_y_se_resuelve_de_nuevo(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        antigua = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        await _ocupar(test_db_env, "bbbbbbbbbbb")
+        nueva = await _pedir(client, cabeceras, track_id)
+
+    assert nueva.status_code == 201, nueva.json()
+    assert nueva.json()["id"] != antigua
+    assert nueva.json()["state"] == "no_candidates"
+    estados = await _owner_rows(
+        test_db_env,
+        "SELECT id::text AS id, state FROM match_resolution WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert {fila["id"]: fila["state"] for fila in estados} == {
+        antigua: "expired",
+        nueva.json()["id"]: "no_candidates",
+    }
+    registrados = await _owner_rows(
+        test_db_env,
+        "SELECT video_id, discard_reason FROM match_candidate "
+        "WHERE resolution_id = :id ORDER BY video_id",
+        {"id": uuid.UUID(nueva.json()["id"])},
+    )
+    assert registrados == [
+        {"video_id": "aaaaaaaaaaa", "discard_reason": "taken_by_other_track"},
+        {"video_id": "bbbbbbbbbbb", "discard_reason": "taken_by_other_track"},
+    ]
+
+
+async def test_un_pendiente_con_algun_elegible_se_devuelve_como_siempre(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    proveedor = _FakeProvider(_ambiguous_candidates())
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        antigua = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        busquedas = proveedor.searches
+        otra_vez = await _pedir(client, cabeceras, track_id)
+
+    assert otra_vez.status_code == 200, otra_vez.json()
+    assert otra_vez.json()["id"] == antigua
+    assert proveedor.searches == busquedas
+    estado = await _owner_rows(
+        test_db_env, "SELECT state FROM match_resolution WHERE id = :id",
+        {"id": uuid.UUID(antigua)},
+    )
+    assert estado == [{"state": "needs_choice"}]
+
+
+async def test_caducar_no_toca_un_expediente_que_ya_no_esta_pendiente(
+    test_db_env: Settings,
+) -> None:
+    """La guarda `state = 'needs_choice'` del UPDATE, sin carrera que forzar."""
+    from melora.matching import store
+
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = uuid.UUID(await _abrir_pregunta(client, cabeceras, track_id))
+    await _owner_execute(
+        test_db_env,
+        "UPDATE match_resolution SET state = 'dismissed' WHERE id = :id",
+        {"id": resolution_id},
+    )
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            caducado = await store.expire_pending(connection, resolution_id)
+    finally:
+        await engine.dispose()
+
+    assert caducado is False
+    assert await _owner_rows(
+        test_db_env, "SELECT state FROM match_resolution WHERE id = :id",
+        {"id": resolution_id},
+    ) == [{"state": "dismissed"}]

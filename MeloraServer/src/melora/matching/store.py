@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.matching.models import (
     DiscardedCandidate,
+    DiscardReason,
     MatchTarget,
     RequestKind,
     Resolution,
@@ -33,6 +34,8 @@ from melora.platform.errors import MeloraError
 
 #: El índice único de `0020`: un `video_id` pertenece a una sola pista.
 _VIDEO_UNIQUE_INDEX = "ux_track_recording_video"
+
+_TAKEN_REASON = DiscardReason.TAKEN_BY_OTHER_TRACK.value
 
 
 class VideoIdTakenByOtherTrackError(MeloraError):
@@ -405,6 +408,67 @@ async def find_pending_for_track(
             "pending": ResolutionState.NEEDS_CHOICE.value,
         },
     )
+
+
+#: Los `video_id` que son de **otra** pista (ADR-0020 §4.1.3). Global y no por
+#: candidato porque los candidatos no se conocen antes de llamar al proveedor.
+_SELECT_OCCUPIED_SQL = text(
+    "SELECT video_id FROM track_recording WHERE track_id <> :track_id"
+)
+
+_SELECT_CANDIDATE_ELIGIBILITY_SQL = text(
+    "SELECT video_id, discard_reason FROM match_candidate WHERE resolution_id = :id"
+)
+
+#: Guardado por `state`, no solo por `id`: si otra petición lo resolvió entre la
+#: lectura y esta escritura, no hay nada que caducar. Es el mismo razonamiento
+#: que `_UPDATE_STATE_SQL` en el servicio. Es sobre `match_resolution`; nunca se
+#: escribe en `match_candidate`.
+_EXPIRE_PENDING_SQL = text(
+    "UPDATE match_resolution SET state = :expired, updated_at = now() "
+    "WHERE id = :id AND state = :pending"
+)
+
+
+async def occupied_video_ids(
+    connection: AsyncConnection, *, track_id: uuid.UUID
+) -> frozenset[str]:
+    """Los `video_id` con `track_recording` de otra pista que `track_id`."""
+    rows = await connection.execute(_SELECT_OCCUPIED_SQL, {"track_id": track_id})
+    return frozenset(row[0] for row in rows)
+
+
+async def has_eligible_candidate(
+    connection: AsyncConnection,
+    resolution_id: uuid.UUID,
+    occupied: frozenset[str],
+) -> bool:
+    """Si al expediente le queda algún candidato que se pueda elegir.
+
+    Elegible: no está ocupado ahora **y** no quedó descartado como
+    `taken_by_other_track` cuando se guardó. Los descartados por otros motivos
+    (palabra negativa...) siguen siendo elegibles a mano (§5.2).
+    """
+    rows = await connection.execute(
+        _SELECT_CANDIDATE_ELIGIBILITY_SQL, {"id": resolution_id}
+    )
+    return any(
+        video_id not in occupied and discard_reason != _TAKEN_REASON
+        for video_id, discard_reason in rows
+    )
+
+
+async def expire_pending(connection: AsyncConnection, resolution_id: uuid.UUID) -> bool:
+    """Pasa a `expired` un expediente que sigue pendiente. `False` si ya no lo era."""
+    result = await connection.execute(
+        _EXPIRE_PENDING_SQL,
+        {
+            "id": resolution_id,
+            "expired": ResolutionState.EXPIRED.value,
+            "pending": ResolutionState.NEEDS_CHOICE.value,
+        },
+    )
+    return result.rowcount == 1
 
 
 async def read_dossier(

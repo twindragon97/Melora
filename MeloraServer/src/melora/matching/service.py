@@ -220,15 +220,36 @@ class ResolutionService:
                 existing = await store.find_pending_for_track(
                     connection, track_id=track_id, requested_by_user_id=user_id
                 )
+                # ADR-0020 §4.1.3: global, porque los candidatos no se conocen
+                # antes de llamar al proveedor. Misma lectura corta, sin
+                # transacción.
+                occupied = await store.occupied_video_ids(
+                    connection, track_id=track_id
+                )
+                still_choosable = existing is not None and (
+                    await store.has_eligible_candidate(connection, existing, occupied)
+                )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer el expediente.") from exc
 
-        if existing is not None:
+        if existing is not None and still_choosable:
             return RequestedResolution(
                 resolution_id=existing,
                 state=ResolutionState.NEEDS_CHOICE,
                 already_open=True,
             )
+
+        if existing is not None:
+            # Se guardó válido, pero RS ocupó sus candidatos desde entonces.
+            # `expired` y no `no_candidates`: sí tuvo candidatos. Devolverlo
+            # sería ofrecer una hoja cuya elección chocaría con el índice único.
+            try:
+                async with self._engine.begin() as connection:
+                    await store.expire_pending(connection, existing)
+            except SQLAlchemyError as exc:
+                raise DatabaseUnavailableError(
+                    "No se pudo caducar el expediente."
+                ) from exc
 
         # Si la pista ya tiene identidad afirmada, no se vuelve a buscar
         # (hallazgo F1). Antes sí, y eso costaba seis llamadas al proveedor para
@@ -254,7 +275,9 @@ class ResolutionService:
         target = await self._target_source.target_for(track_id)
 
         # Fase 2: la parte lenta, **sin conexión a la base**.
-        resolution = await resolve(target, self._catalog_provider(), self._settings)
+        resolution = await resolve(
+            target, self._catalog_provider(), self._settings, occupied
+        )
 
         # Fase 3: la escritura, en una transacción corta.
         try:
