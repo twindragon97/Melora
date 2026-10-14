@@ -3314,3 +3314,20 @@ vídeo controla su título y su canal, que acabarían en el catálogo compartido
 **Solo audio oficial y videoclips oficiales** (lista de `videoType`
 permitidos) y con `playabilityStatus` correcto. Los vídeos de usuarios no se
 pueden dar de alta desde la búsqueda.
+
+### D-154 · M7: tope de 100 Downloads al día por usuario sobre resultados externos (2026-10-14, decidida)
+
+**Decisión del owner**: el tope diario de ADR-0020 §6.2 es **100 al día por
+usuario, ajustable** con un ajuste de entorno. El owner también está sujeto y
+puede subirlo. Al llegar al tope, el Download de los resultados externos deja de
+funcionar 24 horas para ese usuario; lo que ya está en «On your server» se
+sigue descargando con normalidad.
+
+**Ajuste posterior, comunicado al owner y no preguntado:** la auditoría (tercera
+pasada) encontró que contar solo las altas nuevas mientras se bloquean todos
+los clics deja un oráculo en el borde —con dos clics al llegar a 99 se averigua
+si otro usuario dio de alta una canción—. **Se cuenta cada Download aceptado
+sobre un resultado externo, sea alta nueva o reutilice una pista existente.**
+En la práctica casi no cambia el uso: lo que ya tiene audio sale en «On your
+server», no como externo (D-149, D-150), así que esos clics son casi siempre
+canciones nuevas.
