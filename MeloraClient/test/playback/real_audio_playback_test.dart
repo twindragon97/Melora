@@ -345,6 +345,43 @@ void main() {
     },
   );
 
+  test(
+    'posición que repta (revisión de hoy, quinto hallazgo de la misma forma: '
+    'cualquier avance repone `_retriedThisStall`, así que alternar '
+    'estancado/avanzó-un-instante nunca llegaba a un segundo estancamiento '
+    'seguido): tras `maxWatchdogReloadsPerGeneration` recargas, la cota '
+    'nueva falla en vez de seguir recargando sin fin',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // Cada ciclo: un tick estancado (dispara una recarga) seguido de un
+      // tick que avanza un solo milisegundo -- lo bastante para que
+      // `stalled` sea falso y `_retriedThisStall` se reponga, pero muy por
+      // debajo de `significantPlaybackProgress`. Sin la cota nueva, este
+      // ciclo se repite para siempre; con ella, se agota a las
+      // `maxWatchdogReloadsPerGeneration` recargas.
+      for (int i = 0; i < maxWatchdogReloadsPerGeneration; i++) {
+        await scheduler.elapse(); // estancado -> recarga
+        engine.position = engine.position + const Duration(milliseconds: 1);
+        await scheduler.elapse(); // avanzó un instante -> repone el permiso
+      }
+
+      // Cota ya agotada: el próximo estancamiento debe fallar, no recargar
+      // una cuarta vez.
+      await scheduler.elapse();
+
+      expect(failedCalls, 1);
+      // Una petición de ticket por `play()` inicial, más una por cada
+      // recarga -- nunca una quinta.
+      expect(
+        tickets.requestedAssetIds,
+        List<String>.filled(1 + maxWatchdogReloadsPerGeneration, 'asset-1'),
+      );
+      expect(scheduler.hasPending, isFalse);
+    },
+  );
+
   test('sin ticket disponible: avisa y no toca el motor', () async {
     tickets.respondUnavailable();
 

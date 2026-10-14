@@ -145,6 +145,28 @@ const Duration minimumRealPlaybackDuration = Duration(seconds: 1);
 /// número para la misma pregunta de "¿sonó lo bastante para contar?".
 const Duration significantPlaybackProgress = Duration(seconds: 30);
 
+/// Tope de recargas del vigía (su propio [RealAudioPlayback._loadAndPlay]
+/// interno, el de [RealAudioPlayback._onWatchdogTick] -- no el [RealAudioPlayback.play]
+/// público) por generación (revisión de hoy: quinto hallazgo de la misma
+/// forma que los cuatro de antes, "cualquier avance de posición significa
+/// que está sonando" -- aquí sobrevivía en que `_onWatchdogTick` repone
+/// `_retriedThisStall` a `false` en cuanto ve *cualquier* avance, por mínimo
+/// que sea. Una posición que repta -- avanza un instante por tick sin
+/// progresar de verdad -- alterna para siempre "estancado -> recarga ->
+/// avanzó un poco -> estancado -> recarga", y nunca llega a
+/// [significantPlaybackProgress], así que [_notifyPlaybackFailed] nunca se
+/// disparaba: el giro corría por debajo del radar de
+/// `PlaybackController._consecutiveRealPlaybackFailures`, pidiendo un ticket
+/// nuevo al servidor en cada recarga).
+///
+/// No es un número inventado: es la misma cota, con el mismo motivo, que
+/// `maxConsecutiveRealPlaybackFailures` del controlador
+/// (`state/playback_controller.dart`) -- aplicada un nivel más abajo, para
+/// que el vigía no pueda girar indefinidamente por debajo del radar del
+/// controlador. No se importa `playback_controller.dart` aquí: la dirección
+/// de dependencia es la contraria, esta clase es la capa inferior.
+const int maxWatchdogReloadsPerGeneration = 3;
+
 class RealAudioPlayback {
   RealAudioPlayback({
     required AudioEngine engine,
@@ -218,6 +240,15 @@ class RealAudioPlayback {
   /// ciclo también se estanca, es un fallo real y se avisa en vez de
   /// reintentar sin fin.
   bool _retriedThisStall = false;
+
+  /// Cuántas veces [_onWatchdogTick] ha llamado a su [_loadAndPlay] interno
+  /// (no el [play] público) desde el último [play] público. Se repone a
+  /// cero ahí mismo, junto a [_retriedThisStall] y el resto de banderas de
+  /// un intento nuevo. Es la cota que [maxWatchdogReloadsPerGeneration]
+  /// impone -- ver su docstring para el porqué: [_retriedThisStall] por sí
+  /// sola no basta cuando la posición repta, porque se repone a `false` en
+  /// cuanto ve cualquier avance, por mínimo que sea.
+  int _watchdogReloadsThisGeneration = 0;
 
   /// Si la posición del motor ha avanzado **lo bastante** ([significantPlaybackProgress])
   /// en algún tick del vigía desde el último [play] público (hallazgo medio de
@@ -330,6 +361,7 @@ class RealAudioPlayback {
     _assetId = assetId;
     _lastKnownPosition = Duration.zero;
     _retriedThisStall = false;
+    _watchdogReloadsThisGeneration = 0;
     _playbackStartedAt = null;
     _hasProgressedSignificantly = false;
 
@@ -863,7 +895,18 @@ class RealAudioPlayback {
       _notifyPlaybackFailed();
       return;
     }
+    if (_watchdogReloadsThisGeneration >= maxWatchdogReloadsPerGeneration) {
+      // Posición que repta (revisión de hoy): cada recarga hace avanzar la
+      // posición lo justo para que el próximo tick vea `!stalled` y reponga
+      // `_retriedThisStall`, así que esa bandera sola nunca corta el giro.
+      // Esta cota sí lo hace -- cuenta recargas, no estancamientos
+      // consecutivos, y no se repone hasta el próximo [play] público.
+      _watchdogScheduled = false;
+      _notifyPlaybackFailed();
+      return;
+    }
     _retriedThisStall = true;
+    _watchdogReloadsThisGeneration++;
 
     final bool recovered = await _loadAndPlay(
       baseUrl: _baseUrl!,
