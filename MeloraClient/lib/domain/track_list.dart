@@ -101,7 +101,7 @@ class TrackListItem {
   ///
   /// - **Catálogo real**: las manda el servidor en `available_actions[]` y se
   ///   copian tal cual (`server_catalog_controller.dart`,
-  ///   `_trackListItemFromResponse`). No se derivan aquí, porque el servidor
+  ///   `trackListItemFromResponse`). No se derivan aquí, porque el servidor
   ///   recorta a lo que de verdad puede ejecutar hoy (`SERVED_ACTIONS`).
   /// - **Escritura optimista** tras pedir o cancelar: se derivan con
   ///   [trackActionsFor] y **se recortan** a ese mismo conjunto

@@ -158,7 +158,7 @@ TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
 /// dominio. El servidor ya resolvió la precedencia de siete estados y las
 /// acciones (ADR-0011 §10.2, §10.6) -- esta función solo copia, no
 /// recalcula nada de eso.
-TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
+TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
   final TrackResponse track = item.track;
   final TrackArtistResponse? primaryArtist = _primaryTrackArtist(track.artists);
   // D-126: la duración medida del fichero (`audio.duration_ms`) gana sobre
@@ -203,7 +203,7 @@ TrackListItem _trackListItemFromResponse(TrackListItemResponse item) {
 
 TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
   final List<TrackListItem> items = response.items
-      .map(_trackListItemFromResponse)
+      .map(trackListItemFromResponse)
       .toList(growable: false);
   return TrackList(
     id: response.id,

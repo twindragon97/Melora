@@ -361,6 +361,13 @@ abstract final class AppStrings {
   static const String searchArtists = 'Artists';
   static const String searchAlbums = 'Albums';
   static String searchResultsFor(String query) => 'Results for “$query”';
+  static const String searchExternalUnavailable =
+      'Search outside your server is unavailable right now. What is already on '
+      'your server is shown above.';
+  static const String searchExternalRateLimited =
+      'Too many searches outside your server. Try again in a moment.';
+  static const String searchQueryTooLong = 'That search is too long.';
+  static const String searchSongs = 'Songs';
 
   // ---------------------------------------------------------------------
   // 6. Album.
