@@ -140,10 +140,59 @@ ocurra antes—. Hace falta **igual** para el *scrobbling*, que ya está
 planificado, así que el umbral inventado de 1 s desaparece ahí en vez de
 arreglarse. **Es el bloque 16.**
 
-**Sigue pendiente la otra mitad de la ficha, que es de servidor:** `POST
+**Corrección (2026-10-14, auditoría): el bucle del cliente SÍ puede provocarlo
+todavía.** Esta ficha afirmaba lo contrario y era falso. El tope de 3 sólo
+engancha cuando la pista **no sonó nada**; el caso realista —una pista que
+decodifica sus primeros segundos y se congela, que es justo el fichero corrupto
+para el que existe D-139— se cuela, porque:
+
+- el vigía considera que hubo progreso con **cualquier** avance de posición,
+  aunque sea de un milisegundo (`real_audio_playback.dart`, `stalled = position
+  <= _lastKnownPosition`), y
+- cada intento hace `seek` a la posición conocida, que en un `play()` nuevo es
+  **cero**, así que **cada intento vuelve a reproducir el principio** y vuelve a
+  producir ese avance.
+
+Resultado medido sobre el código: el contador se repone en cada ciclo, nunca
+llega a 1, y el giro se sostiene a **~2 tickets cada ~15 s (unos 8 por minuto)**
+de forma indefinida y **sin cliente modificado**. Además la pista se recarga de
+forma audible cada ~15 s y el usuario no puede pararlo salvo pausando.
+
+El arreglo correcto es el que ya describe esta ficha: atar la reposición del
+contador a **progreso significativo**, con la regla documentada del bloque 16,
+en vez de a «un tick con cualquier avance». Hasta que eso esté, la señal de
+progreso es un indicador que también vale `true` mientras la pista falla.
+
+**Mejora adicional que salió de la auditoría:** no hay **ninguna espera** entre
+reintentos, ni en el reintento interno del vigía ni en el del controlador. Un
+**backoff** (5 s / 15 s / 30 s) acota la tasa incluso cuando el contador se
+repone, y es lo que hacen los reproductores de streaming. No sustituye al
+arreglo del umbral, lo complementa.
+
+**Y la otra mitad de la ficha, que es de servidor:** `POST
 /api/v1/media/tickets` es **el único endpoint de capacidad sin límite de tasa**
-(confirmado). El bucle del cliente ya no puede provocarlo, pero el endpoint
-sigue sin cota.
+(confirmado: `app.py` sólo registra reglas para `/api/v1/server`, `/healthz`,
+`/auth/login`, `/auth/reauth` y `/auth/refresh`). Coste medido por petición:
+~3 viajes a la base de datos sin caché —validación de sesión, permisos
+efectivos y `filter_playable`—, con lotes de hasta 50 referencias. Un usuario
+autenticado cualquiera con `playback.use` puede saturar el pool de conexiones y
+degradar **todos** los endpoints; no hay escalada de privilegio ni fuga por esta
+vía.
+
+**Precisión sobre la mitigación:** no basta la regla por IP. Hace falta **regla
+por IP y contador por usuario**, como ya se hace en `/auth/reauth` (5/min por
+usuario) y `/me/sessions` (30/min por usuario) — el límite por IP no aísla a
+usuarios detrás del mismo NAT, y una cuenta puede rotar de IP. Para dimensionar:
+la reproducción legítima pide ~1 ticket por pista, así que algo del orden de
+30/min por usuario no molesta a nadie legítimo.
+
+**Lo que la auditoría comprobó que sí está cubierto**, para no volver a
+auditarlo: la emisión no tiene IDOR (`sub`/`sid` salen de la sesión, el cuerpo
+es `extra="forbid"`); el ticket no se puede cruzar entre usuarios ni sesiones ni
+ampliar su alcance; el valor del ticket se tapa en el log de acceso y los logs
+de aplicación no llevan query; el cliente no registra la URL firmada en ningún
+sitio; y el estado `error` no tiene ningún camino automático de salida ni deja
+estado inconsistente al cerrar sesión a mitad de un reintento.
 
 ## 3. Quién tiene autoridad para decir que algo no está sonando
 
