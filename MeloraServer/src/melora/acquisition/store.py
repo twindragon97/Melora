@@ -35,7 +35,7 @@ from melora.platform.errors import DatabaseUnavailableError
 #: que **no** se reconstruye desde `TERMINAL_STATES` en tiempo de ejecución --
 #: habría que tocar la migración (que no se puede alterar retroactivamente)
 #: y esta cadena a la vez, a mano, y que lo note quien lo cambie.
-_TERMINAL_STATES_SQL = "'available', 'failed', 'cancelled'"
+TERMINAL_STATES_SQL = "'available', 'failed', 'cancelled'"
 
 
 # El registro central (regla 4) propone 5 s como techo de arranque para todo
@@ -209,7 +209,7 @@ async def resolve_live_track_id(
 _FIND_LIVE_JOB_SQL = text(
     "SELECT id, state FROM acquisition_job "
     "WHERE track_id = :track_id AND variant_key = :variant_key "
-    f"AND state NOT IN ({_TERMINAL_STATES_SQL}) "
+    f"AND state NOT IN ({TERMINAL_STATES_SQL}) "
     "FOR UPDATE"
 )
 
@@ -287,7 +287,7 @@ _COUNT_ACTIVE_REQUESTS_SQL = text(
     "SELECT count(*) FROM job_requester jr "
     "JOIN acquisition_job j ON j.id = jr.job_id "
     "WHERE jr.user_id = :user_id AND jr.state = 'active' "
-    f"AND j.state NOT IN ({_TERMINAL_STATES_SQL})"
+    f"AND j.state NOT IN ({TERMINAL_STATES_SQL})"
 )
 
 
@@ -367,7 +367,7 @@ _CREATE_JOB_SQL = text(
     "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
     "VALUES (:id, :track_id, :variant_key, 'queued') "
     "ON CONFLICT (track_id, variant_key) "
-    f"WHERE state NOT IN ({_TERMINAL_STATES_SQL}) "
+    f"WHERE state NOT IN ({TERMINAL_STATES_SQL}) "
     "DO NOTHING "
     "RETURNING id"
 )
@@ -907,7 +907,7 @@ _LIST_OWN_DOWNLOADS_SQL = text(
     "FROM job_requester jr "
     "JOIN acquisition_job j ON j.id = jr.job_id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
-    f"  AND j.state NOT IN ({_TERMINAL_STATES_SQL}) "
+    f"  AND j.state NOT IN ({TERMINAL_STATES_SQL}) "
     "ORDER BY jr.requested_at ASC"
 )
 
@@ -926,7 +926,7 @@ async def list_own_downloads(
 
     No incluye `cancelled`: es una relación ya cerrada por quien la pidió.
     Tampoco incluye un `job` ya terminal (`available`/`failed`/`cancelled`,
-    `_TERMINAL_STATES_SQL`) aunque `jr.state` siguiera en `active`/`paused` --
+    `TERMINAL_STATES_SQL`) aunque `jr.state` siguiera en `active`/`paused` --
     mismo criterio que ya aplican `_COUNT_ACTIVE_REQUESTS_SQL` y
     `_FIND_OWN_ACTIVE_JOB_STATES_SQL`, y por el mismo motivo: nada escribe hoy
     `RequesterState.FULFILLED` cuando el worker publica (ver el comentario de
@@ -959,7 +959,7 @@ _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
     "JOIN job_requester jr ON jr.job_id = j.id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
     "  AND j.track_id IN :track_ids "
-    f"  AND j.state NOT IN ({_TERMINAL_STATES_SQL})"
+    f"  AND j.state NOT IN ({TERMINAL_STATES_SQL})"
 ).bindparams(bindparam("track_ids", expanding=True))
 
 

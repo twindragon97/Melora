@@ -1,6 +1,6 @@
 """H7: la cadena SQL de estados terminales no puede desincronizarse en silencio.
 
-`acquisition/store.py::_TERMINAL_STATES_SQL` es una cadena literal, escrita a
+`acquisition/store.py::TERMINAL_STATES_SQL` es una cadena literal, escrita a
 mano y a propósito **sin derivarse** de `acquisition.models.TERMINAL_STATES`
 en tiempo de ejecución -- su propio comentario explica por qué: tiene que
 coincidir con el predicado del índice único parcial de la migración `0016`
@@ -32,24 +32,24 @@ def _values_in_sql_literal(sql_literal: str) -> set[str]:
 
 
 def test_terminal_states_sql_coincide_con_terminal_states() -> None:
-    valores_sql = _values_in_sql_literal(store._TERMINAL_STATES_SQL)
+    valores_sql = _values_in_sql_literal(store.TERMINAL_STATES_SQL)
     valores_enum = {estado.value for estado in TERMINAL_STATES}
 
     assert valores_sql == valores_enum, (
-        "`store._TERMINAL_STATES_SQL` y `models.TERMINAL_STATES` se han "
+        "`store.TERMINAL_STATES_SQL` y `models.TERMINAL_STATES` se han "
         f"desincronizado: SQL tiene {sorted(valores_sql)}, el enum tiene "
         f"{sorted(valores_enum)}. Si esto fue intencional (el enum ganó un "
         "estado terminal nuevo), hay que escribirlo también a mano en "
-        "`_TERMINAL_STATES_SQL` -- y en el predicado del índice único "
+        "`TERMINAL_STATES_SQL` -- y en el predicado del índice único "
         "parcial de una migración nueva, porque la de `0016` ya está "
         "aplicada y no se toca retroactivamente."
     )
 
 
 def test_la_prueba_no_pasa_por_vacuidad() -> None:
-    """Control: si `_TERMINAL_STATES_SQL` estuviera vacía o mal formada, la
+    """Control: si `TERMINAL_STATES_SQL` estuviera vacía o mal formada, la
     comparación de arriba podría pasar comparando dos conjuntos vacíos sin
     decir nada. Se afirma que ambos lados tienen contenido de verdad.
     """
-    assert _values_in_sql_literal(store._TERMINAL_STATES_SQL)
+    assert _values_in_sql_literal(store.TERMINAL_STATES_SQL)
     assert TERMINAL_STATES

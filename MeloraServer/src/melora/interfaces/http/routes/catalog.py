@@ -38,7 +38,6 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from melora.acquisition.models import JobState
 from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
 from melora.catalog.queries import (
     AlbumDetail,
@@ -61,44 +60,16 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
-    OwnJobPhase,
     RowAvailabilityInputs,
     audio_reference,
     available_actions,
     derive_row_availability,
     download_summary,
+    own_job_phase,
 )
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
-
-# Paso 3 de la escalera (ADR-0011 §10.2): a qué `OwnJobPhase` se proyecta cada
-# `JobState` **no terminal** de un job con solicitante propio vivo. Los
-# valores coinciden a propósito con los de `OwnJobPhase` -- ver su docstring
-# en `track_row.py` sobre por qué `requested`/`resolving` son `matching`,
-# `queued`/`paused` son `queued` y `downloading`/`validating` son
-# `downloading`. `awaiting_pick` queda sin entrada: en M13 ningún camino lo
-# produce (D-70, una sola fuente), y `.get()` devolviendo `None` para un
-# estado inalcanzable es más honesto que inventarle una fase.
-_OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
-    JobState.REQUESTED: OwnJobPhase.MATCHING,
-    JobState.RESOLVING: OwnJobPhase.MATCHING,
-    JobState.QUEUED: OwnJobPhase.QUEUED,
-    JobState.PAUSED: OwnJobPhase.QUEUED,
-    JobState.DOWNLOADING: OwnJobPhase.DOWNLOADING,
-    JobState.VALIDATING: OwnJobPhase.DOWNLOADING,
-}
-
-
-def _own_job_phase(state: JobState | None) -> OwnJobPhase | None:
-    """`None` si no hay job activo propio, o si su estado no se traduce (ver
-    `_OWN_JOB_PHASE_BY_STATE`) -- los dos casos son "ninguna fase" para la
-    escalera de `track_row.py`.
-    """
-    if state is None:
-        return None
-    return _OWN_JOB_PHASE_BY_STATE.get(state)
-
 
 # Igual que en `routes/me.py` y `routes/sessions.py`: no es parte del
 # contrato, es el margen que esta implementación da tras un fallo de base de
@@ -288,7 +259,7 @@ def _track_list_item_body(
         # trabajo de otro milestone en vez de resolver el suyo. Ver el
         # informe de este arreglo.
         has_own_pending_pick=False,
-        own_active_job_phase=_own_job_phase(
+        own_active_job_phase=own_job_phase(
             own_acquisition_states.active_job_state_for(track.id)
         ),
         own_last_attempt_failed=own_acquisition_states.previous_attempt_failed_for(

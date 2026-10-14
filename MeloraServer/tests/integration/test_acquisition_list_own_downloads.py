@@ -5,7 +5,7 @@ cliente. Antes de este arreglo, `_LIST_OWN_DOWNLOADS_SQL` filtraba **solo**
 por `jr.state IN ('active', 'paused')` y nunca excluía el estado del job --
 al contrario que sus dos hermanas (`_COUNT_ACTIVE_REQUESTS_SQL` y
 `_FIND_OWN_ACTIVE_JOB_STATES_SQL`, que sí llevan `j.state NOT IN
-(_TERMINAL_STATES_SQL)`). La causa de que eso importara: nada escribe nunca
+(TERMINAL_STATES_SQL)`). La causa de que eso importara: nada escribe nunca
 `RequesterState.FULFILLED` cuando el worker publica un job (`models.py`), así
 que un `job_requester` se queda `active` para siempre después de que su job
 termine. Resultado medido: un job `available` con un solicitante `active`

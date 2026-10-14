@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from melora.acquisition.models import JobState
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 
@@ -61,6 +62,34 @@ class OwnJobPhase(StrEnum):
     MATCHING = "matching"
     QUEUED = "queued"
     DOWNLOADING = "downloading"
+
+
+# Paso 3 de la escalera (ADR-0011 §10.2): a qué `OwnJobPhase` se proyecta cada
+# `JobState` **no terminal** de un job con solicitante propio vivo. Los
+# valores coinciden a propósito con los de `OwnJobPhase` -- ver su docstring
+# en `track_row.py` sobre por qué `requested`/`resolving` son `matching`,
+# `queued`/`paused` son `queued` y `downloading`/`validating` son
+# `downloading`. `awaiting_pick` queda sin entrada: en M13 ningún camino lo
+# produce (D-70, una sola fuente), y `.get()` devolviendo `None` para un
+# estado inalcanzable es más honesto que inventarle una fase.
+_OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
+    JobState.REQUESTED: OwnJobPhase.MATCHING,
+    JobState.RESOLVING: OwnJobPhase.MATCHING,
+    JobState.QUEUED: OwnJobPhase.QUEUED,
+    JobState.PAUSED: OwnJobPhase.QUEUED,
+    JobState.DOWNLOADING: OwnJobPhase.DOWNLOADING,
+    JobState.VALIDATING: OwnJobPhase.DOWNLOADING,
+}
+
+
+def own_job_phase(state: JobState | None) -> OwnJobPhase | None:
+    """`None` si no hay job activo propio, o si su estado no se traduce (ver
+    `_OWN_JOB_PHASE_BY_STATE`) -- los dos casos son "ninguna fase" para la
+    escalera de `track_row.py`.
+    """
+    if state is None:
+        return None
+    return _OWN_JOB_PHASE_BY_STATE.get(state)
 
 
 @dataclass(frozen=True, slots=True)
