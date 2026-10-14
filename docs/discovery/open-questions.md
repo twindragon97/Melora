@@ -3201,3 +3201,35 @@ columnas normalizadas. `pg_trgm` y `unaccent` ya están instaladas (migración
 `0001`) y decididas en ADR-0004, así que **no hace falta ADR nuevo**.
 `tsvector` se descartó: no está en ADR-0004 y para títulos cortos aporta poco
 frente a los trigramas.
+
+### D-145 · M7: los chips Songs, Artists y Albums, como Spotify (2026-10-14, decidida)
+
+**Decisión del owner** (Q2), con `docs/discovery/search-ux-research.md` delante.
+Se sigue la estructura de Spotify: **«All»** con un resultado destacado y
+secciones por tipo, y los chips **acotan** a un solo tipo. Entran los **tres
+tipos** en M7.
+
+**Coste aceptado, dicho antes de decidir:** el proveedor no tiene
+`search_artists` y hay que añadirlo; y el prototipo **no diseña** las filas de
+resultado de artista ni de álbum, así que hay que dibujarlas siguiendo los
+estilos que ya existen en la app. La fuente de la estructura es de terceros y
+de 2021; lo único oficial es que la imagen del artista va junto a su nombre.
+Amplía M7, que se entrega de una vez (D-144).
+
+### D-146 · M7: se busca al teclear, como Spotify (2026-10-14, decidida)
+
+**Decisión del owner** (Q7). Resultados con **cada pulsación**, que es lo que
+hace Spotify según su propia fuente (Spotify Research). Por debajo hay una
+espera breve para no saturar YouTube Music —el proveedor admite 4 peticiones
+a la vez—, invisible para el usuario y con los números como ajuste
+configurable. La variante de Apple Music —sugerencias al escribir y resultados
+al confirmar— se mencionó y no se eligió.
+
+### D-147 · M7: las casillas de géneros se ocultan (2026-10-14, decidida)
+
+**Decisión del owner** (Q4). En Spotify y Apple Music, «Browse» son
+**categorías editoriales** que abren **páginas curadas**. Melora no tiene
+contenido curado, así que ese comportamiento no se puede reproducir. Las
+casillas **no se muestran** hasta que exista una fuente de contenido real, en su
+propio milestone. Descartado lanzar una búsqueda de texto al tocarlas: no lo
+hace ninguna app.
