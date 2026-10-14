@@ -1,0 +1,153 @@
+/// Repositorio de las páginas externas (M7 §3.1.1, D-155):
+/// `GET /api/v1/external/artists/{browse_id}` y
+/// `GET /api/v1/external/albums/{browse_id}`.
+///
+/// Mismo patrón que `search_repository.dart` (`Dio` de sesión). `browse_id` es
+/// una entrada no confiable que el servidor pasa al proveedor: aquí se valida
+/// con el mismo criterio que el servidor (defensa en profundidad) y un valor
+/// fuera de formato falla **sin tocar la red**, además de no poder alterar la
+/// ruta con `/`, `..` o `?`.
+library;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_repository.dart' show sessionDioProvider;
+import 'search_responses.dart';
+
+/// `UC` + 22 caracteres del alfabeto de YouTube.
+final RegExp _artistBrowseId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
+
+/// `MPREb_` + resto. El servidor acota la longitud total a 64.
+final RegExp _albumBrowseId = RegExp(r'^MPREb_[A-Za-z0-9_-]{1,58}$');
+
+bool isValidExternalArtistBrowseId(String browseId) =>
+    _artistBrowseId.hasMatch(browseId);
+
+bool isValidExternalAlbumBrowseId(String browseId) =>
+    _albumBrowseId.hasMatch(browseId);
+
+enum ExternalPageError {
+  /// `browse_id` fuera de formato (local, sin red) o `422` del servidor.
+  invalidBrowseId,
+
+  /// `404`: el proveedor no conoce ese artista o álbum.
+  notFound,
+
+  /// `503` del servidor propio.
+  unavailable,
+
+  /// Sin respuesta o error sin interpretar.
+  network,
+
+  /// `200` con un cuerpo que no encaja con el contrato.
+  invalidResponse,
+}
+
+/// `unavailable` y `rate_limited` del proveedor **no** son fallos aquí: llegan
+/// como `200` y viven en `externalStatus` de la página.
+sealed class ExternalPageResult<Page> {
+  const ExternalPageResult();
+}
+
+class ExternalPageSuccess<Page> extends ExternalPageResult<Page> {
+  const ExternalPageSuccess(this.page);
+
+  final Page page;
+}
+
+class ExternalPageFailure<Page> extends ExternalPageResult<Page> {
+  const ExternalPageFailure(this.error);
+
+  final ExternalPageError error;
+}
+
+abstract class ExternalPageRepository {
+  Future<ExternalPageResult<ExternalArtistPage>> artist({
+    required String baseUrl,
+    required String browseId,
+  });
+
+  Future<ExternalPageResult<ExternalAlbumPage>> album({
+    required String baseUrl,
+    required String browseId,
+  });
+}
+
+class DioExternalPageRepository implements ExternalPageRepository {
+  const DioExternalPageRepository(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<ExternalPageResult<ExternalArtistPage>> artist({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    if (!isValidExternalArtistBrowseId(browseId)) {
+      return Future.value(
+        const ExternalPageFailure<ExternalArtistPage>(
+          ExternalPageError.invalidBrowseId,
+        ),
+      );
+    }
+    return _get(
+      '${_trim(baseUrl)}/api/v1/external/artists/$browseId',
+      ExternalArtistPage.fromJson,
+    );
+  }
+
+  @override
+  Future<ExternalPageResult<ExternalAlbumPage>> album({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    if (!isValidExternalAlbumBrowseId(browseId)) {
+      return Future.value(
+        const ExternalPageFailure<ExternalAlbumPage>(
+          ExternalPageError.invalidBrowseId,
+        ),
+      );
+    }
+    return _get(
+      '${_trim(baseUrl)}/api/v1/external/albums/$browseId',
+      ExternalAlbumPage.fromJson,
+    );
+  }
+
+  Future<ExternalPageResult<Page>> _get<Page>(
+    String url,
+    Page Function(Map<String, dynamic>) parse,
+  ) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(url);
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return ExternalPageFailure<Page>(ExternalPageError.invalidResponse);
+      }
+      return ExternalPageSuccess<Page>(parse(body));
+    } on DioException catch (exception) {
+      return ExternalPageFailure<Page>(_translate(exception));
+    } on FormatException {
+      return ExternalPageFailure<Page>(ExternalPageError.invalidResponse);
+    }
+  }
+
+  String _trim(String baseUrl) => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+
+  ExternalPageError _translate(DioException exception) {
+    return switch (exception.response?.statusCode) {
+      404 => ExternalPageError.notFound,
+      422 => ExternalPageError.invalidBrowseId,
+      503 => ExternalPageError.unavailable,
+      _ => ExternalPageError.network,
+    };
+  }
+}
+
+final Provider<ExternalPageRepository> externalPageRepositoryProvider =
+    Provider<ExternalPageRepository>((Ref ref) {
+      return DioExternalPageRepository(ref.watch(sessionDioProvider));
+    });

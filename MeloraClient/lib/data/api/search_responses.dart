@@ -112,7 +112,7 @@ class ExternalAlbumRow {
       browseId: _requireString(json, 'browse_id', 'ExternalAlbumRow'),
       title: _requireString(json, 'title', 'ExternalAlbumRow'),
       artists: _stringList(json['artists']),
-      year: _optionalText(json['year']),
+      year: _optionalWholeNumber(json['year']),
     );
   }
 
@@ -120,8 +120,8 @@ class ExternalAlbumRow {
   final String title;
   final List<String> artists;
 
-  /// Texto tal cual lo manda el servidor (`"1980"`) o `null`.
-  final String? year;
+  /// Entero (`1980`) o `null`; cualquier otra forma se lee como `null`.
+  final int? year;
 }
 
 /// Un bloque de resultados: lo que ya está en el servidor y, aparte, lo que
@@ -332,4 +332,174 @@ List<String> _stringList(Object? value) {
     return const <String>[];
   }
   return value.whereType<String>().toList(growable: false);
+}
+
+// --- Páginas externas de artista y álbum (M7 §3.1.1, D-155) ---
+
+/// Pista de `top_tracks` / `tracks`: o la fila del catálogo (reproducible) o la
+/// fila externa (Download). Se distinguen por la clave de identidad, como en
+/// [SearchTopResult]: `video_id` solo existe en la externa.
+sealed class ExternalPageTrack {
+  const ExternalPageTrack();
+
+  factory ExternalPageTrack.fromJson(Map<String, dynamic> json) {
+    return json.containsKey('video_id')
+        ? ExternalPageTrackFromProvider(ExternalTrackRow.fromJson(json))
+        : ExternalPageTrackOnServer(TrackListItemResponse.fromJson(json));
+  }
+}
+
+class ExternalPageTrackOnServer extends ExternalPageTrack {
+  const ExternalPageTrackOnServer(this.row);
+
+  final TrackListItemResponse row;
+}
+
+class ExternalPageTrackFromProvider extends ExternalPageTrack {
+  const ExternalPageTrackFromProvider(this.row);
+
+  final ExternalTrackRow row;
+}
+
+class ExternalArtistHeader {
+  const ExternalArtistHeader({
+    required this.browseId,
+    required this.name,
+    required this.monthlyListeners,
+  });
+
+  factory ExternalArtistHeader.fromJson(Map<String, dynamic> json) {
+    return ExternalArtistHeader(
+      browseId: _requireString(json, 'browse_id', 'ExternalArtistHeader'),
+      name: _requireString(json, 'name', 'ExternalArtistHeader'),
+      monthlyListeners: _optionalText(json['monthly_listeners']),
+    );
+  }
+
+  final String browseId;
+  final String name;
+
+  /// Texto tal cual lo manda el proveedor (D-52) o `null`.
+  final String? monthlyListeners;
+}
+
+/// `GET /api/v1/external/artists/{browse_id}`. Con [externalStatus] distinto
+/// de `ok` el servidor responde `200` con el cuerpo vacío: [artist] es `null`
+/// y las listas vienen vacías.
+class ExternalArtistPage {
+  const ExternalArtistPage({
+    required this.artist,
+    required this.topTracks,
+    required this.albums,
+    required this.singles,
+    required this.related,
+    required this.externalStatus,
+  });
+
+  factory ExternalArtistPage.fromJson(Map<String, dynamic> json) {
+    final ExternalStatus status = ExternalStatus.fromWire(
+      _requireMap(json, 'external', 'ExternalArtistPage')['status'],
+    );
+    final Object? artistJson = json['artist'];
+    if (artistJson is! Map<String, dynamic> && status == ExternalStatus.ok) {
+      throw const FormatException('ExternalArtistPage: falta artist');
+    }
+    return ExternalArtistPage(
+      artist: artistJson is Map<String, dynamic>
+          ? ExternalArtistHeader.fromJson(artistJson)
+          : null,
+      topTracks: _pageRows(json, 'top_tracks', ExternalPageTrack.fromJson),
+      albums: _pageRows(json, 'albums', ExternalAlbumRow.fromJson),
+      singles: _pageRows(json, 'singles', ExternalAlbumRow.fromJson),
+      related: _pageRows(json, 'related', ExternalArtistRow.fromJson),
+      externalStatus: status,
+    );
+  }
+
+  final ExternalArtistHeader? artist;
+  final List<ExternalPageTrack> topTracks;
+  final List<ExternalAlbumRow> albums;
+  final List<ExternalAlbumRow> singles;
+  final List<ExternalArtistRow> related;
+  final ExternalStatus externalStatus;
+}
+
+class ExternalAlbumHeader {
+  const ExternalAlbumHeader({
+    required this.browseId,
+    required this.title,
+    required this.artists,
+    required this.year,
+  });
+
+  factory ExternalAlbumHeader.fromJson(Map<String, dynamic> json) {
+    return ExternalAlbumHeader(
+      browseId: _requireString(json, 'browse_id', 'ExternalAlbumHeader'),
+      title: _requireString(json, 'title', 'ExternalAlbumHeader'),
+      artists: _stringList(json['artists']),
+      year: _optionalWholeNumber(json['year']),
+    );
+  }
+
+  final String browseId;
+  final String title;
+  final List<String> artists;
+
+  /// Entero o `null` (§3.1.1).
+  final int? year;
+}
+
+/// `GET /api/v1/external/albums/{browse_id}`; mismo criterio de cuerpo vacío
+/// que [ExternalArtistPage].
+class ExternalAlbumPage {
+  const ExternalAlbumPage({
+    required this.album,
+    required this.tracks,
+    required this.externalStatus,
+  });
+
+  factory ExternalAlbumPage.fromJson(Map<String, dynamic> json) {
+    final ExternalStatus status = ExternalStatus.fromWire(
+      _requireMap(json, 'external', 'ExternalAlbumPage')['status'],
+    );
+    final Object? albumJson = json['album'];
+    if (albumJson is! Map<String, dynamic> && status == ExternalStatus.ok) {
+      throw const FormatException('ExternalAlbumPage: falta album');
+    }
+    return ExternalAlbumPage(
+      album: albumJson is Map<String, dynamic>
+          ? ExternalAlbumHeader.fromJson(albumJson)
+          : null,
+      tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
+      externalStatus: status,
+    );
+  }
+
+  final ExternalAlbumHeader? album;
+  final List<ExternalPageTrack> tracks;
+  final ExternalStatus externalStatus;
+}
+
+/// Una lista ausente se lee como vacía (el cuerpo vacío de `unavailable`);
+/// un elemento que no es objeto es un cuerpo roto.
+List<Row> _pageRows<Row>(
+  Map<String, dynamic> json,
+  String field,
+  Row Function(Map<String, dynamic>) parse,
+) {
+  final Object? value = json[field];
+  if (value == null) {
+    return <Row>[];
+  }
+  if (value is! List) {
+    throw FormatException('página externa: $field no es una lista');
+  }
+  return value
+      .map((Object? row) {
+        if (row is! Map<String, dynamic>) {
+          throw FormatException('página externa: $field[] no es un objeto');
+        }
+        return parse(row);
+      })
+      .toList(growable: false);
 }

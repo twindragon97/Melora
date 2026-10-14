@@ -102,7 +102,7 @@ SearchResponse searchResponseFixture({String externalStatus = 'ok'}) {
                 'browse_id': 'MP1',
                 'title': 'Live Album',
                 'artists': <dynamic>['AC/DC'],
-                'year': '1992',
+                'year': 1992,
               },
             ]
           : <dynamic>[],

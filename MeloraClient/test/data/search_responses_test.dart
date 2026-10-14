@@ -97,7 +97,7 @@ void main() {
             'browse_id': 'MPREb_x',
             'title': 'Live',
             'artists': <dynamic>['AC/DC'],
-            'year': null,
+            'year': 1980,
           },
         ],
       },
@@ -133,7 +133,7 @@ void main() {
     final ExternalAlbumRow externalAlbum =
         response.albums.notOnYourServerYet.single;
     expect(externalAlbum.browseId, 'MPREb_x');
-    expect(externalAlbum.year, isNull);
+    expect(externalAlbum.year, 1980);
   });
 
   test('chip, sin top_result, bloques vacíos y proveedor caído', () {
@@ -171,5 +171,20 @@ void main() {
       () => ExternalTrackRow.fromJson(<String, dynamic>{'title': 'x'}),
       throwsFormatException,
     );
+  });
+
+  test('year que no es entero se lee como null', () {
+    for (final Object? bad in <Object?>['1980', 1980.5, true, null]) {
+      expect(
+        ExternalAlbumRow.fromJson(<String, dynamic>{
+          'browse_id': 'MPREb_x',
+          'title': 'T',
+          'artists': <dynamic>[],
+          'year': bad,
+        }).year,
+        isNull,
+        reason: '$bad',
+      );
+    }
   });
 }

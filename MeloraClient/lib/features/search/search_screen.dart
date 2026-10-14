@@ -460,7 +460,7 @@ class _Results extends ConsumerWidget {
                     title: album.title,
                     subtitle: <String>[
                       ...album.artists,
-                      if (album.year != null) album.year!,
+                      if (album.year != null) album.year.toString(),
                     ].join(' · '),
                     shell: MeloraShell.mobile,
                   ),
