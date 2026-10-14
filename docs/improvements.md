@@ -451,6 +451,48 @@ fábrica y con el que el reproductor informa de búfer, inanición y rendimiento
 cada petición— pero es otra conversación y otro propósito (diagnóstico de
 entrega, no «cuenta como escuchada»).
 
+## 17. Saber que una pista no se puede reproducir **antes** de intentarlo
+
+**Sale de investigar cómo lo hace Spotify** (2026-10-14, regla
+`look-at-spotify-first.md`), y es el hallazgo más útil de esa búsqueda: **para
+este problema Spotify no tiene política de errores, porque se ahorra el caso.**
+
+Su Web API marca cada pista con **`is_playable: false`** y un objeto
+**`restrictions`** con el motivo (`market`, `product`, `explicit`), y hace
+**relinking**: si la pista no está disponible en tu mercado, devuelve **otra
+instancia de la misma canción** que sí lo esté. La aplicación la pinta **en
+gris** antes de que la toques. Fuente oficial:
+`developer.spotify.com/documentation/web-api/concepts/track-relinking`.
+
+**Por eso no hay documentación de «qué pasa si falla al reproducir»:** el caso
+está diseñado para no ocurrir. Y por eso las dos búsquedas por foros no
+encontraron nada — estaban preguntando por una política que no existe.
+
+**Qué significa para Melora.** El servidor **ya sabe** si una pista tiene bytes:
+la fila trae `audio: null` cuando no los hay, y hay estados de disponibilidad.
+Lo que falta es el equivalente al gris para un problema de **integridad**: hoy
+un fichero corrupto o truncado **se descubre al reproducir**, no antes.
+
+**Lo que habría que decidir**, y es una pieza con varias caras:
+
+1. **Verificar la integridad al publicar en la pool** —tamaño, que el contenedor
+   se pueda abrir, que la duración medida sea coherente— en vez de confiar en
+   que la descarga salió bien.
+2. **Marcar la fila** como no reproducible cuando esa verificación falla, para
+   que la interfaz lo muestre **antes** y no haya que pulsar para enterarse.
+3. **Qué hacer con un asset ya publicado que resulta estar roto**: ¿se degrada
+   la fila, se borra el asset, se reintenta la descarga?
+
+**Nada de esto es urgente**, y el contador de fallos consecutivos ya impide que
+un fichero roto haga girar la aplicación. Pero mientras no exista, **todo fallo
+de reproducción es indistinguible**: no sabemos si es la red, el ticket o el
+fichero. Y esa ambigüedad es la que obligó a inventar heurísticas —el umbral de
+1 s— en vez de saber.
+
+**Relacionado:** el bloque 16 (contabilidad de reproducción) responde «¿se
+reprodujo?»; éste responde «¿se **puede** reproducir?». Son las dos mitades de
+la misma pregunta, y la segunda es la que Spotify contesta antes de empezar.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
