@@ -325,8 +325,9 @@ async def test_melora_app_puede_leer_el_catalogo_y_los_medios(
 
 
 async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> None:
-    """M6 §2.4: en M6 el único escritor de catálogo es la semilla, con
-    `melora_owner`. `melora_app` sirve, no siembra.
+    """M6 §2.4: `melora_app` sirve, no reescribe catálogo. Desde `0022`
+    (ADR-0020 §1.2) puede **insertar** (materializar una pista) pero no
+    actualizar; el `INSERT` ya no es la operación prohibida.
     """
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     try:
@@ -335,9 +336,7 @@ async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> N
                 with pytest.raises(DBAPIError) as excinfo:
                     await connection.execute(
                         text(
-                            "INSERT INTO artist (id, name, name_normalized, disambiguation, "
-                            "normalizer_version, created_at) "
-                            "VALUES (:id, 'x', 'x', NULL, 1, now())"
+                            "UPDATE artist SET name = 'x' WHERE id = :id"
                         ),
                         {"id": uuid.uuid4()},
                     )

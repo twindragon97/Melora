@@ -360,7 +360,7 @@ async def test_0021_downgrade_falla_contando_las_filas_del_motivo_nuevo_y_sin_el
                 await downgrade_to("0020_recording_video_unique")
             message = str(raised.value)
             assert "2 fila(s)" in message and "taken_by_other_track" in message
-            assert await _alembic_version(test_db_env) == "0021_match_discard_taken"
+            assert await _alembic_version(test_db_env) == code_head_revision()
 
             async with engine.begin() as connection:
                 await connection.execute(
@@ -382,4 +382,97 @@ async def test_0021_downgrade_falla_contando_las_filas_del_motivo_nuevo_y_sin_el
             await apply_migrations()
     finally:
         await engine.dispose()
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+
+_GRANT_TABLES = ("artist", "track", "track_artist")
+
+
+async def _as_app(settings: Settings, statement: str, params: dict | None = None) -> None:
+    engine = create_async_engine(settings.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(statement), params or {})
+    finally:
+        await engine.dispose()
+
+
+async def _assert_permission_denied(settings: Settings, statement: str, params=None) -> None:
+    with pytest.raises(Exception) as raised:
+        await _as_app(settings, statement, params)
+    assert "permission denied" in str(raised.value)
+
+
+async def _app_insert_catalog_rows(settings: Settings, tag: str) -> uuid.UUID:
+    artist_id, track_id = uuid.uuid4(), uuid.uuid4()
+    await _as_app(
+        settings,
+        "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+        "VALUES (:a, :n, :n, 1, now())",
+        {"a": artist_id, "n": tag},
+    )
+    await _as_app(
+        settings,
+        "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+        "duration_ms_canonical, version_type, explicitness, version_label, "
+        "is_official_audio, variant_key, normalizer_version, created_at) "
+        "VALUES (:t, :n, :n, :a, 200000, 'original', 'explicit', '', true, :vk, 1, now())",
+        {"t": track_id, "a": artist_id, "n": tag, "vk": f"{tag}-{track_id}"},
+    )
+    await _as_app(
+        settings,
+        "INSERT INTO track_artist (track_id, artist_id, role, position) "
+        "VALUES (:t, :a, 'primary', 0)",
+        {"t": track_id, "a": artist_id},
+    )
+    return artist_id
+
+
+async def _delete_catalog_rows_as_owner(settings: Settings, artist_id: uuid.UUID) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+            )
+            await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()
+
+
+async def test_0022_la_aplicacion_inserta_pero_no_actualiza_ni_borra_catalogo(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0021_match_discard_taken")
+    await apply_migrations()  # ejecuta el upgrade de 0022
+    artist_id = await _app_insert_catalog_rows(test_db_env, "t0022")
+    try:
+        missing = uuid.uuid4()
+        statements = {
+            "artist": ("UPDATE artist SET name = 'x' WHERE id = :i", "DELETE FROM artist WHERE id = :i"),
+            "track": ("UPDATE track SET title = 'x' WHERE id = :i", "DELETE FROM track WHERE id = :i"),
+            "track_artist": (
+                "UPDATE track_artist SET position = 1 WHERE track_id = :i",
+                "DELETE FROM track_artist WHERE track_id = :i",
+            ),
+        }
+        for update_sql, delete_sql in statements.values():
+            await _assert_permission_denied(test_db_env, update_sql, {"i": missing})
+            await _assert_permission_denied(test_db_env, delete_sql, {"i": missing})
+    finally:
+        await _delete_catalog_rows_as_owner(test_db_env, artist_id)
+
+    try:
+        await downgrade_to("0021_match_discard_taken")
+        for table in _GRANT_TABLES:
+            await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
+        await _assert_permission_denied(
+            test_db_env,
+            "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+            "VALUES (:a, 'n', 'n', 1, now())",
+            {"a": uuid.uuid4()},
+        )
+    finally:
+        await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()
