@@ -49,14 +49,7 @@ const List<String> _filterLabels = <String>[
 ];
 
 /// Degradados de Browse en el orden del prototipo (D:L1136).
-const List<String> _browseGradients = <String>[
-  'thunder',
-  'puppets',
-  'zep',
-  'night',
-  'gnr',
-  'mix',
-];
+const List<String> _browseGradients = <String>['thunder', 'puppets', 'zep'];
 
 class DesktopSearchScreen extends ConsumerStatefulWidget {
   const DesktopSearchScreen({super.key});
@@ -167,10 +160,10 @@ class _Idle extends ConsumerWidget {
         const _SmallHeading(AppStrings.searchBrowse),
         const SizedBox(height: 12),
         DesktopGrid(
-          // Los seis mosaicos en una sola fila, repartiéndose el ancho: ni se
+          // Los mosaicos en una sola fila, repartiéndose el ancho: ni se
           // amontonan a la izquierda dejando hueco, ni cae uno solo a una
           // segunda fila. El mínimo de 120 px es el que permite que quepan
-          // los seis ya en la ventana de 1440 del prototipo.
+          // los tres ya en la ventana de 1440 del prototipo.
           minTileWidth: 120,
           gap: 12,
           maxColumns: mock_catalog.browseTiles.length,
@@ -268,7 +261,7 @@ class _BrowseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Hoverable(
-      onTap: () => context.go(Routes.playlist(tile.id)),
+      // Sin acción hasta que C7 conecte la página de género.
       builder: (bool hovered) => Container(
         height: 98,
         padding: const EdgeInsets.all(13),

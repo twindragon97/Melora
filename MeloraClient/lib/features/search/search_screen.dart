@@ -54,15 +54,8 @@ const List<String> _filterLabels = <String>[
 ];
 
 /// Degradado de cada tile de Browse, por orden, como en el prototipo
-/// (M:L1450: Rock, Metal, Classics, Live, Acoustic, Your mix).
-const List<String> _browseGradients = <String>[
-  'thunder',
-  'puppets',
-  'zep',
-  'night',
-  'gnr',
-  'mix',
-];
+/// (M:L1450; D-151.2 deja solo Rock, Metal y Classics).
+const List<String> _browseGradients = <String>['thunder', 'puppets', 'zep'];
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -317,7 +310,7 @@ class _BrowseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => context.push(Routes.playlist(tile.id)),
+      // Sin acción hasta que C7 conecte la página de género.
       child: Container(
         padding: const EdgeInsets.all(13),
         alignment: Alignment.bottomLeft,

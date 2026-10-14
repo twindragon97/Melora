@@ -788,9 +788,6 @@ const List<BrowseTile> browseTiles = <BrowseTile>[
   BrowseTile(id: 'genre-rock', title: 'Rock'),
   BrowseTile(id: 'genre-metal', title: 'Metal'),
   BrowseTile(id: 'genre-classics', title: 'Classics'),
-  BrowseTile(id: 'genre-live', title: 'Live'),
-  BrowseTile(id: 'genre-acoustic', title: 'Acoustic'),
-  BrowseTile(id: 'genre-your-mix', title: 'Your mix'),
 ];
 
 /// Búsquedas recientes del prototipo (M:L1449).
