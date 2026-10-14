@@ -46,4 +46,6 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # que se borra es su relación con ella; si no queda ninguna, la
     # reconciliación de ADR-0005 §9 cancela el job.
     "job_requester": "user_id",
+    # M7 S19 (D-148): el texto que un usuario buscó es dato privado suyo.
+    "recent_search": "user_id",
 }

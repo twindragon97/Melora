@@ -96,3 +96,19 @@ async def test_downgrading_to_base_reverses_every_migration(test_db_env: Setting
     assert await _alembic_version(test_db_env) == code_head_revision()
     assert await _table_exists(test_db_env, "app_user") is True
     assert await _installed_extensions(test_db_env) == {"pg_trgm", "unaccent"}
+
+
+async def test_0019_recent_search_sube_y_baja_limpiamente(test_db_env: Settings) -> None:
+    """`0019` crea `recent_search` y su downgrade la quita sin tocar `0018`."""
+    await apply_migrations()
+    assert await _table_exists(test_db_env, "recent_search") is True
+
+    try:
+        await downgrade_to("0018_local_search_unaccent")
+        assert await _table_exists(test_db_env, "recent_search") is False
+        assert await _alembic_version(test_db_env) == "0018_local_search_unaccent"
+    finally:
+        await apply_migrations()
+
+    assert await _table_exists(test_db_env, "recent_search") is True
+    assert await _alembic_version(test_db_env) == code_head_revision()
