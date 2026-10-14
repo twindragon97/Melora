@@ -14,6 +14,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
@@ -57,6 +59,14 @@ class SearchState {
   final SearchStatus status;
   final SearchResponse? response;
   final CatalogErrorCode? error;
+
+  /// Se carga la respuesta de otro tipo que la que se conserva (cambio de chip
+  /// con la anterior aún en pantalla): sus secciones no valen para el chip
+  /// nuevo y la pantalla debe pintar carga, no «sin resultados».
+  bool get isLoadingOtherType =>
+      status == SearchStatus.loading &&
+      response != null &&
+      response!.type != type;
 
   /// La pantalla puede avisar de que el texto no se consulta por largo.
   bool get isQueryTooLong => query.length > kSearchMaxQueryLength;
@@ -175,17 +185,48 @@ class SearchController extends Notifier<SearchState> {
     _generation++;
   }
 
+  /// Sin servidor o con un error inesperado: `network` es el código genérico
+  /// de "no hay respuesta utilizable".
+  void _failIfCurrent(int generation) {
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    state = state.copyWith(
+      status: SearchStatus.error,
+      error: CatalogErrorCode.network,
+      clearResponse: true,
+    );
+  }
+
   Future<void> _run(int generation) async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null) {
+      _failIfCurrent(generation);
       return;
     }
     final String query = state.query;
     final SearchType type = state.type;
 
-    final SearchResult result = await ref
-        .read(searchRepositoryProvider)
-        .search(baseUrl: baseUrl, query: query, type: type);
+    final SearchResult result;
+    try {
+      result = await ref
+          .read(searchRepositoryProvider)
+          .search(baseUrl: baseUrl, query: query, type: type);
+    } catch (error, stackTrace) {
+      // El repositorio traduce los fallos esperados a `SearchFailure`; esto es
+      // un defecto. Se cierra el estado para no dejar la pantalla cargando y se
+      // informa al manejador de errores de Flutter en vez de callarlo.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'search_controller',
+          context: ErrorDescription('while running a search'),
+        ),
+      );
+      _failIfCurrent(generation);
+      return;
+    }
 
     if (!ref.mounted || generation != _generation) {
       return;

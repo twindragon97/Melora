@@ -410,7 +410,7 @@ class _Results extends ConsumerWidget {
         },
       );
     }
-    if (response == null) {
+    if (response == null || search.isLoadingOtherType) {
       return const Padding(
         padding: EdgeInsets.all(pageSideGap),
         child: LoadingState(lineCount: 6),

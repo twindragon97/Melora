@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/search_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/state/search_controller.dart';
@@ -15,6 +16,7 @@ import 'package:melora_client/ui/loading_state.dart';
 import 'package:melora_client/ui/search_entity_rows.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_search_repository.dart';
 import '../support/search_screen_fixtures.dart';
 
 Future<StubSearchController> _pump(
@@ -143,5 +145,47 @@ void main() {
     );
 
     expect(find.byType(LoadingState), findsOneWidget);
+  });
+
+  testWidgets('cargando otro tipo con la respuesta vieja: carga, no vacío', (
+    tester,
+  ) async {
+    // La respuesta de `songs` está vacía en `artists`; al cambiar de chip la
+    // red viaja y no puede decirse «sin resultados».
+    final SearchResponse songsResponse =
+        (emptySearchResult('acdc', type: SearchType.songs) as SearchSuccess)
+            .response;
+    await _pump(
+      tester,
+      SearchState(
+        query: 'acdc',
+        type: SearchType.artists,
+        status: SearchStatus.loading,
+        response: songsResponse,
+      ),
+    );
+
+    expect(find.byType(LoadingState), findsOneWidget);
+    expect(find.text(AppStrings.searchNoResults), findsNothing);
+  });
+
+  testWidgets('cargando del mismo tipo conserva la respuesta anterior', (
+    tester,
+  ) async {
+    final SearchResponse songsResponse =
+        (emptySearchResult('acdc', type: SearchType.songs) as SearchSuccess)
+            .response;
+    await _pump(
+      tester,
+      SearchState(
+        query: 'acdc',
+        type: SearchType.songs,
+        status: SearchStatus.loading,
+        response: songsResponse,
+      ),
+    );
+
+    expect(find.byType(LoadingState), findsNothing);
+    expect(find.text(AppStrings.searchNoResults), findsOneWidget);
   });
 }

@@ -373,7 +373,7 @@ class _Results extends ConsumerWidget {
         },
       );
     }
-    if (response == null) {
+    if (response == null || search.isLoadingOtherType) {
       return const LoadingState(lineCount: 6);
     }
 

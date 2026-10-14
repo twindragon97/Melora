@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
+import 'package:melora_client/data/api/catalog_result.dart'
+    show CatalogErrorCode;
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
@@ -264,5 +266,82 @@ void main() {
     expect(state.status, SearchStatus.error);
     expect(state.error, isNotNull);
     expect(state.response, isNull);
+  });
+
+  testWidgets('sin URL de servidor no se queda cargando: status error', (
+    WidgetTester tester,
+  ) async {
+    final FakeSearchRepository repository = FakeSearchRepository(
+      ({required String query, required SearchType type}) async =>
+          emptySearchResult(query, type: type),
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [searchRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    expect(container.read(sessionControllerProvider).server, isNull);
+
+    container.read(searchControllerProvider.notifier).setQuery('x');
+    await tester.pump(kSearchDebounce);
+    await tester.pump();
+
+    final SearchState state = container.read(searchControllerProvider);
+    expect(state.status, SearchStatus.error);
+    expect(state.error, CatalogErrorCode.network);
+    expect(repository.calls, isEmpty);
+  });
+
+  testWidgets('un error inesperado cierra el estado y no se traga', (
+    WidgetTester tester,
+  ) async {
+    final FakeSearchRepository repository = FakeSearchRepository(
+      ({required String query, required SearchType type}) async =>
+          throw StateError('contrato roto'),
+    );
+    final ProviderContainer container = await _signedInContainer(repository);
+    addTearDown(container.dispose);
+
+    container.read(searchControllerProvider.notifier).setQuery('x');
+    await tester.pump(kSearchDebounce);
+    await tester.pump();
+
+    final SearchState state = container.read(searchControllerProvider);
+    expect(state.status, SearchStatus.error);
+    expect(state.error, CatalogErrorCode.network);
+    // Llega al manejador de errores de Flutter: no se oculta.
+    expect(tester.takeException(), isA<StateError>());
+  });
+
+  testWidgets('un error inesperado de una consulta vieja no pisa a la nueva', (
+    WidgetTester tester,
+  ) async {
+    final Completer<SearchResult> first = Completer<SearchResult>();
+    final FakeSearchRepository repository = FakeSearchRepository(({
+      required String query,
+      required SearchType type,
+    }) {
+      return query == 'a'
+          ? first.future
+          : Future<SearchResult>.value(emptySearchResult(query, type: type));
+    });
+    final ProviderContainer container = await _signedInContainer(repository);
+    addTearDown(container.dispose);
+    final SearchController controller = container.read(
+      searchControllerProvider.notifier,
+    );
+
+    controller.setQuery('a');
+    await tester.pump(kSearchDebounce);
+    controller.setQuery('ab');
+    await tester.pump(kSearchDebounce);
+    await tester.pump();
+    first.completeError(StateError('tarde'));
+    await tester.pump();
+
+    expect(
+      container.read(searchControllerProvider).status,
+      SearchStatus.loaded,
+    );
+    expect(tester.takeException(), isA<StateError>());
   });
 }
