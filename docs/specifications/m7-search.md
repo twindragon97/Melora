@@ -1,32 +1,43 @@
 # M7 — Búsqueda
 
-> Estado: **plan**, escrito el 2026-10-14. **No abre implementación**: §6 tiene
-> preguntas para el owner que deciden el alcance.
+> Estado: **plan cerrado para implementación**, escrito el 2026-10-14 y puesto
+> al día el mismo día con las decisiones del owner y ADR-0020. **Abre
+> implementación**, con dos excepciones: las piezas de **búsquedas recientes**
+> (S19, T9, C9) esperan a D-148 (§6), y los **huecos de producto** de §4.1 no se
+> implementan hasta que alguien los decida.
 > Decisiones que lo fijan: **D-32** (YouTube Music es la fuente de búsqueda y
 > metadatos, detrás de un proveedor abstracto), **D-08** y **D-83** (la fila
 > proyecta disponibilidad por usuario), **D-38** y **D-41** (metadatos y artwork
-> sin audio), **D-59** (TTL del artwork de búsqueda), **D-09** (tocar una pista
-> no disponible), **D-127** (la pantalla actual es atrezo).
+> sin audio), **D-09** (tocar una pista no disponible), **D-127** (la pantalla
+> actual es atrezo), y las de M7: **D-141** a **D-154** (D-147 sustituida por
+> **D-151**), al final de `docs/discovery/open-questions.md`.
+> ADR: **ADR-0020** (`docs/decisions/0020-search-result-identity.md`), cerrado
+> con PASS de revisión y de auditoría. Esta especificación **no lo copia**:
+> remite a sus secciones y asigna cada condición a una pieza (§3.3).
 > Depende de: M6 (catálogo, aprobado), M11 (proveedor de YouTube Music y
-> matching, aprobado), M13 (descarga, aprobada).
+> matching, aprobado), M12 («Needs your pick», aprobado), M13 (descarga,
+> aprobada).
 
 ## 1. Lo que el Discovery midió, y cambia el encargo
+
+Hechos medidos al escribir el plan. Se conservan porque los encargos los usan;
+donde había una pregunta, ahora apunta a la decisión que la cerró.
 
 ### 1.1 La pantalla ya existe; lo que no existe es su fuente
 
 Inventario (`docs/discovery/feature-matrix.md`), usado tal cual:
 
-| CAP | Elemento | Clasificación |
-|---|---|---|
-| CAP-031 | Campo de búsqueda (hoy consulta fija «thunderstruck», no se escribe) | `missing backend contract` |
-| CAP-032 | Chips All/Songs/Artists/Albums. **No hay diseño de resultados de artistas ni de álbumes**; en móvil no hacen nada | `ambiguous` |
-| CAP-033 | Recent searches | `missing backend contract` |
-| CAP-034 | Browse: Rock, Metal, Classics, Live, Acoustic, Your mix (abren `playlist`) | `ambiguous` |
-| CAP-035 | Sección «On your server» (tocar fila reproduce) | `missing backend contract` |
-| CAP-036 | Sección «Not on your server yet» + Download | `missing backend contract` |
-| CAP-037 | ✕ limpiar, vuelve a reposo | `clear` |
-| CAP-014 | Escritorio: búsqueda global en la barra de título, ⌘K da foco | `clear` |
-| CAP-047 | Descargas vacía → «Find music» abre `search` | `clear` |
+| CAP | Elemento | Clasificación | Ahora |
+|---|---|---|---|
+| CAP-031 | Campo de búsqueda (hoy consulta fija «thunderstruck», no se escribe) | `missing backend contract` | al teclear, D-146 |
+| CAP-032 | Chips All/Songs/Artists/Albums. **No hay diseño de resultados de artistas ni de álbumes**; en móvil no hacen nada | `ambiguous` | como Spotify, D-145 |
+| CAP-033 | Recent searches | `missing backend contract` | entran, D-148; **qué guardan, abierto** (§6) |
+| CAP-034 | Browse: Rock, Metal, Classics, Live, Acoustic, Your mix (abren `playlist`) | `ambiguous` | Rock, Metal, Classics abren su página de género, D-151 |
+| CAP-035 | Sección «On your server» (tocar fila reproduce) | `missing backend contract` | D-149, D-150 |
+| CAP-036 | Sección «Not on your server yet» + Download | `missing backend contract` | D-142, ADR-0020 |
+| CAP-037 | ✕ limpiar, vuelve a reposo | `clear` | — |
+| CAP-014 | Escritorio: búsqueda global en la barra de título, ⌘K da foco | `clear` | — |
+| CAP-047 | Descargas vacía → «Find music» abre `search` | `clear` | — |
 
 **D-127**: las filas de búsqueda salen hoy de `buildTrackListItems` sobre el
 catálogo simulado de M0 (`MeloraClient/lib/state/catalog_controller.dart:344`).
@@ -51,28 +62,28 @@ un `Protocol`) implementado por `YouTubeMusicCatalogProvider`
 | `search_tracks(query, limit, kind)` | `kind` = `TOP` (sin filtro, incluye *Top result*), `SONGS`, `VIDEOS` | `CandidateTrack` (video_id, título, artistas, álbum, duración, explicit, available, video_type) |
 | `search_albums(query, limit)` | `albums` | `AlbumRef` (browse_id, título, artistas, año) |
 | `get_album(browse_id)` | — | `AlbumDetail` con pistas |
-| `duration_of(video_id)` | — | duración |
+| `duration_of(video_id)` | — | duración (`get_song`, `videoDetails.lengthSeconds`) |
 
-**No hay `search_artists`**, ni ningún dato de artwork en los tipos. El chip
-Artists no tiene backend externo hoy; Albums sí tiene medio camino.
+**No hay `search_artists`** (lo exige D-145: pieza S8), **ni consulta por
+`video_id`** salvo `duration_of` (la exige ADR-0020 §1.1: pieza S6), **ni lector
+de géneros** (D-151: pieza S9). Ningún tipo lleva artwork, y M7 no lo necesita
+(D-143).
 
 `CandidateTrack` es un **candidato, no una identidad** (D-84, docstring del
-tipo). Eso importa en §1.3.
+tipo).
 
 ### 1.3 Download no puede reutilizar M13 tal como está para un resultado externo
 
 `POST /api/v1/me/downloads` (`interfaces/http/routes/downloads.py:284`) recibe
 un **`track_id` de Melora** y `AcquisitionService.ensure_playable` rechaza con
 `TrackIdentityNotConfirmedError` (`acquisition/service.py:90`) toda pista sin
-mapeo confirmado en `track_recording` (ADR-0001 §5.1, ADR-0005 §3: «un
-`CandidateMatch` no puede entrar en el pipeline»).
+mapeo confirmado en `track_recording`. Un resultado de «Not on your server yet»
+es un `video_id` que no existe en el catálogo.
 
-Un resultado de «Not on your server yet» es un `video_id` de YouTube Music que
-**no existe en el catálogo**. Para que Download reutilice M13 —y el plan exige
-reutilizarlo, no abrir otro camino— hace falta un paso previo:
-**materializar** el resultado en el catálogo compartido (artista, álbum, pista)
-con identidad confirmada, y sólo entonces pedir la descarga por `track_id`.
-Ese paso no existe y su regla de identidad es una pregunta (§6, Q6).
+**Cerrado por D-142 y ADR-0020:** el clic confirma ese `video_id` (peldaño RS),
+en un paso previo idempotente `materializeSearchResult` que devuelve un
+`track_id`, y luego el `ensurePlayable` de siempre, por un endpoint nuevo
+`POST /api/v1/me/downloads/search-result` (ADR-0020 §1, §4.2, §6).
 
 ### 1.4 La mitad local no tiene búsqueda de texto, pero sí las extensiones
 
@@ -82,284 +93,453 @@ columnas normalizadas (`name_normalized`, índice `ix_artist_name_normalized_id`
 de la migración `0006`) y la normalización vive en Python
 (`catalog/normalization.py`: `normalize_title`, `normalize_name`).
 
-**`pg_trgm` y `unaccent` ya están instaladas**: migración
-`MeloraServer/src/melora/migrations/versions/0001_initial_extensions.py`, y
-**decididas en ADR-0004** (§«Búsqueda difusa indexada»: sostienen el nivel R2
-de ADR-0001, buscar en el catálogo local antes de ir al proveedor) y citadas en
-ADR-0010 («búsqueda con `pg_trgm`»). Ningún código las usa todavía; tampoco hay
-índice GIN de trigramas. `tsvector` **no** está decidido.
+**`pg_trgm` y `unaccent` ya están instaladas** (migración `0001`) y decididas en
+ADR-0004. **Decidido (D-144, decisión técnica del orquestador):** la búsqueda
+local usa **`pg_trgm` con índice GIN** sobre las columnas normalizadas, sin ADR
+nuevo. `tsvector` descartado. Ningún código las usa todavía; no hay índice GIN.
 
 La proyección por usuario de la fila ya existe: `derive_row_availability` en
 `routes/catalog.py`.
 
 ### 1.5 El artwork es `null` en todo el contrato
 
-`routes/catalog.py` devuelve `"artwork": None` en todas las respuestas (sin
-tabla de artwork, M6 §8). D-41 exige que **las imágenes las sirva
-MeloraServer** y que el cliente no pida a YouTube Music. Los resultados
-externos traen miniaturas del proveedor que hoy ni se traducen. Ver Q8.
+`routes/catalog.py` devuelve `"artwork": None` en todas las respuestas.
+**Decidido (D-143):** M7 va sin carátula; el placeholder (degradado e
+iniciales) es lo que dibuja el prototipo (CAP-123). El sistema de D-41 va en su
+propio milestone.
 
 ## 2. Qué entra y qué no
 
-**Entra** (sujeto a §6):
+**Entra:**
 
-- Consulta de texto real desde el campo (CAP-031), en móvil y escritorio, con
-  ✕ (CAP-037), ⌘K (CAP-014) y «Find music» (CAP-047), que ya navegan.
-- Sección **«On your server»** (CAP-035): pistas del catálogo compartido que
-  coinciden, con la disponibilidad **proyectada por usuario** (D-08, D-83: una
-  descarga ajena en curso se ve como `NOT_AVAILABLE`), y tocar reproduce o
-  sigue D-09.
-- Sección **«Not on your server yet»** (CAP-036): resultados de YouTube Music
-  vía `MusicCatalogProvider`, con **Download que acaba en M13**
-  (`POST /me/downloads`), pasando antes por la materialización de §1.3.
-- La fila de resultado con la **forma** que admite like sin audio (D-38): una
-  pista materializada es una entidad canónica con `track_id`, aunque no tenga
-  audio.
-- La decisión sobre la entrada **Catalogue** de la Biblioteca (Q1).
+- **Consulta de texto real al teclear** (CAP-031, D-146), en móvil y
+  escritorio, con ✕ (CAP-037), ⌘K (CAP-014) y «Find music» (CAP-047), que ya
+  navegan. Resultados con cada pulsación, con una **espera breve invisible y
+  configurable** en el cliente por debajo, y límite de ritmo por usuario en el
+  servidor.
+- **Chips como Spotify** (D-145): **«All»** con un resultado destacado y
+  secciones por tipo; **Songs**, **Artists** y **Albums** acotan a un tipo. Los
+  tres tipos en M7, lo que exige `search_artists` en el proveedor y **dos filas
+  nuevas** (artista y álbum) dibujadas con los estilos que ya existen en la app,
+  porque el HTML no las diseña.
+- **«On your server»** (CAP-035): lo del catálogo compartido que coincide,
+  buscado con `pg_trgm` (D-144), con la disponibilidad **proyectada por
+  usuario** (D-08, D-83). Una pista sale aquí **solo si** es `AVAILABLE` o
+  tiene relación propia viva del usuario (ADR-0020 §3.2). Orden **solo por
+  relevancia** (ADR-0020 §3.4). Tocar reproduce o sigue D-09.
+- **«Not on your server yet»** (CAP-036): resultados de YouTube Music vía
+  `MusicCatalogProvider`. Se deduplica **por identidad confirmada** (D-149); lo
+  que otro usuario dio de alta y aún no tiene audio sale **aquí**, sin
+  `track_id` y con los metadatos del proveedor (D-150, ADR-0020 §3.3).
+- **Download sobre un resultado externo** (D-142, D-144: en la misma entrega):
+  el clic confirma la identidad y acaba en M13 por
+  `POST /api/v1/me/downloads/search-result` (ADR-0020 entero). **Solo vídeos
+  oficiales** (D-153), **tope de 100 al día por usuario**, ajustable, contando
+  R0 y RS (D-154).
+- **Lo que ADR-0020 exige fuera de la búsqueda:**
+  - los escritores de `track_recording` de M11 y M12 ante un `video_id` ya
+    ocupado (D-152, ADR-0020 §4.1), con su migración (motivo de descarte nuevo
+    e índice único, §4.1.2, §4.2) y el privilegio `INSERT` mínimo (§1.2);
+  - la **ocultación de artistas** sin audio ni álbum en Catalogue y en la
+    búsqueda, y el filtro de los listados de pistas por artista (§3.1.2,
+    §3.1.3);
+  - la **pieza de cliente de «Needs your pick»** (§4.1.6), que **bloquea la
+    entrega de Download al owner**.
+- **Browse por géneros** (CAP-034, D-151): solo las casillas **Rock, Metal y
+  Clásica** («Classics»). Al tocarlas se abre la página del género de YouTube
+  Music con **sus canciones** como resultados externos con Download, leídas con
+  un **lector propio** porque el de `ytmusicapi` está roto. «Live» y
+  «Acoustic» desaparecen (no existen en YouTube Music); «Your mix», fuera.
+- **Búsquedas recientes** (CAP-033, D-148): dentro, **guardadas en el
+  servidor**, privadas por usuario y sincronizadas entre dispositivos. **Qué se
+  guarda, cuántas y cómo se borran está abierto** (§6): sus piezas no empiezan.
+- **Catalogue se mantiene** junto a la búsqueda (D-141) y se retira en M8. No
+  es una pieza: no hay trabajo de cliente, solo no quitarla.
+- La fila de resultado local con la **forma** que admite like sin audio (D-38):
+  una pista del catálogo es una entidad canónica con `track_id`, aunque no
+  tenga audio.
 
 **Fuera, y por qué:**
 
-- **Likes** (M10, no hecho). «Admitir like sin audio» es la **forma** de la
-  entidad que devuelve la búsqueda, no la función: el corazón de la fila no
-  hace nada nuevo en M7.
+- **Likes** (M10). «Admitir like sin audio» es la forma de la entidad, no la
+  función: el corazón de la fila no hace nada nuevo en M7.
 - **Descarga en lote** (M14), y cola y progreso de descargas (M15, M16): M7
-  pide **una** pista con la ruta de M13 que ya existe.
-- **Biblioteca privada** (M8) y **playlists** (M9): nada de guardar resultados
-  en la biblioteca ni en listas.
-- **Mixes** (D-13): el tile «Your mix» de Browse depende de Last.fm y del
-  motor de recomendación.
+  pide **una** pista por clic.
+- **Biblioteca privada** (M8) y **playlists** (M9).
+- **Mixes** (D-13): la casilla «Your mix».
+- **Artwork** (D-143).
+- **Las listas de la página de género** (D-151): Melora no importa playlists
+  de YouTube Music en M7. Solo sus canciones sueltas.
+- **Álbumes desde RS**: una pista dada de alta por un clic queda sin álbum
+  (ADR-0020 §1.1).
+- **Corrección de identidades** (rebind, merge, split) y detección de
+  duplicados: M24 (ADR-0020 §5.3).
+- **El defecto del semáforo general del proveedor** en búsqueda y matching
+  (ADR-0020 «Qué queda abierto» 8): deuda anotada; M7 solo lo arregla en el
+  camino del clic (S7).
 - **Reabrir D-32**: Spotify no busca; sólo importa por URL.
 - Lo que YouTube Music no dé de forma fiable **no se inventa** (D-32).
 
 ## 3. Piezas, una por encargo
 
-Orden de dependencia. **S** = servidor (`server-engineer`), **C** = cliente
-(`flutter-client-engineer`), **T** = integración (`test-verifier`). Cada pieza
-de implementación lleva sus pruebas unitarias; las de integración son pieza
-aparte (`.claude/rules/agent-boundaries.md`). Las piezas marcadas *(Q#)*
-cambian o desaparecen según la respuesta del owner.
+**Lado:** **S** = servidor (`server-engineer`), **C** = cliente
+(`flutter-client-engineer`), **T** = integración (`test-verifier`). Cada pieza S
+y C lleva **sus pruebas unitarias**; las de integración contra `melora_ci` son
+**pieza aparte** T (`.claude/rules/agent-boundaries.md`). Una pieza = un
+encargo.
 
-| # | Pieza | Lado | Agente |
-|---|---|---|---|
-| P1 | **Búsqueda local**: consulta de texto sobre pistas del catálogo (título, artista, álbum) con la técnica que fije **Q9**, y proyección por usuario (`derive_row_availability`). Si hace falta índice GIN de trigramas, su migración va en esta pieza | S | `server-engineer` |
-| P2 | Integración de P1 contra `melora_ci`: coincidencias, acentos/mayúsculas, proyección `DOWNLOADING` ajeno → `NOT_AVAILABLE` (D-83) | T | `test-verifier` |
-| P3 | **Búsqueda externa**: servicio que llama a `MusicCatalogProvider.search_tracks` y traduce a filas de «Not on your server yet»; **excluye** los `video_id` que ya tienen `track_recording` confirmado (pasan a «On your server», Q5); límite por minuto por usuario con el patrón de `RefreshSessionRateLimiter`; fallo del proveedor degrada sólo esta sección | S | `server-engineer` |
-| P4 | **Endpoint de búsqueda**: `GET /api/v1/search?q=` que compone P1 + P3 en dos secciones. Si P3 falla, la respuesta sigue siendo `200` con la sección local y un indicador de sección externa no disponible | S | `server-engineer` |
-| P5 | Integración de P3+P4 con un proveedor doble (sin red): dedupe entre secciones, degradación, límite de ritmo, aislamiento por usuario | T | `test-verifier` |
-| P6 | **Materializar un resultado externo** en el catálogo compartido con identidad confirmada, idempotente por `video_id` (dos usuarios a la vez → una pista). Regla de identidad según **Q6**; **bloqueada por su ADR** | S | `server-engineer` |
-| P7 | Integración de P6 + `POST /me/downloads`: materializar → descargar → `already_in_pool` / `joined` / `created` como en M13; concurrencia de dos usuarios sobre el mismo `video_id` | T | `test-verifier` |
-| P8 | Cliente: repositorio y controlador de búsqueda contra P4 (debounce, cancelación de la consulta anterior), sin tocar pantallas | C | `flutter-client-engineer` |
-| P9 | Cliente: `search_screen.dart` y `desktop_search_screen.dart` pintan las dos secciones desde P8; estados vacío, cargando, error de la sección externa | C | `flutter-client-engineer` |
-| P10 | Cliente: Download de «Not on your server yet» → P6 → ruta de descarga de M13 que el cliente ya tiene; la fila pasa a la sección local al terminar | C | `flutter-client-engineer` |
-| P11 | Cliente: entrada **Catalogue** según **Q1** (sustituir o conservar) | C | `flutter-client-engineer` |
-| P12 *(Q2)* | Chips Songs/Albums/Artists con lo que decida el owner | S + C, dos encargos | ambos |
-| P13 *(Q3)* | Búsquedas recientes privadas por usuario: tabla, migración, endpoints, cliente | S, luego C | ambos |
-| P14 *(Q4)* | Browse por géneros | — | a definir |
-| P15 *(Q8)* | Artwork de resultados servido por MeloraServer (D-41, D-59) | S, luego C | ambos |
-| P16 | Revisión + auditoría sobre el diff, verificación extremo a extremo y paquete de prueba del owner (`.claude/rules/milestone-gates.md`) | — | `code-reviewer` ∥ `security-auditor`, luego yo + owner |
+**Paralelismo** (`.claude/rules/model-policy.md`, regla 7): hay **dos carriles**,
+servidor y cliente, que **sí pueden ir a la vez**. Dentro de cada carril, **en
+secuencia**. Las piezas **T no se solapan con ningún agente de código** (la
+excepción cliente ∥ servidor no se extiende a `test-verifier`): son pausas en los
+dos carriles.
 
-**Las delicadas son P6 y P3.** P6 porque es la primera vez que un usuario crea
-filas del catálogo compartido desde la interfaz (identidad y privacidad, §4.4).
-P3 porque es la primera vez que una acción de teclado del usuario llega a
-YouTube Music (ritmo, §4.1).
+### 3.0 Correspondencia con los nombres que usa ADR-0020
 
-## 4. Riesgos ya medidos que estas piezas deben respetar
+ADR-0020 se escribió contra la numeración antigua. Para que siga resolviendo:
 
-1. **El proveedor está acotado a propósito, y la búsqueda al teclear lo
-   satura.** `YouTubeMusicCatalogProvider` usa un executor **propio** de 4
-   hilos con semáforo y `wait_for` de 15 s (hallazgo M11-3: con
-   `asyncio.to_thread` un proveedor lento dejaba sin respuesta el login).
-   Cuatro usuarios tecleando ocupan todos los permisos. P3/P8 necesitan
-   **debounce en el cliente**, **límite por usuario en el servidor** y,
-   preferiblemente, que la búsqueda no comparta permisos con el matching de
-   M11 (o que se mida que no lo bloquea).
-2. **El `limit` es una petición, no un límite.** La auditoría de M11 pidió 5 y
+| ADR-0020 dice | Aquí es |
+|---|---|
+| «P6» (materialización, endpoint, migración, escritores de M11/M12, ocultación de artistas) | **S1–S7, S10, S16–S18** y sus integraciones **T3–T7** |
+| «P3» en §3.2 (filtro de «Not on your server yet») | **S13** (búsqueda externa), integración **T2** |
+| «P3» en §3.4 y en «Validation» (orden de la búsqueda local, filtro D-150 en local) | **S11** y **S12** (búsqueda local), integración **T1** |
+| «la pieza de cliente de M7» (§4.1.6) | **C8** |
+| antiguo P7 de esta especificación (materializar → descargar) | **T7** |
+
+Donde ADR-0020 dice «los nombres los fija P6», los fija **la pieza S que
+implementa ese elemento** (columna «Fija nombres» de §3.3).
+
+### 3.1 Contrato de `GET /api/v1/search` (para que el cliente no espere al servidor)
+
+Forma mínima que S14 implementa y C3 consume. S14 puede **añadir** campos, no
+cambiar los de aquí sin avisar al carril de cliente.
+
+```
+GET /api/v1/search?q=<texto>&type=all|songs|artists|albums
+```
+
+- `q`: obligatorio, recortado, **1 a 200 caracteres** tras recortar (tope
+  propio, ajustable por S14; la frontera HTTP acota la consulta, §4.3). Fuera de
+  rango: 422.
+- `type`: por defecto `all`. Con un chip, solo vuelve el tipo pedido; los
+  demás bloques vienen vacíos.
+
+```json
+{
+  "query": "thunderstruck",
+  "type": "all",
+  "top_result": null,
+  "tracks":  { "on_your_server": [ /* fila de pista del catálogo */ ],
+               "not_on_your_server_yet": [ /* fila externa de pista */ ] },
+  "artists": { "on_your_server": [ /* artista del catálogo */ ],
+               "not_on_your_server_yet": [ /* artista externo */ ] },
+  "albums":  { "on_your_server": [ /* álbum del catálogo */ ],
+               "not_on_your_server_yet": [ /* álbum externo */ ] },
+  "external": { "status": "ok" }
+}
+```
+
+- **Fila de pista del catálogo:** la misma que ya devuelve el catálogo de M6
+  (`interfaces/http/track_row.py`, con `derive_row_availability`), con
+  `track_id`.
+- **Artista y álbum del catálogo:** la forma que ya usan `/api/v1/artists` y
+  `/api/v1/albums/{id}` en su versión de lista; tocarlos abre las páginas de M6
+  que ya existen.
+- **Fila externa de pista:** `video_id`, `title`, `artists` (lista de nombres),
+  `album_title` (puede ser `null`), `duration_ms` (puede ser `null`: D-112),
+  `explicit`. **Sin `track_id`**, también cuando la pista ya existe sin audio
+  (ADR-0020 §3.3). Su acción es Download (C6).
+- **Artista y álbum externos:** el identificador del proveedor (`browse_id`) y
+  el texto; **qué pasa al tocarlos no está decidido** (§4.1, hueco 1).
+- `top_result`: `null` hasta que se decida la regla (§4.1, hueco 2). Cuando la
+  haya, será `{ "kind": "track"|"artist"|"album", "item": <una de las filas> }`.
+- `external.status`: `ok`, `unavailable` (proveedor caído o con forma rota) o
+  `rate_limited` (límite del proveedor o del usuario). Con algo distinto de
+  `ok`, los bloques `not_on_your_server_yet` vienen vacíos y la respuesta sigue
+  siendo **200** con lo local (§4.4).
+- **Todo texto del proveedor es texto plano** para el cliente, nunca HTML ni
+  Markdown (ADR-0020 §1.1).
+
+El contrato de Download (`POST /api/v1/me/downloads/search-result`) es el de
+ADR-0020 §6; los **códigos de error estables** los fija S18 y C6 los mapea. El
+de géneros lo fija S15 con la misma fila externa de pista.
+
+### 3.2 Las piezas
+
+| # | Pieza | Lado | Depende de | Cumple |
+|---|---|---|---|---|
+| **S1** | **Migración de M7 para la identidad**: índice único sobre `track_recording.video_id` con comprobación previa que **falla listando** `video_id`, `track_id` y títulos repetidos, y el procedimiento SQL de limpieza escrito (rol de migración); los dos CHECK de `match_candidate` con **siete** motivos y el `CASE` de puntuación; `downgrade` que falla si hay filas del motivo nuevo; `GRANT INSERT ON artist, track, track_artist` al rol `app`, **y nada más** | S | — | ADR-0020 §1.2, §4.1.2 (1-3), §4.2.1 |
+| **S2** | **Store y modelos del matching**: `DiscardReason` con el valor nuevo; `DiscardedCandidate` que lleva su `ScoredCandidate` solo con ese motivo; `store.save` lo escribe con puntuación; `record_confirmed_match` traduce **solo** la violación del índice nuevo a un error de dominio propio, sin savepoint; `_violated_constraint` sale del servicio al store; corrige el comentario de `matching/store.py:320` | S | S1 | ADR-0020 §4.1.1, §4.1.2 (4-5), D-152 |
+| **S3** | **Resolvedor puro con ocupados**: `resolve(..., occupied)`; mejor elegible; guarda del segundo candidato contra **todos** los de encima y el siguiente, llamando a `_wins_clearly` por par; conserva los atajos `baseline_mode` y `len(ranked) < 2`; `NO_CANDIDATES` sin elegibles; función pura de recálculo sobre `occupied ∪ {v}`. Con `occupied` vacío, las pruebas de M11 del resolvedor **sin cambios** | S | S2 | ADR-0020 §4.1.3 (resolvedor), D-152, D-33 |
+| **S4** | **`MatchingService.request`**: lectura previa de ocupados sin transacción; dos intentos en savepoints **propios**; el segundo choque fuerza decisión no automática; sin auditoría de una afirmación no hecha; un `NEEDS_CHOICE` pendiente sin elegibles pasa a `expired` (UPDATE guardado por `state`) y se abre una resolución nueva | S | S3 | ADR-0020 §4.1.3 (servicio), D-152 |
+| **S5** | **`MatchingService.choose` y lecturas del expediente**: error de dominio **nuevo, 4xx**, con **código estable** y estado real (ni `ResolutionNotPendingError` ni `DatabaseUnavailableError`); rollback entero; `expired` si era el último elegible; `_dossier_body` reparte por «elegible al leer», con el motivo sintético en `discarded` y docstring que lo dice; la fila y la pantalla no proyectan como «Needs your pick» un expediente sin elegibles | S | S4 | ADR-0020 §4.1.4, §4.1.3 (último punto); **desbloquea C8** |
+| **S6** | **Proveedor: consulta por `video_id`**: valida `^[A-Za-z0-9_-]{11}$` sin E/S; **una** llamada `get_song` (ya medido, «Qué queda abierto» 6: no se re-mide); devuelve título, autor, duración, `musicVideoType`, `playabilityStatus`; topes de 500 caracteres; un fallo **lanza** `ProviderError`, nunca `None` | S | — | ADR-0020 §1.1, D-153 (lectura de los campos) |
+| **S7** | **Cupo de clics en el proveedor**: semáforo propio de 1 plaza antes del general; timeout de 5 s que cubre la espera; liberación con *callback* sobre el `concurrent.futures.Future`, `loop.call_soon_threadsafe` con el `loop` capturado antes del `submit`, `RuntimeError` tolerado al apagar, **una sola liberación por permiso**, `asyncio.shield`. Pruebas unitarias: con el proveedor colgado el permiso vuelve al terminar el hilo y nunca dos veces; clics sucesivos no ocupan más de un hilo; con el cupo ocupado una búsqueda encuentra plaza y el clic falla a los 5 s | S | S6 | ADR-0020 §6.1 |
+| **S8** | **Proveedor: `search_artists`**, con la traducción desconfiada y los topes de §4.3 (descartar antes que inventar) | S | — | D-145 |
+| **S9** | **Proveedor: lector propio de la página de género**: `get_mood_categories` para localizar Rock, Metal y Clásica; analizador propio que extrae **solo las canciones** de la página (ignora las listas); forma desconocida ⇒ `UpstreamChanged`; topes de §4.3. Fixture sacada de una respuesta real, guardada en las pruebas | S | — | D-151 |
+| **S10** | **Visibilidad de artistas y listados por artista**: un artista sale en Catalogue y en la búsqueda local solo con (a) audio `available` o (b) aparición en `track_artist` de una pista con `album_track`; el predicado vive en un solo sitio y S12 lo reutiliza; los listados planos de pistas por artista aplican el filtro de D-150; decide y **deja escrito** si la página directa de un artista oculto responde 404 | S | — | ADR-0020 §3.1.2, §3.1.3, «Qué queda abierto» 5, D-150 |
+| **S11** | **Búsqueda local de pistas**: migración del índice GIN de trigramas; consulta por título/artista/álbum con **una sola** normalización (§4.3 punto 7); filtro de «On your server» (`AVAILABLE` o relación propia viva); orden **solo** por similitud con desempate por `id`; proyección por usuario | S | — | D-144, ADR-0020 §3.2, §3.4, D-83, D-149 |
+| **S12** | **Búsqueda local de artistas y álbumes**, con el predicado de S10 para artistas y el mismo orden por relevancia | S | S10, S11 | D-145, ADR-0020 §3.1.2, §3.4 |
+| **T1** | Integración de S10–S12: acentos y mayúsculas; `DOWNLOADING` ajeno ⇒ `NOT_AVAILABLE`; pista de RS ajena sin audio **no** sale en local; orden solo por relevancia; artista sin audio ni álbum oculto en Catalogue y en búsqueda; artista con su único asset en `downloading` oculto; artista solo invitado en un álbum **visible**; la página de un artista visible no lista una pista de RS ajena sin audio | T | S10–S12 | ADR-0020 «Validation» (P3; artistas) |
+| **S13** | **Búsqueda externa**: servicio sobre `search_tracks`, `search_albums` y `search_artists` que traduce a filas externas; excluye los `video_id` cuya pista es `AVAILABLE` o tiene relación propia viva (no «todo lo que tiene `track_recording`»); filas externas sin `track_id`; límite de ritmo por usuario con números en ajustes; no reintenta `UpstreamChanged`; un fallo degrada solo lo externo | S | S8 | D-149, D-150, ADR-0020 §3.2, §3.3, D-146 (lado servidor) |
+| **S14** | **Endpoint `GET /api/v1/search`** según §3.1: compone S11–S13, aplica `type`, valida `q`, `top_result = null` hasta decisión, 200 con `external.status` si lo externo falla | S | S12, S13 | D-145, §3.1 |
+| **T2** | Integración de S13–S14 con proveedor doble (sin red): dedupe entre secciones (D-149) y pista ajena sin audio como externa sin `track_id` (D-150); degradación; ritmo; aislamiento por usuario; los cuatro valores de `type` | T | S14 | ADR-0020 §3.2, §3.3 |
+| **T3** | Integración de S1–S4, **`request`**: exclusión; todos ocupados ⇒ `no_candidates`; carrera sin segunda llamada al proveedor; doble carrera ⇒ no automática (en rojo sin el savepoint del segundo intento); guarda en los dos lados y reproducible desde lo guardado; pendiente sin elegibles ⇒ `expired` | T | S4 | ADR-0020 §4.1.5 «Pruebas exigibles» (`request`) |
+| **T4** | Integración de S1, S2 y S5: **`choose`** (error nuevo, `expired` si era el último, fila con el motivo nuevo no elegible); **proyección** (fila ocupada después de guardarse ⇒ `discarded` con el motivo nuevo, `match_candidate` sin cambiar); **migración** (CHECK admite el motivo nuevo con puntuación y rechaza puntuación con los otros seis; `downgrade` falla con filas del motivo nuevo; el índice único falla y lista con `video_id` repetidos); el rol `app` **no** tiene `UPDATE` ni `DELETE` sobre `artist`, `track`, `track_artist` | T | S5 | ADR-0020 §4.1.5, «Validation» (migración, privilegios) |
+| **S16** | **Auditoría y tope diario**: dos `AuditAction` nuevas (alta RS y reutilización R0), con actor, recurso y `video_id`; consulta de la cuenta en las últimas 24 h sobre las dos; ajuste de entorno con **100 por defecto, mínimo 1**; error de dominio del tope (código estable); índice compuesto en `audit_event` solo si la medición lo pide | S | — | ADR-0020 §5.2, §6.2, D-154 |
+| **S17** | **`materializeSearchResult`**: metadatos del proveedor (S6) con D-153 (lista de permitidos `ATV`/`OMV`, `playabilityStatus == OK`), duración obligatoria, `VariantDescriptor`, artista reutilizado por `name_normalized` con **`id` menor**, sin álbum; la transacción de §4.2.2 en su orden (tope, R0, artista, pista, `ON CONFLICT DO NOTHING`, rollback + R0 en transacción corta que repite el tope, auditoría en la misma transacción); identificadores UUIDv4 | S | S1, S6, S16 | ADR-0020 §1, §1.1, §2, §3.1.1, §4.2, §4.3, D-142, D-153 |
+| **S18** | **Endpoint `POST /api/v1/me/downloads/search-result`** en el orden de §6: permiso como dependencia de la ruta; validación; limitador propio ≤ 10/min; **un clic en vuelo por usuario** liberado en `finally`; tope, admisión y cuota como lecturas antes del proveedor; proveedor con cupo; D-153 y duración; materialización; `ensurePlayable`. Misma forma de respuesta en R0 y RS; **códigos estables** de cada error propio. **Su informe confirma** que `track.created_at` y `artist.created_at` no salen en ninguna respuesta, con la lista recorrida | S | S7, S17 | ADR-0020 §3.1.1, §3.3, §5.1, §6, D-154 |
+| **T5** | Integración de S16–S17: dos materializaciones concurrentes del mismo `video_id` ⇒ una `track`, una `track_recording`, ningún artista huérfano (en rojo sin el índice); homónimos ⇒ el de `id` menor, sin tercero (en rojo sin `ORDER BY id`); R0 no reescribe la confianza; la auditoría va en la misma transacción y su fallo deshace la identidad; el tope cuenta igual R0, RS y el RS que perdió la carrera, **una sola vez** | T | S17 | ADR-0020 §4.2, §4.3, §5.2, §6.2, «Validation» |
+| **T6** | Integración de S18, **rechazos**: sin `downloads.request` no escribe ni llama al proveedor; cuota llena igual; el undécimo clic en un minuto se corta antes del proveedor; segundo clic simultáneo rechazado al momento y registro liberado aunque el proveedor falle; tope alcanzado rechaza R0 y RS sin llamar al proveedor; `video_id` inválido rechazado en la ruta; `videoType` fuera de la lista o `playabilityStatus` distinto de `OK` no escriben; sin duración no hay pista | T | S18 | ADR-0020 §5.1, §6, «Validation» |
+| **T7** | Integración de S18, **camino feliz**: materializar → descargar → `already_in_pool` / `joined` / `created` como en M13; dos usuarios sobre el mismo `video_id` ⇒ una pista, un job, dos `job_requester`; la respuesta de R0 y la de RS tienen la misma forma | T | T6 | ADR-0020 §3.3, §4.2.3 |
+| **S15** | **Endpoints de géneros**: lista de las tres casillas (Rock, Metal, Clásica) y página de un género con sus canciones como **filas externas de pista** de §3.1, con el filtro de S13 y un indicador de proveedor no disponible; limitador por usuario | S | S9, S13 | D-151 |
+| **T8** | Integración de S15 con proveedor doble: solo tres géneros; las listas de la página no salen; filtro D-149/D-150 en las canciones; degradación | T | S15 | D-151 |
+| **S19** | Búsquedas recientes, servidor: tabla privada, migración, endpoints, borrado con la cuenta (M5b) | S | **D-148** | D-148 — **no empezar** (§6) |
+| **T9** | Integración de S19, aislamiento por usuario y borrado con la cuenta | T | S19 | D-148 |
+| **C1** | **Filas nuevas de artista y de álbum**, móvil y escritorio, con los estilos que ya existen (placeholder de D-143, texto plano). Solo widgets, sin datos reales | C | — | D-145, D-143 |
+| **C2** | **Casillas de Browse**: solo Rock, Metal y Classics; desaparecen Live, Acoustic y Your mix. Sin acción todavía (la pone C7) | C | — | D-151 (2) |
+| **C3** | **Repositorio y controlador de búsqueda** contra el contrato de §3.1 (con doble mientras no exista S14): consulta al teclear con **espera configurable**, cancelación de la consulta anterior, estado del chip, `external.status` | C | — (contrato §3.1) | D-146, D-145 |
+| **C4** | **`search_screen.dart` (móvil)** pinta desde C3: «All» con secciones por tipo y hueco para el destacado; chips que acotan; las dos secciones; estados vacío, cargando y externa no disponible | C | C1, C3 | D-145, D-149, D-150 |
+| **C5** | **`desktop_search_screen.dart` (escritorio)**: lo mismo que C4 en la shell de escritorio | C | C4 | D-145 |
+| **C6** | **Download en «Not on your server yet»** contra `POST /api/v1/me/downloads/search-result`: mapea **cada código estable** de S18 (clic en vuelo, tope diario, vídeo no oficial, sin duración, proveedor) a su mensaje propio y **no** a `network`; tras el clic, la fila sigue el estado de la solicitud propia; al tener audio pasa a «On your server» | C | C5, **S18** (códigos) | D-142, D-153, D-154, ADR-0020 §6 |
+| **C7** | **Página de género**: tocar Rock, Metal o Classics abre la página con sus canciones como filas externas con el Download de C6 | C | C2, C6, **S15** | D-151 (1) |
+| **C8** | **«Needs your pick» ante una versión ocupada**, exactamente los cuatro puntos de ADR-0020 §4.1.6: fila con el motivo nuevo **sin acción**; su texto propio; el código del error nuevo en `MatchingErrorCode` **y** su caso en el `switch` de `needs_pick_screen.dart`, con recarga del expediente; `_loadDossier` y el error pasan a `settled` con el estado real, para que `expired` se vea por el camino real. Tres pruebas vistas en rojo | C | **S5** (nombres) | ADR-0020 §4.1.6 — **bloquea la entrega de Download al owner** |
+| **C9** | Búsquedas recientes, cliente | C | S19 | D-148 — **no empezar** |
+| **R** | Revisión + auditoría sobre el diff, verificación extremo a extremo y paquete de prueba del owner (`.claude/rules/milestone-gates.md`) | — | todo lo anterior | `code-reviewer` ∥ `security-auditor`, luego orquestador + owner |
+
+**Las delicadas:** S4 y S7 (concurrencia sutil, y las dos tienen pruebas que
+solo valen vistas en rojo), S17 (primera escritura del usuario en el catálogo
+compartido) y S9 (un analizador propio de una API interna, sin red de
+seguridad de la librería).
+
+### 3.3 Cada condición de ADR-0020 tiene dueño
+
+| Condición de ADR-0020 | Pieza | Fija nombres |
+|---|---|---|
+| §1 peldaño RS, `matched_manual`, `resolution_id = NULL`; §1.1 metadatos, D-153, topes, duración, variante, artista, sin álbum | S17 (lectura: S6) | método del proveedor: S6 |
+| §1.2 `GRANT INSERT` mínimo | S1; prueba en T4 | — |
+| §2 solo se busca por `video_id` antes de crear | S17 | — |
+| §3.1.1 sin `created_at` en ninguna respuesta; UUIDv4 | S18 (informe), S17 (UUIDv4) | — |
+| §3.1.2 y §3.1.3 ocultación de artistas y listados por artista; «Qué queda abierto» 5 | S10, S12; prueba en T1 | — |
+| §3.2 filtro de las dos secciones | S11 (local), S13 (externa); pruebas en T1, T2 | — |
+| §3.3 misma forma, mismo tiempo, fila externa sin `track_id` | S18, S13; pruebas en T7, T2 | — |
+| §3.4 orden solo por relevancia | S11, S12; prueba en T1 | — |
+| §4.1.1 error propio del store, `_violated_constraint` | S2 | error del store: S2 |
+| §4.1.2 motivo nuevo, CHECK, `downgrade`, modelos, comentario de `store.py:320` | S1 (migración), S2 (modelos); prueba en T4 | motivo de descarte: S1/S2 |
+| §4.1.3 `request` y resolvedor | S3, S4; prueba en T3 | — |
+| §4.1.4 `choose` y proyección | S5; prueba en T4 | error de `choose`: S5 |
+| §4.1.5 rebind de M24 | fuera de M7 | — |
+| §4.1.6 cliente de «Needs your pick» | C8 | textos: C8 |
+| §4.2 índice, procedimiento, transacción de RS | S1 (índice), S17 (transacción); prueba en T4, T5 | índice único: S1 |
+| §4.3 carrera de artistas aceptada, `id` menor | S17; prueba en T5 | — |
+| §5.1 permiso en el decorador | S18; prueba en T6 | — |
+| §5.2 dos `AuditAction`, misma transacción, no *best effort* | S16, S17; prueba en T5 | `AuditAction`: S16 |
+| §6 orden del endpoint, limitador, clic en vuelo, códigos estables | S18; prueba en T6, T7 | errores de en vuelo, vídeo no oficial, sin duración: S18 |
+| §6.1 cupo, timeout, liberación por hilo | S7 (pruebas unitarias) | constante del cupo: S7 |
+| §6.2 tope diario, ajuste, carrera aceptada | S16 (cuenta y ajuste), S17 (dentro de la transacción), S18 (lectura previa); pruebas en T5, T6 | error y ajuste del tope: S16 |
+| «Qué queda abierto» 8 (semáforo general) | fuera de M7, deuda | — |
+
+### 3.4 Orden propuesto
+
+**Pueden empezar ya, sin esperar a nada:**
+
+- Servidor: **S1**, **S6**, **S8**, **S9**, **S10**, **S11**, **S16** (sin
+  dependencias; por el carril, de una en una).
+- Cliente: **C1**, **C2**, **C3** (C3 contra el contrato de §3.1, con un
+  doble).
+
+**Carril de servidor** (en secuencia; las T paran también el de cliente):
+
+1. **Búsqueda, para que el cliente tenga servidor real cuanto antes:**
+   S10 → S11 → S12 → **T1** → S8 → S13 → S14 → **T2**.
+2. **Identidad y matching (ADR-0020 §4.1), que desbloquea C8:**
+   S1 → S2 → S3 → S4 → S5 → **T3** → **T4**.
+3. **Clic de Download:** S6 → S7 → S16 → S17 → **T5** → S18 → **T6** → **T7**.
+4. **Géneros:** S9 → S15 → **T8**.
+5. (S19 → T9 cuando D-148 se resuelva.)
+
+**Carril de cliente** (en paralelo con el de servidor, salvo durante las T):
+
+C1 → C2 → C3 → C4 → C5 → C8 (en cuanto S5 esté) → C6 (en cuanto S18 esté) →
+C7 (en cuanto S15 esté) → (C9 cuando S19 esté).
+
+Por qué la búsqueda va primero en el servidor: es lo que el owner ve, y el
+carril de cliente tiene C1–C5 de trabajo propio mientras tanto. El tramo 2 va
+antes que el 3 porque S17 necesita el índice único de S1, y porque C8, que
+bloquea la entrega, solo puede empezar tras S5.
+
+Después de todo, **R**, sobre el diff entero.
+
+## 4. Riesgos que estas piezas deben respetar
+
+### 4.1 Huecos de producto sin decidir — no se implementan hasta decisión
+
+D-145 fija la estructura de Spotify, pero la investigación
+(`docs/discovery/search-ux-research.md`, Q2, «No averiguado») no cubre tres
+cosas, y ninguna decisión las cierra. **Ningún agente las inventa**; el
+orquestador decide si van al owner:
+
+1. **Qué pasa al tocar un artista o un álbum externo** (sin equivalente en el
+   catálogo). ADR-0020 §1.1 deja fuera los álbumes de RS y `AlbumRef` no basta
+   para pintar una página. Afecta a S13, S14, C4, C5. Hasta decisión: las filas
+   se pintan **sin acción**.
+2. **Qué decide el resultado destacado de «All».** La única fuente son quejas
+   de usuarios. Afecta a S14, C4, C5. Hasta decisión: `top_result = null` y la
+   vista «All» sin destacado.
+3. **Deduplicación de artistas y álbumes entre las dos secciones.** D-149 la
+   fija para canciones por identidad confirmada; para artistas y álbumes no hay
+   identidad entre fuentes (ADR-0020 §1.1: todo es texto). Afecta a S13. Hasta
+   decisión: no se deduplican.
+
+Y uno menor de D-151: **una canción de la página de género que ya está en el
+servidor**. La lectura directa de D-151 («como resultados externos») más D-149
+es aplicarle el mismo filtro que a «Not on your server yet» (S15), lo que la
+**quita** de la página. Es una lectura, no una decisión: dicha en el informe de
+S15.
+
+### 4.2 Medidos hoy
+
+1. **El lector de géneros es propio y frágil.** Medido el 2026-10-14:
+   `get_mood_categories()` funciona (24 géneros, 12 estados de ánimo) y
+   `get_mood_playlists()` falla con `KeyError` en los cinco géneros probados,
+   porque la página ya trae canciones sueltas además de listas. Es la última
+   versión (1.12.3, 2026-09-16) y **no hay fallo publicado**, así que no hay
+   arreglo que esperar. S9 escribe el analizador y **se romperá** si YouTube
+   cambia la página: tiene que fallar con `UpstreamChanged`, nunca con un
+   `KeyError` ni inventando filas, y la página de género degrada como la
+   sección externa (S15).
+2. **El cupo del proveedor es compartido.** Una instancia, un executor de 4
+   plazas, timeout de 15 s, compartido por búsqueda, matching y el clic
+   (ADR-0020 «Hechos»; hallazgo M11-3: con `asyncio.to_thread` un proveedor
+   lento dejaba sin respuesta el login). Con S7, los clics no ocupan más de
+   **una** plaza y la búsqueda conserva **tres**, que siguen compartidas con el
+   matching y con la página de género. La búsqueda al teclear (D-146) es lo que
+   más presiona: la espera del cliente (C3) y el límite por usuario del servidor
+   (S13, S15) son los que la contienen, y sus números son ajustes. **Deuda
+   aceptada:** el semáforo general se suelta al volver `wait_for`, no al
+   terminar el hilo; solo el camino del clic lo arregla (ADR-0020 §6.1, «Qué
+   queda abierto» 8). Un proveedor colgado puede seguir agotando las tres
+   plazas de la búsqueda.
+3. **La carrera de artistas está aceptada.** Dos altas simultáneas de
+   `video_id` distintos de un artista nuevo pueden crear dos homónimos; no se
+   añade índice único. Converge porque la reutilización elige el `id` menor
+   (ADR-0020 §4.3). Y a la inversa, **dos homónimos distintos se funden** en
+   uno. Las dos cosas las corrige M24.
+4. **El tope diario se puede superar** en una carrera hasta en unas 20 por
+   proceso `api` en el peor caso (ADR-0020 §6.2), y el limitador es por
+   proceso y de ventana fija. Aceptado.
+5. **La lectura previa de `request` crece con el catálogo confirmado**
+   (ADR-0020 §4.1.3); disparador de revisión a ~100 000 filas.
+
+### 4.3 Medidos al escribir el plan (siguen valiendo)
+
+1. **El `limit` es una petición, no un límite.** La auditoría de M11 pidió 5 y
    recibió 200 000 filas fabricadas; de ahí `_MAX_ROWS = 100`,
    `_MAX_TEXT_LENGTH = 500` y la validación de `video_id`
-   (`^[A-Za-z0-9_-]{11}$`). Cualquier método nuevo del adaptador (p. ej.
-   `search_artists`, miniaturas) hereda esos topes y la traducción
-   desconfiada: descartar el candidato antes que inventarlo. La consulta del
-   usuario también se acota en longitud en la frontera HTTP (P4).
-3. **`ytmusicapi` es una API interna reconstruida** (ADR-0002 §2). Una forma de
-   respuesta rota lanza `UpstreamChanged`; un límite de ritmo, `RateLimited`.
-   La búsqueda **no** debe reintentar `UpstreamChanged` y debe degradar sólo la
-   sección externa, nunca la local.
-4. **Materializar es escribir en lo compartido.** El catálogo compartido no
-   debe revelar actividad privada (CLAUDE.md, invariante). Una pista que
-   aparece en el catálogo porque alguien pulsó Download revela que *alguien*
-   la pidió. D-83 ya acepta que `AVAILABLE` sea visible para todos; lo que no
-   está decidido es si una pista materializada **sin audio** puede aparecer en
-   «On your server» o en Catalogue para otro usuario (Q5, Q6).
-5. **Identidad: M13 rechaza lo no confirmado por diseño.**
-   `TrackIdentityNotConfirmedError` existe porque ningún job ejecuta la
-   escalera de identidad. P6 no debe saltarse la regla: o confirma la
-   identidad con un criterio escrito, o no materializa.
-6. **Dos fuentes para un dato** (D-127 y el patrón cazado en M17/M18): la
-   duración de YouTube Music y la del fichero difieren (4:52 frente a 5:02
-   medido). Una pista que pasa de externa a local cambiará de duración en
-   pantalla; la de la fila local manda.
+   (`^[A-Za-z0-9_-]{11}$`). Todo método nuevo del adaptador (S6, S8, S9)
+   hereda esos topes y la traducción desconfiada: descartar antes que inventar.
+   La consulta del usuario también se acota en la frontera HTTP (S14).
+2. **`ytmusicapi` es una API interna reconstruida** (ADR-0002 §2). Forma rota ⇒
+   `UpstreamChanged`; límite de ritmo ⇒ `RateLimited`. La búsqueda **no**
+   reintenta `UpstreamChanged` y degrada solo lo externo.
+3. **Materializar es escribir en lo compartido** y revela el **qué**, nunca el
+   **quién** ni con marca de tiempo. Cerrado por D-150 y ADR-0020 §3; lo que
+   queda es cumplirlo (§3.3).
+4. **Identidad:** M13 rechaza lo no confirmado por diseño; RS confirma con el
+   criterio escrito en ADR-0020 §1, y nada más.
+5. **Dos fuentes para un dato:** la duración de YouTube Music y la del fichero
+   difieren (4:52 frente a 5:02 medido). Una pista que pasa de externa a local
+   cambia de duración en pantalla; la de la fila local manda.
+6. **El progreso posterior al clic puede delatar** que otro pidió la misma
+   canción poco antes (ADR-0020 §3.3): consecuencia aceptada de E3.
 7. **Dos normalizaciones.** Las columnas `*_normalized` se escriben con
-   `normalize_v1` en Python (`casefold`, comentario en
-   `normalization.py:117`), mientras que `unaccent`/`lower` son de Postgres y
-   no dan lo mismo. P1 tiene que comparar **una sola** forma: normalizar la
-   consulta con la misma función que escribió la columna, o usar las funciones
-   de Postgres en los dos lados, nunca mezclarlas.
-8. **La imagen de Docker no recoge commits**: toda prueba del owner que dependa
-   de P1–P6 exige reconstruir `api` y `worker` antes.
+   `normalize_v1` en Python (`casefold`, `normalization.py:117`), y
+   `unaccent`/`lower` de Postgres no dan lo mismo. S11 y S12 comparan **una
+   sola** forma: normalizar la consulta con la misma función que escribió la
+   columna, o las funciones de Postgres en los dos lados, nunca mezclarlas.
+8. **La imagen de Docker no recoge commits:** toda prueba del owner que dependa
+   de piezas S exige reconstruir `api` y `worker` antes.
+
+### 4.4 Degradación
+
+Con YouTube Music caído, lento o con forma rota, `GET /api/v1/search` responde
+**200** con lo local y `external.status` distinto de `ok`; la página de género,
+igual; el clic de Download falla con su código de proveedor; y el login no se
+entera.
 
 ## 5. Lo que cierra M7
 
-- El owner **escribe** una canción real y ve, en móvil y escritorio, lo que ya
-  está en su servidor separado de lo que no.
+- El owner **escribe** una canción real y ve resultados **mientras teclea**,
+  en móvil y escritorio, con lo que ya está en su servidor separado de lo que
+  no, y **una sola vez** cada canción con identidad confirmada.
+- «All», Songs, Artists y Albums se comportan como en Spotify: All mezcla
+  tipos, cada chip acota a uno; las filas de artista y álbum nuevas siguen los
+  estilos de la app.
 - Toca una de «On your server» y **suena**; toca Download en una de «Not on
   your server yet» y **acaba en el servidor** por la ruta de M13, sin
   duplicarse si otro usuario pide la misma.
-- Con YouTube Music caído o lento, la sección local **sigue respondiendo** y
+- Un vídeo no oficial **no** se puede dar de alta; al llegar al tope diario,
+  Download sobre lo externo se rechaza con su propio mensaje y lo local se
+  sigue descargando.
+- Rock, Metal y Classics abren su página con canciones descargables; Live,
+  Acoustic y Your mix no están.
+- «Needs your pick» **no ofrece** elegir una versión que ya es de otra canción,
+  y si la elección choca, lo dice con su mensaje y no con «servidor
+  inaccesible» (C8).
+- Con YouTube Music caído o lento, la búsqueda local **sigue respondiendo** y
   el login también.
-- Un segundo usuario **no deduce** qué busca ni qué está bajando el primero.
-- La entrada Catalogue queda como diga Q1.
-- Revisión y auditoría sobre el diff entregado, antes del paquete
-  (`milestone-gates.md`).
+- Un segundo usuario **no deduce** qué busca ni qué está bajando el primero: lo
+  que el primero dio de alta sin audio le sale como externo, sin `track_id`, y
+  los artistas nuevos sin audio no aparecen.
+- La entrada Catalogue sigue (D-141).
+- Las búsquedas recientes, según lo que se decida en D-148 (§6).
+- Todas las condiciones de §3.3 cumplidas, con las pruebas de ADR-0020
+  «Validation» vistas en rojo donde el ADR lo pide.
+- Revisión y auditoría sobre el diff entregado, **antes** del paquete
+  (`milestone-gates.md`); **Download no llega al owner sin C8** (ADR-0020
+  §4.1.6).
 
 ## 6. Preguntas abiertas para el owner
 
-Marcadas **[Spotify]** las de comportamiento visible: necesitan investigar cómo
-lo hace Spotify (luego otras apps) **antes de presentarlas**
-(`.claude/rules/look-at-spotify-first.md`). Las técnicas, **[técnica]**, se
-pueden presentar directamente.
+### D-148 · Qué guardan las búsquedas recientes, cuántas, y cómo se borran — [Spotify]
 
-### Q1 · La entrada Catalogue de la Biblioteca — [técnica/producto, sin Spotify]
+Decidido ya: entran, guardadas en el servidor, privadas por usuario y
+sincronizadas (D-148). Abierto: **qué es una búsqueda reciente**. Las fuentes de
+`docs/discovery/search-ux-research.md` (Q3) **se contradicen**:
 
-El plan (`implementation-plan.md` §8 punto 3) dice: «En M7 esa entrada se
-sustituye por la búsqueda real». Pero **hoy es la única forma de llegar a las
-pistas reales** navegando artista → álbum → pistas, y la búsqueda sólo
-encuentra lo que uno sabe escribir. Sin home real ni biblioteca (M8), quitarla
-deja al owner sin forma de *ver* qué hay en el servidor.
+- **Spotify, versión antigua** (moderadores de la comunidad, ~2023-2024; solo
+  por el resumen del buscador): la lista «Recent searches» guarda **elementos
+  tocados o reproducidos** (canciones, artistas), no lo escrito; es **por
+  dispositivo**; en móvil, «Clear recent searches» borra todas, y en escritorio
+  se quita una con clic derecho.
+- **Spotify, 2025** (Idea Exchange, idea marcada implementada el 24-07-2025;
+  solo por el resumen): un historial de **términos escritos** usado por el
+  autocompletado, **sincronizado** entre dispositivos, que se borra **uno a
+  uno** deslizando.
+- **Apple Music** (ayuda oficial): guarda **elementos** (canción, artista,
+  álbum). Borrado: «Clear» para todas; según una guía de 2016, no una a una.
+- **Cuántas:** ninguna fuente da una cifra (el «50» de la ayuda de Spotify es
+  de canciones escuchadas, no de búsquedas).
+- **No averiguado:** si en Spotify 2026 son una lista o dos; si Apple Music
+  sincroniza; YouTube Music no se buscó.
 
-- **A (recomendada).** Mantener las dos en M7 y retirar Catalogue cuando M8
-  traiga la biblioteca real. Cambia el plan: anotarlo como ajuste.
-- B. Sustituirla como dice el plan.
-- C. Mantenerla sólo en builds de desarrollo.
+Lo único con fuente oficial es lo de Apple Music: **elementos**. D-148 eligió
+sincronizar, que en Spotify solo aparece en la lectura de **términos**.
 
-**El plan dice sustituir; ¿confirmar, o mantener las dos?**
+**Recomendación: no empezar S19, T9 ni C9 hasta resolverla.** El modelo de
+datos (elemento con referencia a una pista, artista o álbum —que además tendría
+que respetar la ocultación de ADR-0020 §3— frente a texto libre), el tope y el
+borrado cambian la tabla, la migración y la pantalla; empezar antes es rehacer.
+Como son datos privados nuevos, la pieza pasa por auditoría (borrado con la
+cuenta, M5b) cuando se decida.
 
-### Q2 · Los chips Artists y Albums sin diseño de resultados (CAP-032) — [Spotify]
+### Ya decididas
 
-El prototipo no diseña resultados de artista ni de álbum. Además el proveedor
-no tiene `search_artists` (§1.2) y sí `search_albums`. Spotify sí tiene
-pestañas por tipo; hay que mirar qué enseña cada una.
-
-- **A (recomendada).** M7 entrega sólo canciones (All = Songs); los chips
-  Artists/Albums se ven pero inactivos, o se ocultan, hasta que haya diseño.
-- B. Albums en M7 (hay medio backend), Artists después.
-- C. Los tres en M7, diseñando las filas a imagen de Spotify (más alcance y
-  diseño nuevo que no está en los HTML).
-
-### Q3 · Búsquedas recientes (CAP-033): ¿entran en M7? — [Spotify]
-
-Son **datos privados por usuario** (tabla nueva, migración, endpoints, borrado
-con la cuenta de M5b). Hay que mirar qué guarda Spotify: ¿la consulta o el
-resultado tocado?, ¿cuántos?, ¿se borran una a una?
-
-- **A (recomendada).** Fuera de M7: el reposo enseña sólo Browse (o nada)
-  hasta un milestone de biblioteca/historial.
-- B. Dentro, guardadas en el servidor (sincronizan entre dispositivos).
-- C. Dentro, sólo locales en el dispositivo (no son datos del servidor, pero
-  tampoco sincronizan).
-
-### Q4 · «Browse» por géneros (CAP-034): ¿entra? — [técnica + Spotify]
-
-D-13 dice que los tiles pueden ser géneros o categorías independientes de los
-mixes, y deja abierta **la fuente de género**. YouTube Music no da género por
-pista en lo que tiene el adaptador; Downtify lo saca de la iTunes Search API
-(`downtify-reuse-matrix.md`), que sería un proveedor externo nuevo.
-
-- **A (recomendada).** Fuera de M7: los tiles se ocultan (o se quedan de
-  atrezo sin acción) hasta decidir la fuente de género en su propio milestone.
-- B. Tiles fijos que lanzan una búsqueda de texto con el nombre del género
-  (barato, pero no es «browse» de verdad).
-- C. Dentro con fuente de género (iTunes u otra): exige ADR de proveedor.
-
-### Q5 · Una pista que está en el servidor **y** en YouTube Music — [Spotify + técnica]
-
-La misma canción puede salir en las dos secciones. Spotify sólo tiene un
-catálogo, así que la referencia directa no existe; hay que mirar cómo mezclan
-lo local y lo de la nube otras apps (Apple Music con biblioteca + catálogo,
-YouTube Music con subidas).
-
-- **A (recomendada).** Deduplicar por identidad confirmada: si el `video_id`
-  ya tiene `track_recording`, sale **sólo** en «On your server». Una pista
-  materializada **sin audio** sale en «On your server» con la acción de
-  descarga de D-09 (como en la página de álbum, D-08).
-- B. Deduplicar también por texto + duración (como el matching de M11): menos
-  repetidos, más falsos positivos.
-- C. No deduplicar: enseñar las dos.
-
-Subpregunta de privacidad (§4.4): con A, una pista que otro usuario materializó
-y no terminó de bajar aparece en mi «On your server». ¿Aceptable, como D-83
-acepta `AVAILABLE`, o debe verse como externa hasta tener audio?
-
-### Q6 · Qué identidad recibe un resultado al pulsar Download — [técnica]
-
-M13 exige identidad confirmada (§1.3). El usuario ha elegido **un `video_id`
-concreto**, que es más que un candidato del matching.
-
-- **A (recomendada).** Elegir un resultado concreto **confirma** su
-  `video_id` como grabación de una pista nueva del catálogo (análogo a elegir
-  en «Needs your pick», D-33), sin pasar por el scoring de M11. Si ese
-  `video_id` ya está mapeado, se reutiliza esa pista.
-- B. Pasar el resultado por el matching de M11 y descargar sólo si sale banda
-  Alta; si no, «Needs your pick».
-- C. Materializar sin confirmar y ampliar M13 para lanzar la escalera de
-  identidad dentro del job (lo que ADR-0005 §3 hoy prohíbe).
-
-A y C tocan ADR-0001/ADR-0005: ver «Exige ADR» abajo.
-
-### Q7 · Cuándo se busca: al teclear o al confirmar — [Spotify]
-
-CAP-031 dice «búsqueda al teclear». Choca con §4.1 (4 permisos contra YouTube
-Music). Hay que mirar el comportamiento de Spotify (resultados mientras se
-escribe) antes de fijar números.
-
-- **A (recomendada).** Local al teclear (barato) y externa con debounce
-  (~400 ms) y mínimo de caracteres; números como ajuste configurable.
-- B. Las dos al teclear con debounce.
-- C. Sólo al pulsar Enter/buscar.
-
-### Q8 · Artwork en los resultados — [técnica]
-
-Todo el contrato devuelve `artwork: null` (§1.5) y D-41 prohíbe que el cliente
-pida imágenes a YouTube Music. D-59 ya fija TTL de 7 días + 30 de gracia para
-artwork de búsqueda.
-
-- **A (recomendada).** M7 sin artwork (placeholder, como hoy el catálogo); el
-  sistema de artwork de D-41 en su propio milestone, que lo necesita todo el
-  catálogo y no sólo la búsqueda.
-- B. Implementar en M7 la caché de artwork de D-41/D-59 (tabla, almacenamiento,
-  limpieza, endpoint): es un subsistema entero.
-- C. Pasar la URL de YouTube al cliente: **contradice D-41**, no recomendado.
-
-### Q9 · Cómo buscar en Postgres — [técnica]
-
-`pg_trgm` y `unaccent` **ya están instaladas** (migración `0001`) y decididas
-en ADR-0004 para buscar en el catálogo local (§1.4). El catálogo hoy son ~58
-pistas.
-
-- **A (recomendada).** `pg_trgm` (similitud de trigramas, tolera erratas) con
-  índice GIN sobre las columnas normalizadas, cumpliendo §4.7. Usa lo ya
-  decidido: **sin ADR nuevo**.
-- B. `LIKE` de subcadena sin trigramas: más simple, no tolera erratas, y deja
-  sin usar lo que ADR-0004 ya pagó.
-- C. `tsvector` (texto completo): **no** está en ADR-0004 → exigiría ADR, y
-  para títulos cortos aporta poco frente a trigramas.
-
-### Exige ADR
-
-- **Q6 A o C**: cambia la escalera de identidad (ADR-0001 §5) o la regla de
-  admisión de ADR-0005 §3 → enmienda o ADR nuevo **antes** de P6. **Es el
-  único ADR que exige el camino recomendado.** Q6 B no lo exige.
-- **Q9 C** (`tsvector`) → ADR. Q9 A y B no: `pg_trgm`/`unaccent` ya están en
-  ADR-0004.
-- **Q4 C** (iTunes u otra fuente de género) → ADR de proveedor externo.
-- **Q8 B** (sistema de artwork) → ADR de almacenamiento y caché de artwork, si
-  no lo cubre ya uno existente.
+- Q1 Catalogue → **D-141**. Q2 chips → **D-145**. Q3 recientes entran →
+  **D-148** (queda lo de arriba). Q4 géneros → **D-151** (sustituye a D-147).
+  Q5 deduplicación → **D-149**, y su subpregunta de privacidad → **D-150**.
+  Q6 identidad del clic → **D-142** y **ADR-0020**. Q7 al teclear → **D-146**.
+  Q8 artwork → **D-143**. Q9 Postgres → **D-144** (`pg_trgm` con GIN).
+- Una entrega o dos → **D-144**. Versión ocupada en el matching → **D-152**.
+  Solo vídeos oficiales → **D-153**. Tope diario → **D-154**.
+- Huecos que **no** son preguntas de §6 pero tampoco están decididos: §4.1.
