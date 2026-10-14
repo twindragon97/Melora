@@ -124,9 +124,11 @@ corrigió el diagnóstico:
   ya sonaba.
 
 **Implementado así** en el commit `fa794c6`: al fallar una pista se **avanza a
-la siguiente** —como hacen las apps de streaming con algo que no se puede
-reproducir— hasta un tope de **3**, y entonces se para en `error`. Pulsar play
-reintenta.
+la siguiente** hasta un tope de **3**, y entonces se para en `error`. Pulsar
+play reintenta. Se justificó como *«como hacen las apps de streaming con algo
+que no se puede reproducir»*, y **eso no se sostiene**: la investigación de
+D-140 no encontró ninguna fuente que lo respalde. **Revertido por D-140**
+(2026-10-15): al fallar, el reproductor se queda en la pista y la reintenta.
 
 **Y una decisión que no copia la fuente a ciegas:** se descartó atar el tope al
 **tamaño de la cola**, que es lo que sugiere el patrón, porque una cola de

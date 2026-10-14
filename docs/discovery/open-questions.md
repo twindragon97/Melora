@@ -3106,3 +3106,37 @@ tapa `ticket=` para **cualquier** ruta antes de cualquier formateador—; y la
 cadena **muere al cerrar sesión** por dos cierres independientes: `stop()` corre
 antes de invalidar, y una petición ya en vuelo no puede llegar a sonar porque al
 volver comprueba la generación.
+
+### D-140 · Al fallar una pista, el reproductor se queda en ella y no salta (2026-10-15, decidida)
+
+**Decisión del owner**, tomada con la investigación de
+`docs/discovery/failed-track-playback-ux.md` delante. Eran dos preguntas
+distintas y se contestaron por separado:
+
+1. **Cuando una pista falla y hay otra después en la cola: se queda en ella.**
+   No salta a la siguiente, en ningún modo de repetición. Reintenta la misma
+   —acotado por el mismo tope de 3 fallos consecutivos— y al agotarlo queda
+   parada en esa pista; pulsar play la reintenta. Es lo que ya hacía
+   **repetir-una**; ahora lo hacen también repetir-todo y repetir apagado.
+2. **Cómo se ve parada: como una pausa normal**, igual que hoy — solo el aviso
+   pasajero. **No** se añade un estado de error visible en el reproductor.
+
+**Lo que respalda la primera:** la única fuente oficial encontrada es la guía
+de `MediaSession` de Android, que pide mantener el estado de error **mientras
+el error bloquee la reproducción**, y reserva el aviso de una sola vez para
+errores en los que la reproducción **sigue**. Con dos límites dichos: es la API
+antigua, marcada como «ya no se actualiza», y es una regla para la interfaz
+del sistema (pantalla de bloqueo, coche), no una guía de diseño del
+reproductor de una app. Ninguna app de *streaming* documenta oficialmente su
+comportamiento; lo demás es de foros.
+
+**Lo que hace caer la decisión anterior:** saltar a la siguiente se justificó
+en su día como *«como hacen las apps de streaming»* (`docs/improvements.md`,
+bloque 2). **La investigación no encuentra ninguna fuente para eso**, y es
+precisamente lo que más denuncian como avería los usuarios de Spotify en los
+foros. Era una afirmación mía que no se sostenía.
+
+**Lo que no cambia:** el tope de 3 sigue acotando igual —hoy un fallo con
+repetir apagado gastaba hasta tres pistas distintas; ahora son tres intentos
+sobre la misma, el mismo número de peticiones—, el encadenado **al terminar**
+una pista no se toca, y la segunda pregunta deja el aspecto como estaba.
