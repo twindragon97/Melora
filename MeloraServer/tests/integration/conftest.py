@@ -108,3 +108,31 @@ def test_db_env(
     """
     monkeypatch.setenv("MELORA_DB_NAME", require_test_database.db_name)
     return require_test_database
+
+
+@pytest.fixture(autouse=True)
+async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
+    """Cierra al terminar cada prueba los motores que `create_app_engine` creó.
+
+    `create_app_engine` usa el pool por defecto de SQLAlchemy (hasta 5 + 10
+    conexiones), y las pruebas que montan `create_app(...)` sirven con
+    `httpx.ASGITransport`, que **no ejecuta el `lifespan`**: nadie llamaba a
+    `dispose()` y cada app dejaba sus conexiones abiertas hasta que el recolector
+    de basura se acordaba. Con ~700 pruebas la batería llegó a `max_connections`
+    (`TooManyConnectionsError`). En producción hay un único motor por proceso,
+    así que no es una fuga del código de producción, sino de las pruebas.
+    """
+    from melora.data import engine as engine_module
+
+    created = []
+    real_create_async_engine = engine_module.create_async_engine
+
+    def recording_create_async_engine(*args, **kwargs):
+        engine = real_create_async_engine(*args, **kwargs)
+        created.append(engine)
+        return engine
+
+    monkeypatch.setattr(engine_module, "create_async_engine", recording_create_async_engine)
+    yield
+    for engine in created:
+        await engine.dispose()

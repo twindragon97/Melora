@@ -772,6 +772,17 @@ comprobar: motores o apps de prueba que no se cierran (`engine.dispose()`) al
 terminar la prueba. Es probable que las dos inestables de arriba sean esto
 mismo y no carreras del código.
 
+**Resuelto el 2026-10-14.** Medido por módulo con `pg_stat_activity`: el
+recuento de conexiones solo subía (de 0 a 93 de 100), con los saltos en los
+ficheros que montan `create_app` (`test_external_pages_route` +23,
+`test_matching_routes` +24, `test_catalog_routes` +12…). Causa:
+`create_app_engine` usa el pool por defecto y `httpx.ASGITransport` no ejecuta
+el `lifespan`, así que nadie llamaba a `dispose()`. Arreglo en las pruebas: un
+fixture `autouse` en `tests/integration/conftest.py` que cierra los motores
+creados en cada prueba. Después: dos baterías enteras seguidas, 715 verdes
+cada una, sin `TooManyConnectionsError`, máximo 1 conexión tras cualquier
+módulo. Las dos «inestables» eran esto, no carreras del código.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
