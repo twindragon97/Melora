@@ -762,6 +762,16 @@ corta. Su nombre dice «stops promptly»: probablemente un plazo de tiempo que n
 aguanta la carga de la batería larga. Mismo tratamiento: anotada, sin
 investigar, y no se da por ruido.
 
+**Pista común, medida el 2026-10-14:** en las dos últimas baterías largas los
+fallos fueron `asyncpg TooManyConnectionsError` (en `test_sessions.py`,
+`test_sessions_schema.py` y la del worker de purga). En reposo Postgres tiene
+7 conexiones de `max_connections = 100`, así que es **la propia batería** la
+que acumula conexiones sin soltarlas, y el problema crece con cada prueba de
+integración nueva (M7 ha añadido muchas que montan `create_app`). Hipótesis a
+comprobar: motores o apps de prueba que no se cierran (`engine.dispose()`) al
+terminar la prueba. Es probable que las dos inestables de arriba sean esto
+mismo y no carreras del código.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

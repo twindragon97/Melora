@@ -253,3 +253,133 @@ async def test_0020_sube_sin_repetidos_rechaza_el_segundo_insert_y_baja_limpiame
     finally:
         await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()
+
+
+_OLD_DISCARD_REASONS = (
+    "no_video_id",
+    "negative_keyword",
+    "title_mismatch",
+    "artist_mismatch",
+    "duration_out_of_range",
+    "unavailable",
+)
+_CHECK_VIOLATION = "23514"
+
+
+async def _insert_resolution(connection) -> uuid.UUID:
+    resolution_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO match_resolution "
+            "(id, target_title, target_artists, request_kind, state) "
+            "VALUES (:id, 't0021', '[]'::jsonb, 'user_play', 'no_candidates')"
+        ),
+        {"id": resolution_id},
+    )
+    return resolution_id
+
+
+async def _insert_candidate(
+    engine, resolution_id: uuid.UUID, *, reason: str | None, score: int | None
+) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO match_candidate "
+                "(id, resolution_id, video_id, title, artists, stage, score, discard_reason) "
+                "VALUES (:id, :rid, :video, 't', '[]'::jsonb, 'search', :score, :reason)"
+            ),
+            {
+                "id": uuid.uuid4(),
+                "rid": resolution_id,
+                "video": uuid.uuid4().hex[:11],
+                "score": score,
+                "reason": reason,
+            },
+        )
+
+
+async def _delete_resolution(engine, resolution_id: uuid.UUID) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM match_resolution WHERE id = :id"), {"id": resolution_id}
+        )
+
+
+async def _assert_check_violation(engine, resolution_id, *, reason, score) -> None:
+    with pytest.raises(IntegrityError) as raised:
+        await _insert_candidate(engine, resolution_id, reason=reason, score=score)
+    assert raised.value.orig.sqlstate == _CHECK_VIOLATION
+
+
+async def test_0021_admite_el_motivo_nuevo_solo_con_score_y_mantiene_la_regla_vieja(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0020_recording_video_unique")
+    await apply_migrations()  # ejecuta el upgrade de 0021, no solo el estado ya aplicado
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            resolution_id = await _insert_resolution(connection)
+        try:
+            await _insert_candidate(
+                engine, resolution_id, reason="taken_by_other_track", score=88
+            )
+            await _assert_check_violation(
+                engine, resolution_id, reason="taken_by_other_track", score=None
+            )
+            for reason in _OLD_DISCARD_REASONS:
+                await _assert_check_violation(engine, resolution_id, reason=reason, score=90)
+                await _insert_candidate(engine, resolution_id, reason=reason, score=None)
+            await _assert_check_violation(engine, resolution_id, reason=None, score=None)
+            await _assert_check_violation(engine, resolution_id, reason="inventado", score=None)
+            await _insert_candidate(engine, resolution_id, reason=None, score=90)
+        finally:
+            await _delete_resolution(engine, resolution_id)
+    finally:
+        await engine.dispose()
+
+
+async def test_0021_downgrade_falla_contando_las_filas_del_motivo_nuevo_y_sin_ellas_baja(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            resolution_id = await _insert_resolution(connection)
+        try:
+            await _insert_candidate(
+                engine, resolution_id, reason="taken_by_other_track", score=70
+            )
+            await _insert_candidate(
+                engine, resolution_id, reason="taken_by_other_track", score=71
+            )
+            with pytest.raises(Exception) as raised:
+                await downgrade_to("0020_recording_video_unique")
+            message = str(raised.value)
+            assert "2 fila(s)" in message and "taken_by_other_track" in message
+            assert await _alembic_version(test_db_env) == "0021_match_discard_taken"
+
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM match_candidate WHERE discard_reason = :r"),
+                    {"r": "taken_by_other_track"},
+                )
+            await downgrade_to("0020_recording_video_unique")
+            assert await _alembic_version(test_db_env) == "0020_recording_video_unique"
+
+            # CHECK de 0011 restaurados: el motivo nuevo ya no existe.
+            await _assert_check_violation(
+                engine, resolution_id, reason="taken_by_other_track", score=88
+            )
+            await _assert_check_violation(engine, resolution_id, reason="unavailable", score=90)
+            await _assert_check_violation(engine, resolution_id, reason=None, score=None)
+            await _insert_candidate(engine, resolution_id, reason="unavailable", score=None)
+        finally:
+            await _delete_resolution(engine, resolution_id)
+            await apply_migrations()
+    finally:
+        await engine.dispose()
+    assert await _alembic_version(test_db_env) == code_head_revision()
