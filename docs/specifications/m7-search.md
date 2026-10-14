@@ -736,6 +736,19 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
 
 **Estado de los arreglos** (se va actualizando): revisión (a) **M1 cerrado** (la pista del proveedor que es tuya va al final de «On your server», una vez; rojo visto). Revisión (b) **1 cerrado a medias, con el motivo**: `own_last_attempt_failed` sale ahora de la misma fuente que la biblioteca, pero con el criterio de «On your server» no hay ninguna fila de búsqueda en que cambie la disponibilidad (audio `available` o job vivo ganan antes en la escalera), así que es una protección y no un fallo visto en rojo; `has_own_pending_pick` sigue en `False` **también en la biblioteca**, que no tiene fuente todavía (llegará con «Needs your pick», C8). Revisión (c) **M1, M2, B1, B2, B3 y B4 cerrados**. **Cerrados también** (2026-10-14): B1 de (a) e HIP-1 (`5acb143`), H1/H2 (`db99bdd`), H3 (`c43057c`) y los dos comentarios. **Todo el tramo de búsqueda queda sin hallazgos abiertos.** Por `.claude/rules/milestone-gates.md`, los commits de arreglos (`ec69e5c`, `5acb143`, `db99bdd`, `c43057c` en el servidor; `81f838f`, `cb1e2e6`, `0174323` en el cliente) **vuelven a revisión y auditoría** antes del paquete de prueba: es el re-cierre, solo sobre ese diff.
 
+### 5.3 Dónde se quedó el trabajo (pausa del 2026-10-14, a petición del owner)
+
+**Hecho y comitado:** todo el tramo de búsqueda (S8, S10–S14, S19–S22; C1–C5, C9–C11; T1, T2, T9, T10), con su revisión y auditoría y todos sus hallazgos cerrados; S1 completo (`0020` índice único, `0021` CHECK del motivo nuevo, `0022` `GRANT INSERT`); S2 completo; S3; **S4 primera mitad** (`2975b2c`). La fuga de conexiones de la batería, arreglada (`3da72c4`).
+
+**Siguiente, en este orden:**
+1. **S4 segunda mitad**: los dos intentos con savepoint propio ante `VideoIdTakenByOtherTrackError` (ADR-0020 §4.1.3, «La carrera», puntos 1-6). Hasta entonces ese error sale como 500 en `request`.
+2. **S5**: `choose` y las lecturas del expediente (§4.1.4). Desbloquea **C8**.
+3. **T3** y **T4** (integración de `request` y de `choose`).
+4. Tramo del clic de Download: S6 → S7 → S16 → S17 → T5 → S18 → T6 → T7. Desbloquea **C6** (que enruta Download por su propio contrato y **nunca** por `handleTrackAction`, hallazgo B5).
+5. Géneros: S9 → S15 → T8. Desbloquea **C7**.
+6. **Re-cierre** de revisión y auditoría sobre todo lo escrito después de la revisión del tramo de búsqueda (§5.2), y revisión y auditoría del resto del diff; lista de §5.1 nombrada punto por punto.
+7. Reconstruir la imagen de Docker (`api` y `worker`) y preparar el paquete de prueba del owner. Desviaciones que enseñarle: el aviso de «externa no disponible» (texto propio), la × que sustituye al chevron en las recientes de escritorio, y la línea vacía bajo el nombre en la página de artista externa sin oyentes mensuales.
+
 ## 6. Preguntas abiertas para el owner
 
 ### D-148 · Qué guardan las búsquedas recientes, cuántas, y cómo se borran — [Spotify]
