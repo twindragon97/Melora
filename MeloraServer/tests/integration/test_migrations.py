@@ -8,7 +8,11 @@ sustituye a ese patrón).
 
 from __future__ import annotations
 
+import uuid
+
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -111,4 +115,141 @@ async def test_0019_recent_search_sube_y_baja_limpiamente(test_db_env: Settings)
         await apply_migrations()
 
     assert await _table_exists(test_db_env, "recent_search") is True
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+
+async def _seed_track_with_recording(connection, artist_id, *, title: str, video_id: str):
+    track_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO track "
+            "(id, title, title_normalized, primary_artist_id, duration_ms_canonical, "
+            " version_type, explicitness, version_label, is_official_audio, "
+            " variant_key, normalizer_version, created_at) "
+            "VALUES (:id, :title, :title, :artist_id, 200000, 'original', 'explicit', '', "
+            " true, :variant_key, 1, now())"
+        ),
+        {
+            "id": track_id,
+            "title": title,
+            "artist_id": artist_id,
+            "variant_key": f"0020-{track_id}",
+        },
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+            "VALUES (:id, :track_id, :video_id, 'asserted')"
+        ),
+        {"id": uuid.uuid4(), "track_id": track_id, "video_id": video_id},
+    )
+    return track_id
+
+
+async def _index_is_unique(settings: Settings, index_name: str) -> bool | None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return await connection.scalar(
+                text(
+                    "SELECT i.indisunique FROM pg_index i "
+                    "JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = :name"
+                ),
+                {"name": index_name},
+            )
+    finally:
+        await engine.dispose()
+
+
+async def test_0020_falla_listando_los_video_id_repetidos(test_db_env: Settings) -> None:
+    """Con dos grabaciones del mismo `video_id` el upgrade falla y el error
+    lista el `video_id`, los dos `track_id` y sus títulos (ADR-0020 §4.2.1)."""
+    await apply_migrations()
+    await downgrade_to("0019_recent_search")
+    artist_id = uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, name_normalized, normalizer_version, "
+                    "created_at) VALUES (:id, 'A0020', 'a0020', 1, now())"
+                ),
+                {"id": artist_id},
+            )
+            first = await _seed_track_with_recording(
+                connection, artist_id, title="Primera 0020", video_id="dupVideo020"
+            )
+            second = await _seed_track_with_recording(
+                connection, artist_id, title="Segunda 0020", video_id="dupVideo020"
+            )
+        try:
+            with pytest.raises(Exception) as raised:
+                await apply_migrations()
+            message = str(raised.value)
+            assert "dupVideo020" in message
+            assert str(first) in message and str(second) in message
+            assert "Primera 0020" in message and "Segunda 0020" in message
+            assert await _alembic_version(test_db_env) == "0019_recent_search"
+        finally:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM track WHERE id = ANY(:ids)"), {"ids": [first, second]}
+                )
+                await connection.execute(
+                    text("DELETE FROM artist WHERE id = :id"), {"id": artist_id}
+                )
+            await apply_migrations()
+    finally:
+        await engine.dispose()
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+
+async def test_0020_sube_sin_repetidos_rechaza_el_segundo_insert_y_baja_limpiamente(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    assert await _index_is_unique(test_db_env, "ux_track_recording_video") is True
+    assert await _index_is_unique(test_db_env, "ix_track_recording_video") is None
+
+    artist_id = uuid.uuid4()
+    track_ids: list[uuid.UUID] = []
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO artist (id, name, name_normalized, normalizer_version, "
+                        "created_at) VALUES (:id, 'A0020b', 'a0020b', 1, now())"
+                    ),
+                    {"id": artist_id},
+                )
+                track_ids.append(
+                    await _seed_track_with_recording(
+                        connection, artist_id, title="Uno", video_id="uniqueVideo020"
+                    )
+                )
+            with pytest.raises(IntegrityError):
+                async with engine.begin() as connection:
+                    await _seed_track_with_recording(
+                        connection, artist_id, title="Dos", video_id="uniqueVideo020"
+                    )
+        finally:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :id"), {"id": artist_id}
+                )
+                await connection.execute(
+                    text("DELETE FROM artist WHERE id = :id"), {"id": artist_id}
+                )
+    finally:
+        await engine.dispose()
+
+    try:
+        await downgrade_to("0019_recent_search")
+        assert await _index_is_unique(test_db_env, "ux_track_recording_video") is None
+        assert await _index_is_unique(test_db_env, "ix_track_recording_video") is False
+    finally:
+        await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()

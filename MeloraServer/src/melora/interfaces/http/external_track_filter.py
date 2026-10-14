@@ -34,15 +34,11 @@ from melora.providers.catalog import CandidateTrack
 
 ALLOWED_VIDEO_TYPES = frozenset({"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"})
 
-# `DISTINCT ON` porque `video_id` no es único en `track_recording` (solo lo es
-# `track_id`): si dos pistas canónicas apuntan al mismo vídeo, gana la de menor
-# `track_id`, que es estable entre peticiones.
 _CONFIRMED_VISIBLE_TRACKS_SQL = text(
-    "SELECT DISTINCT ON (tr.video_id) tr.video_id AS video_id, t.id AS track_id "
+    "SELECT tr.video_id AS video_id, t.id AS track_id "
     "FROM track_recording tr JOIN track t ON t.id = tr.track_id "
     "WHERE tr.video_id = ANY(:video_ids) AND t.merged_into_id IS NULL "
-    f"AND {ON_YOUR_SERVER_CONDITION_SQL} "
-    "ORDER BY tr.video_id, t.id"
+    f"AND {ON_YOUR_SERVER_CONDITION_SQL}"
 )
 
 
