@@ -628,6 +628,93 @@ atarla a la señal de progreso ni a la posición absoluta: como el umbral se
 compara en absoluto, cada recarga volvería a superarlo y la cota quedaría otra
 vez inalcanzable — o sea, el defecto de esta mañana reinventado.
 
+## 18. Cuánto audio se baja por delante: hoy lo deciden dos librerías, no nosotros
+
+**Sale de una pregunta del owner el 2026-10-14** («¿entonces no hace streaming
+sino que se la descarga del tirón, o es porque están en la misma máquina?»)
+después de observar que, parando la API con una canción sonando en Windows, la
+canción **no se corta** y se puede adelantar hasta el final.
+
+### Lo medido en Melora: las dos plataformas se comportan distinto
+
+| plataforma | motor | límite | efecto medido |
+|---|---|---|---|
+| Android | ExoPlayer (Media3) | **50 s** de audio (`DEFAULT_MAX_BUFFER_MS`, por defecto) | *streaming* de verdad: tras 15 s reproducidos y con la API parada, adelantar a 3:36 de 4:15 **se atasca** y la posición no avanza |
+| Windows | mpv vía `media_kit` | **32 MiB** de cache de demuxer (`JustAudioMediaKit.bufferSize`, `just_audio_media_kit` 2.1.0) | una canción entera cabe de sobra, así que con la API parada sigue sonando y **se puede adelantar al final** |
+
+**Ninguna de las dos es una decisión nuestra:** son los valores por defecto de
+cada librería. `JustAudioEngine` no configura nada.
+
+Y la respuesta a la pregunta del owner es **ninguna de las dos opciones**: no
+«se la descarga del tirón» (en Android no), y la máquina compartida solo hace
+que llenar esos buffers sea instantáneo — no es lo que decide el
+comportamiento. Lo que lo decide son esos dos límites, y que **una canción cabe
+bajo uno y no bajo el otro**.
+
+**Corrección anotada para que no se repita:** la primera medición que hice de
+esto era inválida. Deduje «se baja el fichero entero» de que la línea del
+registro de acceso aparecía en segundos, suponiendo que Uvicorn la escribe al
+terminar la respuesta. **La escribe al enviar las cabeceras**
+(`uvicorn/protocols/http/h11_impl.py`, dentro de `http.response.start`), así que
+no dice nada del cuerpo. La medición válida fue por el lado del cliente:
+adelantar con la API caída y **ver si la posición avanza**.
+
+### Lo que hace Spotify, con fuentes
+
+**Fuente primaria**, y es de ingenieros de Spotify: Kreitz y Niemelä,
+*«Spotify — Large Scale, Low Latency, P2P Music-on-Demand Streaming»*, IEEE P2P
+2010 (DOI 10.1109/P2P.2010.5569963). Citas literales del artículo:
+
+- **Frenado:** *«While streaming from a server, clients throttle their requests
+  such that they do not get more than approximately 15 seconds ahead of the
+  current playback point, if there are peers available for the track.»*
+- **Sin frenado desde la red de pares:** *«When downloading from the
+  peer-to-peer network, no such throttling occurs and the client attempts to
+  download the entire currently playing track.»*
+- **Al cambiar de pista:** *«If a user changes tracks, requests relating to the
+  current track are aborted.»*
+- **Prelectura de la siguiente:** empieza a bajarla de la red de pares cuando
+  quedan **30 s** de la actual, y pide al servidor el principio de la siguiente
+  cuando quedan **10 s**.
+- **Cache en disco:** por defecto como mucho el **10 % del espacio libre**, con
+  un mínimo de **50 MB** y un máximo de **10 GB**; configurable entre 1 y 100 GB.
+- **Y lo que esa cache consigue:** del total reproducido, **55,4 % salió de la
+  cache**, 35,8 % de la red de pares y solo **8,8 % de los servidores**.
+
+**Límite temporal de esa fuente, y es importante:** el P2P de escritorio se
+retiró en **2014**, y el cliente móvil nunca lo tuvo. Así que la condición *«si
+hay pares disponibles»* —de la que depende el frenado a 15 s— **hoy no se
+cumple nunca**. Por la propia regla del artículo, eso implicaría que el cliente
+moderno **no frena**. Es una **inferencia**, no una medición.
+
+**Fuente de terceros, sin respaldo institucional y por tanto a verificar:**
+descripciones del cliente actual dicen que pide el audio por **HTTPS con
+peticiones de rango de ~512 kB** contra ficheros en CDN, gestionando él su
+buffer y su cache.
+
+### Qué me llevo de la comparación
+
+1. **Un límite de lectura por delante es lo normal, y el número documentado de
+   Spotify para la ruta de servidor es ~15 s.** Nuestros 50 s de Android están
+   en el mismo orden; los 32 MiB de Windows **no son un límite de tiempo** y por
+   eso se comporta distinto.
+2. **La pieza que Spotify tiene explícitamente y nosotros no sabemos si
+   tenemos: abortar la petición al cambiar de pista.** Es la respuesta directa a
+   «saltar canciones desperdicia ancho de banda». **Está sin comprobar en
+   Melora.**
+3. **Spotify se apoya muchísimo en la cache de disco** —más de la mitad de lo
+   reproducido— y Melora **no tiene ninguna cache en el cliente**. Es la
+   diferencia arquitectónica más grande de las tres, y toca de lleno la función
+   de Descargas.
+4. **Que las dos plataformas difieran no es una decisión, es un descuido
+   heredado.** Aunque no se toque el número, conviene **fijarlo a propósito** en
+   vez de dejar que lo elija cada librería.
+
+### Lo que NO propongo hacer ahora
+
+Cambiar el buffer sin medir el efecto en una red lenta de verdad. Sobre
+*localhost* cualquier valor parece bien, así que un cambio así se decide con una
+prueba sobre red real, no aquí.
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
