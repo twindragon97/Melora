@@ -309,13 +309,22 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
     }
 
 
+def _album_object(album_id: object | None, album_title: str | None) -> dict[str, object] | None:
+    """`null` si la pista no tiene `album_track` (ADR-0020 §1.1): la que se da de
+    alta desde la búsqueda nunca lo tiene y aun así debe salir en «On your server».
+    """
+    if album_id is None:
+        return None
+    return {"album_id": str(album_id), "title": album_title, "artwork": None}
+
+
 def track_object_body(
     *,
     track_id: object,
     title: str,
     artists: Sequence[Mapping[str, object]],
-    album_id: object,
-    album_title: str,
+    album_id: object | None,
+    album_title: str | None,
     duration_ms: int,
     variant: Mapping[str, object],
     variant_key: str,
@@ -332,7 +341,7 @@ def track_object_body(
         "id": str(track_id),
         "title": title,
         "artists": [dict(artist) for artist in artists],
-        "album": {"album_id": str(album_id), "title": album_title, "artwork": None},
+        "album": _album_object(album_id, album_title),
         "duration_ms": duration_ms,
         # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
         "isrc": None,

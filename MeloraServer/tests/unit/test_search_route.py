@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from uuid import UUID
 
@@ -374,3 +374,24 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
     # Una conexión para lo local y, solo si hay pistas externas que cruzar, otra corta.
     assert engine.opened == (2 if needs_cross else 1)
     assert open_during_cross == ([1] if needs_cross else [])
+
+
+async def test_pista_sin_album_sale_en_on_your_server_con_album_null(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = search_module.load_local_track_metadata
+
+    async def sin_album(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        loaded = await original(connection, track_ids)  # type: ignore[arg-type]
+        return {
+            key: replace(value, album_id=None, album_title=None)
+            for key, value in loaded.items()
+        }
+
+    monkeypatch.setattr(search_module, "load_local_track_metadata", sin_album)
+    async with _client(_FakeExternalSearch()) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    rows = response.json()["tracks"]["on_your_server"]
+    assert len(rows) == 1
+    assert rows[0]["track"]["album"] is None

@@ -12,8 +12,8 @@ quién busca.
 estar en el álbum original y en un recopilatorio. La fila de pista lleva un solo
 álbum, así que se elige de forma determinista: el de fecha de lanzamiento más
 antigua (los sin fecha, al final) y, a igualdad, el de menor `id`. Una pista que
-no está en ningún álbum no tiene fila posible (`track.album` es obligatorio en
-el contrato) y se omite del resultado: el llamador la descarta.
+no está en ningún álbum sale igualmente, con `album_id`/`album_title` a `None`
+(ADR-0020 §1.1: las altas desde la búsqueda nunca tienen `album_track`).
 """
 
 from __future__ import annotations
@@ -30,16 +30,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.platform.errors import DatabaseUnavailableError
 
-_SELECT_TRACKS_WITH_ALBUM_SQL = text(
+_SELECT_TRACKS_SQL = text(
     "SELECT t.id, t.title, t.duration_ms_canonical, t.version_type, t.explicitness, "
     "t.version_label, t.remaster_year, t.is_official_audio, t.variant_key, "
     "alb.id AS album_id, alb.title AS album_title "
     "FROM track t "
-    "CROSS JOIN LATERAL ("
+    "LEFT JOIN LATERAL ("
     "  SELECT al.id, al.title FROM album_track at JOIN album al ON al.id = at.album_id "
     "  WHERE at.track_id = t.id "
     "  ORDER BY al.release_date ASC NULLS LAST, al.id ASC LIMIT 1"
-    ") alb "
+    ") alb ON TRUE "
     "WHERE t.id IN :track_ids"
 ).bindparams(bindparam("track_ids", expanding=True))
 
@@ -58,8 +58,8 @@ class LocalTrackMetadata:
     duration_ms: int
     variant: dict[str, object]
     variant_key: str
-    album_id: UUID
-    album_title: str
+    album_id: UUID | None
+    album_title: str | None
     artists: tuple[dict[str, object], ...]
     shared_availability: TrackAvailability
 
@@ -67,12 +67,12 @@ class LocalTrackMetadata:
 async def load_local_track_metadata(
     connection: AsyncConnection, track_ids: Sequence[UUID]
 ) -> dict[UUID, LocalTrackMetadata]:
-    """`track_id -> metadatos` para las pistas con álbum; vacío si no hay ids."""
+    """`track_id -> metadatos` de cada pista (álbum opcional); vacío si no hay ids."""
     if not track_ids:
         return {}
     try:
         track_rows = (
-            await connection.execute(_SELECT_TRACKS_WITH_ALBUM_SQL, {"track_ids": list(track_ids)})
+            await connection.execute(_SELECT_TRACKS_SQL, {"track_ids": list(track_ids)})
         ).mappings().all()
         artist_rows = (
             await connection.execute(_SELECT_TRACK_ARTISTS_SQL, {"track_ids": list(track_ids)})
