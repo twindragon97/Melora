@@ -1,0 +1,152 @@
+/// Controlador de las búsquedas recientes (M7 §3.1.2, D-148). No pinta nada:
+/// la pantalla de búsqueda lee [RecentSearchesState].
+///
+/// - Carga la lista al abrir sesión y la vacía al cerrarla (son datos
+///   privados del usuario).
+/// - [RecentSearchesController.record] valida **sin red**: vacío tras
+///   recortar, de más de [kSearchMaxQueryLength] caracteres o URL de Spotify
+///   (D-30) no se graba. Quién lo llama al actuar sobre un resultado lo decide
+///   la pantalla.
+/// - `remove` y `clear` son optimistas: si el servidor falla, vuelve la lista
+///   anterior y se expone el error.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/catalog_result.dart' show CatalogErrorCode;
+import '../data/api/recent_searches_repository.dart';
+import '../domain/session.dart';
+import '../domain/spotify_import.dart' show isSpotifyPlaylistUrl;
+import 'search_controller.dart' show kSearchMaxQueryLength;
+import 'session_controller.dart';
+
+class RecentSearchesState {
+  const RecentSearchesState({this.items = const <RecentSearch>[], this.error});
+
+  final List<RecentSearch> items;
+  final CatalogErrorCode? error;
+}
+
+class RecentSearchesController extends Notifier<RecentSearchesState> {
+  /// Invalida respuestas en vuelo al cerrar sesión: una lista de otro usuario
+  /// nunca debe aparecer en el estado de este.
+  int _generation = 0;
+
+  @override
+  RecentSearchesState build() {
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      final bool wasAuthenticated =
+          previous?.phase == ConnectionPhase.authenticated;
+      final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
+      if (wasAuthenticated && !isAuthenticated) {
+        _generation++;
+        state = const RecentSearchesState();
+      } else if (!wasAuthenticated && isAuthenticated) {
+        unawaited(load());
+      }
+    });
+    if (ref.read(sessionControllerProvider).phase ==
+        ConnectionPhase.authenticated) {
+      // No se puede cambiar el estado durante build.
+      Future<void>.microtask(load);
+    }
+    return const RecentSearchesState();
+  }
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+
+  Future<void> load() async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final RecentSearchesResult result = await ref
+        .read(recentSearchesRepositoryProvider)
+        .list(baseUrl: baseUrl);
+    _applyListResult(result, generation);
+  }
+
+  /// Graba [rawQuery] si cumple la regla de §3.1.2; si no, no hace nada y no
+  /// toca la red. El servidor responde con la lista completa ya actualizada.
+  Future<void> record(String rawQuery) async {
+    final String query = rawQuery.trim();
+    if (query.isEmpty ||
+        query.length > kSearchMaxQueryLength ||
+        isSpotifyPlaylistUrl(query)) {
+      return;
+    }
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final RecentSearchesResult result = await ref
+        .read(recentSearchesRepositoryProvider)
+        .record(baseUrl: baseUrl, query: query);
+    _applyListResult(result, generation);
+  }
+
+  Future<void> remove(String id) {
+    final List<RecentSearch> remaining = state.items
+        .where((RecentSearch item) => item.id != id)
+        .toList();
+    return _optimistic(
+      remaining,
+      (String baseUrl) => ref
+          .read(recentSearchesRepositoryProvider)
+          .remove(baseUrl: baseUrl, id: id),
+    );
+  }
+
+  Future<void> clear() {
+    return _optimistic(
+      const <RecentSearch>[],
+      (String baseUrl) =>
+          ref.read(recentSearchesRepositoryProvider).clear(baseUrl: baseUrl),
+    );
+  }
+
+  Future<void> _optimistic(
+    List<RecentSearch> optimisticItems,
+    Future<RecentSearchesResult> Function(String baseUrl) send,
+  ) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final List<RecentSearch> previous = state.items;
+    state = RecentSearchesState(items: optimisticItems);
+    final RecentSearchesResult result = await send(baseUrl);
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    if (result is RecentSearchesFailure) {
+      state = RecentSearchesState(items: previous, error: result.code);
+    }
+  }
+
+  void _applyListResult(RecentSearchesResult result, int generation) {
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    switch (result) {
+      case RecentSearchesSuccess(:final items):
+        state = RecentSearchesState(items: items);
+      case RecentSearchesFailure(:final code):
+        state = RecentSearchesState(items: state.items, error: code);
+    }
+  }
+}
+
+final NotifierProvider<RecentSearchesController, RecentSearchesState>
+recentSearchesControllerProvider =
+    NotifierProvider<RecentSearchesController, RecentSearchesState>(
+      RecentSearchesController.new,
+    );
