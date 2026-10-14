@@ -123,25 +123,27 @@ async def save(
         },
     )
 
-    # El elegido va primero: su `rank` 0 es lo que lo identifica como tal sin
-    # necesitar una columna «es_el_elegido» que pudiera contradecir al estado.
+    # El elegido va primero, pero desde M7 S3 su `rank` es su posición en
+    # `ranked` y **no** es 0 si hay ocupados por encima: al elegido lo
+    # identifica `match_resolution.chosen_video_id` (migración `0015`), no el
+    # `rank`.
     ordered: list[ScoredCandidate] = []
     if resolution.chosen is not None:
         ordered.append(resolution.chosen)
     ordered.extend(resolution.alternatives)
 
     seen: set[str] = set()
-    for rank, scored in enumerate(ordered):
+    for index, scored in enumerate(ordered):
         if scored.candidate.video_id in seen:
             continue
         seen.add(scored.candidate.video_id)
+        # El `rank` real es la posicion en `ranked`, ocupados intercalados; el
+        # indice solo cubre un `ScoredCandidate` construido a mano.
+        rank = scored.rank if scored.rank is not None else index
         await connection.execute(
             _INSERT_CANDIDATE, _scored_params(resolution_id, scored, rank)
         )
 
-    # Los ocupados siguen a los supervivientes en el orden: `rank` es la
-    # posicion en la lista puntuada, y solo ellos la tienen entre los descartados.
-    next_rank = len(seen)
     for discarded in resolution.discarded:
         if discarded.candidate.video_id in seen:
             # Un mismo vídeo puede llegar por dos etapas y pasar en una y caer
@@ -149,10 +151,8 @@ async def save(
             # (expediente, vídeo), y lo informativo es que **sí** sirvió.
             continue
         seen.add(discarded.candidate.video_id)
-        rank = None
-        if discarded.scored is not None:
-            rank = next_rank
-            next_rank += 1
+        # Solo los ocupados tienen `rank`: su posicion real en `ranked`.
+        rank = discarded.scored.rank if discarded.scored is not None else None
         await connection.execute(
             _INSERT_CANDIDATE, _discarded_params(resolution_id, discarded, rank)
         )
@@ -190,7 +190,6 @@ def _discarded_params(
 ) -> dict[str, object]:
     candidate = discarded.candidate
     scored = discarded.scored
-    # `rank` provisional de las ocupadas: S3 lo sustituira por su posicion real en `ranked`.
     return {
         "id": uuid.uuid4(),
         "resolution_id": resolution_id,

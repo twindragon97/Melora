@@ -41,6 +41,7 @@ from melora.matching.models import (
     Degradation,
     Band,
     DiscardedCandidate,
+    DiscardReason,
     MatchTarget,
     Resolution,
     ResolutionState,
@@ -63,13 +64,47 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Ranking:
+    """Lo que el proveedor dio, ya puntuado y ordenado, listo para decidir.
+
+    `ranked` son los supervivientes del filtro **y nada mas** (cada uno con su
+    `rank`); `filtered` lo que un filtro duro descarto. Se separan porque la
+    guarda del segundo candidato solo mira `ranked` (ADR-0020 §4.1.3), y porque
+    decidir otra vez con otros ocupados no necesita volver al proveedor.
+    """
+
+    ranked: tuple[ScoredCandidate, ...]
+    filtered: tuple[DiscardedCandidate, ...]
+
+
 async def resolve(
     target: MatchTarget,
     provider: MusicCatalogProvider,
     settings: MatchingSettings | None = None,
+    occupied: frozenset[str] = frozenset(),
 ) -> Resolution:
-    """Resuelve un objetivo, o explica por qué no puede."""
+    """Resuelve un objetivo, o explica por qué no puede.
+
+    `occupied` son los `video_id` que ya pertenecen a otra pista (ADR-0020
+    §4.1.3). Vacio, el resultado es el de M11 sin cambios.
+    """
     settings = settings or MatchingSettings()
+    outcome = await rank_candidates(target, provider, settings)
+    if isinstance(outcome, Resolution):
+        return outcome
+    return decide(outcome, settings, occupied)
+
+
+async def rank_candidates(
+    target: MatchTarget,
+    provider: MusicCatalogProvider,
+    settings: MatchingSettings,
+) -> Ranking | Resolution:
+    """Llama al proveedor y puntua. Un `Resolution` es un final sin decision que tomar.
+
+    Es lo unico del resolvedor que toca la red; `decide` es pura.
+    """
 
     if not target.has_enough_metadata:
         return Resolution(state=ResolutionState.INSUFFICIENT_METADATA)
@@ -93,24 +128,77 @@ async def resolve(
         )
 
     ranked = _rank(gathered, target, settings, album_was_verified=album_was_verified)
-    best = ranked[0]
-    kept = tuple(ranked[: settings.keep_candidates])
+    return Ranking(ranked=tuple(ranked), filtered=tuple(discarded))
 
-    if best.band is Band.HIGH and _wins_clearly(ranked, settings):
+
+def decide(
+    ranking: Ranking,
+    settings: MatchingSettings,
+    occupied: frozenset[str] = frozenset(),
+) -> Resolution:
+    """La decision sobre candidatos ya puntuados. **Pura**: sin proveedor ni red.
+
+    Es tambien el recalculo de S4 cuando un ocupado aparece a mitad de camino:
+    se llama otra vez con `occupied | {video_id}` sobre el mismo `Ranking`.
+
+    Los ocupados se puntuan y ordenan con todos los demas, pero no pueden ser
+    elegidos: el mejor *elegible* es el primero que no lo esta, y la guarda del
+    segundo candidato lo compara con sus vecinos de los dos lados.
+    """
+    ranked = ranking.ranked
+    taken = tuple(scored for scored in ranked if scored.candidate.video_id in occupied)
+    eligible = tuple(
+        scored for scored in ranked if scored.candidate.video_id not in occupied
+    )
+    discarded = ranking.filtered + tuple(
+        DiscardedCandidate(
+            candidate=scored.candidate,
+            reason=DiscardReason.TAKEN_BY_OTHER_TRACK,
+            stage=scored.stage,
+            scored=scored,
+        )
+        for scored in taken
+    )
+
+    if not eligible:
+        return Resolution(state=ResolutionState.NO_CANDIDATES, discarded=discarded)
+
+    best = eligible[0]
+    kept = eligible[: settings.keep_candidates]
+
+    if best.band is Band.HIGH and _passes_guard(ranked, best, settings):
         # Invariante 2: solo en banda Alta.
         return Resolution(
             state=ResolutionState.RESOLVED_AUTO,
             chosen=best,
             alternatives=kept[1:],
-            discarded=tuple(discarded),
+            discarded=discarded,
             resolved_by_stage=best.stage,
         )
 
     return Resolution(
         state=ResolutionState.NEEDS_CHOICE,
         alternatives=kept,
-        discarded=tuple(discarded),
+        discarded=discarded,
     )
+
+
+def _passes_guard(
+    ranked: tuple[ScoredCandidate, ...],
+    best: ScoredCandidate,
+    settings: MatchingSettings,
+) -> bool:
+    """La guarda del segundo candidato contra los vecinos de `best` en `ranked`.
+
+    Por encima, **todos** (por definicion son ocupados); por debajo, el
+    inmediato, ocupado o no. Un solo par con duda basta. Sin ocupados `best`
+    es el primero y queda el par con el segundo, que es la guarda de M11.
+    """
+    if settings.baseline_mode or len(ranked) < 2:
+        return True
+    position = ranked.index(best)
+    neighbours = [*ranked[:position], *ranked[position + 1 : position + 2]]
+    return all(_wins_clearly([best, other], settings) for other in neighbours)
 
 
 async def _ask(call: Awaitable[_T], *, what: str) -> _T:
@@ -433,9 +521,9 @@ def _rank(
             )
         )
 
+    ordered = sorted(scored, key=lambda pair: _sort_key(pair[1], pair[0], target))
     return [
-        item
-        for _, item in sorted(scored, key=lambda pair: _sort_key(pair[1], pair[0], target))
+        dataclasses.replace(item, rank=rank) for rank, (_, item) in enumerate(ordered)
     ]
 
 
@@ -484,7 +572,8 @@ def _wins_clearly(ranked: list[ScoredCandidate], settings: MatchingSettings) -> 
     if settings.baseline_mode or len(ranked) < 2:
         return True
     best, runner_up = ranked[0], ranked[1]
-    if best.score - runner_up.score > settings.runner_up_margin:
+    # En valor absoluto: contra un ocupado de encima la diferencia es negativa.
+    if abs(best.score - runner_up.score) > settings.runner_up_margin:
         return True
     return (
         parse_title(best.candidate.title).substantive

@@ -9,6 +9,7 @@ código que las respeta hoy no es el único que escribirá mañana.
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 
 import pytest
@@ -920,7 +921,7 @@ async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_
         candidate=_candidate("ocupado0001"),
         reason=DiscardReason.TAKEN_BY_OTHER_TRACK,
         stage=Stage.SEARCH,
-        scored=_scored("ocupado0001", band=Band.MEDIUM),
+        scored=dataclasses.replace(_scored("ocupado0001", band=Band.MEDIUM), rank=1),
     )
     filtered = DiscardedCandidate(
         candidate=_candidate("filtrado001"),
@@ -931,7 +932,9 @@ async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_
         test_db_env,
         Resolution(
             state=ResolutionState.NEEDS_CHOICE,
-            alternatives=(_scored("bueno000001", band=Band.MEDIUM),),
+            alternatives=(
+                dataclasses.replace(_scored("bueno000001", band=Band.MEDIUM), rank=2),
+            ),
             discarded=(filtered, taken),
             resolved_by_stage=None,
         ),
@@ -954,6 +957,7 @@ async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_
     assert busy["breakdown"]["total"] == 90
     assert busy["band"] == "medium"
     assert busy["rank"] == 1
+    assert by_video["bueno000001"]["rank"] == 2, "intercalado: el rank es la posicion en ranked"
     plain = by_video["filtrado001"]
     assert plain["discard_reason"] == "title_mismatch"
     assert plain["score"] is None

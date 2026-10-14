@@ -13,7 +13,7 @@ resultado.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from melora.providers.catalog import CandidateTrack
@@ -237,6 +237,11 @@ class ScoredCandidate:
     #: Por qué no pudo ser Alta, aunque el score diera. Se guarda porque es la
     #: explicación que el usuario necesita cuando le preguntan (§13.2).
     degradations: tuple[str, ...] = ()
+    #: Su posicion en la lista ordenada completa (`ranked`), ocupados incluidos,
+    #: asi que con ocupados por encima el elegido ya no es el 0. Lo pone el
+    #: resolvedor; `None` en uno construido a mano. No cuenta en la igualdad: es
+    #: informacion de lugar, no de identidad.
+    rank: int | None = field(default=None, compare=False)
 
     @property
     def score(self) -> int:
