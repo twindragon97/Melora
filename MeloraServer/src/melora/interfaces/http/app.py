@@ -79,6 +79,7 @@ from melora.matching.target_source import MatchTargetSource
 from functools import cache
 
 from melora.interfaces.http.external_search import ExternalSearchService
+from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
     load_external_search_settings,
@@ -427,6 +428,10 @@ def create_app(
     )
     app.include_router(
         build_search_router(app_engine, permission_store, external_search_service)
+    )
+    # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
+    app.include_router(
+        build_external_pages_router(app_engine, permission_store, external_search_service)
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))

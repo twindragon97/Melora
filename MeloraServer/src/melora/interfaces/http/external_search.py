@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.interfaces.http.external_track_filter import ExternalTrackRow, split_external_tracks
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.providers.catalog import (
+    AlbumDetail,
     AlbumRef,
     CandidateTrack,
     ExternalArtistRef,
@@ -111,6 +112,14 @@ class FetchedExternal:
     @property
     def needs_crossing(self) -> bool:
         return self.status is ExternalStatus.OK and bool(self.candidates)
+
+
+@dataclass(frozen=True, slots=True)
+class FetchedAlbum:
+    """Lo que dijo el proveedor sobre un álbum; con `status` distinto de `ok`, `album` es `None`."""
+
+    status: ExternalStatus
+    album: AlbumDetail | None = None
 
 
 class _Failure(StrEnum):
@@ -187,6 +196,26 @@ class ExternalSearchService:
             artists=artists or (),  # type: ignore[arg-type]
             albums=albums or (),  # type: ignore[arg-type]
         )
+
+    async def fetch_album(self, *, user_id: UUID, browse_id: str) -> FetchedAlbum:
+        """Página externa de álbum (M7 S21), **sin conexión** y con el cupo de la búsqueda.
+
+        `browse_id` ya viene validado por la ruta. Un álbum inexistente (`None`
+        o `KeyError` traducido) y un fallo del proveedor son lo mismo para el
+        cliente: `unavailable` (m7-search §3.1.1).
+        """
+        allowed, _retry_after = self._limiter.hit(str(user_id))
+        if not allowed:
+            return FetchedAlbum(status=ExternalStatus.RATE_LIMITED)
+        try:
+            album = await self._provider.get_album(browse_id)
+        except RateLimited:
+            return FetchedAlbum(status=ExternalStatus.RATE_LIMITED)
+        except ProviderError:
+            return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
+        if album is None:
+            return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
+        return FetchedAlbum(status=ExternalStatus.OK, album=album)
 
     async def cross(
         self, connection: AsyncConnection, *, user_id: UUID, fetched: FetchedExternal

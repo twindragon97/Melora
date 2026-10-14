@@ -145,28 +145,50 @@ async def search_local_tracks(
     if not rows:
         return []
 
-    track_ids = [row.track_id for row in rows]
+    projections = await load_track_projections(
+        connection, user_id=user_id, track_ids=[row.track_id for row in rows]
+    )
+    return [
+        LocalTrackHit(
+            track_id=row.track_id,
+            similarity=float(row.similarity),
+            availability=projections[row.track_id].availability,
+            audio=projections[row.track_id].audio,
+        )
+        for row in rows
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class TrackProjection:
+    """Disponibilidad y audio de una pista **para quien mira** (sin puntuación)."""
+
+    availability: RowAvailability
+    audio: PlayableAsset | None
+
+
+async def load_track_projections(
+    connection: AsyncConnection, *, user_id: UUID, track_ids: list[UUID]
+) -> dict[UUID, TrackProjection]:
+    """La proyección de cada pista; también la usa la página externa de álbum (S21)."""
     availability_by_track = await load_track_availability(connection, track_ids)
     playable_by_track = await load_playable_assets(connection, track_ids)
     own_states = await find_own_active_job_states(
         connection, user_id=user_id, track_ids=track_ids
     )
-
-    return [
-        LocalTrackHit(
-            track_id=row.track_id,
-            similarity=float(row.similarity),
+    return {
+        track_id: TrackProjection(
             availability=derive_row_availability(
                 RowAvailabilityInputs(
                     shared_availability=availability_by_track.get(
-                        row.track_id, TrackAvailability.METADATA_ONLY
+                        track_id, TrackAvailability.METADATA_ONLY
                     ),
                     has_own_pending_pick=False,
-                    own_active_job_phase=own_job_phase(own_states.get(row.track_id)),
+                    own_active_job_phase=own_job_phase(own_states.get(track_id)),
                     own_last_attempt_failed=False,
                 )
             ),
-            audio=playable_by_track.get(row.track_id),
+            audio=playable_by_track.get(track_id),
         )
-        for row in rows
-    ]
+        for track_id in track_ids
+    }

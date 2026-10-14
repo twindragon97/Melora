@@ -1,0 +1,274 @@
+"""`routes/external_pages.py` (M7 S21), sin base ni red.
+
+Se comprueba la composición HTTP con dobles: validación del `browse_id` en la
+ruta, degradación a 200 sin 404, cupo compartido con la búsqueda, orden del
+proveedor con las dos clases intercaladas y que no hay conexión prestada
+mientras se espera al proveedor. Las consultas SQL reales son la integración (T10).
+"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.catalog.availability import TrackAvailability
+from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.external_search import (
+    ExternalSearchService,
+    ExternalSearchSettings,
+)
+from melora.interfaces.http.external_track_filter import (
+    ALLOWED_VIDEO_TYPES,
+    CatalogTrackMatch,
+    SplitTracks,
+)
+from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
+from melora.interfaces.http.local_track_search import TrackProjection
+from melora.interfaces.http.routes import external_pages as pages_module
+from melora.interfaces.http.routes.external_pages import build_external_pages_router
+from melora.interfaces.http.track_row import RowAvailability
+from melora.providers.catalog import AlbumDetail, ArtistRef, CandidateTrack
+from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
+
+_SESSION = AuthenticatedSession(
+    user_id=uuid.uuid4(), session_id=uuid.uuid4(), role="listener", remember_device=False
+)
+_BROWSE_ID = "MPREb_abc123"
+_ATV = "MUSIC_VIDEO_TYPE_ATV"
+_CATALOG_TRACK_ID = uuid.uuid4()
+
+
+class _CountingEngine:
+    def __init__(self) -> None:
+        self.open_now = 0
+        self.opened = 0
+
+    @asynccontextmanager
+    async def connect(self):  # type: ignore[no-untyped-def]
+        self.open_now += 1
+        self.opened += 1
+        try:
+            yield object()
+        finally:
+            self.open_now -= 1
+
+
+class _PermissionStore:
+    async def load(self, user_id: UUID, role: object) -> EffectivePermissions:
+        return EffectivePermissions(permissions=frozenset({Permission.DOWNLOADS_REQUEST}), version=1)
+
+
+class _Provider:
+    def __init__(self, engine: _CountingEngine, album: AlbumDetail | None = None) -> None:
+        self._engine = engine
+        self.album = album
+        self.error: Exception | None = None
+        self.calls: list[str] = []
+        self.open_during_calls: list[int] = []
+
+    async def get_album(self, browse_id: str) -> AlbumDetail | None:
+        self.calls.append(browse_id)
+        self.open_during_calls.append(self._engine.open_now)
+        if self.error is not None:
+            raise self.error
+        return self.album
+
+
+def _album(*tracks: CandidateTrack) -> AlbumDetail:
+    return AlbumDetail(
+        browse_id=_BROWSE_ID,
+        title="Back in Black",
+        artists=(ArtistRef("AC/DC"), ArtistRef("Otro")),
+        year=1980,
+        tracks=tracks,
+    )
+
+
+def _track(video_id: str, video_type: str | None = _ATV) -> CandidateTrack:
+    return CandidateTrack(video_id, f"t-{video_id}", video_type=video_type)
+
+
+@pytest.fixture
+def engine() -> _CountingEngine:
+    return _CountingEngine()
+
+
+@pytest.fixture(autouse=True)
+def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> None:
+    """`aaaaaaaaaaa` es del catálogo; el resto, externo. Respeta la lista de permitidos."""
+
+    async def fake_split(connection: object, *, user_id: UUID, candidates: object):  # type: ignore[no-untyped-def]
+        from melora.interfaces.http.external_track_filter import _external_row
+
+        allowed = [c for c in candidates if c.video_type in ALLOWED_VIDEO_TYPES]  # type: ignore[attr-defined]
+        return SplitTracks(
+            catalog=tuple(
+                CatalogTrackMatch(_CATALOG_TRACK_ID, c.video_id)
+                for c in allowed
+                if c.video_id == "aaaaaaaaaaa"
+            ),
+            external=tuple(_external_row(c) for c in allowed if c.video_id != "aaaaaaaaaaa"),
+        )
+
+    async def fake_metadata(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {
+            track_id: LocalTrackMetadata(
+                track_id=track_id,
+                title="Thunderstruck",
+                duration_ms=292_000,
+                variant={},
+                variant_key="vk",
+                album_id=None,
+                album_title=None,
+                artists=(),
+                shared_availability=TrackAvailability.AVAILABLE,
+            )
+            for track_id in track_ids
+        }
+
+    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
+
+    monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
+    monkeypatch.setattr(pages_module, "load_local_track_metadata", fake_metadata)
+    monkeypatch.setattr(pages_module, "load_track_projections", fake_projections)
+
+
+def _client(
+    engine: _CountingEngine, provider: _Provider, *, rate_limit: int = 60
+) -> httpx.AsyncClient:
+    service = ExternalSearchService(
+        provider,  # type: ignore[arg-type]
+        ExternalSearchSettings(rate_limit_per_minute=rate_limit),
+    )
+    app = FastAPI()
+    app.include_router(
+        build_external_pages_router(engine, _PermissionStore(), service)  # type: ignore[arg-type]
+    )
+    app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    ["UCabcdefghijklmnopqrstuv", "MPREb_", "MPREb_a b", "MPREb_" + "a" * 33, "MPREb_ab%0A", "xMPREb_ab"],
+)
+async def test_browse_id_fuera_de_formato_es_422_sin_proveedor_ni_cupo(
+    engine: _CountingEngine, browse_id: str
+) -> None:
+    provider = _Provider(engine, _album())
+    async with _client(engine, provider, rate_limit=1) as client:
+        response = await client.get(f"/api/v1/external/albums/{browse_id}")
+        assert response.status_code == 422
+        # El cupo de 1 sigue intacto: la petición válida siguiente pasa.
+        ok = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert provider.calls == [_BROWSE_ID]
+    assert ok.json()["external"]["status"] == "ok"
+
+
+async def test_album_con_pistas_mezcladas_conserva_el_orden_del_proveedor(
+    engine: _CountingEngine,
+) -> None:
+    provider = _Provider(
+        engine,
+        _album(
+            _track("bbbbbbbbbbb"),
+            _track("aaaaaaaaaaa"),
+            _track("ccccccccccc"),
+            _track("ugcugcugcug", video_type="MUSIC_VIDEO_TYPE_UGC"),
+            _track("bbbbbbbbbbb"),
+        ),
+    )
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["album"] == {
+        "browse_id": _BROWSE_ID,
+        "title": "Back in Black",
+        "artists": ["AC/DC", "Otro"],
+        "year": 1980,
+    }
+    assert body["external"] == {"status": "ok"}
+    kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
+    assert kinds == [(False, "bbbbbbbbbbb"), (True, None), (False, "ccccccccccc")]
+    assert body["tracks"][1]["track_id"] == str(_CATALOG_TRACK_ID)
+
+
+@pytest.mark.parametrize(
+    "error", [UpstreamChanged("x"), UpstreamUnavailable("x")], ids=["roto", "caido"]
+)
+async def test_proveedor_roto_es_200_unavailable_con_cuerpo_vacio(
+    engine: _CountingEngine, error: Exception
+) -> None:
+    provider = _Provider(engine)
+    provider.error = error
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == {"album": None, "tracks": [], "external": {"status": "unavailable"}}
+
+
+async def test_album_inexistente_none_es_200_unavailable(engine: _CountingEngine) -> None:
+    async with _client(engine, _Provider(engine, None)) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == {"album": None, "tracks": [], "external": {"status": "unavailable"}}
+
+
+async def test_limite_del_proveedor_es_200_rate_limited(engine: _CountingEngine) -> None:
+    provider = _Provider(engine)
+    provider.error = RateLimited("429")
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert response.json()["external"] == {"status": "rate_limited"}
+
+
+async def test_limite_por_usuario_lleno_es_200_rate_limited_sin_llamar_al_proveedor(
+    engine: _CountingEngine,
+) -> None:
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+    async with _client(engine, provider, rate_limit=1) as client:
+        first = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        second = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert first.json()["external"]["status"] == "ok"
+    assert second.status_code == 200
+    assert second.json() == {"album": None, "tracks": [], "external": {"status": "rate_limited"}}
+    assert len(provider.calls) == 1
+
+
+async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
+    engine: _CountingEngine,
+) -> None:
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert provider.open_during_calls == [0]
+    assert engine.opened == 1
+    assert engine.open_now == 0
+
+
+async def test_degradado_no_abre_ninguna_conexion(engine: _CountingEngine) -> None:
+    async with _client(engine, _Provider(engine, None)) as client:
+        await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert engine.opened == 0

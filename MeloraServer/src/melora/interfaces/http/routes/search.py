@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.availability import PlayableAsset
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -60,6 +61,7 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
+    RowAvailability,
     available_actions,
     track_list_item_body,
     track_object_body,
@@ -77,7 +79,7 @@ LOCAL_RESULTS_WITH_CHIP = MAX_LOCAL_TRACK_LIMIT
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 
-def _request_id(request: Request) -> str | None:
+def request_id_of(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
@@ -91,7 +93,7 @@ def _invalid_query_response(request_id: str | None) -> JSONResponse:
     )
 
 
-def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+def database_unavailable_response(request_id: str | None) -> JSONResponse:
     response = problem_response(
         status_code=503,
         title="Servicio no disponible",
@@ -129,6 +131,42 @@ def _local_album_body(album: LocalAlbumHit) -> dict[str, object]:
     }
 
 
+def local_track_row(
+    track: LocalTrackMetadata,
+    *,
+    availability: RowAvailability,
+    audio: PlayableAsset | None,
+    permissions: frozenset[Permission],
+    item_id: str,
+    position: int,
+) -> dict[str, object]:
+    """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
+    row = track_list_item_body(
+        # No es el `track_id`: ADR-0011 §10.1 (ver `routes/catalog.py`).
+        item_id=item_id,
+        position=position,
+        track=track_object_body(
+            track_id=track.track_id,
+            title=track.title,
+            artists=track.artists,
+            album_id=track.album_id,
+            album_title=track.album_title,
+            duration_ms=track.duration_ms,
+            variant=track.variant,
+            variant_key=track.variant_key,
+            shared_availability=track.shared_availability,
+        ),
+        row_availability=availability,
+        playable_asset=audio,
+        actions=available_actions(
+            availability, permissions=permissions, served_actions=SERVED_ACTIONS
+        ),
+    )
+    # §3.1: «con `track_id`».
+    row["track_id"] = str(track.track_id)
+    return row
+
+
 def _local_track_rows(
     hits: list[LocalTrackHit],
     metadata: dict[UUID, LocalTrackMetadata],
@@ -140,30 +178,16 @@ def _local_track_rows(
         if track is None:
             continue
         position = len(rows) + 1
-        row = track_list_item_body(
-            # No es el `track_id`: ADR-0011 §10.1 (ver `routes/catalog.py`).
-            item_id=f"search-{position}",
-            position=position,
-            track=track_object_body(
-                track_id=track.track_id,
-                title=track.title,
-                artists=track.artists,
-                album_id=track.album_id,
-                album_title=track.album_title,
-                duration_ms=track.duration_ms,
-                variant=track.variant,
-                variant_key=track.variant_key,
-                shared_availability=track.shared_availability,
-            ),
-            row_availability=hit.availability,
-            playable_asset=hit.audio,
-            actions=available_actions(
-                hit.availability, permissions=permissions, served_actions=SERVED_ACTIONS
-            ),
+        rows.append(
+            local_track_row(
+                track,
+                availability=hit.availability,
+                audio=hit.audio,
+                permissions=permissions,
+                item_id=f"search-{position}",
+                position=position,
+            )
         )
-        # §3.1: «con `track_id`».
-        row["track_id"] = str(track.track_id)
-        rows.append(row)
     return rows
 
 
@@ -237,7 +261,7 @@ def build_search_router(
         search_type: Annotated[SearchType, Query(alias="type")] = SearchType.ALL,
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
-        request_id = _request_id(request)
+        request_id = request_id_of(request)
         query = q.strip()
         if not 1 <= len(query) <= MAX_QUERY_LENGTH:
             return _invalid_query_response(request_id)
@@ -267,7 +291,7 @@ def build_search_router(
                 )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("search: base de datos no disponible (request_id=%s)", request_id)
-            return _database_unavailable_response(request_id)
+            return database_unavailable_response(request_id)
 
         permissions: frozenset[Permission] = frozenset()
         if track_metadata:
@@ -287,7 +311,7 @@ def build_search_router(
                     "search: base de datos no disponible al leer permisos (request_id=%s)",
                     request_id,
                 )
-                return _database_unavailable_response(request_id)
+                return database_unavailable_response(request_id)
             permissions = effective.permissions
 
         external_bodies = _external_bodies(external)
