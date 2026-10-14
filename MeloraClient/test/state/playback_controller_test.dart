@@ -1455,5 +1455,88 @@ void main() {
       expect(state().playbackState, PlaybackState.error);
       expect(state().currentTrackId, 'chain-track-5');
     });
+
+    // Hallazgo medio de la revisión de M18 ("parada falsa"): el vigía de
+    // `RealAudioPlayback` puede avisar de un fallo a mitad de una pista que
+    // llevaba minutos sonando real (dos ticks de `audioWatchdogInterval`
+    // estancados), y eso no debe gastar el mismo presupuesto que un fichero
+    // corrupto que nunca llega a sonar.
+    test('un fallo que llega después de sonar de verdad no cuenta para el '
+        'tope: tres estancamientos repartidos entre reproducción real no '
+        'paran la cadena', () {
+      setUpChainQueue(4);
+
+      // Cada fallo simula el vigía avisando tras un estancamiento a mitad
+      // de pista -- la pista en curso sí llegó a sonar el mínimo exigido
+      // (D-139) antes de estancarse.
+      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.failPlayback(); // avanza a chain-track-1, sin gastar tope
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-1');
+
+      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.failPlayback(); // avanza a chain-track-2, sigue sin gastar
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-2');
+
+      // Si estos tres hubieran contado como "consecutivos sin sonar", este
+      // sería el 3/3 y pararía en error.
+      fakeRealAudio.hasPlayedLongEnough = true;
+      fakeRealAudio.failPlayback();
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-3');
+    });
+
+    // Segunda cara del mismo hallazgo: `playTrack` es la entrada de todo
+    // play explícito del usuario (tocar una fila, los botones de
+    // siguiente/anterior), y antes no tocaba el contador. Si el usuario
+    // abandona a mano una pista que sí sonó de verdad (sin esperar a que
+    // termine ni a que falle), el contador debe reponerse igual que si
+    // hubiera terminado -- si no, un fallo posterior hereda un presupuesto
+    // que no le corresponde.
+    test('abandonar a mano una pista real que ya sonó de verdad repone el '
+        'contador: un fallo posterior no hereda un presupuesto ya gastado', () {
+      // Cinco pistas: dos fallos consumen el índice hasta la 2, y todavía
+      // queda a dónde encadenar tras el fallo de la pista elegida a mano,
+      // para no confundir "se repuso el presupuesto" con "se acabó la cola".
+      setUpChainQueue(5);
+
+      fakeRealAudio.failPlayback(); // 1/3 sin sonar: avanza a chain-track-1
+      expect(state().currentTrackId, 'chain-track-1');
+      fakeRealAudio.failPlayback(); // 2/3 sin sonar: avanza a chain-track-2
+      expect(state().currentTrackId, 'chain-track-2');
+
+      // El usuario escucha chain-track-2 casi entera (sí sonó de verdad) y
+      // elige otra pista a mano, sin esperar a que termine ni a que falle.
+      const Track manualPick = Track(
+        id: 'manual-pick',
+        title: 'Manual Pick',
+        artistId: 'artist-manual',
+        artistName: 'Artist Manual',
+        albumId: 'album-manual',
+        albumName: 'Album Manual',
+        duration: Duration(minutes: 3),
+        artworkId: 'manual-pick',
+        isLiked: false,
+        trackNumber: 1,
+        isExplicit: false,
+        variantKey: 'lossless',
+        assetId: 'asset-manual-pick',
+      );
+      fakeRealAudio.hasPlayedLongEnough = true;
+      controller().playTrack(manualPick.id, track: manualPick);
+      // El nuevo intento todavía no ha sonado nada -- lo fija la prueba
+      // directamente, igual que [setUpChainQueue] hace con la primera
+      // pista, sin pasar por el `play()` real.
+      fakeRealAudio.loadTrack(manualPick.assetId!);
+      fakeRealAudio.hasPlayedLongEnough = false;
+
+      // Si el contador no se hubiera repuesto al abandonar chain-track-2,
+      // este sería el fallo 3/3 heredado y pararía en error en vez de
+      // encadenar a chain-track-3.
+      fakeRealAudio.failPlayback();
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-3');
+    });
   });
 }

@@ -425,20 +425,35 @@ class RealAudioPlayback {
     }
     _generation++;
     _watchdogScheduled = false;
-    if (!_hasPlayedLongEnough()) {
+    if (!hasPlayedLongEnough) {
       _notifyPlaybackFailed();
       return;
     }
     _onTrackEnded();
   }
 
-  /// Si el intento en curso lleva sonando (según el reloj de pared, ver
-  /// [minimumRealPlaybackDuration]) al menos el mínimo exigido para que un
-  /// final del motor se trate como legítimo. `false` si [play] nunca llegó a
-  /// emitir `play()` para este intento -- no debería poder pasar (el motor
-  /// no señala un final sin que antes se le pidiera sonar), pero es la
-  /// lectura más segura ante un valor que no se fijó.
-  bool _hasPlayedLongEnough() {
+  /// Si el intento en curso (o el que acaba de fallar/abandonarse, ver
+  /// abajo) lleva sonando al menos [minimumRealPlaybackDuration] según el
+  /// reloj de pared. `false` si [play] nunca llegó a emitir `play()` para
+  /// este intento -- no debería poder pasar cuando lo consulta
+  /// [_handleEngineTrackEnded] (el motor no señala un final sin que antes se
+  /// le pidiera sonar), pero es la lectura más segura ante un valor que no
+  /// se fijó.
+  ///
+  /// Público (M18 revisión, hallazgo "parada falsa"): no solo lo consulta
+  /// [_handleEngineTrackEnded] para decidir si un final de motor es
+  /// legítimo. `PlaybackController` también lo pregunta -- en vez de
+  /// deducirlo por su cuenta -- en dos sitios: al reaccionar a
+  /// `setOnPlaybackFailed` (un fallo que llega tras haber sonado de verdad,
+  /// como el estancamiento del vigía a mitad de pista, no debe contar como
+  /// "consecutivo") y en `playTrack` al abandonar una pista real que
+  /// todavía estaba cargada (elegir otra pista a mano tras escuchar la
+  /// actual casi entera tampoco debe dejar un fallo futuro gastando un
+  /// presupuesto que no le corresponde). No se fija a `false` al terminar o
+  /// fallar -- sigue reflejando el último intento hasta que [play] arranque
+  /// uno nuevo -- porque quien lo consulta siempre lo hace sobre el tramo
+  /// que acaba de dejar de sonar, nunca sobre uno ya reemplazado.
+  bool get hasPlayedLongEnough {
     final DateTime? startedAt = _playbackStartedAt;
     if (startedAt == null) {
       return false;

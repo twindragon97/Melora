@@ -103,10 +103,26 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// motor se puso a sonar igual cuando la carga terminó".
   bool isAudiblyPlaying = false;
 
+  /// Lo que [hasPlayedLongEnough] devuelve. En el motor de verdad esto sale
+  /// de un reloj de pared comparado contra `minimumRealPlaybackDuration`
+  /// (D-139); el doble no modela tiempo real -- la prueba fija este campo
+  /// directamente antes de [failPlayback] o antes de llamar a [play] con
+  /// otra pista, según qué tramo quiera simular que sí sonó de verdad.
+  /// Por defecto `false`: un doble recién creado no ha hecho sonar nada,
+  /// igual que `RealAudioPlayback` antes de su primer `play()`.
+  @override
+  bool hasPlayedLongEnough = false;
+
   @override
   Future<void> play({required String baseUrl, required String assetId}) async {
     calls.add('play:$assetId');
     _loadedAssetId = assetId;
+    // Igual que `RealAudioPlayback.play()`, que fija `_playbackStartedAt =
+    // null` al principio de cada intento (D-139): un intento recién
+    // arrancado no ha sonado lo suficiente todavía. La prueba que quiera
+    // simular que sí llegó a sonar fija [hasPlayedLongEnough] en `true`
+    // después de este punto, no antes.
+    hasPlayedLongEnough = false;
     final Completer<void>? gate = playGate;
     if (gate != null) {
       await gate.future;

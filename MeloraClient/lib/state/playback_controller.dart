@@ -280,6 +280,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// que se para de encadenar y se avisa, un reintento manual posterior
   /// (`togglePlayPause` en `error`) merece su propio presupuesto, no
   /// arrancar ya en el tope.
+  ///
+  /// También se repone, sin esperar a un final legítimo, en cualquier punto
+  /// donde se compruebe que el tramo que se deja atrás sí llegó a sonar de
+  /// verdad (`RealAudioPlayback.hasPlayedLongEnough`, M18 revisión, hallazgo
+  /// "parada falsa"): dentro de [_handleRealPlaybackFailed], si el fallo
+  /// llegó después de haber sonado (el estancamiento del vigía a mitad de
+  /// pista, tras minutos de audio real, no es un "fallo sin sonar"); y
+  /// dentro de [playTrack], si se abandona a mano una pista real que ya
+  /// había sonado lo suficiente antes de que el usuario eligiera otra. Sin
+  /// esto, estancamientos o abandonos repartidos a lo largo de toda una
+  /// sesión -- con minutos de música real entre medias -- agotaban el mismo
+  /// presupuesto que un fichero corrupto que nunca llega a sonar, y paraban
+  /// la reproducción sin que hubiera un bucle real que acotar.
   int _consecutiveRealPlaybackFailures = 0;
 
   @override
@@ -340,6 +353,20 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (_everTouchedRealAudio &&
         _realAudioPlayback.loadedAssetId != null &&
         _realAudioPlayback.loadedAssetId != newAssetId) {
+      // Se abandona a mano una pista real sin esperar a su final (D-139:
+      // `hasPlayedLongEnough` es lo mismo que decide si un final de motor es
+      // legítimo) -- si de verdad sonó lo suficiente, cuenta igual que un
+      // final legítimo para el presupuesto de fallos consecutivos. Sin
+      // esto, elegir otra pista a mano tras escuchar la actual casi entera
+      // dejaba el próximo fallo gastando un presupuesto viejo que no le
+      // correspondía (M18 revisión, segunda cara del hallazgo "parada
+      // falsa"). Se pregunta antes de `stop()`, no después, aunque `stop()`
+      // no toque `_playbackStartedAt` -- preguntar primero deja la lectura
+      // atada al tramo que de verdad se abandona, sin depender de qué
+      // detalle interno de `stop()` sobreviva mañana.
+      if (_realAudioPlayback.hasPlayedLongEnough) {
+        _consecutiveRealPlaybackFailures = 0;
+      }
       unawaited(_realAudioPlayback.stop());
     }
 
@@ -479,6 +506,18 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// (un fallo del motor) necesitan resultados distintos en ese caso --
   /// pausar en pantalla o marcar error, respectivamente -- y compartir solo
   /// esta mitad evita duplicar el cálculo del índice en los dos sitios.
+  ///
+  /// La promesa de "sin tocar nada" es exacta en los dos primeros `return
+  /// false` (cola vacía; última pista sin `wrapAtEnd`), los únicos que hoy
+  /// pueden ocurrir: `newIndex` sale de este mismo método, siempre dentro de
+  /// `[0, trackIds.length)`, así que `queue.jumpTo(newIndex)` -- cuya
+  /// validación interna de rango es la que haría fallar `nowPlayingTrackId`
+  /// -- nunca deja `nowPlayingTrackId` en `null` para un `newIndex` que este
+  /// método mismo calculó. El tercer `return false`, tras `jumpTo`, es
+  /// defensivo contra ese caso hoy inalcanzable (no una regresión: el orden
+  /// ya era este antes del refactor) -- si alguna vez `QueueController`
+  /// deja de garantizar esa relación, sí tocaría cola antes de devolver
+  /// `false`.
   bool _tryAdvanceQueueIndex({required bool wrapAtEnd}) {
     final QueueController queue = ref.read(queueControllerProvider.notifier);
     final QueueState queueState = ref.read(queueControllerProvider);
@@ -852,6 +891,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// avanza a la siguiente de la cola igual que si no hubiera repetición de
   /// una sola pista activa. Repetir-una indefinidamente sigue intacto para
   /// una pista que sí suena: ese camino nunca pasa por aquí.
+  ///
+  /// No cada fallo cuenta contra el tope (M18 revisión, hallazgo "parada
+  /// falsa"): se pregunta a `RealAudioPlayback.hasPlayedLongEnough` --antes
+  /// de pararlo con `stop()`, que no toca esa lectura pero mantiene la
+  /// pregunta pegada al tramo que falló, no a un detalle interno que podría
+  /// cambiar-- si el tramo que acaba de fallar había sonado de verdad. El
+  /// vigía de estancamiento (`real_audio_playback.dart`, `audioWatchdogInterval`)
+  /// puede avisar de un fallo a mitad de una pista que llevaba minutos
+  /// sonando real; eso no es un "fallo sin sonar" y no debe gastar el mismo
+  /// presupuesto que un fichero corrupto que nunca llega a sonar. Si sonó lo
+  /// suficiente, el contador se repone a cero en vez de incrementarse --
+  /// antes de mirar el tope, para que ese reinicio decida si hay presupuesto
+  /// y no al revés.
   void _handleRealPlaybackFailed() {
     if (!ref.mounted) {
       return;
@@ -862,8 +914,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     _generation++;
+    final bool hadPlayedLongEnough = _realAudioPlayback.hasPlayedLongEnough;
     unawaited(_realAudioPlayback.stop());
-    _consecutiveRealPlaybackFailures++;
+    if (hadPlayedLongEnough) {
+      _consecutiveRealPlaybackFailures = 0;
+    } else {
+      _consecutiveRealPlaybackFailures++;
+    }
     final bool underCap =
         _consecutiveRealPlaybackFailures < maxConsecutiveRealPlaybackFailures;
     if (underCap &&

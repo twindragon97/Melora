@@ -113,6 +113,16 @@ corrigió el diagnóstico:
   intenta.** Un **contador de fallos consecutivos con tope**, que se reinicia
   cuando algo suena bien.
 
+  **Y «suena bien» no es «llega al final»** — eso lo cazó la revisión del
+  2026-10-14, y la primera versión lo tenía mal. Los fallos también llegan **a
+  mitad de pista**: el vigía avisa tras ~10 s de posición congelada. Con el
+  reinicio atado sólo al final limpio, **tres cortes de red repartidos por una
+  sesión paraban la música** aunque entre ellos hubieran sonado diez minutos —
+  una **parada falsa**, peor que el bucle que el contador arregla. Arreglado en
+  el commit siguiente: se repone cuando el intento **había sonado de verdad**,
+  venga el fallo de donde venga, y también al **abandonar a mano** una pista que
+  ya sonaba.
+
 **Implementado así** en el commit `fa794c6`: al fallar una pista se **avanza a
 la siguiente** —como hacen las apps de streaming con algo que no se puede
 reproducir— hasta un tope de **3**, y entonces se para en `error`. Pulsar play
