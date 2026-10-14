@@ -128,7 +128,7 @@ la siguiente** hasta un tope de **3**, y entonces se para en `error`. Pulsar
 play reintenta. Se justificó como *«como hacen las apps de streaming con algo
 que no se puede reproducir»*, y **eso no se sostiene**: la investigación de
 D-140 no encontró ninguna fuente que lo respalde. **Revertido por D-140**
-(2026-10-15): al fallar, el reproductor se queda en la pista y la reintenta.
+(2026-10-14): al fallar, el reproductor se queda en la pista y la reintenta.
 
 **Y una decisión que no copia la fuente a ciegas:** se descartó atar el tope al
 **tamaño de la cola**, que es lo que sugiere el patrón, porque una cola de
@@ -701,7 +701,7 @@ buffer y su cache.
    en el mismo orden; los 32 MiB de Windows **no son un límite de tiempo** y por
    eso se comporta distinto.
 2. **Abortar la petición al cambiar de pista, que Spotify hace explícitamente:
-   Melora ya lo hace.** Medido el 2026-10-15 en el emulador Android contando
+   Melora ya lo hace.** Medido el 2026-10-14 en el emulador Android contando
    las conexiones TCP al servidor (`ss -tn dst 10.0.2.2`): con *Hells Bells*
    sonando había **una** conexión de audio (puerto local 56864, con ~1,3 MB
    esperando en el búfer porque ExoPlayer frena al llenar sus 50 s); tras

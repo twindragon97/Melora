@@ -3107,7 +3107,7 @@ cadena **muere al cerrar sesión** por dos cierres independientes: `stop()` corr
 antes de invalidar, y una petición ya en vuelo no puede llegar a sonar porque al
 volver comprueba la generación.
 
-### D-140 · Al fallar una pista, el reproductor se queda en ella y no salta (2026-10-15, decidida)
+### D-140 · Al fallar una pista, el reproductor se queda en ella y no salta (2026-10-14, decidida)
 
 **Decisión del owner**, tomada con la investigación de
 `docs/discovery/failed-track-playback-ux.md` delante. Eran dos preguntas

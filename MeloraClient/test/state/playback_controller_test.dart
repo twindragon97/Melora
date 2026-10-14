@@ -1583,7 +1583,7 @@ void main() {
 
       // Con el contador repuesto, el presupuesto es completo: hacen falta
       // tres fallos para llegar a error. Heredando el 2/3 gastado, el
-      // segundo ya pararía.
+      // primero ya llevaría el contador a 3/3 y pararía.
       fakeRealAudio.failPlayback(); // 1/3 fresco
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'manual-pick');
@@ -1620,6 +1620,23 @@ void main() {
       expect(
         fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
         <String>['play:asset-chain-0', 'play:asset-chain-0'],
+      );
+    });
+
+    // Hueco de cobertura de la revisión de D-140: ningún test ejercitaba un
+    // fallo con repetir-todo, así que reintroducir un avance con vuelta a la
+    // cola solo para `all` habría pasado en verde.
+    test('con RepeatMode.all, un fallo reintenta la misma pista en vez de '
+        'avanzar a la siguiente', () {
+      setUpChainQueue(5, repeat: RepeatMode.all);
+
+      fakeRealAudio.failPlayback(); // 1/3: reintenta chain-track-0
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:asset-chain-0'],
       );
     });
 

@@ -62,20 +62,19 @@ enum PlayRequestOutcome {
 /// aquí).
 const Duration playbackTickInterval = Duration(seconds: 1);
 
-/// Tope de fallos consecutivos del motor antes de parar de encadenar y
-/// avisar (investigación del owner, 2026-10-13, `look-at-spotify-first.md`):
-/// ExoPlayer no ofrece avance automático al fallar, y el patrón que el
-/// sector usa para acotarlo es un contador de fallos consecutivos con tope,
-/// no juzgar la primera pista que falla como si ya fuera el fallo
+/// Tope de reintentos de la misma pista tras fallos consecutivos del motor,
+/// antes de parar y avisar (investigación del owner, 2026-10-13,
+/// `look-at-spotify-first.md`; D-140): el patrón que el sector usa para
+/// acotar un bucle de fallos es un contador de fallos consecutivos con
+/// tope, no juzgar la primera vez que falla como si ya fuera el fallo
 /// definitivo -- eso fue el intento rechazado por el owner (un umbral de
 /// 1 segundo de reproducción, que además atacaba el síntoma equivocado).
 ///
-/// El patrón del sector sugiere ligar el tope al tamaño de la cola, pero
-/// aquí no se adopta: una cola de cientos de pistas todas corruptas (el
-/// caso que este contador existe para acotar) tardaría cientos de intentos
-/// en pararse, a ritmo de red -- exactamente el bucle que se quiere evitar,
-/// solo que más largo. Un número fijo pequeño acota el daño sin importar
-/// cuántas pistas haya detrás.
+/// El patrón del sector sugiere ligar el tope a un tamaño grande, pero aquí
+/// no se adopta: una pista que no carga nunca (fichero corrupto, ticket
+/// siempre denegado) se reintentaría indefinidamente, a ritmo de red --
+/// exactamente el bucle que se quiere evitar. Un número fijo pequeño acota
+/// el daño.
 ///
 /// Es criterio, no medición: tres intentos. Uno solo no distinguiría un
 /// corte de red pasajero (ya cubierto aparte por el reintento del vigía en
@@ -277,7 +276,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   ///
   /// Se repone a cero en [_handleTrackEnded] -- "algo sonó bien" -- y
   /// también al llegar al tope (ver [_handleRealPlaybackFailed]): una vez
-  /// que se para de encadenar y se avisa, un reintento manual posterior
+  /// que se agotan los reintentos y se avisa, un reintento manual posterior
   /// (`togglePlayPause` en `error`) merece su propio presupuesto, no
   /// arrancar ya en el tope.
   ///
@@ -880,14 +879,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// `hasLoadedTrack == true` y `togglePlayPause`/`seek` creerían que hay
   /// algo real que pausar, reanudar o reposicionar.
   ///
-  /// Investigación del owner, 2026-10-13 (`look-at-spotify-first.md`): no
-  /// cada fallo para la cadena en seco -- mientras
-  /// [_consecutiveRealPlaybackFailures] siga por debajo del tope, se avanza
-  /// a la siguiente pista de la cola (si la hay) igual que un final
-  /// legítimo, en vez de quedarse en la primera que falla. Solo al llegar
-  /// al tope, o si no hay nada a lo que avanzar, el estado pasa a `error`.
-  ///
-  /// D-140 (owner, 2026-10-15): al fallar una pista el reproductor se queda
+  /// D-140 (owner, 2026-10-14; antes de D-140 un fallo avanzaba a la
+  /// siguiente pista de la cola): al fallar una pista el reproductor se queda
   /// en ella y la reintenta con [_retryCurrentTrack], en **todos** los modos
   /// de repetición, no salta a la siguiente. Spotify no tiene política para
   /// esto (se ahorra el caso con `is_playable`/*relinking*, que Melora aún no
