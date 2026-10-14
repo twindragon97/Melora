@@ -15,8 +15,9 @@ respuesta es 200 con lo local.
 
 **Privacidad.** Ningún registro lleva `q`, ni siquiera en los errores.
 
-**Una conexión.** Local y externa comparten la misma conexión, en serie: S13
-la usa para cruzar los resultados del proveedor con el catálogo.
+**Conexiones (§4.3 punto 8).** Una para lo local, que se cierra antes de esperar
+al proveedor; la espera externa va sin conexión; y solo si hay pistas externas
+que cruzar con el catálogo, otra corta. Así la espera no retiene el pool.
 """
 
 from __future__ import annotations
@@ -250,8 +251,19 @@ def build_search_router(
                 track_metadata = await load_local_track_metadata(
                     connection, [hit.track_id for hit in track_hits]
                 )
-                external = await external_search.search(
-                    connection, user_id=session.user_id, query=query, search_type=search_type
+            # Sin conexión: esperar al proveedor puede tardar hasta el cupo del
+            # executor y no debe retener una del pool.
+            fetched = await external_search.fetch(
+                user_id=session.user_id, query=query, search_type=search_type
+            )
+            if fetched.needs_crossing:
+                async with engine.connect() as connection:
+                    external = await external_search.cross(
+                        connection, user_id=session.user_id, fetched=fetched
+                    )
+            else:
+                external = ExternalSearchResult(
+                    status=fetched.status, artists=fetched.artists, albums=fetched.albums
                 )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("search: base de datos no disponible (request_id=%s)", request_id)

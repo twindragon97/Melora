@@ -4,6 +4,10 @@
 y un `type`, llama al proveedor **solo para los tipos pedidos** y devuelve las
 filas externas más el `external.status`. Sin endpoint: lo monta S14.
 
+**Dos pasos (§4.3 punto 8).** `fetch` espera al proveedor y no recibe conexión;
+`cross` cruza las pistas con el catálogo y sí la recibe. Así la ruta no retiene
+una conexión del pool durante los hasta 5 s de espera al proveedor.
+
 **Un fallo nunca sale como excepción.** S14 responde 200 con lo local pase lo
 que pase, así que aquí se traduce todo `ProviderError`:
 
@@ -92,6 +96,23 @@ class ExternalSearchResult:
     albums: tuple[AlbumRef, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class FetchedExternal:
+    """Lo que dijo el proveedor, aún sin cruzar con el catálogo.
+
+    Con `status` distinto de `ok` todo lo demás va vacío.
+    """
+
+    status: ExternalStatus
+    candidates: tuple[CandidateTrack, ...] = ()
+    artists: tuple[ExternalArtistRef, ...] = ()
+    albums: tuple[AlbumRef, ...] = ()
+
+    @property
+    def needs_crossing(self) -> bool:
+        return self.status is ExternalStatus.OK and bool(self.candidates)
+
+
 class _Failure(StrEnum):
     UNAVAILABLE = "unavailable"
     RATE_LIMITED = "rate_limited"
@@ -122,17 +143,17 @@ class ExternalSearchService:
             limit_per_minute=self._settings.rate_limit_per_minute
         )
 
-    async def search(
-        self,
-        connection: AsyncConnection,
-        *,
-        user_id: UUID,
-        query: str,
-        search_type: SearchType,
-    ) -> ExternalSearchResult:
+    async def fetch(
+        self, *, user_id: UUID, query: str, search_type: SearchType
+    ) -> FetchedExternal:
+        """Primer paso, **sin conexión**: limitador, proveedor y traducción de fallos.
+
+        Puede tardar hasta el cupo del executor (ADR-0020 §6.1); por eso no
+        recibe conexión: el llamador no debe tener ninguna prestada mientras espera.
+        """
         allowed, _retry_after = self._limiter.hit(str(user_id))
         if not allowed:
-            return ExternalSearchResult(status=ExternalStatus.RATE_LIMITED)
+            return FetchedExternal(status=ExternalStatus.RATE_LIMITED)
 
         limit = self._settings.results_per_type
         wants_all = search_type is SearchType.ALL
@@ -158,20 +179,33 @@ class ExternalSearchService:
                 if _Failure.UNAVAILABLE in failures
                 else ExternalStatus.RATE_LIMITED
             )
-            return ExternalSearchResult(status=worst)
+            return FetchedExternal(status=worst)
 
+        return FetchedExternal(
+            status=ExternalStatus.OK,
+            candidates=songs or (),  # type: ignore[arg-type]  # sin fallos: tupla o None
+            artists=artists or (),  # type: ignore[arg-type]
+            albums=albums or (),  # type: ignore[arg-type]
+        )
+
+    async def cross(
+        self, connection: AsyncConnection, *, user_id: UUID, fetched: FetchedExternal
+    ) -> ExternalSearchResult:
+        """Segundo paso, con una conexión corta: cruza las pistas con el catálogo."""
+        if fetched.status is not ExternalStatus.OK:
+            return ExternalSearchResult(status=fetched.status)
         return ExternalSearchResult(
             status=ExternalStatus.OK,
-            tracks=await self._external_tracks(connection, user_id, songs),
-            artists=artists or (),
-            albums=albums or (),
+            tracks=await self._external_tracks(connection, user_id, fetched.candidates),
+            artists=fetched.artists,
+            albums=fetched.albums,
         )
 
     async def _external_tracks(
         self,
         connection: AsyncConnection,
         user_id: UUID,
-        candidates: tuple[CandidateTrack, ...] | _Failure | None,
+        candidates: tuple[CandidateTrack, ...],
     ) -> tuple[ExternalTrackRow, ...]:
         if not candidates:
             return ()

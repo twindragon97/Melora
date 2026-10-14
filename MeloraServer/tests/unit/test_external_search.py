@@ -64,11 +64,11 @@ def _service(provider: _Provider, limit: int = 60) -> ExternalSearchService:
 
 
 async def _search(service: ExternalSearchService, user=_USER, search_type=SearchType.ALL):  # type: ignore[no-untyped-def]
-    return await service.search(
+    fetched = await service.fetch(user_id=user, query=_SECRET_QUERY, search_type=search_type)
+    return await service.cross(
         _Connection(),  # type: ignore[arg-type]
         user_id=user,
-        query=_SECRET_QUERY,
-        search_type=search_type,
+        fetched=fetched,
     )
 
 
@@ -191,3 +191,16 @@ def test_los_ajustes_se_leen_del_entorno_con_defecto_60(monkeypatch: pytest.Monk
 
     monkeypatch.setenv("MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE", "7")
     assert load_external_search_settings().rate_limit_per_minute == 7
+
+
+async def test_fetch_no_recibe_conexion_y_cross_con_fallo_no_la_toca() -> None:
+    provider = _Provider(errors={"tracks": UpstreamUnavailable("caído")})
+    service = _service(provider)
+
+    fetched = await service.fetch(user_id=_USER, query=_SECRET_QUERY, search_type=SearchType.ALL)
+
+    assert fetched.status is ExternalStatus.UNAVAILABLE
+    assert fetched.needs_crossing is False
+    result = await service.cross(object(), user_id=_USER, fetched=fetched)  # type: ignore[arg-type]
+    assert result.status is ExternalStatus.UNAVAILABLE
+    assert result.tracks == () and result.artists == () and result.albums == ()

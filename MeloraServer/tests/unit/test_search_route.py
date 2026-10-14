@@ -26,19 +26,22 @@ from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http import external_search as external_search_module
 from melora.interfaces.http.external_search import (
     ExternalSearchResult,
+    ExternalSearchService,
+    FetchedExternal,
     ExternalStatus,
     SearchType,
 )
-from melora.interfaces.http.external_track_filter import ExternalTrackRow
+from melora.interfaces.http.external_track_filter import ExternalTrackRow, SplitTracks
 from melora.interfaces.http.local_catalog_search import LocalAlbumHit, LocalArtistHit
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import LocalTrackHit
 from melora.interfaces.http.routes import search as search_module
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.track_row import RowAvailability
-from melora.providers.catalog import AlbumRef, ExternalArtistRef
+from melora.providers.catalog import AlbumRef, CandidateTrack, ExternalArtistRef
 
 _USER_ID = uuid.uuid4()
 _SESSION = AuthenticatedSession(
@@ -68,11 +71,23 @@ class _FakeExternalSearch:
         default_factory=lambda: ExternalSearchResult(status=ExternalStatus.OK)
     )
     calls: list[SearchType] = field(default_factory=list)
+    # Los dobles no cruzan nada: solo importa si hay algo que cruzar (segunda conexión).
+    candidates: tuple[CandidateTrack, ...] = (CandidateTrack("aaaaaaaaaaa", "t"),)
 
-    async def search(
-        self, connection: object, *, user_id: UUID, query: str, search_type: SearchType
-    ) -> ExternalSearchResult:
+    async def fetch(
+        self, *, user_id: UUID, query: str, search_type: SearchType
+    ) -> FetchedExternal:
         self.calls.append(search_type)
+        return FetchedExternal(
+            status=self.result.status,
+            candidates=self.candidates,
+            artists=self.result.artists,
+            albums=self.result.albums,
+        )
+
+    async def cross(
+        self, connection: object, *, user_id: UUID, fetched: FetchedExternal
+    ) -> ExternalSearchResult:
         return self.result
 
 
@@ -286,3 +301,76 @@ async def test_la_consulta_no_se_escribe_en_los_registros(
 
     melora_logs = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("melora"))
     assert _SECRET_QUERY not in melora_logs
+
+
+class _CountingEngine:
+    """Cuenta las conexiones abiertas en cada instante y cuántas se abrieron."""
+
+    def __init__(self) -> None:
+        self.open_now = 0
+        self.opened = 0
+
+    @asynccontextmanager
+    async def connect(self):  # type: ignore[no-untyped-def]
+        self.open_now += 1
+        self.opened += 1
+        try:
+            yield object()
+        finally:
+            self.open_now -= 1
+
+
+class _ProviderThatChecksThePool:
+    """Al ser llamado anota cuántas conexiones hay prestadas (debe ser 0)."""
+
+    def __init__(self, engine: _CountingEngine) -> None:
+        self._engine = engine
+        self.open_during_calls: list[int] = []
+
+    async def search_tracks(self, query: str, *, limit: int, kind: object = None):  # type: ignore[no-untyped-def]
+        self.open_during_calls.append(self._engine.open_now)
+        return (CandidateTrack("aaaaaaaaaaa", "t", video_type="MUSIC_VIDEO_TYPE_ATV"),)
+
+    async def search_artists(self, query: str, *, limit: int):  # type: ignore[no-untyped-def]
+        self.open_during_calls.append(self._engine.open_now)
+        return (ExternalArtistRef("UC1", "Artista"),)
+
+    async def search_albums(self, query: str, *, limit: int):  # type: ignore[no-untyped-def]
+        self.open_during_calls.append(self._engine.open_now)
+        return ()
+
+
+def _client_with_engine(engine: _CountingEngine, provider: object) -> httpx.AsyncClient:
+    app = FastAPI()
+    service = ExternalSearchService(provider)  # type: ignore[arg-type]
+    app.include_router(build_search_router(engine, _FakePermissionStore(), service))  # type: ignore[arg-type]
+    app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+@pytest.mark.parametrize("search_type", ["all", "songs", "artists", "albums"])
+async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch, search_type: str
+) -> None:
+    engine = _CountingEngine()
+    provider = _ProviderThatChecksThePool(engine)
+    open_during_cross: list[int] = []
+
+    async def fake_split(connection: object, *, user_id: UUID, candidates: object):  # type: ignore[no-untyped-def]
+        open_during_cross.append(engine.open_now)
+        return SplitTracks(catalog=(), external=())
+
+    monkeypatch.setattr(external_search_module, "split_external_tracks", fake_split)
+
+    async with _client_with_engine(engine, provider) as client:
+        response = await client.get("/api/v1/search", params={"q": "ac", "type": search_type})
+
+    assert response.status_code == 200
+    assert provider.open_during_calls, "el proveedor debía ser llamado"
+    assert provider.open_during_calls == [0] * len(provider.open_during_calls)
+    assert engine.open_now == 0
+    needs_cross = search_type in ("all", "songs")
+    # Una conexión para lo local y, solo si hay pistas externas que cruzar, otra corta.
+    assert engine.opened == (2 if needs_cross else 1)
+    assert open_during_cross == ([1] if needs_cross else [])

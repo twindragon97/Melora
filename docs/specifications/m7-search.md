@@ -606,9 +606,11 @@ identidad confirmada por `track_recording.video_id` (S15).
    mientras S13 espera al proveedor (hasta los 5 s del cupo, ADR-0020 §6.1)
    para cruzar después con `split_external_tracks`. Con búsqueda al teclear y
    varios usuarios agota el pool, y el límite de 60/min no acota la
-   concurrencia. **Arreglo estructural pendiente, antes de la revisión**:
+   concurrencia. **Arreglado el 2026-10-14**:
    partir S13 en «traer» (sin conexión) y «cruzar» (con conexión), y que S14
-   abra la conexión dos veces.
+   abra la conexión dos veces (la segunda solo si hay pistas que cruzar). Lo
+   prueba `test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor`, vista
+   en rojo con el código anterior.
 9. **La imagen de Docker no recoge commits:** toda prueba del owner que dependa
    de piezas S exige reconstruir `api` y `worker` antes.
 
