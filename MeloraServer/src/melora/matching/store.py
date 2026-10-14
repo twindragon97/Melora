@@ -18,6 +18,7 @@ import json
 import uuid
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.matching.models import (
@@ -28,6 +29,36 @@ from melora.matching.models import (
     ResolutionState,
     ScoredCandidate,
 )
+from melora.platform.errors import MeloraError
+
+#: El índice único de `0020`: un `video_id` pertenece a una sola pista.
+_VIDEO_UNIQUE_INDEX = "ux_track_recording_video"
+
+
+class VideoIdTakenByOtherTrackError(MeloraError):
+    """Ese `video_id` ya es de otra pista (ADR-0020 §4.1.1).
+
+    Tras este error la transacción de quien llama **está abortada** en
+    PostgreSQL: cada llamador decide cómo salir. No lleva la pista que lo tiene
+    porque el error de la base no la trae y leerla costaría otra consulta.
+    """
+
+    def __init__(self, video_id: str) -> None:
+        super().__init__(f"El video_id {video_id} ya es de otra pista.")
+        self.video_id = video_id
+
+
+def violated_constraint(exc: IntegrityError) -> str | None:
+    """El nombre de la restricción que rechazó la escritura, si lo hay.
+
+    El error estructurado lo trae asyncpg, y `exc.orig` es el envoltorio DBAPI
+    que el dialecto pone encima: el de verdad está en su `__cause__`. Se busca
+    ahí y no en el texto del mensaje porque `constraint_name` es un campo del
+    protocolo de PostgreSQL y el mensaje es prosa traducible.
+    """
+    original = getattr(exc, "orig", None)
+    asyncpg_error = getattr(original, "__cause__", None) or original
+    return getattr(asyncpg_error, "constraint_name", None)
 
 _INSERT_RESOLUTION = text(
     "INSERT INTO match_resolution "
@@ -226,29 +257,38 @@ async def record_confirmed_match(
     escritura rechazada por precedencia no es un error -- es que ya había algo
     mejor -- pero sí es algo distinto de haber afirmado una identidad, y la
     auditoría no debe decir que se afirmó algo que no se afirmó.
+
+    Lanza `VideoIdTakenByOtherTrackError` si el `video_id` ya es de otra pista
+    (y solo por ese índice; cualquier otra violación sale tal cual). No abre
+    ningún savepoint: la transacción de quien llama queda abortada.
     """
-    result = await connection.execute(
-        text(
-            "INSERT INTO track_recording "
-            "(id, track_id, video_id, confidence, resolution_id) "
-            "VALUES (:id, :track_id, :video_id, :confidence, :resolution_id) "
-            "ON CONFLICT (track_id) DO UPDATE SET "
-            "  video_id = EXCLUDED.video_id, "
-            "  confidence = EXCLUDED.confidence, "
-            "  resolution_id = EXCLUDED.resolution_id, "
-            "  last_verified_at = now() "
-            "WHERE confidence_rank(EXCLUDED.confidence) "
-            "      >= confidence_rank(track_recording.confidence) "
-            "RETURNING id"
-        ),
-        {
-            "id": uuid.uuid4(),
-            "track_id": track_id,
-            "video_id": video_id,
-            "confidence": confidence,
-            "resolution_id": resolution_id,
-        },
-    )
+    try:
+        result = await connection.execute(
+            text(
+                "INSERT INTO track_recording "
+                "(id, track_id, video_id, confidence, resolution_id) "
+                "VALUES (:id, :track_id, :video_id, :confidence, :resolution_id) "
+                "ON CONFLICT (track_id) DO UPDATE SET "
+                "  video_id = EXCLUDED.video_id, "
+                "  confidence = EXCLUDED.confidence, "
+                "  resolution_id = EXCLUDED.resolution_id, "
+                "  last_verified_at = now() "
+                "WHERE confidence_rank(EXCLUDED.confidence) "
+                "      >= confidence_rank(track_recording.confidence) "
+                "RETURNING id"
+            ),
+            {
+                "id": uuid.uuid4(),
+                "track_id": track_id,
+                "video_id": video_id,
+                "confidence": confidence,
+                "resolution_id": resolution_id,
+            },
+        )
+    except IntegrityError as exc:
+        if violated_constraint(exc) != _VIDEO_UNIQUE_INDEX:
+            raise
+        raise VideoIdTakenByOtherTrackError(video_id) from exc
     return result.scalar_one_or_none() is not None
 
 

@@ -89,17 +89,6 @@ _AUTO_CONFIDENCE = "matched_auto"
 _PENDING_INDEX = "uq_match_resolution_pending_per_track"
 
 
-def _violated_constraint(exc: IntegrityError) -> str | None:
-    """El nombre de la restricción que rechazó la escritura, si lo hay.
-
-    El error estructurado lo trae asyncpg, y `exc.orig` es el envoltorio DBAPI
-    que el dialecto pone encima: el de verdad está en su `__cause__`. Se busca
-    ahí y no en el texto del mensaje porque `constraint_name` es un campo del
-    protocolo de PostgreSQL y el mensaje es prosa traducible.
-    """
-    original = getattr(exc, "orig", None)
-    asyncpg_error = getattr(original, "__cause__", None) or original
-    return getattr(asyncpg_error, "constraint_name", None)
 
 #: Condicionado al estado pendiente, no solo al identificador: dos dispositivos
 #: con la misma hoja abierta pueden elegir a la vez, y el segundo `UPDATE` tiene
@@ -335,7 +324,7 @@ class ResolutionService:
             # no está disponible»` con un `logger.info` que decía «carrera»:
             # el tipo de error que se diagnostica durante horas en el sitio
             # equivocado.
-            if _violated_constraint(exc) != _PENDING_INDEX:
+            if store.violated_constraint(exc) != _PENDING_INDEX:
                 logger.exception(
                     "matching.request: violación de integridad inesperada para la "
                     "pista %s",

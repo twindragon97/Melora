@@ -960,3 +960,53 @@ async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_
     assert plain["breakdown"] is None
     assert plain["band"] is None
     assert plain["rank"] is None
+
+
+# --- el choque con ux_track_recording_video (ADR-0020 §4.1.1) ----------------
+
+
+async def _confirm(settings: Settings, track_id: uuid.UUID, video_id: str) -> bool:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            return await store.record_confirmed_match(
+                connection, track_id=track_id, video_id=video_id,
+                confidence="matched_auto",
+            )
+    finally:
+        await engine.dispose()
+
+
+async def test_confirmar_el_video_de_otra_pista_es_un_error_de_dominio(
+    test_db_env: Settings,
+) -> None:
+    primera = await _a_track(test_db_env)
+    segunda = await _a_track(test_db_env)
+    await _confirm(test_db_env, primera, "aaaaaaaaaaa")
+
+    with pytest.raises(store.VideoIdTakenByOtherTrackError) as excinfo:
+        await _confirm(test_db_env, segunda, "aaaaaaaaaaa")
+
+    assert excinfo.value.video_id == "aaaaaaaaaaa"
+    filas = await _rows(test_db_env, "SELECT track_id FROM track_recording")
+    assert [fila["track_id"] for fila in filas] == [primera]
+
+
+async def test_confirmar_el_mismo_video_para_la_misma_pista_no_es_error(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _a_track(test_db_env)
+    assert await _confirm(test_db_env, track_id, "aaaaaaaaaaa") is True
+    assert await _confirm(test_db_env, track_id, "aaaaaaaaaaa") is True
+
+
+async def test_otra_violacion_de_integridad_sale_tal_cual(
+    test_db_env: Settings,
+) -> None:
+    """Una pista que no existe viola la FK de `track_id`, no el índice del vídeo."""
+    with pytest.raises(IntegrityError) as excinfo:
+        await _confirm(test_db_env, uuid.uuid4(), "aaaaaaaaaaa")
+
+    assert not isinstance(excinfo.value, store.VideoIdTakenByOtherTrackError)
+    assert store.violated_constraint(excinfo.value) != "ux_track_recording_video"
+    assert excinfo.value.orig.sqlstate == "23503"
