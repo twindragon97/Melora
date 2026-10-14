@@ -117,14 +117,14 @@ propio milestone.
   navegan. Resultados con cada pulsación, con una **espera breve invisible y
   configurable** en el cliente por debajo, y límite de ritmo por usuario en el
   servidor.
-- **Chips como Spotify** (D-145): **«All»** con un resultado destacado y
-  secciones por tipo; **Songs**, **Artists** y **Albums** acotan a un tipo. Los
+- **Chips como Spotify** (D-145): **«All»** con secciones por tipo, **sin
+  resultado destacado** (D-159, fiel al prototipo); **Songs**, **Artists** y **Albums** acotan a un tipo. Los
   tres tipos en M7, lo que exige `search_artists` en el proveedor y **dos filas
   nuevas** (artista y álbum) dibujadas con los estilos que ya existen en la app,
   porque el HTML no las diseña.
-- **El destacado de «All» es el más relevante** (D-156), con la regla de §3.1:
-  similitud de trigramas con la normalización única, igual para locales y
-  externos. Con un chip no hay destacado.
+- **Sin resultado destacado en M7** (D-159): el prototipo no lo tiene y el
+  owner prefiere la fidelidad. La regla de D-156 queda escrita en §3.1 para
+  cuando se diseñe; **no se implementa**.
 - **«On your server»** (CAP-035): lo del catálogo compartido que coincide,
   buscado con `pg_trgm` (D-144), con la disponibilidad **proyectada por
   usuario** (D-08, D-83). Una pista sale aquí **solo si** es `AVAILABLE` o
@@ -277,7 +277,10 @@ GET /api/v1/search?q=<texto>&type=all|songs|artists|albums
 - **Artista externo:** `browse_id`, `name`. **Álbum externo:** `browse_id`,
   `title`, `artists` (lista de nombres), `year` (puede ser `null`). Tocarlos
   abre su página externa (D-155), con los contratos de §3.1.1.
-- `top_result`: `{ "kind": "track"|"artist"|"album", "item": <una de las
+- `top_result`: **siempre `null` en M7** (D-159: el prototipo no tiene
+  destacado). Se conserva en el contrato, que C3 ya parsea, para no cambiarlo
+  cuando se diseñe. La regla que se aplicará entonces, sin implementar ahora:
+  `{ "kind": "track"|"artist"|"album", "item": <una de las
   filas> }` o `null` si no hay ningún resultado (D-156). **Regla:**
   `similarity()` de trigramas entre el texto escrito y el nombre del candidato
   (título de pista, nombre de artista, título de álbum), con **la misma
@@ -367,8 +370,8 @@ de géneros lo fija S15 con la misma fila externa de pista.
 | **S12** | **Búsqueda local de artistas y álbumes**, con el predicado de S10 para artistas y el mismo orden por relevancia | S | S10, S11 | D-145, ADR-0020 §3.1.2, §3.4 |
 | **T1** | Integración de S10–S12: acentos y mayúsculas; `DOWNLOADING` ajeno ⇒ `NOT_AVAILABLE`; pista de RS ajena sin audio **no** sale en local; orden solo por relevancia; artista sin audio ni álbum oculto en Catalogue y en búsqueda; artista con su único asset en `downloading` oculto; artista solo invitado en un álbum **visible**; la página de un artista visible no lista una pista de RS ajena sin audio | T | S10–S12 | ADR-0020 «Validation» (P3; artistas) |
 | **S13** | **Búsqueda externa**: servicio sobre `search_tracks`, `search_albums` y `search_artists` que traduce a filas externas; filas externas sin `track_id`; límite de ritmo por usuario con números en ajustes; no reintenta `UpstreamChanged`; un fallo degrada solo lo externo. **El filtro de pistas es una función única**: para una lista de candidatos del proveedor, quita los `videoType` no permitidos (D-153) y separa los que tienen pista del servidor con identidad confirmada (`track_recording.video_id`) que es `AVAILABLE` o tiene relación propia viva —devueltos como fila del catálogo— del resto —fila externa— (no «todo lo que tiene `track_recording`»). La búsqueda solo usa la parte externa; S15, S21 y S22 usan las dos. Artistas y álbumes externos **sin deduplicar** contra los locales (D-157) | S | S8 | D-149, D-150, D-153, D-157, ADR-0020 §3.2, §3.3, D-146 (lado servidor) |
-| **S14** | **Endpoint `GET /api/v1/search`** según §3.1: compone S11–S13, aplica `type`, valida `q`, 200 con `external.status` si lo externo falla. **`top_result` con la regla de §3.1** (D-156): similitud de trigramas con la normalización única de S11, **una sola implementación** para candidatos locales y externos; desempate local, luego artista, álbum, pista, luego orden del bloque; `null` sin resultados y con `type` distinto de `all` | S | S12, S13 | D-145, D-156, §3.1 |
-| **T2** | Integración de S13–S14 con proveedor doble (sin red): dedupe entre secciones (D-149) y pista ajena sin audio como externa sin `track_id` (D-150); degradación; ritmo; aislamiento por usuario; los cuatro valores de `type`. **Destacado** (D-156): escribir el nombre exacto de un artista da ese artista; con un empate de similitud gana lo local; con acentos y mayúsculas distintas el local y el externo puntúan igual; `null` sin resultados y con cualquier chip. **Sin dedupe** (D-157): un artista local y uno externo con el mismo nombre salen los dos | T | S14 | ADR-0020 §3.2, §3.3, D-156, D-157 |
+| **S14** | **Endpoint `GET /api/v1/search`** según §3.1: compone S11–S13, aplica `type`, valida `q`, 200 con `external.status` si lo externo falla. **`top_result` siempre `null`** (D-159); la regla de D-156 **no** se implementa | S | S12, S13 | D-145, D-159, §3.1 |
+| **T2** | Integración de S13–S14 con proveedor doble (sin red): dedupe entre secciones (D-149) y pista ajena sin audio como externa sin `track_id` (D-150); degradación; ritmo; aislamiento por usuario; los cuatro valores de `type`. `top_result` es `null` siempre (D-159). **Sin dedupe** (D-157): un artista local y uno externo con el mismo nombre salen los dos | T | S14 | ADR-0020 §3.2, §3.3, D-157, D-159 |
 | **S20** | **Proveedor: `get_artist` y la forma de `get_album` para §3.1.1**. `get_artist(browse_id)` nuevo, con la traducción desconfiada y los topes de §4.3: nombre; canciones top como `CandidateTrack` con `video_type` y `available`; `albums` y `singles` como `AlbumRef` (browse_id, título, nombres de artista, año); `related` como artistas externos (browse_id, nombre); `monthly_listeners` como texto o `None` (D-52); sin miniaturas (D-143). **Validación de `browse_id` en el método, sin E/S**: `[A-Za-z0-9_-]`, prefijo `UC` para artistas y `MPREb_` para álbumes, y el tope de longitud fijado con el formato medido; hoy `get_album` solo valida `^[A-Za-z0-9_-]{1,64}$` sin prefijo (`youtube_music.py:101`, `:212`) y responde con `UpstreamChanged`. Si endurecer `get_album` cambia lo que recibe el resolvedor de M11, se mide antes y las pruebas de M11 quedan **sin cambios**. **Mide y deja escrito** qué devuelve ytmusicapi ante un `browse_id` inexistente (excepción, `None` o forma rota), que es lo que decide 404 frente a `unavailable` en S21 y S22 | S | — | D-155, §3.1.1, §4.3 |
 | **S21** | **Endpoint `GET /api/v1/external/albums/{browse_id}`** según §3.1.1: validación del `browse_id` **en la ruta** (formato, prefijo `MPREb_`, tope de S20) con **422 sin llamar al proveedor**, antes de que el `UpstreamChanged` del proveedor la convierta en `unavailable`; el **mismo limitador por usuario** de S13 y el cupo del proveedor; `tracks` por la función de filtro de S13, en el orden del proveedor; `album.artists` como lista de nombres (hoy `AlbumDetail.artists` son `ArtistRef`); inexistente ⇒ 404 o `unavailable` según lo medido en S20; proveedor caído o forma rota ⇒ 200 con `unavailable` y cuerpo vacío; **solo lectura**: ninguna escritura en el catálogo ni en la auditoría; texto plano | S | S13, S20 | D-155, D-149, D-150, D-153, §3.1.1 |
 | **S22** | **Endpoint `GET /api/v1/external/artists/{browse_id}`** según §3.1.1: lo mismo que S21 con prefijo `UC`; `top_tracks` por la función de filtro de S13; `albums`, `singles` y `related` como filas externas; `monthly_listeners` texto o `null` | S | S21 | D-155, D-52, §3.1.1 |
@@ -388,8 +391,8 @@ de géneros lo fija S15 con la misma fila externa de pista.
 | **C1** | **Filas nuevas de artista y de álbum**, móvil y escritorio, con los estilos que ya existen (placeholder de D-143, texto plano), **con acción de abrir**: las del catálogo abren las páginas de M6; las externas llevan su `browse_id` y abren su página externa, cuya navegación conectan C10 y C11. Solo widgets, sin datos reales | C | — | D-145, D-143, D-155 |
 | **C2** | **Casillas de Browse**: solo Rock, Metal y Classics; desaparecen Live, Acoustic y Your mix. Sin acción todavía (la pone C7) | C | — | D-151 (2) |
 | **C3** | **Repositorio y controlador de búsqueda** contra el contrato de §3.1 (con doble mientras no exista S14): consulta al teclear con **espera configurable**, cancelación de la consulta anterior, estado del chip, `external.status` | C | — (contrato §3.1) | D-146, D-145 |
-| **C4** | **`search_screen.dart` (móvil)** pinta desde C3: «All» con secciones por tipo y **el destacado de `top_result`** (D-156) —pista, artista o álbum—, que no se pinta si es `null`; chips que acotan, sin destacado; las dos secciones, con un artista o álbum que puede salir en las dos (D-157); estados vacío, cargando y externa no disponible | C | C1, C3 | D-145, D-149, D-150, D-156, D-157 |
-| **C5** | **`desktop_search_screen.dart` (escritorio)**: lo mismo que C4 en la shell de escritorio, destacado incluido | C | C4 | D-145, D-156 |
+| **C4** | **`search_screen.dart` (móvil)** pinta desde C3: «All» con secciones por tipo, **sin destacado** (D-159, fiel al prototipo); chips que acotan; las dos secciones, con un artista o álbum que puede salir en las dos (D-157); estados vacío, cargando y externa no disponible | C | C1, C3 | D-145, D-149, D-150, D-157, D-159 |
+| **C5** | **`desktop_search_screen.dart` (escritorio)**: lo mismo que C4 en la shell de escritorio | C | C4 | D-145, D-159 |
 | **C10** | **Página de álbum externa**: `album_screen.dart` con una **segunda fuente**, `GET /api/v1/external/albums/{browse_id}` (repositorio contra el contrato de §3.1.1, con doble mientras no exista S21); título, artistas y año; `tracks` con la fila del catálogo (reproducible) o **la misma fila externa de pista** de C4, que es la que recibe el Download de C6; **sin** seguir, reproducir todo ni aleatorio; sin artwork; estados vacío, cargando, `unavailable`, `rate_limited` y 404. Conecta la navegación del álbum externo de C1. **Regresión**: la página de álbum del catálogo de M6 sigue igual, con sus pruebas sin cambios y vistas en verde antes y después | C | C5 (contrato §3.1.1) | D-155, D-143, §3.1.1 |
 | **C11** | **Página de artista externa**: `artist_screen.dart` y las secciones de `artist_sections.dart` (`DiscographySection`, `SimilarArtistsSection`, que reciben objetos y `routeFor`) con una **segunda fuente**, `GET /api/v1/external/artists/{browse_id}` (con doble mientras no exista S22); nombre; oyentes mensuales **solo si vienen** (D-52); `top_tracks` como en C10; `albums` en la discografía, que abren C10; `related` en artistas similares, que abren otra página externa de artista; **sin** el botón de seguir —hoy ligado a `artist.id`, que un artista externo no tiene—, reproducir todo ni aleatorio; sin artwork; los mismos estados que C10. Conecta la navegación del artista externo de C1 y del destacado de C4/C5. **Regresión**: la página de artista del catálogo de M6 sigue igual, con sus pruebas sin cambios y vistas en verde antes y después | C | C10 (contrato §3.1.1) | D-155, D-52, D-143, §3.1.1 |
 | **C6** | **Download en «Not on your server yet»** contra `POST /api/v1/me/downloads/search-result`: mapea **cada código estable** de S18 (clic en vuelo, tope diario, vídeo no oficial, sin duración, proveedor) a su mensaje propio y **no** a `network`; tras el clic, la fila sigue el estado de la solicitud propia; al tener audio pasa a «On your server». La fila externa es **una sola**, así que el Download llega también a las páginas de C10 y C11 | C | C5, **S18** (códigos) | D-142, D-153, D-154, ADR-0020 §6, D-155 punto 6 |
@@ -449,7 +452,7 @@ Y las condiciones de D-155 a D-157 y de §3.1.1:
 | Oyentes mensuales opcionales (D-52) | S20 (texto o `None`), S22, C11 | — |
 | Sin seguir, reproducir todo ni aleatorio en las páginas externas (D-155 punto 3) | C10, C11 | — |
 | Download desde las páginas externas: el mismo clic de ADR-0020, sin materializar el álbum (D-155 punto 6) | C6 (la fila externa única); el servidor no cambia | — |
-| Destacado de «All» (D-156): misma normalización, misma escala para locales y externos, desempate | S14 (regla), S11 (normalización); prueba en T2; C4, C5 (pintado) | — |
+| Sin destacado en M7 (D-159): `top_result` siempre `null`, nada lo pinta | S14; prueba en T2; C4, C5 | — |
 | Sin dedupe de artistas y álbumes (D-157) | S13, S14; prueba en T2; C4 | — |
 | **Regresión de las páginas locales** al darles dos fuentes a `album_screen.dart`, `artist_screen.dart` y `artist_sections.dart` | C10 (álbum), C11 (artista y secciones): pruebas de las páginas de M6 sin cambios, verdes antes y después | — |
 
@@ -603,8 +606,7 @@ entera.
   en móvil y escritorio, con lo que ya está en su servidor separado de lo que
   no, y **una sola vez** cada canción con identidad confirmada.
 - «All», Songs, Artists y Albums se comportan como en Spotify: All mezcla
-  tipos con **el resultado más relevante destacado** (escribir el nombre de un
-  artista lo destaca a él, D-156), cada chip acota a uno; las filas de artista
+  tipos en secciones, sin destacado (D-159), cada chip acota a uno; las filas de artista
   y álbum nuevas siguen los estilos de la app. Un artista puede salir en las
   dos secciones (D-157).
 - Toca una de «On your server» y **suena**; toca Download en una de «Not on

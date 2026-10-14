@@ -3415,3 +3415,21 @@ filtros nuevos en M7.
 destacado de D-156 se calcula **con `similarity()` de Postgres también para
 los candidatos externos** (se pasan sus textos a la consulta), para que haya
 una sola implementación de la normalización y no una copia en Python.
+
+### D-159 · M7: sin resultado destacado en «All», fiel al prototipo (2026-10-14, decidida; deja en suspenso D-156)
+
+**Decisión del owner.** Con resultados y el chip «All», el prototipo de
+escritorio pinta **solo las dos listas** («On your server» y «Not on your
+server yet»), sin ningún «Top result» encima (`Melora App Desktop.dc.html`,
+`resultsLocal` y `resultsExternal`). Spotify sí lo tiene. Se le ofreció
+añadirlo como una fila bajo un título o como tarjeta grande, y eligió **ser
+fiel al prototipo**.
+
+En M7, `top_result` va **siempre a `null`** y nada lo pinta. El campo se
+queda en el contrato (el cliente ya lo lee) y la regla de D-156 queda escrita
+en `m7-search.md` §3.1 para cuando se diseñe, **sin implementarse**.
+
+Nota del malentendido, para no repetirlo: el owner entendió «All» como el
+**chip** (que ya existe); la pregunta era por el **resultado destacado**, otra
+cosa. Al preguntar por algo que no está en el diseño, decir dónde iría y qué
+pinta Spotify ahí antes de dar las opciones.
