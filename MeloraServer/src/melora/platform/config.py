@@ -1246,3 +1246,23 @@ def load_external_search_settings() -> "ExternalSearchSettings":
             minimum=1,
         ),
     )
+
+
+# --- Tope del cuerpo de las peticiones (M7, hallazgo H3) ----------------------
+MAX_REQUEST_BODY_BYTES_ENV = f"{_ENV_PREFIX}MAX_REQUEST_BODY_BYTES"
+
+
+def load_max_request_body_bytes() -> int:
+    """Tope en bytes del cuerpo de cualquier petición; por encima, `413`.
+
+    El defecto (64 KiB) deja mucho margen a la mayor petición real, un
+    `POST /api/v1/media/tickets` de 50 referencias (unos 7 KB).
+    """
+    from melora.interfaces.http.request_body_limit import DEFAULT_MAX_REQUEST_BODY_BYTES
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        MAX_REQUEST_BODY_BYTES_ENV,
+        _optional(MAX_REQUEST_BODY_BYTES_ENV, str(DEFAULT_MAX_REQUEST_BODY_BYTES)),
+        minimum=1,
+    )

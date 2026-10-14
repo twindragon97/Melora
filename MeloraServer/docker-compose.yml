@@ -153,6 +153,8 @@ services:
       # tipo que se piden al proveedor. Vacío = el defecto del código.
       MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE: ${MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE:-}
       MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE: ${MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE:-}
+      # Tope del cuerpo de las peticiones en bytes (M7 H3). Vacío = 65536.
+      MELORA_MAX_REQUEST_BODY_BYTES: ${MELORA_MAX_REQUEST_BODY_BYTES:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

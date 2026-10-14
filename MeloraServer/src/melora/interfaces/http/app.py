@@ -85,7 +85,9 @@ from melora.platform.config import (
     load_acquisition_settings,
     load_external_search_settings,
     load_matching_settings,
+    load_max_request_body_bytes,
 )
+from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.providers.lazy import LazyCatalogProvider
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
@@ -489,6 +491,9 @@ def create_app(
             _REFRESH_RATE_LIMIT,
         ),
     )
+    # Por dentro de las cabeceras base (el 413 lleva `request_id`) y la más
+    # externa de las demás: rechaza antes de que nada lea el cuerpo.
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=load_max_request_body_bytes())
     app.add_middleware(ResponseHeadersMiddleware)
 
     assert_all_routes_declare_capability(app)
