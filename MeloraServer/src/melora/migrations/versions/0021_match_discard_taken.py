@@ -38,7 +38,17 @@ _OLD_REASONS = (
     "duration_out_of_range",
     "unavailable",
 )
-_NEW_REASONS = _OLD_REASONS + (_NEW_REASON,)
+# Tupla literal y con este nombre: `tests/architecture` la lee con
+# `ast.literal_eval` para comparar el CHECK vigente con `DiscardReason`.
+_DISCARD_REASONS = (
+    "no_video_id",
+    "negative_keyword",
+    "title_mismatch",
+    "artist_mismatch",
+    "duration_out_of_range",
+    "unavailable",
+    "taken_by_other_track",
+)
 
 _REASON_CHECK = "ck_match_candidate_discard_reason"
 _XOR_CHECK = "ck_match_candidate_scored_xor_discarded"
@@ -58,7 +68,7 @@ def _replace_checks(reasons: tuple[str, ...], scored_xor_condition: str) -> None
 
 def upgrade() -> None:
     _replace_checks(
-        _NEW_REASONS,
+        _DISCARD_REASONS,
         f"CASE WHEN discard_reason = '{_NEW_REASON}' THEN score IS NOT NULL "
         "ELSE (discard_reason IS NULL) <> (score IS NULL) END",
     )

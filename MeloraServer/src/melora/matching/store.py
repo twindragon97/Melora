@@ -108,6 +108,9 @@ async def save(
             _INSERT_CANDIDATE, _scored_params(resolution_id, scored, rank)
         )
 
+    # Los ocupados siguen a los supervivientes en el orden: `rank` es la
+    # posicion en la lista puntuada, y solo ellos la tienen entre los descartados.
+    next_rank = len(seen)
     for discarded in resolution.discarded:
         if discarded.candidate.video_id in seen:
             # Un mismo vídeo puede llegar por dos etapas y pasar en una y caer
@@ -115,8 +118,12 @@ async def save(
             # (expediente, vídeo), y lo informativo es que **sí** sirvió.
             continue
         seen.add(discarded.candidate.video_id)
+        rank = None
+        if discarded.scored is not None:
+            rank = next_rank
+            next_rank += 1
         await connection.execute(
-            _INSERT_CANDIDATE, _discarded_params(resolution_id, discarded)
+            _INSERT_CANDIDATE, _discarded_params(resolution_id, discarded, rank)
         )
 
     return resolution_id
@@ -148,9 +155,11 @@ def _scored_params(
 
 
 def _discarded_params(
-    resolution_id: uuid.UUID, discarded: DiscardedCandidate
+    resolution_id: uuid.UUID, discarded: DiscardedCandidate, rank: int | None
 ) -> dict[str, object]:
     candidate = discarded.candidate
+    scored = discarded.scored
+    # `rank` provisional de las ocupadas: S3 lo sustituira por su posicion real en `ranked`.
     return {
         "id": uuid.uuid4(),
         "resolution_id": resolution_id,
@@ -161,14 +170,14 @@ def _discarded_params(
         "duration_s": candidate.duration_s,
         "explicit": candidate.explicit,
         "video_type": candidate.video_type,
-        "score": None,
-        "breakdown": None,
-        "band": None,
+        "score": scored.score if scored else None,
+        "breakdown": _json(scored.breakdown.as_dict()) if scored else None,
+        "band": scored.band.value if scored else None,
         "stage": discarded.stage.value,
-        "degradations": None,
+        "degradations": _json(list(scored.degradations)) if scored else None,
         "discard_reason": discarded.reason.value,
         "discard_detail": discarded.detail,
-        "rank": None,
+        "rank": rank,
     }
 
 
@@ -316,8 +325,9 @@ _SELECT_RESOLUTION_SQL = text(
 )
 
 #: Los candidatos en el orden en que se decidió: primero los que sobrevivieron
-#: por `rank`, después los descartados. `rank` es `NULL` en los descartados, y
-#: `NULLS LAST` los manda al final sin tener que mirar `discard_reason`.
+#: por `rank`, después los descartados. `rank` es `NULL` en los seis motivos de
+#: filtro y está presente con `taken_by_other_track` (que conserva su
+#: puntuación): `NULLS LAST` manda al final solo a los primeros.
 _SELECT_CANDIDATES_SQL = text(
     "SELECT video_id, title, artists, album_title, duration_s, explicit, "
     "       video_type, score, breakdown, band, stage, degradations, "

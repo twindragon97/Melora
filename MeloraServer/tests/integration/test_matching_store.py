@@ -908,3 +908,55 @@ async def test_una_conjetura_si_actualiza_otra_conjetura(
         {"id": track_id},
     )
     assert filas == [{"video_id": "ddddddddddd"}]
+
+
+# --- taken_by_other_track conserva su puntuacion (ADR-0020 §4.1.2) -----------
+
+
+async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_ella(
+    test_db_env: Settings,
+) -> None:
+    taken = DiscardedCandidate(
+        candidate=_candidate("ocupado0001"),
+        reason=DiscardReason.TAKEN_BY_OTHER_TRACK,
+        stage=Stage.SEARCH,
+        scored=_scored("ocupado0001", band=Band.MEDIUM),
+    )
+    filtered = DiscardedCandidate(
+        candidate=_candidate("filtrado001"),
+        reason=DiscardReason.TITLE_MISMATCH,
+        stage=Stage.SEARCH,
+    )
+    resolution_id = await _save(
+        test_db_env,
+        Resolution(
+            state=ResolutionState.NEEDS_CHOICE,
+            alternatives=(_scored("bueno000001", band=Band.MEDIUM),),
+            discarded=(filtered, taken),
+            resolved_by_stage=None,
+        ),
+    )
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            dossier = await store.read_dossier(
+                connection, resolution_id, requested_by_user_id=None
+            )
+    finally:
+        await engine.dispose()
+
+    assert dossier is not None
+    by_video = {row["video_id"]: row for row in dossier["candidates"]}
+    busy = by_video["ocupado0001"]
+    assert busy["discard_reason"] == "taken_by_other_track"
+    assert busy["score"] == 90
+    assert busy["breakdown"]["total"] == 90
+    assert busy["band"] == "medium"
+    assert busy["rank"] == 1
+    plain = by_video["filtrado001"]
+    assert plain["discard_reason"] == "title_mismatch"
+    assert plain["score"] is None
+    assert plain["breakdown"] is None
+    assert plain["band"] is None
+    assert plain["rank"] is None

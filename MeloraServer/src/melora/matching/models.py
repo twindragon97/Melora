@@ -152,6 +152,9 @@ class DiscardReason(StrEnum):
     ARTIST_MISMATCH = "artist_mismatch"
     DURATION_OUT_OF_RANGE = "duration_out_of_range"
     UNAVAILABLE = "unavailable"
+    #: Superó los filtros y se puntuó, pero su vídeo ya estaba asociado a otra
+    #: pista (ADR-0020 §4.1.2). Única razón que conserva la puntuación.
+    TAKEN_BY_OTHER_TRACK = "taken_by_other_track"
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,12 +245,27 @@ class ScoredCandidate:
 
 @dataclass(frozen=True, slots=True)
 class DiscardedCandidate:
-    """Un candidato eliminado por un filtro duro, **conservado** con su motivo."""
+    """Un candidato eliminado, **conservado** con su motivo.
+
+    `scored` va si y solo si el motivo es `TAKEN_BY_OTHER_TRACK`: los descartados
+    por un filtro nunca se puntuaron, y el que estaba ocupado conserva la
+    puntuación para que la decisión sea reproducible (invariante 4).
+    """
 
     candidate: CandidateTrack
     reason: DiscardReason
     stage: Stage
     detail: str | None = None
+    scored: ScoredCandidate | None = None
+
+    def __post_init__(self) -> None:
+        keeps_score = self.reason is DiscardReason.TAKEN_BY_OTHER_TRACK
+        if keeps_score and self.scored is None:
+            raise ValueError("taken_by_other_track exige la puntuacion del candidato")
+        if not keeps_score and self.scored is not None:
+            raise ValueError(
+                f"{self.reason.value} no lleva puntuacion: solo taken_by_other_track"
+            )
 
 
 @dataclass(frozen=True, slots=True)
