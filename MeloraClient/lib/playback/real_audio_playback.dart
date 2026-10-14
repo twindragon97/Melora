@@ -308,6 +308,38 @@ class RealAudioPlayback {
   /// pendiente llegue a disparar duplicaría la cadena).
   bool _watchdogScheduled = false;
 
+  /// Generaciones que tienen una llamada a [_loadAndPlay] en vuelo ahora
+  /// mismo: [play] público y el reintento interno del vigía
+  /// ([_onWatchdogTick]) son las dos vías que la invocan, y las dos pueden
+  /// solaparse brevemente -- un `play()` nuevo puede arrancar mientras un
+  /// reintento de una generación ya obsoleta todavía no ha notado el cambio
+  /// (su primer `await` no ha vuelto).
+  ///
+  /// Conjunto de generaciones, no un contador de cualquiera (defecto
+  /// confirmado tras el arreglo de `resume`): un contador que solo cuenta
+  /// "cuántas cargas en vuelo hay" no distingue **de qué generación** son.
+  /// Cambiar de pista rápido dos veces dentro de la ventana de carga (A pide
+  /// ticket, B toma el relevo y termina de cargar y suena, pero el ticket de
+  /// A, ya obsoleta, sigue sin volver) dejaba el contador en 1 por culpa de
+  /// A mientras B ya terminó la suya -- y [resume] sobre B, la generación
+  /// vigente, leía "hay una carga en vuelo" y se quedaba en no-op, aunque la
+  /// carga real de B ya hubiera terminado. Guardar la generación, no solo
+  /// contar, es lo que deja a [_hasLoadInFlight] preguntar por la vigente en
+  /// vez de por cualquiera. Lo sube/baja [_loadAndPlay] con `try`/`finally`,
+  /// así que una excepción o un retorno temprano dentro nunca lo deja
+  /// desincronizado.
+  final Set<int> _generationsLoading = <int>{};
+
+  /// Si hay una carga (`ticket` + `load` + `seek` + emitir `play`) en vuelo
+  /// ahora mismo **para la generación vigente**. [resume] lo consulta para
+  /// no reemitir `play()` mientras [_loadAndPlay] todavía está en marcha
+  /// para la pista que de verdad suena ahora -- ver el docstring de [resume]
+  /// para la regresión que esto arregla, y el de [_generationsLoading] para
+  /// por qué mirar solo la vigente, y no cualquiera, importa: una carga
+  /// obsoleta de una generación ya abandonada no debe poder bloquear un
+  /// `resume()` sobre la pista que sí está sonando ahora.
+  bool get _hasLoadInFlight => _generationsLoading.contains(_generation);
+
   /// Si hay algo cargado desde el último [play] (y no se ha liberado):
   /// condición común de [pause], [resume] y [seek] para no tocar el motor
   /// cuando no hay nada que pausar, reanudar o reposicionar.
@@ -386,7 +418,16 @@ class RealAudioPlayback {
       _watchdogScheduled = false;
       return;
     }
-    _scheduleWatchdog(myGeneration);
+    // Misma guarda que ya tienen [resume] y [restartLoadedTrack] (revisión de
+    // hoy): defiende la invariante "como máximo una cadena de vigía viva por
+    // generación" en los tres sitios que programan, sin depender de que
+    // ningún otro camino sea inocuo mientras tanto. Hoy es redundante con la
+    // bandera de [_hasLoadInFlight] que hace a [resume] un no-op durante esta
+    // misma ventana, y se deja igual: si ese otro camino cambiara mañana, esta
+    // guarda sigue sola.
+    if (!_watchdogScheduled) {
+      _scheduleWatchdog(myGeneration);
+    }
   }
 
   /// Pausa la pista en marcha. No-op (no lanza, no toca el motor) si nunca
@@ -405,7 +446,19 @@ class RealAudioPlayback {
   }
 
   /// Reanuda la pista pausada. No-op si nunca se llamó a [play] o si ya se
-  /// liberó -- "reanudar sin haber cargado" no debe tocar el motor.
+  /// liberó -- "reanudar sin haber cargado" no debe tocar el motor. **También
+  /// no-op mientras haya una carga en vuelo** para la generación vigente (ver
+  /// [_hasLoadInFlight]) -- regresión confirmada de `00d6ae2`, cerrada hoy.
+  ///
+  /// **De la generación vigente, no de cualquiera** (precisión de hoy sobre
+  /// el arreglo de arriba): cambiar de pista rápido -- `play(A)` deja su
+  /// ticket en vuelo, `play(B)` toma el relevo y termina de cargar y suena --
+  /// y pausar/reanudar B dentro de la ventana en la que el ticket, ya
+  /// obsoleto, de A todavía no ha vuelto no debe quedarse en no-op: la carga
+  /// que sigue en vuelo es la de A, una generación que ya no es la que
+  /// suena. Ver el docstring de [_generationsLoading] para el defecto
+  /// concreto que un simple contador (en vez de un conjunto de generaciones)
+  /// dejaba pasar.
   ///
   /// A diferencia de [play], no pide un ticket nuevo ni recarga la fuente:
   /// el motor sigue teniendo la misma cargada, solo estaba en pausa. Si el
@@ -413,21 +466,65 @@ class RealAudioPlayback {
   /// reprogramarlo -- pero solo cuando no quede ya un tick en camino (ver
   /// [_watchdogScheduled]), para no duplicar la cadena.
   ///
+  /// **La regresión de `00d6ae2`.** Ese commit cambió esta función para
+  /// reemitir con [_emitPlay] en vez de esperar `_engine.play()` directamente
+  /// (motivo correcto, ver abajo), pero introdujo un hueco nuevo: [play]
+  /// público fija `_assetId` **síncronamente**, antes de pedir el ticket, así
+  /// que durante toda la ventana de carga [_hasLoadedTrack] ya vale `true` y
+  /// no protegía nada aquí. [_emitPlay] no bloquea, así que [resume] llamado
+  /// en esa ventana (pausar y volver a pulsar play mientras el ticket está en
+  /// vuelo -- camino soportado, ver `playback_controller.dart` alrededor de
+  /// `_startRealAudioAndReconcile`) programaba su propio vigía de inmediato.
+  /// Cuando el ticket volvía, [play] programaba el suyo sin ninguna guarda --
+  /// a diferencia de [resume] y [restartLoadedTrack], que sí miran
+  /// [_watchdogScheduled] antes de programar. Resultado: dos `Timer`
+  /// independientes para la misma generación, compartiendo un solo
+  /// `_lastKnownPosition` y un solo `_watchdogScheduled` -- el estancamiento
+  /// se juzgaba el doble de veces y [maxWatchdogReloadsPerGeneration] se
+  /// gastaba al doble de velocidad, además del riesgo de una recarga audible
+  /// si las dos cadenas quedaban casi en fase. Antes de `00d6ae2` no pasaba,
+  /// precisamente por el defecto que ese commit arregló: el `await
+  /// _engine.play()` no completaba, así que la línea de programar nunca
+  /// llegaba a correr.
+  ///
+  /// **Por qué un no-op aquí no pierde el caso de usuario que `00d6ae2`
+  /// arreglaba.** La carga en vuelo ([_loadAndPlay]) emite `play()` ella
+  /// misma al terminar (`_runLoadSequence` -> [_emitPlay]), y
+  /// `PlaybackController._startRealAudioAndReconcile` ya reconcilia cuando
+  /// esa carga resuelve: si el estado que el usuario pidió mientras tanto ya
+  /// no es `playing`, manda un `pause()` de verdad sobre el motor, que para
+  /// entonces sí tiene algo cargado que pausar. Así que, con [resume] inocuo
+  /// durante la ventana: si el usuario solo pausó, la reconciliación lo
+  /// pausa al terminar la carga; si pausó y volvió a dar play (este método,
+  /// no-op) dentro de la misma ventana, el estado sigue siendo `playing`, la
+  /// reconciliación no hace nada, y la pista suena -- que es lo que
+  /// `00d6ae2` buscaba, sin la duplicación que introdujo de paso.
+  ///
+  /// De paso cierra un segundo efecto (sospecha de la revisión que motivó
+  /// este arreglo): antes de esto, reemitir aquí durante la ventana mandaba
+  /// `_engine.play()` sobre un motor todavía sin fuente cargada: si ese
+  /// futuro rechazaba, el `catchError` de [_emitPlay] disparaba
+  /// [_notifyPlaybackFailed] y pintaba `error` sin que hubiera fallo real.
+  /// Con este no-op, esa llamada ya no se emite desde aquí en esa ventana.
+  ///
   /// Reemite `play()` con [_emitPlay] en vez de esperar `_engine.play()`
-  /// directamente (defecto confirmado, revisión de hoy, mismo mecanismo que
-  /// ya corrigió [restartLoadedTrack] para repetir-una): un `await` directo
-  /// aquí dejaba dos huecos. Primero, no rearmaba [_playbackStartedAt] -- tras
-  /// una pausa larga seguía siendo el de hace horas, así que un final
-  /// instantáneo del motor justo al reanudar (ticket caducado a las 6 h
-  /// mientras estaba en pausa, ADR-0008 §5.2) leía `hasPlayedLongEnough` en
-  /// `true` sin más y se colaba como legítimo en vez de como el fallo que es.
-  /// Segundo, el futuro de `_engine.play()` puede no completar hasta que la
-  /// pista termine (`AudioEngine.play`, mismo contrato que documenta
-  /// [_emitPlay]) -- si no completa, el `if (!_watchdogScheduled)` de abajo
-  /// nunca llega a correr, y el vigía queda sin reprogramar el resto de la
-  /// pista tras esa pausa.
+  /// directamente fuera de la ventana de carga (lo que `00d6ae2` corrigió,
+  /// mismo mecanismo que ya corrigió [restartLoadedTrack] para repetir-una):
+  /// un `await` directo aquí dejaba dos huecos. Primero, no rearmaba
+  /// [_playbackStartedAt] -- tras una pausa larga seguía siendo el de hace
+  /// horas, así que un final instantáneo del motor justo al reanudar (ticket
+  /// caducado a las 6 h mientras estaba en pausa, ADR-0008 §5.2) leía
+  /// `hasPlayedLongEnough` en `true` sin más y se colaba como legítimo en vez
+  /// de como el fallo que es. Segundo, el futuro de `_engine.play()` puede no
+  /// completar hasta que la pista termine (`AudioEngine.play`, mismo
+  /// contrato que documenta [_emitPlay]) -- si no completa, el
+  /// `if (!_watchdogScheduled)` de abajo nunca llega a correr, y el vigía
+  /// queda sin reprogramar el resto de la pista tras esa pausa.
   Future<void> resume() async {
     if (!_hasLoadedTrack) {
+      return;
+    }
+    if (_hasLoadInFlight) {
       return;
     }
     _emitPlay(_generation);
@@ -660,75 +757,87 @@ class RealAudioPlayback {
   /// saber que la secuencia avanzó para esta generación, no que terminó de
   /// sonar -- el vigía es, precisamente, el mecanismo que vigila si de
   /// verdad suena.
+  ///
+  /// Registra [generation] en [_generationsLoading] al entrar y la retira en
+  /// el `finally` más externo: la ventana que [resume] debe tratar como
+  /// "carga en vuelo" empieza al pedir el ticket, no solo al
+  /// `load`/`seek`/`play` de después -- un `resume()` durante la espera del
+  /// ticket tiene el mismo riesgo de duplicar la cadena del vigía que uno
+  /// durante `load`/`seek`.
   Future<bool> _loadAndPlay({
     required String baseUrl,
     required String assetId,
     required int generation,
   }) async {
-    final String? url = await _requestTicketUrl(
-      baseUrl: baseUrl,
-      assetId: assetId,
-    );
-    if (generation != _generation) {
-      return false;
-    }
-    if (url == null) {
-      _notifyPlaybackFailed();
-      return false;
-    }
-
-    // Vence al mismo tiempo que se programaría un tick del vigía, pero por
-    // separado: este límite es de un solo intento, no del estancamiento en
-    // marcha.
-    final Completer<void> timedOut = Completer<void>();
-    _scheduler(audioLoadSequenceTimeout, () {
-      if (!timedOut.isCompleted) {
-        timedOut.complete();
-      }
-    });
-
+    _generationsLoading.add(generation);
     try {
-      // `load()` no se comporta igual en los dos motores del ADR (media_kit
-      // reinicia a 0, ExoPlayer conserva) -- el `seek` explícito de abajo es
-      // lo que hace que de a igual cuál haya debajo.
-      //
-      // La carrera contra `timedOut` es lo que evita que un `await` colgado
-      // (ADR-0018 §3) deje esta secuencia esperando para siempre: al vencer
-      // el límite se lanza como si fuera la excepción que el `catch` de
-      // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
-      // reintento nuevo, es el que ya existe el que se activa.
-      await Future.any<void>(<Future<void>>[
-        _runLoadSequence(url, generation),
-        timedOut.future.then<void>(
-          (_) => throw TimeoutException(
-            'load+seek no terminó en $audioLoadSequenceTimeout',
-          ),
-        ),
-      ]);
+      final String? url = await _requestTicketUrl(
+        baseUrl: baseUrl,
+        assetId: assetId,
+      );
       if (generation != _generation) {
-        // Este tramo se invalidó (un `stop()`/`play()`/`dispose()` nuevo)
-        // mientras `load+seek+play` estaba en vuelo. [_runLoadSequence] ya
-        // comprueba la generación entre pasos, así que si lo que invalidó
-        // este tramo fue un `play()` nuevo que tomó el relevo, ese `play()`
-        // nuevo ya está vivo (o en camino) y no hay nada que pausar -- hacerlo
-        // de todas formas callaría audio que no es el obsoleto, sin forma de
-        // distinguir "nadie tomó el relevo" de "alguien ya lo tomó" salvo por
-        // `_hasLoadedTrack` (`stop()`/`dispose()` lo dejan en `false` antes de
-        // su primer `await`; un `play()` nuevo lo deja en `true` igual de
-        // síncrono). Pausar solo cuando no lo haya es lo que cierra el caso
-        // que sí hace falta cerrar: `stop()`/`dispose()` sin nadie detrás.
-        if (!_hasLoadedTrack) {
-          await _engine.pause();
+        return false;
+      }
+      if (url == null) {
+        _notifyPlaybackFailed();
+        return false;
+      }
+
+      // Vence al mismo tiempo que se programaría un tick del vigía, pero por
+      // separado: este límite es de un solo intento, no del estancamiento en
+      // marcha.
+      final Completer<void> timedOut = Completer<void>();
+      _scheduler(audioLoadSequenceTimeout, () {
+        if (!timedOut.isCompleted) {
+          timedOut.complete();
         }
+      });
+
+      try {
+        // `load()` no se comporta igual en los dos motores del ADR (media_kit
+        // reinicia a 0, ExoPlayer conserva) -- el `seek` explícito de abajo es
+        // lo que hace que de a igual cuál haya debajo.
+        //
+        // La carrera contra `timedOut` es lo que evita que un `await` colgado
+        // (ADR-0018 §3) deje esta secuencia esperando para siempre: al vencer
+        // el límite se lanza como si fuera la excepción que el `catch` de
+        // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
+        // reintento nuevo, es el que ya existe el que se activa.
+        await Future.any<void>(<Future<void>>[
+          _runLoadSequence(url, generation),
+          timedOut.future.then<void>(
+            (_) => throw TimeoutException(
+              'load+seek no terminó en $audioLoadSequenceTimeout',
+            ),
+          ),
+        ]);
+        if (generation != _generation) {
+          // Este tramo se invalidó (un `stop()`/`play()`/`dispose()` nuevo)
+          // mientras `load+seek+play` estaba en vuelo. [_runLoadSequence] ya
+          // comprueba la generación entre pasos, así que si lo que invalidó
+          // este tramo fue un `play()` nuevo que tomó el relevo, ese `play()`
+          // nuevo ya está vivo (o en camino) y no hay nada que pausar -- hacerlo
+          // de todas formas callaría audio que no es el obsoleto, sin forma de
+          // distinguir "nadie tomó el relevo" de "alguien ya lo tomó" salvo por
+          // `_hasLoadedTrack` (`stop()`/`dispose()` lo dejan en `false` antes de
+          // su primer `await`; un `play()` nuevo lo deja en `true` igual de
+          // síncrono). Pausar solo cuando no lo haya es lo que cierra el caso
+          // que sí hace falta cerrar: `stop()`/`dispose()` sin nadie detrás.
+          if (!_hasLoadedTrack) {
+            await _engine.pause();
+          }
+          return false;
+        }
+        return true;
+      } catch (_) {
+        if (generation != _generation) {
+          return false;
+        }
+        _notifyPlaybackFailed();
         return false;
       }
-      return true;
-    } catch (_) {
-      if (generation != _generation) {
-        return false;
-      }
-      _notifyPlaybackFailed();
-      return false;
+    } finally {
+      _generationsLoading.remove(generation);
     }
   }
 

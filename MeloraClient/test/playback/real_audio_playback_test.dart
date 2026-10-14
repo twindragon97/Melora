@@ -205,9 +205,25 @@ class _ManualScheduler {
   /// no solo que algo la ocupa.
   Duration? get lastScheduledDelay => _lastScheduledDelay;
 
+  /// Registro de **todas** las llamadas a [schedule], por su `delay` --
+  /// nunca se vacía (a diferencia de [_pending], que [elapse] sí consume).
+  ///
+  /// Hace falta porque la ranura única de [_pending] esconde una duplicación:
+  /// dos llamadas a `_scheduleWatchdog` seguidas (regresión de `00d6ae2`,
+  /// revisión de hoy -- `resume()` y el `play()` público programando cada
+  /// uno su propio vigía para la misma generación) se ven, a través de
+  /// `_pending`, igual que una sola -- la segunda simplemente sobrescribe la
+  /// referencia de la primera, y `hasPending`/`lastScheduledDelay` no pueden
+  /// distinguir "se programó una vez" de "se programó dos veces y la
+  /// segunda pisó a la primera". Este registro sí lo distingue: cuenta
+  /// cuántas veces se programó cada `delay`, sin que una llamada borre el
+  /// rastro de la anterior.
+  final List<Duration> scheduledDelays = <Duration>[];
+
   void schedule(Duration delay, Function onElapsed) {
     _pending = onElapsed;
     _lastScheduledDelay = delay;
+    scheduledDelays.add(delay);
   }
 
   Future<void> elapse() async {
@@ -812,6 +828,113 @@ void main() {
         'play',
       ]);
     });
+
+    test(
+      'regresión de `00d6ae2`: pausar y volver a pulsar play mientras el '
+      'ticket inicial sigue en vuelo no duplica la emisión de `play()` ni '
+      'la cadena del vigía',
+      () async {
+        final Completer<MediaTicketsResult> pendingTicket =
+            Completer<MediaTicketsResult>();
+        tickets.respondWithFuture(pendingTicket.future);
+
+        final Future<void> firstPlay = playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-1',
+        );
+
+        // `play()` ya fijó `_assetId` síncronamente (ver su docstring) antes
+        // de este punto, así que pausar y reanudar aquí es el mismo camino
+        // que un usuario real pulsando pausa y volviendo a pulsar play antes
+        // de que el servidor conteste el ticket -- no una rareza del test.
+        await playback.pause();
+        await playback.resume();
+
+        pendingTicket.complete(
+          const MediaTicketsSuccess(
+            MediaTicketsResponse(
+              tickets: <MediaTicketResponse>[
+                MediaTicketResponse(
+                  assetId: 'asset-1',
+                  profile: kDefaultAudioTicketProfile,
+                  ticket: 'ticket-asset-1',
+                  url: 'http://stream.test/asset-1',
+                  expiresAt: '2030-01-01T00:00:00Z',
+                ),
+              ],
+              unavailableAssetIds: <String>[],
+            ),
+          ),
+        );
+        await firstPlay;
+
+        // Sin el arreglo, `resume()` reemitía `play()` de inmediato sobre
+        // un motor todavía sin fuente cargada, y la carga en vuelo volvía a
+        // emitirlo al terminar -- dos `play()` para un solo `play()` del
+        // usuario.
+        expect(engine.calls.where((String call) => call == 'play').length, 1);
+        // Y programaba su propio vigía además del que arma `play()` público
+        // al terminar la carga -- dos cadenas para la misma generación,
+        // compartiendo un solo `_lastKnownPosition`.
+        expect(
+          scheduler.scheduledDelays
+              .where((Duration delay) => delay == audioWatchdogInterval)
+              .length,
+          1,
+        );
+      },
+    );
+
+    test(
+      'cambio de pista con el ticket de la vieja aún en vuelo: pausar y '
+      'reanudar B no se queda bloqueado por la carga obsoleta de A '
+      '(`_hasLoadInFlight` debe mirar la generación vigente, no cualquiera)',
+      () async {
+        final Completer<MediaTicketsResult> pendingTicketA =
+            Completer<MediaTicketsResult>();
+        tickets.respondWithFuture(pendingTicketA.future);
+
+        final Future<void> playA = playback.play(
+          baseUrl: 'http://melora.test',
+          assetId: 'asset-A',
+        );
+
+        // B toma el relevo antes de que el ticket de A responda -- A sigue
+        // con su `_loadAndPlay` en vuelo, esperando ese ticket.
+        tickets.respondWith(url: 'http://stream.test/asset-B');
+        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-B');
+
+        expect(engine.calls, <String>[
+          'load:http://stream.test/asset-B',
+          'seek:0',
+          'play',
+        ]);
+
+        await playback.pause();
+        engine.playing = false;
+        await playback.resume();
+
+        // Con el ticket de A todavía sin resolver, `resume()` debe emitir
+        // `play()` sobre B: la carga en vuelo es de A, una generación ya
+        // obsoleta, no de la vigente.
+        expect(
+          engine.calls.where((String call) => call == 'play').length,
+          2,
+          reason: 'resume() no debería quedarse en no-op por una carga '
+              'obsoleta de otra generación',
+        );
+
+        pendingTicketA.complete(
+          const MediaTicketsSuccess(
+            MediaTicketsResponse(
+              tickets: <MediaTicketResponse>[],
+              unavailableAssetIds: <String>[],
+            ),
+          ),
+        );
+        await playA;
+      },
+    );
   });
 
   group('restartLoadedTrack (defecto confirmado, revisión de hoy: repetir-una '
