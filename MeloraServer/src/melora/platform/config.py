@@ -1216,3 +1216,33 @@ def _flag(name: str, *, default: bool) -> bool:
     raise ConfigurationError(
         f"{name} debe ser true o false (llegó {raw!r})."
     )
+
+
+# --- Búsqueda externa (M7 S13, `m7-search.md` §3.1 y §4.3) -------------------
+EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE"
+EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV = f"{_ENV_PREFIX}EXTERNAL_SEARCH_RESULTS_PER_TYPE"
+
+
+def load_external_search_settings() -> "ExternalSearchSettings":
+    """Lee el límite por usuario y el tope de filas por tipo de la búsqueda externa.
+
+    Importación perezosa, mismo motivo que `load_matching_settings`.
+    """
+    from melora.interfaces.http.external_search import ExternalSearchSettings
+
+    load_dotenv_into_environ()
+    defaults = ExternalSearchSettings()
+    return ExternalSearchSettings(
+        rate_limit_per_minute=parse_int_env(
+            EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE_ENV,
+            _optional(
+                EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE_ENV, str(defaults.rate_limit_per_minute)
+            ),
+            minimum=1,
+        ),
+        results_per_type=parse_int_env(
+            EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV,
+            _optional(EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV, str(defaults.results_per_type)),
+            minimum=1,
+        ),
+    )

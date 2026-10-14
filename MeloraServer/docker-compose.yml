@@ -149,6 +149,10 @@ services:
       # dice explícitamente que no existe todavía. Solo `api`: es quien recibe
       # la solicitud del usuario y decide si la admite.
       MELORA_MAX_ACTIVE_REQUESTS_PER_USER: ${MELORA_MAX_ACTIVE_REQUESTS_PER_USER:-}
+      # Búsqueda externa (M7 S13): búsquedas por usuario y minuto, y filas por
+      # tipo que se piden al proveedor. Vacío = el defecto del código.
+      MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE: ${MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE:-}
+      MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE: ${MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

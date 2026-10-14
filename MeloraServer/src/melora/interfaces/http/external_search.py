@@ -1,0 +1,187 @@
+"""Búsqueda externa: el bloque `not_on_your_server_yet` de `GET /search` (M7 S13).
+
+`m7-search.md` §3.1 y §4.3 punto 2. Dado un usuario, una consulta ya normalizada
+y un `type`, llama al proveedor **solo para los tipos pedidos** y devuelve las
+filas externas más el `external.status`. Sin endpoint: lo monta S14.
+
+**Un fallo nunca sale como excepción.** S14 responde 200 con lo local pase lo
+que pase, así que aquí se traduce todo `ProviderError`:
+
+- `UpstreamUnavailable` y `UpstreamChanged` -> `unavailable`, **sin reintentar**
+  (§4.3 punto 2: la consulta se reescribe en cada pulsación, un reintento solo
+  multiplica llamadas a un proveedor que ya falló).
+- `RateLimited` del proveedor -> `rate_limited`.
+- Límite por usuario lleno -> `rate_limited` **sin llamar al proveedor**.
+
+**Fallo parcial (decisión de esta pieza).** Con `type=all` se llama a tres
+métodos; si uno falla y otro no, el resultado es `status` del peor y los tres
+bloques **vacíos**, tal como fija §3.1 («con algo distinto de `ok`, los bloques
+`not_on_your_server_yet` vienen vacíos»). Devolver lo que sí llegó sería más
+útil, pero contradice el contrato que el cliente (C3) ya parsea; cambiarlo es
+una línea aquí y una frase en la especificación. El peor es `unavailable`
+(algo roto) por encima de `rate_limited` (algo que pasa solo).
+
+**Límite por usuario.** Reutiliza `RefreshSessionRateLimiter`, que ya es un
+contador de ventana fija por clave de texto con tope de memoria; solo su nombre
+habla de sesiones. La clave es el `user_id`, así que un usuario no gasta el cupo
+de otro. Una búsqueda cuenta **una** vez aunque llame a tres métodos: el cupo
+mide lo que el usuario hace, no lo que cuesta al proveedor. Vive en memoria de un
+proceso `api` (mismo límite conocido que `rate_limit.py`).
+
+**Privacidad.** Ningún registro lleva el texto de la consulta.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.interfaces.http.external_track_filter import ExternalTrackRow, split_external_tracks
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.providers.catalog import (
+    AlbumRef,
+    CandidateTrack,
+    ExternalArtistRef,
+    MusicCatalogProvider,
+)
+from melora.providers.errors import ProviderError, RateLimited
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_RATE_LIMIT_PER_MINUTE = 60
+DEFAULT_RESULTS_PER_TYPE = 10
+
+
+class SearchType(StrEnum):
+    ALL = "all"
+    SONGS = "songs"
+    ARTISTS = "artists"
+    ALBUMS = "albums"
+
+
+class ExternalStatus(StrEnum):
+    OK = "ok"
+    UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate_limited"
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalSearchSettings:
+    """`rate_limit_per_minute`: búsquedas externas por usuario y minuto.
+
+    60 cubre teclear con espera de 300 ms en el cliente (~3 por segundo en
+    ráfaga, pocas ráfagas por minuto) sin dejar que un cliente roto o un abuso
+    agote el cupo del proveedor, que es compartido por todos los usuarios.
+    """
+
+    rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
+    results_per_type: int = DEFAULT_RESULTS_PER_TYPE
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalSearchResult:
+    status: ExternalStatus
+    tracks: tuple[ExternalTrackRow, ...] = ()
+    artists: tuple[ExternalArtistRef, ...] = ()
+    albums: tuple[AlbumRef, ...] = ()
+
+
+class _Failure(StrEnum):
+    UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate_limited"
+
+
+async def _fetch[T](is_wanted: bool, call: Callable[[], Awaitable[T]]) -> T | _Failure | None:
+    """`None` si el tipo no se pidió (no se llama al proveedor)."""
+    if not is_wanted:
+        return None
+    try:
+        return await call()
+    except RateLimited:
+        return _Failure.RATE_LIMITED
+    except ProviderError:
+        return _Failure.UNAVAILABLE
+
+
+class ExternalSearchService:
+    def __init__(
+        self,
+        provider: MusicCatalogProvider,
+        settings: ExternalSearchSettings | None = None,
+        limiter: RefreshSessionRateLimiter | None = None,
+    ) -> None:
+        self._provider = provider
+        self._settings = settings or ExternalSearchSettings()
+        self._limiter = limiter or RefreshSessionRateLimiter(
+            limit_per_minute=self._settings.rate_limit_per_minute
+        )
+
+    async def search(
+        self,
+        connection: AsyncConnection,
+        *,
+        user_id: UUID,
+        query: str,
+        search_type: SearchType,
+    ) -> ExternalSearchResult:
+        allowed, _retry_after = self._limiter.hit(str(user_id))
+        if not allowed:
+            return ExternalSearchResult(status=ExternalStatus.RATE_LIMITED)
+
+        limit = self._settings.results_per_type
+        wants_all = search_type is SearchType.ALL
+        songs, artists, albums = await asyncio.gather(
+            _fetch(
+                wants_all or search_type is SearchType.SONGS,
+                lambda: self._provider.search_tracks(query, limit=limit),
+            ),
+            _fetch(
+                wants_all or search_type is SearchType.ARTISTS,
+                lambda: self._provider.search_artists(query, limit=limit),
+            ),
+            _fetch(
+                wants_all or search_type is SearchType.ALBUMS,
+                lambda: self._provider.search_albums(query, limit=limit),
+            ),
+        )
+
+        failures = {r for r in (songs, artists, albums) if isinstance(r, _Failure)}
+        if failures:
+            worst = (
+                ExternalStatus.UNAVAILABLE
+                if _Failure.UNAVAILABLE in failures
+                else ExternalStatus.RATE_LIMITED
+            )
+            return ExternalSearchResult(status=worst)
+
+        return ExternalSearchResult(
+            status=ExternalStatus.OK,
+            tracks=await self._external_tracks(connection, user_id, songs),
+            artists=artists or (),
+            albums=albums or (),
+        )
+
+    async def _external_tracks(
+        self,
+        connection: AsyncConnection,
+        user_id: UUID,
+        candidates: tuple[CandidateTrack, ...] | _Failure | None,
+    ) -> tuple[ExternalTrackRow, ...]:
+        if not candidates:
+            return ()
+        split = await split_external_tracks(connection, user_id=user_id, candidates=candidates)
+        if not split.catalog and not split.external:
+            # Si YouTube cambiara `videoType`, todo se descartaría en silencio y
+            # la búsqueda parecería «sin resultados». Sin la consulta: privacidad.
+            logger.warning(
+                "búsqueda externa: el proveedor devolvió %d pistas y el filtro descartó todas",
+                len(candidates),
+            )
+        return split.external
+
