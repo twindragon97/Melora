@@ -725,6 +725,12 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
    Debe existir y nombrarse la prueba de «Validation» de ADR-0020: el rol `app`
    **no** tiene `UPDATE` ni `DELETE` sobre esas tres tablas.
 
+### 5.2 Resultados de la revisión y la auditoría, según llegan
+
+| informe | alcance | veredicto | hallazgos y decisión |
+|---|---|---|---|
+| revisión (a), 2026-10-14 | `routes/search.py`, `external_search.py`, `external_track_filter.py` contra §3.1, §4.3 (7, 8), §5.1 (3, 5) | PASS con hallazgos | **M1 (media)**: una pista del proveedor que es tuya y visible, pero que la búsqueda local deja fuera de su límite, desaparece de los dos bloques (`_external_tracks` descarta `split.catalog`). **Decidido**: se añade a `tracks.on_your_server` **detrás** de los resultados locales, en el orden del proveedor y una sola vez (D-149: «una vez, en On your server»). **B1 (baja)**: `q` con `\x00` llega a Postgres y responde 503 en vez de 422. **Decidido**: rechazar caracteres de control con 422 en la frontera de `GET /search` **y** de `POST /me/recent-searches`. Los dos, pendientes de pieza. |
+
 ## 6. Preguntas abiertas para el owner
 
 ### D-148 · Qué guardan las búsquedas recientes, cuántas, y cómo se borran — [Spotify]
