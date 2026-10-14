@@ -620,3 +620,92 @@ async def test_la_consulta_no_aparece_en_los_registros(
     ]
     assert server_records  # el control: se está capturando algo del servidor
     assert all(secreto not in r.getMessage() for r in server_records)
+
+
+# --- 6. Revisión (a) M1: la pista propia que solo da el proveedor -----------
+
+
+async def test_pista_propia_que_el_proveedor_da_y_la_local_dejo_fuera_sale_al_final_una_vez(
+    test_db_env: Settings,
+) -> None:
+    video_by_track: dict[str, str] = {}
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _artist(connection, "Grupo Prueba")
+        for n in range(11):
+            video_id = f"vid-empate-{n:02d}"
+            track_id = await _track(connection, artista, "Cancion Zafiro", video_id=video_id)
+            video_by_track[str(track_id)] = video_id
+
+    await _seed(test_db_env, fill)
+    sin_proveedor = create_app(catalog_provider_factory=lambda: _FakeProvider())
+    _, headers = await _session(test_db_env, sin_proveedor)
+    solo_local = _local_ids((await _search(sin_proveedor, headers, "zafiro")).json())
+    assert len(solo_local) == 10
+    (dejada_fuera,) = set(video_by_track) - set(solo_local)
+
+    # El proveedor da la que la local dejó fuera y una que ya estaba entre las locales.
+    provider = _FakeProvider(
+        tracks=(
+            _candidate(video_by_track[dejada_fuera], "Cancion Zafiro"),
+            _candidate(video_by_track[solo_local[0]], "Cancion Zafiro"),
+        )
+    )
+    app = create_app(catalog_provider_factory=lambda: provider)
+    _, headers = await _session(test_db_env, app)
+
+    body = (await _search(app, headers, "zafiro")).json()
+
+    ids = _local_ids(body)
+    assert ids == [*solo_local, dejada_fuera]
+    assert ids.count(dejada_fuera) == 1
+    assert _external_video_ids(body) == []
+
+
+# --- 7. Revisión (b) 1: misma disponibilidad que en la biblioteca -----------
+
+
+async def test_pista_propia_con_intento_fallido_previo_tiene_la_disponibilidad_de_la_biblioteca(
+    test_db_env: Settings,
+) -> None:
+    ids: dict[str, uuid.UUID] = {}
+    app = create_app(catalog_provider_factory=lambda: _FakeProvider())
+    user_id, headers = await _session(test_db_env, app)
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _artist(connection, "Grupo Prueba")
+        ids["track"] = await _track(
+            connection,
+            artista,
+            "Cancion Turquesa",
+            state=None,
+            requested_by=user_id,
+            album_title="Disco Turquesa",
+        )
+        failed_job = uuid.uuid4()
+        await connection.execute(
+            text(
+                "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
+                "VALUES (:id, :t, :vk, 'failed')"
+            ),
+            {"id": failed_job, "t": ids["track"], "vk": uuid.uuid4().hex},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+                "VALUES (:id, :j, :u, 'play_confirm', 'active')"
+            ),
+            {"id": uuid.uuid4(), "j": failed_job, "u": user_id},
+        )
+        ids["album"] = (
+            await connection.execute(text("SELECT album_id FROM album_track"))
+        ).scalar_one()
+
+    await _seed(test_db_env, fill)
+
+    body = (await _search(app, headers, "turquesa")).json()
+    async with _client(app) as client:
+        album = await client.get(f"/api/v1/albums/{ids['album']}", headers=headers)
+
+    search_row = body["tracks"]["on_your_server"][0]
+    assert search_row["availability"] == album.json()["items"][0]["availability"]

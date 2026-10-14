@@ -46,7 +46,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.interfaces.http.external_track_filter import ExternalTrackRow, split_external_tracks
+from melora.interfaces.http.external_track_filter import (
+    ExternalTrackRow,
+    SplitTracks,
+    split_external_tracks,
+)
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.providers.catalog import (
     AlbumDetail,
@@ -94,6 +98,9 @@ class ExternalSearchSettings:
 class ExternalSearchResult:
     status: ExternalStatus
     tracks: tuple[ExternalTrackRow, ...] = ()
+    # Pistas del proveedor que ya son del catálogo visible, en su orden. La ruta
+    # las añade a «on your server» si la búsqueda local no las trajo (M7 revisión (a) M1).
+    catalog_track_ids: tuple[UUID, ...] = ()
     artists: tuple[ExternalArtistRef, ...] = ()
     albums: tuple[AlbumRef, ...] = ()
 
@@ -245,21 +252,23 @@ class ExternalSearchService:
         """Segundo paso, con una conexión corta: cruza las pistas con el catálogo."""
         if fetched.status is not ExternalStatus.OK:
             return ExternalSearchResult(status=fetched.status)
+        split = await self._split_tracks(connection, user_id, fetched.candidates)
         return ExternalSearchResult(
             status=ExternalStatus.OK,
-            tracks=await self._external_tracks(connection, user_id, fetched.candidates),
+            tracks=split.external,
+            catalog_track_ids=tuple(dict.fromkeys(m.track_id for m in split.catalog)),
             artists=fetched.artists,
             albums=fetched.albums,
         )
 
-    async def _external_tracks(
+    async def _split_tracks(
         self,
         connection: AsyncConnection,
         user_id: UUID,
         candidates: tuple[CandidateTrack, ...],
-    ) -> tuple[ExternalTrackRow, ...]:
+    ) -> SplitTracks:
         if not candidates:
-            return ()
+            return SplitTracks(catalog=(), external=())
         split = await split_external_tracks(connection, user_id=user_id, candidates=candidates)
         if not split.catalog and not split.external:
             # Si YouTube cambiara `videoType`, todo se descartaría en silencio y
@@ -268,5 +277,5 @@ class ExternalSearchService:
                 "búsqueda externa: el proveedor devolvió %d pistas y el filtro descartó todas",
                 len(candidates),
             )
-        return split.external
+        return split
 

@@ -204,3 +204,30 @@ async def test_fetch_no_recibe_conexion_y_cross_con_fallo_no_la_toca() -> None:
     result = await service.cross(object(), user_id=_USER, fetched=fetched)  # type: ignore[arg-type]
     assert result.status is ExternalStatus.UNAVAILABLE
     assert result.tracks == () and result.artists == () and result.albums == ()
+
+
+async def test_cross_devuelve_las_pistas_de_catalogo_en_orden_y_sin_repetir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M7 revisión (a) M1: `split.catalog` ya no se descarta."""
+    from melora.interfaces.http import external_search as module
+    from melora.interfaces.http.external_track_filter import CatalogTrackMatch, SplitTracks
+
+    first, second = uuid.uuid4(), uuid.uuid4()
+
+    async def fake_split(connection: object, *, user_id: uuid.UUID, candidates: object) -> SplitTracks:
+        return SplitTracks(
+            catalog=(
+                CatalogTrackMatch(first, "aaaaaaaaaaa"),
+                CatalogTrackMatch(second, "bbbbbbbbbbb"),
+                CatalogTrackMatch(first, "ccccccccccc"),
+            ),
+            external=(),
+        )
+
+    monkeypatch.setattr(module, "split_external_tracks", fake_split)
+
+    result = await _search(_service(_Provider()))
+
+    assert result.catalog_track_ids == (first, second)
+    assert result.tracks == ()

@@ -43,7 +43,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.acquisition.store import TERMINAL_STATES_SQL, find_own_active_job_states
+from melora.acquisition.store import (
+    TERMINAL_STATES_SQL,
+    find_own_active_job_states,
+    find_own_previous_failures,
+)
 from melora.catalog.availability import (
     PlayableAsset,
     TrackAvailability,
@@ -176,6 +180,11 @@ async def load_track_projections(
     own_states = await find_own_active_job_states(
         connection, user_id=user_id, track_ids=track_ids
     )
+    # Misma fuente que la fila de `GET /albums/{id}` (`OwnTrackAcquisitionStates`):
+    # un solo criterio de «intento fallido propio», no una segunda definición.
+    previously_failed = await find_own_previous_failures(
+        connection, user_id=user_id, track_ids=track_ids
+    )
     return {
         track_id: TrackProjection(
             availability=derive_row_availability(
@@ -183,9 +192,11 @@ async def load_track_projections(
                     shared_availability=availability_by_track.get(
                         track_id, TrackAvailability.METADATA_ONLY
                     ),
+                    # Fijo en `False` también en la biblioteca (`routes/catalog.py`):
+                    # el pick pendiente es del matching y aún no tiene fuente.
                     has_own_pending_pick=False,
                     own_active_job_phase=own_job_phase(own_states.get(track_id)),
-                    own_last_attempt_failed=False,
+                    own_last_attempt_failed=track_id in previously_failed,
                 )
             ),
             audio=playable_by_track.get(track_id),

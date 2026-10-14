@@ -37,7 +37,7 @@ from melora.interfaces.http.external_search import (
 from melora.interfaces.http.external_track_filter import ExternalTrackRow, SplitTracks
 from melora.interfaces.http.local_catalog_search import LocalAlbumHit, LocalArtistHit
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
-from melora.interfaces.http.local_track_search import LocalTrackHit
+from melora.interfaces.http.local_track_search import LocalTrackHit, TrackProjection
 from melora.interfaces.http.routes import search as search_module
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.track_row import RowAvailability
@@ -395,3 +395,54 @@ async def test_pista_sin_album_sale_en_on_your_server_con_album_null(
     rows = response.json()["tracks"]["on_your_server"]
     assert len(rows) == 1
     assert rows[0]["track"]["album"] is None
+
+
+async def test_pista_propia_que_da_el_proveedor_y_la_local_no_trajo_sale_al_final_una_vez(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M7 revisión (a) M1: antes `cross` descartaba `split.catalog` y la pista se perdía."""
+    missing_id = uuid.uuid4()
+    template = (await search_module.load_local_track_metadata(object(), [_TRACK_ID]))[_TRACK_ID]  # type: ignore[arg-type]
+    projected: list[list[UUID]] = []
+
+    async def metadata_for(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {tid: replace(template, track_id=tid) for tid in track_ids}
+
+    async def projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        projected.append(list(track_ids))
+        return {
+            tid: TrackProjection(availability=RowAvailability.AVAILABLE, audio=None)
+            for tid in track_ids
+        }
+
+    monkeypatch.setattr(search_module, "load_local_track_metadata", metadata_for)
+    monkeypatch.setattr(search_module, "load_track_projections", projections)
+    # `_TRACK_ID` ya está en los locales: no se repite. `missing_id` no estaba.
+    external = _FakeExternalSearch(
+        result=ExternalSearchResult(
+            status=ExternalStatus.OK, catalog_track_ids=(missing_id, _TRACK_ID)
+        )
+    )
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    rows = response.json()["tracks"]["on_your_server"]
+    assert [row["track_id"] for row in rows] == [str(_TRACK_ID), str(missing_id)]
+    assert projected == [[missing_id]]
+    assert [row["position"] for row in rows] == [1, 2]
+
+
+async def test_sin_pistas_de_catalogo_extra_no_se_carga_ninguna_proyeccion(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def projections(connection: object, **kwargs: object):  # type: ignore[no-untyped-def]
+        raise AssertionError("no debía cargar proyecciones")
+
+    monkeypatch.setattr(search_module, "load_track_projections", projections)
+    external = _FakeExternalSearch(
+        result=ExternalSearchResult(status=ExternalStatus.OK, catalog_track_ids=(_TRACK_ID,))
+    )
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    assert len(response.json()["tracks"]["on_your_server"]) == 1

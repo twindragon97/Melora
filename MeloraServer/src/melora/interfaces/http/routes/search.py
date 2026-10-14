@@ -55,6 +55,7 @@ from melora.interfaces.http.local_track_metadata import (
 from melora.interfaces.http.local_track_search import (
     MAX_LOCAL_TRACK_LIMIT,
     LocalTrackHit,
+    load_track_projections,
     search_local_tracks,
 )
 from melora.interfaces.http.problem_json import problem_response
@@ -285,6 +286,34 @@ def build_search_router(
                     external = await external_search.cross(
                         connection, user_id=session.user_id, fetched=fetched
                     )
+                    # Pistas propias que el proveedor sí dio y la búsqueda local
+                    # dejó fuera (límite, trigrama): detrás de las locales, una vez.
+                    local_ids = {hit.track_id for hit in track_hits}
+                    missing_ids = [
+                        track_id
+                        for track_id in external.catalog_track_ids
+                        if track_id not in local_ids
+                    ]
+                    if missing_ids:
+                        projections = await load_track_projections(
+                            connection, user_id=session.user_id, track_ids=missing_ids
+                        )
+                        track_hits = [
+                            *track_hits,
+                            *(
+                                LocalTrackHit(
+                                    track_id=track_id,
+                                    similarity=0.0,
+                                    availability=projections[track_id].availability,
+                                    audio=projections[track_id].audio,
+                                )
+                                for track_id in missing_ids
+                            ),
+                        ]
+                        track_metadata = {
+                            **track_metadata,
+                            **await load_local_track_metadata(connection, missing_ids),
+                        }
             else:
                 external = ExternalSearchResult(
                     status=fetched.status, artists=fetched.artists, albums=fetched.albums
