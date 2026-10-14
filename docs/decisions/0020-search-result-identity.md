@@ -1,9 +1,9 @@
 # ADR-0020: Un resultado externo de la búsqueda pasa a ser una pista confirmada del catálogo compartido
 
-- Status: Accepted (enmendado el 2026-10-14 para cerrar el BLOCK de revisión de código y auditoría de seguridad; pendiente de re-revisión de esta enmienda antes de que ningún agente de código toque M7 P6, D-142)
+- Status: Accepted (enmendado dos veces el 2026-10-14: la primera para cerrar el BLOCK de revisión de código y auditoría de seguridad; la **segunda** para cerrar el BLOCK de revisión acotado a §4.1 y escribir las condiciones de la auditoría —tope diario, cupo del proveedor, ocultación de artistas—. Pendiente de re-revisión de esta segunda enmienda antes de que ningún agente de código toque M7 P6, D-142)
 - Date: 2026-10-14
 - Decisión de producto que registra: **D-142** (M7, Q6 de `docs/specifications/m7-search.md` §6). **No la reabre**: este ADR fija **cómo** se cumple sin romper los invariantes.
-- Enmienda: **ADR-0001 §5 y §5.1** (un peldaño nuevo en la escalera y una cuarta vía de confirmación) y **ADR-0005 §3 E1** y su «Qué queda abierto» 14 (cómo entra en el pipeline una petición que todavía no tiene `track_id`), **solo para el camino de la búsqueda**. Además fija, para **todos** los escritores de `track_recording`, qué pasa cuando el `video_id` ya pertenece a otra pista (§4.1, D-152).
+- Enmienda: **ADR-0001 §5 y §5.1** (un peldaño nuevo en la escalera y una cuarta vía de confirmación) y **ADR-0005 §3 E1** y su «Qué queda abierto» 14 (cómo entra en el pipeline una petición que todavía no tiene `track_id`), **solo para el camino de la búsqueda**. Además fija, para **todos** los escritores de `track_recording`, qué pasa cuando el `video_id` ya pertenece a otra pista (§4.1, D-152), y añade un motivo de descarte al matching de M11 (§4.1.2).
 - Decisiones vinculantes que lo condicionan: **D-03** (pool global, estado privado), **D-08** (metadatos conocidos ≠ audio disponible), **D-33** («Needs your pick»; ante duda razonable se pregunta; los administradores corrigen después), **D-34** (cada uno ve solo sus solicitudes), **D-35** (`downloads.request`), **D-57** (cuota de solicitudes activas), **D-83** (estado global de adquisición ≠ estado visible; «en vuelo» colapsa en «no disponible»), **D-84** (`CandidateMatch` ≠ `ConfirmedCanonicalMapping`; `EnsureAvailability` único), **D-85** (auditoría seudonimizada), **D-142**, **D-150** (lo que otro dio de alta sin audio sale como externo), **D-152** (el matching descarta una versión que ya tiene otra pista; nunca falla), **D-153** (desde la búsqueda solo vídeos oficiales).
 - Hechos del código medidos el 2026-10-14 que este ADR usa:
   - `track_recording` (migración `0011`) tiene **`UNIQUE(track_id)`** pero sobre `video_id` solo un **índice no único** (`ix_track_recording_video`). ADR-0001 §2 afirma que `(provider, provider_id)` apunta a una sola entidad; **el esquema no lo garantiza hoy**.
@@ -11,15 +11,29 @@
   - `track_recording.resolution_id` es **nullable** (`ON DELETE SET NULL`): una confirmación sin expediente cabe sin cambiar esa columna.
   - `store.record_confirmed_match` (`matching/store.py:221-243`) hace `INSERT … ON CONFLICT (track_id) DO UPDATE` con la precedencia `confidence_rank`: `asserted` > `matched_manual` > `matched_auto` (migración `0015`). **No contempla ningún conflicto sobre `video_id`**: con el índice único del §4 una colisión lanzaría `IntegrityError`.
   - Hoy esa colisión acabaría en: un **5xx** en `MatchingService.request` (la confirmación automática, `matching/service.py:284`; el `except IntegrityError` de `329-344` solo trata `_PENDING_INDEX` y relanza lo demás), y un engañoso **`DatabaseUnavailableError`** en `choose` (`service.py:481`, recogido por el `except SQLAlchemyError` de `545-546`). Son los dos únicos llamadores de `record_confirmed_match`.
+  - En `request`, **`store.save` escribe el expediente antes** de `record_confirmed_match` (`service.py:273-290`), y después un `UPDATE` de estado lo deja `RESOLVED_AUTO` con `chosen_video_id` (`:291-299`). Cuando la identidad choca, el expediente ya está escrito.
+  - `resolve()` es **pura**, sin base de datos: la fase 2 de `request` corre «sin conexión a la base» (`service.py:267-268`).
+  - `Resolution.__post_init__` (`matching/models.py:295-299`, hallazgo CR-12) **prohíbe** un `NEEDS_CHOICE` sin alternativas: sin candidatos, el estado es `no_candidates`.
+  - «Pendiente» es **solo** `needs_choice` (`store.find_pending_for_track`, `store.py:336-358`), y `uq_match_resolution_pending_per_track` (`service.py:237-242`) hace que cada Download devuelva **el mismo** expediente pendiente mientras exista.
+  - `match_candidate` es **de solo inserción** para la aplicación: no hay `UPDATE` (`0012_matching_privileges.py:61-63`). `match_resolution.state` sí se actualiza (`_UPDATE_STATE_SQL`).
+  - `DiscardReason` (`models.py:140-154`) y el CHECK `ck_match_candidate_discard_reason` (`0011:83-90`, `:195-198`) tienen **seis** valores. Y `ck_match_candidate_scored_xor_discarded` (`0011:202-205`) exige que una fila esté **o** puntuada **o** descartada, nunca las dos.
+  - `choose` ofrece **también los descartados** (`service.py:453-473`, hallazgo CR-2): todo `video_id` del expediente es elegible a mano.
+  - `_raise_real_state` lanza siempre `ResolutionNotPendingError(state)` (`service.py:550-570`).
+  - La guarda del segundo candidato, `_wins_clearly` (`matching/resolver.py:465-492`), compara el mejor con el **segundo de la lista puntuada**.
   - `MatchingService.choose` confirma en **una** transacción identidad + estado + auditoría (`AuditAction.MATCHING_RESOLUTION_CHOSEN`), y su guarda de seguridad es que el `video_id` **pertenezca al expediente del propio usuario** (`CandidateNotInDossierError`).
   - `AcquisitionService.ensure_playable` rechaza con `TrackIdentityNotConfirmedError` toda pista sin fila en `track_recording`.
   - `track.duration_ms_canonical` es `NOT NULL`; `CandidateTrack.duration_s` puede ser `None` (D-112: el estante *Top result* nunca la trae).
-  - `MusicCatalogProvider` no tiene ninguna consulta por `video_id` salvo `duration_of`.
+  - `MusicCatalogProvider` no tiene ninguna consulta por `video_id` salvo `duration_of`, que es **`get_song(video_id)`** leyendo `videoDetails.lengthSeconds` (`providers/youtube_music.py:176-203`).
+  - El proveedor es **una** instancia con **un** semáforo y **un** executor de `_DEFAULT_MAX_CONCURRENCY = 4` plazas (`youtube_music.py:106`, `:137-140`) y un timeout de `_DEFAULT_TIMEOUT_S = 15.0` (`:112`). Lo comparten la búsqueda, el matching y `duration_of`.
+  - `interfaces/http/rate_limit.py` es **en memoria, de ventana fija y por proceso**: admite ráfagas de ~2× en el cambio de ventana y se multiplica por el número de procesos `api` (auditoría, 2026-10-14).
+  - La cuota de D-57 **no tiene valor por defecto**: «ausente == sin cuota» (`platform/config.py:906-907`), para que no haya «una cuota inventada por quien escribe el servicio».
+  - `audit_event` tiene índice parcial sobre `actor_user_id` (`0007_audit.py:426-431`) y sobre `(occurred_at, id)`.
   - `track.created_at` existe y es compartido.
   - El único escritor de `artist` hoy es `catalog/demo_seed.py`; no hay regla de reutilización de artistas que heredar.
   - **Privilegios:** la migración `0006_catalog.py:331-333` da al rol `app` **solo `SELECT`** sobre las tablas del catálogo (`_APP_READABLE_TABLES`: `artist`, `album`, `track`, `album_track`, `track_artist`, `audio_asset`, `track_asset`, `demo_catalog_row`). Hoy `app` **no puede** dar de alta ni un artista ni una pista.
   - `artist.name_normalized` solo tiene un índice **no único** (`ix_artist_name_normalized_id`, `0006:152`). Nada impide dos artistas con el mismo nombre normalizado.
-  - `catalog/queries.py:213-225` (`_LIST_ARTISTS_*_SQL`) lista **todos** los artistas, sin condición de disponibilidad.
+  - `catalog/queries.py:213-225` (`_LIST_ARTISTS_*_SQL`) lista **todos** los artistas, sin condición de disponibilidad. Un álbum tiene `album.primary_artist_id` (`queries.py:230`).
+  - «Audio disponible» en el código es `audio_asset.state = 'available'` a través de `track_asset` (`_PLAYABLE_ASSET_BY_TRACK_SQL`, `catalog/availability.py:42-54`); el esquema admite assets en `downloading`, `validating`, `missing` o `quarantined`.
   - Ritmos (`interfaces/http/app.py`): `_RESOLUTION_RATE_LIMIT_PER_MINUTE = 10` (`:251`), para la resolución, que **sí** llama al proveedor; `_DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30` (`:253-260`), calibrado **suponiendo que no se llama a ningún proveedor**. Una ruta nueva no hereda ningún limitador.
   - `requires_permission(...)` (`interfaces/http/capability.py:82`) se declara en el decorador de la ruta como **dependencia de FastAPI**: se ejecuta **antes** del cuerpo del manejador. `POST /api/v1/me/downloads` la usa con `DOWNLOADS_REQUEST` (`routes/downloads.py:284-287`).
   - La expresión `^[A-Za-z0-9_-]{11}$` para `video_id` ya existe en `routes/matching.py` y en `youtube_music.py`.
@@ -81,13 +95,14 @@ Los dos pasos son **idempotentes por separado** y van en el mismo endpoint del A
 
 #### 1.1 De dónde salen los metadatos
 
-- **Método nuevo en `MusicCatalogProvider`**: una consulta por `video_id` que devuelve un `CandidateTrack` o `None` si el proveedor no lo conoce, con la misma traducción desconfiada y los mismos topes que `search_tracks` (`_MAX_TEXT_LENGTH`, descartar antes que inventar; `m7-search.md` §4.2). **Valida el `video_id` con `^[A-Za-z0-9_-]{11}$` antes de llamar** y rechaza lo demás sin E/S: no confía en que la ruta lo haya hecho. Un fallo **lanza** (`ProviderError`), nunca devuelve `None` para decir «falló». Se llama **fuera** de toda transacción y de todo lock.
+- **Método nuevo en `MusicCatalogProvider`**: una consulta por `video_id` que devuelve un `CandidateTrack` o `None` si el proveedor no lo conoce, con la misma traducción desconfiada y los mismos topes que `search_tracks` (`_MAX_TEXT_LENGTH`, descartar antes que inventar; `m7-search.md` §4.2). **Valida el `video_id` con `^[A-Za-z0-9_-]{11}$` antes de llamar** y rechaza lo demás sin E/S: no confía en que la ruta lo haya hecho. Un fallo **lanza** (`ProviderError`), nunca devuelve `None` para decir «falló». Se llama **fuera** de toda transacción y de todo lock. Su cupo y su timeout están en §6.1.
+- **Una sola llamada por clic: `get_song(video_id)`**, la misma que ya hace `duration_of` (`youtube_music.py:176-203`), leyendo más campos de la misma respuesta: `videoDetails.lengthSeconds` (lo único que hoy se lee, **medido**), y además el título, el autor, el `musicVideoType` y el `playabilityStatus`. **Que esos campos vengan en esa respuesta es inferido** de la forma de la respuesta del reproductor de YouTube que devuelve `ytmusicapi`, **no medido** en este ADR: P6 lo comprueba contra una respuesta real antes de escribir el método. Si alguno falta y hace falta una segunda llamada, P6 lo dice y se revisa este punto (el coste por clic se dobla y §6.1 tiene que contarlo). El método nuevo **sustituye** a `duration_of` en este camino; no se llama a los dos.
 - **Solo vídeos oficiales (D-153).** El método nuevo devuelve también el `videoType` y el `playabilityStatus` que lee del proveedor, y la materialización **solo** acepta:
   - `videoType` en una **lista de permitidos**: `MUSIC_VIDEO_TYPE_ATV` (audio oficial) y `MUSIC_VIDEO_TYPE_OMV` (videoclip oficial). Cualquier otro valor —`UGC`, `PODCAST_EPISODE`, ausente o desconocido— se rechaza. Es una lista de permitidos, no de prohibidos: un tipo nuevo que YouTube añada queda fuera hasta que alguien lo admita.
   - `playabilityStatus.status == "OK"`. Cualquier otro estado (`UNPLAYABLE`, `LOGIN_REQUIRED`, ausente) se rechaza.
   - El rechazo es un error de dominio explícito (4xx), **sin escribir nada**. Los nombres exactos del error y del código los fija P6.
 - **Topes de texto:** título y nombre de artista se cortan o se descartan con un tope de **500 caracteres** por campo (el `_MAX_TEXT_LENGTH` del proveedor; si ese valor no es 500, P6 lo iguala o aplica 500 aquí). El cliente los pinta **como texto plano**, nunca como HTML ni Markdown: siguen siendo texto de un tercero, aunque sea un canal oficial.
-- **Sin duración no hay pista.** `duration_ms_canonical` es `NOT NULL` y ADR-0001 fija que desconocida ≠ cero. Si el proveedor no la da (ni el método nuevo ni `duration_of`), la materialización **se rechaza con un error explícito**. No se inventa.
+- **Sin duración no hay pista.** `duration_ms_canonical` es `NOT NULL` y ADR-0001 fija que desconocida ≠ cero. Si el proveedor no la da en esa llamada, la materialización **se rechaza con un error explícito**. No se inventa, y no se hace una segunda llamada para buscarla.
 - **`VariantDescriptor`** se deriva con el normalizador de ADR-0001 §4 sobre el título del proveedor, igual que cualquier otra pista; `explicitness = unknown` si el proveedor no se pronuncia; `is_official_audio` desde `video_type` (`ATV` ⇒ verdadero).
 - **Artista primario:** se reutiliza un `artist` existente con el mismo `name_normalized` y el mismo `normalizer_version`; si hay varios, **gana el `id` menor** (`ORDER BY id LIMIT 1`, determinista); si no hay ninguno, se crea, y se escribe la fila de `track_artist`. Es una regla propia y gruesa: **dos homónimos acaban en el mismo artista**. Se acepta en v1 porque no hay identidad de artista entre fuentes (ADR-0001 §5: todo es texto) y porque es lo que corrige el split de §9; queda en riesgos. La carrera entre dos altas simultáneas está en §4.3.
 - **Álbum: ninguno en M7.** `CandidateTrack` trae `album_title` pero no `browse_id`, y casar un álbum por título es justo el error de la etapa E del baseline (D-108). La pista queda sin `album_track`; el álbum llega cuando se materialice por su página (D-08) o por una importación.
@@ -106,6 +121,7 @@ GRANT INSERT ON artist, track, track_artist TO "<rol app>";
 - `INSERT … RETURNING` exige `SELECT` sobre las columnas devueltas, que `app` ya tiene.
 - Deshacer una alta perdida (§4.2, paso 5) es un **rollback**, no un `DELETE`: no hace falta borrar.
 - `track_recording` ya es escribible por `app` (lo escribe el matching), y la auditoría también; no cambian.
+- `match_candidate` **sigue siendo de solo inserción**: §4.1 está diseñado para no necesitar `UPDATE` sobre él.
 - `melora_worker` sigue sin privilegios sobre el catálogo (ADR-0004 §7.1).
 
 Corregir (rebind, merge, split) sí necesitará `UPDATE`/`DELETE`, y eso es de M24, con su propio rol o su propia decisión; no se adelanta aquí.
@@ -132,9 +148,14 @@ Por qué no la búsqueda por clave exacta (opción 5):
    - **`track.created_at` ni `artist.created_at` entran en el contrato compartido** (ni en filas de búsqueda, ni en Catalogue, ni en ninguna ordenación visible tipo «añadidas recientemente» del catálogo compartido). Una marca de tiempo junto a una pista sin audio es actividad de otro con reloj.
    - **Ninguna ordenación visible depende del orden de alta.** Los identificadores de `track`, `artist`, `track_artist` y `track_recording` siguen siendo **UUIDv4** (`uuid.uuid4()`), y P6 **no** puede pasarlos a UUIDv7 ni a nada ordenado por tiempo: un UUIDv7 lleva la marca de tiempo dentro y filtraría el «cuándo» por el `id`, incluso en un desempate. Ver también §3.4.
    - **Nada de la pista apunta a su solicitante.** El vínculo usuario ↔ pista vive solo en la solicitud (`job_requester`, `bulk_download_item`, ADR-0005) y en la auditoría (§5.2), nunca en `track`, `artist` ni `track_recording` (`resolution_id` queda `NULL` en este camino).
-2. **El artista nuevo** que se cree con la pista revela lo mismo, y **se oculta igual que la pista (extensión de D-150 a los artistas):** un artista **no aparece** en Catalogue (`catalog/queries.py:213-225`, que hoy los lista todos) **ni** en la búsqueda local mientras **todas** sus pistas estén sin audio **y** no tenga ningún álbum. La condición es estructural, sin columna de procedencia (que sería otra marca sobre quién lo creó): un artista entra en esas listas si tiene **al menos un `album_track`** de algún álbum suyo **o al menos una pista con audio** (`track_asset`). Se formula así, y no como «creado por RS», para no esconder a los artistas del catálogo de demostración, que tienen álbumes aunque sus pistas no tengan audio (D-08). Un artista de RS no tiene álbum en M7 (§1.1), así que queda oculto hasta que alguna pista suya tenga audio. Su página directa por `id` no se enumera desde ningún sitio; P6 decide si además responde 404 mientras esté oculto, y lo deja escrito.
-3. **La proyección por pista de ADR-0005 §16.1 no cambia.** Para quien no tiene relación propia, una pista materializada por otro y sin audio es **`NOT_AVAILABLE` con Download**, haya o no un job en vuelo. Si la pide, R0 la reutiliza y E3 lo adjunta al job existente (D-83). Nunca ve «Downloading» ni «Matching» de otro.
-4. **El caso del §1 —materializada, sin job porque la cuota rechazó— es indistinguible** para los demás de una que está bajando para otros: las dos son `NOT_AVAILABLE`. Es lo que D-83 exige.
+2. **El artista nuevo** que se cree con la pista revela lo mismo, y **se oculta igual que la pista (extensión de D-150 a los artistas):** un artista **no aparece** en Catalogue (`catalog/queries.py:213-225`, que hoy los lista todos) **ni** en la búsqueda local salvo que cumpla **al menos una** de estas dos condiciones, ambas estructurales:
+   - **(a) Tiene audio:** alguna pista suya (`track_artist`) tiene un `track_asset` cuyo `audio_asset.state = 'available'` — **la misma condición** que `_PLAYABLE_ASSET_BY_TRACK_SQL` (`catalog/availability.py:42-54`), no que exista la fila. Un asset en `downloading`, `validating`, `missing` o `quarantined` **no** hace visible al artista: si no, un job de RS en vuelo lo destaparía antes de tener audio, que es justo lo que D-83 colapsa en «no disponible».
+   - **(b) Tiene un álbum suyo**, definido como: **aparece en `track_artist` de alguna pista que tiene `album_track`**. No se usa `album.primary_artist_id` (`queries.py:230`). Las dos definiciones ocultan igual a un artista de RS, porque RS no escribe `album_track` (§1.1); solo difieren para artistas del catálogo que son **solo invitados** (un *featuring* en un álbum de otro). Se elige la que **no** los oculta porque es lo que hace Spotify: un artista que solo aparece como invitado tiene su página con la sección «Appears On» (comportamiento visible de la aplicación, **no** documentación oficial; ver `.claude/rules/look-at-spotify-first.md`). `album_track` solo lo escriben la siembra de demostración, la materialización por página de álbum (D-08) y la importación, nunca un clic de búsqueda.
+
+   La condición es estructural, sin columna de procedencia (que sería otra marca sobre quién lo creó), y por eso no esconde a los artistas del catálogo de demostración, que tienen álbumes aunque sus pistas no tengan audio (D-08). Un artista de RS no tiene álbum en M7 (§1.1), así que queda oculto hasta que alguna pista suya tenga audio. Su página directa por `id` no se enumera desde ningún sitio; P6 decide si además responde 404 mientras esté oculto, y lo deja escrito.
+3. **Listados de pistas por artista (regla para todos, presentes y futuros).** Un artista **visible** puede tener pistas de RS sin audio: por ejemplo, un homónimo del catálogo de demostración al que RS reutilizó (§1.1). Si su página listara sus pistas sin filtro, la pista de RS saldría ahí y revelaría lo mismo que D-150 oculta en la búsqueda. Por eso: **todo listado plano de pistas por artista** —la página del artista hoy, y cualquier «Songs», «Top tracks» o equivalente que se añada después— **aplica el filtro de D-150**: una pista sale **solo si** es `AVAILABLE` (condición (a) de arriba), **o** tiene relación propia viva del usuario que mira, **o** llega por un `album_track` (pertenece a un álbum conocido, D-08). Es **la misma regla** que §3.2 fija para «On your server», con la tercera condición estructural de los artistas; no son dos definiciones. Las listas de pistas **de un álbum** no cambian: salen por `album_track` y ya cumplen la tercera condición.
+4. **La proyección por pista de ADR-0005 §16.1 no cambia.** Para quien no tiene relación propia, una pista materializada por otro y sin audio es **`NOT_AVAILABLE` con Download**, haya o no un job en vuelo. Si la pide, R0 la reutiliza y E3 lo adjunta al job existente (D-83). Antes de pedirla nunca ve «Downloading» ni «Matching» de otro; lo que ve **después** de pedirla está en §3.3.
+5. **El caso del §1 —materializada, sin job porque la cuota rechazó— es indistinguible** para los demás de una que está bajando para otros: las dos son `NOT_AVAILABLE`. Es lo que D-83 exige.
 
 #### 3.2 En qué sección sale una pista sin audio que dio de alta otro — **cerrada por D-150**
 
@@ -144,16 +165,17 @@ Referencia de producto que se usó: Spotify no tiene el caso (un solo catálogo)
 
 Opciones que se descartaron: **A** (salir en «On your server» como no disponible, que revela en la sección local que alguien la eligió) y **C** (no salir en ninguna búsqueda, que obligaría a ocultar un resultado legítimo del proveedor).
 
-**Regla de P3 que se deriva:** «On your server» = pistas `AVAILABLE` o con relación propia viva del usuario; **lo demás es externo**. El filtro de «Not on your server yet» deja de ser «excluir los `video_id` con `track_recording`» y pasa a ser «excluir los `video_id` cuya pista sea `AVAILABLE` o tenga relación propia viva del usuario». La misma regla vale para los artistas (§3.1.2).
+**Regla de P3 que se deriva:** «On your server» = pistas `AVAILABLE` (con `audio_asset.state = 'available'`, §3.1.2 (a)) o con relación propia viva del usuario; **lo demás es externo**. El filtro de «Not on your server yet» deja de ser «excluir los `video_id` con `track_recording`» y pasa a ser «excluir los `video_id` cuya pista sea `AVAILABLE` o tenga relación propia viva del usuario». La misma regla vale para los artistas (§3.1.2) y para los listados de pistas por artista (§3.1.3).
 
-#### 3.3 Sin oráculo: R0 y RS responden igual
+#### 3.3 Sin oráculo antes del clic; lo que se ve después
 
 El endpoint (§6) **no** puede servir para preguntar «¿alguien ha pedido ya este `video_id`?». Por eso:
 
-- **Misma forma.** La respuesta de un clic que acaba en R0 y la de uno que acaba en RS tienen **el mismo código, los mismos campos y la misma estructura**: el `track_id` (que tras el clic es una relación propia, así que verlo es legítimo) y el estado de la solicitud propia, proyectado por ADR-0005 §16.1. Nada en la respuesta dice si la pista se creó o se reutilizó. Los errores (permiso, ritmo, cuota, `video_id` inválido, vídeo no oficial, sin duración, proveedor caído) son también los mismos en los dos caminos.
+- **Misma forma.** La respuesta de un clic que acaba en R0 y la de uno que acaba en RS tienen **el mismo código, los mismos campos y la misma estructura**: el `track_id` (que tras el clic es una relación propia, así que verlo es legítimo) y el estado de la solicitud propia, proyectado por ADR-0005 §16.1. Nada en la respuesta dice si la pista se creó o se reutilizó. Los errores (permiso, ritmo, tope diario, cuota, `video_id` inválido, vídeo no oficial, sin duración, proveedor caído u ocupado) son también los mismos en los dos caminos; el tope diario bloquea **los dos** (§6, paso 4).
 - **Mismo tiempo.** El camino R0 **no** se salta la llamada al proveedor: el endpoint **siempre** lee el `video_id` del proveedor y aplica D-153 **antes** de mirar R0 (§6, pasos 5-6). Así los dos caminos hacen la misma E/S externa, que es lo que domina el tiempo, y un vídeo no oficial se rechaza igual exista o no en el catálogo. La diferencia que queda —unas pocas filas insertadas dentro de la transacción— es ruido frente a la llamada al proveedor; no se añaden retardos artificiales.
 - **Fila externa.** Bajo D-150, la fila de «Not on your server yet» de una pista ya dada de alta por otro y sin audio **no se distingue** de la de un `video_id` que no existe: **sin `track_id`**, con los metadatos del proveedor (no los del catálogo) y la misma acción Download.
 - **Auditoría.** RS audita y R0 no (§5.2), pero la auditoría solo la ve un administrador: no es una diferencia observable para el usuario.
+- **Lo que sí se distingue, y no viene de este ADR.** La respuesta **inmediata** es igual, pero lo que el solicitante ve **después** puede no serlo: si su clic cae en R0 sobre una pista con un job **ya en marcha**, ADR-0005 E3 adjunta su solicitud a ese job, y su proyección propia (ADR-0005 §16.1) muestra progreso enseguida —puede pasar a «Downloading» o incluso a disponible mucho antes que una pista recién creada— y le dice que otro la pidió antes. Es la consecuencia de que un job sea único por pista (ADR-0005 E3), que este ADR no cambia. Lo que revela es que **alguien** pidió **esa** canción hace poco, nunca quién: el mismo orden de revelación que §3.1.1 ya acepta para la existencia de la pista. Por eso este apartado garantiza que el **endpoint** no es un oráculo, no que el progreso posterior sea idéntico.
 
 #### 3.4 Orden de la búsqueda local
 
@@ -165,25 +187,70 @@ La búsqueda local (P3) ordena **solo por relevancia** (similitud `pg_trgm` cont
 
 #### 4.1 Todo escritor de `track_recording` ante un `video_id` que ya es de otra pista (D-152)
 
-**Regla para todos: se descarta ese candidato y se prueba otro, o la pista queda pendiente. Nunca falla** (ni 5xx, ni `DatabaseUnavailableError`). El duplicado que causó el choque lo fusiona M24.
+**Regla para todos: ese candidato queda excluido y registrado como tal; se elige otro, o el expediente queda pendiente con lo que quede, o sin candidatos. Nunca falla** (ni 5xx, ni `DatabaseUnavailableError`), y **nunca queda un `NEEDS_CHOICE` sin nada que ofrecer** (CR-12). El duplicado que causó el choque lo fusiona M24.
 
-**Mecanismo común, en el store.** `record_confirmed_match` deja de devolver un booleano y devuelve un resultado de **tres** valores: **afirmada**, **rechazada por precedencia** (la de hoy) y **`video_id` ya de otra pista**. Para detectar el tercero sin abortar la transacción de quien llama, la sentencia va dentro de un **`SAVEPOINT`** (`connection.begin_nested()`), y la `IntegrityError` se trata **solo** si la restricción violada es el índice único nuevo (por su nombre, con el `_violated_constraint` que ya existe; cualquier otra violación se sigue relanzando, como pide CR-10). Con el savepoint deshecho, la transacción exterior sigue viva y quien llama decide. El nombre del índice lo fija P6 (p. ej. `uq_track_recording_video`); el nombre del valor del resultado, también.
+Vocabulario de esta sección: un candidato está **ocupado** si su `video_id` tiene `track_recording` de **otra** pista. Un candidato es **elegible** si no está ocupado **y** no tiene el motivo de descarte nuevo de §4.1.2.
 
-Además, **las lecturas de candidatos excluyen de antemano** los `video_id` que ya tienen `track_recording` de **otra** pista. Es lo que hace que «se prueba otro» sea normal y no una excepción; el savepoint queda para la carrera entre la lectura y la escritura.
+##### 4.1.1 Mecanismo común, en el store: sin savepoint, con un error propio
 
-Por escritor:
+**Sustituye** a lo que decía la primera enmienda (un resultado de tres valores y un savepoint dentro del store).
+
+- `record_confirmed_match` **conserva** su resultado de hoy (afirmada / rechazada por precedencia) y **no abre ningún savepoint**.
+- Si el `INSERT` viola **el índice único nuevo** sobre `video_id` —y solo ese, identificado por su nombre con el `_violated_constraint` que ya existe; cualquier otra violación se sigue relanzando tal cual, como pide CR-10—, lo traduce a un **error de dominio propio** («ese `video_id` ya es de otra pista»; el nombre lo fija P6).
+- Tras ese error la transacción de quien llama **está abortada** en PostgreSQL. Cada llamador decide cómo salir: `request` con su savepoint (§4.1.3), `choose` deshaciendo la transacción entera (§4.1.4). El savepoint **solo** hace falta en `request` (punto D de la revisión).
+
+##### 4.1.2 Un motivo de descarte nuevo, no elegible
+
+**Un valor nuevo de `DiscardReason`** —nombre propuesto `taken_by_other_track`; el definitivo lo fija P6— para el candidato que **sobrevivió a los filtros y se puntuó**, pero estaba ocupado. Es la forma de que la exclusión quede **escrita** sin `UPDATE` sobre `match_candidate` y de que la decisión siga siendo reproducible desde lo guardado (invariante 4): omitir el candidato sin más rompería esa invariante.
+
+- **Conserva su puntuación.** El candidato ocupado **sigue contando para la guarda del segundo candidato** (§4.1.3) y la decisión depende de su score, así que la fila guarda `score`, `breakdown`, `band` y `rank` como cualquier puntuada, **además** del motivo.
+- **Prioridad de motivos.** Un candidato que ya descartó un filtro (palabra negativa, título, artista, duración, sin `video_id`, no disponible) **conserva su motivo**, con `score` nulo como hoy; el motivo nuevo solo se aplica a los **supervivientes** puntuados. Así, el motivo nuevo implica `score` no nulo, y los demás motivos implican `score` nulo.
+- **Es la única excepción a CR-2.** CR-2 hace elegible a mano todo descartado, porque lo que decidió un filtro es una recomendación y la persona sabe más. Este motivo no es una recomendación: es un hecho del esquema (el índice único impide la confirmación). `choose` lo rechaza con el error de §4.1.4; la pantalla puede enseñarlo entre los descartados, **sin** acción de elegir.
+- **Migración nueva** (la de P6, junto al índice único del §4.2):
+  1. Sustituye `ck_match_candidate_discard_reason` por el mismo CHECK con **siete** valores.
+  2. Sustituye `ck_match_candidate_scored_xor_discarded` por: si `discard_reason` es el motivo nuevo, `score IS NOT NULL`; si no, la regla de hoy `(discard_reason IS NULL) <> (score IS NULL)`. Se escribe como `CASE` dentro del CHECK, para que «puntuada y descartada» siga siendo imposible para los seis motivos de siempre.
+  3. **`downgrade`** comprueba si hay filas con el motivo nuevo y, si las hay, **falla** con un error que las cuenta, en vez de borrarlas o reescribirlas: es la misma política de §4.2 (una migración no decide sola qué se pierde). Sin filas, restaura los dos CHECK de `0011`.
+  4. `models.py`: `DiscardReason` gana el valor y `DiscardedCandidate` puede llevar el `ScoredCandidate` (solo con este motivo); `store.save` lo escribe con su puntuación.
+
+##### 4.1.3 Confirmación automática (`MatchingService.request`)
+
+**Dónde se excluye: se le pasa al resolvedor el conjunto de `video_id` ocupados** (de las dos opciones que pedía la revisión). Se descarta la otra —una consulta dentro de la fase 2— porque rompería la pureza de `resolve()` (`service.py:267-268`) y sus pruebas unitarias, que no tocan la base.
+
+- **Lectura previa, corta y sin transacción**, junto a la de la fase 1: `SELECT video_id FROM track_recording WHERE track_id <> :track_id`. Es el conjunto **global**, porque los candidatos no se conocen antes de llamar al proveedor. **Coste dicho**: hoy son 5 filas; crece con el número de pistas confirmadas. Disparador de revisión en «Validation».
+- **`resolve(target, provider, settings, occupied)`** sigue siendo pura. Puntúa a **todos** los supervivientes, ocupados incluidos, y ordena con `_sort_key` como hoy. Después:
+  - **El mejor elegible** es el primero de la lista ordenada que no está ocupado.
+  - **La guarda del segundo candidato** (`_wins_clearly`) compara a ese mejor elegible con **el siguiente de la lista ordenada completa**, ocupados incluidos: si un ocupado puntúa pegado a él con otras etiquetas sustantivas, la duda sigue siendo razonable (D-33) y no se elige en silencio. Con `occupied` vacío la lista y la guarda son **exactamente** las de hoy: no cambia ningún resultado aprobado de M11.
+  - **Estado:** `RESOLVED_AUTO` si el mejor elegible está en banda Alta y pasa la guarda; si no, `NEEDS_CHOICE` con los elegibles que hoy serían alternativas; y **si no queda ningún elegible, `NO_CANDIDATES`** (punto A; es lo que exige `Resolution.__post_init__`).
+  - Los ocupados van a `discarded` con el motivo de §4.1.2 y su puntuación.
+- **La carrera** (la fila de la otra pista aparece entre la lectura previa y la escritura; la ventana es la duración de la fase 2, segundos, porque la lectura es anterior a la búsqueda):
+  1. La fase 3 abre la transacción de siempre y, **dentro**, un **savepoint** (`connection.begin_nested()`) que cubre `store.save`, `record_confirmed_match` y el `UPDATE` de estado.
+  2. Si `record_confirmed_match` lanza el error de §4.1.1, **se deshace el savepoint**: el expediente escrito como `RESOLVED_AUTO` con `v` desaparece, sin `UPDATE` sobre `match_candidate`.
+  3. Se recalcula la decisión **sin volver a llamar al proveedor**, con una función **pura** del resolvedor sobre los candidatos ya obtenidos y `occupied ∪ {v}` (mismas reglas de arriba: otro elegible en Alta que pase la guarda, `NEEDS_CHOICE` con los elegibles restantes, o `NO_CANDIDATES`).
+  4. Se escribe **ese** expediente con `store.save` en la transacción exterior, que sigue viva. Si en esa segunda decisión vuelve a salir `RESOLVED_AUTO` con otro candidato, se trata igual, **una sola vez más**; si choca otra vez, se guarda como `NEEDS_CHOICE`/`NO_CANDIDATES` con los dos excluidos, sin más reintentos (acota el bucle).
+  5. **No se audita una afirmación** que no se hizo. La respuesta es el estado del expediente, nunca un 5xx.
+- **Un expediente pendiente que se quedó sin elegibles.** RS puede ocupar un `video_id` en cualquier momento, así que un `NEEDS_CHOICE` válido al guardarse puede no tener ningún elegible cuando la fase 1 lo encuentra (`find_pending_for_track`, `service.py:231`). En ese caso `request` **no** lo devuelve: lo pasa a **`expired`** con un `UPDATE` de estado guardado por `state = 'needs_choice'` (sobre `match_resolution`, que sí lo admite; nunca sobre `match_candidate`) y sigue con una resolución nueva, que registrará los ocupados con su motivo. `expired` y no `no_candidates` porque el expediente **sí** tuvo candidatos: lo que pasó es que lo ofrecido dejó de valer. Las lecturas del expediente para la pantalla y la proyección de la fila tratan igual a un `NEEDS_CHOICE` sin elegibles: **no** se proyecta como «Needs your pick» (no se enseña una hoja vacía), sino con su Download, que lleva a este camino. Esas lecturas no escriben.
+
+##### 4.1.4 «Needs your pick» (`MatchingService.choose`)
+
+- **Los ocupados no se ofrecen**: la lectura del expediente calcula la elegibilidad al leer, cruzando con `track_recording`, sin escribir. Una fila con el motivo de §4.1.2 tampoco se ofrece como elegible.
+- **Al elegir:** si el `video_id` tiene el motivo nuevo **o** está ocupado (comprobación de lectura dentro de la transacción, antes de `record_confirmed_match`), o si `record_confirmed_match` lanza el error de §4.1.1 (carrera), **se deshace la transacción entera** —basta, porque la identidad es lo primero que se escribe: no hace falta savepoint— y se responde con un **error de dominio nuevo, 4xx**, que diga «esa versión ya es de otra pista; elige otra» y lleve el estado real del expediente. **No** es `ResolutionNotPendingError` —que diría «ya no está pendiente» cuando sí lo está (`service.py:570`)— **ni** `CandidateNotInDossierError` —el candidato sí está en el expediente—. De `_LostTheRace` se reutiliza **solo la forma del rollback**, no `_raise_real_state`. Nombre y código, de P6. **Nunca** `DatabaseUnavailableError`. No se audita una elección confirmada.
+- **Si era el último elegible**, después del rollback y en una transacción corta aparte, el expediente pasa a **`expired`** con el mismo `UPDATE` guardado por `state = 'needs_choice'` que §4.1.3, y el error lo dice (estado real `expired`). Así no queda un `NEEDS_CHOICE` vacío al que cada Download devolvería (punto A en el lado de `choose`). El siguiente Download hace una resolución nueva.
+
+##### 4.1.5 Los otros dos escritores
 
 | Escritor | Dónde | Qué hace ante la colisión |
 |---|---|---|
-| Confirmación automática (`RESOLVED_AUTO`) | `MatchingService.request`, `service.py:284` | Los candidatos ya ocupados por otra pista **se excluyen antes de puntuar**, así que el scoring elige otro o no elige ninguno. Si aun así la escritura choca (carrera), el expediente **no** queda `RESOLVED_AUTO`: se guarda pendiente (`NEEDS_CHOICE`) con los candidatos restantes, o sin candidatos si no queda ninguno, y **no se audita una afirmación** que no se hizo. La respuesta es el estado del expediente, nunca un 5xx. |
-| «Needs your pick» (`choose`) | `MatchingService.choose`, `service.py:481` | Los candidatos ocupados por otra pista **no se ofrecen** al leer el expediente. Si el usuario elige uno que se ocupó entre medias, se **descarta** ese candidato, la elección **no** se confirma, el expediente sigue `NEEDS_CHOICE` y se responde con su estado real **sin ese candidato** —la misma forma que `_LostTheRace` → `_raise_real_state`—, con un error de dominio 4xx que diga «esa versión ya no está disponible, elige otra». **Nunca** `DatabaseUnavailableError`. No se audita una elección confirmada. |
-| RS (este ADR) | `materializeSearchResult` | Ya cubierto: `ON CONFLICT (video_id) DO NOTHING`; si pierde, rollback y R0 sobre el ganador (§4.2). Una pista nueva no puede chocar por `track_id`. |
+| RS (este ADR) | `materializeSearchResult` | `ON CONFLICT (video_id) DO NOTHING`; si pierde, rollback y R0 sobre el ganador (§4.2). Una pista nueva no puede chocar por `track_id`. No pasa por `record_confirmed_match`. |
 | Rebind `asserted` (§5.3, ADR-0001 §9) | M24 | No existe hoy. Cuando exista, **no** reasigna un `video_id` que es de otra pista: ese caso no es un rebind sino un **merge**, y la operación lo rechaza con un error de dominio que lo diga. M24 lo diseña; la regla queda fijada aquí. |
 
-**Pruebas exigibles a P6**, contra PostgreSQL real y vistas en rojo quitando la exclusión y el savepoint:
+**Pruebas exigibles a P6**, contra PostgreSQL real y vistas en rojo quitando la exclusión, el savepoint o el motivo, según el caso:
 
-- **`request`:** pista A con candidato `v` ya mapeado a la pista B ⇒ el expediente de A no queda `RESOLVED_AUTO` con `v`, no hay 5xx, B conserva `v` intacto, y no hay entrada de auditoría de afirmación para A. Incluye el caso de carrera (la fila de B aparece entre la lectura y la escritura), que es el que prueba el savepoint.
-- **`choose`:** expediente `NEEDS_CHOICE` de A cuyo candidato `v` pasa a ser de B antes de elegir ⇒ respuesta 4xx de dominio (no `DatabaseUnavailableError`, no 5xx), expediente sigue `NEEDS_CHOICE`, `v` sigue siendo de B, y la lectura del expediente ya no ofrece `v`.
+- **`request`, exclusión:** pista A con candidato `v` ya mapeado a la pista B ⇒ el expediente de A no queda `RESOLVED_AUTO` con `v`, no hay 5xx, B conserva `v` intacto, `v` queda guardado con el motivo nuevo **y su puntuación**, y no hay entrada de auditoría de afirmación para A.
+- **`request`, todos ocupados:** si todos los supervivientes de A están ocupados ⇒ `no_candidates`, **nunca** `needs_choice`.
+- **`request`, carrera:** la fila de B aparece entre la lectura previa y la escritura ⇒ mismo resultado que la exclusión, **sin** segunda llamada al proveedor (el doble lo cuenta) y sin rastro del expediente `RESOLVED_AUTO` deshecho. Es la que prueba el savepoint.
+- **`request`, guarda:** con un ocupado pegado al mejor elegible y otras etiquetas sustantivas, el resultado **no** es `RESOLVED_AUTO`, y se reproduce desde las filas guardadas. Con `occupied` vacío, las pruebas de M11 del resolvedor siguen verdes sin cambios.
+- **`request`, expediente caducado:** un `NEEDS_CHOICE` cuyos elegibles quedaron todos ocupados ⇒ el siguiente `request` lo pasa a `expired` y abre uno nuevo.
+- **`choose`:** expediente `NEEDS_CHOICE` de A cuyo candidato `v` pasa a ser de B antes de elegir ⇒ el error nuevo 4xx (no `ResolutionNotPendingError`, no `DatabaseUnavailableError`, no 5xx), expediente sigue `NEEDS_CHOICE` si quedan elegibles y `expired` si no, `v` sigue siendo de B, y la lectura del expediente ya no ofrece `v`. Además, elegir una fila guardada con el motivo nuevo da el mismo error (la excepción a CR-2).
 
 #### 4.2 Índice, migración y transacción de RS
 
@@ -193,12 +260,13 @@ Por escritor:
    - **En desarrollo**, la alternativa es reiniciar la base de desarrollo y volver a sembrar.
    - **Medido el 2026-10-14 en la base de desarrollo del owner: 0 `video_id` repetidos entre 5 grabaciones.** El camino de fallo es real y se prueba, pero hoy no se dispara.
 2. **Una transacción, en este orden**, después de leer al proveedor (§1.1) y sin ninguna E/S dentro:
-   1. R0: si el `video_id` ya tiene `track_recording` ⇒ devolver su `track_id` (siguiendo `merged_into_id`, ADR-0001 §9) y terminar.
-   2. Reutilizar o crear el `artist` (§4.3).
-   3. Insertar la `track` y su `track_artist`.
-   4. `INSERT INTO track_recording … ON CONFLICT (video_id) DO NOTHING RETURNING id`.
-   5. Si no devuelve fila, otra petición ganó: **se deshace la transacción entera** —la `track`, su `track_artist` y el `artist` recién creados desaparecen con ella, sin huérfanos y sin necesitar `DELETE`— y se relee por `video_id` el `track_id` ganador. Es la misma forma que `_LostTheRace` en `MatchingService.choose`.
-   6. Escribir la auditoría (§5.2) **en la misma transacción**.
+   1. **Tope diario** (§6.2): contar; si se ha alcanzado, rechazar **antes** de mirar R0, igual para R0 que para RS.
+   2. R0: si el `video_id` ya tiene `track_recording` ⇒ devolver su `track_id` (siguiendo `merged_into_id`, ADR-0001 §9) y terminar.
+   3. Reutilizar o crear el `artist` (§4.3).
+   4. Insertar la `track` y su `track_artist`.
+   5. `INSERT INTO track_recording … ON CONFLICT (video_id) DO NOTHING RETURNING id`.
+   6. Si no devuelve fila, otra petición ganó: **se deshace la transacción entera** —la `track`, su `track_artist` y el `artist` recién creados desaparecen con ella, sin huérfanos y sin necesitar `DELETE`— y se relee por `video_id` el `track_id` ganador. Es la misma forma que `_LostTheRace` en `MatchingService.choose`.
+   7. Escribir la auditoría (§5.2) **en la misma transacción**.
 3. Después, `ensurePlayable(track_id, …)` con su idempotencia de siempre: dos usuarios que llegan a la vez acaban con **una** pista, **un** job y **dos** `job_requester` (ADR-0005 §3 paso 5).
 
 **Por qué no un advisory lock.** El índice único es la invariante; la carrera es rara (dos personas eligiendo el mismo vídeo en el mismo instante) y perderla cuesta un rollback barato. Un lock nuevo (`classid` 6 por `crc32(video_id)`) solo ahorraría ese rollback a cambio de otra entrada en `advisory-lock-keys.md` y otra regla de orden de adquisición. Si la medición demuestra lo contrario, se añade ahí, con su entrada en el registro.
@@ -224,7 +292,7 @@ Lo que lo hace convergente: la regla de reutilización de §1.1 elige **el `id` 
 
 #### 5.2 Auditoría
 
-Se reutiliza la de M5b sin rediseñarla: **una `AuditAction` nueva** (p. ej. `CATALOG_SEARCH_RESULT_CONFIRMED`) con el actor (`load_audit_actor`), el recurso (`track`) y el `video_id` en el resumen de cambio, **en la misma transacción** que la identidad y **no *best effort***, por la misma razón escrita en `choose`: afirmar una identidad sobre la pool global es una acción cuya evidencia es el punto. Solo se escribe cuando RS **crea** la identidad; el camino R0 no afirma nada y no audita. Visible solo con permiso administrativo; seudonimizada al borrar la cuenta (D-85).
+Se reutiliza la de M5b sin rediseñarla: **una `AuditAction` nueva** (p. ej. `CATALOG_SEARCH_RESULT_CONFIRMED`) con el actor (`load_audit_actor`), el recurso (`track`) y el `video_id` en el resumen de cambio, **en la misma transacción** que la identidad y **no *best effort***, por la misma razón escrita en `choose`: afirmar una identidad sobre la pool global es una acción cuya evidencia es el punto. Solo se escribe cuando RS **crea** la identidad; el camino R0 no afirma nada y no audita. Visible solo con permiso administrativo; seudonimizada al borrar la cuenta (D-85). **Es también lo que cuenta el tope diario** (§6.2): por eso tiene que ser exactamente una fila por alta RS.
 
 #### 5.3 Corrección
 
@@ -238,22 +306,54 @@ Se reutiliza la de M5b sin rediseñarla: **una `AuditAction` nueva** (p. ej. `CA
 
 1. **Permiso:** `requires_permission(Permission.DOWNLOADS_REQUEST)` como dependencia de la ruta (§5.1).
 2. **Validación del cuerpo:** `video_id` contra `^[A-Za-z0-9_-]{11}$` en el modelo de la petición (422 si no).
-3. **Limitador propio, por usuario, de como mucho 10 por minuto**, antes de cualquier llamada al proveedor. La cifra sale de `_RESOLUTION_RATE_LIMIT_PER_MINUTE = 10`, que es el que ya protege la otra ruta que llama al proveedor por clic; **no** se reutiliza el de 30/min de `POST /me/downloads`, que se calibró suponiendo que no se llama a ningún proveedor (`app.py:253-260`). Cubre todos los clics, acaben en R0 o en RS (§3.3). Si el limitador de `POST /me/downloads` y este comparten cubo o no lo decide P6; lo que no puede pasar es que este quede por encima de 10/min.
-4. **Admisión y cuota (D-57), como comprobación de lectura**, antes de dar de alta: si `ensurePlayable` no admitiría la solicitud de este usuario (cuota de solicitudes activas llena, o la regla de admisión que corresponda), se responde con ese mismo rechazo y **no se llama al proveedor ni se escribe nada**. La carrera residual con la cuota está en §1.
-5. **Proveedor**, fuera de toda transacción: el método nuevo de §1.1, que vuelve a validar el `video_id`.
+3. **Limitador propio, por usuario, de como mucho 10 por minuto**, antes de cualquier llamada al proveedor. La cifra sale de `_RESOLUTION_RATE_LIMIT_PER_MINUTE = 10`, que es el que ya protege la otra ruta que llama al proveedor por clic; **no** se reutiliza el de 30/min de `POST /me/downloads`, que se calibró suponiendo que no se llama a ningún proveedor (`app.py:253-260`). Cubre todos los clics, acaben en R0 o en RS (§3.3). Si el limitador de `POST /me/downloads` y este comparten cubo o no lo decide P6; lo que no puede pasar es que este quede por encima de 10/min. **Frena el ritmo, no el total**, y por proceso (ver hechos): el total lo acota el paso 4.
+4. **Tope diario (§6.2), admisión y cuota (D-57), como comprobaciones de lectura**, antes de dar de alta: si el usuario ya alcanzó su tope diario de altas RS, o si `ensurePlayable` no admitiría la solicitud (cuota de solicitudes activas llena, o la regla de admisión que corresponda), se responde con ese rechazo y **no se llama al proveedor ni se escribe nada**. La carrera residual con la cuota está en §1; la del tope, en §6.2.
+5. **Proveedor**, fuera de toda transacción: el método nuevo de §1.1, que vuelve a validar el `video_id`, con el cupo y el timeout de §6.1.
 6. **D-153 y duración:** `videoType` permitido, `playabilityStatus` correcto, duración presente. Si no, rechazo explícito sin escribir.
-7. **Materialización** (§4.2): R0 o RS.
+7. **Materialización** (§4.2): tope diario otra vez, dentro de la transacción; luego R0 o RS.
 8. **`ensurePlayable(track_id, …)`** (ADR-0005 §3, sin cambios).
 
 La respuesta es la misma en forma en R0 y en RS (§3.3).
+
+#### 6.1 Cupo y timeout del proveedor
+
+**El endpoint comparte la instancia del proveedor con la búsqueda** (y con el matching): un solo cliente, una sola sesión, un solo executor. Crear una instancia aparte añadiría hilos en vez de repartir los que hay, y el límite de 4 existe para acotar cuánto ocupa la frontera externa (`youtube_music.py:103-106`). Para que los clics no vacíen las plazas de la búsqueda:
+
+- **Cupo propio de 1 plaza de las 4**: un segundo semáforo, de tamaño 1, que el método nuevo adquiere **antes** del semáforo general. Así, por proceso, los clics nunca ocupan más de una plaza y la búsqueda conserva al menos tres. Se elige 1 y no 2 porque un clic es una sola llamada (§1.1) y la búsqueda es lo que el usuario está mirando mientras tanto; el valor es una constante con nombre y P6 puede hacerla ajuste si la medición lo pide.
+- **Timeout corto: 5 s**, frente a los 15 s generales, y **cubre también la espera del cupo**, no solo la llamada: un clic que no consigue plaza en ese tiempo falla igual que uno al que el proveedor no contesta. Una consulta por `video_id` no tiene motivo para tardar lo que una búsqueda con varios estantes; 5 s es un tercio del general y propio, P6 lo ajusta si mide otra cosa. El hilo del executor lo sigue liberando el timeout de red de la librería, como hoy.
+- **El fallo es el mismo error de «proveedor no disponible»** de §1.1, igual en R0 y en RS (§3.3), sin escribir nada.
+- **Una llamada por clic** (`get_song`, §1.1). Si P6 mide que hacen falta dos, las dos van dentro del mismo cupo y del mismo presupuesto de 5 s, y se dice en el informe de P6.
+
+#### 6.2 Tope diario de altas RS por usuario
+
+**Por qué hace falta.** El limitador del paso 3 acota el ritmo: 10/min son unas **14 400 altas al día** por usuario, más las ráfagas del cambio de ventana y multiplicado por los procesos `api`. Cada alta RS es una pista, quizá un artista, y una fila permanente en el catálogo de **todos**, que nadie puede borrar hasta M24.
+
+**La regla.**
+
+- **Cuenta:** las entradas de auditoría con la `AuditAction` de RS (§5.2) cuyo actor es el usuario, en las **últimas 24 horas** (ventana deslizante sobre `occurred_at`). **Solo las RS**: un clic que acaba en R0 no crea nada y no cuenta.
+- **Bloquea:** una vez alcanzado el tope, **todo** clic de este endpoint, acabe en R0 o en RS. Si bloqueara solo los RS, un usuario en su tope sabría, por qué clics le funcionan, qué `video_id` ya están en el catálogo: exactamente el oráculo que §3.3 prohíbe. Bloquear los dos cuesta poco (quien está en su tope sigue pudiendo descargar todo lo que ya está en «On your server» por `POST /me/downloads`) y mantiene §3.3.
+- **Dónde:** como lectura en el paso 4 (para no gastar una llamada al proveedor en un clic que se va a rechazar), y otra vez **dentro de la transacción** de §4.2, antes de R0, que es la comprobación que manda. La consulta usa el índice de `actor_user_id` de `0007`; si la medición pide un índice compuesto (`actor_user_id, action, occurred_at`), P6 lo añade en su migración.
+- **Carrera aceptada.** Con `READ COMMITTED` y sin lock, varias altas simultáneas del mismo usuario pueden leer la cuenta a la vez y pasarse del tope en tantas como peticiones simultáneas tenga en vuelo, que el limitador y el cupo de 1 plaza por proceso (§6.1) dejan en unas pocas. Se acepta por la misma razón que §4.2 rechaza un advisory lock nuevo: el exceso está acotado y no rompe ninguna invariante.
+- **Respuesta:** un error de dominio propio (p. ej. 429 con su código; el nombre lo fija P6), el mismo en R0 y en RS.
+- **Un administrador no está exento por ser administrador**: el tope es por usuario y por `downloads.request`. Si el owner lo quiere sin tope para sí, lo sube con el ajuste.
+
+**El número: 100 al día por usuario, configurable** con un ajuste de entorno nuevo (nombre de P6, con el prefijo de los demás; mínimo 1).
+
+Es una **propuesta propia**, razonada y revisable por el owner, no un estándar: no hay referencia de Spotify ni de otra aplicación de streaming, porque en ellas un usuario no escribe en el catálogo. El razonamiento:
+
+- **El uso normal está muy por debajo.** El tope solo cuenta canciones **nuevas para el servidor**, pedidas **una a una** desde la búsqueda: lo que ya está en el catálogo (R0), las importaciones de playlists y los álbumes no pasan por aquí. Un día intenso de descubrimiento —pedir a mano unas decenas de canciones sueltas— cabe con margen; 100 es del orden de **dos veces** ese día intenso.
+- **El abuso queda acotado a algo que un administrador puede revisar.** Frente a 14 400, 100 son **144 veces menos** filas permanentes por usuario y día, y cada una tiene su entrada de auditoría con actor (§5.2): lo que un usuario puede ensuciar en un día cabe en una pantalla.
+- **Y lo acota por debajo de lo que ya acota la cuota.** Cada alta RS lleva detrás una solicitud de descarga; la cuota de D-57 limita cuántas están **activas**, no cuántas se crean al día. El tope es la pieza que faltaba para el total.
+
+**Desviación consciente del precedente de D-57.** La cuota de D-57 no tiene valor por defecto —«ausente == sin cuota»— para no inventar un número (`config.py:906-907`). Aquí sí lo hay, porque es **condición de la auditoría de seguridad** (2026-10-14): sin valor por defecto, una instalación recién puesta quedaría con el total sin acotar, que es justo el hallazgo. El owner puede subirlo, pero no quitarlo por omisión.
 
 ## Rationale
 
 - Cumple D-142 literalmente: el clic confirma ese `video_id`, sin scoring, y reutiliza si ya está mapeado.
 - No toca la regla de admisión de M13: lo que entra en `ensurePlayable` sigue siendo un mapeo confirmado.
-- Reutiliza piezas que ya existen —`matched_manual`, `confidence_rank`, la auditoría de M5b, la proyección de §16.1, la forma de la carrera de `choose`, `requires_permission`, el limitador por usuario— en vez de abrir otras.
-- Lo único nuevo en el esquema es un índice que ADR-0001 ya daba por hecho y el mínimo privilegio de `INSERT` que la escritura exige.
-- El índice único deja de ser un riesgo para el matching existente porque cada escritor tiene escrito qué hace al chocar (D-152).
+- Reutiliza piezas que ya existen —`matched_manual`, `confidence_rank`, la auditoría de M5b, la proyección de §16.1, la forma de la carrera de `choose`, `requires_permission`, el limitador por usuario, `get_song`, el estado `expired`— en vez de abrir otras.
+- Lo único nuevo en el esquema es un índice que ADR-0001 ya daba por hecho, un motivo de descarte con su CHECK, y el mínimo privilegio de `INSERT` que la escritura exige.
+- El índice único deja de ser un riesgo para el matching existente porque cada escritor tiene escrito qué hace al chocar (D-152), sin `UPDATE` sobre `match_candidate` y sin romper la reproducibilidad de la decisión.
 
 ## Consequences
 
@@ -263,15 +363,20 @@ La respuesta es la misma en forma en R0 y en RS (§3.3).
 - El catálogo compartido nunca recibe metadatos del cliente, ni de vídeos de usuarios (D-153).
 - `(provider, video_id)` pasa a ser único de verdad, también para M11 y M12.
 - El endpoint no es un oráculo de qué han pedido otros (§3.3).
+- Lo que un usuario puede añadir al catálogo compartido en un día está acotado (§6.2).
 
 ### Negative / trade-offs
 
 - **Duplicados de pista canónica**: la misma canción elegida desde dos `video_id` da dos pistas, visibles en el catálogo hasta que un administrador las fusione, y sin herramienta para hacerlo hasta M24.
-- **El matching de una pista puede quedarse pendiente** porque su mejor versión ya es de un duplicado (D-152), hasta que M24 los fusione.
+- **El matching de una pista puede quedarse pendiente o sin candidatos** porque su mejor versión ya es de un duplicado (D-152), hasta que M24 los fusione.
+- **Adelantarse a propósito (riesgo residual, severidad baja).** Alguien con `downloads.request` puede **elegir antes que nadie** el `video_id` oficial de pistas de álbum que todavía no tienen identidad, y quedárselo en una pista suelta suya; el matching de la pista de álbum lo encontrará ocupado (§4.1). D-152 aceptó ese efecto como **accidental**; el abuso **deliberado** no se impide, se acota: el limitador (§6, paso 3), el tope diario (§6.2) y la auditoría de §5.2, que identifica al actor de cada alta para que un administrador lo vea y lo corrija en M24.
 - **Un clic equivocado se queda para todos hasta M24** (aceptado en D-142).
 - **Artistas homónimos se funden** por nombre normalizado; y, a la inversa, una carrera puede crear **dos** artistas homónimos, que no crecen a más (§4.3).
 - **Pistas sin álbum** desde este camino, hasta que el álbum se materialice por otro; sus artistas quedan ocultos hasta tener audio (§3.1.2).
-- **Una llamada al proveedor por clic, siempre**, también cuando acaba en R0 (§3.3), contra el mismo presupuesto acotado de `m7-search.md` §4.1 y bajo un límite de 10/min por usuario.
+- **Una llamada al proveedor por clic, siempre**, también cuando acaba en R0 (§3.3), contra el mismo presupuesto acotado de `m7-search.md` §4.1, bajo un límite de 10/min por usuario y con una sola plaza de las 4 por proceso (§6.1): con muchos clics simultáneos, algunos fallan por cupo en vez de esperar.
+- **Un usuario en su tope diario no puede pedir nada desde «Not on your server yet»**, tampoco lo que ya existe en el catálogo (§6.2): es el precio de no tener oráculo.
+- **El progreso posterior al clic puede delatar** que otro pidió la misma canción poco antes (§3.3), por cómo E3 adjunta solicitudes a un job.
+- **La lectura previa de `request` crece con el catálogo confirmado** (§4.1.3).
 - **Videoclips no oficiales y subidas de usuarios no se pueden pedir** desde la búsqueda (D-153).
 - La existencia de la pista revela que alguien la eligió (el qué, no el quién, y sin marca de tiempo; §3.1).
 - `app` pasa a poder insertar en `artist`, `track` y `track_artist`.
@@ -281,15 +386,20 @@ La respuesta es la misma en forma en R0 y en RS (§3.3).
 1. ~~§3.2, sección de una pista sin audio que dio de alta otro~~ — **cerrada por D-150** (opción B). Ya no bloquea P3.
 2. ~~Cómo se limpian los `video_id` repetidos si la migración los encuentra~~ — **cerrado en §4.2**: error que los lista, procedimiento SQL con el rol de migración, o reinicio de la base en desarrollo. Hoy hay 0.
 3. Detección de posibles duplicados para administradores (sin actuar sobre la identidad), y la fusión de los que causen D-152: M24.
-4. Los nombres exactos del método nuevo del proveedor, de la `AuditAction`, del índice único, del valor nuevo de `record_confirmed_match` y de los errores de dominio los fija P6.
+4. Los nombres exactos del método nuevo del proveedor, de la `AuditAction`, del índice único, del motivo de descarte nuevo, del error de dominio de `record_confirmed_match`, del error nuevo de `choose`, del error del tope diario, de su ajuste de entorno y de los demás errores de dominio los fija P6.
 5. Si un artista oculto (§3.1.2) responde 404 a su página directa: lo decide P6 y lo deja escrito.
+6. ~~Que `get_song` traiga en una sola respuesta título, autor, `musicVideoType` y `playabilityStatus` (§1.1)~~ — **medido el 2026-10-14, cerrado**: una llamada `get_song` real devuelve `videoDetails.title`, `author`, `lengthSeconds` y `musicVideoType`, más `playabilityStatus.status`. *Back in Black* (audio oficial) dio `MUSIC_VIDEO_TYPE_ATV`, 255 s y `OK`; su videoclip oficial, `MUSIC_VIDEO_TYPE_OMV`, 254 s y `OK`. Basta una llamada por clic.
+7. El valor del tope diario (100, §6.2) es propuesta propia: lo confirma o cambia el owner.
 
 ## Validation / revisit trigger
 
 - P6 entrega la prueba de concurrencia del §4.2, vista en rojo sin el índice.
-- P6 entrega las pruebas de colisión del §4.1 en **`request`** y en **`choose`**, vistas en rojo sin la exclusión y el savepoint.
+- P6 entrega las pruebas de colisión del §4.1 en **`request`** (exclusión, todos ocupados ⇒ `no_candidates`, carrera sin segunda llamada al proveedor, guarda reproducible desde lo guardado, expediente pendiente sin elegibles ⇒ `expired`) y en **`choose`** (error nuevo, `expired` si era el último, fila con el motivo nuevo no elegible), vistas en rojo quitando la exclusión, el savepoint o el motivo.
+- P6 entrega la prueba de la migración del §4.1.2: el CHECK admite el motivo nuevo **con** puntuación y sigue rechazando puntuación con cualquier otro motivo; `downgrade` falla con filas del motivo nuevo.
 - P6 entrega la prueba de artistas homónimos del §4.3, vista en rojo sin el `ORDER BY id`.
-- P6 entrega pruebas de: R0 reutiliza sin reescribir la confianza existente; sin `downloads.request` no se escribe nada en el catálogo **ni se llama al proveedor**; con la cuota llena no se escribe nada ni se llama al proveedor; el limitador corta el undécimo clic en un minuto antes del proveedor; un `video_id` inválido se rechaza en la ruta **y** en el método del proveedor; un `videoType` fuera de la lista o un `playabilityStatus` distinto de `OK` no escribe nada; sin duración no se crea pista; la auditoría se escribe en la misma transacción y su fallo deshace la identidad; la respuesta de R0 y la de RS tienen la misma forma; el rol `app` no tiene `UPDATE` ni `DELETE` sobre `artist`, `track` ni `track_artist`; un artista con todas sus pistas sin audio y sin álbum no sale en Catalogue ni en la búsqueda local.
+- P6 entrega pruebas de: R0 reutiliza sin reescribir la confianza existente; sin `downloads.request` no se escribe nada en el catálogo **ni se llama al proveedor**; con la cuota llena no se escribe nada ni se llama al proveedor; el limitador corta el undécimo clic en un minuto antes del proveedor; **el tope diario rechaza igual un clic R0 y uno RS en cuanto se alcanza, cuenta solo las RS y no llama al proveedor**; un `video_id` inválido se rechaza en la ruta **y** en el método del proveedor; un `videoType` fuera de la lista o un `playabilityStatus` distinto de `OK` no escribe nada; sin duración no se crea pista; **con el cupo de clics ocupado, una búsqueda sigue encontrando plaza, y un clic que no la consigue en 5 s falla con el error de proveedor**; la auditoría se escribe en la misma transacción y su fallo deshace la identidad; la respuesta de R0 y la de RS tienen la misma forma; el rol `app` no tiene `UPDATE` ni `DELETE` sobre `artist`, `track` ni `track_artist`; un artista con todas sus pistas sin audio y sin álbum no sale en Catalogue ni en la búsqueda local; **un artista cuyo único asset está en `downloading` sigue oculto; un artista solo invitado en un álbum del catálogo sí sale; y la página de un artista visible no lista una pista de RS sin audio de otro usuario**.
 - P3 entrega la prueba de que la búsqueda local ordena solo por relevancia (§3.4) y aplica el filtro de D-150 (§3.2).
 - Revisar si los duplicados del §2 resultan frecuentes en uso real: entonces la detección de M24 sube de prioridad, y no la deduplicación automática.
 - Revisar §4.2 (lock frente a rollback) si las métricas muestran carreras perdidas frecuentes.
+- Revisar §4.1.3 (conjunto global de ocupados) si `track_recording` pasa de unas **100 000** filas o la lectura previa se nota en la latencia de `request`: entonces se parte `resolve()` en búsqueda (con proveedor) y decisión (pura), con una consulta acotada a los `video_id` de los candidatos entre las dos.
+- Revisar el tope diario (§6.2) si algún usuario legítimo lo alcanza, o si la auditoría muestra altas en masa por debajo de él.
