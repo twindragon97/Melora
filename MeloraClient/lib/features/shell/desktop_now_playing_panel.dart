@@ -66,7 +66,7 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
               ),
               child: ArtworkImage(
                 artwork: artwork,
-                fallbackText: track.albumName,
+                fallbackText: track.artworkFallbackText,
                 size: constraints.maxWidth,
                 radius: BorderRadius.circular(16),
                 initialsFontSize: 54,
@@ -110,7 +110,8 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
           ),
           child: Column(
             children: <Widget>[
-              _Fact(label: AppStrings.desktopFactAlbum, value: track.albumName),
+              if (track.albumName case final String albumName)
+                _Fact(label: AppStrings.desktopFactAlbum, value: albumName),
               _Fact(
                 label: AppStrings.desktopFactLength,
                 value: AppStrings.trackDurationLabel(track.duration),

@@ -337,7 +337,7 @@ class CatalogController extends Notifier<CatalogState> {
       for (final Track track in mock_catalog.catalogTracks)
         if (track.title.toLowerCase().contains(normalizedQuery) ||
             track.artistName.toLowerCase().contains(normalizedQuery) ||
-            track.albumName.toLowerCase().contains(normalizedQuery))
+            (track.albumName?.toLowerCase().contains(normalizedQuery) ?? false))
           track.id,
     ];
 

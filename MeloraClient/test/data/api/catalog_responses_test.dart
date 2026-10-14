@@ -134,7 +134,7 @@ void main() {
       expect(track.artists, hasLength(1));
       expect(track.artists.single.artistId, 'artist-1');
       expect(track.artists.single.role, 'primary');
-      expect(track.album.albumId, 'album-1');
+      expect(track.album?.albumId, 'album-1');
       expect(track.durationMs, 210000);
       expect(track.isrc, isNull);
       expect(track.variant.versionType, 'original');
@@ -187,6 +187,49 @@ void main() {
         expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
       },
     );
+  });
+
+  group('track.album opcional (ADR-0020 §1.1)', () {
+    Map<String, dynamic> trackJsonOf(Map<String, dynamic> body) {
+      final Map<String, dynamic> item =
+          (body['items'] as List<dynamic>).first as Map<String, dynamic>;
+      return item['track'] as Map<String, dynamic>;
+    }
+
+    test('"album": null -> pista sin album, no lanza', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      trackJsonOf(json)['album'] = null;
+
+      final TrackResponse track = AlbumDetailResponse.fromJson(
+        json,
+      ).items.single.track;
+      expect(track.album, isNull);
+      expect(track.id, 'track-1');
+    });
+
+    test('"album" ausente -> pista sin album', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      trackJsonOf(json).remove('album');
+
+      final TrackResponse track = AlbumDetailResponse.fromJson(
+        json,
+      ).items.single.track;
+      expect(track.album, isNull);
+    });
+
+    test('"album" presente pero roto (sin album_id) sigue siendo error', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      trackJsonOf(json)['album'] = <String, dynamic>{'title': 'Sin id'};
+
+      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+    });
+
+    test('"album" con otro tipo (texto) sigue siendo error', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      trackJsonOf(json)['album'] = 'album-1';
+
+      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+    });
   });
 
   group('Availability desconocida en la fila (§10.2)', () {

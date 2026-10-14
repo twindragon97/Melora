@@ -346,7 +346,7 @@ class _DownloadRow extends ConsumerWidget {
                 children: <Widget>[
                   ArtworkImage(
                     artwork: item.artwork,
-                    fallbackText: item.track.albumName,
+                    fallbackText: item.track.artworkFallbackText,
                     size: 42,
                     radius: BorderRadius.circular(9),
                     initialsFontSize: 13,

@@ -377,7 +377,8 @@ class TrackList {
 /// - `matching` no ofrece ninguna acción propia: es un estado transitorio
 ///   mientras el servidor resuelve la coincidencia.
 /// - `addToPlaylist`, `like`/`unlike`, `goToAlbum` y `goToArtist` están
-///   siempre disponibles, sin importar el estado de audio.
+///   siempre disponibles, sin importar el estado de audio -- salvo
+///   `goToAlbum`, que solo se ofrece si la pista tiene álbum (ADR-0020 §1.1).
 List<TrackAction> trackActionsFor(
   TrackListItem item,
   Set<Permission> permissions,
@@ -393,7 +394,9 @@ List<TrackAction> trackActionsFor(
 
   actions.add(TrackAction.addToPlaylist);
   actions.add(item.track.isLiked ? TrackAction.unlike : TrackAction.like);
-  actions.add(TrackAction.goToAlbum);
+  if (item.track.albumId != null) {
+    actions.add(TrackAction.goToAlbum);
+  }
   actions.add(TrackAction.goToArtist);
 
   switch (availability) {

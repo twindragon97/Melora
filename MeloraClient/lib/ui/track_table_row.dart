@@ -141,7 +141,7 @@ class TrackTableRow extends StatelessWidget {
                 SizedBox(
                   width: 190,
                   child: Text(
-                    item.track.albumName,
+                    item.track.albumName ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.caption.copyWith(
@@ -187,7 +187,7 @@ class TrackTableRow extends StatelessWidget {
       children: <Widget>[
         ArtworkImage(
           artwork: item.artwork,
-          fallbackText: item.track.albumName,
+          fallbackText: item.track.artworkFallbackText,
           size: _isCompact ? 40 : 42,
           radius: BorderRadius.circular(_isCompact ? 8 : 9),
           initialsFontSize: _isCompact ? 12.5 : 13,

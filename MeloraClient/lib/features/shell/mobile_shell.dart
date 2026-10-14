@@ -320,7 +320,7 @@ class _MiniPlayer extends ConsumerWidget {
                 children: <Widget>[
                   ArtworkImage(
                     artwork: artwork,
-                    fallbackText: track.albumName,
+                    fallbackText: track.artworkFallbackText,
                     size: 42,
                     radius: BorderRadius.circular(11),
                     initialsFontSize: 14,

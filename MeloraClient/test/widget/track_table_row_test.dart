@@ -196,4 +196,44 @@ void main() {
     expect(find.text('The Razors Edge'), findsNothing);
     expect(find.text('Thunderstruck'), findsOneWidget);
   });
+
+  testWidgets('pista sin album: la columna de album queda vacia', (
+    WidgetTester tester,
+  ) async {
+    const Track sinAlbum = Track(
+      id: 'rs-1',
+      title: 'Solo Single',
+      artistId: 'ac-dc',
+      artistName: 'AC/DC',
+      albumId: null,
+      albumName: null,
+      duration: Duration(minutes: 3),
+      artworkId: 'rs-1',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'variant-rs-1',
+    );
+    await tester.pumpWidget(
+      _wrap(
+        TrackTableRow(
+          index: 1,
+          item: TrackListItem(
+            track: sinAlbum,
+            artwork: const Artwork(id: 'rs-1'),
+            availability: Availability.available,
+            playbackState: PlaybackState.idle,
+            duration: sinAlbum.duration,
+            availableActions: const <TrackAction>[],
+          ),
+          isNowPlaying: false,
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Solo Single'), findsOneWidget);
+    expect(find.text('AC/DC'), findsOneWidget);
+    expect(find.text('null'), findsNothing);
+  });
 }

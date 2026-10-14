@@ -203,8 +203,14 @@ class Track {
   final String title;
   final String artistId;
   final String artistName;
-  final String albumId;
-  final String albumName;
+
+  /// `null` en una pista sin álbum (ADR-0020 §1.1: las dadas de alta desde la
+  /// búsqueda nunca lo tienen). Es `null` y no `''` para que "sin álbum" no
+  /// pueda confundirse con un álbum real ni navegar a una ruta vacía. Solo
+  /// [albumId] decide si hay a dónde navegar; una fila externa puede traer
+  /// [albumName] (texto informativo) sin [albumId].
+  final String? albumId;
+  final String? albumName;
   final Duration duration;
   final String artworkId;
   final bool isLiked;
@@ -225,6 +231,14 @@ class Track {
   /// a los que apuntar -- el catálogo simulado de M0 nunca lo rellena, y el
   /// real lo manda `null` para cualquier pista que no esté `available`.
   final String? assetId;
+
+  /// "Artista · Álbum", o solo el artista si la pista no tiene álbum.
+  String get artistAndAlbumLabel =>
+      albumName == null ? artistName : '$artistName · $albumName';
+
+  /// Texto del que `ArtworkImage` deriva las iniciales y el color cuando la
+  /// pista no trae carátula: el álbum, o el título si no lo hay.
+  String get artworkFallbackText => albumName ?? title;
 
   Track copyWith({
     String? id,

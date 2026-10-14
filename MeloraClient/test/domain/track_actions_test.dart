@@ -155,4 +155,55 @@ void main() {
       },
     );
   });
+
+  group('pista sin album (ADR-0020 §1.1)', () {
+    const Track sinAlbum = Track(
+      id: 'rs-1',
+      title: 'Solo Single',
+      artistId: 'artist-1',
+      artistName: 'AC/DC',
+      albumId: null,
+      albumName: null,
+      duration: Duration(minutes: 3),
+      artworkId: 'rs-1',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'variant-rs-1',
+    );
+
+    TrackListItem itemOf(Track track) => TrackListItem(
+      track: track,
+      artwork: const Artwork(id: 'rs-1'),
+      availability: Availability.available,
+      playbackState: PlaybackState.idle,
+      duration: track.duration,
+      availableActions: const <TrackAction>[],
+    );
+
+    test('no ofrece goToAlbum pero si goToArtist', () {
+      final List<TrackAction> actions = trackActionsFor(
+        itemOf(sinAlbum),
+        const {},
+      );
+      expect(actions, isNot(contains(TrackAction.goToAlbum)));
+      expect(actions, contains(TrackAction.goToArtist));
+    });
+
+    test('con album si ofrece goToAlbum', () {
+      final List<TrackAction> actions = trackActionsFor(
+        itemOf(sinAlbum.copyWith(albumId: 'album-1', albumName: 'Un Album')),
+        const {},
+      );
+      expect(actions, contains(TrackAction.goToAlbum));
+    });
+
+    test('artistAndAlbumLabel: solo artista sin album, "A · B" con album', () {
+      expect(sinAlbum.artistAndAlbumLabel, 'AC/DC');
+      expect(
+        sinAlbum.copyWith(albumName: 'Un Album').artistAndAlbumLabel,
+        'AC/DC · Un Album',
+      );
+    });
+  });
 }

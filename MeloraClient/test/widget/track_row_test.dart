@@ -265,4 +265,48 @@ void main() {
       );
     }
   });
+
+  group('pista sin album (ADR-0020 §1.1)', () {
+    const Track sinAlbum = Track(
+      id: 'rs-1',
+      title: 'Solo Single',
+      artistId: 'ac-dc',
+      artistName: 'AC/DC',
+      albumId: null,
+      albumName: null,
+      duration: Duration(minutes: 3),
+      artworkId: 'rs-1',
+      isLiked: false,
+      trackNumber: 1,
+      isExplicit: false,
+      variantKey: 'variant-rs-1',
+    );
+
+    testWidgets('el subtitulo es solo el artista, sin separador ni "null"', (
+      WidgetTester tester,
+    ) async {
+      final TrackListItem item = TrackListItem(
+        track: sinAlbum,
+        artwork: const Artwork(id: 'rs-1'),
+        availability: Availability.available,
+        playbackState: PlaybackState.idle,
+        duration: sinAlbum.duration,
+        availableActions: const <TrackAction>[],
+      );
+      await tester.pumpWidget(
+        _wrap(
+          TrackRow(
+            item: item,
+            isNowPlaying: false,
+            subtitle: sinAlbum.artistAndAlbumLabel,
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('AC/DC'), findsOneWidget);
+      expect(find.textContaining('null'), findsNothing);
+      expect(find.textContaining('·'), findsNothing);
+    });
+  });
 }

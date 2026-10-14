@@ -731,7 +731,9 @@ void handleTrackAction(
       ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
       toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:
-      openScreen(context, ref, Routes.album(item.track.albumId));
+      if (item.track.albumId case final String albumId) {
+        openScreen(context, ref, Routes.album(albumId));
+      }
     case TrackAction.goToArtist:
       openScreen(context, ref, Routes.artist(item.track.artistId));
     case TrackAction.download:
@@ -1110,7 +1112,7 @@ void showTrackActionSheet(
   showMeloraSheet<void>(
     context: context,
     title: item.track.title,
-    subtitle: '${item.track.artistName} · ${item.track.albumName}',
+    subtitle: item.track.artistAndAlbumLabel,
     children: <Widget>[
       for (final TrackAction action in item.availableActions)
         SheetRow(

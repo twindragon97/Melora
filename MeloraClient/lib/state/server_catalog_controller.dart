@@ -173,8 +173,8 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     title: track.title,
     artistId: primaryArtist?.artistId ?? '',
     artistName: primaryArtist?.name ?? '',
-    albumId: track.album.albumId,
-    albumName: track.album.title,
+    albumId: track.album?.albumId,
+    albumName: track.album?.title,
     duration: duration,
     artworkId: track.id,
     // `Track.isLiked` es biblioteca privada (M8): nunca se deriva de

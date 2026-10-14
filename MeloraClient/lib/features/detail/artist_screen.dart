@@ -88,10 +88,13 @@ class ArtistScreen extends ConsumerWidget {
     return DetailScaffold(
       list: list,
       kicker: AppStrings.detailKindArtist,
-      meta: artistHeroMeta(albumCount: artist.albumIds.length, songCount: songCount),
+      meta: artistHeroMeta(
+        albumCount: artist.albumIds.length,
+        songCount: songCount,
+      ),
       coverArtwork: catalog.artworkOf(artist.artworkId),
       circleCover: true,
-      rowSubtitle: (Track track) => track.albumName,
+      rowSubtitle: (Track track) => track.albumName ?? track.artistName,
       extraButtons: <Widget>[
         HeroSquareButton(
           icon: isFollowed

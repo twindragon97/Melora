@@ -78,7 +78,7 @@ class DesktopQueuePanel extends ConsumerWidget {
                     children: <Widget>[
                       ArtworkImage(
                         artwork: catalog.artworkOf(nowPlaying.artworkId),
-                        fallbackText: nowPlaying.albumName,
+                        fallbackText: nowPlaying.artworkFallbackText,
                         size: 42,
                         radius: BorderRadius.circular(10),
                         gloss: CoverGloss.none,
@@ -276,7 +276,7 @@ class _QueueRow extends StatelessWidget {
                     children: <Widget>[
                       ArtworkImage(
                         artwork: artwork,
-                        fallbackText: value.albumName,
+                        fallbackText: value.artworkFallbackText,
                         size: 36,
                         radius: BorderRadius.circular(8),
                         initialsFontSize: 11,

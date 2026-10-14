@@ -373,7 +373,7 @@ class _EditorRow extends ConsumerWidget {
               artwork: ref
                   .read(catalogControllerProvider.notifier)
                   .artworkOf(value.artworkId),
-              fallbackText: value.albumName,
+              fallbackText: value.artworkFallbackText,
               gloss: CoverGloss.row,
             ),
             const SizedBox(width: 13),

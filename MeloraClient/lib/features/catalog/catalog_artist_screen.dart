@@ -111,7 +111,7 @@ class _Loaded extends StatelessWidget {
       meta: artistHeroMeta(albumCount: albums.length, songCount: 0),
       coverArtwork: Artwork(id: artist.artworkId),
       circleCover: true,
-      rowSubtitle: (Track track) => track.albumName,
+      rowSubtitle: (Track track) => track.albumName ?? track.artistName,
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[
         const HeroSquareButton(

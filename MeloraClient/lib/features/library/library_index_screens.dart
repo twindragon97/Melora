@@ -356,9 +356,9 @@ Widget _row(BuildContext context, WidgetRef ref, TrackListItem item) {
     item: item,
     isNowPlaying: playback.currentTrackId == track.id,
     isPlaying: playback.isPlayingTrackId(track.id),
-    subtitle: track.albumName == track.title
+    subtitle: track.albumName == null || track.albumName == track.title
         ? track.artistName
-        : '${track.artistName} · ${track.albumName}',
+        : track.artistAndAlbumLabel,
     onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
     onAction: (TrackAction action) =>
         handleTrackAction(context, ref, item, action),

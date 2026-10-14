@@ -539,7 +539,7 @@ class _LocalTrackRow extends ConsumerWidget {
       item: item,
       isNowPlaying: item.track.id == playback.currentTrackId,
       isPlaying: playback.isPlayingTrackId(item.track.id),
-      subtitle: '${item.track.artistName} · ${item.track.albumName}',
+      subtitle: item.track.artistAndAlbumLabel,
       onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
       onAction: (TrackAction action) =>
           handleTrackAction(context, ref, item, action),

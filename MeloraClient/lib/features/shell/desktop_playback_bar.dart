@@ -74,7 +74,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
                       children: <Widget>[
                         ArtworkImage(
                           artwork: catalog.artworkOf(track.artworkId),
-                          fallbackText: track.albumName,
+                          fallbackText: track.artworkFallbackText,
                           size: 52,
                           radius: BorderRadius.circular(11),
                           initialsFontSize: 15,

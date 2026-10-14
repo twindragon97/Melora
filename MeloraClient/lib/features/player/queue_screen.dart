@@ -433,7 +433,7 @@ class _NowPlayingCard extends StatelessWidget {
             children: <Widget>[
               ArtworkImage(
                 artwork: artwork,
-                fallbackText: track.albumName,
+                fallbackText: track.artworkFallbackText,
                 radius: BorderRadius.circular(12),
                 gloss: CoverGloss.none,
                 nowPlaying: true,

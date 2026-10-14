@@ -157,7 +157,7 @@ class PlayerScreen extends ConsumerWidget {
                                   ),
                                   child: ArtworkImage(
                                     artwork: artwork,
-                                    fallbackText: track.albumName,
+                                    fallbackText: track.artworkFallbackText,
                                     size: size,
                                     radius: BorderRadius.circular(26),
                                     // 76 px como el prototipo; solo se reducen si la portada encoge

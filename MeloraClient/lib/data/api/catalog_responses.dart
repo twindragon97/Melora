@@ -291,9 +291,13 @@ class TrackResponse {
             ),
           )
           .toList(growable: false),
-      album: TrackAlbumRefResponse.fromJson(
-        _requireMap(json, 'album', 'TrackResponse'),
-      ),
+      // `album` ausente o `null` = pista sin álbum (ADR-0020 §1.1). Presente
+      // pero que no es un objeto, o sin `album_id`, sigue siendo un error.
+      album: json['album'] == null
+          ? null
+          : TrackAlbumRefResponse.fromJson(
+              _requireMap(json, 'album', 'TrackResponse'),
+            ),
       durationMs: _requireInt(json, 'duration_ms', 'TrackResponse'),
       // ADR-0001 §5 R1: siempre `null` en v1, sin productor todavía.
       isrc: _optionalString(json['isrc']),
@@ -317,7 +321,7 @@ class TrackResponse {
   final String id;
   final String title;
   final List<TrackArtistResponse> artists;
-  final TrackAlbumRefResponse album;
+  final TrackAlbumRefResponse? album;
   final int durationMs;
   final String? isrc;
   final TrackVariantResponse variant;

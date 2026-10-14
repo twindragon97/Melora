@@ -162,7 +162,7 @@ class TrackRow extends StatelessWidget {
               children: <Widget>[
                 ArtworkImage(
                   artwork: item.artwork,
-                  fallbackText: item.track.albumName,
+                  fallbackText: item.track.artworkFallbackText,
                   size: 48,
                   radius: BorderRadius.circular(11),
                   initialsFontSize: 15,
