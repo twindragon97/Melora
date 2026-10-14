@@ -12,152 +12,16 @@ import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/ui/filter_chips.dart';
 import 'package:melora_client/ui/loading_state.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+import '../support/search_screen_fixtures.dart';
 
-Map<String, dynamic> _localTrackRow() => <String, dynamic>{
-  'item_id': 'i-1',
-  'position': 1,
-  'track': <String, dynamic>{
-    'id': 't-1',
-    'title': 'Thunderstruck',
-    'artists': <dynamic>[
-      <String, dynamic>{
-        'artist_id': 'a-1',
-        'name': 'AC/DC',
-        'role': 'primary',
-        'position': 0,
-      },
-    ],
-    'album': <String, dynamic>{
-      'album_id': 'al-1',
-      'title': 'The Razors Edge',
-      'artwork': null,
-    },
-    'duration_ms': 292000,
-    'isrc': null,
-    'variant': <String, dynamic>{
-      'version_type': 'original',
-      'explicitness': 'clean',
-      'version_label': null,
-      'remaster_year': null,
-      'is_official_audio': true,
-    },
-    'variant_key': 'vk-1',
-    'availability': 'available',
-    'artwork': null,
-  },
-  'user_state': <String, dynamic>{'is_liked': false, 'in_library': false},
-  'availability': 'available',
-  'playback_state': 'idle',
-  'available_actions': <dynamic>['play'],
-};
-
-SearchResponse _response({String externalStatus = 'ok'}) {
-  final bool externalOk = externalStatus == 'ok';
-  return SearchResponse.fromJson(<String, dynamic>{
-    'query': 'acdc',
-    'type': 'all',
-    // El contrato lo trae; el prototipo no lo tiene y la pantalla lo ignora.
-    'top_result': <String, dynamic>{
-      'kind': 'track',
-      'item': <String, dynamic>{
-        'video_id': 'vid-top',
-        'title': 'Destacado Fantasma',
-        'artists': <dynamic>['AC/DC'],
-        'album_title': null,
-        'duration_ms': null,
-        'explicit': false,
-      },
-    },
-    'tracks': <String, dynamic>{
-      'on_your_server': <dynamic>[_localTrackRow()],
-      'not_on_your_server_yet': externalOk
-          ? <dynamic>[
-              <String, dynamic>{
-                'video_id': 'vid-1',
-                'title': 'Thunderstruck (Live) <b>x</b>',
-                'artists': <dynamic>['AC/DC'],
-                'album_title': 'Live',
-                'duration_ms': 300000,
-                'explicit': false,
-              },
-            ]
-          : <dynamic>[],
-    },
-    'artists': <String, dynamic>{
-      'on_your_server': <dynamic>[
-        <String, dynamic>{'id': 'a-1', 'name': 'AC/DC'},
-      ],
-      'not_on_your_server_yet': externalOk
-          ? <dynamic>[
-              <String, dynamic>{'browse_id': 'UC1', 'name': 'AC/DC'},
-            ]
-          : <dynamic>[],
-    },
-    'albums': <String, dynamic>{
-      'on_your_server': <dynamic>[
-        <String, dynamic>{
-          'id': 'al-1',
-          'title': 'The Razors Edge',
-          'release_date': '1990-09-24',
-          'release_type': 'album',
-          'edition': 'standard',
-          'total_tracks': 10,
-          'artwork': null,
-        },
-      ],
-      'not_on_your_server_yet': externalOk
-          ? <dynamic>[
-              <String, dynamic>{
-                'browse_id': 'MP1',
-                'title': 'Live Album',
-                'artists': <dynamic>['AC/DC'],
-                'year': '1992',
-              },
-            ]
-          : <dynamic>[],
-    },
-    'external': <String, dynamic>{'status': externalStatus},
-  });
-}
-
-class _StubSearchController extends SearchController {
-  _StubSearchController(this._initial);
-
-  final SearchState _initial;
-  final List<String> queries = <String>[];
-  final List<SearchType> types = <SearchType>[];
-
-  @override
-  SearchState build() => _initial;
-
-  @override
-  void setQuery(String rawQuery) {
-    queries.add(rawQuery);
-    state = state.copyWith(query: rawQuery.trim());
-  }
-
-  @override
-  void setType(SearchType type) {
-    types.add(type);
-    state = state.copyWith(type: type);
-  }
-}
-
-SearchState _loaded(SearchResponse response) => SearchState(
-  query: 'acdc',
-  type: SearchType.all,
-  status: SearchStatus.loaded,
-  response: response,
-);
-
-Future<_StubSearchController> _pump(
+Future<StubSearchController> _pump(
   WidgetTester tester,
   SearchState initial,
 ) async {
   tester.view.physicalSize = const Size(412, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final _StubSearchController stub = _StubSearchController(initial);
+  final StubSearchController stub = StubSearchController(initial);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [searchControllerProvider.overrideWith(() => stub)],
@@ -180,7 +44,7 @@ void main() {
   testWidgets('All: secciones por tipo, cada una con local y externa', (
     tester,
   ) async {
-    await _pump(tester, _loaded(_response()));
+    await _pump(tester, loadedSearchState(searchResponseFixture()));
     // Cada nombre sale dos veces: el chip y el título de la sección.
 
     expect(find.text('Songs'), findsNWidgets(2));
@@ -197,15 +61,15 @@ void main() {
   });
 
   testWidgets('no pinta resultado destacado (D-159)', (tester) async {
-    await _pump(tester, _loaded(_response()));
+    await _pump(tester, loadedSearchState(searchResponseFixture()));
 
     expect(find.text('Destacado Fantasma'), findsNothing);
   });
 
   testWidgets('un chip acota y se lo dice al controlador', (tester) async {
-    final _StubSearchController stub = await _pump(
+    final StubSearchController stub = await _pump(
       tester,
-      _loaded(_response()),
+      loadedSearchState(searchResponseFixture()),
     );
 
     await tester.tap(
@@ -223,7 +87,7 @@ void main() {
   });
 
   testWidgets('teclear llama a setQuery', (tester) async {
-    final _StubSearchController stub = await _pump(
+    final StubSearchController stub = await _pump(
       tester,
       const SearchState.initial(),
     );
@@ -235,7 +99,10 @@ void main() {
   });
 
   testWidgets('externa no disponible: pinta lo local y avisa', (tester) async {
-    await _pump(tester, _loaded(_response(externalStatus: 'unavailable')));
+    await _pump(
+      tester,
+      loadedSearchState(searchResponseFixture(externalStatus: 'unavailable')),
+    );
 
     expect(find.text('Thunderstruck'), findsOneWidget);
     expect(find.text('The Razors Edge'), findsOneWidget);

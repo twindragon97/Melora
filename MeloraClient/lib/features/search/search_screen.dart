@@ -24,9 +24,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/catalog_responses.dart';
 import '../../data/api/search_responses.dart';
-import '../../domain/artwork.dart';
 import '../../domain/library.dart';
-import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
@@ -46,6 +44,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
+import 'external_track_item.dart';
 
 const List<String> _filterLabels = <String>[
   AppStrings.searchFilterAll,
@@ -549,8 +548,8 @@ class _LocalTrackRow extends ConsumerWidget {
   }
 }
 
-/// Pista del proveedor: texto plano, sin `track_id`, sin acciones. El botón
-/// Download llega con C6; por ahora la fila no tiene ninguno.
+/// Pista del proveedor: texto plano, sin `track_id`, sin acciones (ver
+/// [externalTrackListItem]).
 class _ExternalTrackRow extends StatelessWidget {
   const _ExternalTrackRow({required this.row});
 
@@ -560,31 +559,10 @@ class _ExternalTrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final String artists = row.artists.join(', ');
     final String? albumTitle = row.albumTitle;
-    final Duration duration = Duration(milliseconds: row.durationMs ?? 0);
     return TrackRow(
       isNowPlaying: false,
       subtitle: albumTitle == null ? artists : '$artists · $albumTitle',
-      item: TrackListItem(
-        track: Track(
-          id: row.videoId,
-          title: row.title,
-          artistId: '',
-          artistName: artists,
-          albumId: '',
-          albumName: albumTitle ?? '',
-          duration: duration,
-          artworkId: row.videoId,
-          isLiked: false,
-          trackNumber: 0,
-          isExplicit: row.explicit,
-          variantKey: '',
-        ),
-        artwork: Artwork(id: row.videoId),
-        availability: Availability.notAvailable,
-        playbackState: PlaybackState.idle,
-        duration: duration,
-        availableActions: const <TrackAction>[],
-      ),
+      item: externalTrackListItem(row),
     );
   }
 }

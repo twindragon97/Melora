@@ -2,17 +2,13 @@
 ///
 /// La caja de texto vive en la barra de título del shell; esta pantalla lee
 /// lo escrito de `searchQueryControllerProvider`. En reposo: chips, búsquedas
-/// recientes y Browse, uno debajo del otro. Con texto: "Results for …",
-/// artistas y álbumes (que el prototipo no dibuja, pero sus chips "Artists" y "Albums"
-/// prometen), y las pistas repartidas entre "On your server" y "Not on your
-/// server yet".
-///
-/// El reparto y el estado de cada fila los calcula `CatalogController`, que
-/// ya proyecta la disponibilidad por usuario (`D-83`). `D-30`: una URL de
-/// playlist de Spotify no se busca, se ofrece importarla.
+/// recientes y Browse, uno debajo del otro. Con texto: "Results for …" y, por
+/// tipo (Songs, Artists, Albums), las secciones "On your server" y "Not on
+/// your server yet" que reparte el servidor (`SearchController`, M7 C5).
+/// `D-30`: una URL de playlist de Spotify no se busca, se ofrece importarla.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -21,28 +17,29 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
-import '../../domain/artist.dart';
+import '../../data/api/catalog_responses.dart';
+import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/search_controller.dart';
 import '../../state/search_query_controller.dart';
-import '../../state/session_controller.dart';
-import '../../state/ui_flags_controller.dart';
+import '../../state/server_catalog_controller.dart'
+    show trackListItemFromResponse;
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/loading_state.dart';
+import '../../ui/search_entity_rows.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
-import '../common/desktop_tiles.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
+import 'external_track_item.dart';
 
 const List<String> _filterLabels = <String>[
   AppStrings.searchFilterAll,
@@ -70,42 +67,48 @@ class DesktopSearchScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
-  int _filter = 0;
+  @override
+  void initState() {
+    super.initState();
+    // La caja vive en la barra de título del shell: cada cambio de su texto
+    // se reenvía al controlador de búsqueda. Lo que ya hubiera escrito al
+    // llegar a esta pantalla se reenvía tras el primer fotograma, porque
+    // un proveedor no se modifica mientras se construye el árbol.
+    ref.listenManual<String>(searchQueryControllerProvider, (_, String next) {
+      _forwardQuery(next);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _forwardQuery(ref.read(searchQueryControllerProvider));
+      }
+    });
+  }
+
+  /// D-30: una URL de playlist de Spotify no se busca, se ofrece importarla.
+  bool _isSpotifyUrl(String text) =>
+      text.isNotEmpty &&
+      ref.read(catalogControllerProvider.notifier).isSpotifyPlaylistUrl(text);
+
+  void _forwardQuery(String text) {
+    final String query = text.trim();
+    ref
+        .read(searchControllerProvider.notifier)
+        .setQuery(_isSpotifyUrl(query) ? '' : query);
+  }
 
   @override
   Widget build(BuildContext context) {
     final String query = ref.watch(searchQueryControllerProvider).trim();
-    final SectionLoadState loadState = ref
-        .watch(uiFlagsControllerProvider)
-        .searchState;
-    final bool isSpotifyUrl =
-        query.isNotEmpty &&
-        ref
-            .read(catalogControllerProvider.notifier)
-            .isSpotifyPlaylistUrl(query);
+    final SearchType type = ref.watch(
+      searchControllerProvider.select((SearchState state) => state.type),
+    );
+    final bool isSpotifyUrl = _isSpotifyUrl(query);
 
-    final Widget body = switch (loadState) {
-      SectionLoadState.loading => const LoadingState(lineCount: 6),
-      SectionLoadState.error => ErrorState(
-        icon: Icons.search_off_rounded,
-        title: AppStrings.searchError,
-        shell: MeloraShell.desktop,
-        onRetry: () => ref
-            .read(uiFlagsControllerProvider.notifier)
-            .setSearchState(SectionLoadState.normal),
-      ),
-      SectionLoadState.empty => const EmptyState(
-        icon: Icons.search_rounded,
-        title: AppStrings.searchNoResults,
-        shell: MeloraShell.desktop,
-      ),
-      SectionLoadState.normal =>
-        isSpotifyUrl
-            ? const _SpotifyUrlDetected()
-            : query.isEmpty
-            ? const _Idle()
-            : _Results(query: query, filter: _filter),
-    };
+    final Widget body = isSpotifyUrl
+        ? const _SpotifyUrlDetected()
+        : query.isEmpty
+        ? const _Idle()
+        : const _Results();
 
     return DesktopPage(
       gap: 24,
@@ -125,9 +128,11 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
             const SizedBox(height: 14),
             FilterChips(
               labels: _filterLabels,
-              selectedIndex: _filter,
+              selectedIndex: type.index,
               shell: MeloraShell.desktop,
-              onSelected: (int index) => setState(() => _filter = index),
+              onSelected: (int index) => ref
+                  .read(searchControllerProvider.notifier)
+                  .setType(SearchType.values[index]),
             ),
           ],
         ),
@@ -290,144 +295,129 @@ class _BrowseTile extends StatelessWidget {
   }
 }
 
-/// Resultados (D:L258-338), filtrados por el chip elegido.
+/// Resultados (D:L258-338), pintados desde `SearchController` (M7 C5).
+///
+/// Mismas reglas que el móvil: sin resultado destacado (D-159), un artista o
+/// álbum puede salir en las dos secciones (D-157), y con `external.status`
+/// distinto de `ok` lo local se pinta y la parte externa avisa.
 class _Results extends ConsumerWidget {
-  const _Results({required this.query, required this.filter});
-
-  final String query;
-
-  /// Índice del chip: 0 All, 1 Songs, 2 Artists, 3 Albums.
-  final int filter;
+  const _Results();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final SessionState session = ref.watch(sessionControllerProvider);
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-    ref.watch(catalogControllerProvider);
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
+    final SearchState search = ref.watch(searchControllerProvider);
+    final SearchResponse? response = search.response;
 
-    final bool showSongs = filter == 0 || filter == 1;
-    final bool showArtists = filter == 0 || filter == 2;
-    final bool showAlbums = filter == 0 || filter == 3;
-
-    final CatalogSearchResults results = showSongs
-        ? catalog.searchTracks(
-            query,
-            viewerUserId: session.user?.id ?? '',
-            viewerPermissions: session.permissions,
-            likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
-            nowPlayingTrackId: playback.currentTrackId,
-            nowPlayingState: playback.playbackState,
-          )
-        : CatalogSearchResults(
-            query: query,
-            onYourServer: const <TrackListItem>[],
-            notOnYourServerYet: const <TrackListItem>[],
-          );
-    final List<Artist> artists = showArtists
-        ? catalog.searchArtists(query)
-        : const <Artist>[];
-    final List<Album> albums = showAlbums
-        ? catalog.searchAlbums(query)
-        : const <Album>[];
-
-    if (results.onYourServer.isEmpty &&
-        results.notOnYourServerYet.isEmpty &&
-        artists.isEmpty &&
-        albums.isEmpty) {
+    if (search.isQueryTooLong) {
       return const EmptyState(
         icon: Icons.search_off_rounded,
-        title: AppStrings.searchNoResults,
+        title: AppStrings.searchQueryTooLong,
         shell: MeloraShell.desktop,
       );
     }
+    if (search.status == SearchStatus.error) {
+      return ErrorState(
+        icon: Icons.search_off_rounded,
+        title: AppStrings.searchError,
+        shell: MeloraShell.desktop,
+        // `setQuery` ignora el mismo texto: se vacía para que vuelva a lanzar.
+        onRetry: () {
+          final SearchController controller = ref.read(
+            searchControllerProvider.notifier,
+          );
+          final String query = search.query;
+          controller.setQuery('');
+          controller.setQuery(query);
+        },
+      );
+    }
+    if (response == null) {
+      return const LoadingState(lineCount: 6);
+    }
 
-    Widget row(TrackListItem item) => Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: TrackTableRow(
-        index: 0,
-        showIndex: false,
-        item: item,
-        isNowPlaying: item.track.id == playback.currentTrackId,
-        isPlaying: playback.isPlayingTrackId(item.track.id),
-        onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
-        onAction: (TrackAction action) =>
-            handleTrackAction(context, ref, item, action),
-        onContextMenu: (Offset position) =>
-            showDesktopTrackMenu(context, ref, item, position),
-      ),
-    );
+    final bool showSongs =
+        search.type == SearchType.all || search.type == SearchType.songs;
+    final bool showArtists =
+        search.type == SearchType.all || search.type == SearchType.artists;
+    final bool showAlbums =
+        search.type == SearchType.all || search.type == SearchType.albums;
+    final bool hasShownRows =
+        (showSongs && !response.tracks.isEmpty) ||
+        (showArtists && !response.artists.isEmpty) ||
+        (showAlbums && !response.albums.isEmpty);
+    final ExternalStatus externalStatus = response.externalStatus;
 
     final List<Widget> blocks = <Widget>[
-      if (artists.isNotEmpty)
+      if (showSongs && !response.tracks.isEmpty)
+        _Block(
+          title: AppStrings.searchSongs,
+          local: <Widget>[
+            for (final TrackListItemResponse item
+                in response.tracks.onYourServer)
+              _LocalTrackRow(item: trackListItemFromResponse(item)),
+          ],
+          external: <Widget>[
+            for (final ExternalTrackRow row
+                in response.tracks.notOnYourServerYet)
+              _ExternalTrackRow(row: row),
+          ],
+        ),
+      if (showArtists && !response.artists.isEmpty)
         _Block(
           title: AppStrings.searchArtists,
-          child: Wrap(
-            spacing: 18,
-            runSpacing: 18,
-            children: <Widget>[
-              for (final Artist artist in artists)
-                DesktopArtistTile(
-                  name: artist.name,
-                  artworkId: artist.artworkId,
-                  onTap: () => context.go(Routes.artist(artist.id)),
-                ),
-            ],
-          ),
+          local: <Widget>[
+            for (final ArtistSummaryResponse artist
+                in response.artists.onYourServer)
+              SearchArtistRow(
+                name: artist.name,
+                subtitle: artist.disambiguation,
+                shell: MeloraShell.desktop,
+                onTap: () => context.go(Routes.catalogArtist(artist.id)),
+              ),
+          ],
+          external: <Widget>[
+            for (final ExternalArtistRow artist
+                in response.artists.notOnYourServerYet)
+              // C10 conecta la página del artista externo.
+              SearchArtistRow(name: artist.name, shell: MeloraShell.desktop),
+          ],
         ),
-      if (albums.isNotEmpty)
+      if (showAlbums && !response.albums.isEmpty)
         _Block(
           title: AppStrings.searchAlbums,
-          child: DesktopGrid(
-            minTileWidth: 160,
-            gap: 16,
-            children: <Widget>[
-              for (final Album album in albums)
-                DesktopAlbumTile(
-                  album: album,
-                  onTap: () => context.go(Routes.album(album.id)),
-                ),
-            ],
-          ),
-        ),
-      if (results.onYourServer.isNotEmpty)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const _ResultHeader(
-              label: AppStrings.searchOnYourServer,
-              color: AppColors.success,
-            ),
-            const SizedBox(height: 10),
-            for (final TrackListItem item in results.onYourServer) row(item),
-          ],
-        ),
-      if (results.notOnYourServerYet.isNotEmpty)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const _ResultHeader(
-              label: AppStrings.searchNotOnYourServerYet,
-              color: AppColors.textMuted,
-              dotColor: AppColors.textFaint,
-            ),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Text(
-                AppStrings.searchNotOnServerSub,
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.textFaint,
-                  height: 1.55,
-                ),
+          local: <Widget>[
+            for (final AlbumSummaryResponse album
+                in response.albums.onYourServer)
+              SearchAlbumRow(
+                title: album.title,
+                subtitle: album.releaseDate?.year.toString(),
+                shell: MeloraShell.desktop,
+                onTap: () => context.go(Routes.catalogAlbum(album.id)),
               ),
-            ),
-            const SizedBox(height: 10),
-            for (final TrackListItem item in results.notOnYourServerYet)
-              row(item),
           ],
+          external: <Widget>[
+            for (final ExternalAlbumRow album
+                in response.albums.notOnYourServerYet)
+              // C11 conecta la página del álbum externo.
+              SearchAlbumRow(
+                title: album.title,
+                subtitle: <String>[
+                  ...album.artists,
+                  if (album.year != null) album.year!,
+                ].join(' · '),
+                shell: MeloraShell.desktop,
+              ),
+          ],
+        ),
+      if (!hasShownRows)
+        const EmptyState(
+          icon: Icons.search_off_rounded,
+          title: AppStrings.searchNoResults,
+          shell: MeloraShell.desktop,
+        ),
+      if (externalStatus != ExternalStatus.ok)
+        _ExternalNotice(
+          isRateLimited: externalStatus == ExternalStatus.rateLimited,
         ),
     ];
 
@@ -443,11 +433,18 @@ class _Results extends ConsumerWidget {
   }
 }
 
+/// Un tipo de resultado: su título y sus dos secciones. Una sección sin filas
+/// no se pinta.
 class _Block extends StatelessWidget {
-  const _Block({required this.title, required this.child});
+  const _Block({
+    required this.title,
+    required this.local,
+    required this.external,
+  });
 
   final String title;
-  final Widget child;
+  final List<Widget> local;
+  final List<Widget> external;
 
   @override
   Widget build(BuildContext context) {
@@ -456,7 +453,114 @@ class _Block extends StatelessWidget {
       children: <Widget>[
         DesktopSectionTitle(title: title),
         const SizedBox(height: 14),
-        child,
+        if (local.isNotEmpty) ...<Widget>[
+          const _ResultHeader(
+            label: AppStrings.searchOnYourServer,
+            color: AppColors.success,
+          ),
+          const SizedBox(height: 10),
+          ...local,
+        ],
+        if (local.isNotEmpty && external.isNotEmpty) const SizedBox(height: 22),
+        if (external.isNotEmpty) ...<Widget>[
+          const _ResultHeader(
+            label: AppStrings.searchNotOnYourServerYet,
+            color: AppColors.textMuted,
+            dotColor: AppColors.textFaint,
+          ),
+          const SizedBox(height: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Text(
+              AppStrings.searchNotOnServerSub,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textFaint,
+                height: 1.55,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...external,
+        ],
+      ],
+    );
+  }
+}
+
+/// Pista del catálogo: la `TrackTableRow` de M6, con su reproducción.
+class _LocalTrackRow extends ConsumerWidget {
+  const _LocalTrackRow({required this.item});
+
+  final TrackListItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: TrackTableRow(
+        index: 0,
+        showIndex: false,
+        item: item,
+        isNowPlaying: item.track.id == playback.currentTrackId,
+        isPlaying: playback.isPlayingTrackId(item.track.id),
+        onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
+        onAction: (TrackAction action) =>
+            handleTrackAction(context, ref, item, action),
+        onContextMenu: (Offset position) =>
+            showDesktopTrackMenu(context, ref, item, position),
+      ),
+    );
+  }
+}
+
+/// Pista del proveedor: texto plano, sin acciones ni toque (ver
+/// [externalTrackListItem]); el botón Download llega con C6.
+class _ExternalTrackRow extends StatelessWidget {
+  const _ExternalTrackRow({required this.row});
+
+  final ExternalTrackRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: TrackTableRow(
+        index: 0,
+        showIndex: false,
+        item: externalTrackListItem(row),
+        isNowPlaying: false,
+      ),
+    );
+  }
+}
+
+/// Aviso de que la parte externa no está: lo local se sigue pintando.
+class _ExternalNotice extends StatelessWidget {
+  const _ExternalNotice({required this.isRateLimited});
+
+  final bool isRateLimited;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const _ResultHeader(
+          label: AppStrings.searchNotOnYourServerYet,
+          color: AppColors.textMuted,
+          dotColor: AppColors.textFaint,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          isRateLimited
+              ? AppStrings.searchExternalRateLimited
+              : AppStrings.searchExternalUnavailable,
+          style: AppTypography.caption.copyWith(
+            color: AppColors.textFaint,
+            height: 1.55,
+          ),
+        ),
       ],
     );
   }
