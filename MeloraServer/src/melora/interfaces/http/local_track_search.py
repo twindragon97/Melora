@@ -58,6 +58,23 @@ from melora.interfaces.http.track_row import (
 
 MAX_LOCAL_TRACK_LIMIT = 20
 
+# D-150 en un solo sitio: lo reutiliza el filtro de resultados externos (S13)
+# para decidir qué pista del catálogo se pinta como local. Espera el alias `t`
+# para `track` y el parámetro `:user_id`.
+ON_YOUR_SERVER_CONDITION_SQL = (
+    "("
+    "  EXISTS ("
+    "    SELECT 1 FROM track_asset tas JOIN audio_asset aas ON aas.id = tas.asset_id "
+    "    WHERE tas.track_id = t.id AND aas.state = 'available'"
+    "  ) OR EXISTS ("
+    "    SELECT 1 FROM acquisition_job j JOIN job_requester jr ON jr.job_id = j.id "
+    "    WHERE j.track_id = t.id AND jr.user_id = :user_id "
+    "      AND jr.state IN ('active', 'paused') "
+    f"      AND j.state NOT IN ({TERMINAL_STATES_SQL})"
+    "  )"
+    ")"
+)
+
 # Candidatos por las tres columnas con índice GIN (`0017`); `max` por pista
 # porque una misma pista puede casar por título y por artista a la vez. El
 # filtro de D-150 va antes del `LIMIT` para que las 20 filas sean las 20 que el
@@ -79,17 +96,7 @@ _LOCAL_TRACK_SEARCH_SQL = text(
     ") "
     "SELECT t.id AS track_id, best.score AS similarity "
     "FROM best JOIN track t ON t.id = best.track_id "
-    "WHERE t.merged_into_id IS NULL AND ("
-    "  EXISTS ("
-    "    SELECT 1 FROM track_asset tas JOIN audio_asset aas ON aas.id = tas.asset_id "
-    "    WHERE tas.track_id = t.id AND aas.state = 'available'"
-    "  ) OR EXISTS ("
-    "    SELECT 1 FROM acquisition_job j JOIN job_requester jr ON jr.job_id = j.id "
-    "    WHERE j.track_id = t.id AND jr.user_id = :user_id "
-    "      AND jr.state IN ('active', 'paused') "
-    f"      AND j.state NOT IN ({TERMINAL_STATES_SQL})"
-    "  )"
-    ") "
+    f"WHERE t.merged_into_id IS NULL AND {ON_YOUR_SERVER_CONDITION_SQL} "
     "ORDER BY best.score DESC, t.id ASC "
     "LIMIT :limit"
 )
