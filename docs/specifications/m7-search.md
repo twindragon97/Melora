@@ -356,6 +356,33 @@ GET /api/v1/external/albums/{browse_id}
   proveedor.
 - **Sin seguir ni reproducir todo** en estas páginas (D-155 punto 3).
 
+#### 3.1.2 Búsquedas recientes (D-148, cerrada el 2026-10-14)
+
+Para que C9 no espere a S19. Privadas: cada usuario solo ve, crea y borra las
+suyas; solo usuarios autenticados.
+
+```
+GET    /api/v1/me/recent-searches            -> 200 {"items": [{"id": "<uuid>", "query": "thunderstruck"}, ...]}
+POST   /api/v1/me/recent-searches            {"query": "Thunderstruck"} -> 200 {"items": [...]}
+DELETE /api/v1/me/recent-searches/{id}       -> 204
+DELETE /api/v1/me/recent-searches            -> 204
+```
+
+- `items`: como mucho **10**, la más reciente primero.
+- `POST`: `query` recortado, **1 a 200** caracteres (fuera de rango: 422). Si ya
+  existe una con la **misma forma normalizada** (la forma única de §4.3 punto
+  7), **sube arriba** y conserva el texto nuevo, sin duplicarse. Al pasar de
+  10 se borra la más antigua. Devuelve la lista entera ya actualizada, para que
+  el cliente no haga otra petición.
+- `DELETE /{id}` de una que no existe **o es de otro usuario**: **204** igual
+  (no se revela si el id existe).
+- **Cuándo llama el cliente al `POST`** (regla del cierre de D-148): al actuar
+  sobre un resultado de esa búsqueda —abrir un artista o un álbum, reproducir o
+  descargar una pista— o al pulsar Intro. Nunca en cada pulsación, nunca con
+  una consulta sin resultados ni con una URL de Spotify (D-30).
+- `query` es dato privado: **nunca en los registros**, y se borra con la cuenta
+  (M5b).
+
 El contrato de Download (`POST /api/v1/me/downloads/search-result`) es el de
 ADR-0020 §6; los **códigos de error estables** los fija S18 y C6 los mapea. El
 de géneros lo fija S15 con la misma fila externa de pista.
