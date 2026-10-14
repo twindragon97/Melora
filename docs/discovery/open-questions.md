@@ -3154,3 +3154,50 @@ una pista no se toca, y la segunda pregunta deja el aspecto como estaba.
   los modos** (`docs/improvements.md`, bloque 17): antes solo con repetir-una,
   porque con repetir apagado el fallo saltaba a otra pista. Mismo ritmo, mismo
   audio audible en cada giro y mismo tope por generación; cambia el alcance.
+
+### D-141 · M7: la entrada Catalogue se mantiene junto a la búsqueda (2026-10-14, decidida)
+
+**Decisión del owner** (Q1 de `docs/specifications/m7-search.md`). El plan
+(`implementation-plan.md` §8 punto 3) decía que en M7 la entrada **Catalogue**
+de la Biblioteca se sustituía por la búsqueda. Pero hoy es **la única forma de
+ver qué hay en el servidor** —artista → álbum → pistas—, y la búsqueda solo
+encuentra lo que uno sabe escribir. **Se mantienen las dos** en M7, y Catalogue
+se retira cuando **M8** traiga la biblioteca real. Es un ajuste al plan,
+anotado en él.
+
+### D-142 · M7: pulsar Download en un resultado externo confirma su identidad (2026-10-14, decidida; exige ADR)
+
+**Decisión del owner** (Q6). M13 exige identidad confirmada (ADR-0005 §3) y un
+resultado de YouTube Music no la tiene. Elegir un resultado concreto
+**confirma** su `video_id` como grabación de una pista nueva del catálogo
+compartido, por analogía con elegir en «Needs your pick» (D-33), **sin pasar
+por el scoring de M11**. Si ese `video_id` ya está mapeado, se reutiliza la
+pista existente.
+
+**Consecuencia dicha al owner antes de decidir:** un clic de un usuario
+confirma una identidad **en el catálogo compartido, para todos**. Un clic
+equivocado deja la versión equivocada para todos.
+
+**Exige un ADR** —enmienda a ADR-0001 §5 o ADR-0005 §3, o uno nuevo— escrito y
+revisado **antes** de la pieza P6. Ningún agente de código toca P6 hasta que
+exista.
+
+### D-143 · M7: los resultados van sin carátula (2026-10-14, decidida)
+
+**Decisión del owner** (Q8). M7 muestra el **placeholder** —degradado e
+iniciales—, que es **exactamente lo que dibuja el prototipo** (CAP-123), así que
+la fidelidad 1:1 se cumple. El sistema de artwork de D-41 va en su propio
+milestone, porque lo necesita todo el catálogo y no solo la búsqueda.
+
+### D-144 · M7 se entrega de una vez (2026-10-14, decidida)
+
+**Decisión del owner.** Se le ofreció partir M7 en dos —primero la búsqueda con
+Download desactivado, después Download con su ADR—, y prefirió **una sola
+entrega**, con Download incluido.
+
+**Y una decisión técnica, tomada por el orquestador y no por el owner** (Q9):
+la búsqueda en el catálogo local usa **`pg_trgm` con índice GIN** sobre las
+columnas normalizadas. `pg_trgm` y `unaccent` ya están instaladas (migración
+`0001`) y decididas en ADR-0004, así que **no hace falta ADR nuevo**.
+`tsvector` se descartó: no está en ADR-0004 y para títulos cortos aporta poco
+frente a los trigramas.

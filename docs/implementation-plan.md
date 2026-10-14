@@ -215,7 +215,7 @@ Requisito del owner: **ningún milestone se aprueba solo con tests de backend si
 
 **2. Endpoints mínimos de navegación, no de búsqueda.** Lectura pura, sin ranking ni consulta de texto: listar artistas, ver un artista con sus álbumes, ver un álbum con sus pistas.
 
-**3. Punto de entrada en el cliente.** La sección Biblioteca del cliente muestra en M6 una entrada **Catálogo** que lista los artistas sembrados, de modo que el owner navega **artista → álbum → lista de pistas** sin buscador. En M7 esa entrada se sustituye por la búsqueda real.
+**3. Punto de entrada en el cliente.** La sección Biblioteca del cliente muestra en M6 una entrada **Catálogo** que lista los artistas sembrados, de modo que el owner navega **artista → álbum → lista de pistas** sin buscador. En M7 esa entrada se sustituye por la búsqueda real. **Ajustado por D-141 (2026-10-14): se mantiene junto a la búsqueda hasta M8**, porque es la única forma de ver qué hay en el servidor.
 
 **Qué comprueba el owner en pantalla:** que artista, álbum y pista se ven con sus datos y su artwork; que una pista sin audio aparece como no disponible con su acción **Download visible pero deshabilitada**; que la misma semilla produce siempre el mismo resultado; y que los datos vienen del servidor real, no de los mocks de M0.
 
