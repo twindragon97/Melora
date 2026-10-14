@@ -3225,7 +3225,7 @@ a la vez—, invisible para el usuario y con los números como ajuste
 configurable. La variante de Apple Music —sugerencias al escribir y resultados
 al confirmar— se mencionó y no se eligió.
 
-### D-147 · M7: las casillas de géneros se ocultan (2026-10-14, decidida)
+### D-147 · M7: las casillas de géneros se ocultan (2026-10-14, **sustituida por D-151**)
 
 **Decisión del owner** (Q4). En Spotify y Apple Music, «Browse» son
 **categorías editoriales** que abren **páginas curadas**. Melora no tiene
@@ -3266,3 +3266,51 @@ Una pista que **otro** usuario dio de alta desde la búsqueda y que **aún no
 tiene audio** sale en **«Not on your server yet»** hasta tenerlo, como cualquier
 resultado externo. Es la extensión directa de D-83 y la que menos revela de
 otros usuarios; al pulsar Download reutiliza la pista existente (R0).
+
+### D-151 · M7: las casillas de géneros abren la página del género de YouTube Music (2026-10-14, decidida; sustituye a D-147)
+
+**Decisión del owner**, que rectifica D-147. Pidió investigar si YouTube Music
+permite navegar por géneros: si lo permite, se mantienen (menos «Your mix»);
+si no, se ocultan. **Lo permite**, medido el 2026-10-14 con llamadas reales:
+
+- `get_mood_categories()` de ytmusicapi **funciona**: 24 géneros (Rock, Metal,
+  Clásica, Jazz, Pop…) y 12 estados de ánimo.
+- `get_mood_playlists()` **falla con los cinco géneros probados** (Rock, Metal,
+  Clásica, Jazz, Pop), con un `KeyError` del analizador: la página del género
+  ya no trae solo listas, también **canciones sueltas del género**
+  (*Nothing Else Matters* en Metal, *Sultans Of Swing* en Rock), y la librería
+  no las entiende. Es la **última versión** (1.12.3, 2026-09-16) y no hay un
+  fallo publicado.
+
+**Decidido:**
+
+1. **Al tocar un género se abre su página**, con las **canciones** que YouTube
+   Music recomienda para ese género, como **resultados externos con Download**
+   —igual que «Not on your server yet» (D-142, D-150)—. Las **listas** de esa
+   página no entran: Melora no importa playlists de YouTube Music en M7.
+   **Coste aceptado:** un lector propio de esa página, porque el de la librería
+   está roto; puede romperse si YouTube la cambia, como el resto del proveedor.
+2. **Solo se muestran las casillas del prototipo que existen en YouTube
+   Music: Rock, Metal y Clásica** («Classics»). «Live» y «Acoustic» no tienen
+   equivalente y desaparecen; «Your mix» queda fuera, como pidió el owner.
+
+**No exige ADR**: es el mismo proveedor de D-32, sin dependencia nueva.
+
+### D-152 · M7: si el matching elige una versión que otra pista ya tiene, la descarta (2026-10-14, decidida)
+
+**Decisión del owner**, para cerrar el bloqueo de revisión y auditoría sobre
+ADR-0020. El caso: una pista de álbum sin audio, y alguien que pulsa Download en
+**esa misma versión** desde la búsqueda, lo que crea una pista duplicada.
+Cuando después M11 o M12 intentan asignar esa versión a la pista original,
+**chocan** con el índice único nuevo. **Decidido:** el matching **descarta**
+ese candidato y prueba otro, o deja la pista pendiente. **Nunca falla.** Las
+dos pistas duplicadas se fusionan cuando llegue M24.
+
+### D-153 · M7: desde la búsqueda solo se descargan vídeos oficiales (2026-10-14, decidida)
+
+**Decisión del owner**, por el hallazgo H3 de la auditoría de ADR-0020: la
+búsqueda de YouTube Music incluye vídeos subidos por usuarios, y quien sube un
+vídeo controla su título y su canal, que acabarían en el catálogo compartido.
+**Solo audio oficial y videoclips oficiales** (lista de `videoType`
+permitidos) y con `playabilityStatus` correcto. Los vídeos de usuarios no se
+pueden dar de alta desde la búsqueda.
