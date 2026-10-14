@@ -7,9 +7,11 @@ importa FastAPI. El endpoint es S14; esto es solo la función de consulta.
 
 **Una sola normalización.** La consulta se normaliza con `normalize_v1` en Python
 y se compara con `<%` y `word_similarity()` contra las columnas `*_normalized`, que se
-escribieron con esa misma función. Nada de `lower`/`unaccent` de PostgreSQL: dan
-un texto distinto de `casefold` y el índice GIN de `0017` y la consulta dejarían
-de hablar de lo mismo.
+escribieron con esa misma función. `normalize_v1` conserva los acentos (está
+congelada, ADR-0001 §3), así que además se aplica `immutable_unaccent` (`0018`) a
+**los dos lados**: al parámetro y a la columna. Nada de `lower` de PostgreSQL, que
+da un texto distinto de `casefold`. El GIN de `0018` es sobre
+`immutable_unaccent(columna)`, la misma expresión que la consulta.
 
 **Quién sale (D-150).** Una pista sale solo si es `AVAILABLE` (algún `audio_asset`
 `available`) **o** el usuario que mira tiene una solicitud propia viva sobre un
@@ -30,7 +32,7 @@ artista, algún álbum).
 «metallica», «metal» da 0.45 frente a 0.83; contra «thunder…», «thunder» da 0.47
 frente a 0.88. Con `similarity` (umbral 0.3) los prefijos cortos rozan el umbral o quedan por
 debajo. El umbral es el `pg_trgm.word_similarity_threshold` de la sesión (0.6 por
-defecto), que no se toca; el GIN `gin_trgm_ops` de `0017` sirve el operador `<%`.
+defecto), que no se toca; el GIN `gin_trgm_ops` de `0018` sirve el operador `<%`.
 """
 
 from __future__ import annotations
@@ -75,22 +77,26 @@ ON_YOUR_SERVER_CONDITION_SQL = (
     ")"
 )
 
-# Candidatos por las tres columnas con índice GIN (`0017`); `max` por pista
+# Candidatos por las tres columnas con índice GIN (`0018`); `max` por pista
 # porque una misma pista puede casar por título y por artista a la vez. El
 # filtro de D-150 va antes del `LIMIT` para que las 20 filas sean las 20 que el
 # usuario puede ver, no 20 de las que luego se descartan.
 _LOCAL_TRACK_SEARCH_SQL = text(
     "WITH candidate AS ("
-    "  SELECT t.id AS track_id, word_similarity(:q, t.title_normalized) AS score "
-    "  FROM track t WHERE :q <% t.title_normalized "
+    "  SELECT t.id AS track_id, "
+    "    word_similarity(immutable_unaccent(:q), immutable_unaccent(t.title_normalized)) AS score "
+    "  FROM track t "
+    "  WHERE immutable_unaccent(:q) <% immutable_unaccent(t.title_normalized) "
     "  UNION ALL "
-    "  SELECT ta.track_id, word_similarity(:q, a.name_normalized) "
+    "  SELECT ta.track_id, "
+    "    word_similarity(immutable_unaccent(:q), immutable_unaccent(a.name_normalized)) "
     "  FROM artist a JOIN track_artist ta ON ta.artist_id = a.id "
-    "  WHERE :q <% a.name_normalized "
+    "  WHERE immutable_unaccent(:q) <% immutable_unaccent(a.name_normalized) "
     "  UNION ALL "
-    "  SELECT at.track_id, word_similarity(:q, al.title_normalized) "
+    "  SELECT at.track_id, "
+    "    word_similarity(immutable_unaccent(:q), immutable_unaccent(al.title_normalized)) "
     "  FROM album al JOIN album_track at ON at.album_id = al.id "
-    "  WHERE :q <% al.title_normalized"
+    "  WHERE immutable_unaccent(:q) <% immutable_unaccent(al.title_normalized)"
     "), best AS ("
     "  SELECT track_id, max(score) AS score FROM candidate GROUP BY track_id"
     ") "

@@ -46,12 +46,13 @@ def test_el_predicado_va_antes_del_limit() -> None:
     ("sql", "column"),
     [(_ARTIST_SQL, "ar.name_normalized"), (_ALBUM_SQL, "al.title_normalized")],
 )
-def test_compara_con_la_columna_normalizada_y_sin_normalizar_en_postgres(
+def test_quita_acentos_en_los_dos_lados_via_la_funcion_inmutable(
     sql: str, column: str
 ) -> None:
-    assert f":q <% {column}" in sql
-    assert f"word_similarity(:q, {column})" in sql
-    assert "unaccent" not in sql
+    sides = f"immutable_unaccent(:q) <% immutable_unaccent({column})"
+    assert sides in sql
+    assert f"word_similarity(immutable_unaccent(:q), immutable_unaccent({column}))" in sql
+    assert sql.count("unaccent(") == sql.count("immutable_unaccent(")
     assert "lower(" not in sql
 
 

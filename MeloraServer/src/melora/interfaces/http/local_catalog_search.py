@@ -2,7 +2,8 @@
 
 Misma mecánica que `local_track_search` (S11): la consulta se normaliza una sola
 vez con `normalize_v1`, se compara con `<%` y se puntúa con `word_similarity()`
-contra `artist.name_normalized` / `album.title_normalized` (GIN de `0017`), y el
+contra `artist.name_normalized` / `album.title_normalized`, con `immutable_unaccent`
+(`0018`) en los dos lados porque `normalize_v1` conserva los acentos (GIN de `0018`), y el
 orden es `score DESC, id ASC` -- nunca actividad de nadie. El endpoint es S14;
 esto son solo funciones de consulta, y la conexión la abre el llamador.
 
@@ -33,9 +34,10 @@ MAX_LOCAL_CATALOG_LIMIT = MAX_LOCAL_TRACK_LIMIT
 
 _LOCAL_ARTIST_SEARCH_SQL = text(
     "SELECT ar.id, ar.name, ar.disambiguation, "
-    "word_similarity(:q, ar.name_normalized) AS similarity "
+    "word_similarity(immutable_unaccent(:q), immutable_unaccent(ar.name_normalized)) "
+    "AS similarity "
     "FROM artist ar "
-    f"WHERE :q <% ar.name_normalized AND {artist_visible_sql('ar')} "
+    f"WHERE immutable_unaccent(:q) <% immutable_unaccent(ar.name_normalized) AND {artist_visible_sql('ar')} "
     "ORDER BY similarity DESC, ar.id ASC "
     "LIMIT :limit"
 )
@@ -43,9 +45,10 @@ _LOCAL_ARTIST_SEARCH_SQL = text(
 _LOCAL_ALBUM_SEARCH_SQL = text(
     "SELECT al.id, al.title, al.primary_artist_id, ar.name AS primary_artist_name, "
     "al.release_date, al.release_type, al.edition, al.total_tracks, "
-    "word_similarity(:q, al.title_normalized) AS similarity "
+    "word_similarity(immutable_unaccent(:q), immutable_unaccent(al.title_normalized)) "
+    "AS similarity "
     "FROM album al JOIN artist ar ON ar.id = al.primary_artist_id "
-    "WHERE :q <% al.title_normalized "
+    "WHERE immutable_unaccent(:q) <% immutable_unaccent(al.title_normalized) "
     "ORDER BY similarity DESC, al.id ASC "
     "LIMIT :limit"
 )

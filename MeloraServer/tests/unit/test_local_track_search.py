@@ -45,11 +45,13 @@ def test_el_orden_no_mira_actividad_de_nadie(forbidden: str) -> None:
     assert forbidden not in order_clause
 
 
-def test_compara_con_las_columnas_normalizadas_y_sin_normalizar_en_postgres() -> None:
+def test_quita_acentos_en_los_dos_lados_via_la_funcion_inmutable() -> None:
     for column in ("t.title_normalized", "a.name_normalized", "al.title_normalized"):
-        assert f":q <% {column}" in _SQL
-        assert f"word_similarity(:q, {column})" in _SQL
-    assert "unaccent" not in _SQL
+        assert f"immutable_unaccent(:q) <% immutable_unaccent({column})" in _SQL
+        assert (
+            f"word_similarity(immutable_unaccent(:q), immutable_unaccent({column}))" in _SQL
+        )
+    assert _SQL.count("unaccent(") == _SQL.count("immutable_unaccent(")
     assert " similarity(" not in _SQL
     assert "lower(" not in _SQL
 
