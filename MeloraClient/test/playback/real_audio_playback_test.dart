@@ -37,6 +37,14 @@ class _FakeAudioEngine implements AudioEngine {
   /// cuando la fuente falla: ni lanza ni se resuelve nunca.
   bool hangOnSeek = false;
 
+  /// Si se fija, el próximo `seek()` espera a que el test complete esta
+  /// puerta antes de registrarse -- de un solo uso (se consume en ese mismo
+  /// `seek()`), para que solo bloquee la llamada que el test quiere
+  /// bloquear y no las que lleguen después de otra pista. Deja simular que
+  /// un `seek()` de `restartLoadedTrack` sigue en vuelo cuando otra
+  /// operación (`stop()` + `play()` nuevo) ya tomó el relevo.
+  Completer<void>? seekGate;
+
   /// Simula lo que el contrato de `just_audio`'s `play()` **permite**, no lo
   /// medido en Android (ahí, en emulador con la build anterior, resuelve
   /// pronto): el futuro no completa al arrancar el sonido, completa al
@@ -91,6 +99,11 @@ class _FakeAudioEngine implements AudioEngine {
   Future<void> seek(Duration position) async {
     if (hangOnSeek) {
       return Completer<void>().future; // nunca se completa, a propósito
+    }
+    final Completer<void>? gate = seekGate;
+    if (gate != null) {
+      seekGate = null; // un solo uso
+      await gate.future;
     }
     calls.add('seek:${position.inMilliseconds}');
   }
@@ -680,6 +693,55 @@ void main() {
       ]);
     });
 
+    test('resume() rearma el reloj del guard de D-139 (defecto confirmado, '
+        'revisión de hoy): un final instantáneo tras reanudar se trata como '
+        'fallo, no como fin legítimo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // La pista sonó bien el mínimo antes de pausar -- sin el arreglo,
+      // `hasPlayedLongEnough` ya leería `true` para siempre a partir de
+      // aquí, sin importar cuánto dure la pausa.
+      clock.advance(minimumRealPlaybackDuration);
+      await playback.pause();
+      engine.playing = false;
+
+      await playback.resume();
+      engine.playing = true;
+
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
+
+      // El motor señala el final en el mismo instante de reanudar -- el
+      // caso del ticket caducado durante la pausa (ADR-0008 §5.2, hasta 6h).
+      engine.completeTrack();
+
+      expect(trackEndedCalls, 0);
+      expect(failedCalls, 1);
+    });
+
+    test('resume() arma el vigía aunque el futuro de `play()` no resuelva '
+        '(defecto confirmado, revisión de hoy; lo que el contrato de '
+        '`just_audio` permite, no lo medido en Android)', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      await playback.pause();
+      engine.playing = false;
+      await scheduler.elapse(); // corta la cadena del vigía
+
+      engine.hangOnPlay = true;
+      await playback.resume();
+      engine.playing = true;
+
+      // Si `resume()` todavía esperara `_engine.play()` directamente, esta
+      // línea nunca se alcanzaría -- se quedaría colgada hasta que el test
+      // forzara el futuro, cosa que aquí no se hace a propósito (ver el
+      // mismo razonamiento en el test del `play()` que nunca resuelve).
+      expect(scheduler.hasPending, isTrue);
+      expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
     test('riesgo 2 (ADR-0008 §5.2): un seek que el motor no llega a aplicar no '
         'hace que el vigía reinicie la pista desde cero', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
@@ -807,6 +869,55 @@ void main() {
         'seek:0',
         'play',
       ]);
+    });
+
+    test('carrera (defecto confirmado, revisión de hoy): `stop()` + `play()` '
+        'de otra pista durante el `seek` del reinicio no reemite `play` '
+        'sobre la pista nueva ni la saca de su propio reinicio', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      final Completer<void> seekGateA = Completer<void>();
+      engine.seekGate = seekGateA;
+
+      // El reinicio arranca y se queda bloqueado a mitad de su propio
+      // `seek(0)` -- la ventana en la que, en producción, "siguiente" puede
+      // colarse mientras repetir-una sigue en vuelo.
+      final Future<void> restartFuture = playback.restartLoadedTrack();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+      ]);
+
+      // "Siguiente": calla el motor y arranca B (asset-2) mientras el
+      // reinicio de A sigue bloqueado en su `seek`.
+      await playback.stop();
+      tickets.respondWith(url: 'http://stream.test/asset-2');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-2');
+
+      // El `seek` bloqueado del reinicio de A por fin se resuelve, ya con B
+      // sonando.
+      seekGateA.complete();
+      await restartFuture;
+
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'pause',
+        'load:http://stream.test/asset-2',
+        'seek:0',
+        'play',
+        // El `seek` obsoleto de A sí llega a registrarse (ya estaba en
+        // vuelo cuando se calló el motor), pero la comprobación de
+        // generación corta el reinicio justo después: sin el arreglo, aquí
+        // habría un `play` extra sobre B.
+        'seek:0',
+      ]);
+      expect(playback.hasLoadedTrack, isTrue);
+      expect(playback.loadedAssetId, 'asset-2');
     });
   });
 

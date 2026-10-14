@@ -380,11 +380,25 @@ class RealAudioPlayback {
   /// vigía se había detenido por verla en pausa, [resume] es quien tiene que
   /// reprogramarlo -- pero solo cuando no quede ya un tick en camino (ver
   /// [_watchdogScheduled]), para no duplicar la cadena.
+  ///
+  /// Reemite `play()` con [_emitPlay] en vez de esperar `_engine.play()`
+  /// directamente (defecto confirmado, revisión de hoy, mismo mecanismo que
+  /// ya corrigió [restartLoadedTrack] para repetir-una): un `await` directo
+  /// aquí dejaba dos huecos. Primero, no rearmaba [_playbackStartedAt] -- tras
+  /// una pausa larga seguía siendo el de hace horas, así que un final
+  /// instantáneo del motor justo al reanudar (ticket caducado a las 6 h
+  /// mientras estaba en pausa, ADR-0008 §5.2) leía `hasPlayedLongEnough` en
+  /// `true` sin más y se colaba como legítimo en vez de como el fallo que es.
+  /// Segundo, el futuro de `_engine.play()` puede no completar hasta que la
+  /// pista termine (`AudioEngine.play`, mismo contrato que documenta
+  /// [_emitPlay]) -- si no completa, el `if (!_watchdogScheduled)` de abajo
+  /// nunca llega a correr, y el vigía queda sin reprogramar el resto de la
+  /// pista tras esa pausa.
   Future<void> resume() async {
     if (!_hasLoadedTrack) {
       return;
     }
-    await _engine.play();
+    _emitPlay(_generation);
     if (!_watchdogScheduled) {
       _scheduleWatchdog(_generation);
     }
@@ -409,25 +423,39 @@ class RealAudioPlayback {
   ///
   /// No pide ticket nuevo ni recarga la fuente, igual que [resume]: el motor
   /// ya tiene la pista cargada, y repetir-una existe precisamente para no
-  /// volver al servidor en cada giro. Lo que hace distinto a [resume] es
-  /// que, al reemitir `play()` con [_emitPlay], rearma [_playbackStartedAt]
-  /// -- cada giro es una pista empezando a sonar de nuevo desde cero, igual
-  /// que ya reconoce [_emitPlay] para el reintento del vigía dentro de la
-  /// misma generación.
+  /// volver al servidor en cada giro. Las dos reemiten `play()` con
+  /// [_emitPlay] (revisión de hoy también corrigió [resume] para rearmar
+  /// [_playbackStartedAt] del mismo modo) -- lo que hace distinto a esta
+  /// función es el `seek(Duration.zero)` de delante: repetir-una es, de
+  /// verdad, una pista empezando de nuevo desde el principio, mientras que
+  /// [resume] retoma desde donde se quedó en pausa.
   Future<void> restartLoadedTrack() async {
     if (!_hasLoadedTrack) {
       return;
     }
+    // Capturada antes del `await` (defecto confirmado, revisión de hoy):
+    // leer `_generation` después, como hacía esta función, no distingue "me
+    // pararon" de "ya suena otra pista" -- un `stop()` + `play(B)` durante
+    // este `seek` deja `_assetId` no nulo otra vez (B lo puso), así que
+    // `_hasLoadedTrack` solo no basta. Sin esto, la reemisión de abajo
+    // emitía `play()` sobre B antes de su propio `seek`, y programaba una
+    // segunda cadena de vigía para la generación de B -- dos cadenas
+    // desfasadas que se ven estancadas la una a la otra y disparan una
+    // recarga audible que no hacía falta.
+    final int myGeneration = _generation;
     _lastKnownPosition = Duration.zero;
     await _engine.seek(Duration.zero);
-    if (!_hasLoadedTrack) {
-      // El `seek` cedió el control y, mientras tanto, `stop()`/`dispose()`
-      // olvidó la pista: no hay nada sobre lo que reemitir `play()`.
+    if (myGeneration != _generation) {
+      // El `seek` cedió el control y, mientras tanto, algo más (un
+      // `stop()`/`dispose()` sin nadie detrás, o un `play()` nuevo que tomó
+      // el relevo) ya invalidó esta generación: no hay nada sobre lo que
+      // reemitir `play()`, ni sentido en programar un vigía con una
+      // generación que ya no es la vigente.
       return;
     }
-    _emitPlay(_generation);
+    _emitPlay(myGeneration);
     if (!_watchdogScheduled) {
-      _scheduleWatchdog(_generation);
+      _scheduleWatchdog(myGeneration);
     }
   }
 
