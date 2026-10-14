@@ -720,6 +720,10 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
 7. Validación con `fullmatch` en todos los identificadores del proveedor
    (`video_id`, `browse_id`): `re.match` con `$` aceptaba un salto de línea
    final (S20, `aac6d14`).
+8. **Ampliación de privilegios sobre tablas compartidas** (S1, parte iii):
+   `GRANT INSERT ON artist, track, track_artist` al rol `app`, **y nada más**.
+   Debe existir y nombrarse la prueba de «Validation» de ADR-0020: el rol `app`
+   **no** tiene `UPDATE` ni `DELETE` sobre esas tres tablas.
 
 ## 6. Preguntas abiertas para el owner
 
