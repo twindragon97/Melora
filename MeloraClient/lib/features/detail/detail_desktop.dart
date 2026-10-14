@@ -42,6 +42,8 @@ class DesktopDetailView extends ConsumerWidget {
     required this.extraSections,
     required this.emptyMessage,
     this.showDisabledDownloadScaffold = false,
+    this.showPlaybackButtons = true,
+    this.inertTrackIds = const <String>{},
     super.key,
   });
 
@@ -59,6 +61,12 @@ class DesktopDetailView extends ConsumerWidget {
   /// M6 §6.3: opción aditiva, apagada por defecto -- ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
+
+  /// Ver `DetailScaffold.showPlaybackButtons`.
+  final bool showPlaybackButtons;
+
+  /// Ver `DetailScaffold.inertTrackIds`.
+  final Set<String> inertTrackIds;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -84,29 +92,32 @@ class DesktopDetailView extends ConsumerWidget {
           title: list.title,
           meta: meta,
           buttons: <Widget>[
-            _PlayButton(
-              onTap: list.items.isEmpty ? null : () => playList(ref, list),
-            ),
-            // Interruptor, no acción: es el mismo aleatorio del reproductor
-            // y decide en qué orden suena "Play".
-            HeroSquareButton(
-              icon: Icons.shuffle_rounded,
-              tooltip: AppStrings.albumShuffle,
-              active: playback.shuffle,
-              onPressed: () =>
-                  ref.read(playbackControllerProvider.notifier).toggleShuffle(),
-            ),
-            if (hasSomethingToDownload(list))
-              HeroSquareButton(
-                icon: Icons.download_rounded,
-                tooltip: AppStrings.albumDownloadAll,
-                onPressed: list.supportsBulkDownload
-                    ? () => downloadAll(ref, list)
-                    : null,
-                disabledReason: list.supportsBulkDownload
-                    ? null
-                    : AppStrings.catalogDownloadAllDisabledHint,
+            if (showPlaybackButtons) ...<Widget>[
+              _PlayButton(
+                onTap: list.items.isEmpty ? null : () => playList(ref, list),
               ),
+              // Interruptor, no acción: es el mismo aleatorio del reproductor
+              // y decide en qué orden suena "Play".
+              HeroSquareButton(
+                icon: Icons.shuffle_rounded,
+                tooltip: AppStrings.albumShuffle,
+                active: playback.shuffle,
+                onPressed: () => ref
+                    .read(playbackControllerProvider.notifier)
+                    .toggleShuffle(),
+              ),
+              if (hasSomethingToDownload(list))
+                HeroSquareButton(
+                  icon: Icons.download_rounded,
+                  tooltip: AppStrings.albumDownloadAll,
+                  onPressed: list.supportsBulkDownload
+                      ? () => downloadAll(ref, list)
+                      : null,
+                  disabledReason: list.supportsBulkDownload
+                      ? null
+                      : AppStrings.catalogDownloadAllDisabledHint,
+                ),
+            ],
             ...extraButtons,
           ],
         ),
@@ -134,35 +145,43 @@ class DesktopDetailView extends ConsumerWidget {
                 for (int i = 0; i < list.items.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
-                    child: TrackTableRow(
-                      index: i + 1,
-                      item: list.items[i],
-                      isNowPlaying:
-                          list.items[i].track.id == playback.currentTrackId,
-                      isPlaying: playback.isPlayingTrackId(
-                        list.items[i].track.id,
-                      ),
-                      showDisabledDownloadScaffold:
-                          showDisabledDownloadScaffold,
-                      onTap: () => handleTrackAction(
-                        context,
-                        ref,
-                        list.items[i],
-                        TrackAction.play,
-                      ),
-                      onAction: (TrackAction action) => handleTrackAction(
-                        context,
-                        ref,
-                        list.items[i],
-                        action,
-                      ),
-                      onContextMenu: (Offset position) => showDesktopTrackMenu(
-                        context,
-                        ref,
-                        list.items[i],
-                        position,
-                      ),
-                    ),
+                    child: inertTrackIds.contains(list.items[i].track.id)
+                        ? TrackTableRow(
+                            index: i + 1,
+                            item: list.items[i],
+                            isNowPlaying: false,
+                          )
+                        : TrackTableRow(
+                            index: i + 1,
+                            item: list.items[i],
+                            isNowPlaying:
+                                list.items[i].track.id ==
+                                playback.currentTrackId,
+                            isPlaying: playback.isPlayingTrackId(
+                              list.items[i].track.id,
+                            ),
+                            showDisabledDownloadScaffold:
+                                showDisabledDownloadScaffold,
+                            onTap: () => handleTrackAction(
+                              context,
+                              ref,
+                              list.items[i],
+                              TrackAction.play,
+                            ),
+                            onAction: (TrackAction action) => handleTrackAction(
+                              context,
+                              ref,
+                              list.items[i],
+                              action,
+                            ),
+                            onContextMenu: (Offset position) =>
+                                showDesktopTrackMenu(
+                                  context,
+                                  ref,
+                                  list.items[i],
+                                  position,
+                                ),
+                          ),
                   ),
               ],
               for (final Widget section in extraSections) ...<Widget>[
@@ -253,8 +272,10 @@ class _Hero extends StatelessWidget {
                       meta,
                       style: AppTypography.caption.copyWith(fontSize: 13.5),
                     ),
-                    const SizedBox(height: 18),
-                    Wrap(spacing: 10, runSpacing: 10, children: buttons),
+                    if (buttons.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 18),
+                      Wrap(spacing: 10, runSpacing: 10, children: buttons),
+                    ],
                   ],
                 ),
               ),

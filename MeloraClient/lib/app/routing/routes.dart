@@ -45,6 +45,11 @@ abstract final class Routes {
   static const String catalogAlbumPattern = '/catalog/album/:id';
   static String catalogAlbum(String id) => '/catalog/album/$id';
 
+  /// M7 C10: álbum del proveedor externo, por `browse_id`. Fuera de
+  /// `/album/:id` porque aquel id es del mock y este no es un id de Melora.
+  static const String externalAlbumPattern = '/external/album/:id';
+  static String externalAlbum(String browseId) => '/external/album/$browseId';
+
   static const String libraryPlaylists = '/library/playlists';
   static const String libraryAlbums = '/library/albums';
   static const String libraryArtists = '/library/artists';

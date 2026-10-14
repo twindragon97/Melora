@@ -379,6 +379,11 @@ abstract final class AppStrings {
   static const String albumSave = 'Save album';
   static const String albumSavedState = 'Saved';
   static const String albumNotFound = 'This album could not be found';
+  static const String externalAlbumUnavailable =
+      'This album cannot be loaded from outside your server right now. Try '
+      'again later';
+  static const String externalAlbumRateLimited =
+      'Too many requests outside your server. Try again in a moment';
   static const String albumSaved = 'Saved to your library';
   static const String albumRemoved = 'Removed from your library';
 

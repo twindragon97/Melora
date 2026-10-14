@@ -42,6 +42,10 @@ Map<String, dynamic> _localTrackRow() => <String, dynamic>{
   'available_actions': <dynamic>['play'],
 };
 
+/// Fila de pista del catálogo en el formato del contrato, para las páginas
+/// externas (M7 C10) que la mezclan con filas del proveedor.
+Map<String, dynamic> localTrackRowFixture() => _localTrackRow();
+
 SearchResponse searchResponseFixture({String externalStatus = 'ok'}) {
   final bool externalOk = externalStatus == 'ok';
   return SearchResponse.fromJson(<String, dynamic>{

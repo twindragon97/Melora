@@ -178,10 +178,21 @@ class DetailScaffold extends ConsumerWidget {
     this.emptyMessage,
     this.rowSubtitle,
     this.showDisabledDownloadScaffold = false,
+    this.showPlaybackButtons = true,
+    this.inertTrackIds = const <String>{},
     super.key,
   });
 
   final TrackList list;
+
+  /// M7 C10: la página externa de álbum no reproduce todo ni baraja (no hay
+  /// lista propia que reproducir); sin Play, Shuffle ni Download all.
+  final bool showPlaybackButtons;
+
+  /// M7 C10: ids de pistas del proveedor, que no existen en el servidor. Su
+  /// fila se pinta pero no responde a toque ni a acciones (Download llega con
+  /// C6).
+  final Set<String> inertTrackIds;
 
   /// "ALBUM", "ARTIST", "PLAYLIST" (M:L334).
   final String kicker;
@@ -225,6 +236,8 @@ class DetailScaffold extends ConsumerWidget {
         extraSections: extraSections,
         emptyMessage: emptyMessage,
         showDisabledDownloadScaffold: showDisabledDownloadScaffold,
+        showPlaybackButtons: showPlaybackButtons,
+        inertTrackIds: inertTrackIds,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
@@ -254,32 +267,34 @@ class DetailScaffold extends ConsumerWidget {
             title: list.title,
             meta: meta,
             buttons: <Widget>[
-              Expanded(child: PlayButton(list: list)),
-              const SizedBox(width: 10),
-              // Interruptor, no acción: es el mismo aleatorio del reproductor y
-              // decide en qué orden suena "Play".
-              HeroSquareButton(
-                icon: Icons.shuffle_rounded,
-                tooltip: AppStrings.albumShuffle,
-                active: ref.watch(playbackControllerProvider).shuffle,
-                onPressed: () => ref
-                    .read(playbackControllerProvider.notifier)
-                    .toggleShuffle(),
-              ),
-              // Sin nada que pedir (todo en el servidor, o solo pistas que
-              // esperan elección o reintento) el botón no aparece.
-              if (hasSomethingToDownload(list)) ...<Widget>[
+              if (showPlaybackButtons) ...<Widget>[
+                Expanded(child: PlayButton(list: list)),
                 const SizedBox(width: 10),
+                // Interruptor, no acción: es el mismo aleatorio del
+                // reproductor y decide en qué orden suena "Play".
                 HeroSquareButton(
-                  icon: Icons.download_rounded,
-                  tooltip: AppStrings.albumDownloadAll,
-                  onPressed: list.supportsBulkDownload
-                      ? () => downloadAll(ref, list)
-                      : null,
-                  disabledReason: list.supportsBulkDownload
-                      ? null
-                      : AppStrings.catalogDownloadAllDisabledHint,
+                  icon: Icons.shuffle_rounded,
+                  tooltip: AppStrings.albumShuffle,
+                  active: ref.watch(playbackControllerProvider).shuffle,
+                  onPressed: () => ref
+                      .read(playbackControllerProvider.notifier)
+                      .toggleShuffle(),
                 ),
+                // Sin nada que pedir (todo en el servidor, o solo pistas que
+                // esperan elección o reintento) el botón no aparece.
+                if (hasSomethingToDownload(list)) ...<Widget>[
+                  const SizedBox(width: 10),
+                  HeroSquareButton(
+                    icon: Icons.download_rounded,
+                    tooltip: AppStrings.albumDownloadAll,
+                    onPressed: list.supportsBulkDownload
+                        ? () => downloadAll(ref, list)
+                        : null,
+                    disabledReason: list.supportsBulkDownload
+                        ? null
+                        : AppStrings.catalogDownloadAllDisabledHint,
+                  ),
+                ],
               ],
               for (final Widget button in extraButtons) ...<Widget>[
                 const SizedBox(width: 10),
@@ -309,24 +324,33 @@ class DetailScaffold extends ConsumerWidget {
                   for (final TrackListItem item in list.items)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 2),
-                      child: TrackRow(
-                        item: item,
-                        isNowPlaying: item.track.id == playback.currentTrackId,
-                        isPlaying: playback.isPlayingTrackId(item.track.id),
-                        subtitle: rowSubtitle?.call(item.track),
-                        showDisabledDownloadScaffold:
-                            showDisabledDownloadScaffold,
-                        onTap: () => handleTrackAction(
-                          context,
-                          ref,
-                          item,
-                          TrackAction.play,
-                        ),
-                        onAction: (TrackAction action) =>
-                            handleTrackAction(context, ref, item, action),
-                        onLongPress: () =>
-                            showTrackActionSheet(context, ref, item),
-                      ),
+                      child: inertTrackIds.contains(item.track.id)
+                          ? TrackRow(
+                              item: item,
+                              isNowPlaying: false,
+                              subtitle: rowSubtitle?.call(item.track),
+                            )
+                          : TrackRow(
+                              item: item,
+                              isNowPlaying:
+                                  item.track.id == playback.currentTrackId,
+                              isPlaying: playback.isPlayingTrackId(
+                                item.track.id,
+                              ),
+                              subtitle: rowSubtitle?.call(item.track),
+                              showDisabledDownloadScaffold:
+                                  showDisabledDownloadScaffold,
+                              onTap: () => handleTrackAction(
+                                context,
+                                ref,
+                                item,
+                                TrackAction.play,
+                              ),
+                              onAction: (TrackAction action) =>
+                                  handleTrackAction(context, ref, item, action),
+                              onLongPress: () =>
+                                  showTrackActionSheet(context, ref, item),
+                            ),
                     ),
                 ],
               ),
@@ -423,8 +447,10 @@ class _Hero extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Row(children: buttons),
+            if (buttons.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 16),
+              Row(children: buttons),
+            ],
           ],
         ),
       ),

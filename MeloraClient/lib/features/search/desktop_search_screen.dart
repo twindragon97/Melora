@@ -398,7 +398,6 @@ class _Results extends ConsumerWidget {
           external: <Widget>[
             for (final ExternalAlbumRow album
                 in response.albums.notOnYourServerYet)
-              // C11 conecta la página del álbum externo.
               SearchAlbumRow(
                 title: album.title,
                 subtitle: <String>[
@@ -406,6 +405,7 @@ class _Results extends ConsumerWidget {
                   if (album.year != null) album.year.toString(),
                 ].join(' · '),
                 shell: MeloraShell.desktop,
+                onTap: () => context.go(Routes.externalAlbum(album.browseId)),
               ),
           ],
         ),
