@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: Revisa un diff terminado contra requisitos, arquitectura y calidad; es read-only.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash
 permissionMode: plan
 maxTurns: 55

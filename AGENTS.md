@@ -92,4 +92,4 @@ Do not override all subagents globally with `CLAUDE_CODE_SUBAGENT_MODEL`.
 
 ## Agent system
 
-Use `.Codex/agents/` and `docs/architecture/agent-system.md`. Planning/research/review agents use Opus 5; agents that write code/tests use Sonnet 5. Route work through `melora-orchestrator` for multi-step tasks. Do not rediscover information already captured in canonical discovery/spec/ADR artifacts.
+Use `.Codex/agents/` and `docs/architecture/agent-system.md`. Planning/research/review agents use Opus 5.5; agents that write code/tests use Sonnet 5.5. Route work through `melora-orchestrator` for multi-step tasks. Do not rediscover information already captured in canonical discovery/spec/ADR artifacts.

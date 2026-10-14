@@ -1,7 +1,7 @@
 ---
 name: product-discovery
 description: Analiza las UI móvil y desktop de Melora y produce un mapa funcional compacto sin implementar.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Write
 permissionMode: dontAsk
 maxTurns: 40

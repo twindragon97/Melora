@@ -1,7 +1,7 @@
 ---
 name: test-verifier
 description: Ejecuta verificación aislada, puede escribir tests, y devuelve solo fallos accionables y métricas.
-model: claude-sonnet-5
+model: claude-sonnet-5-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 permissionMode: default
 maxTurns: 75

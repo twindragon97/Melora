@@ -1,7 +1,7 @@
 ---
 name: flutter-client-engineer
 description: Implementa tareas aprobadas exclusivamente en MeloraClient y sus tests.
-model: claude-sonnet-5
+model: claude-sonnet-5-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 permissionMode: default
 maxTurns: 80

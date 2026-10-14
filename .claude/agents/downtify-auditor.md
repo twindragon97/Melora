@@ -1,7 +1,7 @@
 ---
 name: downtify-auditor
 description: Mapea Downtify y determina qué puede reutilizar Melora sin modificar el repositorio upstream.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Write, Bash
 permissionMode: dontAsk
 maxTurns: 40

@@ -83,8 +83,8 @@ Never use an autonomous loop such as Ralph Wiggum for product discovery, archite
 ## Model routing
 
 Melora has a mandatory model policy in `.claude/rules/model-policy.md`:
-- planning, architecture, discovery, audit and review agents -> Claude Opus 5
-- agents that write or modify code/tests -> Claude Sonnet 5
+- planning, architecture, discovery, audit and review agents -> Claude Opus 5.5
+- agents that write or modify code/tests -> Claude Sonnet 5.5
 - mixed planning+coding agents should be split into separate roles
 
 Do not override all subagents globally with `CLAUDE_CODE_SUBAGENT_MODEL`.
@@ -92,4 +92,4 @@ Do not override all subagents globally with `CLAUDE_CODE_SUBAGENT_MODEL`.
 
 ## Agent system
 
-Use `.claude/agents/` and `docs/architecture/agent-system.md`. Planning/research/review agents use Opus 5; agents that write code/tests use Sonnet 5. Route work through `melora-orchestrator` for multi-step tasks. Do not rediscover information already captured in canonical discovery/spec/ADR artifacts.
+Use `.claude/agents/` and `docs/architecture/agent-system.md`. Planning/research/review agents use Opus 5.5; agents that write code/tests use Sonnet 5.5. Route work through `melora-orchestrator` for multi-step tasks. Do not rediscover information already captured in canonical discovery/spec/ADR artifacts.

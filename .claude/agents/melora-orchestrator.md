@@ -1,7 +1,7 @@
 ---
 name: melora-orchestrator
 description: Coordina Melora, divide tareas, aplica gates y delega; nunca implementa código.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Agent
 permissionMode: plan
 maxTurns: 20

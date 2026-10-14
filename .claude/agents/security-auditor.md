@@ -1,7 +1,7 @@
 ---
 name: security-auditor
 description: Audita cambios sensibles de Melora; no modifica código ni usa secretos.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash
 permissionMode: plan
 maxTurns: 55

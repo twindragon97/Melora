@@ -2,7 +2,7 @@
 
 Melora aplica routing obligatorio por responsabilidad.
 
-## Opus 5 — pensar, investigar, diseñar, auditar
+## Opus 5.5 — pensar, investigar, diseñar, auditar
 - `melora-orchestrator`
 - `product-discovery`
 - `downtify-auditor`
@@ -11,17 +11,17 @@ Melora aplica routing obligatorio por responsabilidad.
 - `code-reviewer`
 - `security-auditor`
 
-## Sonnet 5 — escribir o modificar código/tests
+## Sonnet 5.5 — escribir o modificar código/tests
 - `flutter-client-engineer`
 - `server-engineer`
 - `test-verifier`
 
 ## Regla obligatoria
-1. Si un agente escribe/modifica producción, scripts, migraciones, IaC o tests -> `claude-sonnet-5`.
-2. Si principalmente planifica, investiga, especifica, revisa o audita -> `claude-opus-5`.
+1. Si un agente escribe/modifica producción, scripts, migraciones, IaC o tests -> `claude-sonnet-5-5`.
+2. Si principalmente planifica, investiga, especifica, revisa o audita -> `claude-opus-5-5`.
 3. Si mezcla ambos roles, dividirlo en planner Opus + implementer Sonnet.
 4. No definir `CLAUDE_CODE_SUBAGENT_MODEL`, porque rompería el routing explícito.
-5. **La sesión principal es el orquestador y se queda en Opus 5** (decisión del
+5. **La sesión principal es el orquestador y se queda en Opus 5.5** (decisión del
    owner, 2026-10-10). No se lanza `melora-orchestrator` como subagente: serían
    dos capas de Opus, y la de dentro perdería el estado entre llamadas mientras
    la de fuera lo tiene. El rol de `agent-boundaries.md` -- *el orquestador
@@ -71,3 +71,23 @@ Melora aplica routing obligatorio por responsabilidad.
 
    Lo hice primero y lo escribí después, que es el orden equivocado; queda
    dicho para que el próximo caso tenga la regla antes y no al revés.
+
+## Paso a la generación 5.5 (2026-10-14)
+
+Decisión del owner: la sesión principal pasa de Opus 5 a **Opus 5.5**, y con ella
+los agentes. El reparto por responsabilidad **no cambia** — sigue siendo pensar
+en Opus y escribir código en Sonnet—; lo único que cambia es la generación:
+
+- `claude-opus-5` -> `claude-opus-5-5`
+- `claude-sonnet-5` -> `claude-sonnet-5-5`
+
+**Por qué se siguen escribiendo identificadores completos y no los alias**
+`opus`/`sonnet`: el alias **no resuelve igual en todas las plataformas** (en la
+API de Anthropic `sonnet` apunta a Sonnet 5.5, pero en Bedrock y en Foundry
+puede apuntar a 4.5). Un alias convertiría el routing explícito de este fichero
+en algo que depende de dónde se ejecute, que es justo lo que la regla 4 evita al
+prohibir `CLAUDE_CODE_SUBAGENT_MODEL`.
+
+Sitios que hay que tocar a la vez si esto vuelve a cambiar, porque el dato vive
+repetido en seis: `.claude/agents/*.md` (diez ficheros), este fichero,
+`docs/architecture/agent-system.md`, `CLAUDE.md`, `AGENTS.md` y `README.md`.

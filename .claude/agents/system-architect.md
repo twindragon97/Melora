@@ -1,7 +1,7 @@
 ---
 name: system-architect
 description: Diseña arquitectura, contratos y ADR de Melora; no escribe código de producto.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, Write
 permissionMode: dontAsk
 maxTurns: 40

@@ -40,5 +40,5 @@ See `docs/roadmap.md`.
 
 ## Claude model routing
 
-Melora routes planning/review agents to Claude Opus 5 and implementation/testing agents to Claude Sonnet 5. See `.claude/rules/model-policy.md`. For the main Claude Code session, `opusplan` is the preferred mode when available.
+Melora routes planning/review agents to Claude Opus 5.5 (`claude-opus-5-5`) and implementation/testing agents to Claude Sonnet 5.5 (`claude-sonnet-5-5`). See `.claude/rules/model-policy.md`. The main Claude Code session is the orchestrator and stays on Opus 5.5 (owner's decision, 2026-10-10) — the earlier `opusplan` guidance was superseded by rule 5 of that file.
 

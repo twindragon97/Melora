@@ -1,7 +1,7 @@
 ---
 name: integration-researcher
 description: Verifica Last.fm y otras integraciones externas y produce contratos; no implementa código.
-model: claude-opus-5
+model: claude-opus-5-5
 tools: Read, Grep, Glob, WebSearch, WebFetch, Write
 permissionMode: dontAsk
 maxTurns: 40
