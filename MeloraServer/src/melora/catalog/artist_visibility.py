@@ -1,0 +1,55 @@
+"""Predicado único de visibilidad de artistas (ADR-0020 §3.1.2, extensión de D-150).
+
+Un artista es **visible** (sale en Catalogue y en la búsqueda local) solo si
+cumple al menos una de dos condiciones estructurales:
+
+(a) alguna pista suya (`track_artist`) tiene un `track_asset` cuyo
+    `audio_asset.state = 'available'` -- la misma condición que
+    `availability._PLAYABLE_ASSET_BY_TRACK_SQL`, no que exista la fila: un
+    asset en `downloading`, `validating`, `missing` o `quarantined` no lo
+    destapa;
+(b) aparece en `track_artist` de alguna pista que tiene `album_track`. No se
+    usa `album.primary_artist_id`: así un artista solo invitado en un álbum de
+    otro sí sale (su página tiene "Appears On"), y un artista creado por una
+    búsqueda (que no escribe `album_track`) queda oculto hasta tener audio.
+
+Este es el **único** sitio donde vive la regla; la búsqueda local (S12) debe
+importar `artist_visible_sql` en vez de reescribirla.
+
+Decisión de la página directa (ADR-0020 §3.1.2, "P6 decide y lo deja
+escrito"): `GET /api/v1/artists/{id}` de un artista oculto responde **404**,
+igual que uno inexistente. Así la respuesta no distingue "no existe" de "lo
+creó una búsqueda y aún no tiene audio", que es justo lo que D-150 no debe
+revelar. Coste conocido: un enlace al artista desde una pista propia aún sin
+audio dará 404 hasta que la pista tenga audio.
+
+Listados planos de pistas por artista: hoy la página del artista solo lista
+álbumes (`get_artist_with_albums`), así que no hay ninguno que filtrar. Quien
+añada uno ("Songs", "Top tracks") debe aplicar el filtro de D-150 de ADR-0020
+§3.1.3 (pista `AVAILABLE`, o relación propia viva del usuario, o con
+`album_track`).
+"""
+
+from __future__ import annotations
+
+
+def artist_visible_sql(artist_alias: str) -> str:
+    """Fragmento SQL `EXISTS(...) OR EXISTS(...)` para filtrar `artist_alias`.
+
+    `artist_alias` es un identificador SQL fijo escrito por el llamador,
+    nunca un valor de usuario (se interpola en el texto de la consulta).
+    """
+    return (
+        "("
+        "EXISTS ("
+        "SELECT 1 FROM track_artist vta "
+        "JOIN track_asset vtas ON vtas.track_id = vta.track_id "
+        "JOIN audio_asset vaa ON vaa.id = vtas.asset_id "
+        f"WHERE vta.artist_id = {artist_alias}.id AND vaa.state = 'available'"
+        ") OR EXISTS ("
+        "SELECT 1 FROM track_artist vtb "
+        "JOIN album_track vat ON vat.track_id = vtb.track_id "
+        f"WHERE vtb.artist_id = {artist_alias}.id"
+        ")"
+        ")"
+    )

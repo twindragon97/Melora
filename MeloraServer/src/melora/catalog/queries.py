@@ -21,6 +21,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.artist_visibility import artist_visible_sql
 from melora.catalog.availability import (
     PlayableAsset,
     TrackAvailability,
@@ -211,7 +212,8 @@ class AlbumDetail:
 
 
 _LIST_ARTISTS_FIRST_PAGE_SQL = text(
-    "SELECT id, name, name_normalized, disambiguation FROM artist "
+    "SELECT id, name, name_normalized, disambiguation FROM artist a "
+    f"WHERE {artist_visible_sql('a')} "
     "ORDER BY name_normalized ASC, id ASC LIMIT :fetch_limit"
 )
 # Comparación de valor de fila: `(name_normalized, id) > (:cursor_name,
@@ -219,13 +221,17 @@ _LIST_ARTISTS_FIRST_PAGE_SQL = text(
 # condición, coherente con el orden `ORDER BY name_normalized, id` y con el
 # índice `ix_artist_name_normalized_id` de la migración `0006`.
 _LIST_ARTISTS_AFTER_CURSOR_SQL = text(
-    "SELECT id, name, name_normalized, disambiguation FROM artist "
+    "SELECT id, name, name_normalized, disambiguation FROM artist a "
     "WHERE (name_normalized, id) > (:cursor_name, :cursor_id) "
+    f"AND {artist_visible_sql('a')} "
     "ORDER BY name_normalized ASC, id ASC LIMIT :fetch_limit"
 )
 
+# Un artista oculto responde igual que uno inexistente (404); ver
+# `catalog/artist_visibility.py`.
 _SELECT_ARTIST_SQL = text(
-    "SELECT id, name, disambiguation FROM artist WHERE id = :artist_id"
+    "SELECT id, name, disambiguation FROM artist a "
+    f"WHERE id = :artist_id AND {artist_visible_sql('a')}"
 )
 _SELECT_ALBUMS_BY_ARTIST_SQL = text(
     "SELECT id, title, release_date, release_type, edition, total_tracks "

@@ -164,6 +164,22 @@ async def _link_track_artist(
     )
 
 
+async def _insert_visible_artist(connection: AsyncConnection, name: str) -> uuid.UUID:
+    """Un artista visible (S10): con una pista en `album_track`, sin audio.
+
+    Las pruebas de paginación y de límite necesitan artistas que el listado
+    devuelva; desde S10 uno sin audio ni `album_track` queda oculto.
+    """
+    artist_id = await _insert_artist(connection, name)
+    album_id = await _insert_album(
+        connection, artist_id, title=f"Álbum de {name}", release_date=None
+    )
+    track_id = await _insert_track(connection, artist_id, title=f"Pista de {name}")
+    await _link_album_track(connection, album_id, track_id, disc_no=1, track_no=1)
+    await _link_track_artist(connection, track_id, artist_id, role="primary", position=0)
+    return artist_id
+
+
 async def test_recorrido_completo_con_limit_2_visita_cada_artista_una_vez(
     test_db_env: Settings,
 ) -> None:
@@ -172,7 +188,9 @@ async def test_recorrido_completo_con_limit_2_visita_cada_artista_una_vez(
     try:
         async with owner_engine.connect() as connection:
             async with connection.begin():
-                ids_esperados = {await _insert_artist(connection, nombre) for nombre in nombres}
+                ids_esperados = {
+                    await _insert_visible_artist(connection, nombre) for nombre in nombres
+                }
     finally:
         await owner_engine.dispose()
 
@@ -213,7 +231,7 @@ async def test_un_limit_por_encima_de_200_se_recorta(test_db_env: Settings) -> N
     try:
         async with owner_engine.connect() as connection:
             async with connection.begin():
-                await _insert_artist(connection, "Solo Artist")
+                await _insert_visible_artist(connection, "Solo Artist")
     finally:
         await owner_engine.dispose()
 
@@ -251,6 +269,10 @@ async def test_artista_con_discografia_ordenada_por_fecha_y_titulo(
                 mas_antiguo = await _insert_album(
                     connection, artist_id, title="Más antiguo", release_date=date(2010, 1, 1)
                 )
+                # S10: sin una pista en `album_track` el artista estaría oculto.
+                pista = await _insert_track(connection, artist_id, title="Pista")
+                await _link_album_track(connection, mas_antiguo, pista, disc_no=1, track_no=1)
+                await _link_track_artist(connection, pista, artist_id, role="primary", position=0)
     finally:
         await owner_engine.dispose()
 

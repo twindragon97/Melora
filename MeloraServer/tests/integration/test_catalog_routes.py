@@ -179,6 +179,16 @@ async def _link_track_artist(
     )
 
 
+async def _insert_visible_artist(connection: AsyncConnection, name: str) -> uuid.UUID:
+    """Un artista visible (S10): con una pista en `album_track`, sin audio."""
+    artist_id = await _insert_artist(connection, name)
+    album_id = await _insert_album(connection, artist_id, title=f"Álbum de {name}")
+    track_id = await _insert_track(connection, artist_id, title=f"Pista de {name}")
+    await _link_album_track(connection, album_id, track_id)
+    await _link_track_artist(connection, track_id, artist_id)
+    return artist_id
+
+
 async def _insert_available_asset_for(
     connection: AsyncConnection, track_id: uuid.UUID, *, duration_ms_measured: int = 200000
 ) -> None:
@@ -290,7 +300,9 @@ async def test_paginacion_con_limit_2_visita_cada_artista_una_vez(
     try:
         async with engine.connect() as connection:
             async with connection.begin():
-                esperados = {await _insert_artist(connection, nombre) for nombre in nombres}
+                esperados = {
+                    await _insert_visible_artist(connection, nombre) for nombre in nombres
+                }
     finally:
         await engine.dispose()
 
@@ -350,7 +362,7 @@ async def test_limit_500_se_recorta_y_no_da_error(test_db_env: Settings) -> None
     try:
         async with engine.connect() as connection:
             async with connection.begin():
-                await _insert_artist(connection, "Solo Artist")
+                await _insert_visible_artist(connection, "Solo Artist")
     finally:
         await engine.dispose()
 
