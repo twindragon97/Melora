@@ -103,10 +103,13 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # de arriba quería que pasara: referencia `app_user` por
                 # `requested_by_user_id`, y con `CASCADE` se habría vaciado sin
                 # que nadie se enterara.
+                #
+                # `recent_search` (0019, M7) volvió a romperla el 2026-10-14, y
+                # por lo mismo: referencia `app_user` por `user_id`.
                 await connection.execute(
                     text(
                         "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
-                        "user_permission_grant, refresh_token, session, "
+                        "user_permission_grant, refresh_token, session, recent_search, "
                         "audit_event, match_candidate, match_resolution, track_recording, app_user"
                     )
                 )
