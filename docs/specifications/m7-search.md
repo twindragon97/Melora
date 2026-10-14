@@ -314,9 +314,13 @@ GET /api/v1/external/albums/{browse_id}
 - **Solo lectura**: no escriben nada en el catálogo ni en la auditoría.
 - **Todo texto del proveedor es texto plano.** Sin artwork (Q8).
 - Proveedor caído, forma rota o `browse_id` inexistente: **200** con
-  `external.status` = `unavailable` y el cuerpo vacío, salvo inexistente
-  claro del proveedor, que es **404**. La S-pieza mide cuál de los dos da
-  ytmusicapi y lo deja escrito.
+  `external.status` = `unavailable` y el cuerpo vacío. **Sin 404**
+  (medido en S20, 2026-10-14, con red real): ante un `browse_id` de formato
+  válido e inexistente, ytmusicapi 1.12.3 lanza `KeyError` igual que ante
+  una respuesta rota, así que «no existe» no se distingue de «se rompió».
+  Decidido por el orquestador: los dos son `unavailable`. Coste pequeño:
+  esos identificadores siempre salen de respuestas del propio servidor. El
+  cliente sigue tratando un 404 si llegara.
 - **«Cuerpo vacío»** (fijado el 2026-10-14, para que cliente y servidor
   coincidan): `external` **siempre** viene; `artist`/`album` es `null` y
   todas las listas vienen como `[]`. El límite lleno es **200** con
