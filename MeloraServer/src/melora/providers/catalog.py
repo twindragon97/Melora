@@ -109,6 +109,19 @@ class AlbumRef:
 
 
 @dataclass(frozen=True, slots=True)
+class ExternalArtistRef:
+    """Un artista en los resultados de búsqueda del proveedor (m7-search §3.1).
+
+    Distinto de `ArtistRef`: aquel es un crédito dentro de una pista y su id no
+    decide nada; este es un resultado de primera clase que el cliente abre por
+    su `browse_id`, así que el identificador es obligatorio y validado.
+    """
+
+    browse_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class AlbumDetail:
     """Un álbum con su lista de pistas."""
 
@@ -143,6 +156,12 @@ class MusicCatalogProvider(Protocol):
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         """Álbumes para una consulta de texto libre."""
+        ...
+
+    async def search_artists(
+        self, query: str, *, limit: int
+    ) -> tuple[ExternalArtistRef, ...]:
+        """Artistas para una consulta de texto libre."""
         ...
 
     async def duration_of(self, video_id: str) -> int | None:

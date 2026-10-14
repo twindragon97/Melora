@@ -46,6 +46,7 @@ from melora.providers.catalog import (
     AlbumRef,
     ArtistRef,
     CandidateTrack,
+    ExternalArtistRef,
     SearchKind,
 )
 from melora.providers.errors import (
@@ -99,6 +100,11 @@ _RATE_LIMIT_PHRASE = re.compile(
 
 #: El identificador de álbum de YouTube Music. Ver `get_album`.
 _BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: El identificador de artista: `UC` más 22 caracteres. Medido con ytmusicapi
+#: 1.12.3 sobre 14 filas de «AC/DC» (todas de 24 caracteres, alguna con `_` o `-`
+#: justo tras el prefijo). Longitud exacta, como el `videoId`.
+_ARTIST_BROWSE_ID_PATTERN = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 
 #: Hilos y peticiones simultáneas contra el proveedor. Pequeño a propósito: el
 #: upstream tampoco agradece más, y lo que se está acotando es cuánto puede
@@ -171,6 +177,20 @@ class YouTubeMusicCatalogProvider:
                 album
                 for row in _rows(raw, what="search_albums")
                 if (album := _album_ref_from_row(row)) is not None
+            )
+
+    async def search_artists(
+        self, query: str, *, limit: int
+    ) -> tuple[ExternalArtistRef, ...]:
+        raw = await self._call(
+            lambda: self._client.search(query, filter="artists", limit=limit),
+            what="search_artists",
+        )
+        with _translation_errors_contained("search_artists"):
+            return tuple(
+                artist
+                for row in _rows(raw, what="search_artists")
+                if (artist := _external_artist_from_row(row)) is not None
             )
 
     async def duration_of(self, video_id: str) -> int | None:
@@ -407,6 +427,22 @@ def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
         artists=_artist_names_from(row.get("artists")),
         year=_year(row.get("year")),
     )
+
+
+def _external_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
+    """Una fila de la búsqueda de artistas, o `None` si no sirve.
+
+    El nombre está en `artist` (singular), que en esta búsqueda sí existe. Sin
+    `browseId` de forma válida o sin nombre se descarta: el cliente abriría una
+    página con un identificador que luego se pasa al upstream.
+    """
+    browse_id = _text(row.get("browseId"))
+    if browse_id is None or not _ARTIST_BROWSE_ID_PATTERN.match(browse_id):
+        return None
+    name = _text(row.get("artist"))
+    if not name:
+        return None
+    return ExternalArtistRef(browse_id=browse_id, name=name)
 
 
 def _artist_names_from(raw: Any) -> tuple[str, ...]:

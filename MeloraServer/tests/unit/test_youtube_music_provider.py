@@ -742,3 +742,144 @@ async def test_el_bucle_sigue_atendiendo_mientras_el_proveedor_tarda() -> None:
         f"el bucle solo latio {latidos} veces mientras el proveedor tardaba 250 ms: "
         "se quedo bloqueado"
     )
+
+
+# --- search_artists (M7 S8) -------------------------------------------------
+
+#: Filas reales de `yt.search("AC/DC", filter="artists")` con ytmusicapi 1.12.3
+#: (miniaturas recortadas). Incluye un `browseId` con `_` tras el prefijo y una
+#: fila sin `shuffleId`/`radioId`, que el proveedor omite a veces.
+_ARTIST_ROWS: list[dict[str, Any]] = [
+    {
+        "category": "Artists",
+        "resultType": "artist",
+        "artist": "AC/DC",
+        "shuffleId": "RDAODs8vWIQKMflBG8QUQQaUrw",
+        "radioId": "RDEMDs8vWIQKMflBG8QUQQaUrw",
+        "browseId": "UCVm4YdI3hobkwsHTTOMVJKg",
+        "thumbnails": [{"url": "https://lh3.googleusercontent.com/x", "width": 60, "height": 60}],
+    },
+    {
+        "category": "Artists",
+        "resultType": "artist",
+        "artist": "ZZ Top",
+        "shuffleId": "RDAOMMZUoWkd7ELYUXXPeLGHyg",
+        "radioId": "RDEMMMZUoWkd7ELYUXXPeLGHyg",
+        "browseId": "UC_Us2Zqt4ovGtdXKmws60mw",
+        "thumbnails": [],
+    },
+    {
+        "category": "Artists",
+        "resultType": "artist",
+        "artist": "Various Artists - AC/DC Tribute",
+        "browseId": "UCZFIrMVWc-ViutUVQLqfMWA",
+        "thumbnails": [],
+    },
+]
+
+
+async def test_la_busqueda_de_artistas_traduce_la_respuesta_real() -> None:
+    client = _FakeClient(search_result=_ARTIST_ROWS)
+    provider = YouTubeMusicCatalogProvider(client)
+
+    artists = await provider.search_artists("AC/DC", limit=3)
+
+    assert [(a.browse_id, a.name) for a in artists] == [
+        ("UCVm4YdI3hobkwsHTTOMVJKg", "AC/DC"),
+        ("UC_Us2Zqt4ovGtdXKmws60mw", "ZZ Top"),
+        ("UCZFIrMVWc-ViutUVQLqfMWA", "Various Artists - AC/DC Tribute"),
+    ]
+    assert client.calls == [("search", ("AC/DC", "artists", 3))]
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    [
+        None,
+        "",
+        42,
+        "MPREb_9nqEki4ZDpp",  # prefijo de álbum
+        "MPVm4YdI3hobkwsHTTOMVJKg",  # otro prefijo, longitud correcta
+        "UC",
+        "UCVm4YdI3hobkwsHTTOMVJK",  # 23: corto
+        "UCVm4YdI3hobkwsHTTOMVJKgX",  # 25: largo
+        "UCVm4YdI3hobkwsHTTOMVJK/",  # carácter fuera del alfabeto
+        "UCVm4YdI3hobkwsHTTOMV\nKg",
+        "ucVm4YdI3hobkwsHTTOMVJKg",  # prefijo en minúsculas
+        pytest.param("UC" + "A" * 1_000_000, id="enorme"),
+    ],
+)
+async def test_un_artista_sin_browse_id_valido_se_descarta(browse_id: Any) -> None:
+    malo = {**_ARTIST_ROWS[0], "browseId": browse_id}
+    provider = YouTubeMusicCatalogProvider(
+        _FakeClient(search_result=[malo, _ARTIST_ROWS[1]])
+    )
+
+    artists = await provider.search_artists("x", limit=5)
+
+    assert [a.name for a in artists] == ["ZZ Top"]
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", "\x00\x1b", 7, ["AC/DC"]])
+async def test_un_artista_sin_nombre_se_descarta(name: Any) -> None:
+    malo = {**_ARTIST_ROWS[0], "artist": name}
+    provider = YouTubeMusicCatalogProvider(
+        _FakeClient(search_result=[malo, _ARTIST_ROWS[1]])
+    )
+
+    artists = await provider.search_artists("x", limit=5)
+
+    assert [a.name for a in artists] == ["ZZ Top"]
+
+
+async def test_el_nombre_de_un_artista_se_limpia_y_se_acota() -> None:
+    fila = {**_ARTIST_ROWS[0], "artist": "  AC\x1b[31m/DC\n" + "x" * 5_000}
+    provider = YouTubeMusicCatalogProvider(_FakeClient(search_result=[fila]))
+
+    (artist,) = await provider.search_artists("x", limit=5)
+
+    assert len(artist.name) <= 500
+    assert artist.name.startswith("AC[31m/DCxxx")
+    assert "\x1b" not in artist.name and "\n" not in artist.name
+
+
+async def test_la_busqueda_de_artistas_recorta_una_respuesta_enorme() -> None:
+    filas = [dict(_ARTIST_ROWS[0]) for _ in range(5_000)]
+    provider = YouTubeMusicCatalogProvider(_FakeClient(search_result=filas))
+
+    artists = await provider.search_artists("x", limit=5)
+
+    assert len(artists) == 100
+
+
+async def test_la_busqueda_de_artistas_tolera_basura_dentro_de_la_lista() -> None:
+    provider = YouTubeMusicCatalogProvider(
+        _FakeClient(search_result=[None, "texto", 3, _ARTIST_ROWS[0]])
+    )
+
+    artists = await provider.search_artists("x", limit=5)
+
+    assert [a.name for a in artists] == ["AC/DC"]
+
+
+@pytest.mark.parametrize("respuesta", [{"no": "es una lista"}, "texto", 42])
+async def test_la_busqueda_de_artistas_con_otra_forma_es_una_rotura(
+    respuesta: Any,
+) -> None:
+    provider = YouTubeMusicCatalogProvider(_FakeClient(search_result=respuesta))
+
+    with pytest.raises(UpstreamChanged):
+        await provider.search_artists("x", limit=5)
+
+
+async def test_la_busqueda_de_artistas_sin_respuesta_es_vacia() -> None:
+    provider = YouTubeMusicCatalogProvider(_FakeClient(search_result=None))
+
+    assert await provider.search_artists("x", limit=5) == ()
+
+
+async def test_un_fallo_del_proveedor_en_artistas_no_parece_una_lista_vacia() -> None:
+    provider = YouTubeMusicCatalogProvider(_FakeClient(raises=RuntimeError("boom")))
+
+    with pytest.raises(UpstreamUnavailable):
+        await provider.search_artists("x", limit=5)
