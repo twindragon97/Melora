@@ -557,6 +557,70 @@ void main() {
     expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
   }, timeout: const Timeout(Duration(seconds: 5)));
 
+  test(
+    'relanzar el mismo asset ya cargado, sin `stop()` de por medio y con la '
+    'cadena del vigía de la generación anterior todavía viva, arma el vigía '
+    'para la generación nueva -- un estancamiento posterior sí se detecta '
+    '(defecto confirmado de `52f93e2`: esa guarda nueva de `play()`, '
+    '`if (!_watchdogScheduled) _scheduleWatchdog(...)`, no armaba nada '
+    'porque `play()` no reponía `_watchdogScheduled` entre sus resets -- solo '
+    '`dispose()`, `stop()`, el camino de `!started` y los retornos de '
+    '`_onWatchdogTick` lo hacen -- y el tick de la generación vieja, al '
+    'morir, no la limpia a propósito, ver su comentario. Camino real: '
+    '`PlaybackController.setNowPlaying` solo llama a `stop()` cuando el '
+    'asset cambia, así que volver a tocar en la cola la pista que ya suena '
+    'llega aquí con la bandera en `true`)',
+    () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+
+      // Primera reproducción: dentro de la misma generación, la cadena del
+      // vigía queda viva (`_watchdogScheduled == true`) sin que ningún tick
+      // haya corrido todavía.
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
+
+      // Relanzar el mismo asset sin `stop()` de por medio -- la generación
+      // cambia, pero antes del arreglo `_watchdogScheduled` seguía en
+      // `true`, heredado de la generación anterior.
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // Exactamente una cadena nueva armada aquí, no dos: el planificador
+      // falso de una sola ranura no puede retener un `Timer` real de la
+      // generación vieja a la vez que uno de la nueva, así que esto no
+      // prueba la ausencia de un `Timer` huérfano por sí solo -- lo que sí
+      // prueba, junto con la lectura de `_onWatchdogTick` (primera línea:
+      // `if (generation != _generation) return;`, sin tocar
+      // `_watchdogScheduled`), es que un `Timer` de la generación 1 que
+      // llegara a disparar más tarde encontraría esa comprobación y no
+      // haría nada -- el mismo camino, ya probado, que un tick obsoleto
+      // sigue en cualquier otro cambio de pista.
+      expect(
+        scheduler.scheduledDelays
+            .where((Duration delay) => delay == audioWatchdogInterval)
+            .length,
+        2,
+      );
+
+      // La pista "avanza" tras el segundo arranque: el primer tick de la
+      // generación nueva no debe verla estancada, solo reprogramarse.
+      engine.position = const Duration(seconds: 5);
+      await scheduler.elapse();
+
+      // Si el vigía de verdad vigila la generación nueva, sigue armado tras
+      // ese primer tick. Con el defecto, la guarda nunca programó nada para
+      // esta generación, así que no queda nada pendiente aquí.
+      expect(scheduler.hasPending, isTrue);
+      expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
+
+      // Ahora sí se estanca: dos ticks seguidos sin avanzar deben avisar,
+      // igual que en la generación inicial.
+      await scheduler.elapse(); // 1er estancamiento -> reintenta
+      await scheduler.elapse(); // 2do estancamiento seguido -> avisa
+
+      expect(failedCalls, 1);
+    },
+  );
+
   group('dispose (M18 bugfix: cerrar la ventana mientras suena)', () {
     test('libera el motor', () async {
       await playback.dispose();

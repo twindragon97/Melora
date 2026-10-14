@@ -396,6 +396,17 @@ class RealAudioPlayback {
     _watchdogReloadsThisGeneration = 0;
     _playbackStartedAt = null;
     _hasProgressedSignificantly = false;
+    // Defecto confirmado (revisión de hoy, sobre la guarda que añadió
+    // `52f93e2`): este reset no incluía `_watchdogScheduled`. Relanzar el
+    // mismo asset ya cargado sin un `stop()`/`dispose()` de por medio (el
+    // camino real: `PlaybackController.setNowPlaying` solo llama a `stop()`
+    // cuando el asset cambia) llegaba aquí con la bandera todavía en `true`,
+    // heredada de la generación anterior -- y la guarda de más abajo, al
+    // verla así, no armaba el vigía para la generación nueva. El tick viejo,
+    // al morir por generación obsoleta, no la limpia (a propósito, ver su
+    // comentario), así que esa generación nueva se quedaba sin vigía para
+    // siempre.
+    _watchdogScheduled = false;
 
     final bool started = await _loadAndPlay(
       baseUrl: baseUrl,
@@ -421,10 +432,15 @@ class RealAudioPlayback {
     // Misma guarda que ya tienen [resume] y [restartLoadedTrack] (revisión de
     // hoy): defiende la invariante "como máximo una cadena de vigía viva por
     // generación" en los tres sitios que programan, sin depender de que
-    // ningún otro camino sea inocuo mientras tanto. Hoy es redundante con la
-    // bandera de [_hasLoadInFlight] que hace a [resume] un no-op durante esta
-    // misma ventana, y se deja igual: si ese otro camino cambiara mañana, esta
-    // guarda sigue sola.
+    // ningún otro camino sea inocuo mientras tanto. No es redundante -- y no
+    // lo era por el motivo que esta nota decía antes (la bandera de
+    // [_hasLoadInFlight], que hace a [resume] un no-op durante esta misma
+    // ventana): `_watchdogScheduled` no está acotada por generación, así que
+    // sin el reset que el bloque de arriba le añadió (defecto confirmado,
+    // misma revisión) esta guarda podía ver una bandera heredada de la
+    // generación anterior y no armar nada para la nueva. Con ese reset ya
+    // puesto, esta guarda vuelve a ser lo que su comentario original
+    // pretendía: inocua hoy, y sola si algún otro camino cambiara mañana.
     if (!_watchdogScheduled) {
       _scheduleWatchdog(myGeneration);
     }
