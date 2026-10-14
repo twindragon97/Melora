@@ -545,13 +545,19 @@ la misma pregunta, y la segunda es la que Spotify contesta antes de empezar.
 ### Residuo medido que esta pieza cerraría (2026-10-14, reauditoría)
 
 Con el umbral de 30 s puesto, el bucle del fichero que se congela **queda
-acotado**: 6 peticiones de ticket en ~30-45 s y para en `error`. Pero queda un
-caso de segundo orden, medido por cálculo sobre el código:
+acotado**: con las dos cotas puestas —3 recargas del vigía por generación y 3
+fallos consecutivos en el controlador— el techo por episodio es de **12
+peticiones de ticket en ~105 s**, y después `error`, que es terminal sin acción
+del usuario. Pero queda un caso de segundo orden, medido por cálculo sobre el
+código:
 
 **Una pista truncada por encima del umbral** —que suena, por ejemplo, 35 s de
-verdad y entonces muere— **sí cruza el umbral**, así que repone el contador en
-cada giro y, con repetir-una, gira indefinidamente: ~2 peticiones cada ~40-45 s
-(unas 3 por minuto).
+verdad y entonces muere— **sí cruza el umbral**, así que repone el contador del
+controlador en cada giro y, con repetir-una, gira indefinidamente: hasta ~4
+peticiones cada ~40 s, **unas 6 por minuto** (cifra corregida el 2026-10-14: la
+versión anterior decía 3 por minuto, calculada cuando el vigía solo permitía
+**una** recarga por estancamiento; la cota nueva permite tres, así que el ciclo
+cabe más peticiones aunque esté acotado dentro de cada generación).
 
 **No lo arreglo y creo que no hay que arreglarlo en el cliente**, por dos
 motivos: cada giro hace sonar **30 s de audio de verdad**, así que es audible y
@@ -567,6 +573,25 @@ primer tick resucitaría el bucle rápido. No se ha comprobado contra
 `just_audio`/`media_kit` y exige un fichero concreto en la pool del propio
 usuario, así que es severidad baja — pero es otra cara de lo mismo: **estamos
 confiando en lo que dice el fichero.**
+
+**Y un coste del arreglo, dicho para que no sorprenda.** La cota de recargas se
+repone **solo en el `play()` público**, así que abarca todos los giros de
+repetir-una: en una sesión larga repitiendo una pista, con tres cortes
+pasajeros repartidos, el **cuarto** estancamiento falla la pista en vez de
+recargarla en silencio.
+
+**No es una parada falsa, lo he seguido camino a camino:** ese fallo llega al
+controlador con la señal de progreso significativo en `true` (la pista sí había
+sonado), así que el controlador **repone su contador** y reintenta con un
+`play()` público — que a su vez repone la cota de recargas. O sea que la pista
+**se recupera**, no se detiene. El único coste visible es que ese reintento
+**vuelve a empezar desde el principio** en vez de retomar donde estaba, y en
+repetir-una eso es lo que iba a pasar en el siguiente giro de todas formas.
+
+Queda anotado porque es justo la forma de defecto que costó cinco arreglos hoy
+—un presupuesto que no se repone cuando algo sí ha funcionado— y conviene que la
+próxima persona que lo lea sepa que **esta vez se comprobó** y la recuperación
+existe, en vez de volver a deducirlo.
 
 ## Dudosos, que el owner decida si son mejoras
 
