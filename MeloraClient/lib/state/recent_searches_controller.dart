@@ -22,6 +22,7 @@ import '../domain/spotify_import.dart' show isSpotifyPlaylistUrl;
 import '../data/api/search_responses.dart' show SearchResponse;
 import 'search_controller.dart'
     show
+        SearchController,
         SearchState,
         SearchStatus,
         kSearchMaxQueryLength,
@@ -40,8 +41,12 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
   /// nunca debe aparecer en el estado de este.
   int _generation = 0;
 
+  /// Generación de búsqueda por la que Intro espera para grabar, o `null`.
+  int? _recordOnArrivalOf;
+
   @override
   RecentSearchesState build() {
+    ref.listen<SearchState>(searchControllerProvider, _onSearchChanged);
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,
@@ -96,6 +101,36 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
         .read(recentSearchesRepositoryProvider)
         .record(baseUrl: baseUrl, query: query);
     _applyListResult(result, generation);
+  }
+
+  /// Intro (§3.1.2). Con resultados ya cargados graba enseguida; si la
+  /// consulta aún espera o está en vuelo, la adelanta y graba cuando llegue la
+  /// respuesta de esa misma generación, si trae alguna fila. Teclear, cambiar
+  /// de chip o vaciar el campo antes de que llegue anula la espera.
+  Future<void> submitCurrentSearch() {
+    final SearchState search = ref.read(searchControllerProvider);
+    if (search.status == SearchStatus.loading) {
+      final SearchController searchController = ref.read(
+        searchControllerProvider.notifier,
+      );
+      _recordOnArrivalOf = searchController.generation;
+      searchController.flushPending();
+      return Future<void>.value();
+    }
+    return recordCurrentSearch();
+  }
+
+  void _onSearchChanged(SearchState? previous, SearchState next) {
+    final int? awaited = _recordOnArrivalOf;
+    if (awaited == null) {
+      return;
+    }
+    if (awaited != ref.read(searchControllerProvider.notifier).generation) {
+      _recordOnArrivalOf = null;
+    } else if (next.status != SearchStatus.loading) {
+      _recordOnArrivalOf = null;
+      unawaited(recordCurrentSearch());
+    }
   }
 
   /// Graba la consulta que la pantalla de búsqueda tiene ahora, pero solo si

@@ -134,7 +134,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     onChanged: (_) => _onQueryChanged(),
                     onSubmitted: (_) => ref
                         .read(recentSearchesControllerProvider.notifier)
-                        .recordCurrentSearch(),
+                        .submitCurrentSearch(),
                     onClear: () => _search(''),
                   ),
                   const SizedBox(height: 14),

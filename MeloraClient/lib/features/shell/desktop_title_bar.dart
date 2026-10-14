@@ -204,7 +204,7 @@ class _SearchBox extends ConsumerWidget {
                   ref.read(searchQueryControllerProvider.notifier).set(value),
               onSubmitted: (_) => ref
                   .read(recentSearchesControllerProvider.notifier)
-                  .recordCurrentSearch(),
+                  .submitCurrentSearch(),
               cursorColor: AppColors.blue,
               style: AppTypography.body.copyWith(
                 fontSize: 13.5,

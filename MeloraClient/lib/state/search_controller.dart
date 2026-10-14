@@ -131,6 +131,22 @@ class SearchController extends Notifier<SearchState> {
     _debounceTimer = Timer(kSearchDebounce, () => unawaited(_run(generation)));
   }
 
+  /// Generación de la consulta vigente: cambia al teclear, cambiar de chip,
+  /// vaciar el campo o cerrar sesión. Quien espera una respuesta concreta la
+  /// guarda para saber si sigue siendo la suya.
+  int get generation => _generation;
+
+  /// Intro: si la consulta aún espera su debounce, la adelanta sin cambiar de
+  /// generación. Si ya está en vuelo o terminó, no hace nada.
+  void flushPending() {
+    if (_debounceTimer?.isActive != true) {
+      return;
+    }
+    _debounceTimer!.cancel();
+    _debounceTimer = null;
+    unawaited(_run(_generation));
+  }
+
   /// Cambia el chip. Si hay consulta válida, consulta ya, sin espera.
   void setType(SearchType type) {
     if (type == state.type) {
