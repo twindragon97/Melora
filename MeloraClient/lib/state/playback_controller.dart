@@ -282,9 +282,9 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// arrancar ya en el tope.
   ///
   /// También se repone, sin esperar a un final legítimo, en cualquier punto
-  /// donde se compruebe que el tramo que se deja atrás sí llegó a sonar de
-  /// verdad (`RealAudioPlayback.hasAudiblyProgressed`, M18 revisión, hallazgo
-  /// "parada falsa"): dentro de [_handleRealPlaybackFailed], si el fallo
+  /// donde se compruebe que el tramo que se deja atrás sí llegó a sonar lo
+  /// bastante (`RealAudioPlayback.hasProgressedSignificantly`, M18 revisión,
+  /// hallazgo "parada falsa"): dentro de [_handleRealPlaybackFailed], si el fallo
   /// llegó después de haber sonado (el estancamiento del vigía a mitad de
   /// pista, tras minutos de audio real, no es un "fallo sin sonar"); y
   /// dentro de [playTrack], si se abandona a mano una pista real que ya
@@ -354,9 +354,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
         _realAudioPlayback.loadedAssetId != null &&
         _realAudioPlayback.loadedAssetId != newAssetId) {
       // Se abandona a mano una pista real sin esperar a su final -- si de
-      // verdad sonó (progreso real de posición, `hasAudiblyProgressed`, no
+      // verdad sonó lo bastante (progreso real de posición por encima de
+      // `significantPlaybackProgress`, `hasProgressedSignificantly`, no
       // el reloj de `hasPlayedLongEnough`: ver el hallazgo alto de la
-      // revisión de M18 en `real_audio_playback.dart`), cuenta igual que un
+      // revisión de M18 en `real_audio_playback.dart`, endurecido por el
+      // hallazgo medio de la auditoría de seguridad), cuenta igual que un
       // final legítimo para el presupuesto de fallos consecutivos. Sin
       // esto, elegir otra pista a mano tras escuchar la actual casi entera
       // dejaba el próximo fallo gastando un presupuesto viejo que no le
@@ -365,7 +367,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       // no toque esa señal -- preguntar primero deja la lectura atada al
       // tramo que de verdad se abandona, sin depender de qué detalle
       // interno de `stop()` sobreviva mañana.
-      if (_realAudioPlayback.hasAudiblyProgressed) {
+      if (_realAudioPlayback.hasProgressedSignificantly) {
         _consecutiveRealPlaybackFailures = 0;
       }
       unawaited(_realAudioPlayback.stop());
@@ -903,15 +905,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// seguía intacta).
   ///
   /// No cada fallo cuenta contra el tope (M18 revisión, hallazgo "parada
-  /// falsa"): se pregunta a `RealAudioPlayback.hasAudiblyProgressed` --antes
-  /// de pararlo con `stop()`, que no toca esa lectura pero mantiene la
-  /// pregunta pegada al tramo que falló, no a un detalle interno que podría
-  /// cambiar-- si el tramo que acaba de fallar llegó a sonar de verdad
-  /// (progreso real de posición, no un reloj de pared: ver el hallazgo alto
-  /// de la revisión de M18 en `real_audio_playback.dart`, que descartó
+  /// falsa"): se pregunta a `RealAudioPlayback.hasProgressedSignificantly`
+  /// --antes de pararlo con `stop()`, que no toca esa lectura pero mantiene
+  /// la pregunta pegada al tramo que falló, no a un detalle interno que
+  /// podría cambiar-- si el tramo que acaba de fallar llegó a sonar lo
+  /// bastante (progreso real de posición por encima de
+  /// `significantPlaybackProgress`, no un reloj de pared: ver el hallazgo
+  /// alto de la revisión de M18 en `real_audio_playback.dart`, que descartó
   /// `hasPlayedLongEnough` para esta pregunta porque el vigía nunca puede
   /// fallar antes de que ese reloj ya marque `true`, hubiera sonado algo o
-  /// no). El vigía de estancamiento (`real_audio_playback.dart`,
+  /// no; y el hallazgo medio de la auditoría de seguridad, que descartó
+  /// contar cualquier avance de posición, porque un fichero que decodifica
+  /// unos segundos y se congela permanentemente también lo cumplía y dejaba
+  /// el tope inalcanzable). El vigía de estancamiento (`real_audio_playback.dart`,
   /// `audioWatchdogInterval`) puede avisar de un fallo a mitad de una pista
   /// que llevaba minutos sonando real; eso no es un "fallo sin sonar" y no
   /// debe gastar el mismo presupuesto que un fichero corrupto que nunca
@@ -928,9 +934,10 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     _generation++;
-    final bool hadAudiblyProgressed = _realAudioPlayback.hasAudiblyProgressed;
+    final bool hadProgressedSignificantly =
+        _realAudioPlayback.hasProgressedSignificantly;
     unawaited(_realAudioPlayback.stop());
-    if (hadAudiblyProgressed) {
+    if (hadProgressedSignificantly) {
       _consecutiveRealPlaybackFailures = 0;
     } else {
       _consecutiveRealPlaybackFailures++;

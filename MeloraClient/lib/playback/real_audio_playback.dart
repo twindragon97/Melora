@@ -122,6 +122,29 @@ const Duration audioLoadSequenceTimeout = Duration(seconds: 15);
 /// pruebas).
 const Duration minimumRealPlaybackDuration = Duration(seconds: 1);
 
+/// Umbral de progreso de posición para que [hasProgressedSignificantly] se
+/// fije en verdadero (hallazgo medio de la auditoría de seguridad, M18:
+/// "parada falsa" (M18 revisión) solo exigía *algún* avance de un tick a
+/// otro, aunque fuera de un milisegundo -- un fichero que decodifica unos
+/// segundos y se congela permanentemente (el caso realista para el que
+/// existe D-139, no el raro) hacía avanzar la posición lo suficiente para
+/// marcar la señal en el primer tick y nunca volvía a bajarla, así que
+/// `PlaybackController._consecutiveRealPlaybackFailures` quedaba inalcanzable
+/// y el giro de recarga se sostenía indefinidamente en vez de acotarse).
+///
+/// El número no es un criterio propio
+/// (`.claude/rules/look-at-spotify-first.md`): 30 segundos es el umbral con
+/// el que Spotify cuenta un *stream*, y Last.fm documenta su propia regla de
+/// *scrobbling* en los mismos términos -- más de 30 s de duración, y
+/// reproducida la mitad o 4 minutos, lo que ocurra antes
+/// (https://www.last.fm/api/scrobbling). Esto es la versión mínima
+/// adelantada de esa contabilidad: `docs/improvements.md` (bloque 16) ya
+/// registra la deuda de la cuenta completa de "cuánto sonó" para el
+/// *scrobbling* de verdad, que absorberá esta constante -- esta clase no
+/// monta aquí ninguna lógica de scrobbling, solo toma prestado el mismo
+/// número para la misma pregunta de "¿sonó lo bastante para contar?".
+const Duration significantPlaybackProgress = Duration(seconds: 30);
+
 class RealAudioPlayback {
   RealAudioPlayback({
     required AudioEngine engine,
@@ -187,7 +210,8 @@ class RealAudioPlayback {
   /// emitió `play()` hace segundos y nunca sonó": las dos lecturas valen
   /// `true` en cuanto pasa [minimumRealPlaybackDuration], y el vigía tarda
   /// más que ese mínimo en poder fallar. Esa pregunta ahora la responde
-  /// [hasAudiblyProgressed], que mide avance de posición, no tiempo.
+  /// [hasProgressedSignificantly], que mide avance significativo de
+  /// posición, no tiempo.
   DateTime? _playbackStartedAt;
 
   /// Como máximo un reintento por estancamiento detectado: si el segundo
@@ -195,42 +219,49 @@ class RealAudioPlayback {
   /// reintentar sin fin.
   bool _retriedThisStall = false;
 
-  /// Si la posición del motor ha avanzado de verdad en algún tick del vigía
-  /// desde el último [play] público (hallazgo alto de la revisión de M18,
-  /// "el reloj de pared no puede fallar antes de parecer sonado"). Lo fija
-  /// [_onWatchdogTick] en su rama `!stalled` -- la única prueba que esta
-  /// clase tiene de que hubo audio real, porque es la misma comparación que
-  /// ya usa para decidir si reintentar.
+  /// Si la posición del motor ha avanzado **lo bastante** ([significantPlaybackProgress])
+  /// en algún tick del vigía desde el último [play] público (hallazgo medio de
+  /// la auditoría de seguridad, M18: hasta ahora bastaba *cualquier* avance,
+  /// aunque fuera de un tick a otro con un milisegundo de diferencia -- ver el
+  /// docstring de [significantPlaybackProgress] para por qué eso dejaba el
+  /// tope de reintentos inalcanzable). Lo fija [_onWatchdogTick] en su rama
+  /// `!stalled`, solo cuando la posición alcanzada llega al umbral -- la
+  /// única prueba que esta clase tiene de que hubo audio real que de verdad
+  /// cuente, no cualquier parpadeo de la posición.
   ///
   /// Se repone a `false` en el `play()` **público**, no en cada intento
   /// interno (el reintento del vigía reutiliza la misma generación): es
-  /// deliberado, no un descuido -- la pregunta que [hasAudiblyProgressed]
-  /// responde es "¿ha sonado algo de esta pista desde que se pidió?", no
-  /// "¿ha sonado algo en este intento concreto?". Si un intento anterior de
-  /// la misma generación ya hizo avanzar la posición, un fallo del intento
-  /// siguiente sigue sin ser un "fallo sin sonar".
-  bool _hasAudiblyProgressed = false;
+  /// deliberado, no un descuido -- la pregunta que [hasProgressedSignificantly]
+  /// responde es "¿ha sonado lo bastante de esta pista desde que se pidió?",
+  /// no "¿ha sonado algo en este intento concreto?". Si un intento anterior de
+  /// la misma generación ya hizo avanzar la posición lo bastante, un fallo del
+  /// intento siguiente sigue sin ser un "fallo sin sonar".
+  bool _hasProgressedSignificantly = false;
 
-  /// Si de verdad ha sonado audio (la posición del motor avanzó) en algún
-  /// momento desde el último [play] público.
+  /// Si de verdad ha sonado audio lo bastante (la posición del motor avanzó
+  /// al menos [significantPlaybackProgress]) en algún momento desde el
+  /// último [play] público.
   ///
   /// Es la señal que [PlaybackController] debe consultar para decidir si un
   /// fallo del motor cuenta contra su tope de reintentos consecutivos (M18
-  /// revisión, hallazgo alto): a diferencia de [hasPlayedLongEnough], que
-  /// mide tiempo de reloj desde que se emitió `play()`, esto mide progreso
-  /// real de posición, así que no puede confundir "se emitió `play()` hace
-  /// segundos y nunca sonó" con "llevaba sonando y se estancó" -- las dos
-  /// lecturas del reloj valen lo mismo pasado el mínimo, pero solo una de
-  /// las dos avanzó posición de verdad.
+  /// revisión, hallazgo alto, endurecido por la auditoría de seguridad de
+  /// M18 con el umbral de [significantPlaybackProgress]): a diferencia de
+  /// [hasPlayedLongEnough], que mide tiempo de reloj desde que se emitió
+  /// `play()`, esto mide progreso real de posición, así que no puede
+  /// confundir "se emitió `play()` hace segundos y nunca sonó" con "llevaba
+  /// sonando y se estancó" -- las dos lecturas del reloj valen lo mismo
+  /// pasado el mínimo, pero solo una de las dos avanzó posición de verdad, y
+  /// avanzar un instante tampoco basta: tiene que alcanzar el umbral.
   ///
   /// Limitación conocida y aceptada: el vigía tictea cada
   /// [audioWatchdogInterval] (5 s), así que audio que suena menos de un
   /// tick antes de un error de motor cuenta como "sin progreso". Es
-  /// conservador en la dirección seria (sigue acotando el bucle); la
+  /// conservador en la dirección segura (sigue acotando el bucle); la
   /// contabilidad fina de cuánto sonó es deuda ya registrada para el
   /// *scrobbling* de Last.fm (`docs/improvements.md`, bloque 16), no algo
-  /// que esta clase deba resolver ahora.
-  bool get hasAudiblyProgressed => _hasAudiblyProgressed;
+  /// que esta clase deba resolver ahora -- [significantPlaybackProgress] es
+  /// la versión mínima adelantada de esa misma cuenta.
+  bool get hasProgressedSignificantly => _hasProgressedSignificantly;
 
   /// Guarda si ya se liberó, para que [dispose] sea idempotente.
   bool _disposed = false;
@@ -300,7 +331,7 @@ class RealAudioPlayback {
     _lastKnownPosition = Duration.zero;
     _retriedThisStall = false;
     _playbackStartedAt = null;
-    _hasAudiblyProgressed = false;
+    _hasProgressedSignificantly = false;
 
     final bool started = await _loadAndPlay(
       baseUrl: baseUrl,
@@ -538,7 +569,7 @@ class RealAudioPlayback {
   /// menos una vez (normalmente dos), que ya es mayor que
   /// [minimumRealPlaybackDuration], así que este reloj siempre leía `true`
   /// en el instante del fallo del vigía, hubiera sonado algo o no. Esa
-  /// pregunta la responde ahora [hasAudiblyProgressed]. No se fija a
+  /// pregunta la responde ahora [hasProgressedSignificantly]. No se fija a
   /// `false` al terminar o fallar -- sigue reflejando el último intento
   /// hasta que [play] arranque uno nuevo.
   bool get hasPlayedLongEnough {
@@ -790,7 +821,9 @@ class RealAudioPlayback {
 
     if (!stalled) {
       _retriedThisStall = false;
-      _hasAudiblyProgressed = true;
+      if (position >= significantPlaybackProgress) {
+        _hasProgressedSignificantly = true;
+      }
       _scheduleWatchdog(generation);
       return;
     }

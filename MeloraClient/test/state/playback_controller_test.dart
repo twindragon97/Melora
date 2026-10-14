@@ -1458,32 +1458,36 @@ void main() {
       expect(state().currentTrackId, 'chain-track-5');
     });
 
-    // Hallazgo medio de la revisión de M18 ("parada falsa"): el vigía de
-    // `RealAudioPlayback` puede avisar de un fallo a mitad de una pista que
-    // llevaba minutos sonando real (dos ticks de `audioWatchdogInterval`
-    // estancados), y eso no debe gastar el mismo presupuesto que un fichero
-    // corrupto que nunca llega a sonar.
-    test('un fallo que llega después de sonar de verdad no cuenta para el '
+    // Hallazgo medio de la revisión de M18 ("parada falsa"), redefinida tras
+    // el hallazgo medio de la auditoría de seguridad (umbral de
+    // `significantPlaybackProgress`, no cualquier tick con avance): el vigía
+    // de `RealAudioPlayback` puede avisar de un fallo a mitad de una pista
+    // que llevaba minutos sonando real (dos ticks de `audioWatchdogInterval`
+    // estancados, muy por encima del umbral), y eso no debe gastar el mismo
+    // presupuesto que un fichero corrupto que nunca llega a sonar lo
+    // bastante.
+    test('un fallo que llega después de sonar lo bastante no cuenta para el '
         'tope: tres estancamientos repartidos entre reproducción real no '
         'paran la cadena', () {
       setUpChainQueue(4);
 
       // Cada fallo simula el vigía avisando tras un estancamiento a mitad
-      // de pista -- la pista en curso sí llegó a progresar de verdad
-      // (posición avanzada en algún tick) antes de estancarse.
-      fakeRealAudio.hasAudiblyProgressed = true;
+      // de pista -- la pista en curso sí llegó a progresar lo bastante
+      // (posición por encima de `significantPlaybackProgress` en algún
+      // tick) antes de estancarse.
+      fakeRealAudio.hasProgressedSignificantly = true;
       fakeRealAudio.failPlayback(); // avanza a chain-track-1, sin gastar tope
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-1');
 
-      fakeRealAudio.hasAudiblyProgressed = true;
+      fakeRealAudio.hasProgressedSignificantly = true;
       fakeRealAudio.failPlayback(); // avanza a chain-track-2, sigue sin gastar
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-2');
 
       // Si estos tres hubieran contado como "consecutivos sin sonar", este
       // sería el 3/3 y pararía en error.
-      fakeRealAudio.hasAudiblyProgressed = true;
+      fakeRealAudio.hasProgressedSignificantly = true;
       fakeRealAudio.failPlayback();
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-3');
@@ -1525,13 +1529,13 @@ void main() {
         variantKey: 'lossless',
         assetId: 'asset-manual-pick',
       );
-      fakeRealAudio.hasAudiblyProgressed = true;
+      fakeRealAudio.hasProgressedSignificantly = true;
       controller().playTrack(manualPick.id, track: manualPick);
       // El nuevo intento todavía no ha progresado nada -- lo fija la prueba
       // directamente, igual que [setUpChainQueue] hace con la primera
       // pista, sin pasar por el `play()` real.
       fakeRealAudio.loadTrack(manualPick.assetId!);
-      fakeRealAudio.hasAudiblyProgressed = false;
+      fakeRealAudio.hasProgressedSignificantly = false;
 
       // Si el contador no se hubiera repuesto al abandonar chain-track-2,
       // este sería el fallo 3/3 heredado y pararía en error en vez de
@@ -1598,7 +1602,7 @@ void main() {
     // más que `minimumRealPlaybackDuration` en poder fallar, así que
     // `hasPlayedLongEnough` vale `true` en ese instante pase lo que pase.
     // `hasPlayedLongEnough = true` aquí modela justo esa lectura engañosa
-    // del motor real; `hasAudiblyProgressed = false` modela el hecho real:
+    // del motor real; `hasProgressedSignificantly = false` modela el hecho real:
     // la posición nunca avanzó. El controlador debe fiarse de la segunda,
     // no de la primera -- si leyera `hasPlayedLongEnough`, repondría el
     // contador en cada fallo y nunca llegaría a `error`, reintentando sin
@@ -1611,21 +1615,21 @@ void main() {
         setUpChainQueue(5, repeat: RepeatMode.one);
 
         fakeRealAudio.hasPlayedLongEnough = true;
-        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.hasProgressedSignificantly = false;
         fakeRealAudio.failPlayback(); // 1/3: reintenta, no repone el contador
 
         expect(state().playbackState, PlaybackState.playing);
         expect(state().currentTrackId, 'chain-track-0');
 
         fakeRealAudio.hasPlayedLongEnough = true;
-        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.hasProgressedSignificantly = false;
         fakeRealAudio.failPlayback(); // 2/3: sigue sin reponerse
 
         expect(state().playbackState, PlaybackState.playing);
         expect(state().currentTrackId, 'chain-track-0');
 
         fakeRealAudio.hasPlayedLongEnough = true;
-        fakeRealAudio.hasAudiblyProgressed = false;
+        fakeRealAudio.hasProgressedSignificantly = false;
         fakeRealAudio.failPlayback(); // 3/3: tope alcanzado, para en error
 
         expect(state().playbackState, PlaybackState.error);

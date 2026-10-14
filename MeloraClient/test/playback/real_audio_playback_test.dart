@@ -460,40 +460,36 @@ void main() {
     },
   );
 
-  test(
-    'un `play()` que nunca resuelve (lo que el contrato de just_audio '
-    'permite, no lo medido en Android) no dispara el fallo de los 15 s, '
-    'y el vigía queda armado',
-    () async {
-      tickets.respondWith(url: 'http://stream.test/asset-1');
-      engine.hangOnPlay = true;
+  test('un `play()` que nunca resuelve (lo que el contrato de just_audio '
+      'permite, no lo medido en Android) no dispara el fallo de los 15 s, '
+      'y el vigía queda armado', () async {
+    tickets.respondWith(url: 'http://stream.test/asset-1');
+    engine.hangOnPlay = true;
 
-      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-      expect(failedCalls, 0);
-      expect(engine.calls, <String>[
-        'load:http://stream.test/asset-1',
-        'seek:0',
-        'play',
-      ]);
-      // Si `play()` todavía se esperara dentro de la carrera, `play()`
-      // público nunca habría llegado a esta línea (se habría quedado
-      // colgado hasta que el test lo forzara con `scheduler.elapse()`, cosa
-      // que aquí no se hace a propósito), y mucho menos a armar el vigía.
-      //
-      // `hasPending` no basta: la carga ya ocupó la ranura con el límite de
-      // 15 s antes de que `_scheduleWatchdog` tuviera ocasión de
-      // sobrescribirla, así que seguiría en `true` aunque
-      // `_scheduleWatchdog(myGeneration)` no se llamara nunca. Comprobar el
-      // `delay` programado por última vez sí distingue: solo vale
-      // `audioWatchdogInterval` (5 s) si de verdad fue el vigía quien
-      // sobrescribió la ranura, y no `audioLoadSequenceTimeout` (15 s), que
-      // es lo que quedaría si `_scheduleWatchdog` no se ejecutara.
-      expect(scheduler.hasPending, isTrue);
-      expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
-    },
-    timeout: const Timeout(Duration(seconds: 5)),
-  );
+    expect(failedCalls, 0);
+    expect(engine.calls, <String>[
+      'load:http://stream.test/asset-1',
+      'seek:0',
+      'play',
+    ]);
+    // Si `play()` todavía se esperara dentro de la carrera, `play()`
+    // público nunca habría llegado a esta línea (se habría quedado
+    // colgado hasta que el test lo forzara con `scheduler.elapse()`, cosa
+    // que aquí no se hace a propósito), y mucho menos a armar el vigía.
+    //
+    // `hasPending` no basta: la carga ya ocupó la ranura con el límite de
+    // 15 s antes de que `_scheduleWatchdog` tuviera ocasión de
+    // sobrescribirla, así que seguiría en `true` aunque
+    // `_scheduleWatchdog(myGeneration)` no se llamara nunca. Comprobar el
+    // `delay` programado por última vez sí distingue: solo vale
+    // `audioWatchdogInterval` (5 s) si de verdad fue el vigía quien
+    // sobrescribió la ranura, y no `audioLoadSequenceTimeout` (15 s), que
+    // es lo que quedaría si `_scheduleWatchdog` no se ejecutara.
+    expect(scheduler.hasPending, isTrue);
+    expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
+  }, timeout: const Timeout(Duration(seconds: 5)));
 
   group('dispose (M18 bugfix: cerrar la ventana mientras suena)', () {
     test('libera el motor', () async {
@@ -721,112 +717,97 @@ void main() {
 
   group('restartLoadedTrack (defecto confirmado, revisión de hoy: repetir-una '
       'con seek+resume no rearmaba el guard de D-139)', () {
-    test(
-      'sin pista cargada no lanza ni toca el motor',
-      () async {
-        await expectLater(playback.restartLoadedTrack(), completes);
-        expect(engine.calls, isEmpty);
-      },
-    );
+    test('sin pista cargada no lanza ni toca el motor', () async {
+      await expectLater(playback.restartLoadedTrack(), completes);
+      expect(engine.calls, isEmpty);
+    });
 
-    test(
-      'pide al motor que busque el principio y reproduzca, sin recargar ni '
-      'pedir ticket de nuevo',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('pide al motor que busque el principio y reproduzca, sin recargar ni '
+        'pedir ticket de nuevo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        await playback.restartLoadedTrack();
+      await playback.restartLoadedTrack();
 
-        expect(tickets.requestedAssetIds, <String>['asset-1']);
-        expect(engine.calls, <String>[
-          'load:http://stream.test/asset-1',
-          'seek:0',
-          'play',
-          'seek:0',
-          'play',
-        ]);
-      },
-    );
+      expect(tickets.requestedAssetIds, <String>['asset-1']);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'seek:0',
+        'play',
+      ]);
+    });
 
-    test(
-      'rearma el reloj del guard de D-139: un final instantáneo tras el '
-      'reinicio no se cuela como legítimo',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('rearma el reloj del guard de D-139: un final instantáneo tras el '
+        'reinicio no se cuela como legítimo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        // La pista sonó bien el tiempo mínimo antes de este giro -- sin el
-        // arreglo, `hasPlayedLongEnough` ya leería `true` para siempre a
-        // partir de aquí.
-        clock.advance(minimumRealPlaybackDuration);
-        await playback.restartLoadedTrack();
+      // La pista sonó bien el tiempo mínimo antes de este giro -- sin el
+      // arreglo, `hasPlayedLongEnough` ya leería `true` para siempre a
+      // partir de aquí.
+      clock.advance(minimumRealPlaybackDuration);
+      await playback.restartLoadedTrack();
 
-        int trackEndedCalls = 0;
-        playback.setOnTrackEnded(() => trackEndedCalls++);
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        // El motor señala el final en el mismo instante del reinicio -- el
-        // caso del ticket caducado o el fichero borrado. Con el reloj
-        // rearmado, esto no toca el mínimo y se trata como fallo.
-        engine.completeTrack();
+      // El motor señala el final en el mismo instante del reinicio -- el
+      // caso del ticket caducado o el fichero borrado. Con el reloj
+      // rearmado, esto no toca el mínimo y se trata como fallo.
+      engine.completeTrack();
 
-        expect(trackEndedCalls, 0);
-        expect(failedCalls, 1);
-      },
-    );
+      expect(trackEndedCalls, 0);
+      expect(failedCalls, 1);
+    });
 
-    test(
-      'un final que sí tarda el mínimo tras el reinicio sigue tratándose '
-      'como legítimo',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
-        clock.advance(minimumRealPlaybackDuration);
-        await playback.restartLoadedTrack();
+    test('un final que sí tarda el mínimo tras el reinicio sigue tratándose '
+        'como legítimo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      clock.advance(minimumRealPlaybackDuration);
+      await playback.restartLoadedTrack();
 
-        int trackEndedCalls = 0;
-        playback.setOnTrackEnded(() => trackEndedCalls++);
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        clock.advance(minimumRealPlaybackDuration);
-        engine.completeTrack();
+      clock.advance(minimumRealPlaybackDuration);
+      engine.completeTrack();
 
-        expect(trackEndedCalls, 1);
-        expect(failedCalls, 0);
-      },
-    );
+      expect(trackEndedCalls, 1);
+      expect(failedCalls, 0);
+    });
 
-    test(
-      'reprograma el vigía: un estancamiento tras el reinicio sigue '
-      'detectándose',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('reprograma el vigía: un estancamiento tras el reinicio sigue '
+        'detectándose', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        // Camino real de producción: el motor señala un final legítimo
-        // (D-126), que deja `_watchdogScheduled` en falso antes de llamar a
-        // `restartLoadedTrack` (vía el callback que registraría
-        // `PlaybackController`).
-        clock.advance(minimumRealPlaybackDuration);
-        engine.completeTrack();
+      // Camino real de producción: el motor señala un final legítimo
+      // (D-126), que deja `_watchdogScheduled` en falso antes de llamar a
+      // `restartLoadedTrack` (vía el callback que registraría
+      // `PlaybackController`).
+      clock.advance(minimumRealPlaybackDuration);
+      engine.completeTrack();
 
-        await playback.restartLoadedTrack();
+      await playback.restartLoadedTrack();
 
-        // La posición no avanza tras el reinicio: estancado.
-        await scheduler.elapse();
+      // La posición no avanza tras el reinicio: estancado.
+      await scheduler.elapse();
 
-        expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
-        expect(engine.calls, <String>[
-          'load:http://stream.test/asset-1',
-          'seek:0',
-          'play',
-          'seek:0',
-          'play',
-          'load:http://stream.test/asset-1',
-          'seek:0',
-          'play',
-        ]);
-      },
-    );
+      expect(tickets.requestedAssetIds, <String>['asset-1', 'asset-1']);
+      expect(engine.calls, <String>[
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+        'seek:0',
+        'play',
+        'load:http://stream.test/asset-1',
+        'seek:0',
+        'play',
+      ]);
+    });
   });
 
   group('stop (M18 bugfix: callar el motor al avanzar/retroceder la cola)', () {
@@ -1046,100 +1027,85 @@ void main() {
 
   group('guard de reproducción nula (D-139: un fichero corrupto que "termina" '
       'sin sonar no debe encadenar)', () {
-    test(
-      'un final que llega antes del mínimo de reproducción se trata como '
-      'fallo, no como fin legítimo',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('un final que llega antes del mínimo de reproducción se trata como '
+        'fallo, no como fin legítimo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        int trackEndedCalls = 0;
-        playback.setOnTrackEnded(() => trackEndedCalls++);
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        // El reloj no avanza nada: el motor señala `completed` en el mismo
-        // instante en que se emitió `play()` -- el fichero corrupto que
-        // carga sin protestar y no suena de verdad.
-        engine.completeTrack();
+      // El reloj no avanza nada: el motor señala `completed` en el mismo
+      // instante en que se emitió `play()` -- el fichero corrupto que
+      // carga sin protestar y no suena de verdad.
+      engine.completeTrack();
 
-        expect(trackEndedCalls, 0);
-        expect(failedCalls, 1);
-      },
-    );
+      expect(trackEndedCalls, 0);
+      expect(failedCalls, 1);
+    });
 
-    test(
-      'un final que llega justo por debajo del mínimo también se trata como '
-      'fallo',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('un final que llega justo por debajo del mínimo también se trata como '
+        'fallo', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        clock.advance(
-          minimumRealPlaybackDuration - const Duration(milliseconds: 1),
-        );
-        engine.completeTrack();
+      clock.advance(
+        minimumRealPlaybackDuration - const Duration(milliseconds: 1),
+      );
+      engine.completeTrack();
 
-        expect(failedCalls, 1);
-      },
-    );
+      expect(failedCalls, 1);
+    });
 
-    test(
-      'un final que llega justo al mínimo (o por encima) se trata como '
-      'legítimo y sigue encadenando',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('un final que llega justo al mínimo (o por encima) se trata como '
+        'legítimo y sigue encadenando', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        int trackEndedCalls = 0;
-        playback.setOnTrackEnded(() => trackEndedCalls++);
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        clock.advance(minimumRealPlaybackDuration);
-        engine.completeTrack();
+      clock.advance(minimumRealPlaybackDuration);
+      engine.completeTrack();
 
-        expect(trackEndedCalls, 1);
-        expect(failedCalls, 0);
-      },
-    );
+      expect(trackEndedCalls, 1);
+      expect(failedCalls, 0);
+    });
 
-    test(
-      'avisa también al listener registrado con setOnPlaybackFailed, igual '
-      'que el resto de fallos del motor',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
-        int listenerCalls = 0;
-        playback.setOnPlaybackFailed(() => listenerCalls++);
+    test('avisa también al listener registrado con setOnPlaybackFailed, igual '
+        'que el resto de fallos del motor', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      int listenerCalls = 0;
+      playback.setOnPlaybackFailed(() => listenerCalls++);
 
-        engine.completeTrack();
+      engine.completeTrack();
 
-        expect(listenerCalls, 1);
-      },
-    );
+      expect(listenerCalls, 1);
+    });
 
-    test(
-      'cada reintento del vigía arma su propio margen: un final legítimo '
-      'tras un reintento no muere por el tiempo ya transcurrido en el '
-      'intento anterior',
-      () async {
-        tickets.respondWith(url: 'http://stream.test/asset-1');
-        await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+    test('cada reintento del vigía arma su propio margen: un final legítimo '
+        'tras un reintento no muere por el tiempo ya transcurrido en el '
+        'intento anterior', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        // Deja pasar mucho tiempo de reloj (ya sonando el primer intento)
-        // y provoca un estancamiento, que dispara un reintento -- el
-        // reintento vuelve a emitir `play()` y debe rearmar su propio
-        // margen desde ahí, no heredar el tiempo ya acumulado.
-        clock.advance(const Duration(minutes: 1));
-        await scheduler.elapse(); // estancado en 0 -> reintenta
+      // Deja pasar mucho tiempo de reloj (ya sonando el primer intento)
+      // y provoca un estancamiento, que dispara un reintento -- el
+      // reintento vuelve a emitir `play()` y debe rearmar su propio
+      // margen desde ahí, no heredar el tiempo ya acumulado.
+      clock.advance(const Duration(minutes: 1));
+      await scheduler.elapse(); // estancado en 0 -> reintenta
 
-        int trackEndedCalls = 0;
-        playback.setOnTrackEnded(() => trackEndedCalls++);
+      int trackEndedCalls = 0;
+      playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        clock.advance(minimumRealPlaybackDuration);
-        engine.completeTrack();
+      clock.advance(minimumRealPlaybackDuration);
+      engine.completeTrack();
 
-        expect(trackEndedCalls, 1);
-        expect(failedCalls, 0);
-      },
-    );
+      expect(trackEndedCalls, 1);
+      expect(failedCalls, 0);
+    });
   });
 
   group('carrera entre stop() y una carga en vuelo (M18 bugfix 3: el audio '
@@ -1188,151 +1154,163 @@ void main() {
       expect(playback.hasLoadedTrack, isFalse);
     });
 
-    test(
-      'dos secuencias load+seek+play solapadas: la obsoleta de A no calla '
-      'a la de B que tomó el relevo, aunque A termine después',
-      () async {
-        // Reproduce el caso del encargo: el ticket de A ya resolvió y su
-        // secuencia está en vuelo (bloqueada en `load()`) cuando llega
-        // "siguiente" -- `stop()` seguido de `play(B)` -- y la cadena
-        // obsoleta de A no termina hasta después de que B ya arrancó.
-        final Completer<void> gateA = Completer<void>();
-        engine.loadGate = gateA;
-        tickets.respondWith(url: 'http://stream.test/asset-1');
+    test('dos secuencias load+seek+play solapadas: la obsoleta de A no calla '
+        'a la de B que tomó el relevo, aunque A termine después', () async {
+      // Reproduce el caso del encargo: el ticket de A ya resolvió y su
+      // secuencia está en vuelo (bloqueada en `load()`) cuando llega
+      // "siguiente" -- `stop()` seguido de `play(B)` -- y la cadena
+      // obsoleta de A no termina hasta después de que B ya arrancó.
+      final Completer<void> gateA = Completer<void>();
+      engine.loadGate = gateA;
+      tickets.respondWith(url: 'http://stream.test/asset-1');
 
-        final Future<void> playA = playback.play(
-          baseUrl: 'http://melora.test',
-          assetId: 'asset-1',
-        );
+      final Future<void> playA = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-1',
+      );
 
-        // Deja que el ticket de A se resuelva y la secuencia entre en
-        // `load()`, donde se queda esperando en su propia puerta.
-        await Future<void>.delayed(Duration.zero);
-        expect(engine.calls, isEmpty);
+      // Deja que el ticket de A se resuelva y la secuencia entre en
+      // `load()`, donde se queda esperando en su propia puerta.
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.calls, isEmpty);
 
-        // "Siguiente": calla el motor y arranca B mientras A sigue en vuelo.
-        await playback.stop();
-        expect(engine.calls, <String>['pause']);
+      // "Siguiente": calla el motor y arranca B mientras A sigue en vuelo.
+      await playback.stop();
+      expect(engine.calls, <String>['pause']);
 
-        final Completer<void> gateB = Completer<void>();
-        engine.loadGate = gateB;
-        tickets.respondWith(url: 'http://stream.test/asset-2');
+      final Completer<void> gateB = Completer<void>();
+      engine.loadGate = gateB;
+      tickets.respondWith(url: 'http://stream.test/asset-2');
 
-        final Future<void> playB = playback.play(
-          baseUrl: 'http://melora.test',
-          assetId: 'asset-2',
-        );
-        await Future<void>.delayed(Duration.zero);
+      final Future<void> playB = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-2',
+      );
+      await Future<void>.delayed(Duration.zero);
 
-        // B termina su secuencia completa primero.
-        gateB.complete();
-        await playB;
-        expect(engine.calls, <String>[
-          'pause',
-          'load:http://stream.test/asset-2',
-          'seek:0',
-          'play',
-        ]);
+      // B termina su secuencia completa primero.
+      gateB.complete();
+      await playB;
+      expect(engine.calls, <String>[
+        'pause',
+        'load:http://stream.test/asset-2',
+        'seek:0',
+        'play',
+      ]);
 
-        // Solo después termina la de A, ya obsoleta.
-        gateA.complete();
-        await playA;
+      // Solo después termina la de A, ya obsoleta.
+      gateA.complete();
+      await playA;
 
-        // La comprobación entre pasos corta a A justo después de `load`:
-        // nunca llega a `seek` ni a `play`. Y la guardia posterior al
-        // `Future.any` no pausa, porque alguien (B) ya tomó el relevo
-        // (`hasLoadedTrack` cierto) -- sin el arreglo, ese `pause()`
-        // incondicional habría dejado a B sonando en silencio.
-        expect(engine.calls, <String>[
-          'pause',
-          'load:http://stream.test/asset-2',
-          'seek:0',
-          'play',
-          'load:http://stream.test/asset-1',
-        ]);
-        expect(playback.hasLoadedTrack, isTrue);
-        expect(playback.loadedAssetId, 'asset-2');
-      },
-    );
+      // La comprobación entre pasos corta a A justo después de `load`:
+      // nunca llega a `seek` ni a `play`. Y la guardia posterior al
+      // `Future.any` no pausa, porque alguien (B) ya tomó el relevo
+      // (`hasLoadedTrack` cierto) -- sin el arreglo, ese `pause()`
+      // incondicional habría dejado a B sonando en silencio.
+      expect(engine.calls, <String>[
+        'pause',
+        'load:http://stream.test/asset-2',
+        'seek:0',
+        'play',
+        'load:http://stream.test/asset-1',
+      ]);
+      expect(playback.hasLoadedTrack, isTrue);
+      expect(playback.loadedAssetId, 'asset-2');
+    });
   });
 
-  group('hasAudiblyProgressed (hallazgo alto de la revisión de M18: '
-      'progreso de posición, no reloj de pared)', () {
-    test('falso recién arrancado, antes de que corra ningún tick del vigía',
-        () async {
-      tickets.respondWith(url: 'http://stream.test/asset-1');
-      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
-
-      expect(playback.hasAudiblyProgressed, isFalse);
-    });
-
+  group('hasProgressedSignificantly (hallazgo alto de la revisión de M18: '
+      'progreso de posición, no reloj de pared; umbral endurecido por el '
+      'hallazgo medio de la auditoría de seguridad: tiene que alcanzar '
+      '`significantPlaybackProgress`, no cualquier avance de un tick a '
+      'otro)', () {
     test(
-      'sigue en falso en el instante del segundo estancamiento seguido '
-      '(cuando el vigía por fin avisa de fallo), aunque el reloj de pared '
-      'ya marque `hasPlayedLongEnough` en verdadero',
+      'falso recién arrancado, antes de que corra ningún tick del vigía',
       () async {
         tickets.respondWith(url: 'http://stream.test/asset-1');
         await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        // 1er estancamiento: reintenta, y el reintento re-emite `play()`,
-        // rearmando `_playbackStartedAt` (cada intento merece su propio
-        // margen, ver [_emitPlay]).
-        await scheduler.elapse();
-
-        // El vigía tarda al menos `audioWatchdogInterval` en volver a
-        // tictear -- de sobra para rebasar `minimumRealPlaybackDuration`
-        // (1s contra 5s): es justo la ventana que el hallazgo alto describe,
-        // en la que el reloj de pared ya diría que "sonó lo suficiente"
-        // aunque la posición del motor nunca avanzó de cero.
-        clock.advance(audioWatchdogInterval);
-        await scheduler.elapse(); // 2do estancamiento seguido -> avisa
-
-        expect(playback.hasPlayedLongEnough, isTrue);
-        expect(playback.hasAudiblyProgressed, isFalse);
+        expect(playback.hasProgressedSignificantly, isFalse);
       },
     );
 
+    test('sigue en falso en el instante del segundo estancamiento seguido '
+        '(cuando el vigía por fin avisa de fallo), aunque el reloj de pared '
+        'ya marque `hasPlayedLongEnough` en verdadero', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+
+      // 1er estancamiento: reintenta, y el reintento re-emite `play()`,
+      // rearmando `_playbackStartedAt` (cada intento merece su propio
+      // margen, ver [_emitPlay]).
+      await scheduler.elapse();
+
+      // El vigía tarda al menos `audioWatchdogInterval` en volver a
+      // tictear -- de sobra para rebasar `minimumRealPlaybackDuration`
+      // (1s contra 5s): es justo la ventana que el hallazgo alto describe,
+      // en la que el reloj de pared ya diría que "sonó lo suficiente"
+      // aunque la posición del motor nunca avanzó de cero.
+      clock.advance(audioWatchdogInterval);
+      await scheduler.elapse(); // 2do estancamiento seguido -> avisa
+
+      expect(playback.hasPlayedLongEnough, isTrue);
+      expect(playback.hasProgressedSignificantly, isFalse);
+    });
+
     test(
-      'pasa a verdadero en el primer tick del vigía en el que la posición sí '
-      'avanzó',
+      'sigue en falso cuando el avance no alcanza el umbral, aunque el '
+      'vigía vea que la posición sí se movió (hallazgo medio de la '
+      'auditoría de seguridad: un avance de un tick a otro ya no basta)',
       () async {
         tickets.respondWith(url: 'http://stream.test/asset-1');
         await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
         engine.position = const Duration(seconds: 5);
-        await scheduler.elapse(); // avanzó -> no está estancado
+        await scheduler.elapse(); // avanzó, pero muy por debajo del umbral
 
-        expect(playback.hasAudiblyProgressed, isTrue);
+        expect(playback.hasProgressedSignificantly, isFalse);
       },
     );
 
-    test('vuelve a falso en el siguiente play(), aunque el intento anterior '
-        'sí hubiera progresado', () async {
+    test('pasa a verdadero en el primer tick del vigía en el que la posición '
+        'alcanza el umbral de `significantPlaybackProgress`', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
-      engine.position = const Duration(seconds: 5);
+
+      engine.position = significantPlaybackProgress;
+      await scheduler.elapse(); // avanzó -> no está estancado
+
+      expect(playback.hasProgressedSignificantly, isTrue);
+    });
+
+    test('vuelve a falso en el siguiente play(), aunque el intento anterior '
+        'sí hubiera progresado lo bastante', () async {
+      tickets.respondWith(url: 'http://stream.test/asset-1');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
+      engine.position = significantPlaybackProgress;
       await scheduler.elapse();
-      expect(playback.hasAudiblyProgressed, isTrue);
+      expect(playback.hasProgressedSignificantly, isTrue);
 
       engine.position = Duration.zero;
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-2');
 
-      expect(playback.hasAudiblyProgressed, isFalse);
+      expect(playback.hasProgressedSignificantly, isFalse);
     });
 
     test(
       'sigue en verdadero en el instante de un fallo que llega después de '
-      'haber progresado: progresó, se estancó, el vigía reintentó por su '
-      'cuenta, y volvió a estancarse',
+      'haber progresado lo bastante: progresó por encima del umbral, se '
+      'estancó, el vigía reintentó por su cuenta, y volvió a estancarse',
       () async {
         tickets.respondWith(url: 'http://stream.test/asset-1');
         await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
-        // La posición avanzó de verdad: deja huella en `hasAudiblyProgressed`
-        // aunque todo lo que pase después sea un estancamiento.
-        engine.position = const Duration(seconds: 5);
+        // La posición avanzó por encima del umbral: deja huella en
+        // `hasProgressedSignificantly` aunque todo lo que pase después sea
+        // un estancamiento.
+        engine.position = significantPlaybackProgress;
         await scheduler.elapse();
-        expect(playback.hasAudiblyProgressed, isTrue);
+        expect(playback.hasProgressedSignificantly, isTrue);
 
         // Primer estancamiento (la posición no avanzó desde el tick
         // anterior): el vigía reintenta por su cuenta (recarga + seek a la
@@ -1343,14 +1321,14 @@ void main() {
         expect(failedCalls, 0);
 
         // Segundo estancamiento seguido, tras el reintento: ahora sí es un
-        // fallo real. Lo que prueba esta pieza es que `hasAudiblyProgressed`
+        // fallo real. Lo que prueba esta pieza es que `hasProgressedSignificantly`
         // sigue en verdadero en ese instante -- sonó antes, aunque el
         // intento final no sonara nada -- porque solo se repone en el
         // `play()` público (ver su docstring), nunca dentro de un reintento
         // interno de la misma generación.
         await scheduler.elapse();
         expect(failedCalls, 1);
-        expect(playback.hasAudiblyProgressed, isTrue);
+        expect(playback.hasProgressedSignificantly, isTrue);
       },
     );
   });

@@ -119,11 +119,12 @@ class _ManualClock {
 }
 
 /// Planificador del vigía: guarda el callback y solo lo dispara cuando el
-/// test llama a [elapse] -- una sola vez, para que la posición avanzada
-/// marque [RealAudioPlayback.hasAudiblyProgressed] en verdadero (modela "la
-/// pista sonó de verdad antes del primer giro"). El resto de la prueba no
-/// vuelve a llamarlo: cada `play()`/reinicio reprograma su propio tick, que
-/// se queda sin disparar, sin que eso afecte a nada que esta prueba mida.
+/// test llama a [elapse] -- una sola vez, para que la posición avanzada (por
+/// encima del umbral) marque [RealAudioPlayback.hasProgressedSignificantly]
+/// en verdadero (modela "la pista sonó lo bastante antes del primer giro").
+/// El resto de la prueba no vuelve a llamarlo: cada `play()`/reinicio
+/// reprograma su propio tick, que se queda sin disparar, sin que eso afecte
+/// a nada que esta prueba mida.
 class _ManualScheduler {
   void Function()? _pending;
 
@@ -175,109 +176,108 @@ const Track _realTrack = Track(
 );
 
 void main() {
-  test(
-    'con RepeatMode.one, una pista que suena bien una vez y luego señala '
-    'final instantáneo en cada giro se para en error en vez de girar '
-    'indefinidamente (defecto confirmado: seek+resume no rearmaba el guard '
-    'de D-139)',
-    () async {
-      final _FakeAudioEngine engine = _FakeAudioEngine();
-      final _ManualClock clock = _ManualClock();
-      final _ManualScheduler scheduler = _ManualScheduler();
-      final RealAudioPlayback realPlayback = RealAudioPlayback(
-        engine: engine,
-        ticketsRepository: _FakeTicketsRepository(),
-        onPlaybackFailed: () {},
-        scheduler: scheduler.schedule,
-        clock: clock.now,
-      );
-      final ProviderContainer container = ProviderContainer(
-        overrides: [
-          realAudioPlaybackProvider.overrideWithValue(realPlayback),
-          sessionControllerProvider.overrideWith(_SessionWithServer.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      addTearDown(realPlayback.dispose);
+  test('con RepeatMode.one, una pista que suena bien una vez y luego señala '
+      'final instantáneo en cada giro se para en error en vez de girar '
+      'indefinidamente (defecto confirmado: seek+resume no rearmaba el guard '
+      'de D-139)', () async {
+    final _FakeAudioEngine engine = _FakeAudioEngine();
+    final _ManualClock clock = _ManualClock();
+    final _ManualScheduler scheduler = _ManualScheduler();
+    final RealAudioPlayback realPlayback = RealAudioPlayback(
+      engine: engine,
+      ticketsRepository: _FakeTicketsRepository(),
+      onPlaybackFailed: () {},
+      scheduler: scheduler.schedule,
+      clock: clock.now,
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        realAudioPlaybackProvider.overrideWithValue(realPlayback),
+        sessionControllerProvider.overrideWith(_SessionWithServer.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(realPlayback.dispose);
 
-      final PlaybackController controller = container.read(
-        playbackControllerProvider.notifier,
-      );
-      PlaybackSessionState state() => container.read(playbackControllerProvider);
+    final PlaybackController controller = container.read(
+      playbackControllerProvider.notifier,
+    );
+    PlaybackSessionState state() => container.read(playbackControllerProvider);
 
-      controller.cycleRepeat(); // off -> all
-      controller.cycleRepeat(); // all -> one
-      expect(state().repeat, RepeatMode.one);
+    controller.cycleRepeat(); // off -> all
+    controller.cycleRepeat(); // all -> one
+    expect(state().repeat, RepeatMode.one);
 
-      controller.playTrack(_realTrack.id, track: _realTrack);
-      controller.startRealAudioIfAvailable(_realTrack);
-      await pumpEventQueue();
+    controller.playTrack(_realTrack.id, track: _realTrack);
+    controller.startRealAudioIfAvailable(_realTrack);
+    await pumpEventQueue();
 
-      expect(engine.calls, <String>[
-        'load:http://stream.test/asset-repeat-one-real',
-        'seek:0',
-        'play',
-      ]);
+    expect(engine.calls, <String>[
+      'load:http://stream.test/asset-repeat-one-real',
+      'seek:0',
+      'play',
+    ]);
 
-      // La pista progresa de verdad (un tick del vigía ve la posición
-      // avanzar): marca `hasAudiblyProgressed` en verdadero, la señal que
-      // "sonó bien una vez" deja tras de sí y que el reinicio de más abajo
-      // no toca (solo la repone el próximo `play()` público).
-      engine.position = const Duration(seconds: 5);
-      scheduler.elapse();
+    // La pista progresa de verdad, por encima del umbral de
+    // `significantPlaybackProgress` (hallazgo medio de la auditoría de
+    // seguridad: un avance por debajo del umbral ya no basta): marca
+    // `hasProgressedSignificantly` en verdadero, la señal que "sonó lo
+    // bastante una vez" deja tras de sí y que el reinicio de más abajo no
+    // toca (solo la repone el próximo `play()` público).
+    engine.position = significantPlaybackProgress;
+    scheduler.elapse();
 
-      // Y también sonó el mínimo de reloj exigido (D-139): el final que
-      // viene a continuación es legítimo, no un fallo.
-      clock.advance(minimumRealPlaybackDuration);
-      engine.completeTrack();
-      await pumpEventQueue();
+    // Y también sonó el mínimo de reloj exigido (D-139): el final que
+    // viene a continuación es legítimo, no un fallo.
+    clock.advance(minimumRealPlaybackDuration);
+    engine.completeTrack();
+    await pumpEventQueue();
 
-      expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, _realTrack.id);
+    expect(state().playbackState, PlaybackState.playing);
+    expect(state().currentTrackId, _realTrack.id);
 
-      // Giro 1: el motor señala el final en el mismo instante del reinicio
-      // (ticket caducado, fichero borrado...) -- sin avanzar el reloj. Con
-      // el guard rearmado, esto es un fallo, pero `hasAudiblyProgressed`
-      // sigue en verdadero (el reinicio no lo repone, ver el docstring de
-      // `restartLoadedTrack`): sí sonó antes, así que este primer fallo no
-      // gasta el tope -- repone el contador y reintenta. El reintento pasa
-      // por el `play()` **público**, que ahora sí repone la señal a falso.
-      engine.completeTrack();
-      await pumpEventQueue();
+    // Giro 1: el motor señala el final en el mismo instante del reinicio
+    // (ticket caducado, fichero borrado...) -- sin avanzar el reloj. Con
+    // el guard rearmado, esto es un fallo, pero `hasProgressedSignificantly`
+    // sigue en verdadero (el reinicio no lo repone, ver el docstring de
+    // `restartLoadedTrack`): sí sonó lo bastante antes, así que este primer fallo no
+    // gasta el tope -- repone el contador y reintenta. El reintento pasa
+    // por el `play()` **público**, que ahora sí repone la señal a falso.
+    engine.completeTrack();
+    await pumpEventQueue();
 
-      expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, _realTrack.id);
+    expect(state().playbackState, PlaybackState.playing);
+    expect(state().currentTrackId, _realTrack.id);
 
-      // Giros 2, 3 y 4: ahora sí cuentan contra el tope
-      // (`maxConsecutiveRealPlaybackFailures`, 3) -- la señal ya está en
-      // falso desde el reintento del giro 1.
-      engine.completeTrack(); // 1/3
-      await pumpEventQueue();
-      expect(state().playbackState, PlaybackState.playing);
+    // Giros 2, 3 y 4: ahora sí cuentan contra el tope
+    // (`maxConsecutiveRealPlaybackFailures`, 3) -- la señal ya está en
+    // falso desde el reintento del giro 1.
+    engine.completeTrack(); // 1/3
+    await pumpEventQueue();
+    expect(state().playbackState, PlaybackState.playing);
 
-      engine.completeTrack(); // 2/3
-      await pumpEventQueue();
-      expect(state().playbackState, PlaybackState.playing);
+    engine.completeTrack(); // 2/3
+    await pumpEventQueue();
+    expect(state().playbackState, PlaybackState.playing);
 
-      engine.completeTrack(); // 3/3: tope alcanzado, para en error
-      await pumpEventQueue();
+    engine.completeTrack(); // 3/3: tope alcanzado, para en error
+    await pumpEventQueue();
 
-      expect(state().playbackState, PlaybackState.error);
-      expect(state().currentTrackId, _realTrack.id);
+    expect(state().playbackState, PlaybackState.error);
+    expect(state().currentTrackId, _realTrack.id);
 
-      // Cinco giros en total (uno legítimo + cuatro señales instantáneas)
-      // para llegar a `error`: el número exacto es lo que distingue "acotado"
-      // de "acotado por casualidad" -- sin el primer giro gratis, habrían
-      // bastado tres; con él, hacen falta cuatro. Con la mutación a
-      // `seek`+`resume`, ninguna de las cuatro señales instantáneas se
-      // clasifica como fallo (el reloj nunca se rearma y ya superó el
-      // mínimo desde el primer `play()`), así que el estado se queda en
-      // `playing` para siempre y esta aserción final es la que falla, sin
-      // que la prueba necesite un bucle sin tope para mostrarlo.
-      expect(
-        engine.calls.where((String call) => call == 'play').length,
-        5, // inicial + reinicio (giro legítimo) + 3 reintentos (giro 1, 2 y 3)
-      );
-    },
-  );
+    // Cinco giros en total (uno legítimo + cuatro señales instantáneas)
+    // para llegar a `error`: el número exacto es lo que distingue "acotado"
+    // de "acotado por casualidad" -- sin el primer giro gratis, habrían
+    // bastado tres; con él, hacen falta cuatro. Con la mutación a
+    // `seek`+`resume`, ninguna de las cuatro señales instantáneas se
+    // clasifica como fallo (el reloj nunca se rearma y ya superó el
+    // mínimo desde el primer `play()`), así que el estado se queda en
+    // `playing` para siempre y esta aserción final es la que falla, sin
+    // que la prueba necesite un bucle sin tope para mostrarlo.
+    expect(
+      engine.calls.where((String call) => call == 'play').length,
+      5, // inicial + reinicio (giro legítimo) + 3 reintentos (giro 1, 2 y 3)
+    );
+  });
 }

@@ -113,29 +113,32 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   @override
   bool hasPlayedLongEnough = false;
 
-  /// Lo que [hasAudiblyProgressed] devuelve. En el motor de verdad esto
-  /// refleja si algún tick del vigía vio avanzar la posición desde el
-  /// último [play] público (M18 revisión, hallazgo alto: un reloj de pared
-  /// no sirve para distinguir un fallo sin sonar de un estancamiento a
-  /// mitad de pista). El doble no modela el vigía -- la prueba fija este
-  /// campo directamente, igual que [hasPlayedLongEnough], antes de
-  /// [failPlayback] o antes de llamar a [play] con otra pista. Por defecto
-  /// `false`: un doble recién creado no ha hecho progresar nada.
+  /// Lo que [hasProgressedSignificantly] devuelve. En el motor de verdad
+  /// esto refleja si algún tick del vigía vio avanzar la posición, por
+  /// encima de `significantPlaybackProgress`, desde el último [play]
+  /// público (M18 revisión, hallazgo alto: un reloj de pared no sirve para
+  /// distinguir un fallo sin sonar de un estancamiento a mitad de pista;
+  /// endurecido por el hallazgo medio de la auditoría de seguridad: ni
+  /// cualquier avance de un tick a otro basta, tiene que alcanzar el
+  /// umbral). El doble no modela el vigía -- la prueba fija este campo
+  /// directamente, igual que [hasPlayedLongEnough], antes de [failPlayback]
+  /// o antes de llamar a [play] con otra pista. Por defecto `false`: un
+  /// doble recién creado no ha hecho progresar nada.
   @override
-  bool hasAudiblyProgressed = false;
+  bool hasProgressedSignificantly = false;
 
   @override
   Future<void> play({required String baseUrl, required String assetId}) async {
     calls.add('play:$assetId');
     _loadedAssetId = assetId;
     // Igual que `RealAudioPlayback.play()`, que fija `_playbackStartedAt =
-    // null` y `_hasAudiblyProgressed = false` al principio de cada intento
-    // (D-139, M18 revisión): un intento recién arrancado no ha sonado ni
-    // progresado todavía. La prueba que quiera simular que sí llegó a sonar
-    // fija [hasPlayedLongEnough]/[hasAudiblyProgressed] en `true` después de
-    // este punto, no antes.
+    // null` y `_hasProgressedSignificantly = false` al principio de cada
+    // intento (D-139, M18 revisión): un intento recién arrancado no ha
+    // sonado ni progresado todavía. La prueba que quiera simular que sí
+    // llegó a sonar fija [hasPlayedLongEnough]/[hasProgressedSignificantly]
+    // en `true` después de este punto, no antes.
     hasPlayedLongEnough = false;
-    hasAudiblyProgressed = false;
+    hasProgressedSignificantly = false;
     final Completer<void>? gate = playGate;
     if (gate != null) {
       await gate.future;
@@ -158,8 +161,8 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// Simula `RealAudioPlayback.restartLoadedTrack()` (defecto confirmado,
   /// revisión de hoy): rearma [hasPlayedLongEnough] como lo haría el reloj
   /// de pared real tras reemitir `play()` -- pero **no** toca
-  /// [hasAudiblyProgressed], igual que el motor de verdad, porque esa
-  /// pregunta sigue siendo "¿sonó algo de esta pista desde que se pidió?",
+  /// [hasProgressedSignificantly], igual que el motor de verdad, porque esa
+  /// pregunta sigue siendo "¿sonó lo bastante de esta pista desde que se pidió?",
   /// y repetir-una sigue siendo la misma petición.
   @override
   Future<void> restartLoadedTrack() async {
