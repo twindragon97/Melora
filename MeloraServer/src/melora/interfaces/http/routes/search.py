@@ -7,7 +7,8 @@ sesión (`requires_session_only`): ninguna permission de ADR-0006 cubre buscar.
 **`type`.** Con un chip solo se consulta el tipo pedido, tampoco en local: una
 consulta que no se va a pintar no se paga. Los demás bloques viajan vacíos.
 
-**`q`.** Se recorta y debe quedar entre 1 y 200 caracteres; fuera de rango es 422.
+**`q`.** Se recorta y debe quedar entre 1 y 200 caracteres, sin caracteres de
+control y con la forma normalizada acotada (`search.query_text`); si no, 422.
 El tope es de esta frontera (§4.3): S11/S12 solo normalizan.
 
 **Fallo externo.** Nunca cambia el código: S13 ya lo devuelve como `status`, y la
@@ -68,6 +69,7 @@ from melora.interfaces.http.track_row import (
     track_object_body,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.search.query_text import is_acceptable_search_text
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +91,10 @@ def _invalid_query_response(request_id: str | None) -> JSONResponse:
         status_code=422,
         title="Solicitud no válida",
         code="validation_error",
-        detail=f"El parámetro q debe tener entre 1 y {MAX_QUERY_LENGTH} caracteres.",
+        detail=(
+            f"El parámetro q debe tener entre 1 y {MAX_QUERY_LENGTH} caracteres, "
+            "sin caracteres de control."
+        ),
         request_id=request_id,
     )
 
@@ -264,7 +269,7 @@ def build_search_router(
     ) -> JSONResponse:
         request_id = request_id_of(request)
         query = q.strip()
-        if not 1 <= len(query) <= MAX_QUERY_LENGTH:
+        if not 1 <= len(query) <= MAX_QUERY_LENGTH or not is_acceptable_search_text(query):
             return _invalid_query_response(request_id)
 
         limit = LOCAL_RESULTS_WITH_ALL if search_type is SearchType.ALL else LOCAL_RESULTS_WITH_CHIP
@@ -319,6 +324,8 @@ def build_search_router(
                     status=fetched.status, artists=fetched.artists, albums=fetched.albums
                 )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            # Nunca registrar la excepción aquí: `str(SQLAlchemyError)` incluye los
+            # parámetros, o sea la consulta del usuario.
             logger.error("search: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 

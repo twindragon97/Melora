@@ -709,3 +709,17 @@ async def test_pista_propia_con_intento_fallido_previo_tiene_la_disponibilidad_d
 
     search_row = body["tracks"]["on_your_server"][0]
     assert search_row["availability"] == album.json()["items"][0]["availability"]
+
+
+@pytest.mark.parametrize("q", ["a\x00b", "a\x1bb", "a\nb", "ﷺ" * 200, "ﬃ" * 100 + "ﷻ" * 100])
+async def test_q_con_control_o_clave_que_crece_con_nfkc_da_422_y_no_llega_a_la_base(
+    test_db_env: Settings, q: str
+) -> None:
+    provider = _FakeProvider()
+    app = create_app(catalog_provider_factory=lambda: provider)
+    _, headers = await _session(test_db_env, app)
+
+    response = await _search(app, headers, q)
+
+    assert response.status_code == 422
+    assert provider.calls == []

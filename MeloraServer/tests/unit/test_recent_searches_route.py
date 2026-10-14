@@ -169,3 +169,22 @@ async def test_ningun_registro_lleva_la_consulta(
     async with _client(_Engine(fail=True)) as client:
         await client.post(_PATH, json={"query": _SECRET})
     assert _SECRET not in caplog.text
+
+
+@pytest.mark.parametrize("texto", ["a\x00b", "a\x1bb", "a\nb", "ﷺ" * 200])
+async def test_post_con_control_o_clave_demasiado_larga_es_422_y_no_graba(
+    calls: list[tuple], texto: str
+) -> None:
+    async with _client() as client:
+        response = await client.post(_PATH, json={"query": texto})
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert texto not in response.text
+    assert calls == []
+
+
+async def test_post_con_tildes_pasa(calls: list[tuple]) -> None:
+    async with _client() as client:
+        response = await client.post(_PATH, json={"query": "Canción de Ñandú"})
+    assert response.status_code == 200
+    assert calls[0][0] == "record"

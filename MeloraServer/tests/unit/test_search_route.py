@@ -446,3 +446,34 @@ async def test_sin_pistas_de_catalogo_extra_no_se_carga_ninguna_proyeccion(
         response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
 
     assert len(response.json()["tracks"]["on_your_server"]) == 1
+
+
+@pytest.mark.parametrize("q", ["a\x00b", "a\x1bb", "a\nb", "a\tb"])
+async def test_q_con_caracteres_de_control_es_422_sin_buscar_ni_citar_el_texto(
+    calls: _Calls, q: str
+) -> None:
+    external = _FakeExternalSearch()
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": q})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert "a\x00b" not in response.text and "a\x1bb" not in response.text
+    assert calls.tracks == calls.artists == calls.albums == []
+    assert external.calls == []
+
+
+async def test_q_cuya_clave_normalizada_crece_demasiado_es_422(calls: _Calls) -> None:
+    external = _FakeExternalSearch()
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": "ﷺ" * 200})
+
+    assert response.status_code == 422
+    assert calls.tracks == []
+
+
+async def test_q_con_tildes_pasa(calls: _Calls) -> None:
+    async with _client(_FakeExternalSearch()) as client:
+        response = await client.get("/api/v1/search", params={"q": "Canción de Ñandú"})
+
+    assert response.status_code == 200

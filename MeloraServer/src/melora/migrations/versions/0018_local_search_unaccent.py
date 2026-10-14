@@ -17,6 +17,11 @@ inmutable, porque su resultado cambiaría con `search_path`.
 Los tres índices de `0017` (sobre la columna a secas) quedarían muertos, porque
 la consulta ya no compara la columna sino `immutable_unaccent(columna)`: se
 sustituyen. El downgrade los restaura.
+
+Operación: la extensión `unaccent` debe estar en el esquema `public` (`0001` la
+crea sin esquema, así que cae en el primero del `search_path`). Y actualizar
+`unaccent` o sus reglas exige `REINDEX` de los tres índices: la inmutabilidad la
+declaramos nosotros, PostgreSQL no la verifica y los índices no se enterarían.
 """
 
 from __future__ import annotations

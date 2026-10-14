@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.normalization import normalize_v1
+from melora.search.query_text import is_acceptable_search_text
 
 MAX_RECENT_SEARCHES = 10
 MAX_QUERY_LENGTH = 200
@@ -57,6 +58,8 @@ def _validated(query: str) -> tuple[str, str]:
     trimmed = query.strip()
     if not 1 <= len(trimmed) <= MAX_QUERY_LENGTH:
         raise ValueError("la búsqueda debe tener entre 1 y 200 caracteres")
+    if not is_acceptable_search_text(trimmed):
+        raise ValueError("la búsqueda lleva caracteres de control o su clave es demasiado larga")
     key = normalize_v1(trimmed)
     if not key:
         raise ValueError("la búsqueda no tiene contenido tras normalizarla")

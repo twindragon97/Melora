@@ -755,6 +755,13 @@ que falla de vez en cuando puede esconder una carrera real en la revocación,
 así que no se da por ruido sin mirar. Pendiente: reproducirla con la batería
 larga y ver si depende del orden o del reloj.
 
+**Segunda, el mismo día (S-pieza de validación de la entrada, M7):**
+`tests/integration/test_worker_runs_the_purge.py::test_run_purges_expired_entries_and_stops_promptly`
+falló una vez en la batería entera (1996 verdes) y pasa suelta y en una tanda
+corta. Su nombre dice «stops promptly»: probablemente un plazo de tiempo que no
+aguanta la carga de la batería larga. Mismo tratamiento: anotada, sin
+investigar, y no se da por ruido.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

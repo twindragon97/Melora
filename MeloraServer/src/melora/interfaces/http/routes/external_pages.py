@@ -184,6 +184,8 @@ async def _compose_or_problem(
             request_id=request_id,
         )
     except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        # Nunca registrar la excepción aquí: `str(SQLAlchemyError)` incluye los
+        # parámetros, o sea lo que el usuario pidió.
         logger.error("external page: base de datos no disponible (request_id=%s)", request_id)
         return database_unavailable_response(request_id)
 

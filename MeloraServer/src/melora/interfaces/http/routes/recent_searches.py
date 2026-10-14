@@ -32,6 +32,7 @@ from melora.interfaces.http.routes.search import (
     request_id_of,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.search.query_text import is_acceptable_search_text
 from melora.search.recent_store import (
     RecentSearch,
     clear_recent,
@@ -79,7 +80,7 @@ def build_recent_searches_router(engine: AsyncEngine) -> APIRouter:
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         query = body.query.strip()
-        if not 1 <= len(query) <= MAX_QUERY_LENGTH:
+        if not 1 <= len(query) <= MAX_QUERY_LENGTH or not is_acceptable_search_text(query):
             return _invalid_query(request)
         try:
             async with engine.begin() as connection:
@@ -123,12 +124,17 @@ def _invalid_query(request: Request) -> JSONResponse:
         status_code=422,
         title="Solicitud no válida",
         code="validation_error",
-        detail=f"El campo query debe tener entre 1 y {MAX_QUERY_LENGTH} caracteres.",
+        detail=(
+            f"El campo query debe tener entre 1 y {MAX_QUERY_LENGTH} caracteres, "
+            "sin caracteres de control."
+        ),
         request_id=request_id_of(request),
     )
 
 
 def _unavailable(request: Request) -> JSONResponse:
     request_id = request_id_of(request)
+    # Nunca registrar la excepción en quien llama: `str(SQLAlchemyError)` incluye
+    # los parámetros, o sea la consulta del usuario.
     logger.error("recent-searches: base de datos no disponible (request_id=%s)", request_id)
     return database_unavailable_response(request_id)

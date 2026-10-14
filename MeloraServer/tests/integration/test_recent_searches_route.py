@@ -90,3 +90,17 @@ async def test_sin_sesion_es_401_y_fuera_de_rango_es_422(test_db_env: Settings) 
         for query in ("", "  ", "x" * 201):
             response = await client.post(_PATH, json={"query": query}, headers=headers)
             assert response.status_code == 422
+
+
+@pytest.mark.parametrize("query", ["a\x00b", "a\x1bb", "a\nb", "ﷺ" * 200])
+async def test_control_o_clave_que_crece_con_nfkc_es_422_y_no_llega_a_la_base(
+    test_db_env: Settings, query: str
+) -> None:
+    app = create_app(catalog_provider_factory=lambda: None)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        headers = await _login(test_db_env, client)
+        response = await client.post(_PATH, json={"query": query}, headers=headers)
+        assert response.status_code == 422
+        assert (await client.get(_PATH, headers=headers)).json() == {"items": []}
