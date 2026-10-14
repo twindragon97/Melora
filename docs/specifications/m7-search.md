@@ -710,6 +710,16 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
    esquema; ninguna consulta mezcla formas de normalización.
 5. Aislamiento por usuario del limitador de búsqueda y de la proyección de
    «On your server» (relación propia viva de **ese** usuario).
+6. Búsquedas recientes (migración `0019`, `search/recent_store.py`,
+   `routes/recent_searches.py`): el rol `app` solo actualiza `query` y
+   `searched_at`; `DELETE` de un id ajeno es 204 sin tocar nada; borrado con la
+   cuenta por `USER_SCOPED_TABLES`; el texto, privado, no aparece en ningún
+   registro **ni en un middleware que vuelque cuerpos** (no comprobado fuera
+   de la ruta). **Sin limitador propio** y el cuerpo se lee antes de acotarlo
+   a 200: decidir si hace falta.
+7. Validación con `fullmatch` en todos los identificadores del proveedor
+   (`video_id`, `browse_id`): `re.match` con `$` aceptaba un salto de línea
+   final (S20, `aac6d14`).
 
 ## 6. Preguntas abiertas para el owner
 

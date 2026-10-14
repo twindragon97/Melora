@@ -68,6 +68,7 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.health import router as health_router
@@ -429,6 +430,7 @@ def create_app(
     app.include_router(
         build_search_router(app_engine, permission_store, external_search_service)
     )
+    app.include_router(build_recent_searches_router(app_engine))
     # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
     app.include_router(
         build_external_pages_router(app_engine, permission_store, external_search_service)
