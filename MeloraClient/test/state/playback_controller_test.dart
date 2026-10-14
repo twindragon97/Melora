@@ -1002,12 +1002,24 @@ void main() {
       assetId: 'asset-real-1',
     );
 
+    // D-140: un fallo suelto se reintenta sobre la misma pista; `error` solo
+    // se alcanza al agotar el tope (`maxConsecutiveRealPlaybackFailures`).
+    // Estas pruebas hablan de las propiedades del estado `error`, así que
+    // llegan a él por el camino real: los fallos que faltan hasta el tope.
+    // Cada reintento rearma el motor (`play` en el doble), por eso el
+    // siguiente `failPlayback` vuelve a tener a quién avisar.
+    void failUntilCap() {
+      for (int i = 0; i < maxConsecutiveRealPlaybackFailures; i++) {
+        fakeRealAudio.failPlayback();
+      }
+    }
+
     test('un fallo con pista real sonando saca el estado de "playing" y '
         'calla el motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
 
-      fakeRealAudio.failPlayback();
+      failUntilCap();
 
       expect(state().playbackState, PlaybackState.error);
       expect(fakeRealAudio.calls, contains('stop'));
@@ -1022,6 +1034,15 @@ void main() {
       scheduler.elapse();
       expect(state().position, const Duration(seconds: 10));
 
+      // Los dos primeros fallos se reintentan (y la posición vuelve a cero);
+      // el reloj avanza otra vez sobre el último intento y solo entonces
+      // llega el fallo que agota el tope.
+      for (int i = 0; i < maxConsecutiveRealPlaybackFailures - 1; i++) {
+        fakeRealAudio.failPlayback();
+      }
+      fakeRealAudio.enginePosition = const Duration(seconds: 10);
+      scheduler.elapse();
+      expect(state().position, const Duration(seconds: 10));
       fakeRealAudio.failPlayback();
       // Si quedara un tick vivo leyendo el motor, este cambio se notaría.
       fakeRealAudio.enginePosition = const Duration(seconds: 42);
@@ -1037,7 +1058,13 @@ void main() {
       fakeRealAudio.loadTrack(realTrack.assetId!);
       fakeRealAudio.enginePosition = const Duration(seconds: 10);
       scheduler.elapse();
+      for (int i = 0; i < maxConsecutiveRealPlaybackFailures - 1; i++) {
+        fakeRealAudio.failPlayback();
+      }
+      fakeRealAudio.enginePosition = const Duration(seconds: 10);
+      scheduler.elapse();
       fakeRealAudio.failPlayback();
+      expect(state().playbackState, PlaybackState.error);
       fakeRealAudio.calls.clear();
 
       controller().seek(const Duration(seconds: 30));
@@ -1056,7 +1083,8 @@ void main() {
         'misma pista y vuelve a "playing" en lo que la carga resuelve', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
-      fakeRealAudio.failPlayback();
+      failUntilCap();
+      expect(state().playbackState, PlaybackState.error);
       fakeRealAudio.calls.clear();
 
       controller().togglePlayPause();
@@ -1071,11 +1099,20 @@ void main() {
         'mentir', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
-      fakeRealAudio.failPlayback();
+      failUntilCap();
+      expect(state().playbackState, PlaybackState.error);
 
       controller().togglePlayPause();
       expect(state().playbackState, PlaybackState.playing);
 
+      // Al llegar al tope el contador se repuso a propósito: el reintento
+      // manual tiene presupuesto completo, así que los fallos intermedios se
+      // reintentan (siguen en "playing", con el motor cargado) y solo el
+      // último vuelve a "error".
+      for (int i = 0; i < maxConsecutiveRealPlaybackFailures - 1; i++) {
+        fakeRealAudio.failPlayback();
+        expect(state().playbackState, PlaybackState.playing);
+      }
       fakeRealAudio.failPlayback();
 
       expect(state().playbackState, PlaybackState.error);
@@ -1314,9 +1351,9 @@ void main() {
       expect(state().playbackState, PlaybackState.playing);
     });
 
-    test('si la carga de la pista encadenada falla, el estado queda en '
-        '"error" y pulsar play reintenta la carga de esa misma pista '
-        '(mismo camino que un fallo tras una pulsación explícita)', () {
+    test('si la carga de la pista encadenada falla, se reintenta esa misma '
+        'pista (D-140); al agotar el tope queda en "error" sobre ella y '
+        'pulsar play reintenta la carga', () {
       queue().setQueue(
         <String>[realTrack.id, realTrack2.id],
         startIndex: 0,
@@ -1333,6 +1370,17 @@ void main() {
       expect(fakeRealAudio.calls, contains('play:${realTrack2.assetId}'));
 
       fakeRealAudio.failPlayback(); // el ticket de realTrack2 se deniega
+
+      // D-140: no salta a otra pista, reintenta la misma.
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, realTrack2.id);
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:${realTrack2.assetId}', 'play:${realTrack2.assetId}'],
+      );
+
+      fakeRealAudio.failPlayback();
+      fakeRealAudio.failPlayback(); // tope (3 fallos): se para
 
       expect(state().playbackState, PlaybackState.error);
       expect(state().currentTrackId, realTrack2.id);
@@ -1387,31 +1435,28 @@ void main() {
     }
 
     test('una cadena de fallos consecutivos se detiene al llegar al tope, '
-        'con el estado honesto, sin agotar el resto de la cola', () {
+        'sobre la misma pista (D-140), sin tocar el resto de la cola', () {
       setUpChainQueue(5);
 
-      fakeRealAudio.failPlayback(); // 1er fallo: avanza a chain-track-1
+      fakeRealAudio.failPlayback(); // 1er fallo: reintenta chain-track-0
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-1');
+      expect(state().currentTrackId, 'chain-track-0');
 
-      fakeRealAudio.failPlayback(); // 2º fallo: avanza a chain-track-2
+      fakeRealAudio.failPlayback(); // 2º fallo: reintenta chain-track-0
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-2');
+      expect(state().currentTrackId, 'chain-track-0');
 
       fakeRealAudio.failPlayback(); // 3er fallo: tope alcanzado, se para
 
       expect(state().playbackState, PlaybackState.error);
-      // Se queda en la pista del tercer intento, no en la primera ni en la
-      // última de la cola: el estado es honesto sobre dónde se paró.
-      expect(state().currentTrackId, 'chain-track-2');
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(container.read(queueControllerProvider).currentIndex, 0);
       expect(fakeRealAudio.hasLoadedTrack, isFalse);
-      // Solo dos encadenados (chain-track-1 y chain-track-2) llegaron a
-      // pedir carga al motor: chain-track-3 y chain-track-4, el resto de la
-      // cola, nunca se tocaron -- el bucle no llegó a agotarla a ritmo de
-      // red.
+      // Solo los dos reintentos pidieron carga al motor; el resto de la cola
+      // nunca se tocó.
       expect(
         fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
-        <String>['play:asset-chain-1', 'play:asset-chain-2'],
+        <String>['play:asset-chain-0', 'play:asset-chain-0'],
       );
     });
 
@@ -1432,30 +1477,30 @@ void main() {
         'y vuelve a aguantar el tope completo antes de pararse', () {
       setUpChainQueue(7);
 
-      fakeRealAudio.failPlayback(); // fallo 1/3: avanza a chain-track-1
-      fakeRealAudio.failPlayback(); // fallo 2/3: avanza a chain-track-2
+      fakeRealAudio.failPlayback(); // fallo 1/3: reintenta chain-track-0
+      fakeRealAudio.failPlayback(); // fallo 2/3: reintenta chain-track-0
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-2');
+      expect(state().currentTrackId, 'chain-track-0');
 
-      fakeRealAudio.completeTrack(); // algo suena bien: repone el contador
+      fakeRealAudio.completeTrack(); // suena bien: repone y encadena
 
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-3');
+      expect(state().currentTrackId, 'chain-track-1');
 
       // Si el contador no se hubiera repuesto, este sería el fallo 3/3
       // acumulado y pararía aquí -- en vez de eso, es el 1/3 de un tope
       // fresco.
       fakeRealAudio.failPlayback();
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-4');
+      expect(state().currentTrackId, 'chain-track-1');
 
       fakeRealAudio.failPlayback(); // 2/3 del tope fresco
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-5');
+      expect(state().currentTrackId, 'chain-track-1');
 
       fakeRealAudio.failPlayback(); // 3/3 del tope fresco: ahora sí se para
       expect(state().playbackState, PlaybackState.error);
-      expect(state().currentTrackId, 'chain-track-5');
+      expect(state().currentTrackId, 'chain-track-1');
     });
 
     // Hallazgo medio de la revisión de M18 ("parada falsa"), redefinida tras
@@ -1471,26 +1516,27 @@ void main() {
         'paran la cadena', () {
       setUpChainQueue(4);
 
-      // Cada fallo simula el vigía avisando tras un estancamiento a mitad
-      // de pista -- la pista en curso sí llegó a progresar lo bastante
-      // (posición por encima de `significantPlaybackProgress` en algún
-      // tick) antes de estancarse.
-      fakeRealAudio.hasProgressedSignificantly = true;
-      fakeRealAudio.failPlayback(); // avanza a chain-track-1, sin gastar tope
-      expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-1');
+      // D-140: el fallo reintenta la misma pista (ya no avanza). Cada fallo
+      // simula el vigía avisando tras un estancamiento a mitad de pista --
+      // la pista en curso sí llegó a progresar lo bastante (posición por
+      // encima de `significantPlaybackProgress`) antes de estancarse. El
+      // doble rearma `hasProgressedSignificantly` a `false` en cada `play`,
+      // así que hay que volver a fijarlo antes de cada fallo.
+      for (int i = 0; i < maxConsecutiveRealPlaybackFailures; i++) {
+        fakeRealAudio.hasProgressedSignificantly = true;
+        fakeRealAudio.failPlayback();
+        expect(state().playbackState, PlaybackState.playing);
+        expect(state().currentTrackId, 'chain-track-0');
+      }
 
-      fakeRealAudio.hasProgressedSignificantly = true;
-      fakeRealAudio.failPlayback(); // avanza a chain-track-2, sigue sin gastar
-      expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-2');
-
-      // Si estos tres hubieran contado como "consecutivos sin sonar", este
-      // sería el 3/3 y pararía en error.
+      // Si estos tres hubieran contado como "consecutivos sin sonar", el
+      // tercero habría agotado el tope y parado en error. Un cuarto
+      // estancamiento tras sonar tampoco para: cada uno repone el contador.
       fakeRealAudio.hasProgressedSignificantly = true;
       fakeRealAudio.failPlayback();
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-3');
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(fakeRealAudio.hasLoadedTrack, isTrue);
     });
 
     // Segunda cara del mismo hallazgo: `playTrack` es la entrada de todo
@@ -1502,18 +1548,16 @@ void main() {
     // que no le corresponde.
     test('abandonar a mano una pista real que ya sonó de verdad repone el '
         'contador: un fallo posterior no hereda un presupuesto ya gastado', () {
-      // Cinco pistas: dos fallos consumen el índice hasta la 2, y todavía
-      // queda a dónde encadenar tras el fallo de la pista elegida a mano,
-      // para no confundir "se repuso el presupuesto" con "se acabó la cola".
+      // Dos fallos sin sonar gastan 2/3 del presupuesto; con D-140 se
+      // reintenta la misma pista.
       setUpChainQueue(5);
 
-      fakeRealAudio.failPlayback(); // 1/3 sin sonar: avanza a chain-track-1
-      expect(state().currentTrackId, 'chain-track-1');
-      fakeRealAudio.failPlayback(); // 2/3 sin sonar: avanza a chain-track-2
-      expect(state().currentTrackId, 'chain-track-2');
+      fakeRealAudio.failPlayback(); // 1/3 sin sonar: reintenta chain-track-0
+      fakeRealAudio.failPlayback(); // 2/3 sin sonar: reintenta chain-track-0
+      expect(state().currentTrackId, 'chain-track-0');
 
-      // El usuario escucha chain-track-2 casi entera (sí sonó de verdad) y
-      // elige otra pista a mano, sin esperar a que termine ni a que falle.
+      // El usuario escucha esa pista casi entera (sí sonó de verdad) y
+      // elige otra a mano, sin esperar a que termine ni a que falle.
       const Track manualPick = Track(
         id: 'manual-pick',
         title: 'Manual Pick',
@@ -1537,12 +1581,18 @@ void main() {
       fakeRealAudio.loadTrack(manualPick.assetId!);
       fakeRealAudio.hasProgressedSignificantly = false;
 
-      // Si el contador no se hubiera repuesto al abandonar chain-track-2,
-      // este sería el fallo 3/3 heredado y pararía en error en vez de
-      // encadenar a chain-track-3.
-      fakeRealAudio.failPlayback();
+      // Con el contador repuesto, el presupuesto es completo: hacen falta
+      // tres fallos para llegar a error. Heredando el 2/3 gastado, el
+      // segundo ya pararía.
+      fakeRealAudio.failPlayback(); // 1/3 fresco
       expect(state().playbackState, PlaybackState.playing);
-      expect(state().currentTrackId, 'chain-track-3');
+      expect(state().currentTrackId, 'manual-pick');
+      fakeRealAudio.failPlayback(); // 2/3 fresco
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'manual-pick');
+      fakeRealAudio.failPlayback(); // 3/3 fresco: ahora sí se para
+      expect(state().playbackState, PlaybackState.error);
+      expect(state().currentTrackId, 'manual-pick');
     });
 
     // Defecto corregido (owner, 2026-10-14, `look-at-spotify-first.md`): un

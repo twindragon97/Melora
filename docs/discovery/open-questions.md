@@ -3140,3 +3140,17 @@ foros. Era una afirmación mía que no se sostenía.
 repetir apagado gastaba hasta tres pistas distintas; ahora son tres intentos
 sobre la misma, el mismo número de peticiones—, el encadenado **al terminar**
 una pista no se toca, y la segunda pregunta deja el aspecto como estaba.
+
+**Consecuencias conocidas, dichas para que no sorprendan:**
+
+- **El reintento empieza desde 0:00.** `_retryCurrentTrack` pasa por
+  `playTrack(position: zero)`, así que una pista que se estanca en el minuto 3
+  y agota las **tres recargas del vigía** —que sí retoman en el punto de
+  estancamiento— reintenta **desde el principio**. Repetir-una ya lo hacía y
+  una revisión lo dio por defendible; D-140 lo extiende a todos los modos.
+  **Retomar en el punto de estancamiento** en el reintento del controlador
+  sería una mejora aparte, si el owner la quiere.
+- **El residuo de la pista truncada por encima de los 30 s pasa ahora en todos
+  los modos** (`docs/improvements.md`, bloque 17): antes solo con repetir-una,
+  porque con repetir apagado el fallo saltaba a otra pista. Mismo ritmo, mismo
+  audio audible en cada giro y mismo tope por generación; cambia el alcance.

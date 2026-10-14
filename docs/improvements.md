@@ -555,7 +555,7 @@ código:
 
 **Una pista truncada por encima del umbral** —que suena, por ejemplo, 35 s de
 verdad y entonces muere— **sí cruza el umbral**, así que repone el contador del
-controlador en cada giro y, con repetir-una, gira indefinidamente: hasta ~4
+controlador en cada giro y gira indefinidamente **en cualquier modo de repetición** (antes de D-140, solo con repetir-una: con repetir apagado el fallo saltaba a la siguiente pista y el giro se cortaba; desde D-140 nada salta, así que pasa en todos): hasta ~4
 peticiones cada ~40 s, **unas 6 por minuto** (cifra corregida el 2026-10-14: la
 versión anterior decía 3 por minuto, calculada cuando el vigía solo permitía
 **una** recarga por estancamiento; la cota nueva permite tres, así que el ciclo

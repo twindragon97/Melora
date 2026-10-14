@@ -505,10 +505,9 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// tocar nada -- ni cola, ni estado, ni motor -- si no había nada a lo que
   /// encadenar (cola vacía, o última pista sin `wrapAtEnd`): deja que quien
   /// llama decida qué hacer con "nada que encadenar", porque [_advanceQueue]
-  /// (final natural o "siguiente" explícito) y [_handleRealPlaybackFailed]
-  /// (un fallo del motor) necesitan resultados distintos en ese caso --
-  /// pausar en pantalla o marcar error, respectivamente -- y compartir solo
-  /// esta mitad evita duplicar el cálculo del índice en los dos sitios.
+  /// (final natural o "siguiente" explícito) decide qué hacer en ese caso.
+  /// Desde D-140 [_handleRealPlaybackFailed] ya no la usa: un fallo
+  /// reintenta la misma pista.
   ///
   /// La promesa de "sin tocar nada" es exacta en los dos primeros `return
   /// false` (cola vacía; última pista sin `wrapAtEnd`), los únicos que hoy
@@ -888,21 +887,15 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// legítimo, en vez de quedarse en la primera que falla. Solo al llegar
   /// al tope, o si no hay nada a lo que avanzar, el estado pasa a `error`.
   ///
-  /// Respeta `RepeatMode.one` en vez de ignorarlo (decisión propia, owner,
-  /// 2026-10-14, `look-at-spotify-first.md`: Spotify no tiene política para
-  /// esto porque se ahorra el caso entero con `is_playable`/`restrictions` y
-  /// *relinking* -- `developer.spotify.com/documentation/web-api/concepts/
-  /// track-relinking` --, algo que Melora todavía no tiene). Sin ese camino,
-  /// un fallo aquí es casi siempre transitorio (red, ticket denegado), no
-  /// "esta pista no existe", así que repetir-una significa no avanzar
-  /// también cuando falla: [_retryCurrentTrack] reintenta el mismo recurso,
-  /// acotado por el mismo tope que ya protege el encadenado normal -- sin
-  /// ese tope, repetir-una convertiría cualquier fallo persistente en un
-  /// bucle infinito sobre una pista que el usuario no eligió (el defecto que
-  /// este cambio cierra: antes el fallo avanzaba a la *siguiente* y la dejaba
-  /// repitiéndose sola para siempre, porque `playTrack` conserva
-  /// `state.repeat` y la rama propia de repetir-una en [_handleTrackEnded]
-  /// seguía intacta).
+  /// D-140 (owner, 2026-10-15): al fallar una pista el reproductor se queda
+  /// en ella y la reintenta con [_retryCurrentTrack], en **todos** los modos
+  /// de repetición, no salta a la siguiente. Spotify no tiene política para
+  /// esto (se ahorra el caso con `is_playable`/*relinking*, que Melora aún no
+  /// tiene; `docs/discovery/failed-track-playback-ux.md`). Un fallo aquí es
+  /// casi siempre transitorio (red, ticket denegado), no "esta pista no
+  /// existe". Acotado por `maxConsecutiveRealPlaybackFailures`: al agotarlo
+  /// queda en `error` sobre esa misma pista y play la reintenta. El
+  /// encadenado al *terminar con éxito* ([_tryAdvanceQueueIndex]) no cambia.
   ///
   /// No cada fallo cuenta contra el tope (M18 revisión, hallazgo "parada
   /// falsa"): se pregunta a `RealAudioPlayback.hasProgressedSignificantly`
@@ -944,30 +937,26 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     final bool underCap =
         _consecutiveRealPlaybackFailures < maxConsecutiveRealPlaybackFailures;
-    if (underCap && state.repeat == RepeatMode.one) {
+    if (underCap) {
       _retryCurrentTrack();
       return;
     }
-    if (underCap &&
-        _tryAdvanceQueueIndex(wrapAtEnd: state.repeat == RepeatMode.all)) {
-      return;
-    }
-    // Tope alcanzado, o no había nada a lo que encadenar: se repone el
-    // contador para que un reintento manual posterior (`togglePlayPause`
-    // en `error`) empiece con presupuesto propio, no ya en el tope.
+    // Tope alcanzado: se repone el contador para que un reintento manual
+    // posterior (`togglePlayPause` en `error`) empiece con presupuesto
+    // propio, no ya en el tope. La cola no se ha movido (D-140).
     _consecutiveRealPlaybackFailures = 0;
     state = state.copyWith(playbackState: PlaybackState.error);
   }
 
-  /// Reintenta la misma pista tras un fallo con `RepeatMode.one` activo
-  /// (ver el comentario de [_handleRealPlaybackFailed]). Reutiliza
+  /// Reintenta la misma pista tras un fallo, en cualquier modo de repetición
+  /// (D-140; ver el comentario de [_handleRealPlaybackFailed]). Reutiliza
   /// [playTrack] + [startRealAudioIfAvailable] -- el mismo par que
   /// [_tryAdvanceQueueIndex] usa para la pista siguiente -- en vez de
   /// duplicar esa guarda aquí; `playTrack` ya calla el motor viejo si hace
   /// falta y reinicia la posición a cero, igual que un reintento manual
   /// desde `error` (`togglePlayPause`).
   ///
-  /// `trackId`/`track` salen de `state`, no de la cola: repetir-una no
+  /// `trackId`/`track` salen de `state`, no de la cola: el reintento no
   /// depende de que la pista esté en una cola (D-125), solo de que sea la
   /// que estaba sonando.
   void _retryCurrentTrack() {
