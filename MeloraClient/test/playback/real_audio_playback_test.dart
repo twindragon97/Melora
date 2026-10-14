@@ -1689,7 +1689,6 @@ void main() {
       // El motor sigue con la fuente de A; B aún no ha cargado nada.
       expect(playback.position, Duration.zero);
 
-      tickets.respondWith(url: 'http://stream.test/b');
       pendingTicket.complete(
         const MediaTicketsSuccess(
           MediaTicketsResponse(
@@ -1710,6 +1709,49 @@ void main() {
 
       engine.position = const Duration(seconds: 5);
       expect(playback.position, const Duration(seconds: 5));
+    });
+
+    test('en la recarga del vigía con el ticket retenido devuelve el punto de '
+        'estancamiento, no cero ni lo que responda el motor', () async {
+      tickets.respondWith(url: 'http://stream.test/a');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-a');
+      engine.position = const Duration(seconds: 72);
+      await scheduler.elapse(); // avanzó: el vigía guarda 72 s
+
+      // El motor se queda en 72 s: el siguiente tick detecta el
+      // estancamiento y lanza la recarga, cuyo ticket queda retenido.
+      final Completer<MediaTicketsResult> pendingTicket =
+          Completer<MediaTicketsResult>();
+      tickets.respondWithFuture(pendingTicket.future);
+      final Future<void> stalledTick = scheduler.elapse();
+      await pumpEventQueue();
+      expect(tickets.requestedAssetIds, <String>['asset-a', 'asset-a']);
+
+      // Con la recarga en vuelo el motor responde otro valor (el de la
+      // fuente que se está descartando): no debe colarse.
+      engine.position = const Duration(seconds: 90);
+      expect(playback.position, const Duration(seconds: 72));
+
+      pendingTicket.complete(
+        const MediaTicketsSuccess(
+          MediaTicketsResponse(
+            tickets: <MediaTicketResponse>[
+              MediaTicketResponse(
+                assetId: 'asset-a',
+                profile: kDefaultAudioTicketProfile,
+                ticket: 'ticket-asset-a',
+                url: 'http://stream.test/a',
+                expiresAt: '2030-01-01T00:00:00Z',
+              ),
+            ],
+            unavailableAssetIds: <String>[],
+          ),
+        ),
+      );
+      await stalledTick;
+
+      // Terminada la recarga vuelve a mandar el motor.
+      expect(playback.position, const Duration(seconds: 90));
     });
   });
 }
