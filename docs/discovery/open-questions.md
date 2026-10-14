@@ -3250,6 +3250,28 @@ Music guarda **elementos** (canción, artista, álbum). **Qué se guarda, cuánt
 y cómo se borran** está abierto. Y son **datos privados por usuario**: tabla
 nueva, migración y borrado con la cuenta (M5b), así que pasan por auditoría.
 
+**Cerrado el 2026-10-14, decisión del owner** sobre lo que quedaba abierto:
+
+1. **Qué se guarda: el texto escrito**, como el prototipo (`recentSearches`:
+   «thunderstruck», «metallica», «appetite for destruction», con el icono de
+   historial) y como Spotify desde 2025. Tocar uno repite la búsqueda.
+2. **Cuántas: las 10 últimas**, por usuario. Una repetida **sube arriba** en
+   vez de duplicarse (comparada con la normalización única de la búsqueda, para
+   que «Metallica» y «metallica» sean la misma). Cifra propia, ajustable.
+3. **Borrado: una a una y todas**: una × discreta en cada fila y un «Clear»
+   junto al título, como Spotify en escritorio. Son dos controles que el
+   prototipo no dibuja, hechos con los estilos de la app.
+
+**Regla de ingeniería del orquestador, comunicada:** con la búsqueda al teclear
+no hay «enviar», y guardar cada pulsación llenaría la lista de prefijos
+(«t», «th», «thu»…). **Un término se guarda cuando el usuario actúa sobre un
+resultado de esa búsqueda** (abre un artista o un álbum, reproduce o descarga
+una pista) **o pulsa Intro**. No se guarda una consulta que no llegó a dar
+resultado ni una URL de Spotify (D-30).
+
+Privacidad, sin cambios sobre lo dicho: datos privados por usuario, nunca en los
+registros, se borran con la cuenta (M5b), y la pieza pasa por auditoría.
+
 ### D-149 · M7: una canción en el servidor y en YouTube Music sale una vez (2026-10-14, decidida)
 
 **Decisión del owner** (Q5), **solución propia**: ninguna app tiene este caso,

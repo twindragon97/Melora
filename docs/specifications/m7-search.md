@@ -394,7 +394,7 @@ de géneros lo fija S15 con la misma fila externa de pista.
 | **T7** | Integración de S18, **camino feliz**: materializar → descargar → `already_in_pool` / `joined` / `created` como en M13; dos usuarios sobre el mismo `video_id` ⇒ una pista, un job, dos `job_requester`; la respuesta de R0 y la de RS tienen la misma forma | T | T6 | ADR-0020 §3.3, §4.2.3 |
 | **S15** | **Endpoints de géneros**: lista de las tres casillas (Rock, Metal, Clásica) y página de un género con sus canciones por **la función de filtro de S13**: una canción ya en el servidor con identidad confirmada sale **una vez, como fila del catálogo reproducible** —no se quita (§4.1, ajuste de D-151)—; el resto, como **fila externa de pista** de §3.1; un indicador de proveedor no disponible; limitador por usuario | S | S9, S13 | D-151, D-149, D-150, §4.1 |
 | **T8** | Integración de S15 con proveedor doble: solo tres géneros; las listas de la página no salen; una canción ya en el servidor con identidad confirmada sale **una vez, como propia**, y no desaparece; una ajena sin audio sale externa sin `track_id` (D-150); degradación | T | S15 | D-151, §4.1 |
-| **S19** | Búsquedas recientes, servidor: tabla privada, migración, endpoints, borrado con la cuenta (M5b) | S | **D-148** | D-148 — **no empezar** (§6) |
+| **S19** | Búsquedas recientes, servidor: tabla privada, migración, endpoints, borrado con la cuenta (M5b) | S | **D-148** | D-148 (cerrada: texto escrito, 10 últimas sin duplicar, borrar una y todas, guardar al actuar sobre un resultado o con Intro) |
 | **T9** | Integración de S19, aislamiento por usuario y borrado con la cuenta | T | S19 | D-148 |
 | **C1** | **Filas nuevas de artista y de álbum**, móvil y escritorio, con los estilos que ya existen (placeholder de D-143, texto plano), **con acción de abrir**: las del catálogo abren las páginas de M6; las externas llevan su `browse_id` y abren su página externa, cuya navegación conectan C10 y C11. Solo widgets, sin datos reales | C | — | D-145, D-143, D-155 |
 | **C2** | **Casillas de Browse**: solo Rock, Metal y Classics; desaparecen Live, Acoustic y Your mix. Sin acción todavía (la pone C7) | C | — | D-151 (2) |
@@ -406,7 +406,7 @@ de géneros lo fija S15 con la misma fila externa de pista.
 | **C6** | **Download en «Not on your server yet»** contra `POST /api/v1/me/downloads/search-result`: mapea **cada código estable** de S18 (clic en vuelo, tope diario, vídeo no oficial, sin duración, proveedor) a su mensaje propio y **no** a `network`; tras el clic, la fila sigue el estado de la solicitud propia; al tener audio pasa a «On your server». La fila externa es **una sola**, así que el Download llega también a las páginas de C10 y C11 | C | C5, **S18** (códigos) | D-142, D-153, D-154, ADR-0020 §6, D-155 punto 6 |
 | **C7** | **Página de género**: tocar Rock, Metal o Classics abre la página con sus canciones: las del servidor como filas del catálogo, reproducibles; el resto como filas externas con el Download de C6 | C | C2, C6, **S15** | D-151 (1), §4.1 |
 | **C8** | **«Needs your pick» ante una versión ocupada**, exactamente los cuatro puntos de ADR-0020 §4.1.6: fila con el motivo nuevo **sin acción**; su texto propio; el código del error nuevo en `MatchingErrorCode` **y** su caso en el `switch` de `needs_pick_screen.dart`, con recarga del expediente; `_loadDossier` y el error pasan a `settled` con el estado real, para que `expired` se vea por el camino real. Tres pruebas vistas en rojo | C | **S5** (nombres) | ADR-0020 §4.1.6 — **bloquea la entrega de Download al owner** |
-| **C9** | Búsquedas recientes, cliente | C | S19 | D-148 — **no empezar** |
+| **C9** | Búsquedas recientes, cliente | C | S19 | D-148 (cerrada); la × por fila y el «Clear» con los estilos de la app |
 | **R** | Revisión + auditoría sobre el diff, verificación extremo a extremo y paquete de prueba del owner (`.claude/rules/milestone-gates.md`) | — | todo lo anterior | `code-reviewer` ∥ `security-auditor`, luego orquestador + owner |
 
 La numeración de C10 (álbum) antes que C11 (artista) es a propósito: la página
@@ -711,7 +711,9 @@ sincronizadas (D-148). Abierto: **qué es una búsqueda reciente**. Las fuentes 
 Lo único con fuente oficial es lo de Apple Music: **elementos**. D-148 eligió
 sincronizar, que en Spotify solo aparece en la lectura de **términos**.
 
-**Recomendación: no empezar S19, T9 ni C9 hasta resolverla.** El modelo de
+**Resuelta el 2026-10-14** (`open-questions.md`, cierre de D-148): texto escrito, las 10 últimas sin duplicar, borrado una a una y todas, y se guarda al actuar sobre un resultado o al pulsar Intro. **S19, T9 y C9 ya pueden empezar.** Lo que sigue es el planteamiento original:
+
+**Recomendación (ya cumplida): no empezar S19, T9 ni C9 hasta resolverla.** El modelo de
 datos (elemento con referencia a una pista, artista o álbum —que además tendría
 que respetar la ocultación de ADR-0020 §3— frente a texto libre), el tope y el
 borrado cambian la tabla, la migración y la pantalla; empezar antes es rehacer.
