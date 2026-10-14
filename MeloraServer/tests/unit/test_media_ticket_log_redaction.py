@@ -29,8 +29,8 @@ def test_el_ticket_se_tapa_y_el_resto_de_la_linea_se_conserva() -> None:
 
     message = record.getMessage()
     assert _TICKET not in message
-    assert "ticket=<redactado>" in message
-    assert "/api/v1/media/audio/abc?prf=original&" in message
+    assert "ticket" not in message
+    assert "/api/v1/media/audio/abc?<redactado> HTTP" in message
     assert message.endswith("HTTP/1.1\" 200")
 
 
@@ -40,7 +40,7 @@ def test_el_ticket_se_tapa_tambien_si_es_el_primer_parametro_o_hay_otros_detras(
     MediaTicketRedactionFilter().filter(record)
 
     assert record.getMessage().count(_TICKET) == 0
-    assert "prf=high" in record.getMessage()
+    assert "/x?<redactado> HTTP" in record.getMessage()
 
 
 def test_una_linea_sin_ticket_no_cambia() -> None:
@@ -64,4 +64,44 @@ def test_la_consulta_de_busqueda_se_tapa_en_el_log_de_acceso() -> None:
 
     message = record.getMessage()
     assert "secreta" not in message
-    assert "q=<redactado>&type=songs" in message
+    assert "/api/v1/search?<redactado> HTTP" in message
+    assert "type=songs" not in message
+
+
+def _redacted_message(request_path: str) -> str:
+    record = _access_record(request_path)
+    MediaTicketRedactionFilter().filter(record)
+    return record.getMessage()
+
+
+def test_toda_la_query_se_sustituye_y_la_ruta_se_conserva() -> None:
+    message = _redacted_message("/api/v1/search?q=x")
+
+    assert message == '127.0.0.1:5000 - "GET /api/v1/search?<redactado> HTTP/1.1" 200'
+
+
+def test_el_nombre_del_parametro_codificado_no_esquiva_el_filtro() -> None:
+    # Starlette decodifica `%71` como `q`; Uvicorn registra la query en crudo.
+    assert "secreto" not in _redacted_message("/api/v1/search?%71=secreto")
+    assert "secreto" not in _redacted_message("/api/v1/media/audio/a?%74icket=secreto")
+
+
+def test_una_comilla_sin_codificar_no_corta_la_redaccion() -> None:
+    message = _redacted_message('/api/v1/search?q=ab"secreto')
+
+    assert "secreto" not in message
+    assert "/api/v1/search?<redactado> HTTP" in message
+
+
+def test_varias_claves_y_parametros_ajenos_quedan_tapados() -> None:
+    message = _redacted_message("/x?prf=high&ticket=aaa&otro=privado&q=bbb")
+
+    for leaked in ("aaa", "bbb", "privado", "prf=high"):
+        assert leaked not in message
+    assert "/x?<redactado> HTTP" in message
+
+
+def test_una_ruta_sin_query_no_cambia() -> None:
+    message = _redacted_message("/api/v1/server")
+
+    assert message == '127.0.0.1:5000 - "GET /api/v1/server HTTP/1.1" 200'
