@@ -31,6 +31,7 @@ import '../../features/library/library_hub_screen.dart';
 import '../../features/library/library_index_screens.dart';
 import '../../features/onboarding/splash_screen.dart';
 import '../../features/search/external_album_screen.dart';
+import '../../features/search/external_artist_screen.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/shell/mobile_shell.dart';
 import 'catalog_album_route_observer.dart';
@@ -66,6 +67,11 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
     path: Routes.externalAlbumPattern,
     builder: (_, GoRouterState state) =>
         ExternalAlbumScreen(browseId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.externalArtistPattern,
+    builder: (_, GoRouterState state) =>
+        ExternalArtistScreen(browseId: state.pathParameters['id']!),
   ),
 ];
 

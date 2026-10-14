@@ -26,6 +26,7 @@ import '../../features/home/desktop_home_screen.dart';
 import '../../features/lastfm/lastfm_screen.dart';
 import '../../features/library/desktop_library_screen.dart';
 import '../../features/search/external_album_screen.dart';
+import '../../features/search/external_artist_screen.dart';
 import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/desktop_onboarding_frame.dart';
@@ -181,6 +182,11 @@ GoRouter buildDesktopRouter() {
             Routes.externalAlbumPattern,
             (GoRouterState state) =>
                 ExternalAlbumScreen(browseId: state.pathParameters['id']!),
+          ),
+          _instantRoute(
+            Routes.externalArtistPattern,
+            (GoRouterState state) =>
+                ExternalArtistScreen(browseId: state.pathParameters['id']!),
           ),
           _instantRoute(
             Routes.playlistNew,

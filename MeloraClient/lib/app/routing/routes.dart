@@ -50,6 +50,10 @@ abstract final class Routes {
   static const String externalAlbumPattern = '/external/album/:id';
   static String externalAlbum(String browseId) => '/external/album/$browseId';
 
+  /// M7 C11: artista del proveedor externo, por `browse_id`.
+  static const String externalArtistPattern = '/external/artist/:id';
+  static String externalArtist(String browseId) => '/external/artist/$browseId';
+
   static const String libraryPlaylists = '/library/playlists';
   static const String libraryAlbums = '/library/albums';
   static const String libraryArtists = '/library/artists';

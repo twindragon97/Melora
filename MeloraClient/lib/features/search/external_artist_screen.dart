@@ -1,0 +1,205 @@
+/// Artista del proveedor externo (M7 C11, §3.2): se abre desde una fila de
+/// artista de la búsqueda que el servidor aún no tiene, o desde "similares" de
+/// otra página externa.
+///
+/// Misma plantilla que `external_album_screen.dart` (C10). Sin seguir (va
+/// ligado a `artist.id`, que un externo no tiene), sin reproducir todo ni
+/// aleatorio, y sin imagen (placeholder de D-143). Los `singles` van dentro de
+/// "Discography", después de los álbumes (D-158).
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/routing/routes.dart';
+import '../../data/api/external_page_repository.dart';
+import '../../data/api/search_responses.dart';
+import '../../domain/album.dart';
+import '../../domain/artist.dart';
+import '../../domain/artwork.dart';
+import '../../domain/track_list.dart';
+import '../../state/external_page_providers.dart';
+import '../../state/server_catalog_controller.dart';
+import '../../ui/empty_state.dart';
+import '../../ui/error_state.dart';
+import '../../ui/strings/app_strings.dart';
+import '../catalog/catalog_detail_state.dart';
+import '../detail/artist_sections.dart';
+import '../detail/detail_scaffold.dart';
+import 'external_album_screen.dart' show ExternalPageStateView;
+import 'external_track_item.dart';
+
+class ExternalArtistScreen extends ConsumerWidget {
+  const ExternalArtistScreen({required this.browseId, super.key});
+
+  final String browseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<ExternalPageResult<ExternalArtistPage>> async = ref.watch(
+      externalArtistPageProvider(browseId),
+    );
+    void retry() => ref.invalidate(externalArtistPageProvider(browseId));
+
+    // Un `AsyncError` no debería ocurrir (el repositorio devuelve fallos como
+    // valor); si ocurre, es un fallo reintentable como cualquier otro.
+    return switch (async) {
+      AsyncData(:final ExternalPageResult<ExternalArtistPage> value) =>
+        switch (value) {
+          ExternalPageSuccess<ExternalArtistPage>(:final page) => _fromPage(
+            page,
+            retry,
+          ),
+          ExternalPageFailure<ExternalArtistPage>(:final error) => _fromError(
+            error,
+            retry,
+          ),
+        },
+      AsyncError() => _unavailable(retry),
+      _ => const CatalogDetailLoadingView(),
+    };
+  }
+
+  Widget _fromPage(ExternalArtistPage page, VoidCallback retry) {
+    final ExternalArtistHeader? header = page.artist;
+    if (page.externalStatus != ExternalStatus.ok || header == null) {
+      final bool isRateLimited =
+          page.externalStatus == ExternalStatus.rateLimited;
+      return ExternalPageStateView(
+        builder: (shell) => ErrorState(
+          icon: Icons.cloud_off,
+          title: isRateLimited
+              ? AppStrings.externalArtistRateLimited
+              : AppStrings.externalArtistUnavailable,
+          shell: shell,
+          onRetry: retry,
+        ),
+      );
+    }
+    return _Loaded(header: header, page: page);
+  }
+
+  Widget _fromError(ExternalPageError error, VoidCallback retry) {
+    return switch (error) {
+      // Pedirlo otra vez no va a crear el artista ni arreglar un id mal formado.
+      ExternalPageError.notFound ||
+      ExternalPageError.invalidBrowseId => ExternalPageStateView(
+        builder: (shell) => EmptyState(
+          icon: Icons.person_outline,
+          title: AppStrings.artistNotFound,
+          shell: shell,
+        ),
+      ),
+      ExternalPageError.unavailable ||
+      ExternalPageError.network ||
+      ExternalPageError.invalidResponse => _unavailable(retry),
+    };
+  }
+
+  Widget _unavailable(VoidCallback retry) => ExternalPageStateView(
+    builder: (shell) => ErrorState(
+      icon: Icons.cloud_off,
+      title: AppStrings.catalogServerUnavailable,
+      shell: shell,
+      onRetry: retry,
+    ),
+  );
+}
+
+class _Loaded extends StatelessWidget {
+  const _Loaded({required this.header, required this.page});
+
+  final ExternalArtistHeader header;
+  final ExternalArtistPage page;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<TrackListItem> items = <TrackListItem>[
+      for (final ExternalPageTrack track in page.topTracks)
+        switch (track) {
+          ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
+            row,
+          ),
+          ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
+            row,
+          ),
+        },
+    ];
+    final Set<String> externalIds = <String>{
+      for (final ExternalPageTrack track in page.topTracks)
+        if (track is ExternalPageTrackFromProvider) track.row.videoId,
+    };
+    final TrackList list = TrackList(
+      id: header.browseId,
+      kind: TrackListKind.artist,
+      title: header.name,
+      items: items,
+      // Estado de descarga por pista llega con C6.
+      summary: const TrackListDownloadSummary(
+        total: 0,
+        available: 0,
+        downloading: 0,
+        queued: 0,
+        needsPick: 0,
+        failed: 0,
+        cancelled: 0,
+      ),
+      supportsBulkDownload: false,
+    );
+
+    return DetailScaffold(
+      list: list,
+      kicker: AppStrings.detailKindArtist,
+      // D-52: el texto del proveedor tal cual; sin él, la línea queda vacía.
+      meta: header.monthlyListeners ?? '',
+      circleCover: true,
+      showPlaybackButtons: false,
+      inertTrackIds: externalIds,
+      extraSections: <Widget>[
+        DiscographySection(
+          albums: <Album>[
+            for (final ExternalAlbumRow row in page.albums)
+              _albumOf(row, AlbumKind.album),
+            for (final ExternalAlbumRow row in page.singles)
+              _albumOf(row, AlbumKind.single),
+          ],
+          artworkFor: _noArtwork,
+          routeFor: Routes.externalAlbum,
+        ),
+        SimilarArtistsSection(
+          artists: <Artist>[
+            for (final ExternalArtistRow row in page.related) _artistOf(row),
+          ],
+          artworkFor: _noArtwork,
+          routeFor: Routes.externalArtist,
+        ),
+      ],
+    );
+  }
+
+  Album _albumOf(ExternalAlbumRow row, AlbumKind kind) => Album(
+    id: row.browseId,
+    title: row.title,
+    artistId: header.browseId,
+    artistName: header.name,
+    year: row.year,
+    artworkId: row.browseId,
+    trackIds: const <String>[],
+    isSavedByUser: false,
+    kind: kind,
+  );
+
+  Artist _artistOf(ExternalArtistRow row) => Artist(
+    id: row.browseId,
+    name: row.name,
+    artworkId: row.browseId,
+    isFollowedByUser: false,
+    albumIds: const <String>[],
+    topTrackIds: const <String>[],
+    similarArtistIds: const <String>[],
+  );
+}
+
+/// Sin imagen del proveedor todavía (D-143): el id no resuelve a nada y las
+/// tarjetas pintan el placeholder.
+Artwork? _noArtwork(String artworkId) => null;

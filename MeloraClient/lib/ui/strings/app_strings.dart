@@ -412,6 +412,11 @@ abstract final class AppStrings {
   static const String artistDiscography = 'Discography';
   static const String artistSimilarArtists = 'Fans also like';
   static const String artistNotFound = 'This artist could not be found';
+  static const String externalArtistUnavailable =
+      'This artist cannot be loaded from outside your server right now. Try '
+      'again later';
+  static const String externalArtistRateLimited =
+      'Too many requests outside your server. Try again in a moment';
 
   /// Sin separador de miles con `intl` (no es una dependencia aprobada para
   /// M0): agrupa a mano de 3 en 3 desde la derecha.

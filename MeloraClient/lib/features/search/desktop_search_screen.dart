@@ -378,8 +378,11 @@ class _Results extends ConsumerWidget {
           external: <Widget>[
             for (final ExternalArtistRow artist
                 in response.artists.notOnYourServerYet)
-              // C10 conecta la página del artista externo.
-              SearchArtistRow(name: artist.name, shell: MeloraShell.desktop),
+              SearchArtistRow(
+                name: artist.name,
+                shell: MeloraShell.desktop,
+                onTap: () => context.go(Routes.externalArtist(artist.browseId)),
+              ),
           ],
         ),
       if (showAlbums && !response.albums.isEmpty)

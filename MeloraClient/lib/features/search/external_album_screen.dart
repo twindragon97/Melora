@@ -53,7 +53,7 @@ class ExternalAlbumScreen extends ConsumerWidget {
             retry,
           ),
         },
-      AsyncError() => _StateView(
+      AsyncError() => ExternalPageStateView(
         builder: (MeloraShell shell) => ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.catalogServerUnavailable,
@@ -70,7 +70,7 @@ class ExternalAlbumScreen extends ConsumerWidget {
     if (page.externalStatus != ExternalStatus.ok || header == null) {
       final bool isRateLimited =
           page.externalStatus == ExternalStatus.rateLimited;
-      return _StateView(
+      return ExternalPageStateView(
         builder: (MeloraShell shell) => ErrorState(
           icon: Icons.cloud_off,
           title: isRateLimited
@@ -88,7 +88,7 @@ class ExternalAlbumScreen extends ConsumerWidget {
     return switch (error) {
       // Pedirlo otra vez no va a crear el álbum ni arreglar un id mal formado.
       ExternalPageError.notFound ||
-      ExternalPageError.invalidBrowseId => _StateView(
+      ExternalPageError.invalidBrowseId => ExternalPageStateView(
         builder: (MeloraShell shell) => EmptyState(
           icon: Icons.album_outlined,
           title: AppStrings.albumNotFound,
@@ -97,7 +97,7 @@ class ExternalAlbumScreen extends ConsumerWidget {
       ),
       ExternalPageError.unavailable ||
       ExternalPageError.network ||
-      ExternalPageError.invalidResponse => _StateView(
+      ExternalPageError.invalidResponse => ExternalPageStateView(
         builder: (MeloraShell shell) => ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.catalogServerUnavailable,
@@ -109,8 +109,10 @@ class ExternalAlbumScreen extends ConsumerWidget {
   }
 }
 
-class _StateView extends ConsumerWidget {
-  const _StateView({required this.builder});
+/// Pantalla completa centrada para un estado sin contenido; la comparte la
+/// página de artista externa (C11).
+class ExternalPageStateView extends ConsumerWidget {
+  const ExternalPageStateView({required this.builder, super.key});
 
   final Widget Function(MeloraShell shell) builder;
 
