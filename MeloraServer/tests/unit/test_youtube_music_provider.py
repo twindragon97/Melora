@@ -1065,3 +1065,39 @@ async def test_un_artista_inexistente_es_upstream_unavailable() -> None:
 
     with pytest.raises(UpstreamUnavailable):
         await YouTubeMusicCatalogProvider(cliente).get_artist(_AC_DC)
+
+
+# --- El identificador no admite un salto de línea final ----------------------
+# `^...$` con `re.match` acepta «id\n» porque `$` casa antes de un `\n` final;
+# S20 ya lo corrigió para los browse_id con `fullmatch`.
+
+_VIDEO_ID_CON_RESTO = [
+    pytest.param(f"{_VIDEO}\n", id="salto-de-linea"),
+    pytest.param(f"{_VIDEO}\r\n", id="crlf"),
+    pytest.param(f"{_VIDEO} ", id="espacio"),
+]
+
+
+@pytest.mark.parametrize("video_id", _VIDEO_ID_CON_RESTO)
+async def test_duration_of_rechaza_un_video_id_con_resto_final(video_id: str) -> None:
+    client = _FakeClient()
+    provider = YouTubeMusicCatalogProvider(client)
+
+    assert await provider.duration_of(video_id) is None
+    assert client.calls == [], "se mandó al proveedor un identificador mal formado"
+
+
+@pytest.mark.parametrize("video_id", _VIDEO_ID_CON_RESTO)
+async def test_el_traductor_nunca_deja_pasar_un_video_id_con_resto_final(
+    video_id: str,
+) -> None:
+    client = _FakeClient(search_result=[_song_row(videoId=video_id), _song_row()])
+    provider = YouTubeMusicCatalogProvider(client)
+
+    candidates = await provider.search_tracks("x", limit=5)
+
+    # `_text` quita los caracteres de control y el espacio de los bordes antes
+    # de validar, así que aquí el resto final se normaliza y no llega a la regex:
+    # lo que importa es que nunca salga un identificador con resto.
+    assert [c.video_id for c in candidates if c.video_id.strip() != c.video_id] == []
+    assert _VIDEO in [c.video_id for c in candidates]

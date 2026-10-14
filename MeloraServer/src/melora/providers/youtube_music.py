@@ -80,7 +80,7 @@ _MAX_TEXT_LENGTH = 500
 #: solo se exigía `len >= 11`, sin cota superior: entraba una cadena de dos
 #: millones de caracteres que después abortaba la transacción contra el índice
 #: btree (`54000`), y esa transacción es la misma que la operación del usuario.
-_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_VIDEO_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{11}")
 
 #: Por encima de esto no es un número que signifique nada, y `int()` aborta por
 #: encima de 4300 dígitos. Se corta mucho antes.
@@ -212,7 +212,7 @@ class YouTubeMusicCatalogProvider:
         treinta candidatos crudos serían treinta llamadas para tirar
         veinticinco.
         """
-        if not _VIDEO_ID_PATTERN.match(video_id):
+        if not _VIDEO_ID_PATTERN.fullmatch(video_id):
             # Mismo criterio que el resto del adaptador: una fila con un
             # identificador que no tiene la forma de uno se descarta en vez de
             # mandarse al proveedor.
@@ -599,7 +599,7 @@ def _video_id(raw: Any) -> str | None:
     expediente comparte con la operación del usuario (M11-2).
     """
     text = _text(raw)
-    if text is None or not _VIDEO_ID_PATTERN.match(text):
+    if text is None or not _VIDEO_ID_PATTERN.fullmatch(text):
         return None
     return text
 
