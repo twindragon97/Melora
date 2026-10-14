@@ -3402,3 +3402,16 @@ tabla del esquema (migraciones `0001`–`0016`) guarda un `browseId` ni un
 con la que comparar. Comparar por nombre da falsos positivos, lo mismo que se
 rechazó en D-149. Un artista puede salir en las dos secciones. Se puede
 revisar si algún día se guarda el identificador.
+
+### D-158 · M7: los singles van dentro de «Discography» en la página de artista externa (2026-10-14, decidida)
+
+**Decisión del owner.** YouTube Music separa álbumes y singles; la pantalla de
+artista solo tiene «Discography». Como Spotify, que mete los singles en su
+discografía: **álbumes primero y después singles**, en la misma sección, sin
+filtros nuevos en M7.
+
+**Ajustes técnicos del orquestador, comunicados:** el año del álbum externo en
+§3.1.1 es **entero o `null`** (como `AlbumDetail.year`), no texto; y el
+destacado de D-156 se calcula **con `similarity()` de Postgres también para
+los candidatos externos** (se pasan sus textos a la consulta), para que haya
+una sola implementación de la normalización y no una copia en Python.
