@@ -275,7 +275,7 @@ GET /api/v1/search?q=<texto>&type=all|songs|artists|albums
   `explicit`. **Sin `track_id`**, también cuando la pista ya existe sin audio
   (ADR-0020 §3.3). Su acción es Download (C6).
 - **Artista externo:** `browse_id`, `name`. **Álbum externo:** `browse_id`,
-  `title`, `artists` (lista de nombres), `year` (puede ser `null`). Tocarlos
+  `title`, `artists` (lista de nombres), `year` (**entero** o `null`, la misma forma que en §3.1.1). Tocarlos
   abre su página externa (D-155), con los contratos de §3.1.1.
 - `top_result`: **siempre `null` en M7** (D-159: el prototipo no tiene
   destacado). Se conserva en el contrato, que C3 ya parsea, para no cambiarlo
@@ -317,6 +317,10 @@ GET /api/v1/external/albums/{browse_id}
   `external.status` = `unavailable` y el cuerpo vacío, salvo inexistente
   claro del proveedor, que es **404**. La S-pieza mide cuál de los dos da
   ytmusicapi y lo deja escrito.
+- **«Cuerpo vacío»** (fijado el 2026-10-14, para que cliente y servidor
+  coincidan): `external` **siempre** viene; `artist`/`album` es `null` y
+  todas las listas vienen como `[]`. El límite lleno es **200** con
+  `rate_limited`, **nunca 429**.
 
 ```json
 {
