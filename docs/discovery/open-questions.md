@@ -3233,3 +3233,36 @@ contenido curado, así que ese comportamiento no se puede reproducir. Las
 casillas **no se muestran** hasta que exista una fuente de contenido real, en su
 propio milestone. Descartado lanzar una búsqueda de texto al tocarlas: no lo
 hace ninguna app.
+
+### D-148 · M7: las búsquedas recientes entran, guardadas en el servidor (2026-10-14, decidida)
+
+**Decisión del owner** (Q3). Entran en M7, **guardadas en el servidor** y
+sincronizadas entre dispositivos. Se le dijo antes de decidir que, con los
+géneros ocultos (D-147), si se quedaban fuera la búsqueda en reposo quedaba
+vacía.
+
+**Lo que sigue sin fuente firme, y hay que resolver antes de implementar la
+pieza:** las fuentes sobre Spotify **se contradicen** —una lista de elementos
+tocados por dispositivo, según moderadores de 2023-2024, frente a términos
+escritos sincronizados que se borran uno a uno desde julio de 2025, según una
+fuente vista solo por el resumen del buscador—. Lo único oficial es que Apple
+Music guarda **elementos** (canción, artista, álbum). **Qué se guarda, cuántas
+y cómo se borran** está abierto. Y son **datos privados por usuario**: tabla
+nueva, migración y borrado con la cuenta (M5b), así que pasan por auditoría.
+
+### D-149 · M7: una canción en el servidor y en YouTube Music sale una vez (2026-10-14, decidida)
+
+**Decisión del owner** (Q5), **solución propia**: ninguna app tiene este caso,
+porque Apple Music y YouTube Music separan lo propio y el catálogo en pestañas.
+Se deduplica **por identidad confirmada**: si ese `video_id` ya tiene
+`track_recording`, sale **solo** en «On your server». Nunca se equivoca; a
+cambio, dos versiones distintas de la misma canción sí salen una en cada
+sección.
+
+### D-150 · M7: lo que otro usuario dio de alta sin audio sale como externo (2026-10-14, decidida)
+
+**Decisión del owner** (ADR-0020 §3.2, la subpregunta de privacidad de Q5).
+Una pista que **otro** usuario dio de alta desde la búsqueda y que **aún no
+tiene audio** sale en **«Not on your server yet»** hasta tenerlo, como cualquier
+resultado externo. Es la extensión directa de D-83 y la que menos revela de
+otros usuarios; al pulsar Download reutiliza la pista existente (R0).
