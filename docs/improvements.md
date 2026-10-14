@@ -595,6 +595,27 @@ Queda anotado porque es justo la forma de defecto que costó cinco arreglos hoy
 próxima persona que lo lea sepa que **esta vez se comprobó** y la recuperación
 existe, en vez de volver a deducirlo.
 
+### Pendiente de decisión del owner: un tope de vueltas por pista (2026-10-14)
+
+**Sale de la auditoría de D-140.** La pista truncada **por encima** de los 30 s
+repone el contador en cada vuelta y gira sin fin; desde D-140 eso pasa **en
+todos los modos**, también en el normal. La auditoría lo deja en severidad
+**baja** —no es un vector nuevo, no da más capacidad que llamar al endpoint
+directamente, y cada vuelta hace sonar 30 s audibles—, pero con el alcance
+ampliado un dispositivo desatendido con **una sola** pista dañada haría unas
+**8.600 peticiones al día**.
+
+**La opción que propuso, sin aplicar:** un tope de vueltas por pista que **no**
+se reponga por progreso. Por ejemplo, N reintentos con progreso sobre el mismo
+asset sin un final legítimo ni una acción del usuario en medio, y entonces
+`error`.
+
+**Por qué no se hizo:** el owner lo dejó para cuando volvamos a las mejoras. Y
+la solución de fondo es otra: **este mismo bloque**, que el servidor detecte la
+pista dañada al publicarla y la marque como no reproducible antes de que nadie
+pulse play. El tope sería un parche hasta entonces; el límite de tasa del
+endpoint de tickets (bloque 2) también acota el daño desde el servidor.
+
 ### Dos residuos que ningún indicador de hoy cubre (2026-10-14, revisión)
 
 Los dos son **sospechas de severidad baja**, ninguno es un bucle, y los dos son
