@@ -3259,6 +3259,14 @@ Se deduplica **por identidad confirmada**: si ese `video_id` ya tiene
 cambio, dos versiones distintas de la misma canción sí salen una en cada
 sección.
 
+**Ajuste posterior, comunicado al owner y no preguntado (2026-10-14):** una
+pista dada de alta desde la búsqueda **no tiene álbum** (ADR-0020 §1.1: RS no
+escribe `album_track`), y cuando tenga audio sale en «On your server» como
+cualquier otra. La fila de pista del catálogo acepta por tanto **`album:
+null`**: el subtítulo muestra solo el artista, la columna de álbum de
+escritorio queda vacía y «Ir al álbum» no aparece. Ocultarla habría dejado
+fuera justo lo que el owner acaba de descargar. Hoy no existe ninguna pista así.
+
 ### D-150 · M7: lo que otro usuario dio de alta sin audio sale como externo (2026-10-14, decidida)
 
 **Decisión del owner** (ADR-0020 §3.2, la subpregunta de privacidad de Q5).

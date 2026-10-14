@@ -371,7 +371,7 @@ de géneros lo fija S15 con la misma fila externa de pista.
 | **S9** | **Proveedor: lector propio de la página de género**: `get_mood_categories` para localizar Rock, Metal y Clásica; analizador propio que extrae **solo las canciones** de la página (ignora las listas); forma desconocida ⇒ `UpstreamChanged`; topes de §4.3. Fixture sacada de una respuesta real, guardada en las pruebas | S | — | D-151 |
 | **S10** | **Visibilidad de artistas y listados por artista**: un artista sale en Catalogue y en la búsqueda local solo con (a) audio `available` o (b) aparición en `track_artist` de una pista con `album_track`; el predicado vive en un solo sitio y S12 lo reutiliza; los listados planos de pistas por artista aplican el filtro de D-150; decide y **deja escrito** si la página directa de un artista oculto responde 404 | S | — | ADR-0020 §3.1.2, §3.1.3, «Qué queda abierto» 5, D-150 |
 | **S11** | **Búsqueda local de pistas**: migración del índice GIN de trigramas; consulta por título/artista/álbum con **una sola** normalización (§4.3 punto 7); filtro de «On your server» (`AVAILABLE` o relación propia viva); orden **solo** por similitud con desempate por `id`; proyección por usuario. **Similitud = `word_similarity` con `<%`** (decisión del orquestador, 2026-10-14: la búsqueda va al teclear y `similarity` deja fuera los prefijos; medido «thund»/«thunderstruck» 0,33 frente a 0,83, «thu» no sale con `similarity`) | S | — | D-144, ADR-0020 §3.2, §3.4, D-83, D-149 |
-| **S12** | **Búsqueda local de artistas y álbumes**, con el predicado de S10 para artistas y el mismo orden por relevancia | S | S10, S11 | D-145, ADR-0020 §3.1.2, §3.4 |
+| **S12** | **Búsqueda local de artistas y álbumes**, con el predicado de S10 para artistas y el mismo orden por relevancia ; **sin acentos** con la forma única de §4.3 punto 7 | S | S10, S11 | D-145, ADR-0020 §3.1.2, §3.4 |
 | **T1** | Integración de S10–S12: acentos y mayúsculas; `DOWNLOADING` ajeno ⇒ `NOT_AVAILABLE`; pista de RS ajena sin audio **no** sale en local; orden solo por relevancia; artista sin audio ni álbum oculto en Catalogue y en búsqueda; artista con su único asset en `downloading` oculto; artista solo invitado en un álbum **visible**; la página de un artista visible no lista una pista de RS ajena sin audio | T | S10–S12 | ADR-0020 «Validation» (P3; artistas) |
 | **S13** | **Búsqueda externa**: servicio sobre `search_tracks`, `search_albums` y `search_artists` que traduce a filas externas; filas externas sin `track_id`; límite de ritmo por usuario con números en ajustes; no reintenta `UpstreamChanged`; un fallo degrada solo lo externo. **El filtro de pistas es una función única**: para una lista de candidatos del proveedor, quita los `videoType` no permitidos (D-153) y separa los que tienen pista del servidor con identidad confirmada (`track_recording.video_id`) que es `AVAILABLE` o tiene relación propia viva —devueltos como fila del catálogo— del resto —fila externa— (no «todo lo que tiene `track_recording`»). La búsqueda solo usa la parte externa; S15, S21 y S22 usan las dos. Artistas y álbumes externos **sin deduplicar** contra los locales (D-157) | S | S8 | D-149, D-150, D-153, D-157, ADR-0020 §3.2, §3.3, D-146 (lado servidor) |
 | **S14** | **Endpoint `GET /api/v1/search`** según §3.1: compone S11–S13, aplica `type`, valida `q`, 200 con `external.status` si lo externo falla. **`top_result` siempre `null`** (D-159); la regla de D-156 **no** se implementa | S | S12, S13 | D-145, D-159, §3.1 |
@@ -594,7 +594,22 @@ identidad confirmada por `track_recording.video_id` (S15).
    `unaccent`/`lower` de Postgres no dan lo mismo. S11 y S12 comparan **una
    sola** forma: normalizar la consulta con la misma función que escribió la
    columna, o las funciones de Postgres en los dos lados, nunca mezclarlas.
-8. **La imagen de Docker no recoge commits:** toda prueba del owner que dependa
+   **Forma única fijada el 2026-10-14** (S14 midió que «album» no encontraba
+   «Álbum de Prueba»: `normalize_v1` conserva los acentos y está congelada por
+   `variant_key`): `normalize_v1` en Python sobre la consulta, y después
+   `immutable_unaccent` (migración `0018`, diccionario cualificado con el
+   esquema) en Postgres **sobre el parámetro y sobre la columna**. Medido:
+   `word_similarity('album','álbum de prueba')` 0,50; con `unaccent` en los dos
+   lados, 1,00. Spotify ignora los acentos.
+8. **Una conexión del pool retenida durante la llamada al proveedor** (S14,
+   2026-10-14): la búsqueda abre la conexión, busca en local y la mantiene
+   mientras S13 espera al proveedor (hasta los 5 s del cupo, ADR-0020 §6.1)
+   para cruzar después con `split_external_tracks`. Con búsqueda al teclear y
+   varios usuarios agota el pool, y el límite de 60/min no acota la
+   concurrencia. **Arreglo estructural pendiente, antes de la revisión**:
+   partir S13 en «traer» (sin conexión) y «cruzar» (con conexión), y que S14
+   abra la conexión dos veces.
+9. **La imagen de Docker no recoge commits:** toda prueba del owner que dependa
    de piezas S exige reconstruir `api` y `worker` antes.
 
 ### 4.4 Degradación
@@ -644,6 +659,24 @@ entera.
 - Revisión y auditoría sobre el diff entregado, **antes** del paquete
   (`milestone-gates.md`); **Download no llega al owner sin C8** (ADR-0020
   §4.1.6).
+
+### 5.1 Lista que la revisión y la auditoría del milestone deben nombrar
+
+Para que nada pase por «ya se revisó» (`.claude/rules/milestone-gates.md`),
+cada uno de estos puntos tiene que salir **con su nombre** en el informe de
+`code-reviewer` y en el de `security-auditor` sobre el diff de M7:
+
+1. El filtro de logs que tapa `ticket` **y ahora `q`** en la línea de acceso
+   de Uvicorn (`platform/logging.py`, S14): que no deje pasar la consulta por
+   otra vía (otro nombre de parámetro, codificación, logs propios).
+2. La frontera de `browse_id` (§3.1.1, S20–S22): validación en la ruta **y**
+   en el proveedor, 422 sin llamar al proveedor.
+3. La conexión retenida durante la llamada al proveedor (§4.3 punto 8):
+   arreglada, o anotada con decisión explícita.
+4. `immutable_unaccent` (migración `0018`): diccionario cualificado con el
+   esquema; ninguna consulta mezcla formas de normalización.
+5. Aislamiento por usuario del limitador de búsqueda y de la proyección de
+   «On your server» (relación propia viva de **ese** usuario).
 
 ## 6. Preguntas abiertas para el owner
 
