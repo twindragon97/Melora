@@ -39,10 +39,12 @@ class _FakeClient:
         *,
         search_result: Any = None,
         album_result: Any = None,
+        artist_result: Any = None,
         raises: Exception | None = None,
     ) -> None:
         self._search_result = search_result
         self._album_result = album_result
+        self._artist_result = artist_result
         self._raises = raises
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.thread_names: list[str] = []
@@ -60,6 +62,13 @@ class _FakeClient:
         if self._raises is not None:
             raise self._raises
         return self._album_result
+
+    def get_artist(self, browse_id: str) -> Any:
+        self.calls.append(("get_artist", (browse_id,)))
+        self.thread_names.append(threading.current_thread().name)
+        if self._raises is not None:
+            raise self._raises
+        return self._artist_result
 
 
 def _song_row(**overrides: Any) -> dict[str, Any]:
@@ -883,3 +892,176 @@ async def test_un_fallo_del_proveedor_en_artistas_no_parece_una_lista_vacia() ->
 
     with pytest.raises(UpstreamUnavailable):
         await provider.search_artists("x", limit=5)
+
+
+# --- get_artist (M7 S20) ----------------------------------------------------
+
+_AC_DC = "UCVm4YdI3hobkwsHTTOMVJKg"
+
+#: `yt.get_artist(AC/DC)` con ytmusicapi 1.12.3, recortado (sin miniaturas, 2
+#: canciones, 2 álbumes, 2 singles, 2 relacionados). Las filas de álbum llegan
+#: con `artists` vacío y los singles sin el campo; `year` llega como texto.
+_ARTIST_PAGE: dict[str, Any] = {
+    "name": "AC/DC",
+    "monthlyListeners": "36.7M",
+    "songs": {
+        "results": [
+            {
+                "videoId": "lhg9bYNLvOg",
+                "title": "Thunderstruck",
+                "artists": [{"name": "AC/DC", "id": _AC_DC}],
+                "album": {"name": "The Razors Edge", "id": "MPREb_Dlj3PZaTijk"},
+                "isAvailable": True,
+                "isExplicit": False,
+                "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            },
+            {
+                "videoId": "9vWNauaZAgg",
+                "title": "Back In Black",
+                "artists": [{"name": "AC/DC", "id": _AC_DC}],
+                "album": {"name": "Back In Black", "id": "MPREb_epDHrawzNu7"},
+                "isAvailable": True,
+                "isExplicit": False,
+                "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            },
+        ]
+    },
+    "albums": {
+        "results": [
+            {"title": "Power Up", "artists": [], "browseId": "MPREb_ayypnd2M0Yv", "year": "2020"},
+            {"title": "Rock or Bust", "artists": [{"name": "AC/DC", "id": _AC_DC}],
+             "browseId": "MPREb_rockorbust1", "year": "x"},
+        ]
+    },
+    "singles": {
+        "results": [
+            {"title": "Realize", "browseId": "MPREb_dIdasNmkwkk", "type": "Single", "year": "2020"},
+            {"title": "'74 Jailbreak", "browseId": "MPREb_xAk0RBYDwsh", "type": "EP", "year": "1984"},
+        ]
+    },
+    "related": {
+        "results": [
+            {"title": "Led Zeppelin", "browseId": "UCYtap7ujIPaxTS2iCDoMi3g", "subscribers": "45.3M"},
+            {"title": "Twisted Sister", "browseId": "UC8-GQfF2Xod92t8kiUe2ajA", "subscribers": "3.05M"},
+        ]
+    },
+}
+
+
+async def test_get_artist_traduce_la_respuesta_real() -> None:
+    client = _FakeClient(artist_result=_ARTIST_PAGE)
+    page = await YouTubeMusicCatalogProvider(client).get_artist(_AC_DC)
+
+    assert client.calls == [("get_artist", (_AC_DC,))]
+    assert (page.browse_id, page.name, page.monthly_listeners) == (_AC_DC, "AC/DC", "36.7M")
+    assert [(t.video_id, t.title, t.video_type) for t in page.top_tracks] == [
+        ("lhg9bYNLvOg", "Thunderstruck", "MUSIC_VIDEO_TYPE_ATV"),
+        ("9vWNauaZAgg", "Back In Black", "MUSIC_VIDEO_TYPE_ATV"),
+    ]
+    assert [(a.browse_id, a.title, a.artists, a.year) for a in page.albums] == [
+        ("MPREb_ayypnd2M0Yv", "Power Up", ("AC/DC",), 2020),
+        ("MPREb_rockorbust1", "Rock or Bust", ("AC/DC",), None),
+    ]
+    assert [(a.title, a.year) for a in page.singles] == [("Realize", 2020), ("'74 Jailbreak", 1984)]
+    assert [(r.browse_id, r.name) for r in page.related] == [
+        ("UCYtap7ujIPaxTS2iCDoMi3g", "Led Zeppelin"),
+        ("UC8-GQfF2Xod92t8kiUe2ajA", "Twisted Sister"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    [
+        None,
+        "",
+        42,
+        "MPREb_ayypnd2M0Yv",  # prefijo de álbum
+        "UCVm4YdI3hobkwsHTTOMVJK",  # corto
+        "UCVm4YdI3hobkwsHTTOMVJKgX",  # largo
+        "UCVm4YdI3hobkwsHTTOMVJK/",
+        "UCVm4YdI3hobkwsHTTOMVJKg\n",
+        "ucVm4YdI3hobkwsHTTOMVJKg",
+        pytest.param("UC" + "A" * 1_000_000, id="enorme"),
+    ],
+)
+async def test_get_artist_con_browse_id_invalido_no_llega_al_proveedor(browse_id: Any) -> None:
+    client = _FakeClient(artist_result=_ARTIST_PAGE)
+
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_artist(browse_id)
+
+    assert not client.calls
+
+
+@pytest.mark.parametrize(
+    "browse_id",
+    [
+        None,
+        42,
+        "UCVm4YdI3hobkwsHTTOMVJKg",  # prefijo de artista
+        "MPREb_",  # sin cuerpo
+        "MPREb_" + "A" * 33,  # sobre el tope
+        "MPREb_x/y",
+        "mpreb_x",
+        "MPREb_x\n",
+    ],
+)
+async def test_get_album_exige_el_prefijo_y_el_tope(browse_id: Any) -> None:
+    client = _FakeClient(album_result={"title": "x", "tracks": []})
+
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_album(browse_id)
+
+    assert not client.calls
+
+
+async def test_get_artist_descarta_filas_rotas_y_tolera_estantes_ausentes() -> None:
+    pagina = {
+        "name": "AC/DC",
+        "monthlyListeners": 12,  # no es texto
+        "songs": {"results": [{"title": "sin videoId"}, "no es objeto", _ARTIST_PAGE["songs"]["results"][0]]},
+        "albums": {"results": [
+            {"title": "sin id", "year": "2020"},
+            {"title": "id de artista", "browseId": _AC_DC},
+            {"title": "", "browseId": "MPREb_ayypnd2M0Yv"},
+        ]},
+        "singles": "roto",
+        "related": {"results": [
+            {"title": "id de álbum", "browseId": "MPREb_ayypnd2M0Yv"},
+            {"title": "", "browseId": "UCYtap7ujIPaxTS2iCDoMi3g"},
+        ]},
+    }
+
+    page = await YouTubeMusicCatalogProvider(_FakeClient(artist_result=pagina)).get_artist(_AC_DC)
+
+    assert page.monthly_listeners is None
+    assert [t.title for t in page.top_tracks] == ["Thunderstruck"]
+    assert page.albums == () and page.singles == () and page.related == ()
+
+
+@pytest.mark.parametrize("raw", [None, [], "texto", {}, {"name": "  "}, {"name": 7}])
+async def test_get_artist_con_forma_rota_es_upstream_changed(raw: Any) -> None:
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(_FakeClient(artist_result=raw)).get_artist(_AC_DC)
+
+
+async def test_get_artist_acota_filas_y_texto() -> None:
+    fila = dict(_ARTIST_PAGE["albums"]["results"][0])
+    pagina = {
+        "name": "A" * 5_000,
+        "monthlyListeners": "9" * 5_000,
+        "albums": {"results": [dict(fila) for _ in range(5_000)]},
+    }
+
+    page = await YouTubeMusicCatalogProvider(_FakeClient(artist_result=pagina)).get_artist(_AC_DC)
+
+    assert len(page.albums) == 100
+    assert len(page.name) <= 500 and len(page.monthly_listeners or "") <= 500
+
+
+async def test_un_artista_inexistente_es_upstream_unavailable() -> None:
+    """Medido con red real: ytmusicapi 1.12.3 lanza `KeyError` para un id válido inexistente."""
+    cliente = _FakeClient(raises=KeyError("Unable to find 'contents' using path [...]"))
+
+    with pytest.raises(UpstreamUnavailable):
+        await YouTubeMusicCatalogProvider(cliente).get_artist(_AC_DC)

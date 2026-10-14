@@ -16,7 +16,9 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from melora.providers.catalog import (
+    AlbumDetail,
     AlbumRef,
+    ArtistPage,
     CandidateTrack,
     ExternalArtistRef,
     MusicCatalogProvider,
@@ -38,3 +40,9 @@ class LazyCatalogProvider:
 
     async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
         return await self._factory().search_albums(query, limit=limit)
+
+    async def get_artist(self, browse_id: str) -> ArtistPage:
+        return await self._factory().get_artist(browse_id)
+
+    async def get_album(self, browse_id: str) -> AlbumDetail | None:
+        return await self._factory().get_album(browse_id)

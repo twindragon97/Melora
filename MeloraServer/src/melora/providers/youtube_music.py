@@ -39,11 +39,13 @@ import unicodedata
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any, Callable, TypeVar
 
 from melora.providers.catalog import (
     AlbumDetail,
     AlbumRef,
+    ArtistPage,
     ArtistRef,
     CandidateTrack,
     ExternalArtistRef,
@@ -98,8 +100,13 @@ _RATE_LIMIT_PHRASE = re.compile(
     r"\b(?:too many requests|rate[ -]?limit(?:ed|ing)?|quota exceeded)\b"
 )
 
-#: El identificador de álbum de YouTube Music. Ver `get_album`.
-_BROWSE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+#: El identificador de álbum de YouTube Music: `MPREb_` más 11 caracteres. Medido
+#: con ytmusicapi 1.12.3 sobre la búsqueda de álbumes de cinco consultas: todos
+#: de 17 caracteres y todos con ese prefijo. El tope (32 tras el prefijo) deja
+#: holgura sobre lo medido sin dejar entrar una cadena de megabytes. Es también
+#: lo único que M11 le pasa a `get_album` (sale de `search_albums`), así que
+#: exigir el prefijo no rompe al resolvedor.
+_ALBUM_BROWSE_ID_PATTERN = re.compile(r"^MPREb_[A-Za-z0-9_-]{1,32}$")
 
 #: El identificador de artista: `UC` más 22 caracteres. Medido con ytmusicapi
 #: 1.12.3 sobre 14 filas de «AC/DC» (todas de 24 caracteres, alguna con `_` o `-`
@@ -223,16 +230,10 @@ class YouTubeMusicCatalogProvider:
             return _duration_s({"duration_seconds": details.get("lengthSeconds")})
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
-        # Hoy este identificador solo viene de una respuesta del propio
-        # proveedor (`resolver.py`), así que no es alcanzable desde fuera. Se
-        # valida igualmente porque el día que M12 o M13 expongan una ruta que
-        # acepte un `browse_id` del cliente, esto pasaría a ser inyección de
-        # parámetro hacia el upstream, y entonces la validación habría que
-        # recordar añadirla (M11-9).
-        if not _BROWSE_ID_PATTERN.match(browse_id or ""):
-            raise UpstreamChanged(
-                f"browse_id con formato inesperado ({len(browse_id or '')} caracteres)."
-            )
+        # El resolvedor lo saca de `search_albums`; la página externa de álbum
+        # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia
+        # el upstream si no se valida aquí (M11-9). Sin E/S.
+        _require_browse_id(browse_id, _ALBUM_BROWSE_ID_PATTERN)
         raw = await self._call(
             lambda: self._client.get_album(browse_id),
             what="get_album",
@@ -262,6 +263,56 @@ class YouTubeMusicCatalogProvider:
                 artists=album_artists,
                 year=_year(raw.get("year")),
                 tracks=tracks,
+            )
+
+    async def get_artist(self, browse_id: str) -> ArtistPage:
+        """La página de un artista (M7 S20). Sin miniaturas (Q8).
+
+        `browse_id` inválido lanza `UpstreamChanged` **sin llamar** a ytmusicapi.
+
+        **Artista inexistente (medido el 2026-10-14, ytmusicapi 1.12.3, red
+        real):** un `browse_id` de formato válido que no existe
+        (`UC` + 22 caracteres inventados) **lanza `builtins.KeyError`** ("Unable
+        to find 'contents' using path [...]"): YouTube contesta 200 con un
+        cuerpo sin `contents` y la librería no lo distingue de una respuesta
+        rota. No devuelve `None` ni una forma parcial. `_call` lo reclasifica
+        como `UpstreamUnavailable`, de modo que **un inexistente es
+        indistinguible de una caída o de un cambio del upstream**: no hay un
+        «inexistente claro», y S21/S22 solo pueden responder 200 `unavailable`,
+        nunca 404, a menos que se añada otra señal.
+        """
+        _require_browse_id(browse_id, _ARTIST_BROWSE_ID_PATTERN)
+        raw = await self._call(
+            lambda: self._client.get_artist(browse_id),
+            what="get_artist",
+        )
+        with _translation_errors_contained("get_artist"):
+            if not isinstance(raw, dict):
+                raise UpstreamChanged(
+                    f"get_artist devolvió {type(raw).__name__} en vez de un objeto."
+                )
+            name = _text(raw.get("name"))
+            if not name:
+                raise UpstreamChanged("get_artist devolvió una página sin nombre.")
+            # Las filas de álbum de la página de artista llegan con `artists`
+            # vacío (medido: 3 de 3), y los singles sin el campo: el artista de
+            # la página es el crédito, así que se usa de relevo.
+            return ArtistPage(
+                browse_id=browse_id,
+                name=name,
+                monthly_listeners=_text(raw.get("monthlyListeners")),
+                top_tracks=tuple(
+                    candidate
+                    for row in _section_rows(raw, "songs")
+                    if (candidate := _track_from_row(row)) is not None
+                ),
+                albums=_album_refs(_section_rows(raw, "albums"), fallback_artist=name),
+                singles=_album_refs(_section_rows(raw, "singles"), fallback_artist=name),
+                related=tuple(
+                    artist
+                    for row in _section_rows(raw, "related")
+                    if (artist := _related_artist_from_row(row)) is not None
+                ),
             )
 
     async def _call(self, operation: Callable[[], _T], *, what: str) -> _T:
@@ -404,6 +455,42 @@ def _track_from_row(
     )
 
 
+def _require_browse_id(browse_id: Any, pattern: re.Pattern[str]) -> None:
+    """Lanza `UpstreamChanged` si no es una cadena con la forma esperada. Sin E/S."""
+    if not isinstance(browse_id, str) or not pattern.fullmatch(browse_id):
+        length = len(browse_id) if isinstance(browse_id, str) else 0
+        raise UpstreamChanged(f"browse_id con formato inesperado ({length} caracteres).")
+
+
+def _section_rows(raw: dict[str, Any], key: str) -> tuple[dict[str, Any], ...]:
+    """Las filas de `raw[key]["results"]`; vacío si el estante falta o no tiene la forma."""
+    section = raw.get(key)
+    if not isinstance(section, dict):
+        return ()
+    return _rows(section.get("results"), what=f"get_artist.{key}")
+
+
+def _album_refs(
+    rows: tuple[dict[str, Any], ...], *, fallback_artist: str
+) -> tuple[AlbumRef, ...]:
+    refs: list[AlbumRef] = []
+    for row in rows:
+        ref = _album_ref_from_row(row)
+        if ref is None or not _ALBUM_BROWSE_ID_PATTERN.fullmatch(ref.browse_id):
+            continue
+        refs.append(ref if ref.artists else replace(ref, artists=(fallback_artist,)))
+    return tuple(refs)
+
+
+def _related_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
+    """Un artista relacionado: el nombre viene en `title`, no en `artist`."""
+    browse_id = _text(row.get("browseId"))
+    name = _text(row.get("title"))
+    if browse_id is None or not _ARTIST_BROWSE_ID_PATTERN.fullmatch(browse_id) or not name:
+        return None
+    return ExternalArtistRef(browse_id=browse_id, name=name)
+
+
 def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
     browse_id = _text(row.get("browseId"))
     title = _text(row.get("title"))
@@ -437,7 +524,7 @@ def _external_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
     página con un identificador que luego se pasa al upstream.
     """
     browse_id = _text(row.get("browseId"))
-    if browse_id is None or not _ARTIST_BROWSE_ID_PATTERN.match(browse_id):
+    if browse_id is None or not _ARTIST_BROWSE_ID_PATTERN.fullmatch(browse_id):
         return None
     name = _text(row.get("artist"))
     if not name:

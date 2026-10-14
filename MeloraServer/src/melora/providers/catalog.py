@@ -132,6 +132,23 @@ class AlbumDetail:
     tracks: tuple[CandidateTrack, ...] = field(default=())
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistPage:
+    """La página de un artista del proveedor (m7-search §3.1.1), sin artwork (Q8).
+
+    `monthly_listeners` es texto del proveedor (`"36.7M"`), no un número: no se
+    interpreta, solo se muestra (D-52). `None` cuando el proveedor no lo da.
+    """
+
+    browse_id: str
+    name: str
+    monthly_listeners: str | None = None
+    top_tracks: tuple[CandidateTrack, ...] = ()
+    albums: tuple[AlbumRef, ...] = ()
+    singles: tuple[AlbumRef, ...] = ()
+    related: tuple[ExternalArtistRef, ...] = ()
+
+
 class MusicCatalogProvider(Protocol):
     """Lo que el resolvedor necesita de un catálogo externo. Nada más.
 
@@ -189,5 +206,14 @@ class MusicCatalogProvider(Protocol):
 
         `None` aquí sí es una respuesta legítima -- el álbum no existe --, y se
         distingue de un fallo porque un fallo **lanza**.
+        """
+        ...
+
+    async def get_artist(self, browse_id: str) -> ArtistPage:
+        """La página de un artista. Lanza `UpstreamChanged` si el id no es de artista.
+
+        Nunca devuelve `None`: un artista inexistente **lanza** (ytmusicapi
+        1.12.3 lanza `KeyError`, que el adaptador reclasifica como
+        `UpstreamUnavailable`; ver `YouTubeMusicCatalogProvider.get_artist`).
         """
         ...
