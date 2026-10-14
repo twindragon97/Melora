@@ -542,6 +542,32 @@ fichero. Y esa ambigüedad es la que obligó a inventar heurísticas —el umbra
 reprodujo?»; éste responde «¿se **puede** reproducir?». Son las dos mitades de
 la misma pregunta, y la segunda es la que Spotify contesta antes de empezar.
 
+### Residuo medido que esta pieza cerraría (2026-10-14, reauditoría)
+
+Con el umbral de 30 s puesto, el bucle del fichero que se congela **queda
+acotado**: 6 peticiones de ticket en ~30-45 s y para en `error`. Pero queda un
+caso de segundo orden, medido por cálculo sobre el código:
+
+**Una pista truncada por encima del umbral** —que suena, por ejemplo, 35 s de
+verdad y entonces muere— **sí cruza el umbral**, así que repone el contador en
+cada giro y, con repetir-una, gira indefinidamente: ~2 peticiones cada ~40-45 s
+(unas 3 por minuto).
+
+**No lo arreglo y creo que no hay que arreglarlo en el cliente**, por dos
+motivos: cada giro hace sonar **30 s de audio de verdad**, así que es audible y
+el usuario lo corta —no es un bucle silencioso—, y el ritmo es **menor que el de
+una persona cambiando de pista a mano**. Pero es el ejemplo exacto de por qué
+hace falta esta pieza: **el cliente no puede distinguir «pista corta» de «pista
+truncada», y el servidor sí podría saberlo al publicar.**
+
+Hipótesis **no verificada** de la misma auditoría, anotada para no perderla: como
+el umbral se compara contra el valor de `position` que reporta el motor, un
+contenedor con marcas de tiempo corruptas que dijera `position > 30 s` en el
+primer tick resucitaría el bucle rápido. No se ha comprobado contra
+`just_audio`/`media_kit` y exige un fichero concreto en la pool del propio
+usuario, así que es severidad baja — pero es otra cara de lo mismo: **estamos
+confiando en lo que dice el fichero.**
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
@@ -557,7 +583,9 @@ la misma pregunta, y la segunda es la que Spotify contesta antes de empezar.
 - **`melora api` devuelve 1 para todo fallo de preparación** (deuda nº 5 de M1).
   ADR-0010 §3.3.5 pide un código por caso, pero lo dice para una tabla S4/S5 que
   **no existe**. Se decidió definirlo cuando llegue. Dudo porque arreglarlo
-  antes de que exista la tabla es inventarse la tabla.## Lo que NO está en esta lista a propósito
+  antes de que exista la tabla es inventarse la tabla.
+
+## Lo que NO está en esta lista a propósito
 
 - **Encadenar la cola** ya está hecho (M18 revirtió D-125).
 - **Que el Play grande del álbum suene** ya está hecho (M18).
