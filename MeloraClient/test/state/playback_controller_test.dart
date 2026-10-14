@@ -1538,5 +1538,56 @@ void main() {
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, 'chain-track-3');
     });
+
+    // Defecto corregido (owner, 2026-10-14, `look-at-spotify-first.md`): un
+    // fallo con `RepeatMode.one` ignoraba el modo a propósito y avanzaba a
+    // la siguiente pista, que se quedaba repitiéndose sola para siempre
+    // porque `playTrack` conserva `state.repeat`. La decisión es reintentar
+    // la misma pista, acotada por el mismo tope de siempre.
+    test('con RepeatMode.one, un fallo reintenta la misma pista en vez de '
+        'avanzar a la siguiente', () {
+      setUpChainQueue(5, repeat: RepeatMode.one);
+
+      fakeRealAudio.failPlayback(); // 1/3: reintenta chain-track-0
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:asset-chain-0'],
+      );
+
+      fakeRealAudio.failPlayback(); // 2/3: sigue reintentando chain-track-0
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:asset-chain-0', 'play:asset-chain-0'],
+      );
+    });
+
+    // Prueba del tope (condición de entrega del encargo): con repetir-una,
+    // reintentar la misma pista no puede ser un bucle sin fondo. Tres fallos
+    // consecutivos sin sonar agotan el mismo presupuesto que cualquier otro
+    // camino y paran en `error`, sin girar una cuarta vez.
+    test('con RepeatMode.one, tres fallos sin sonar agotan el tope y paran '
+        'en error sin seguir girando', () {
+      setUpChainQueue(5, repeat: RepeatMode.one);
+
+      fakeRealAudio.failPlayback(); // 1/3
+      fakeRealAudio.failPlayback(); // 2/3
+      fakeRealAudio.failPlayback(); // 3/3: tope alcanzado, para en error
+
+      expect(state().playbackState, PlaybackState.error);
+      expect(state().currentTrackId, 'chain-track-0');
+      expect(fakeRealAudio.hasLoadedTrack, isFalse);
+      // Solo dos reintentos llegaron a pedir carga al motor: el tercer fallo
+      // ya no reintenta, para en `error` directamente.
+      expect(
+        fakeRealAudio.calls.where((String call) => call.startsWith('play:')),
+        <String>['play:asset-chain-0', 'play:asset-chain-0'],
+      );
+    });
   });
 }
