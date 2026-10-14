@@ -593,6 +593,41 @@ Queda anotado porque es justo la forma de defecto que costó cinco arreglos hoy
 próxima persona que lo lea sepa que **esta vez se comprobó** y la recuperación
 existe, en vez de volver a deducirlo.
 
+### Dos residuos que ningún indicador de hoy cubre (2026-10-14, revisión)
+
+Los dos son **sospechas de severidad baja**, ninguno es un bucle, y los dos son
+la misma pregunta de fondo del bloque 3: *nadie tiene autoridad para decir que
+algo no está sonando.*
+
+**1. La posición que repta en todos los ticks nunca se declara estancada.** El
+vigía decide con `stalled = position <= _lastKnownPosition`, así que una
+posición que avanza un instante en **cada** tick no entra nunca en la rama de
+estancamiento: ni la cota de recargas ni `_retriedThisStall` llegan a mirarse.
+El usuario ve «reproduciendo» con el reloj casi clavado y **silencio, para
+siempre, sin que nadie avise**. Coste en peticiones: **cero** (no recarga). Es
+el caso que ninguno de los indicadores puestos hoy cubre, y por eso está aquí y
+no arreglado con un sexto indicador.
+
+**2. El umbral de 30 s se compara contra la posición absoluta, no contra lo
+escuchado.** Tras un `seek` al minuto 4, el primer tick con cualquier avance
+deja la señal de progreso en verdadero sin que haya sonado nada. Efecto: ese
+fallo no gasta presupuesto del tope, así que la secuencia de reintentos se
+**alarga** — no se vuelve infinita, porque cada reintento pasa por el `play()`
+público, que repone la señal. **Es casi seguro el mismo residuo que el bloque
+16 ya va a cerrar** con la cuenta de tiempo escuchado; si al implementarlo se
+confirma, no hace falta nada aparte.
+
+**Y una tercera cosa, de redacción y no de código:** la cota de recargas es «desde
+el último `play()` público», no «por generación» como dice su nombre, y las dos
+difieren justo en los caminos que continúan una reproducción real sin pasar por
+ese `play()` —reanudar y el giro de repetir-una—. El comportamiento está
+analizado arriba y se autocura; lo que conviene es **que el nombre no mienta**.
+Una opción barata es reponer la cota en el giro de repetir-una, que sí es una
+pista empezando de nuevo tras un final legítimo. **Lo que no hay que hacer** es
+atarla a la señal de progreso ni a la posición absoluta: como el umbral se
+compara en absoluto, cada recarga volvería a superarlo y la cota quedaría otra
+vez inalcanzable — o sea, el defecto de esta mañana reinventado.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
