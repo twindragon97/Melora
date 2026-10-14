@@ -68,6 +68,7 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
@@ -75,7 +76,15 @@ from melora.interfaces.http.routes.server import build_server_router
 from melora.matching.service import ResolutionService
 from melora.providers.catalog import MusicCatalogProvider
 from melora.matching.target_source import MatchTargetSource
-from melora.platform.config import load_acquisition_settings, load_matching_settings
+from functools import cache
+
+from melora.interfaces.http.external_search import ExternalSearchService
+from melora.platform.config import (
+    load_acquisition_settings,
+    load_external_search_settings,
+    load_matching_settings,
+)
+from melora.providers.lazy import LazyCatalogProvider
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
@@ -364,9 +373,13 @@ def create_app(
     resolution_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE
     )
+    # Una sola instancia del proveedor para identificar y para buscar: la
+    # memoización la comparte (un solo cliente, un solo pool de hilos y un solo
+    # cierre, el de `resolution_service`).
+    shared_provider_factory = cache(catalog_provider_factory or build_catalog_provider)
     resolution_service = ResolutionService(
         engine=app_engine,
-        provider_factory=catalog_provider_factory or build_catalog_provider,
+        provider_factory=shared_provider_factory,
         target_source=MatchTargetSource(app_engine),
         settings=load_matching_settings(),
     )
@@ -406,6 +419,14 @@ def create_app(
     )
     app.include_router(
         build_matching_router(resolution_service, resolution_rate_limiter)
+    )
+    # M7 S14. Una sola instancia por proceso: el limitador por usuario vive en
+    # `ExternalSearchService`, y dos instancias darían a cada usuario el doble.
+    external_search_service = ExternalSearchService(
+        LazyCatalogProvider(shared_provider_factory), load_external_search_settings()
+    )
+    app.include_router(
+        build_search_router(app_engine, permission_store, external_search_service)
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))

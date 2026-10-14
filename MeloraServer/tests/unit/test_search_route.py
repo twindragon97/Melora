@@ -1,0 +1,288 @@
+"""`routes/search.py` (M7 S14), sin base ni red.
+
+Se sustituyen las tres búsquedas locales, el cargador de metadatos y el servicio
+externo por dobles: lo que se comprueba es la **composición HTTP** -- validación
+de `q` y `type`, qué se llama con cada chip, la forma del cuerpo, que un fallo
+externo no cambia el 200 y que `q` no se escribe en los registros. Las consultas
+SQL contra PostgreSQL real son la integración (T2).
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import date
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.catalog.availability import PlayableAsset, TrackAvailability
+from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.external_search import (
+    ExternalSearchResult,
+    ExternalStatus,
+    SearchType,
+)
+from melora.interfaces.http.external_track_filter import ExternalTrackRow
+from melora.interfaces.http.local_catalog_search import LocalAlbumHit, LocalArtistHit
+from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
+from melora.interfaces.http.local_track_search import LocalTrackHit
+from melora.interfaces.http.routes import search as search_module
+from melora.interfaces.http.routes.search import build_search_router
+from melora.interfaces.http.track_row import RowAvailability
+from melora.providers.catalog import AlbumRef, ExternalArtistRef
+
+_USER_ID = uuid.uuid4()
+_SESSION = AuthenticatedSession(
+    user_id=_USER_ID, session_id=uuid.uuid4(), role="listener", remember_device=False
+)
+_TRACK_ID = uuid.uuid4()
+_SECRET_QUERY = "consulta-que-no-debe-salir-en-logs"
+
+
+class _FakeEngine:
+    @asynccontextmanager
+    async def connect(self):  # type: ignore[no-untyped-def]
+        yield object()
+
+
+class _FakePermissionStore:
+    async def load(self, user_id: UUID, role: object) -> EffectivePermissions:
+        return EffectivePermissions(
+            permissions=frozenset({Permission.DOWNLOADS_REQUEST, Permission.PLAYBACK_USE}),
+            version=1,
+        )
+
+
+@dataclass
+class _FakeExternalSearch:
+    result: ExternalSearchResult = field(
+        default_factory=lambda: ExternalSearchResult(status=ExternalStatus.OK)
+    )
+    calls: list[SearchType] = field(default_factory=list)
+
+    async def search(
+        self, connection: object, *, user_id: UUID, query: str, search_type: SearchType
+    ) -> ExternalSearchResult:
+        self.calls.append(search_type)
+        return self.result
+
+
+@dataclass
+class _Calls:
+    tracks: list[str] = field(default_factory=list)
+    artists: list[str] = field(default_factory=list)
+    albums: list[str] = field(default_factory=list)
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
+    recorded = _Calls()
+    asset = PlayableAsset(asset_id=uuid.uuid4(), duration_ms_measured=180_000)
+
+    async def fake_tracks(connection: object, *, user_id: UUID, query: str, limit: int):  # type: ignore[no-untyped-def]
+        recorded.tracks.append(query)
+        return [
+            LocalTrackHit(
+                track_id=_TRACK_ID,
+                similarity=0.9,
+                availability=RowAvailability.AVAILABLE,
+                audio=asset,
+            )
+        ]
+
+    async def fake_artists(connection: object, *, query: str, limit: int):  # type: ignore[no-untyped-def]
+        recorded.artists.append(query)
+        return [LocalArtistHit(id=uuid.uuid4(), name="AC/DC", disambiguation=None, similarity=0.8)]
+
+    async def fake_albums(connection: object, *, query: str, limit: int):  # type: ignore[no-untyped-def]
+        recorded.albums.append(query)
+        return [
+            LocalAlbumHit(
+                id=uuid.uuid4(),
+                title="Back in Black",
+                primary_artist_id=uuid.uuid4(),
+                primary_artist_name="AC/DC",
+                release_date=date(1980, 7, 25),
+                release_type="album",
+                edition="standard",
+                total_tracks=10,
+                similarity=0.7,
+            )
+        ]
+
+    async def fake_metadata(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {
+            _TRACK_ID: LocalTrackMetadata(
+                track_id=_TRACK_ID,
+                title="Thunderstruck",
+                duration_ms=292_000,
+                variant={
+                    "version_type": "original",
+                    "explicitness": "unknown",
+                    "version_label": "",
+                    "remaster_year": None,
+                    "is_official_audio": True,
+                },
+                variant_key="vk",
+                album_id=uuid.uuid4(),
+                album_title="The Razors Edge",
+                artists=(
+                    {"artist_id": str(uuid.uuid4()), "name": "AC/DC", "role": "primary", "position": 0},
+                ),
+                shared_availability=TrackAvailability.AVAILABLE,
+            )
+        }
+
+    monkeypatch.setattr(search_module, "search_local_tracks", fake_tracks)
+    monkeypatch.setattr(search_module, "search_local_artists", fake_artists)
+    monkeypatch.setattr(search_module, "search_local_albums", fake_albums)
+    monkeypatch.setattr(search_module, "load_local_track_metadata", fake_metadata)
+    return recorded
+
+
+def _client(external: _FakeExternalSearch) -> httpx.AsyncClient:
+    app = FastAPI()
+    app.include_router(
+        build_search_router(_FakeEngine(), _FakePermissionStore(), external)  # type: ignore[arg-type]
+    )
+    app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"q": ""},
+        {"q": "   "},
+        {"q": "a" * 201},
+        {"q": "ok", "type": "podcasts"},
+    ],
+)
+async def test_parametros_invalidos_son_422_y_no_buscan_nada(
+    calls: _Calls, params: dict[str, str]
+) -> None:
+    external = _FakeExternalSearch()
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params=params)
+
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert calls.tracks == calls.artists == calls.albums == []
+    assert external.calls == []
+
+
+async def test_q_de_exactamente_200_tras_recortar_es_valida(calls: _Calls) -> None:
+    async with _client(_FakeExternalSearch()) as client:
+        response = await client.get("/api/v1/search", params={"q": "  " + "a" * 200 + "  "})
+
+    assert response.status_code == 200
+    assert response.json()["query"] == "a" * 200
+    assert calls.tracks == ["a" * 200]
+
+
+async def test_type_all_por_defecto_forma_del_cuerpo_y_top_result_null(calls: _Calls) -> None:
+    external = _FakeExternalSearch(
+        result=ExternalSearchResult(
+            status=ExternalStatus.OK,
+            tracks=(
+                ExternalTrackRow(
+                    video_id="abc",
+                    title="T",
+                    artists=("X",),
+                    album_title=None,
+                    duration_ms=None,
+                    explicit=False,
+                ),
+            ),
+            artists=(ExternalArtistRef(browse_id="UC1", name="Y"),),
+            albums=(AlbumRef(browse_id="MPREb_1", title="Z", artists=("W",), year=None),),
+        )
+    )
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": " thunderstruck "})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["query"] == "thunderstruck"
+    assert body["type"] == "all"
+    assert body["top_result"] is None
+    assert body["external"] == {"status": "ok"}
+    row = body["tracks"]["on_your_server"][0]
+    assert row["track_id"] == str(_TRACK_ID)
+    assert row["track"]["id"] == str(_TRACK_ID)
+    assert row["track"]["album"]["title"] == "The Razors Edge"
+    assert row["availability"] == "available"
+    assert row["audio"]["duration_ms"] == 180_000
+    assert row["item_id"] != str(_TRACK_ID)
+    assert body["tracks"]["not_on_your_server_yet"][0]["video_id"] == "abc"
+    assert "track_id" not in body["tracks"]["not_on_your_server_yet"][0]
+    assert body["artists"]["on_your_server"][0]["name"] == "AC/DC"
+    assert body["artists"]["not_on_your_server_yet"] == [{"browse_id": "UC1", "name": "Y"}]
+    assert body["albums"]["on_your_server"][0]["release_date"] == "1980-07-25"
+    assert body["albums"]["not_on_your_server_yet"][0]["browse_id"] == "MPREb_1"
+    assert external.calls == [SearchType.ALL]
+
+
+@pytest.mark.parametrize(
+    ("search_type", "expected_block"),
+    [("songs", "tracks"), ("artists", "artists"), ("albums", "albums")],
+)
+async def test_con_chip_solo_se_consulta_y_devuelve_el_tipo_pedido(
+    calls: _Calls, search_type: str, expected_block: str
+) -> None:
+    external = _FakeExternalSearch()
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": "ac", "type": search_type})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["type"] == search_type
+    assert body["top_result"] is None
+    for block in ("tracks", "artists", "albums"):
+        if block == expected_block:
+            assert body[block]["on_your_server"] != []
+        else:
+            assert body[block] == {"on_your_server": [], "not_on_your_server_yet": []}
+    assert (len(calls.tracks), len(calls.artists), len(calls.albums)) == tuple(
+        1 if block == expected_block else 0 for block in ("tracks", "artists", "albums")
+    )
+    assert external.calls == [SearchType(search_type)]
+
+
+@pytest.mark.parametrize("status", [ExternalStatus.UNAVAILABLE, ExternalStatus.RATE_LIMITED])
+async def test_fallo_externo_es_200_con_lo_local_y_el_estado(
+    calls: _Calls, status: ExternalStatus
+) -> None:
+    async with _client(_FakeExternalSearch(ExternalSearchResult(status=status))) as client:
+        response = await client.get("/api/v1/search", params={"q": "ac"})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["external"] == {"status": status.value}
+    assert len(body["tracks"]["on_your_server"]) == 1
+    assert body["tracks"]["not_on_your_server_yet"] == []
+    assert body["artists"]["not_on_your_server_yet"] == []
+    assert body["albums"]["not_on_your_server_yet"] == []
+
+
+async def test_la_consulta_no_se_escribe_en_los_registros(
+    calls: _Calls, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with _client(_FakeExternalSearch()) as client:
+        await client.get("/api/v1/search", params={"q": _SECRET_QUERY})
+        await client.get("/api/v1/search", params={"q": ""})
+
+    melora_logs = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("melora"))
+    assert _SECRET_QUERY not in melora_logs

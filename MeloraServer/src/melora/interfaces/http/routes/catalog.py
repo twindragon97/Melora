@@ -61,11 +61,12 @@ from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
     RowAvailabilityInputs,
-    audio_reference,
     available_actions,
     derive_row_availability,
     download_summary,
     own_job_phase,
+    track_list_item_body,
+    track_object_body,
 )
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -184,13 +185,10 @@ def _artist_detail_body(detail: ArtistDetail) -> dict[str, object]:
 
 
 def _track_object_body(track: AlbumTrack, album: AlbumDetail) -> dict[str, object]:
-    """El recurso `track` compartido de ADR-0011 §8, idéntico para cualquier
-    usuario que lo pida -- nada de este cuerpo depende del solicitante.
-    """
-    return {
-        "id": str(track.id),
-        "title": track.title,
-        "artists": [
+    return track_object_body(
+        track_id=track.id,
+        title=track.title,
+        artists=[
             {
                 "artist_id": str(artist.artist_id),
                 "name": artist.name,
@@ -199,25 +197,19 @@ def _track_object_body(track: AlbumTrack, album: AlbumDetail) -> dict[str, objec
             }
             for artist in track.artists
         ],
-        "album": {
-            "album_id": str(album.id),
-            "title": album.title,
-            "artwork": None,
-        },
-        "duration_ms": track.duration_ms,
-        # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
-        "isrc": None,
-        "variant": {
+        album_id=album.id,
+        album_title=album.title,
+        duration_ms=track.duration_ms,
+        variant={
             "version_type": track.variant.version_type,
             "explicitness": track.variant.explicitness,
             "version_label": track.variant.version_label,
             "remaster_year": track.variant.remaster_year,
             "is_official_audio": track.variant.is_official_audio,
         },
-        "variant_key": track.variant_key,
-        "availability": track.availability.value,
-        "artwork": None,
-    }
+        variant_key=track.variant_key,
+        shared_availability=track.availability,
+    )
 
 
 class _BuiltRow(NamedTuple):
@@ -270,7 +262,7 @@ def _track_list_item_body(
     actions = available_actions(
         row_availability, permissions=permissions, served_actions=SERVED_ACTIONS
     )
-    body: dict[str, object] = {
+    body = track_list_item_body(
         # ADR-0011 §10.1 dice literalmente "posición estable, **no el
         # track_id**", y se respeta al pie de la letra aunque en un álbum el
         # id de la pista serviría: `album_track` no tiene clave sustituta y
@@ -284,20 +276,13 @@ def _track_list_item_body(
         # milestones y se rompería en silencio el día que apareciera la
         # primera playlist con un duplicado. La posición dentro del álbum es
         # estable, es la identidad de la fila, y no es el id de nada más.
-        "item_id": f"{track.disc_no}-{track.track_no}",
-        "position": position,
-        "track": _track_object_body(track, album),
-        # Sin biblioteca privada en M6 (D-03, m6-catalog.md §4): nada está
-        # en ella todavía, para nadie.
-        "user_state": {"is_liked": False, "in_library": False, "added_at": None},
-        "availability": row_availability.value,
-        "audio": audio_reference(track.playable_asset),
-        "playback_state": "idle",
-        "download_progress": None,
-        "pick_ref": None,
-        "failure": None,
-        "available_actions": list(actions),
-    }
+        item_id=f"{track.disc_no}-{track.track_no}",
+        position=position,
+        track=_track_object_body(track, album),
+        row_availability=row_availability,
+        playable_asset=track.playable_asset,
+        actions=actions,
+    )
     return _BuiltRow(body=body, availability=row_availability)
 
 

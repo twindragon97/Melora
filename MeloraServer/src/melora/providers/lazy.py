@@ -1,0 +1,40 @@
+"""Proveedor de búsqueda que se construye en la primera llamada (M7 S14).
+
+`create_app()` no puede construir el proveedor real al arrancar: `ytmusicapi` vive
+en la imagen y no en el host de la batería, y arrancar el proceso `api` no debe
+depender de un proveedor externo (mismo motivo que
+`ResolutionService._catalog_provider`). `ExternalSearchService` pide una
+instancia, no una fábrica, así que se le da esta, que solo delega.
+
+Solo expone lo que la búsqueda usa. El cierre del proveedor lo hace quien lo
+comparte (`ResolutionService.aclose`): `create_app` pasa a los dos la misma
+fábrica memoizada, de modo que hay una sola instancia y un solo cierre.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from melora.providers.catalog import (
+    AlbumRef,
+    CandidateTrack,
+    ExternalArtistRef,
+    MusicCatalogProvider,
+    SearchKind,
+)
+
+
+class LazyCatalogProvider:
+    def __init__(self, factory: Callable[[], MusicCatalogProvider]) -> None:
+        self._factory = factory
+
+    async def search_tracks(
+        self, query: str, *, limit: int, kind: SearchKind = SearchKind.SONGS
+    ) -> tuple[CandidateTrack, ...]:
+        return await self._factory().search_tracks(query, limit=limit, kind=kind)
+
+    async def search_artists(self, query: str, *, limit: int) -> tuple[ExternalArtistRef, ...]:
+        return await self._factory().search_artists(query, limit=limit)
+
+    async def search_albums(self, query: str, *, limit: int) -> tuple[AlbumRef, ...]:
+        return await self._factory().search_albums(query, limit=limit)

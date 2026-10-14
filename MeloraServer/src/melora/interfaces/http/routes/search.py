@@ -1,0 +1,306 @@
+"""`GET /api/v1/search` (M7 S14, `m7-search.md` §3.1).
+
+Compone tres piezas ya hechas y no decide nada propio: la búsqueda local de
+pistas (S11), la de artistas y álbumes (S12) y la externa (S13). Solo exige
+sesión (`requires_session_only`): ninguna permission de ADR-0006 cubre buscar.
+
+**`type`.** Con un chip solo se consulta el tipo pedido, tampoco en local: una
+consulta que no se va a pintar no se paga. Los demás bloques viajan vacíos.
+
+**`q`.** Se recorta y debe quedar entre 1 y 200 caracteres; fuera de rango es 422.
+El tope es de esta frontera (§4.3): S11/S12 solo normalizan.
+
+**Fallo externo.** Nunca cambia el código: S13 ya lo devuelve como `status`, y la
+respuesta es 200 con lo local.
+
+**Privacidad.** Ningún registro lleva `q`, ni siquiera en los errores.
+
+**Una conexión.** Local y externa comparten la misma conexión, en serie: S13
+la usa para cruzar los resultados del proveedor con el catálogo.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, Role
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_session_only
+from melora.interfaces.http.external_search import (
+    ExternalSearchResult,
+    ExternalSearchService,
+    SearchType,
+)
+from melora.interfaces.http.local_catalog_search import (
+    LocalAlbumHit,
+    LocalArtistHit,
+    search_local_albums,
+    search_local_artists,
+)
+from melora.interfaces.http.local_track_metadata import (
+    LocalTrackMetadata,
+    load_local_track_metadata,
+)
+from melora.interfaces.http.local_track_search import (
+    MAX_LOCAL_TRACK_LIMIT,
+    LocalTrackHit,
+    search_local_tracks,
+)
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.track_row import (
+    SERVED_ACTIONS,
+    available_actions,
+    track_list_item_body,
+    track_object_body,
+)
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+MAX_QUERY_LENGTH = 200
+# Con `type=all` hay tres bloques en pantalla a la vez; con un chip, uno solo y
+# con espacio para más.
+LOCAL_RESULTS_WITH_ALL = 10
+LOCAL_RESULTS_WITH_CHIP = MAX_LOCAL_TRACK_LIMIT
+
+_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+
+
+def _request_id(request: Request) -> str | None:
+    return getattr(request.state, "request_id", None)
+
+
+def _invalid_query_response(request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Solicitud no válida",
+        code="validation_error",
+        detail=f"El parámetro q debe tener entre 1 y {MAX_QUERY_LENGTH} caracteres.",
+        request_id=request_id,
+    )
+
+
+def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo completar la operación: la base de datos no está disponible.",
+        request_id=request_id,
+        retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
+def _local_artist_body(artist: LocalArtistHit) -> dict[str, object]:
+    return {
+        "id": str(artist.id),
+        "name": artist.name,
+        "disambiguation": artist.disambiguation,
+        "artwork": None,
+    }
+
+
+def _local_album_body(album: LocalAlbumHit) -> dict[str, object]:
+    return {
+        "id": str(album.id),
+        "title": album.title,
+        "release_date": album.release_date.isoformat() if album.release_date else None,
+        "release_type": album.release_type,
+        "edition": album.edition,
+        "total_tracks": album.total_tracks,
+        "artwork": None,
+        # Añadidos sobre la forma de lista de M6 (§3.1 permite añadir): sin el
+        # artista, dos álbumes homónimos son indistinguibles en una búsqueda.
+        "primary_artist_id": str(album.primary_artist_id),
+        "primary_artist_name": album.primary_artist_name,
+    }
+
+
+def _local_track_rows(
+    hits: list[LocalTrackHit],
+    metadata: dict[UUID, LocalTrackMetadata],
+    permissions: frozenset[Permission],
+) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for hit in hits:
+        track = metadata.get(hit.track_id)
+        if track is None:
+            continue
+        position = len(rows) + 1
+        row = track_list_item_body(
+            # No es el `track_id`: ADR-0011 §10.1 (ver `routes/catalog.py`).
+            item_id=f"search-{position}",
+            position=position,
+            track=track_object_body(
+                track_id=track.track_id,
+                title=track.title,
+                artists=track.artists,
+                album_id=track.album_id,
+                album_title=track.album_title,
+                duration_ms=track.duration_ms,
+                variant=track.variant,
+                variant_key=track.variant_key,
+                shared_availability=track.shared_availability,
+            ),
+            row_availability=hit.availability,
+            playable_asset=hit.audio,
+            actions=available_actions(
+                hit.availability, permissions=permissions, served_actions=SERVED_ACTIONS
+            ),
+        )
+        # §3.1: «con `track_id`».
+        row["track_id"] = str(track.track_id)
+        rows.append(row)
+    return rows
+
+
+def _external_bodies(result: ExternalSearchResult) -> dict[str, list[dict[str, object]]]:
+    return {
+        "tracks": [
+            {
+                "video_id": track.video_id,
+                "title": track.title,
+                "artists": list(track.artists),
+                "album_title": track.album_title,
+                "duration_ms": track.duration_ms,
+                "explicit": track.explicit,
+            }
+            for track in result.tracks
+        ],
+        "artists": [
+            {"browse_id": artist.browse_id, "name": artist.name} for artist in result.artists
+        ],
+        "albums": [
+            {
+                "browse_id": album.browse_id,
+                "title": album.title,
+                "artists": list(album.artists),
+                "year": album.year,
+            }
+            for album in result.albums
+        ],
+    }
+
+
+async def _search_local(
+    connection: AsyncConnection,
+    *,
+    session: AuthenticatedSession,
+    query: str,
+    search_type: SearchType,
+    limit: int,
+) -> tuple[list[LocalTrackHit], list[LocalArtistHit], list[LocalAlbumHit]]:
+    wants_all = search_type is SearchType.ALL
+    tracks = (
+        await search_local_tracks(connection, user_id=session.user_id, query=query, limit=limit)
+        if wants_all or search_type is SearchType.SONGS
+        else []
+    )
+    artists = (
+        await search_local_artists(connection, query=query, limit=limit)
+        if wants_all or search_type is SearchType.ARTISTS
+        else []
+    )
+    albums = (
+        await search_local_albums(connection, query=query, limit=limit)
+        if wants_all or search_type is SearchType.ALBUMS
+        else []
+    )
+    return tracks, artists, albums
+
+
+def build_search_router(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    external_search: ExternalSearchService,
+) -> APIRouter:
+    """`external_search` es **una sola instancia por proceso**: el limitador vive en ella."""
+    router = APIRouter()
+
+    @router.get("/api/v1/search", include_in_schema=False, **requires_session_only())
+    async def search(
+        request: Request,
+        q: Annotated[str, Query()],
+        search_type: Annotated[SearchType, Query(alias="type")] = SearchType.ALL,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        query = q.strip()
+        if not 1 <= len(query) <= MAX_QUERY_LENGTH:
+            return _invalid_query_response(request_id)
+
+        limit = LOCAL_RESULTS_WITH_ALL if search_type is SearchType.ALL else LOCAL_RESULTS_WITH_CHIP
+        try:
+            async with engine.connect() as connection:
+                track_hits, artist_hits, album_hits = await _search_local(
+                    connection, session=session, query=query, search_type=search_type, limit=limit
+                )
+                track_metadata = await load_local_track_metadata(
+                    connection, [hit.track_id for hit in track_hits]
+                )
+                external = await external_search.search(
+                    connection, user_id=session.user_id, query=query, search_type=search_type
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("search: base de datos no disponible (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
+        permissions: frozenset[Permission] = frozenset()
+        if track_metadata:
+            try:
+                effective = await permission_store.load(session.user_id, Role(session.role))
+            except UnknownUserError:
+                logger.warning("search: la cuenta ya no existe (request_id=%s)", request_id)
+                return problem_response(
+                    status_code=401,
+                    title="No autenticado",
+                    code="auth.session_revoked",
+                    detail="La sesión ha terminado.",
+                    request_id=request_id,
+                )
+            except DatabaseUnavailableError:
+                logger.error(
+                    "search: base de datos no disponible al leer permisos (request_id=%s)",
+                    request_id,
+                )
+                return _database_unavailable_response(request_id)
+            permissions = effective.permissions
+
+        external_bodies = _external_bodies(external)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "query": query,
+                "type": search_type.value,
+                # D-159: el prototipo no tiene destacado; el campo se conserva.
+                "top_result": None,
+                "tracks": {
+                    "on_your_server": _local_track_rows(track_hits, track_metadata, permissions),
+                    "not_on_your_server_yet": external_bodies["tracks"],
+                },
+                "artists": {
+                    "on_your_server": [_local_artist_body(a) for a in artist_hits],
+                    "not_on_your_server_yet": external_bodies["artists"],
+                },
+                "albums": {
+                    "on_your_server": [_local_album_body(a) for a in album_hits],
+                    "not_on_your_server_yet": external_bodies["albums"],
+                },
+                "external": {"status": external.status.value},
+            },
+        )
+
+    return router
+

@@ -30,7 +30,9 @@ def configure_logging(level: str = "INFO") -> None:
     root.addHandler(handler)
 
 
-_TICKET_QUERY_PARAMETER = re.compile(r"([?&]ticket=)[^&\s\"]*")
+# `q` es el texto que el usuario busca (M7 S14): privado, y Uvicorn lo registra
+# en la línea de petición igual que el ticket. Se tapa con el mismo filtro.
+_TICKET_QUERY_PARAMETER = re.compile(r"([?&](?:ticket|q)=)[^&\s\"]*")
 _REDACTED = "<redactado>"
 
 

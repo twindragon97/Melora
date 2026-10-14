@@ -309,6 +309,67 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
     }
 
 
+def track_object_body(
+    *,
+    track_id: object,
+    title: str,
+    artists: Sequence[Mapping[str, object]],
+    album_id: object,
+    album_title: str,
+    duration_ms: int,
+    variant: Mapping[str, object],
+    variant_key: str,
+    shared_availability: TrackAvailability,
+) -> dict[str, object]:
+    """El recurso `track` compartido de ADR-0011 §8, idéntico para cualquier
+    usuario que lo pida -- nada de este cuerpo depende del solicitante.
+
+    Lo comparten el catálogo (`routes/catalog.py`) y la búsqueda
+    (`routes/search.py`): dos rutas que construyeran el literal por su cuenta
+    acabarían devolviendo dos formas de la misma pista.
+    """
+    return {
+        "id": str(track_id),
+        "title": title,
+        "artists": [dict(artist) for artist in artists],
+        "album": {"album_id": str(album_id), "title": album_title, "artwork": None},
+        "duration_ms": duration_ms,
+        # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
+        "isrc": None,
+        "variant": dict(variant),
+        "variant_key": variant_key,
+        "availability": shared_availability.value,
+        "artwork": None,
+    }
+
+
+def track_list_item_body(
+    *,
+    item_id: str,
+    position: int,
+    track: dict[str, object],
+    row_availability: RowAvailability,
+    playable_asset: PlayableAsset | None,
+    actions: Sequence[str],
+) -> dict[str, object]:
+    """La fila `TrackListItem` (ADR-0011 §10.1), común a álbum y búsqueda."""
+    return {
+        "item_id": item_id,
+        "position": position,
+        "track": track,
+        # Sin biblioteca privada en M6 (D-03, m6-catalog.md §4): nada está
+        # en ella todavía, para nadie.
+        "user_state": {"is_liked": False, "in_library": False, "added_at": None},
+        "availability": row_availability.value,
+        "audio": audio_reference(playable_asset),
+        "playback_state": "idle",
+        "download_progress": None,
+        "pick_ref": None,
+        "failure": None,
+        "available_actions": list(actions),
+    }
+
+
 def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:
     """`TrackListDownloadSummary` de ADR-0011 §10.5, sobre la lista entera.
 

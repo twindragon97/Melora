@@ -55,3 +55,13 @@ def test_un_registro_que_no_tiene_la_forma_de_acceso_pasa_sin_romper() -> None:
     record = logging.LogRecord("x", logging.INFO, __file__, 1, "hola", None, None)
 
     assert MediaTicketRedactionFilter().filter(record) is True
+
+
+def test_la_consulta_de_busqueda_se_tapa_en_el_log_de_acceso() -> None:
+    record = _access_record("/api/v1/search?q=mi%20canci%C3%B3n%20secreta&type=songs")
+
+    MediaTicketRedactionFilter().filter(record)
+
+    message = record.getMessage()
+    assert "secreta" not in message
+    assert "q=<redactado>&type=songs" in message
