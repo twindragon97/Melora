@@ -249,16 +249,76 @@ GET /api/v1/search?q=<texto>&type=all|songs|artists|albums
   `album_title` (puede ser `null`), `duration_ms` (puede ser `null`: D-112),
   `explicit`. **Sin `track_id`**, también cuando la pista ya existe sin audio
   (ADR-0020 §3.3). Su acción es Download (C6).
-- **Artista y álbum externos:** el identificador del proveedor (`browse_id`) y
-  el texto; **qué pasa al tocarlos no está decidido** (§4.1, hueco 1).
-- `top_result`: `null` hasta que se decida la regla (§4.1, hueco 2). Cuando la
-  haya, será `{ "kind": "track"|"artist"|"album", "item": <una de las filas> }`.
+- **Artista externo:** `browse_id`, `name`. **Álbum externo:** `browse_id`,
+  `title`, `artists` (lista de nombres), `year` (puede ser `null`). Tocarlos
+  abre su página externa (D-155), con los contratos de §3.1.1.
+- `top_result`: `{ "kind": "track"|"artist"|"album", "item": <una de las
+  filas> }` o `null` si no hay ningún resultado (D-156). **Regla:**
+  `similarity()` de trigramas entre el texto escrito y el nombre del candidato
+  (título de pista, nombre de artista, título de álbum), con **la misma
+  normalización única** de S11 (§4.3 punto 7), calculada igual para candidatos
+  **locales y externos** —el orden del proveedor y la similitud de Postgres no
+  están en la misma escala; esto sí—. Desempate: local antes que externo;
+  luego artista, álbum, pista; luego el orden dentro de su bloque. Con `type`
+  distinto de `all`, `top_result` es `null`.
 - `external.status`: `ok`, `unavailable` (proveedor caído o con forma rota) o
   `rate_limited` (límite del proveedor o del usuario). Con algo distinto de
   `ok`, los bloques `not_on_your_server_yet` vienen vacíos y la respuesta sigue
   siendo **200** con lo local (§4.4).
 - **Todo texto del proveedor es texto plano** para el cliente, nunca HTML ni
   Markdown (ADR-0020 §1.1).
+
+#### 3.1.1 Páginas externas de artista y álbum (D-155)
+
+```
+GET /api/v1/external/artists/{browse_id}
+GET /api/v1/external/albums/{browse_id}
+```
+
+- **`browse_id` es una entrada no confiable** que el servidor pasa al
+  proveedor: frontera nueva. Se valida **en la ruta y en el método del
+  proveedor** (como `video_id` en ADR-0020): solo `[A-Za-z0-9_-]`, longitud
+  acotada (S-pieza fija el tope con el formato medido: artistas `UC…`,
+  álbumes `MPREb_…`), y el prefijo esperado para cada ruta. Fuera de formato:
+  422 **sin llamar al proveedor**.
+- **Mismo limitador por usuario** que la búsqueda externa y mismo cupo del
+  proveedor (ADR-0020 §6.1); con el límite lleno, `rate_limited`.
+- **Solo lectura**: no escriben nada en el catálogo ni en la auditoría.
+- **Todo texto del proveedor es texto plano.** Sin artwork (Q8).
+- Proveedor caído, forma rota o `browse_id` inexistente: **200** con
+  `external.status` = `unavailable` y el cuerpo vacío, salvo inexistente
+  claro del proveedor, que es **404**. La S-pieza mide cuál de los dos da
+  ytmusicapi y lo deja escrito.
+
+```json
+{
+  "artist": { "browse_id": "UC…", "name": "AC/DC",
+              "monthly_listeners": "…" /* texto o null, D-52 */ },
+  "top_tracks": [ /* fila de pista del catálogo, o fila externa de pista */ ],
+  "albums":  [ /* álbum externo */ ],
+  "singles": [ /* álbum externo */ ],
+  "related": [ /* artista externo */ ],
+  "external": { "status": "ok" }
+}
+```
+
+```json
+{
+  "album":  { "browse_id": "MPREb_…", "title": "…", "artists": ["…"],
+              "year": "1980" /* o null */ },
+  "tracks": [ /* fila de pista del catálogo, o fila externa de pista */ ],
+  "external": { "status": "ok" }
+}
+```
+
+- **Cada pista** de `top_tracks` y `tracks` sale **una vez**: si su
+  `video_id` ya es de una pista del servidor con identidad confirmada
+  (`track_recording.video_id`) **y** pasa el filtro de «On your server»
+  (D-149, D-150), va la fila del catálogo, reproducible; si no, la fila
+  externa con Download. Solo `videoType` permitidos (D-153); los demás no
+  salen. Es **el filtro de S13**, no uno segundo. El orden es el del
+  proveedor.
+- **Sin seguir ni reproducir todo** en estas páginas (D-155 punto 3).
 
 El contrato de Download (`POST /api/v1/me/downloads/search-result`) es el de
 ADR-0020 §6; los **códigos de error estables** los fija S18 y C6 los mapea. El
@@ -372,12 +432,16 @@ Después de todo, **R**, sobre el diff entero.
 
 ## 4. Riesgos que estas piezas deben respetar
 
-### 4.1 Huecos de producto sin decidir — no se implementan hasta decisión
+### 4.1 Huecos de producto — cerrados el 2026-10-14
+
+**Los tres los decidió el owner el 2026-10-14: hueco 1 → D-155, hueco 2 →
+D-156, hueco 3 → D-157.** Lo que manda es la decisión y §3.1/§3.1.1; el texto
+de abajo queda como el estado en que se planteó, y sus «hasta decisión» ya no
+valen.
 
 D-145 fija la estructura de Spotify, pero la investigación
 (`docs/discovery/search-ux-research.md`, Q2, «No averiguado») no cubre tres
-cosas, y ninguna decisión las cierra. **Ningún agente las inventa**; el
-orquestador decide si van al owner:
+cosas, y ninguna decisión las cerraba:
 
 1. **Qué pasa al tocar un artista o un álbum externo** (sin equivalente en el
    catálogo). ADR-0020 §1.1 deja fuera los álbumes de RS y `AlbumRef` no basta
@@ -388,14 +452,21 @@ orquestador decide si van al owner:
    vista «All» sin destacado.
 3. **Deduplicación de artistas y álbumes entre las dos secciones.** D-149 la
    fija para canciones por identidad confirmada; para artistas y álbumes no hay
-   identidad entre fuentes (ADR-0020 §1.1: todo es texto). Afecta a S13. Hasta
-   decisión: no se deduplican.
+   identidad entre fuentes (ADR-0020 §1.1: todo es texto). Medido el
+   2026-10-14: ninguna tabla del esquema (`0001`–`0016`) guarda un `browseId`
+   ni un `channelId` del proveedor para artistas o álbumes, así que «deduplicar
+   como las canciones» no está disponible. Afecta a S13. Hasta decisión: no se
+   deduplican.
 
-Y uno menor de D-151: **una canción de la página de género que ya está en el
-servidor**. La lectura directa de D-151 («como resultados externos») más D-149
-es aplicarle el mismo filtro que a «Not on your server yet» (S15), lo que la
-**quita** de la página. Es una lectura, no una decisión: dicha en el informe de
-S15.
+Y uno menor de D-151, **resuelto por el orquestador** (2026-10-14): **una
+canción de la página de género que ya está en el servidor** se muestra **una
+vez, como propia y reproducible**, no se quita. La primera lectura de este plan
+(aplicarle el filtro de «Not on your server yet» y quitarla) confundía la regla
+de D-149, que existe para que **una consulta con dos secciones** no pinte la
+misma canción dos veces; la página de género no tiene sección «On your server»,
+así que filtrar quitaría justo las canciones que el owner puede reproducir. Lo
+que se conserva de D-149 es su intención: una sola fila, la local, con la
+identidad confirmada por `track_recording.video_id` (S15).
 
 ### 4.2 Medidos hoy
 

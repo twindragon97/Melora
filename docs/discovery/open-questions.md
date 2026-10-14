@@ -3296,6 +3296,13 @@ si no, se ocultan. **Lo permite**, medido el 2026-10-14 con llamadas reales:
 
 **No exige ADR**: es el mismo proveedor de D-32, sin dependencia nueva.
 
+**Ajuste posterior, comunicado al owner y no preguntado (2026-10-14):** una
+canción de la página de género que **ya está en el servidor** sale **una vez,
+como propia y reproducible**, no se quita. La regla de D-149 evita pintar dos
+veces la misma canción en una consulta con dos secciones; la página de género
+no tiene sección «On your server», así que aplicarle el filtro quitaría
+justo lo que el owner puede reproducir (`m7-search.md` §4.1).
+
 ### D-152 · M7: si el matching elige una versión que otra pista ya tiene, la descarta (2026-10-14, decidida)
 
 **Decisión del owner**, para cerrar el bloqueo de revisión y auditoría sobre
@@ -3331,3 +3338,67 @@ sobre un resultado externo, sea alta nueva o reutilice una pista existente.**
 En la práctica casi no cambia el uso: lo que ya tiene audio sale en «On your
 server», no como externo (D-149, D-150), así que esos clics son casi siempre
 canciones nuevas.
+
+### D-155 · M7: el artista y el álbum externos abren sus páginas, rellenas desde YouTube Music (2026-10-14, decidida)
+
+**Decisión del owner**, que cierra el hueco 1 de `m7-search.md` §4.1 (sale de
+D-145: en Spotify tocar un artista abre su página, y tocar un álbum, el suyo):
+*«existe una pantalla de artista de atrezo, se debería de rellenar obteniendo
+la información del proveedor»*. Rechazó la opción que recomendé (lista sin
+pantallas) y la de no hacer nada.
+
+**Coste, dicho con el dato corregido:** las pantallas **ya están diseñadas e
+implementadas** como atrezo (`features/detail/artist_screen.dart`,
+`album_screen.dart`, y sus secciones en `artist_sections.dart`, que reciben
+objetos y una ruta, no ids del catálogo). Lo que se añade es un método
+`get_artist` en el proveedor, su traductor, dos endpoints de lectura y una
+segunda fuente de datos para esas dos pantallas. **No** son pantallas nuevas.
+
+Medido el 2026-10-14 con llamadas reales (ytmusicapi 1.12.3): `get_artist`
+devuelve nombre, 5 canciones top (con `videoId`, `videoType`, `isAvailable`),
+álbumes y singles (con `browseId` y año), artistas relacionados (con
+`browseId`), `monthlyListeners` y miniaturas. `get_album` ya está en el
+proveedor y devuelve las pistas con `videoId` y `videoType`.
+
+**Lo que se decide por el mismo principio, comunicado y no preguntado:**
+
+1. **El álbum también.** El owner nombró la pantalla de artista; la
+   discografía de esa página trae `browseId` de cada álbum y una página de
+   artista cuyos álbumes no se abren son filas muertas otra vez.
+2. **Las canciones de esas páginas siguen D-149, D-150 y D-153**: si ya está
+   en el servidor con identidad confirmada (`track_recording.video_id`), sale
+   **una vez, como propia y reproducible**; si no, como fila externa con
+   Download, y solo con los `videoType` permitidos. El filtro es el mismo que
+   el de «Not on your server yet», no uno segundo.
+3. **Seguir y reproducir todo se ocultan en las páginas externas en M7.**
+   Spotify deja seguir a cualquier artista, pero seguir necesita una identidad
+   a la que apuntar y el esquema **no guarda** identificadores del proveedor
+   para artistas (medido, D-157). Añadirlo es un ADR, no una pieza de M7. Sin
+   audio, «reproducir» y «aleatorio» no tienen qué sonar.
+4. **Sin artwork** (Q8), aunque el proveedor da miniaturas.
+5. **Oyentes mensuales: según D-52**, se muestran cuando el proveedor los da,
+   como texto opcional; ninguna funcionalidad depende de ellos.
+6. Las páginas son **solo lectura**: abrirlas no escribe nada en el catálogo.
+   Un Download desde ellas es el mismo clic de ADR-0020 (R0/RS), sin
+   materializar el álbum (§1.1 de ese ADR sigue valiendo).
+
+### D-156 · M7: el resultado destacado de «All» es el más relevante (2026-10-14, decidida)
+
+**Decisión del owner**, que cierra el hueco 2. Spotify no documenta su regla
+(la investigación solo encontró quejas de usuarios). **Regla de ingeniería**,
+escrita en `m7-search.md` §3.1 para que nadie la invente: la similitud de
+trigramas entre el texto escrito y el nombre del candidato (título de pista,
+nombre de artista, título de álbum), con **la misma normalización única** de
+S11, aplicada a candidatos **locales y externos** por igual para que estén en
+la misma escala. Desempate: local antes que externo; luego artista, álbum,
+pista. Así, escribir el nombre de un artista da el artista, que es lo que se
+observa en Spotify.
+
+### D-157 · M7: artistas y álbumes no se deduplican entre las dos secciones (2026-10-14, decidida)
+
+**Decisión del owner**, que cierra el hueco 3. Medido el 2026-10-14: ninguna
+tabla del esquema (migraciones `0001`–`0016`) guarda un `browseId` ni un
+`channelId` del proveedor para artistas o álbumes, así que no hay identidad
+con la que comparar. Comparar por nombre da falsos positivos, lo mismo que se
+rechazó en D-149. Un artista puede salir en las dos secciones. Se puede
+revisar si algún día se guarda el identificador.
