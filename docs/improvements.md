@@ -698,10 +698,15 @@ buffer y su cache.
    Spotify para la ruta de servidor es ~15 s.** Nuestros 50 s de Android están
    en el mismo orden; los 32 MiB de Windows **no son un límite de tiempo** y por
    eso se comporta distinto.
-2. **La pieza que Spotify tiene explícitamente y nosotros no sabemos si
-   tenemos: abortar la petición al cambiar de pista.** Es la respuesta directa a
-   «saltar canciones desperdicia ancho de banda». **Está sin comprobar en
-   Melora.**
+2. **Abortar la petición al cambiar de pista, que Spotify hace explícitamente:
+   Melora ya lo hace.** Medido el 2026-10-15 en el emulador Android contando
+   las conexiones TCP al servidor (`ss -tn dst 10.0.2.2`): con *Hells Bells*
+   sonando había **una** conexión de audio (puerto local 56864, con ~1,3 MB
+   esperando en el búfer porque ExoPlayer frena al llenar sus 50 s); tras
+   saltar a *Back in Black* seguía habiendo **una sola**, en otro puerto
+   (55800). La vieja se cierra. **No hay nada que arreglar aquí**, y queda
+   dicho así para que nadie lo vuelva a investigar. No se ha medido en
+   Windows.
 3. **Spotify se apoya muchísimo en la cache de disco** —más de la mitad de lo
    reproducido— y Melora **no tiene ninguna cache en el cliente**. Es la
    diferencia arquitectónica más grande de las tres, y toca de lleno la función
