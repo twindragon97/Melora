@@ -1667,4 +1667,49 @@ void main() {
       },
     );
   });
+
+  group('position durante la carga (defecto del emulador: la posición de la '
+      'pista anterior se colaba en la nueva)', () {
+    test('con la carga en vuelo devuelve la posición propia, no la del motor, '
+        'y al terminar devuelve la del motor', () async {
+      tickets.respondWith(url: 'http://stream.test/a');
+      await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-a');
+      engine.position = const Duration(seconds: 72);
+      expect(playback.position, const Duration(seconds: 72));
+
+      final Completer<MediaTicketsResult> pendingTicket =
+          Completer<MediaTicketsResult>();
+      tickets.respondWithFuture(pendingTicket.future);
+      final Future<void> secondPlay = playback.play(
+        baseUrl: 'http://melora.test',
+        assetId: 'asset-b',
+      );
+      await pumpEventQueue();
+
+      // El motor sigue con la fuente de A; B aún no ha cargado nada.
+      expect(playback.position, Duration.zero);
+
+      tickets.respondWith(url: 'http://stream.test/b');
+      pendingTicket.complete(
+        const MediaTicketsSuccess(
+          MediaTicketsResponse(
+            tickets: <MediaTicketResponse>[
+              MediaTicketResponse(
+                assetId: 'asset-b',
+                profile: kDefaultAudioTicketProfile,
+                ticket: 'ticket-asset-b',
+                url: 'http://stream.test/b',
+                expiresAt: '2030-01-01T00:00:00Z',
+              ),
+            ],
+            unavailableAssetIds: <String>[],
+          ),
+        ),
+      );
+      await secondPlay;
+
+      engine.position = const Duration(seconds: 5);
+      expect(playback.position, const Duration(seconds: 5));
+    });
+  });
 }

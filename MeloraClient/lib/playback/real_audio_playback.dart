@@ -637,7 +637,26 @@ class RealAudioPlayback {
 
   /// Posición actual del motor, de lectura síncrona. `Duration.zero` si
   /// nunca se cargó nada o ya se liberó.
-  Duration get position => _hasLoadedTrack ? _engine.position : Duration.zero;
+  ///
+  /// Mientras hay una carga en vuelo para la generación vigente
+  /// ([_hasLoadInFlight]) no se fía del motor y devuelve `_lastKnownPosition`:
+  /// `play()` fija `_assetId` antes de pedir el ticket, pero el motor sigue
+  /// con la fuente de la pista anterior hasta el `load()` y, en ExoPlayer, que
+  /// conserva la posición a través de `load()` (ADR-0018 §6), hasta que
+  /// aterriza el `seek`. Leerlo ahí pintaba la posición de otra pista. Vale 0
+  /// en un `play()` nuevo y el punto de estancamiento en una recarga del
+  /// vigía, que son los dos valores correctos. La ventana cubre hasta después
+  /// del `seek` porque [_generationsLoading] se retira en el `finally` de
+  /// [_loadAndPlay], tras emitir el `play`.
+  Duration get position {
+    if (!_hasLoadedTrack) {
+      return Duration.zero;
+    }
+    if (_hasLoadInFlight) {
+      return _lastKnownPosition;
+    }
+    return _engine.position;
+  }
 
   /// Calla el motor y olvida la pista cargada. No-op si nunca se llamó a
   /// [play] o si ya se liberó.
