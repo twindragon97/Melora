@@ -1,0 +1,166 @@
+// Arreglos de la revisión (c) de M7 sobre las filas del proveedor: M2 (el
+// corazón «Like» no debe aparecer en escritorio, va el andamiaje de Download),
+// B3 (sin duración no se pinta «0:00») y B4 se prueba en
+// `data/search_responses_test.dart`.
+
+import 'package:flutter/material.dart' hide SearchController;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/search_responses.dart';
+import 'package:melora_client/features/search/desktop_search_screen.dart';
+import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/search/external_track_item.dart';
+import 'package:melora_client/state/external_page_providers.dart';
+import 'package:melora_client/state/search_controller.dart';
+import 'package:melora_client/state/search_query_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+import 'package:melora_client/ui/track_table_row.dart';
+
+import '../support/search_screen_fixtures.dart';
+
+const String _externalTitle = 'Thunderstruck (Live) <b>x</b>';
+
+ExternalTrackRow _row({int? durationMs}) =>
+    ExternalTrackRow.fromJson(<String, dynamic>{
+      'video_id': 'vid-1',
+      'title': 'Sin duracion',
+      'artists': <dynamic>['AC/DC'],
+      'album_title': null,
+      'duration_ms': durationMs,
+      'explicit': false,
+    });
+
+Finder _inRow(String title, Finder matching) => find.descendant(
+  of: find.ancestor(of: find.text(title), matching: find.byType(TrackTableRow)),
+  matching: matching,
+);
+
+void main() {
+  testWidgets('M2: la fila externa de la búsqueda de escritorio no tiene '
+      'corazón y sí el andamiaje de Download', (tester) async {
+    tester.view.physicalSize = const Size(1440, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          searchControllerProvider.overrideWith(
+            () => StubSearchController(
+              loadedSearchState(searchResponseFixture()),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: const Scaffold(body: DesktopSearchScreen()),
+        ),
+      ),
+    );
+    ProviderScope.containerOf(
+      tester.element(find.byType(DesktopSearchScreen)),
+    ).read(searchQueryControllerProvider.notifier).set('acdc');
+    await tester.pump();
+
+    expect(
+      _inRow(_externalTitle, find.byIcon(Icons.favorite_border_rounded)),
+      findsNothing,
+    );
+    expect(
+      _inRow(_externalTitle, find.text(AppStrings.actionDownload)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('M2: lo mismo en la página de álbum externa de escritorio', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ExternalAlbumPage page = ExternalAlbumPage.fromJson(<String, dynamic>{
+      'album': <String, dynamic>{
+        'browse_id': 'MPREb_abc',
+        'title': 'Live Album',
+        'artists': <dynamic>['AC/DC'],
+        'year': 1992,
+      },
+      'tracks': <dynamic>[
+        <String, dynamic>{
+          'video_id': 'vid-9',
+          'title': 'Only On Provider',
+          'artists': <dynamic>['AC/DC'],
+          'album_title': 'Live Album',
+          'duration_ms': null,
+          'explicit': false,
+        },
+      ],
+      'external': <String, dynamic>{'status': 'ok'},
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+          externalAlbumPageProvider.overrideWith(
+            (ref, String browseId) async => ExternalPageSuccess(page),
+          ),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: const Scaffold(
+            body: ExternalAlbumScreen(browseId: 'MPREb_abc'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      _inRow('Only On Provider', find.byIcon(Icons.favorite_border_rounded)),
+      findsNothing,
+    );
+    expect(
+      _inRow('Only On Provider', find.text(AppStrings.actionDownload)),
+      findsOneWidget,
+    );
+    // B3 en la misma pantalla: `duration_ms: null` no pinta «0:00».
+    expect(_inRow('Only On Provider', find.text('0:00')), findsNothing);
+  });
+
+  test('B3: sin duration_ms la duración del item es desconocida', () {
+    expect(externalTrackListItem(_row()).duration, isNull);
+    expect(
+      externalTrackListItem(_row(durationMs: 300000)).duration,
+      const Duration(minutes: 5),
+    );
+  });
+
+  testWidgets('B3: TrackTableRow no pinta «0:00» sin duración y sí con ella', (
+    tester,
+  ) async {
+    Future<void> pump(ExternalTrackRow row) => tester.pumpWidget(
+      MaterialApp(
+        theme: MeloraTheme.desktop(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 900,
+            child: TrackTableRow(
+              index: 0,
+              item: externalTrackListItem(row),
+              isNowPlaying: false,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pump(_row());
+    expect(find.text('0:00'), findsNothing);
+    await pump(_row(durationMs: 300000));
+    expect(find.text('5:00'), findsOneWidget);
+  });
+}

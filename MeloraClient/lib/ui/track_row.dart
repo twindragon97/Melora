@@ -289,7 +289,10 @@ class TrackRow extends StatelessWidget {
   String? _trailingValue() {
     switch (item.availability) {
       case Availability.available:
-        return AppStrings.trackDurationLabel(item.duration);
+        final Duration? duration = item.duration;
+        return duration == null
+            ? null
+            : AppStrings.trackDurationLabel(duration);
       case Availability.downloading:
         final double? percent = item.downloadProgress?.percent;
         return percent == null ? null : '${(percent * 100).round()}%';

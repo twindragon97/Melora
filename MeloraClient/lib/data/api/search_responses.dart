@@ -67,7 +67,7 @@ class ExternalTrackRow {
 
   factory ExternalTrackRow.fromJson(Map<String, dynamic> json) {
     return ExternalTrackRow(
-      videoId: _requireString(json, 'video_id', 'ExternalTrackRow'),
+      videoId: _requireIdentity(json, 'video_id', 'ExternalTrackRow'),
       title: _requireString(json, 'title', 'ExternalTrackRow'),
       artists: _stringList(json['artists']),
       albumTitle: _optionalText(json['album_title']),
@@ -90,7 +90,7 @@ class ExternalArtistRow {
 
   factory ExternalArtistRow.fromJson(Map<String, dynamic> json) {
     return ExternalArtistRow(
-      browseId: _requireString(json, 'browse_id', 'ExternalArtistRow'),
+      browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistRow'),
       name: _requireString(json, 'name', 'ExternalArtistRow'),
     );
   }
@@ -109,7 +109,7 @@ class ExternalAlbumRow {
 
   factory ExternalAlbumRow.fromJson(Map<String, dynamic> json) {
     return ExternalAlbumRow(
-      browseId: _requireString(json, 'browse_id', 'ExternalAlbumRow'),
+      browseId: _requireIdentity(json, 'browse_id', 'ExternalAlbumRow'),
       title: _requireString(json, 'title', 'ExternalAlbumRow'),
       artists: _stringList(json['artists']),
       year: _optionalWholeNumber(json['year']),
@@ -301,6 +301,21 @@ String _requireString(Map<String, dynamic> json, String field, String context) {
   throw FormatException('$context: falta o no es texto ($field)');
 }
 
+/// Campo que da identidad (`video_id`, `browse_id`): vacío o solo espacios cuenta
+/// como ausente, igual que una clave que falta ('FormatException'), porque con
+/// '' se navegaría a una página sin id.
+String _requireIdentity(
+  Map<String, dynamic> json,
+  String field,
+  String context,
+) {
+  final String value = _requireString(json, field, context);
+  if (value.trim().isEmpty) {
+    throw FormatException('$context: identidad vacía ($field)');
+  }
+  return value;
+}
+
 Map<String, dynamic> _requireMap(
   Map<String, dynamic> json,
   String field,
@@ -370,7 +385,7 @@ class ExternalArtistHeader {
 
   factory ExternalArtistHeader.fromJson(Map<String, dynamic> json) {
     return ExternalArtistHeader(
-      browseId: _requireString(json, 'browse_id', 'ExternalArtistHeader'),
+      browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistHeader'),
       name: _requireString(json, 'name', 'ExternalArtistHeader'),
       monthlyListeners: _optionalText(json['monthly_listeners']),
     );
@@ -434,7 +449,7 @@ class ExternalAlbumHeader {
 
   factory ExternalAlbumHeader.fromJson(Map<String, dynamic> json) {
     return ExternalAlbumHeader(
-      browseId: _requireString(json, 'browse_id', 'ExternalAlbumHeader'),
+      browseId: _requireIdentity(json, 'browse_id', 'ExternalAlbumHeader'),
       title: _requireString(json, 'title', 'ExternalAlbumHeader'),
       artists: _stringList(json['artists']),
       year: _optionalWholeNumber(json['year']),

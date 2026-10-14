@@ -94,7 +94,9 @@ class TrackListItem {
   final Availability availability;
   final DownloadProgress? downloadProgress;
   final PlaybackState playbackState;
-  final Duration duration;
+
+  /// `null` = duración desconocida (D-112); nunca se sustituye por cero.
+  final Duration? duration;
 
   /// De dónde salen depende de quién construye la fila, y desde M13 ya no es
   /// un solo sitio:

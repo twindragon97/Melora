@@ -150,6 +150,7 @@ class DesktopDetailView extends ConsumerWidget {
                             index: i + 1,
                             item: list.items[i],
                             isNowPlaying: false,
+                            showDisabledDownloadScaffold: true,
                           )
                         : TrackTableRow(
                             index: i + 1,

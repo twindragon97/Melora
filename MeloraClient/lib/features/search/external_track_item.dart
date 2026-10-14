@@ -11,7 +11,10 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
-  final Duration duration = Duration(milliseconds: row.durationMs ?? 0);
+  final int? durationMs = row.durationMs;
+  final Duration? duration = durationMs == null
+      ? null
+      : Duration(milliseconds: durationMs);
   return TrackListItem(
     track: Track(
       id: row.videoId,
@@ -20,7 +23,7 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
       artistName: row.artists.join(', '),
       albumId: null,
       albumName: row.albumTitle,
-      duration: duration,
+      duration: duration ?? Duration.zero,
       artworkId: row.videoId,
       isLiked: false,
       trackNumber: 0,

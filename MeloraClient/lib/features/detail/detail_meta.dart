@@ -34,7 +34,10 @@ List<String> songsAndMinutes(CatalogController catalog, List<String> trackIds) {
       seconds += track.duration.inSeconds;
     }
   }
-  return songsAndMinutesLabel(trackCount: trackIds.length, totalSeconds: seconds);
+  return songsAndMinutesLabel(
+    trackCount: trackIds.length,
+    totalSeconds: seconds,
+  );
 }
 
 /// Versión del catálogo real: cada `TrackListItem` ya trae su duración
@@ -43,7 +46,7 @@ List<String> songsAndMinutes(CatalogController catalog, List<String> trackIds) {
 List<String> songsAndMinutesFromItems(List<TrackListItem> items) {
   int seconds = 0;
   for (final TrackListItem item in items) {
-    seconds += item.duration.inSeconds;
+    seconds += item.duration?.inSeconds ?? 0;
   }
   return songsAndMinutesLabel(trackCount: items.length, totalSeconds: seconds);
 }

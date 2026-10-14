@@ -157,7 +157,9 @@ class TrackTableRow extends StatelessWidget {
               SizedBox(
                 width: _isCompact ? 48 : 60,
                 child: Text(
-                  AppStrings.trackDurationLabel(item.duration),
+                  item.duration == null
+                      ? ''
+                      : AppStrings.trackDurationLabel(item.duration!),
                   textAlign: TextAlign.right,
                   style: AppTypography.rowTrailing.copyWith(
                     fontSize: 12,

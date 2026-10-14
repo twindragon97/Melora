@@ -597,6 +597,7 @@ class _ExternalTrackRow extends StatelessWidget {
         showIndex: false,
         item: externalTrackListItem(row),
         isNowPlaying: false,
+        showDisabledDownloadScaffold: true,
       ),
     );
   }

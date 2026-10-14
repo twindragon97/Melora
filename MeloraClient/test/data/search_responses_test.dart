@@ -173,6 +173,36 @@ void main() {
     );
   });
 
+  test('un video_id o browse_id vacío o en blanco rompe el parseo (B4)', () {
+    for (final String blank in <String>['', '   ', ' ']) {
+      expect(
+        () => ExternalTrackRow.fromJson(<String, dynamic>{
+          'video_id': blank,
+          'title': 'x',
+        }),
+        throwsFormatException,
+        reason: 'video_id [$blank]',
+      );
+      expect(
+        () => ExternalArtistRow.fromJson(<String, dynamic>{
+          'browse_id': blank,
+          'name': 'x',
+        }),
+        throwsFormatException,
+        reason: 'artist [$blank]',
+      );
+      expect(
+        () => ExternalAlbumRow.fromJson(<String, dynamic>{
+          'browse_id': blank,
+          'title': 'x',
+          'artists': <dynamic>[],
+        }),
+        throwsFormatException,
+        reason: 'album [$blank]',
+      );
+    }
+  });
+
   test('year que no es entero se lee como null', () {
     for (final Object? bad in <Object?>['1980', 1980.5, true, null]) {
       expect(
