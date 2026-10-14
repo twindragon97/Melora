@@ -157,3 +157,13 @@ piezas. Y lo nuevo que enseña M18:
 4. **Comitar antes de mutar.** Revertí una mutación mía con `git checkout` y me
    llevé por delante el arreglo sin comitar que había debajo. Diez minutos
    perdidos por no haber comitado primero.
+
+## Sin `git stash` para ver una prueba en rojo (2026-10-14, M7)
+
+Un agente usó `git stash` sobre `src` para comprobar que su prueba fallaba con
+el código anterior. Salió bien, pero con dos agentes trabajando en paralelo
+(cliente y servidor) un `stash` puede llevarse el trabajo sin comitar **del
+otro**, y un `stash pop` que falle lo deja enterrado. Para ver un rojo:
+revertir el propio cambio a mano o desde una copia del fichero, y
+comprobar después con `git diff` que el árbol vuelve a su estado. Lo mismo vale
+para `git checkout -- <ruta>` sobre ficheros que no sean solo propios.
