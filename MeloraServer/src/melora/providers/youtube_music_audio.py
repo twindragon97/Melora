@@ -35,6 +35,7 @@ from melora.acquisition.ytdlp_toolchain import (
     CURRENT_LINK_NAME,
     IMAGE_BINARY_PATH,
     TOOLCHAIN_ROOT,
+    valid_current_dir,
 )
 from melora.platform.subprocess_env import minimal_subprocess_env
 from melora.providers.audio_source import (
@@ -72,7 +73,8 @@ _UNKNOWN_VALUE_LOG_CHARS = 20
 #: conmutación, cada vez que hace falta el binario, nunca una sola vez al
 #: construir el adaptador: cachear la ruta serviría una versión vieja hasta
 #: reiniciar el worker.
-_CURRENT_LINK_DIR = TOOLCHAIN_ROOT / CURRENT_LINK_NAME
+_TOOLCHAIN_ROOT = TOOLCHAIN_ROOT
+_invalid_current_warned = False
 
 #: Medido 2026-10-10 contra la imagen del worker (m13-download.md §4.4):
 #: produce líneas `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
@@ -163,9 +165,18 @@ def _resolve_binary_path(override: Path | None) -> Path:
         return override
     if not _auto_update_enabled():
         return _IMAGE_BINARY_PATH
-    current_binary = _CURRENT_LINK_DIR / "bin" / "yt-dlp"
-    if current_binary.exists():
-        return current_binary
+    global _invalid_current_warned
+    current_dir = valid_current_dir(_TOOLCHAIN_ROOT)
+    if current_dir is not None:
+        return current_dir / "bin" / "yt-dlp"
+    link = _TOOLCHAIN_ROOT / CURRENT_LINK_NAME
+    if (link.is_symlink() or link.exists()) and not _invalid_current_warned:
+        # Una vez por proceso: se resuelve en cada job y no debe inundar el log.
+        _invalid_current_warned = True
+        logger.warning(
+            "toolchain `current` no es válido (destino, versión, .ready o "
+            "bin/yt-dlp); se usa el yt-dlp de la imagen"
+        )
     return _IMAGE_BINARY_PATH
 
 

@@ -123,16 +123,36 @@ def _version_dirs(root: Path) -> list[Path]:
     ]
 
 
-def current_version(root: Path) -> str | None:
-    """Versión a la que apunta `current`, o `None` si no hay enlace o su
-    destino no es una versión."""
+def valid_current_dir(root: Path) -> Path | None:
+    """Directorio real al que apunta `current`, o `None` si no es de fiar.
+
+    El volumen `toolchain` es escribible: quien pueda escribir ahí podría
+    apuntar `current` a una ruta absoluta o a una versión inventada y ganar un
+    binario que se ejecuta en cada descarga (L-1 de la auditoría). Se acepta
+    solo si, ya resuelto con `realpath`, es hijo directo de la raíz resuelta,
+    su nombre es una versión, tiene `.ready` y `bin/yt-dlp` no sale de él."""
     link = root / CURRENT_LINK_NAME
     if not link.is_symlink():
         return None
-    target_name = Path(os.readlink(link)).name
-    if parse_version(target_name) is None:
+    resolved_root = Path(os.path.realpath(root))
+    target = Path(os.path.realpath(link))
+    if target.parent != resolved_root or parse_version(target.name) is None:
         return None
-    return canonical_version(target_name)
+    if not (target / READY_MARKER_NAME).is_file():
+        return None
+    binary = Path(os.path.realpath(target / "bin" / "yt-dlp"))
+    if binary.parent.parent != target:
+        return None
+    return target
+
+
+def current_version(root: Path) -> str | None:
+    """Versión a la que apunta `current`, o `None` si no hay enlace o no
+    pasa `valid_current_dir` (un `current` no válido cuenta como ausente)."""
+    target = valid_current_dir(root)
+    if target is None:
+        return None
+    return canonical_version(target.name)
 
 
 def remove_incomplete(root: Path) -> list[str]:

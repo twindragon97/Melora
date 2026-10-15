@@ -12,6 +12,7 @@ incluido que lo desconocido caiga en `upstream_changed`, nunca en
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -314,15 +315,30 @@ def test_parse_final_line_extrae_la_ruta() -> None:
 # --- Resolución del binario --------------------------------------------------
 
 
+def _install_current(
+    root: Path, version: str = "2026.9.1", *, ready: bool = True
+) -> Path:
+    """Disposición real: `<root>/<versión>/bin/yt-dlp` y `current` relativo."""
+    version_dir = root / version
+    (version_dir / "bin").mkdir(parents=True)
+    (version_dir / "bin" / "yt-dlp").write_text("")
+    if ready:
+        (version_dir / ".ready").touch()
+    (root / "current").symlink_to(version, target_is_directory=True)
+    return version_dir / "bin" / "yt-dlp"
+
+
+def _use_root(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    monkeypatch.setattr("melora.providers.youtube_music_audio._TOOLCHAIN_ROOT", root)
+
+
 def test_resuelve_a_current_cuando_existe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MELORA_YTDLP_AUTO_UPDATE", raising=False)
-    current_bin = tmp_path / "bin" / "yt-dlp"
-    current_bin.parent.mkdir(parents=True)
-    current_bin.write_text("")
-    monkeypatch.setattr(
-        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
-    )
-    assert _resolve_binary_path(None) == current_bin
+    root = tmp_path / "ytdlp"
+    root.mkdir()
+    current_bin = _install_current(root)
+    _use_root(monkeypatch, root)
+    assert _resolve_binary_path(None) == Path(os.path.realpath(current_bin))
 
 
 @pytest.mark.parametrize("value", ["false", "0", "no", "FALSE", " No "])
@@ -331,12 +347,8 @@ def test_con_actualizacion_apagada_se_ignora_current(
 ) -> None:
     from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
 
-    current_bin = tmp_path / "bin" / "yt-dlp"
-    current_bin.parent.mkdir(parents=True)
-    current_bin.write_text("")
-    monkeypatch.setattr(
-        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
-    )
+    _install_current(tmp_path)
+    _use_root(monkeypatch, tmp_path)
     monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", value)
 
     assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
@@ -346,25 +358,73 @@ def test_con_actualizacion_apagada_se_ignora_current(
 def test_con_actualizacion_encendida_se_usa_current(
     value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    current_bin = tmp_path / "bin" / "yt-dlp"
-    current_bin.parent.mkdir(parents=True)
-    current_bin.write_text("")
-    monkeypatch.setattr(
-        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
-    )
+    current_bin = _install_current(tmp_path)
+    _use_root(monkeypatch, tmp_path)
     monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", value)
 
-    assert _resolve_binary_path(None) == current_bin
+    assert _resolve_binary_path(None) == Path(os.path.realpath(current_bin))
 
 
 def test_cae_a_la_imagen_cuando_current_no_existe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path / "no-existe"
-    )
+    _use_root(monkeypatch, tmp_path / "no-existe")
     from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
 
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+def test_current_sin_ready_cae_a_la_imagen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    _install_current(tmp_path, ready=False)
+    _use_root(monkeypatch, tmp_path)
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+def test_current_con_nombre_que_no_es_version_cae_a_la_imagen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    _install_current(tmp_path, version="evil")
+    _use_root(monkeypatch, tmp_path)
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+def test_current_con_enlace_absoluto_fuera_de_la_raiz_cae_a_la_imagen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    root = tmp_path / "ytdlp"
+    root.mkdir()
+    outside = tmp_path / "2099.1.1"
+    (outside / "bin").mkdir(parents=True)
+    (outside / "bin" / "yt-dlp").write_text("")
+    (outside / ".ready").touch()
+    (root / "current").symlink_to(outside, target_is_directory=True)
+    _use_root(monkeypatch, root)
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+def test_current_con_binario_que_es_enlace_hacia_fuera_cae_a_la_imagen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    root = tmp_path / "ytdlp"
+    root.mkdir()
+    version_dir = root / "2026.9.1"
+    (version_dir / "bin").mkdir(parents=True)
+    (version_dir / ".ready").touch()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text("")
+    (version_dir / "bin" / "yt-dlp").symlink_to(elsewhere)
+    (root / "current").symlink_to("2026.9.1", target_is_directory=True)
+    _use_root(monkeypatch, root)
     assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
 
 
