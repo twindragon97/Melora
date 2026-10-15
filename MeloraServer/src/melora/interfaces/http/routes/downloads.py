@@ -20,7 +20,7 @@ donde se ve el contrato roto: "aceptado" no implica "en marcha".
 
 ### Dos decisiones de esta pieza, no citas de ADR
 
-1. **Mapeo de errores de dominio a HTTP** (`_ensure_playable_error_response`):
+1. **Mapeo de errores de dominio a HTTP** (`ensure_playable_error_response`):
    razonado caso por caso más abajo, junto a cada rama.
 2. **`on_failed` en el cuerpo de `POST /me/downloads`.** ADR-0011 §92 fija el
    cuerpo como `{track_id, variant_key, origin}` -- es anterior a la política
@@ -196,7 +196,7 @@ async def _own_download_body(
     return _download_body(snapshot)
 
 
-def _ensure_playable_error_response(
+def ensure_playable_error_response(
     exc: Exception, request_id: str | None
 ) -> JSONResponse | None:
     """Los cuatro errores de dominio de `ensure_playable`, cada uno con su
@@ -269,6 +269,50 @@ def _ensure_playable_error_response(
     return None
 
 
+async def ensured_availability_response(
+    service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
+) -> JSONResponse:
+    """La respuesta de `POST /me/downloads`, compartida con `.../search-result`:
+    misma forma sea cual sea el camino que llevó hasta `ensure_playable`.
+    """
+    if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
+        # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
+        # único que el cliente necesita para refrescar la fila que tenía
+        # pintada como no disponible.
+        return JSONResponse(
+            status_code=200,
+            content={
+                "result": "already_in_pool",
+                "track": {"id": str(result.track_id), "availability": "available"},
+            },
+        )
+
+    download_body = await _own_download_body(service, result, user_id=user_id)
+
+    if result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
+        # m13-download.md §6.1: no se creó ni se unió a nada -- la pista
+        # sigue fallida a propósito, en espera de un "Try again" ("on_failed
+        # = retry") explícito del usuario.
+        return JSONResponse(
+            status_code=200,
+            content={"result": "previous_failure_skipped", "download": download_body},
+        )
+
+    # `EnsureOutcome.ACCEPTED`: `created` es lo único que distingue "se
+    # creó/reencoló de verdad" (`201`) de "nos adjuntamos a algo que ya
+    # existía, propio o ajeno" (`200 joined`) -- ver el docstring de
+    # `EnsuredAvailability.created`, que es justo para esto.
+    if result.created:
+        return JSONResponse(
+            status_code=201,
+            content={"result": "created", "download": download_body},
+        )
+    return JSONResponse(
+        status_code=200,
+        content={"result": "joined", "download": download_body},
+    )
+
+
 def build_downloads_router(
     service: AcquisitionService,
     rate_limiter: RefreshSessionRateLimiter,
@@ -316,46 +360,11 @@ def build_downloads_router(
             TrackIdentityNotConfirmedError,
             ActiveRequestQuotaExceededError,
         ) as exc:
-            error_response = _ensure_playable_error_response(exc, request_id)
+            error_response = ensure_playable_error_response(exc, request_id)
             assert error_response is not None  # las cuatro clases están cubiertas arriba
             return error_response
 
-        if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
-            # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
-            # único que el cliente necesita para refrescar la fila que tenía
-            # pintada como no disponible.
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "result": "already_in_pool",
-                    "track": {"id": str(result.track_id), "availability": "available"},
-                },
-            )
-
-        download_body = await _own_download_body(service, result, user_id=session.user_id)
-
-        if result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
-            # m13-download.md §6.1: no se creó ni se unió a nada -- la pista
-            # sigue fallida a propósito, en espera de un "Try again" ("on_failed
-            # = retry") explícito del usuario.
-            return JSONResponse(
-                status_code=200,
-                content={"result": "previous_failure_skipped", "download": download_body},
-            )
-
-        # `EnsureOutcome.ACCEPTED`: `created` es lo único que distingue "se
-        # creó/reencoló de verdad" (`201`) de "nos adjuntamos a algo que ya
-        # existía, propio o ajeno" (`200 joined`) -- ver el docstring de
-        # `EnsuredAvailability.created`, que es justo para esto.
-        if result.created:
-            return JSONResponse(
-                status_code=201,
-                content={"result": "created", "download": download_body},
-            )
-        return JSONResponse(
-            status_code=200,
-            content={"result": "joined", "download": download_body},
-        )
+        return await ensured_availability_response(service, result, user_id=session.user_id)
 
     @router.get(
         "/api/v1/me/downloads",

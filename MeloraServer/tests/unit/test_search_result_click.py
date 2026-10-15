@@ -1,0 +1,220 @@
+"""`SearchResultClick` (M7 S18, 2/2): el orden de los pasos 4 a 8, con dobles y sin red."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from uuid import UUID
+
+import pytest
+from fastapi.responses import JSONResponse
+
+from melora.acquisition.models import JobState
+from melora.acquisition.service import (
+    ActiveRequestQuotaExceededError,
+    EnsuredAvailability,
+    EnsureOutcome,
+)
+from melora.acquisition.store import OwnDownloadSnapshot
+from melora.audit.search_result_audit import SearchResultDailyCapReachedError
+from melora.catalog.search_result_materialization import MaterializationResult
+from melora.interfaces.http.routes.search_result_click import SearchResultClick
+from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.catalog import SongDetails
+from melora.providers.errors import RateLimited, UpstreamUnavailable
+
+_USER = uuid.uuid4()
+_SESSION = uuid.uuid4()
+_TRACK = uuid.uuid4()
+_JOB = uuid.uuid4()
+_VIDEO_ID = "dQw4w9WgXcQ"
+_VARIANT_KEY = "original|unknown||"
+
+
+def _details(**overrides: object) -> SongDetails:
+    values: dict[str, object] = {
+        "video_id": _VIDEO_ID,
+        "title": "Song",
+        "author": "Artist",
+        "duration_s": 200,
+        "video_type": "MUSIC_VIDEO_TYPE_ATV",
+        "playability_status": "OK",
+    }
+    values.update(overrides)
+    return SongDetails(**values)  # type: ignore[arg-type]
+
+
+class _Rig:
+    """Hace de adquisición, de proveedor y de materializador; `log` guarda el orden."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+        self.cap_error: Exception | None = None
+        self.quota_error: Exception | None = None
+        self.provider_error: Exception | None = None
+        self.details = _details()
+        self.materialize_error: Exception | None = None
+        self.kind = "created"
+        self.ensure_result = EnsuredAvailability(
+            outcome=EnsureOutcome.ACCEPTED,
+            track_id=_TRACK,
+            job_id=_JOB,
+            job_state=JobState.QUEUED,
+            created=True,
+        )
+        self.ensure_calls: list[dict[str, object]] = []
+        self.handler = SearchResultClick(
+            acquisition=self,  # type: ignore[arg-type]
+            provider=self,  # type: ignore[arg-type]
+            read_cap=self._read_cap,
+            materialize=self._materialize,
+        )
+
+    async def _read_cap(self, user_id: UUID) -> None:
+        self.log.append("cap")
+        if self.cap_error:
+            raise self.cap_error
+
+    async def ensure_quota_available(self, *, user_id: UUID) -> None:
+        self.log.append("quota")
+        if self.quota_error:
+            raise self.quota_error
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        self.log.append("provider")
+        if self.provider_error:
+            raise self.provider_error
+        return self.details
+
+    async def _materialize(
+        self, user_id: UUID, session_id: UUID, details: SongDetails
+    ) -> MaterializationResult:
+        self.log.append("materialize")
+        if self.materialize_error:
+            raise self.materialize_error
+        return MaterializationResult(track_id=_TRACK, kind=self.kind)  # type: ignore[arg-type]
+
+    async def track_variant_key(self, track_id: UUID) -> str | None:
+        return _VARIANT_KEY
+
+    async def ensure_playable(self, **kwargs: object) -> EnsuredAvailability:
+        self.log.append("ensure_playable")
+        self.ensure_calls.append(kwargs)
+        return self.ensure_result
+
+    async def read_own_download(self, *, job_id: UUID, user_id: UUID) -> OwnDownloadSnapshot:
+        return OwnDownloadSnapshot(
+            job_id=job_id,
+            track_id=_TRACK,
+            variant_key=_VARIANT_KEY,
+            state=JobState.QUEUED,
+            phase=None,
+            bytes_done=0,
+            bytes_total=None,
+            failure_reason=None,
+        )
+
+    async def click(self) -> JSONResponse:
+        return await self.handler(_USER, _SESSION, _VIDEO_ID, "req-1")
+
+
+def _body(response: JSONResponse) -> dict[str, object]:
+    return json.loads(bytes(response.body))
+
+
+@pytest.mark.asyncio
+async def test_happy_path_order_and_ensure_playable_gets_materialized_track() -> None:
+    rig = _Rig()
+    response = await rig.click()
+    assert response.status_code == 201
+    assert _body(response)["result"] == "created"
+    assert rig.log == ["cap", "quota", "provider", "materialize", "ensure_playable"]
+    assert rig.ensure_calls[0]["track_id"] == _TRACK
+    assert rig.ensure_calls[0]["variant_key"] == _VARIANT_KEY
+    assert rig.ensure_calls[0]["user_id"] == _USER
+
+
+@pytest.mark.asyncio
+async def test_daily_cap_reached_stops_before_quota_and_provider() -> None:
+    rig = _Rig()
+    rig.cap_error = SearchResultDailyCapReachedError(limit=100)
+    response = await rig.click()
+    assert response.status_code == 429
+    assert _body(response)["code"] == "search_result_daily_cap_reached"
+    assert rig.log == ["cap"]
+
+
+@pytest.mark.asyncio
+async def test_full_quota_stops_before_provider_and_writes_nothing() -> None:
+    rig = _Rig()
+    rig.quota_error = ActiveRequestQuotaExceededError(limit=2, active=2)
+    response = await rig.click()
+    assert response.status_code == 429
+    assert _body(response)["code"] == "too_many_active_requests"
+    assert rig.log == ["cap", "quota"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"video_type": "MUSIC_VIDEO_TYPE_UGC"}, "video_not_official"),
+        ({"playability_status": "ERROR"}, "video_not_official"),
+        ({"duration_s": None}, "video_duration_missing"),
+        ({"title": None}, "video_details_incomplete"),
+    ],
+)
+async def test_rejected_video_is_422_and_nothing_is_written(
+    overrides: dict[str, object], code: str
+) -> None:
+    rig = _Rig()
+    rig.details = _details(**overrides)
+    response = await rig.click()
+    assert response.status_code == 422
+    assert _body(response)["code"] == code
+    assert rig.log == ["cap", "quota", "provider"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [UpstreamUnavailable("x"), RateLimited("x")])
+async def test_provider_down_is_503_with_stable_code_and_nothing_is_written(
+    error: Exception,
+) -> None:
+    rig = _Rig()
+    rig.provider_error = error
+    response = await rig.click()
+    assert response.status_code == 503
+    assert _body(response)["code"] == "provider_unavailable"
+    assert rig.log == ["cap", "quota", "provider"]
+
+
+@pytest.mark.asyncio
+async def test_database_error_is_503_unavailable() -> None:
+    rig = _Rig()
+    rig.materialize_error = DatabaseUnavailableError("x")
+    response = await rig.click()
+    assert response.status_code == 503
+    assert _body(response)["code"] == "unavailable"
+    assert "ensure_playable" not in rig.log
+
+
+@pytest.mark.asyncio
+async def test_cap_reached_inside_materialization_is_the_same_429() -> None:
+    rig = _Rig()
+    rig.materialize_error = SearchResultDailyCapReachedError(limit=100)
+    response = await rig.click()
+    assert response.status_code == 429
+    assert _body(response)["code"] == "search_result_daily_cap_reached"
+    assert "ensure_playable" not in rig.log
+
+
+@pytest.mark.asyncio
+async def test_reused_and_created_have_the_same_response_shape() -> None:
+    created = _Rig()
+    created.kind = "created"
+    reused = _Rig()
+    reused.kind = "reused"
+    first = await created.click()
+    second = await reused.click()
+    assert first.status_code == second.status_code
+    assert _body(first) == _body(second)

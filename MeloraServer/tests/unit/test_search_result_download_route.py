@@ -55,7 +55,9 @@ class _FakeHandler:
         self.started = asyncio.Event()
         self.error: Exception | None = None
 
-    async def __call__(self, user_id: UUID, video_id: str) -> JSONResponse:
+    async def __call__(
+        self, user_id: UUID, session_id: UUID, video_id: str, request_id: str | None
+    ) -> JSONResponse:
         self.calls.append((user_id, video_id))
         self.started.set()
         if self.gate is not None:

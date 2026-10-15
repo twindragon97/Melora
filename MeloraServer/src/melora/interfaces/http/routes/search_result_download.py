@@ -2,8 +2,8 @@
 
 Esta pieza es la **primera mitad** de S18: las barreras que cortan antes de
 llamar al proveedor. Lo que viene después (tope diario y cuota como lecturas,
-proveedor, materialización, `ensurePlayable`) lo compone `SearchResultClickHandler`,
-que se inyecta; aquí solo se garantiza el orden, que es obligatorio y en el que
+proveedor, materialización, `ensurePlayable`) lo compone `SearchResultClick`
+(`search_result_click.py`), que se inyecta; aquí solo se garantiza el orden, que es obligatorio y en el que
 cada paso corta antes del siguiente sin escribir nada:
 
 1. permiso `downloads.request` (dependencia de la ruta);
@@ -39,8 +39,9 @@ _VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
 #: Un segundo clic simultáneo se rechaza con este código estable.
 CLICK_IN_FLIGHT_CODE = "search_result_click_in_flight"
 
-#: El manejador recibe (usuario, `video_id`) y devuelve la respuesta HTTP final.
-SearchResultClickHandler = Callable[[UUID, str], Awaitable[JSONResponse]]
+#: El manejador recibe (usuario, sesión, `video_id`, `request_id`) y devuelve la
+#: respuesta HTTP final. La sesión es para la auditoría; el `request_id`, para el problem+json.
+SearchResultClickHandler = Callable[[UUID, UUID, str, str | None], Awaitable[JSONResponse]]
 
 
 class SearchResultBody(BaseModel):
@@ -67,16 +68,6 @@ class InFlightClicks:
 
     def release(self, user_id: UUID) -> None:
         self._user_ids.discard(user_id)
-
-
-async def handler_not_composed(user_id: UUID, video_id: str) -> JSONResponse:
-    """Sustituto hasta la segunda mitad de S18: la ruta existe, no hace nada."""
-    return problem_response(
-        status_code=501,
-        title="No implementado",
-        code="not_implemented",
-        detail="La descarga desde un resultado de búsqueda aún no está disponible.",
-    )
 
 
 def _request_id(request: Request) -> str | None:
@@ -128,7 +119,9 @@ def build_search_result_download_router(
                 request_id=request_id,
             )
         try:
-            return await click_handler(session.user_id, body.video_id)
+            return await click_handler(
+                session.user_id, session.session_id, body.video_id, request_id
+            )
         finally:
             registry.release(session.user_id)
 

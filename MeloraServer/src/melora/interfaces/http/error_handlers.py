@@ -111,7 +111,7 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
         # renombrada o -- como pasó hoy -- un contenedor con una imagen
         # vieja que todavía no tiene la ruta). `not_found` lo usan los
         # endpoints de dominio para un recurso que sí existe como ruta pero
-        # cuyo dato no está (p. ej. `_ensure_playable_error_response`); si
+        # cuyo dato no está (p. ej. `ensure_playable_error_response`); si
         # este caso compartiera ese código, el cliente no podría distinguir
         # "esa pista no existe" de "este servidor ni siquiera sirve esa
         # ruta todavía", que es justo la confusión que hizo perder tiempo

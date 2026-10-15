@@ -418,6 +418,35 @@ GET /api/v1/genres/{genre}      genre ∈ rock | metal | classical
   `duration_ms: null` y el cliente ya pinta la celda vacía (arreglo B3).
 - Texto plano; solo lectura.
 
+#### 3.1.4 Download de un resultado externo: respuestas y códigos estables (S18, 2026-10-15)
+
+`POST /api/v1/me/downloads/search-result` con `{"video_id": "<11>"}`. **Éxito:
+el mismo cuerpo que `POST /api/v1/me/downloads`** (se construye con la misma
+función): 201 `created`, 200 `joined`, 200 `already_in_pool` (con
+`track{id, availability}`), 200 `previous_failure_skipped`; igual en R0 y en RS.
+
+| HTTP | `code` | cuándo |
+|---|---|---|
+| 403 | (el de permisos) | sin `downloads.request` |
+| 422 | `validation_error` | `video_id` fuera de formato |
+| 429 | `rate_limited` (+ `Retry-After`) | más de 10 clics por minuto |
+| 409 | `search_result_click_in_flight` | otro clic del mismo usuario en vuelo |
+| 429 | `search_result_daily_cap_reached` (+ `limit`) | tope diario (D-154), igual en R0 y RS |
+| 429 | `too_many_active_requests` (+ `limit`, `active`) | cuota de solicitudes activas (D-57) |
+| 422 | `video_not_official` | `videoType` no permitido o `playabilityStatus` ≠ OK (D-153) |
+| 422 | `video_duration_missing` | sin duración |
+| 422 | `video_details_incomplete` | sin título o sin autor |
+| 503 | `provider_unavailable` (+ `Retry-After`) | YouTube Music caído, forma rota, limitado o sin plaza en el cupo de clics |
+| 503 | `unavailable` (+ `Retry-After`) | base de datos |
+
+C6 los mapea **por código**, no por estado HTTP, y enruta el Download por este
+contrato, **nunca** por `handleTrackAction` (hallazgo B5).
+
+**Nota sobre la cuota como lectura previa** (§6 paso 4 del ADR, literal): un
+usuario con la cuota llena recibe 429 aunque el vídeo ya estuviera disponible
+para él. Desde la pantalla no se alcanza: lo que ya tiene audio o una solicitud
+viva propia sale en «On your server», no como externo (D-149, D-150).
+
 El contrato de Download (`POST /api/v1/me/downloads/search-result`) es el de
 ADR-0020 §6; los **códigos de error estables** los fija S18 y C6 los mapea. El
 de géneros lo fija S15 con la misma fila externa de pista.

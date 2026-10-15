@@ -524,6 +524,28 @@ class AcquisitionService:
                 "No se pudo completar la admisión de la descarga."
             ) from exc
 
+    async def ensure_quota_available(self, *, user_id: uuid.UUID) -> None:
+        """Lectura de la cuota de solicitudes activas (D-57), sin escribir nada.
+
+        Es la misma comprobación (`_enforce_quota`) que `ensure_playable` hace
+        antes de admitir; existe para que `POST .../search-result` pueda cortar
+        antes de llamar al proveedor (ADR-0020 §6, paso 4). No toma el advisory
+        lock: es una pista previa, y `ensure_playable` la repite bajo el lock.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                await self._enforce_quota(connection, user_id=user_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la cuota de descargas.") from exc
+
+    async def track_variant_key(self, track_id: uuid.UUID) -> str | None:
+        """El `variant_key` propio de la pista, para llamar a `ensure_playable`."""
+        try:
+            async with self._engine.connect() as connection:
+                return await store.track_variant_key(connection, track_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la pista.") from exc
+
     async def withdraw_request(
         self, *, job_id: uuid.UUID, user_id: uuid.UUID
     ) -> WithdrawOutcome:

@@ -73,7 +73,11 @@ from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.search_result_download import (
     build_search_result_download_router,
-    handler_not_composed,
+)
+from melora.interfaces.http.routes.search_result_click import (
+    SearchResultClick,
+    build_cap_reader,
+    build_materializer,
 )
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
@@ -90,6 +94,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_max_request_body_bytes,
+    load_search_result_daily_cap,
 )
 from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.providers.lazy import LazyCatalogProvider
@@ -446,9 +451,15 @@ def create_app(
     app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
+    search_result_daily_cap = load_search_result_daily_cap()
     app.include_router(
         build_search_result_download_router(
-            handler_not_composed,
+            SearchResultClick(
+                acquisition=acquisition_service,
+                provider=LazyCatalogProvider(shared_provider_factory),
+                read_cap=build_cap_reader(app_engine, cap=search_result_daily_cap),
+                materialize=build_materializer(app_engine, cap=search_result_daily_cap),
+            ),
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
         )
     )
