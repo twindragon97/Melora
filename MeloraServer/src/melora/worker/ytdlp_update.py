@@ -83,6 +83,15 @@ async def run_update_loop(
             if not pass_task.done():
                 logger.info("ytdlp.update_pass shutdown requested: waiting for the pass to finish")
                 await asyncio.wait({pass_task})
+        except asyncio.CancelledError:
+            # Misma razón que el apagado: cancelar el bucle con la pasada viva
+            # soltaría el lock mientras pip aún escribe. Se espera a la pasada
+            # y luego se re-lanza la cancelación.
+            if not pass_task.done():
+                logger.info("ytdlp.update_pass cancelled: waiting for the pass to finish")
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(pass_task)
+            raise
         finally:
             stop_task.cancel()
             await asyncio.gather(stop_task, return_exceptions=True)

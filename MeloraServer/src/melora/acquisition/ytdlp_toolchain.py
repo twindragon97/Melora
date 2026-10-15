@@ -159,13 +159,30 @@ def current_version(root: Path) -> str | None:
     return canonical_version(target.name)
 
 
+def _current_link_target_name(root: Path) -> str | None:
+    """Nombre del hijo directo de la raíz al que apunta `current`, sin exigir
+    que sea válido; `None` si no hay enlace o apunta fuera."""
+    link = root / CURRENT_LINK_NAME
+    if not link.is_symlink():
+        return None
+    try:
+        target = Path(os.readlink(link))
+    except OSError:
+        return None
+    absolute = target if target.is_absolute() else root / target
+    if os.path.realpath(absolute.parent) != os.path.realpath(root):
+        return None
+    return absolute.name
+
+
 def remove_incomplete(root: Path) -> list[str]:
     """Borra los directorios de versión sin `.ready` (instalaciones a medias).
-    Devuelve los nombres borrados. Nunca borra el destino de `current`."""
-    active = current_version(root)
+    Devuelve los nombres borrados. Nunca borra el destino de `current`, sea
+    válido o no (uno sin `.ready` no cuenta como actual, pero sigue apuntado)."""
+    pointed = _current_link_target_name(root)
     removed: list[str] = []
     for entry in _version_dirs(root):
-        if (entry / READY_MARKER_NAME).is_file() or entry.name == active:
+        if (entry / READY_MARKER_NAME).is_file() or entry.name == pointed:
             continue
         shutil.rmtree(entry)
         removed.append(entry.name)

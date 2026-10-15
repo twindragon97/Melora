@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 import urllib.error
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from melora.acquisition.ytdlp_installer import (
     install_environment,
     query_latest_release,
     read_within_deadline,
+    run_within_deadline,
     smoke_test,
     smoke_video_id,
 )
@@ -238,7 +241,7 @@ class _DrippingResponse:
         self._seconds_per_read = seconds_per_read
         self.reads = 0
 
-    def read(self, size: int, /) -> bytes:
+    def read1(self, size: int, /) -> bytes:
         self.reads += 1
         self._clock[0] += self._seconds_per_read
         return b"x"
@@ -261,10 +264,50 @@ def test_fast_read_within_deadline_returns_everything() -> None:
         def __init__(self) -> None:
             self.parts = [b"ab", b"cd", b""]
 
-        def read(self, size: int, /) -> bytes:
+        def read1(self, size: int, /) -> bytes:
             return self.parts.pop(0)
 
     assert read_within_deadline(Finite(), 20.0, clock=lambda: 0.0) == b"abcd"
+
+
+def test_read_uses_a_single_recv_per_call_not_read() -> None:
+    """`read(n)` encadena `recv` hasta reunir n bytes; solo `read1` devuelve el
+    control tras uno. Un falso sin `read` lo comprueba."""
+
+    class OnlyRead1:
+        def __init__(self) -> None:
+            self.parts = [b"ab", b""]
+
+        def read1(self, size: int, /) -> bytes:
+            return self.parts.pop(0)
+
+    assert read_within_deadline(OnlyRead1(), 20.0, clock=lambda: 0.0) == b"ab"  # type: ignore[arg-type]
+
+
+def test_whole_query_is_abandoned_at_the_deadline_even_if_it_never_returns() -> None:
+    release = threading.Event()
+
+    def stuck_in_headers() -> bytes:
+        release.wait(5)  # un byte cada 19 s en las cabeceras: no vuelve nunca
+        return b"{}"
+
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            run_within_deadline(stuck_in_headers, 0.1)
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+
+
+def test_run_within_deadline_returns_the_body_and_reraises_errors() -> None:
+    assert run_within_deadline(lambda: b"ok", 5.0) == b"ok"
+
+    def failing() -> bytes:
+        raise urllib.error.URLError("boom")
+
+    with pytest.raises(urllib.error.URLError):
+        run_within_deadline(failing, 5.0)
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\t"])

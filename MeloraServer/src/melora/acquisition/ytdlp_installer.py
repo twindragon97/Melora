@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -50,7 +51,7 @@ _READ_CHUNK_BYTES = 64 * 1024
 
 
 class _Readable(Protocol):
-    def read(self, size: int, /) -> bytes: ...
+    def read1(self, size: int, /) -> bytes: ...
 
 
 _VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -102,8 +103,37 @@ Run = Callable[[list[str], float], CommandResult]
 
 def default_fetch(url: str, timeout: float) -> bytes:
     """`urlopen` con la validación TLS por defecto, tope de tamaño y plazo total."""
-    with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310
-        return read_within_deadline(response, timeout)
+
+    def fetch_body() -> bytes:
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310
+            return read_within_deadline(response, timeout)
+
+    return run_within_deadline(fetch_body, timeout)
+
+
+def run_within_deadline(work: Callable[[], bytes], deadline_seconds: float) -> bytes:
+    """Plazo total real, también para conexión y cabeceras, que `read1` no cubre:
+    el `timeout` de socket es por `recv`, así que un servidor que goteé un byte
+    cada 19 s las alargaría días. Sin dependencias nuevas: la consulta corre en un
+    hilo demonio y se abandona su espera al vencer; el hilo termina solo, porque
+    el cuerpo vuelve a comprobar el plazo en cada `recv` y cada `recv` tiene su
+    propio timeout. Lanza `TimeoutError` (un `OSError`: `PYPI_UNREACHABLE`)."""
+    outcome: dict[str, object] = {}
+
+    def target() -> None:
+        try:
+            outcome["body"] = work()
+        except BaseException as exc:  # noqa: BLE001 - se re-lanza en el hilo llamante
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=target, name="pypi-fetch", daemon=True)
+    worker.start()
+    worker.join(deadline_seconds)
+    if worker.is_alive():
+        raise TimeoutError("pypi query exceeded total deadline")
+    if "error" in outcome:
+        raise outcome["error"]  # type: ignore[misc]
+    return outcome["body"]  # type: ignore[return-value]
 
 
 def read_within_deadline(
@@ -113,12 +143,14 @@ def read_within_deadline(
 ) -> bytes:
     """El `timeout` de `urlopen` es por operación de socket: un servidor que goteé
     bytes alargaría la lectura sin límite. Aquí el plazo cuenta el total; al
-    pasarlo se lanza `TimeoutError` (un `OSError`, o sea `PYPI_UNREACHABLE`)."""
+    pasarlo se lanza `TimeoutError` (un `OSError`, o sea `PYPI_UNREACHABLE`).
+    Se usa `read1`, que hace como mucho un `recv`: `read(n)` encadena `recv`
+    hasta reunir `n` bytes y no devolvería el control para comprobar el plazo."""
     deadline = clock() + deadline_seconds
     chunks: list[bytes] = []
     remaining = _MAX_PYPI_BYTES
     while remaining > 0:
-        chunk = response.read(min(_READ_CHUNK_BYTES, remaining))
+        chunk = response.read1(min(_READ_CHUNK_BYTES, remaining))
         if not chunk:
             break
         chunks.append(chunk)

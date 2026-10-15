@@ -341,6 +341,24 @@ def test_resuelve_a_current_cuando_existe(tmp_path: Path, monkeypatch: pytest.Mo
     assert _resolve_binary_path(None) == Path(os.path.realpath(current_bin))
 
 
+def test_se_ejecuta_la_ruta_resuelta_no_la_del_enlace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MELORA_YTDLP_AUTO_UPDATE", raising=False)
+    root = tmp_path / "ytdlp"
+    root.mkdir()
+    link_bin = _install_current(root)
+    real_bin = link_bin.with_name("yt-dlp-real")
+    link_bin.rename(real_bin)
+    link_bin.symlink_to(real_bin.name)  # bin/yt-dlp -> bin/yt-dlp-real, dentro del destino
+    _use_root(monkeypatch, root)
+
+    resolved = _resolve_binary_path(None)
+
+    assert resolved == Path(os.path.realpath(real_bin))
+    assert resolved.name == "yt-dlp-real"
+
+
 @pytest.mark.parametrize("value", ["false", "0", "no", "FALSE", " No "])
 def test_con_actualizacion_apagada_se_ignora_current(
     value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -171,7 +171,9 @@ def _resolve_binary_path(override: Path | None) -> Path:
     global _invalid_current_warned
     current_dir = valid_current_dir(_TOOLCHAIN_ROOT)
     if current_dir is not None:
-        return current_dir / "bin" / "yt-dlp"
+        # La ruta resuelta es la que `valid_current_dir` validó; ejecutar la sin
+        # resolver dejaría una ventana entre la validación y el uso.
+        return Path(os.path.realpath(current_dir / "bin" / "yt-dlp"))
     link = _TOOLCHAIN_ROOT / CURRENT_LINK_NAME
     if (link.is_symlink() or link.exists()) and not _invalid_current_warned:
         # Una vez por proceso: se resuelve en cada job y no debe inundar el log.

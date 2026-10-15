@@ -137,6 +137,17 @@ def test_remove_incomplete_deletes_only_dirs_without_ready(root: Path) -> None:
     assert _names(root) == {"2026.8.1", "otra_cosa"}
 
 
+def test_remove_incomplete_never_deletes_the_directory_current_points_to(root: Path) -> None:
+    _install(root, "2026.9.1", ready=False)  # current apunta aquí pero sin .ready
+    os.symlink("2026.9.1", root / "current", target_is_directory=True)
+    _install(root, "2026.9.2", ready=False)
+
+    removed = remove_incomplete(root)
+
+    assert removed == ["2026.9.2"]
+    assert (root / "2026.9.1").is_dir()
+
+
 def test_switch_writes_ready_and_points_current(root: Path) -> None:
     env = _install(root, "2026.9.1", ready=False)
 

@@ -103,6 +103,41 @@ async def test_shutdown_waits_for_the_pass_and_releases_the_lock_only_after_it()
     assert events == ["pass finished", "lock released"]
 
 
+async def test_cancelling_the_loop_waits_for_the_pass_before_releasing_the_lock() -> None:
+    started = asyncio.Event()
+    finish_pass = asyncio.Event()
+    events: list[str] = []
+
+    async def slow_pass() -> None:
+        started.set()
+        await finish_pass.wait()
+        events.append("pass finished")
+
+    class _OrderedLock(_FakeLock):
+        async def __aexit__(self, *_exc: object) -> None:
+            events.append("lock released")
+            await super().__aexit__(*_exc)
+
+    lock = _OrderedLock(acquired=True)
+    loop_task = asyncio.create_task(
+        run_update_loop(
+            asyncio.Event(),
+            interval_seconds=3600,
+            update_pass=lambda: run_pass_if_sole_installer(lock, slow_pass),
+        )
+    )
+    await started.wait()
+    loop_task.cancel()
+    await asyncio.sleep(0.05)
+    assert not loop_task.done()
+    assert not lock.released
+
+    finish_pass.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(loop_task, timeout=2)
+    assert events == ["pass finished", "lock released"]
+
+
 async def test_pass_is_skipped_when_the_lock_is_not_obtained() -> None:
     lock = _FakeLock(acquired=False)
     ran: list[int] = []
