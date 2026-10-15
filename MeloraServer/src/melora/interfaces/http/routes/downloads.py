@@ -270,10 +270,18 @@ def ensure_playable_error_response(
 
 
 async def ensured_availability_response(
-    service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
+    service: AcquisitionService,
+    result: EnsuredAvailability,
+    *,
+    user_id: UUID,
+    hide_join_from_creation: bool = False,
 ) -> JSONResponse:
     """La respuesta de `POST /me/downloads`, compartida con `.../search-result`:
     misma forma sea cual sea el camino que llevó hasta `ensure_playable`.
+
+    `hide_join_from_creation` (solo `.../search-result`, ADR-0020 §3.3): `created`
+    y `joined` se responden igual (`202 accepted`); un `200 joined` delataría que
+    otro usuario pidió esa pista hace poco.
     """
     if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
         # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
@@ -302,6 +310,11 @@ async def ensured_availability_response(
     # creó/reencoló de verdad" (`201`) de "nos adjuntamos a algo que ya
     # existía, propio o ajeno" (`200 joined`) -- ver el docstring de
     # `EnsuredAvailability.created`, que es justo para esto.
+    if hide_join_from_creation:
+        return JSONResponse(
+            status_code=202,
+            content={"result": "accepted", "download": download_body},
+        )
     if result.created:
         return JSONResponse(
             status_code=201,

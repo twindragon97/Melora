@@ -185,8 +185,8 @@ async def test_un_clic_rs_crea_pista_recording_manual_auditoria_job_y_requester(
 
     response = await _click(app, headers_a)
 
-    assert response.status_code == 201, response.text
-    assert response.json()["result"] == "created"
+    assert response.status_code == 202, response.text
+    assert response.json()["result"] == "accepted"
     assert provider.detail_calls == [_VIDEO]
     assert await _count(test_db_env, "track") == 1
     recordings = await _rows(
@@ -204,7 +204,7 @@ async def test_un_clic_rs_crea_pista_recording_manual_auditoria_job_y_requester(
 # --- 2. Dos usuarios sobre el mismo video_id --------------------------------
 
 
-async def test_el_clic_de_b_despues_es_r0_joined_con_una_pista_un_job_y_dos_requesters(
+async def test_el_clic_de_b_despues_es_r0_accepted_con_una_pista_un_job_y_dos_requesters(
     test_db_env: Settings,
 ) -> None:
     app = create_app(catalog_provider_factory=lambda: _FakeProvider())
@@ -214,9 +214,8 @@ async def test_el_clic_de_b_despues_es_r0_joined_con_una_pista_un_job_y_dos_requ
     first = await _click(app, headers_a)
     second = await _click(app, headers_b)
 
-    assert first.status_code == 201
-    assert second.status_code == 200, second.text
-    assert second.json()["result"] == "joined"
+    assert (first.status_code, first.json()["result"]) == (202, "accepted")
+    assert (second.status_code, second.json()["result"]) == (202, "accepted"), second.text
     assert await _count(test_db_env, "track") == 1
     assert await _count(test_db_env, "acquisition_job") == 1
     requesters = await _rows(test_db_env, "SELECT user_id FROM job_requester")
@@ -264,6 +263,7 @@ async def test_el_cuerpo_de_r0_y_el_de_rs_tienen_las_mismas_claves(test_db_env: 
     created = (await _click(app, headers_a)).json()
     joined = (await _click(app, headers_b)).json()
 
+    assert created["result"] == joined["result"] == "accepted"
     assert set(created) == set(joined) == {"result", "download"}
     assert set(created["download"]) == set(joined["download"])
     assert set(created["download"]) >= {"job_id", "track_id", "variant_key", "state", "percent"}
@@ -287,7 +287,7 @@ async def test_tras_el_clic_la_busqueda_la_pone_en_on_your_server_solo_para_quie
     app = create_app(catalog_provider_factory=lambda: _FakeProvider())
     _, headers_a = await _session(test_db_env, app)
     _, headers_b = await _session(test_db_env, app)
-    assert (await _click(app, headers_a)).status_code == 201
+    assert (await _click(app, headers_a)).status_code == 202
     track_id = str((await _rows(test_db_env, "SELECT id FROM track"))[0][0])
 
     for_a = await _search(app, headers_a)

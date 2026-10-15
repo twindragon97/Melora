@@ -126,8 +126,8 @@ def _body(response: JSONResponse) -> dict[str, object]:
 async def test_happy_path_order_and_ensure_playable_gets_materialized_track() -> None:
     rig = _Rig()
     response = await rig.click()
-    assert response.status_code == 201
-    assert _body(response)["result"] == "created"
+    assert response.status_code == 202
+    assert _body(response)["result"] == "accepted"
     assert rig.log == ["cap", "quota", "provider", "materialize", "ensure_playable"]
     assert rig.ensure_calls[0]["track_id"] == _TRACK
     assert rig.ensure_calls[0]["variant_key"] == _VARIANT_KEY
@@ -209,12 +209,22 @@ async def test_cap_reached_inside_materialization_is_the_same_429() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reused_and_created_have_the_same_response_shape() -> None:
+async def test_created_and_joined_have_the_same_code_and_result() -> None:
+    # ADR-0020 §3.3: R0 y RS no se distinguen por la respuesta. Un `joined`
+    # (200) delataria que otro usuario pidio la pista hace poco.
     created = _Rig()
     created.kind = "created"
-    reused = _Rig()
-    reused.kind = "reused"
+    joined = _Rig()
+    joined.kind = "reused"
+    joined.ensure_result = EnsuredAvailability(
+        outcome=EnsureOutcome.ACCEPTED,
+        track_id=_TRACK,
+        job_id=_JOB,
+        job_state=JobState.QUEUED,
+        created=False,
+    )
     first = await created.click()
-    second = await reused.click()
-    assert first.status_code == second.status_code
+    second = await joined.click()
+    assert (first.status_code, _body(first)["result"]) == (202, "accepted")
+    assert (second.status_code, _body(second)["result"]) == (202, "accepted")
     assert _body(first) == _body(second)

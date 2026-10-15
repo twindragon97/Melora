@@ -17,7 +17,11 @@ from typing import Any
 
 import pytest
 
-from melora.catalog.materialization import NotOfficialVideoError, plan_materialization
+from melora.catalog.materialization import (
+    IncompleteVideoDetailsError,
+    NotOfficialVideoError,
+    plan_materialization,
+)
 from melora.providers.catalog import ArtistRef, SongDetails
 from melora.providers.errors import (
     ProviderError,
@@ -1273,3 +1277,26 @@ async def test_get_song_details_quita_caracteres_de_control() -> None:
     result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
 
     assert result.title == "Back[31mInBlack"
+
+
+async def test_get_song_details_con_video_id_distinto_deja_titulo_y_autor_en_none() -> None:
+    # El alta lo rechaza entonces con `video_details_incomplete`: los datos de
+    # otro vídeo no se dan de alta bajo el id pedido.
+    client = _FakeClient(song_result=_song_payload(videoId="bbbbbbbbbbb"))
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.video_id == _VIDEO
+    assert (result.title, result.author) == (None, None)
+    with pytest.raises(IncompleteVideoDetailsError):
+        plan_materialization(result)
+
+
+async def test_get_song_details_sin_video_id_en_la_respuesta_se_acepta() -> None:
+    payload = _song_payload()
+    del payload["videoDetails"]["videoId"]
+    client = _FakeClient(song_result=payload)
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.title == "Back In Black"

@@ -310,10 +310,14 @@ class YouTubeMusicCatalogProvider:
                 )
             if not isinstance(details, dict):
                 raise UpstreamChanged("get_song_details sin `videoDetails`.")
+            answered_id = _text(details.get("videoId"))
+            # Datos de otro vídeo: sin título ni autor, para que el alta los
+            # rechace como incompletos en vez de darlos de alta bajo el id pedido.
+            is_other_video = answered_id is not None and answered_id != video_id
             return SongDetails(
                 video_id=video_id,
-                title=_text(details.get("title")),
-                author=_text(details.get("author")),
+                title=None if is_other_video else _text(details.get("title")),
+                author=None if is_other_video else _text(details.get("author")),
                 duration_s=_duration_s({"duration_seconds": details.get("lengthSeconds")}),
                 video_type=_text(details.get("musicVideoType")),
                 playability_status=playability_status,

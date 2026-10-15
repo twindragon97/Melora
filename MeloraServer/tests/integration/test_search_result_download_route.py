@@ -323,7 +323,7 @@ async def test_tope_diario_alcanzado_da_429_en_r0_y_en_rs_sin_llamar_al_proveedo
     _, headers = await _session(test_db_env, app)
 
     ok = await _click(app, headers, _VIDEO_A)
-    assert ok.status_code == 201, ok.json()
+    assert ok.status_code == 202, ok.json()
     assert provider.calls == [_VIDEO_A]
     before = await _counts(test_db_env)
 
