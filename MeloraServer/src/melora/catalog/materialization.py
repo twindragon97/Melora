@@ -22,6 +22,7 @@ from melora.catalog.variant import VariantDescriptor, variant_key
 from melora.platform.errors import MeloraError
 from melora.providers.catalog import (
     ALLOWED_VIDEO_TYPES,
+    MUSIC_VIDEO_TYPE,
     OFFICIAL_AUDIO_VIDEO_TYPE,
     SongDetails,
 )
@@ -42,7 +43,9 @@ _UNKNOWN_EXPLICITNESS = "unknown"
 
 NOT_OFFICIAL_VIDEO_ERROR_CODE = "video_not_official"
 NOT_OFFICIAL_VIDEO_HTTP_STATUS = 422
-MISSING_DURATION_ERROR_CODE = "video_duration_missing"
+VIDEO_NOT_AUDIO_ERROR_CODE = "video_not_audio"
+VIDEO_NOT_AUDIO_HTTP_STATUS = 422
+MISSING_DURATION_ERROR_CODE ="video_duration_missing"
 MISSING_DURATION_HTTP_STATUS = 422
 INCOMPLETE_VIDEO_ERROR_CODE = "video_details_incomplete"
 INCOMPLETE_VIDEO_HTTP_STATUS = 422
@@ -56,6 +59,19 @@ class NotOfficialVideoError(MeloraError):
 
     def __init__(self) -> None:
         super().__init__("El vídeo no es un audio o videoclip oficial reproducible.")
+
+
+class VideoNotAudioError(MeloraError):
+    """Videoclip oficial (OMV): no se descarga desde un resultado de búsqueda (D-162).
+
+    Se rechaza antes de escribir nada; la grabación se obtiene por su audio (ATV).
+    """
+
+    code = VIDEO_NOT_AUDIO_ERROR_CODE
+    http_status = VIDEO_NOT_AUDIO_HTTP_STATUS
+
+    def __init__(self) -> None:
+        super().__init__("El resultado es un videoclip, no la versión de audio.")
 
 
 class MissingDurationError(MeloraError):
@@ -103,6 +119,8 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         or details.playability_status != _PLAYABLE_STATUS
     ):
         raise NotOfficialVideoError
+    if details.video_type == MUSIC_VIDEO_TYPE:
+        raise VideoNotAudioError
     if details.duration_s is None or not 0 < details.duration_s <= MAX_DURATION_SECONDS:
         raise MissingDurationError
     title = _capped(details.title)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from melora.catalog.materialization import (
@@ -10,6 +12,7 @@ from melora.catalog.materialization import (
     IncompleteVideoDetailsError,
     MissingDurationError,
     NotOfficialVideoError,
+    VideoNotAudioError,
     plan_materialization,
 )
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
@@ -44,9 +47,16 @@ def test_atv_is_accepted_as_official_audio() -> None:
     assert plan.normalizer_version == NORMALIZER_VERSION
 
 
-def test_omv_is_accepted_but_not_official_audio() -> None:
-    plan = plan_materialization(_details(video_type=_OMV))
-    assert plan.descriptor.is_official_audio is False
+def test_omv_is_rejected_as_video_not_audio() -> None:
+    with pytest.raises(VideoNotAudioError) as raised:
+        plan_materialization(_details(video_type=_OMV))
+    assert raised.value.code == "video_not_audio"
+    assert raised.value.http_status == 422
+
+
+def test_unplayable_omv_keeps_the_not_official_code() -> None:
+    with pytest.raises(NotOfficialVideoError):
+        plan_materialization(_details(video_type=_OMV, playability_status="UNPLAYABLE"))
 
 
 @pytest.mark.parametrize(
@@ -125,6 +135,7 @@ def test_variant_matches_what_other_writers_produce_for_the_same_title() -> None
 
 
 def test_is_official_audio_does_not_change_variant_key() -> None:
-    atv = plan_materialization(_details(video_type=_ATV))
-    omv = plan_materialization(_details(video_type=_OMV))
-    assert atv.variant_key == omv.variant_key
+    descriptor = plan_materialization(_details(video_type=_ATV)).descriptor
+    assert descriptor.is_official_audio is True
+    not_official = replace(descriptor, is_official_audio=False)
+    assert variant_key(not_official) == variant_key(descriptor)

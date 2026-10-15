@@ -41,6 +41,7 @@ from melora.catalog.materialization import (
     IncompleteVideoDetailsError,
     MissingDurationError,
     NotOfficialVideoError,
+    VideoNotAudioError,
     plan_materialization,
 )
 from melora.catalog.search_result_materialization import (
@@ -135,7 +136,15 @@ def _problem_from_error(exc: Exception, request_id: str | None) -> JSONResponse 
             request_id=request_id,
             extra={"limit": exc.limit},
         )
-    if isinstance(exc, (NotOfficialVideoError, MissingDurationError, IncompleteVideoDetailsError)):
+    if isinstance(
+        exc,
+        (
+            NotOfficialVideoError,
+            VideoNotAudioError,
+            MissingDurationError,
+            IncompleteVideoDetailsError,
+        ),
+    ):
         return problem_response(
             status_code=exc.http_status,
             title="Vídeo no válido",
@@ -181,6 +190,7 @@ class SearchResultClick:
         except (
             SearchResultDailyCapReachedError,
             NotOfficialVideoError,
+            VideoNotAudioError,
             MissingDurationError,
             IncompleteVideoDetailsError,
             ActiveRequestQuotaExceededError,
@@ -191,7 +201,7 @@ class SearchResultClick:
             response = _problem_from_error(exc, request_id) or ensure_playable_error_response(
                 exc, request_id
             )
-            assert response is not None  # las ocho clases están cubiertas arriba
+            assert response is not None  # las nueve clases están cubiertas arriba
             return response
 
     async def _handle(self, user_id: UUID, session_id: UUID, video_id: str) -> JSONResponse:

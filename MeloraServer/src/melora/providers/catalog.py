@@ -26,6 +26,7 @@ from typing import Protocol
 #: Una sola, para la búsqueda y para la materialización (ADR-0020 §1.1).
 ALLOWED_VIDEO_TYPES = frozenset({"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"})
 OFFICIAL_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
+MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
 
 
 class SearchKind(StrEnum):

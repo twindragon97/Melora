@@ -9,9 +9,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from melora.catalog.normalization import normalize_v1
-from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, CandidateTrack
+from melora.providers.catalog import MUSIC_VIDEO_TYPE, OFFICIAL_AUDIO_VIDEO_TYPE, CandidateTrack
 
-_MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
 
 
 def substitute_audio_versions(
@@ -35,7 +34,7 @@ def substitute_audio_versions(
 
 
 def _audio_version_or_same(album_track: CandidateTrack, audio_track: CandidateTrack) -> CandidateTrack:
-    if album_track.video_type != _MUSIC_VIDEO_TYPE:
+    if album_track.video_type != MUSIC_VIDEO_TYPE:
         return album_track
     if audio_track.video_type != OFFICIAL_AUDIO_VIDEO_TYPE:
         return album_track

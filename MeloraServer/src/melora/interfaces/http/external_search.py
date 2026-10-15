@@ -54,6 +54,7 @@ from melora.interfaces.http.external_track_filter import (
 )
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.providers.catalog import (
+    MUSIC_VIDEO_TYPE,
     AlbumDetail,
     AlbumRef,
     ArtistPage,
@@ -68,7 +69,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_RESULTS_PER_TYPE = 10
-_MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
 
 
 class SearchType(StrEnum):
@@ -249,7 +249,7 @@ class ExternalSearchService:
 
         Segunda llamada de la misma página: no cuenta otro golpe del cupo.
         """
-        has_music_video = any(t.video_type == _MUSIC_VIDEO_TYPE for t in album.tracks)
+        has_music_video = any(t.video_type == MUSIC_VIDEO_TYPE for t in album.tracks)
         if not has_music_video or album.audio_playlist_id is None:
             return album
         try:

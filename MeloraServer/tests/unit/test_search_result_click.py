@@ -162,6 +162,11 @@ async def test_full_quota_stops_before_provider_and_writes_nothing() -> None:
     [
         ({"video_type": "MUSIC_VIDEO_TYPE_UGC"}, "video_not_official"),
         ({"playability_status": "ERROR"}, "video_not_official"),
+        ({"video_type": "MUSIC_VIDEO_TYPE_OMV"}, "video_not_audio"),
+        (
+            {"video_type": "MUSIC_VIDEO_TYPE_OMV", "playability_status": "ERROR"},
+            "video_not_official",
+        ),
         ({"duration_s": None}, "video_duration_missing"),
         ({"title": None}, "video_details_incomplete"),
     ],

@@ -436,6 +436,7 @@ responden igual**): **202 `accepted`** con el `download` propio —sustituye a
 | 429 | `search_result_daily_cap_reached` (+ `limit`) | tope diario (D-154), igual en R0 y RS |
 | 429 | `too_many_active_requests` (+ `limit`, `active`) | cuota de solicitudes activas (D-57) |
 | 422 | `video_not_official` | `videoType` no permitido o `playabilityStatus` ≠ OK (D-153) |
+| 422 | `video_not_audio` | `videoType` OMV (videoclip): no se descarga desde un resultado de búsqueda, se rechaza antes de escribir y tras comprobar que es oficial y reproducible (D-162) |
 | 422 | `video_duration_missing` | sin duración, o más de 24 h |
 | 422 | `video_details_incomplete` | sin título o sin autor |
 | 503 | `provider_unavailable` (+ `Retry-After`) | YouTube Music caído, forma rota, limitado o sin plaza en el cupo de clics |
