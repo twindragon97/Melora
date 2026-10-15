@@ -25,7 +25,11 @@ proveedor y cada `video_id` una sola vez (`_compose_tracks`).
 **Conexiones (§4.3 punto 8).** Primero el proveedor, sin conexión; después, solo
 si hay pistas que cruzar, una conexión corta.
 
-**Privacidad.** Ningún registro lleva el `browse_id`.
+**Género (S15).** `GET /api/v1/genres/{genre}` (§3.1.3) vive aquí porque es el
+mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
+pistas pasan por `_compose_tracks`.
+
+**Privacidad.** Ningún registro lleva el `browse_id` ni el género.
 """
 
 from __future__ import annotations
@@ -59,7 +63,7 @@ from melora.interfaces.http.routes.search import (
     request_id_of,
 )
 from melora.platform.errors import DatabaseUnavailableError
-from melora.providers.catalog import AlbumRef, CandidateTrack
+from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
 from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
 
 logger = logging.getLogger(__name__)
@@ -292,6 +296,42 @@ def build_external_pages_router(
                 "albums": [_external_album_body(a) for a in artist.albums],
                 "singles": [_external_album_body(a) for a in artist.singles],
                 "related": [{"browse_id": r.browse_id, "name": r.name} for r in artist.related],
+                "external": {"status": fetched.status.value},
+            },
+        )
+
+    @router.get(
+        "/api/v1/genres/{genre}",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def get_genre(
+        genre: str,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            genre_key = GenreKey(genre)
+        except ValueError:
+            return _invalid_browse_id_response(request_id, "del género")
+
+        fetched = await external_search.fetch_genre(user_id=session.user_id, genre=genre_key)
+        tracks = await _compose_or_problem(
+            engine,
+            permission_store,
+            session,
+            fetched.candidates,
+            item_id_prefix=f"genre-{genre_key.value}",
+            request_id=request_id,
+        )
+        if isinstance(tracks, JSONResponse):
+            return tracks
+        return JSONResponse(
+            status_code=200,
+            content={
+                "genre": genre_key.value,
+                "tracks": tracks,
                 "external": {"status": fetched.status.value},
             },
         )

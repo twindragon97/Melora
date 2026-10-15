@@ -58,6 +58,7 @@ from melora.providers.catalog import (
     ArtistPage,
     CandidateTrack,
     ExternalArtistRef,
+    GenreKey,
     MusicCatalogProvider,
 )
 from melora.providers.errors import ProviderError, RateLimited
@@ -136,6 +137,14 @@ class FetchedArtist:
 
     status: ExternalStatus
     artist: ArtistPage | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FetchedGenre:
+    """Lo que dijo el proveedor sobre un género, sin cruzar; con `status` distinto de `ok`, vacío."""
+
+    status: ExternalStatus
+    candidates: tuple[CandidateTrack, ...] = ()
 
 
 class _Failure(StrEnum):
@@ -245,6 +254,19 @@ class ExternalSearchService:
         except ProviderError:
             return FetchedArtist(status=ExternalStatus.UNAVAILABLE)
         return FetchedArtist(status=ExternalStatus.OK, artist=artist)
+
+    async def fetch_genre(self, *, user_id: UUID, genre: GenreKey) -> FetchedGenre:
+        """Página de género (M7 S15): como `fetch_album`, mismo cupo, sin conexión."""
+        allowed, _retry_after = self._limiter.hit(str(user_id))
+        if not allowed:
+            return FetchedGenre(status=ExternalStatus.RATE_LIMITED)
+        try:
+            candidates = await self._provider.get_genre_tracks(genre)
+        except RateLimited:
+            return FetchedGenre(status=ExternalStatus.RATE_LIMITED)
+        except ProviderError:
+            return FetchedGenre(status=ExternalStatus.UNAVAILABLE)
+        return FetchedGenre(status=ExternalStatus.OK, candidates=candidates)
 
     async def cross(
         self, connection: AsyncConnection, *, user_id: UUID, fetched: FetchedExternal
