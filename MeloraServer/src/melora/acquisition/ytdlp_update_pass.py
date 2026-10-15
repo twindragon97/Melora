@@ -39,7 +39,7 @@ from melora.acquisition.ytdlp_toolchain import (
     ActionKind,
     canonical_version,
     current_version,
-    decide_action,
+    decide_actions,
     remove_incomplete,
     retire_current,
     switch_to,
@@ -128,20 +128,27 @@ async def _update_pass(
             record_audit, start_version, None, _FAILURE_RESULTS[release.outcome], release.cause
         )
 
-    action = decide_action(release.version, image_version, current)
-    if action.kind is ActionKind.NOTHING:
-        logger.info(
-            "ytdlp.update_pass from=%s candidate=%s result=nothing",
-            start_version, release.version,
-        )
-        return None
-    if action.kind is ActionKind.RETIRE_CURRENT:
-        await asyncio.to_thread(retire_current, root)
-        return await _finish(
-            record_audit, start_version, image_version, ToolchainUpdateResult.RETIRED,
-            "image is newer than current",
-        )
-    return await _install(record_audit, root, run, release, start_version, video_id)
+    result: ToolchainUpdateResult | None = None
+    for action in decide_actions(release.version, image_version, current):
+        if action.kind is ActionKind.NOTHING:
+            logger.info(
+                "ytdlp.update_pass from=%s candidate=%s result=nothing",
+                start_version, release.version,
+            )
+        elif action.kind is ActionKind.INSTALL:
+            result = await _install(record_audit, root, run, release, start_version, video_id)
+        else:
+            await asyncio.to_thread(retire_current, root)
+            yanked = action.kind is ActionKind.RETIRE_YANKED
+            # Con la retirada por yank el candidato es lo que PyPI ofrece ahora.
+            result = await _finish(
+                record_audit, start_version,
+                release.version if yanked else image_version,
+                ToolchainUpdateResult.RETIRED_YANKED if yanked else ToolchainUpdateResult.RETIRED,
+                "current is newer than PyPI latest (yanked)" if yanked
+                else "image is newer than current",
+            )
+    return result
 
 
 async def _install(
@@ -184,7 +191,11 @@ async def _finish(
         "ytdlp.update_pass from=%s candidate=%s result=%s cause=%s",
         start_version, candidate, result.value, cause,
     )
-    succeeded = result in (ToolchainUpdateResult.SWITCHED, ToolchainUpdateResult.RETIRED)
+    succeeded = result in (
+        ToolchainUpdateResult.SWITCHED,
+        ToolchainUpdateResult.RETIRED,
+        ToolchainUpdateResult.RETIRED_YANKED,
+    )
     try:
         await record_audit(
             AuditEntry(

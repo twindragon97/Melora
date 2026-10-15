@@ -149,6 +149,40 @@ def test_retires_current_older_than_image_and_audits(tmp_path: Path) -> None:
     }
 
 
+def test_yanked_current_is_retired_and_not_reinstalled_when_latest_is_image(
+    tmp_path: Path,
+) -> None:
+    _make_current(tmp_path, "2026.9.5")
+    recorder = Recorder()
+    result = _pass(tmp_path, recorder, fetch=Pypi(version=IMAGE))
+    assert result is ToolchainUpdateResult.RETIRED_YANKED
+    assert current_version(tmp_path) is None
+    (entry,) = recorder.entries
+    assert entry.outcome is AuditOutcome.SUCCEEDED
+    assert _summary(entry)["result"] == "retired_yanked"
+    assert _summary(entry)["from_version"] == "2026.9.5"
+
+
+def test_yanked_current_above_latest_above_image_retires_then_installs(
+    tmp_path: Path,
+) -> None:
+    _make_current(tmp_path, "2026.9.5")
+    recorder = Recorder()
+    result = _pass(tmp_path, recorder, fetch=Pypi(version=NEWER))
+    assert result is ToolchainUpdateResult.SWITCHED
+    assert current_version(tmp_path) == NEWER
+    assert [_summary(e)["result"] for e in recorder.entries] == ["retired_yanked", "switched"]
+
+
+def test_image_newer_than_current_retires_then_installs_newer_latest(tmp_path: Path) -> None:
+    _make_current(tmp_path, "2026.7.1")
+    recorder = Recorder()
+    result = _pass(tmp_path, recorder, fetch=Pypi(version=NEWER))
+    assert result is ToolchainUpdateResult.SWITCHED
+    assert current_version(tmp_path) == NEWER
+    assert [_summary(e)["result"] for e in recorder.entries] == ["retired", "switched"]
+
+
 def test_disabled_switch_does_nothing_and_skips_pypi(tmp_path: Path) -> None:
     recorder = Recorder()
     pypi = Pypi()

@@ -57,6 +57,7 @@ def canonical_version(text: str) -> str:
 class ActionKind(Enum):
     NOTHING = "nothing"
     RETIRE_CURRENT = "retire_current"
+    RETIRE_YANKED = "retire_yanked"
     INSTALL = "install"
 
 
@@ -66,26 +67,31 @@ class UpdateAction:
     version: str | None = None  # solo con INSTALL
 
 
-def decide_action(
+def decide_actions(
     latest_stable: str, image_version: str, current_version: str | None
-) -> UpdateAction:
-    """Función pura. La imagen gana sobre un `current` más viejo (se retira
-    antes que cualquier instalación: instalar sobre un `current` obsoleto
-    dejaría la decisión dependiendo de un enlace que va a desaparecer). Si no,
-    se instala solo si la última estable es estrictamente más nueva que la
-    versión activa (`current` si existe, si no la imagen)."""
+) -> tuple[UpdateAction, ...]:
+    """Función pura. Devuelve las acciones de la pasada, en orden.
+
+    Un `current` se retira si la imagen es más nueva (`RETIRE_CURRENT`) o si es
+    más nuevo que la última estable de PyPI (`RETIRE_YANKED`): PyPI solo revoca
+    una versión retirándola, y entonces `info.version` baja. Sin `current`
+    activo (o recién retirado) se instala solo si la última estable es
+    estrictamente más nueva que la imagen, en la misma pasada."""
     latest = _require(latest_stable)
     image = _require(image_version)
-    if current_version is None:
-        active = image
-    else:
+    actions: list[UpdateAction] = []
+    active = image
+    if current_version is not None:
         current = _require(current_version)
         if image > current:
-            return UpdateAction(ActionKind.RETIRE_CURRENT)
-        active = current
+            actions.append(UpdateAction(ActionKind.RETIRE_CURRENT))
+        elif current > latest:
+            actions.append(UpdateAction(ActionKind.RETIRE_YANKED))
+        else:
+            active = current
     if latest > active:
-        return UpdateAction(ActionKind.INSTALL, canonical_version(latest_stable))
-    return UpdateAction(ActionKind.NOTHING)
+        actions.append(UpdateAction(ActionKind.INSTALL, canonical_version(latest_stable)))
+    return tuple(actions) or (UpdateAction(ActionKind.NOTHING),)
 
 
 def _require(text: str) -> VersionKey:

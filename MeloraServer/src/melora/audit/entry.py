@@ -143,6 +143,7 @@ class ToolchainUpdateResult(StrEnum):
 
     SWITCHED = "switched"
     RETIRED = "retired"
+    RETIRED_YANKED = "retired_yanked"
     PYPI_UNREACHABLE = "pypi_unreachable"
     INSTALL_FAILED = "install_failed"
     SMOKE_FAILED = "smoke_failed"

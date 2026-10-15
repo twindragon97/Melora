@@ -12,7 +12,7 @@ from melora.acquisition.ytdlp_toolchain import (
     UpdateAction,
     canonical_version,
     current_version,
-    decide_action,
+    decide_actions,
     parse_version,
     remove_incomplete,
     retire_current,
@@ -65,35 +65,60 @@ def test_parse_version_rejects_non_versions(bad: str) -> None:
     assert parse_version(bad) is None
 
 
+def _kinds(*args: str | None) -> tuple[ActionKind, ...]:
+    return tuple(action.kind for action in decide_actions(*args))  # type: ignore[arg-type]
+
+
 def test_nothing_when_latest_is_not_newer_than_image() -> None:
-    assert decide_action("2026.8.19", "2026.08.19", None).kind is ActionKind.NOTHING
-    assert decide_action("2026.8.1", "2026.8.19", None).kind is ActionKind.NOTHING
+    assert _kinds("2026.8.19", "2026.08.19", None) == (ActionKind.NOTHING,)
+    assert _kinds("2026.8.1", "2026.8.19", None) == (ActionKind.NOTHING,)
 
 
 def test_nothing_when_latest_is_not_newer_than_current() -> None:
-    action = decide_action("2026.9.1", "2026.8.19", "2026.9.1")
-    assert action.kind is ActionKind.NOTHING
+    assert _kinds("2026.9.1", "2026.8.19", "2026.9.1") == (ActionKind.NOTHING,)
 
 
 def test_install_when_latest_newer_than_image_without_current() -> None:
-    assert decide_action("2026.9.1", "2026.8.19", None) == UpdateAction(
-        ActionKind.INSTALL, "2026.9.1"
+    assert decide_actions("2026.9.1", "2026.8.19", None) == (
+        UpdateAction(ActionKind.INSTALL, "2026.9.1"),
     )
 
 
 def test_install_compares_against_current_not_image() -> None:
-    assert decide_action("2026.9.5", "2026.8.19", "2026.9.1").kind is ActionKind.INSTALL
-    assert decide_action("2026.9.5", "2026.8.19", "2026.9.5").kind is ActionKind.NOTHING
+    assert _kinds("2026.9.5", "2026.8.19", "2026.9.1") == (ActionKind.INSTALL,)
+    assert _kinds("2026.9.5", "2026.8.19", "2026.9.5") == (ActionKind.NOTHING,)
 
 
 def test_retire_when_image_is_newer_than_current() -> None:
-    action = decide_action("2026.10.2", "2026.10.1", "2026.9.9")
-    assert action.kind is ActionKind.RETIRE_CURRENT
+    assert _kinds("2026.10.1", "2026.10.1", "2026.9.9") == (ActionKind.RETIRE_CURRENT,)
+
+
+def test_retire_and_install_in_same_pass_when_image_newer_and_latest_newer_still() -> None:
+    assert decide_actions("2026.10.2", "2026.10.1", "2026.9.9") == (
+        UpdateAction(ActionKind.RETIRE_CURRENT),
+        UpdateAction(ActionKind.INSTALL, "2026.10.2"),
+    )
+
+
+def test_retire_yanked_when_current_is_newer_than_latest() -> None:
+    assert _kinds("2026.8.1", "2026.8.19", "2026.9.5") == (ActionKind.RETIRE_YANKED,)
+    assert _kinds("2026.8.19", "2026.8.19", "2026.9.5") == (ActionKind.RETIRE_YANKED,)
+
+
+def test_retire_yanked_and_install_when_current_above_latest_above_image() -> None:
+    assert decide_actions("2026.9.1", "2026.8.19", "2026.9.5") == (
+        UpdateAction(ActionKind.RETIRE_YANKED),
+        UpdateAction(ActionKind.INSTALL, "2026.9.1"),
+    )
+    assert decide_actions("2026.9.1", "2026.8.19", "9999.1.1") == (
+        UpdateAction(ActionKind.RETIRE_YANKED),
+        UpdateAction(ActionKind.INSTALL, "2026.9.1"),
+    )
 
 
 def test_numeric_comparison_matters_for_decision() -> None:
     # Lexicográficamente "2026.9.30" > "2026.10.2": no debe instalar al revés.
-    assert decide_action("2026.9.30", "2026.10.2", None).kind is ActionKind.NOTHING
+    assert _kinds("2026.9.30", "2026.10.2", None) == (ActionKind.NOTHING,)
 
 
 # --- ficheros ---
