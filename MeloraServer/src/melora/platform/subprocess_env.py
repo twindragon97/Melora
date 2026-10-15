@@ -10,9 +10,9 @@ y con sus 32 caracteres, idéntica a la del proceso padre -- porque
 comportarse Python: es lo que el propio intérprete hizo al preguntárselo.
 
 Por qué importa en concreto para yt-dlp y no sólo "en general": la imagen del
-worker instala `nodejs` a propósito para que yt-dlp pueda resolver los
+worker instala `deno` a propósito para que yt-dlp pueda resolver los
 *challenges* que YouTube plantea (ADR-0010 §4.3 punto 2) -- es decir, yt-dlp
-ejecuta JavaScript que llega del origen remoto, y ese `node` hijo hereda lo
+ejecuta JavaScript que llega del origen remoto, y ese `deno` hijo hereda lo
 mismo que yt-dlp heredaría sin este módulo. Un solver hostil, un volcado de
 entorno en un informe de error, o cualquier ejecución de código dentro de esa
 cadena deja de ser "puede bajar vídeos" y pasa a ser "tiene la contraseña de
@@ -36,9 +36,9 @@ from __future__ import annotations
 import os
 
 #: Lo que yt-dlp y ffprobe necesitan para funcionar como procesos de sistema
-#: normales: resolver su propio binario y el de sus dependencias (`node`,
+#: normales: resolver su propio binario y el de sus dependencias (`deno`,
 #: `ffmpeg`) vía `PATH`, y `HOME` porque algunas bibliotecas de sistema (y el
-#: propio `node`) consultan configuración o caché de usuario ahí.
+#: propio `deno`) consultan configuración o caché de usuario ahí.
 _ALWAYS_PASSED: tuple[str, ...] = ("PATH", "HOME")
 
 #: Sólo si el operador ya las puso en el entorno del proceso worker: un

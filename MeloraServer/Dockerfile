@@ -100,8 +100,9 @@ ENTRYPOINT ["melora", "api"]
 
 # ---------------------------------------------------------------------------
 # Imagen "melora-worker": todo lo de runtime-base más ffmpeg (subproceso,
-# R5) y un runtime de JavaScript fijado en la imagen para que yt-dlp pueda
-# resolver challenges sin descargar un solver remoto (ADR-0010 §4.3, punto 2).
+# R5). El runtime de JavaScript (Deno) y los scripts del solucionador
+# (yt-dlp-ejs) NO vienen de apt: van fijados con hash en el venv de yt-dlp,
+# junto a el, para resolver challenges sin descargar nada (ADR-0010 §4.3).
 #
 # yt-dlp NO va en este `pyproject.toml` (R4: nunca se importa en el proceso
 # `api`, y en el worker se ejecuta siempre como subproceso, nunca en
@@ -124,7 +125,7 @@ FROM runtime-base AS melora-worker
 
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg nodejs \
+    && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # El entorno propio de yt-dlp. `--require-hashes` lo impone el fichero, que
@@ -141,6 +142,7 @@ RUN python -m venv /opt/toolchain/ytdlp \
         -r /tmp/ytdlp-requirements.txt \
     && rm /tmp/ytdlp-requirements.txt \
     && /opt/toolchain/ytdlp/bin/yt-dlp --version \
+    && /opt/toolchain/ytdlp/bin/deno --version \
     && chown -R melora:melora /opt/toolchain
 
 USER melora

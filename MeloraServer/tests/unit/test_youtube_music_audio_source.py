@@ -827,3 +827,34 @@ async def test_auto_nunca_avisa(
     )
 
     assert caplog.records == []
+
+
+async def test_acquire_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp"))
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    argv = list(calls[0])
+    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{Path('/env/bin/deno')}"
+
+
+async def test_probe_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=b"", returncode=0,
+        stdout_full=f"{_VIDEO_ID}|120\n".encode(),
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp"))
+
+    await source.probe(_VIDEO_ID)
+
+    argv = list(calls[0])
+    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{Path('/env/bin/deno')}"

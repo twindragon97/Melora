@@ -15,3 +15,23 @@
 yt-dlp==2026.8.19 \
     --hash=sha256:1d57897e94c6665a0a6f9bc54b34e584284e32c034ffab3a7df25d8f7b24eedf \
     --hash=sha256:9e213e48cea35c66b378e4447903f118f6392a5fa380a2b6d7070ec86f4e0af1
+
+# **Runtime de JavaScript y solucionador (2026-10-15).** YouTube plantea
+# challenges que yt-dlp resuelve ejecutando JS: hace falta un runtime
+# (`deno`, el unico habilitado por defecto y el unico "supported" en yt-dlp
+# 2026.8.19; con node 20 reportaba `unsupported`) y los scripts del
+# solucionador (`yt-dlp-ejs`). Ambos van aqui, fijados y con hash, para que
+# nada se descargue en ejecucion (ADR-0010 §4.3: nada de `remote_components`).
+# El paquete `deno` de PyPI trae el binario en `bin/deno` del mismo entorno.
+# No se usa `yt-dlp[default]`: `--require-hashes` exige hash de toda
+# dependencia, y estas dos son las unicas que de verdad se necesitan.
+yt-dlp-ejs==0.8.0 \
+    --hash=sha256:79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4 \
+    --hash=sha256:d5fa1639f63b5c4af8d932495f60689d5370f1a095782c944f7f62a303eb104e
+deno==2.9.7 \
+    --hash=sha256:79f4b7acdd9a37e98a4d1e0ca08d71c4e55f6c0cb13bd1e0946fa9b5497be2d9 \
+    --hash=sha256:80b90a0aad3f167ffbfefe55830b7b14e9d49865eed741c013bb48f1c5996681 \
+    --hash=sha256:826634a6719f0183d85ef33f702de4388adb47d1f097b0732f70e033599a43c2 \
+    --hash=sha256:836f2ab5918723b47b638a05bc4fdac99fc35e69b49a6771c24e32b19dff5d8a \
+    --hash=sha256:adc015b5630572c06d04d28741e6ac9eed8b053c501d0ae776bfb155f5b7204b \
+    --hash=sha256:d8f4622774a5bed3a6b6305340495abe699f09c99b70d2882f52abc1ff23321a

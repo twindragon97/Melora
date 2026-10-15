@@ -133,6 +133,16 @@ def _resolve_binary_path(override: Path | None) -> Path:
     return _IMAGE_BINARY_PATH
 
 
+def _js_runtime_flags(binary_path: Path) -> tuple[str, ...]:
+    """Le dice a yt-dlp dónde está Deno: el que va en el mismo entorno que el
+    yt-dlp resuelto (`bin/deno`). El subproceso lleva un `PATH` mínimo que no
+    incluye el `bin` del venv, así que sin esto yt-dlp reporta
+    `JS runtimes: none` y no puede resolver los challenges de YouTube.
+    Los scripts del solucionador (`yt-dlp-ejs`) van instalados en ese mismo
+    entorno; no se habilita ningún componente remoto (ADR-0010 §4.3)."""
+    return ("--js-runtimes", f"deno:{binary_path.parent / 'deno'}")
+
+
 def _watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
@@ -327,8 +337,10 @@ class YouTubeMusicAudioSource:
         return _resolve_binary_path(self._binary_path_override)
 
     async def probe(self, video_id: str) -> ProbeResult:
+        binary_path = self._binary_path()
         argv = [
-            str(self._binary_path()),
+            str(binary_path),
+            *_js_runtime_flags(binary_path),
             "--simulate",
             "--no-playlist",
             "--print", "%(id)s|%(duration)s",
@@ -343,7 +355,7 @@ class YouTubeMusicAudioSource:
             # hereda `os.environ` completo, incluida
             # `MELORA_DB_WORKER_PASSWORD`. Ver el docstring de
             # `minimal_subprocess_env` para por qué importa en concreto aquí
-            # (yt-dlp ejecuta `node` para resolver *challenges* del origen).
+            # (yt-dlp ejecuta `deno` para resolver *challenges* del origen).
             env=minimal_subprocess_env(),
         )
         stdout_bytes, stderr_bytes = await process.communicate()
@@ -371,8 +383,10 @@ class YouTubeMusicAudioSource:
         # escribir en él.
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         output_template = str(request.destination_dir / "%(id)s.%(ext)s")
+        binary_path = self._binary_path()
         argv = [
-            str(self._binary_path()),
+            str(binary_path),
+            *_js_runtime_flags(binary_path),
             # Nunca "/best" al final: m13-download.md §4.1. Ver `_FORMAT_SELECTORS`.
             "-f", _FORMAT_SELECTORS[self._preferred_source_format],
             "--newline",
