@@ -14,7 +14,7 @@ deja descargar desde el resultado.
 | qué | resultado |
 |---|---|
 | batería del servidor (unitarias + arquitectura) | 1463 verdes |
-| batería completa del servidor (antes de los últimos retoques de texto y log) | 2261 verdes |
+| batería completa del servidor, sobre el último commit de código (`9a82036`) | 2266 verdes, 4 omitidas |
 | batería del cliente | 1133 verdes, `flutter analyze` limpio |
 | imagen de Docker | reconstruida con el último commit; `api` y `worker` arriba |
 | migraciones en tu base | en `0022_catalog_insert_grant`; índice único de grabación y los tres de búsqueda sin acentos, presentes |
@@ -31,12 +31,12 @@ En **Windows** y **Android**. Usa canciones reales (*Thunderstruck*,
 
 | # | Qué haces | Qué tiene que pasar |
 |---|---|---|
-| 1 | Escribe «thu» poco a poco | los resultados aparecen mientras escribes; sin acentos también encuentra (*«cancion»* encuentra *«canción»*) |
+| 1 | Escribe «thu» poco a poco | los resultados aparecen mientras escribes: con «thu» ya sale *Thunderstruck* |
 | 2 | Busca «Thunderstruck» | dos bloques: **On your server** (la tuya) y **Not on your server yet** (las de YouTube Music) |
 | 3 | Cambia de chip: All, Songs, Artists, Albums | cada chip filtra; no sale «No results» mientras carga |
 | 4 | Abre un **artista** y un **álbum** de YouTube Music | se rellenan con datos del proveedor; seguir y «play all» no aparecen (todavía no son tuyos) |
 | 5 | Abre **Rock**, **Metal** y **Classics** | una lista de canciones de YouTube Music; sin duración (es lo que da el proveedor) |
-| 6 | En una canción de «Not on your server yet», pulsa **Download** | aviso de descarga empezada; cuando termina, pasa a **On your server** |
+| 6 | En una canción de «Not on your server yet», pulsa **Download** | aviso de descarga empezada y la fila lo refleja **sin moverse**; si **repites la búsqueda**, ya sale en **On your server** (descargándose), y cuando termina se puede reproducir |
 | 7 | Busca algo y pulsa Intro, o abre un resultado | queda en **recientes**; × quita una, **Clear** todas; las recientes se ven igual en el otro dispositivo |
 | 8 | Si una descarga pide elegir versión (**Needs your pick**) | eliges una y sigue; si esa versión ya la tiene otra canción, lo dice y la quita de la lista |
 | 9 | Cierra sesión y entra con otro usuario (si tienes uno) | no ve las recientes, descargas ni avisos del anterior |
@@ -72,7 +72,7 @@ Cosas que hice sin prototipo ni respuesta tuya. Dime si te valen:
 
 ## 6. Cómo lanzarlo
 
-Servidor ya arrancado. Windows (cierra antes la app si la tienes abierta):
+Servidor ya arrancado. Son builds **release**: si hasta ahora usabas `flutter run` (debug), puede pedirte iniciar sesión otra vez; no es un fallo. Windows (cierra antes la app si la tienes abierta):
 
 ```powershell
 & "C:\Users\Joel\Documents\Melora\MeloraClient\build\windows\x64\runner\Release\melora_client.exe"
