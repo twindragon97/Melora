@@ -14,6 +14,7 @@ El binario de la imagen (`/opt/toolchain/ytdlp`) es el respaldo y nunca se toca.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -101,6 +102,9 @@ def _require(text: str) -> VersionKey:
     return key
 
 
+logger = logging.getLogger(__name__)
+
+
 def version_dir(root: Path, version: str) -> Path:
     return root / canonical_version(version)
 
@@ -141,7 +145,7 @@ def valid_current_dir(root: Path) -> Path | None:
     if not (target / READY_MARKER_NAME).is_file():
         return None
     binary = Path(os.path.realpath(target / "bin" / "yt-dlp"))
-    if binary.parent.parent != target:
+    if binary.parent.parent != target or not binary.is_file():
         return None
     return target
 
@@ -204,7 +208,15 @@ def switch_to(root: Path, version: str) -> str | None:
         keep.add(previous)
     for entry in _version_dirs(root):
         if entry.name not in keep and (entry / READY_MARKER_NAME).is_file():
-            shutil.rmtree(entry)
+            # El cambio ya se hizo: un fallo de limpieza no lo deshace ni se
+            # propaga (el llamador borraría el entorno que ya es `current`).
+            # Solo el tipo de excepción, sin rutas.
+            try:
+                shutil.rmtree(entry)
+            except OSError as exc:
+                logger.warning(
+                    "ytdlp.toolchain retention cleanup failed: %s", type(exc).__name__
+                )
     return previous
 
 

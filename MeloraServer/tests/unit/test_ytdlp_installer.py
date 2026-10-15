@@ -270,3 +270,37 @@ def test_fast_read_within_deadline_returns_everything() -> None:
 @pytest.mark.parametrize("blank", ["", "   ", "\t"])
 def test_smoke_video_id_blank_uses_default(blank: str) -> None:
     assert smoke_video_id({"MELORA_YTDLP_SMOKE_VIDEO_ID": blank}) == "rxCtD4Dc-yY"
+
+
+def test_install_clears_a_stale_directory_of_the_same_version(tmp_path: Path) -> None:
+    stale = tmp_path / "2026.8.19"
+    stale.mkdir()
+    (stale / ".ready").touch()
+    seen: list[bool] = []
+
+    def run(argv: list[str], timeout: float) -> CommandResult:
+        seen.append(stale.exists())
+        return OK
+
+    result = install_environment(
+        tmp_path, PypiRelease("2026.8.19", "0.8.0"), run, python_executable="py"
+    )
+
+    assert result.outcome is InstallOutcome.OK
+    assert seen[0] is False
+
+
+def test_install_keeps_the_directory_that_current_points_to(tmp_path: Path) -> None:
+    import os
+
+    active = tmp_path / "2026.8.19"
+    (active / "bin").mkdir(parents=True)
+    (active / "bin" / "yt-dlp").touch()
+    (active / ".ready").touch()
+    os.symlink("2026.8.19", tmp_path / "current", target_is_directory=True)
+
+    install_environment(
+        tmp_path, PypiRelease("2026.8.19", "0.8.0"), _Recorder([OK, OK]), python_executable="py"
+    )
+
+    assert (active / ".ready").is_file()

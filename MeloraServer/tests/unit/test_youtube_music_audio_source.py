@@ -1015,8 +1015,10 @@ def test_off_tambien_apaga_la_actualizacion(monkeypatch: pytest.MonkeyPatch) -> 
 def test_valor_desconocido_enciende_y_deja_aviso_truncado(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    import melora.providers.youtube_music_audio as module
     from melora.providers.youtube_music_audio import _auto_update_enabled
 
+    monkeypatch.setattr(module, "_unknown_switch_value_warned", False)
     monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", "desactivado-por-favor-ahora-mismo")
     with caplog.at_level("WARNING"):
         assert _auto_update_enabled() is True
@@ -1034,3 +1036,16 @@ def test_valores_conocidos_encendidos_no_dejan_aviso(
     with caplog.at_level("WARNING"):
         assert _auto_update_enabled() is True
     assert caplog.text == ""
+
+
+def test_valor_desconocido_avisa_una_sola_vez_por_proceso(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import melora.providers.youtube_music_audio as module
+
+    monkeypatch.setattr(module, "_unknown_switch_value_warned", False)
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", "quizas")
+    with caplog.at_level("WARNING"):
+        module._auto_update_enabled()
+        module._auto_update_enabled()
+    assert caplog.text.count("valor no reconocido") == 1

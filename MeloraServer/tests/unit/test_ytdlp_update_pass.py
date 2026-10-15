@@ -52,7 +52,8 @@ class FakeRun:
 
     def __call__(self, argv: list[str], timeout: float) -> CommandResult:
         if "venv" in argv:
-            Path(argv[-1]).mkdir(parents=True)
+            (Path(argv[-1]) / "bin").mkdir(parents=True)
+            (Path(argv[-1]) / "bin" / "yt-dlp").touch()
             return CommandResult(0, "", "")
         if "install" in argv:
             return CommandResult(0 if self.pip_ok else 1, "", "")
@@ -62,7 +63,8 @@ class FakeRun:
 
 
 def _make_current(root: Path, version: str) -> None:
-    (root / version).mkdir(parents=True)
+    (root / version / "bin").mkdir(parents=True)
+    (root / version / "bin" / "yt-dlp").touch()
     (root / version / ".ready").touch()
     os.symlink(version, root / "current", target_is_directory=True)
 
@@ -233,3 +235,23 @@ def test_audit_failure_does_not_undo_the_switch(tmp_path: Path) -> None:
     result = _pass(tmp_path, Recorder(fail=True))
     assert result is ToolchainUpdateResult.SWITCHED
     assert current_version(tmp_path) == NEWER
+
+
+def test_failed_cleanup_after_the_switch_still_reports_switched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_current(tmp_path, IMAGE)
+    (tmp_path / "2026.1.1").mkdir()
+    (tmp_path / "2026.1.1" / ".ready").touch()
+
+    def failing_rmtree(_path: object) -> None:
+        raise PermissionError("busy")
+
+    monkeypatch.setattr("melora.acquisition.ytdlp_toolchain.shutil.rmtree", failing_rmtree)
+    recorder = Recorder()
+    result = _pass(tmp_path, recorder)
+
+    assert result is ToolchainUpdateResult.SWITCHED
+    assert current_version(tmp_path) == NEWER
+    assert (tmp_path / NEWER / ".ready").is_file()
+    assert recorder.entries[0].outcome is AuditOutcome.SUCCEEDED

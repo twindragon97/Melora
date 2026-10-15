@@ -17,6 +17,7 @@ from melora.acquisition.ytdlp_toolchain import (
     remove_incomplete,
     retire_current,
     switch_to,
+    valid_current_dir,
 )
 
 
@@ -42,6 +43,7 @@ def root(tmp_path: Path) -> Path:
 def _install(root: Path, version: str, *, ready: bool = True) -> Path:
     env = root / version
     (env / "bin").mkdir(parents=True)
+    (env / "bin" / "yt-dlp").touch()
     if ready:
         (env / ".ready").touch()
     return env
@@ -231,4 +233,37 @@ def test_retire_removes_link_but_keeps_environments(root: Path) -> None:
 
 def test_retire_without_current_is_a_noop(root: Path) -> None:
     retire_current(root)
+    assert current_version(root) is None
+
+
+def test_failed_retention_cleanup_does_not_undo_or_raise(
+    root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _install(root, "2026.8.1")
+    switch_to(root, "2026.8.1")
+    _install(root, "2026.7.1")
+    _install(root, "2026.9.1", ready=False)
+
+    def failing_rmtree(_path: object) -> None:
+        raise PermissionError("/secret/path")
+
+    monkeypatch.setattr("melora.acquisition.ytdlp_toolchain.shutil.rmtree", failing_rmtree)
+    with caplog.at_level("WARNING"):
+        previous = switch_to(root, "2026.9.1")
+
+    assert previous == "2026.8.1"
+    assert current_version(root) == "2026.9.1"
+    assert (root / "2026.9.1" / ".ready").is_file()
+    assert "PermissionError" in caplog.text
+    assert "/secret/path" not in caplog.text
+
+
+def test_current_without_the_binary_is_not_valid(root: Path) -> None:
+    env = _install(root, "2026.9.1")
+    switch_to(root, "2026.9.1")
+    assert current_version(root) == "2026.9.1"
+
+    (env / "bin" / "yt-dlp").unlink()
+
+    assert valid_current_dir(root) is None
     assert current_version(root) is None

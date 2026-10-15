@@ -75,6 +75,7 @@ _UNKNOWN_VALUE_LOG_CHARS = 20
 #: reiniciar el worker.
 _TOOLCHAIN_ROOT = TOOLCHAIN_ROOT
 _invalid_current_warned = False
+_unknown_switch_value_warned = False
 
 #: Medido 2026-10-10 contra la imagen del worker (m13-download.md §4.4):
 #: produce líneas `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
@@ -147,7 +148,9 @@ def _auto_update_enabled() -> bool:
     raw = os.environ.get(AUTO_UPDATE_ENV, "").strip().lower()
     if raw in _AUTO_UPDATE_OFF_VALUES:
         return False
-    if raw not in _AUTO_UPDATE_ON_VALUES:
+    global _unknown_switch_value_warned
+    if raw not in _AUTO_UPDATE_ON_VALUES and not _unknown_switch_value_warned:
+        _unknown_switch_value_warned = True  # una vez por proceso, como `current` inválido
         # Fail-open a propósito (ADR-0010 §4.2), pero un typo en el interruptor
         # no puede pasar callado. No es secreto; se trunca por si acaso.
         logger.warning(

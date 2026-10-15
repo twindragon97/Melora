@@ -29,6 +29,7 @@ from typing import Protocol
 
 from melora.acquisition.ytdlp_toolchain import (
     canonical_version,
+    current_version,
     parse_version,
     version_dir,
 )
@@ -184,6 +185,7 @@ def install_environment(
     pip_targets.append(
         f"yt-dlp-ejs=={release.ejs_version}" if release.ejs_version else "yt-dlp-ejs"
     )
+    _clear_stale_directory(root, target)
     try:
         venv = run([python_executable, "-m", "venv", str(target)], VENV_TIMEOUT_SECONDS)
         if venv.returncode != 0:
@@ -201,6 +203,19 @@ def install_environment(
     if pip.returncode != 0:
         return _install_failed(target, "pip install failed")
     return StepResult(InstallOutcome.OK, "installed")
+
+
+def _clear_stale_directory(root: Path, target: Path) -> None:
+    """Un directorio ya existente de esa versión (p. ej. el «anterior» conservado
+    tras retirar `current` por yank) traería un `.ready` viejo bajo el venv
+    nuevo. Se borra salvo que sea el destino de `current`. Un enlace se quita,
+    nunca se sigue."""
+    if target.is_symlink():
+        target.unlink()
+        return
+    if not target.exists() or current_version(root) == target.name:
+        return
+    shutil.rmtree(target)
 
 
 def _install_failed(target: Path, cause: str) -> StepResult:
