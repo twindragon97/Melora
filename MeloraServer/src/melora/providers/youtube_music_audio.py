@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 from melora.acquisition.models import FailureClass
@@ -45,6 +46,17 @@ from melora.providers.audio_source import (
 #: punto 1). Es el binario de respaldo cuando no hay ninguna alternativa
 #: instalada.
 _IMAGE_BINARY_PATH = Path("/opt/toolchain/ytdlp/bin/yt-dlp")
+
+#: Deno se queda siempre en la imagen (ADR-0010 §4.2, D-160): el actualizador
+#: instala yt-dlp pero no Deno, así que, sea cual sea el binario de yt-dlp
+#: resuelto (`current` incluido), el runtime de JavaScript es este.
+_IMAGE_DENO_PATH = Path("/opt/toolchain/ytdlp/bin/deno")
+
+#: Interruptor del actualizador (ADR-0010 §4.2). Apagado, `current` se ignora
+#: y solo cuenta el binario fijado de la imagen. Se lee en cada resolución,
+#: igual que `current`, para que cambiarlo no exija reiniciar el worker.
+AUTO_UPDATE_ENV = "MELORA_YTDLP_AUTO_UPDATE"
+_AUTO_UPDATE_OFF_VALUES = frozenset({"false", "0", "no"})
 
 #: ADR-0010 §4.2 punto 2: un administrador puede instalar una versión
 #: alternativa en `/data/toolchain/ytdlp/<versión>/` y hacer que `current`
@@ -122,25 +134,38 @@ _ROBUSTNESS_FLAGS: tuple[str, ...] = (
 )
 
 
+def _auto_update_enabled() -> bool:
+    raw = os.environ.get(AUTO_UPDATE_ENV, "")
+    return raw.strip().lower() not in _AUTO_UPDATE_OFF_VALUES
+
+
 def _resolve_binary_path(override: Path | None) -> Path:
     """`override` es solo para pruebas y para quien construya el adaptador
     con una ruta ya decidida. En producción se deja `None`."""
     if override is not None:
         return override
+    if not _auto_update_enabled():
+        return _IMAGE_BINARY_PATH
     current_binary = _CURRENT_LINK_DIR / "bin" / "yt-dlp"
     if current_binary.exists():
         return current_binary
     return _IMAGE_BINARY_PATH
 
 
-def _js_runtime_flags(binary_path: Path) -> tuple[str, ...]:
-    """Le dice a yt-dlp dónde está Deno: el que va en el mismo entorno que el
-    yt-dlp resuelto (`bin/deno`). El subproceso lleva un `PATH` mínimo que no
-    incluye el `bin` del venv, así que sin esto yt-dlp reporta
-    `JS runtimes: none` y no puede resolver los challenges de YouTube.
-    Los scripts del solucionador (`yt-dlp-ejs`) van instalados en ese mismo
-    entorno; no se habilita ningún componente remoto (ADR-0010 §4.3)."""
-    return ("--js-runtimes", f"deno:{binary_path.parent / 'deno'}")
+def _js_runtime_flags() -> tuple[str, ...]:
+    """Le dice a yt-dlp dónde está Deno: siempre el de la imagen, aunque el
+    yt-dlp resuelto sea el de `current`. El subproceso lleva un `PATH` mínimo,
+    así que sin esto yt-dlp reporta `JS runtimes: none` y no puede resolver
+    los challenges de YouTube. Los scripts del solucionador (`yt-dlp-ejs`) van
+    instalados con yt-dlp; no se habilita ningún componente remoto
+    (ADR-0010 §4.3)."""
+    return ("--js-runtimes", f"deno:{_IMAGE_DENO_PATH}")
+
+
+#: L-2 de la auditoría: un fichero de configuración plantado (`yt-dlp.conf`)
+#: podría activar componentes remotos. Se ignora toda configuración y se
+#: prohíben los componentes remotos explícitamente.
+_HARDENING_FLAGS: tuple[str, ...] = ("--ignore-config", "--no-remote-components")
 
 
 def _watch_url(video_id: str) -> str:
@@ -340,7 +365,8 @@ class YouTubeMusicAudioSource:
         binary_path = self._binary_path()
         argv = [
             str(binary_path),
-            *_js_runtime_flags(binary_path),
+            *_HARDENING_FLAGS,
+            *_js_runtime_flags(),
             "--simulate",
             "--no-playlist",
             "--print", "%(id)s|%(duration)s",
@@ -386,7 +412,8 @@ class YouTubeMusicAudioSource:
         binary_path = self._binary_path()
         argv = [
             str(binary_path),
-            *_js_runtime_flags(binary_path),
+            *_HARDENING_FLAGS,
+            *_js_runtime_flags(),
             # Nunca "/best" al final: m13-download.md §4.1. Ver `_FORMAT_SELECTORS`.
             "-f", _FORMAT_SELECTORS[self._preferred_source_format],
             "--newline",

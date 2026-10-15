@@ -26,6 +26,7 @@ from melora.providers.youtube_music_audio import (
     _parse_codec_line,
     _parse_final_line,
     _parse_progress_line,
+    _IMAGE_DENO_PATH,
     _resolve_binary_path,
 )
 
@@ -314,12 +315,45 @@ def test_parse_final_line_extrae_la_ruta() -> None:
 
 
 def test_resuelve_a_current_cuando_existe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MELORA_YTDLP_AUTO_UPDATE", raising=False)
     current_bin = tmp_path / "bin" / "yt-dlp"
     current_bin.parent.mkdir(parents=True)
     current_bin.write_text("")
     monkeypatch.setattr(
         "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
     )
+    assert _resolve_binary_path(None) == current_bin
+
+
+@pytest.mark.parametrize("value", ["false", "0", "no", "FALSE", " No "])
+def test_con_actualizacion_apagada_se_ignora_current(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.providers.youtube_music_audio import _IMAGE_BINARY_PATH
+
+    current_bin = tmp_path / "bin" / "yt-dlp"
+    current_bin.parent.mkdir(parents=True)
+    current_bin.write_text("")
+    monkeypatch.setattr(
+        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
+    )
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", value)
+
+    assert _resolve_binary_path(None) == _IMAGE_BINARY_PATH
+
+
+@pytest.mark.parametrize("value", ["true", "1", "yes", ""])
+def test_con_actualizacion_encendida_se_usa_current(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current_bin = tmp_path / "bin" / "yt-dlp"
+    current_bin.parent.mkdir(parents=True)
+    current_bin.write_text("")
+    monkeypatch.setattr(
+        "melora.providers.youtube_music_audio._CURRENT_LINK_DIR", tmp_path
+    )
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", value)
+
     assert _resolve_binary_path(None) == current_bin
 
 
@@ -829,7 +863,7 @@ async def test_auto_nunca_avisa(
     assert caplog.records == []
 
 
-async def test_acquire_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
+async def test_acquire_le_dice_a_ytdlp_donde_esta_deno_de_la_imagen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _FakeProcess(
@@ -841,10 +875,10 @@ async def test_acquire_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
     await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
 
     argv = list(calls[0])
-    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{Path('/env/bin/deno')}"
+    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{_IMAGE_DENO_PATH}"
 
 
-async def test_probe_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
+async def test_probe_le_dice_a_ytdlp_donde_esta_deno_de_la_imagen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     process = _FakeProcess(
@@ -857,4 +891,55 @@ async def test_probe_le_dice_a_ytdlp_donde_esta_deno_en_el_mismo_entorno(
     await source.probe(_VIDEO_ID)
 
     argv = list(calls[0])
-    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{Path('/env/bin/deno')}"
+    assert argv[argv.index("--js-runtimes") + 1] == f"deno:{_IMAGE_DENO_PATH}"
+
+
+async def test_deno_es_el_de_la_imagen_aunque_el_binario_sea_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=b"", returncode=0,
+        stdout_full=f"{_VIDEO_ID}|120\n".encode(),
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(
+        binary_path=Path("/data/toolchain/ytdlp/current/bin/yt-dlp")
+    )
+
+    await source.probe(_VIDEO_ID)
+
+    argv = list(calls[0])
+    assert argv[argv.index("--js-runtimes") + 1] == "deno:" + str(_IMAGE_DENO_PATH)
+    assert "current" not in argv[argv.index("--js-runtimes") + 1]
+
+
+async def test_probe_ignora_configuracion_y_componentes_remotos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=b"", returncode=0,
+        stdout_full=f"{_VIDEO_ID}|120\n".encode(),
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+
+    await YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp")).probe(_VIDEO_ID)
+
+    argv = list(calls[0])
+    assert "--ignore-config" in argv
+    assert "--no-remote-components" in argv
+
+
+async def test_acquire_ignora_configuracion_y_componentes_remotos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp"))
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    argv = list(calls[0])
+    assert "--ignore-config" in argv
+    assert "--no-remote-components" in argv
