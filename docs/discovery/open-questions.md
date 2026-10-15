@@ -3490,3 +3490,15 @@ fila de un resultado externo pedido debe reflejar el estado real (en cola,
 descargándose, disponible) mientras la página está abierta, sin repetir la
 búsqueda. Entra en M7, antes del APROBADO. Cómo se enseña: según cómo lo hace
 Spotify (`.claude/rules/look-at-spotify-first.md`), pendiente de investigar.
+
+### D-162 · Melora sólo descarga la versión de audio, nunca un videoclip (2026-10-15, decidida)
+
+**Decisión del owner**, al aparecer que una canción tiene en YouTube Music dos
+vídeos (audio ATV y videoclip OMV) y que la página de un álbum puede listar el
+videoclip de una canción que ya está en el servidor como audio. Elegido entre
+opciones: si a un Download le llega un **videoclip**, se **rechaza** (Melora
+sólo descarga la versión de audio, como Spotify, que no tiene videoclips como
+canciones). Así no se pueden crear duplicados audio/videoclip en el catálogo
+compartido. Medido antes de decidir: sin sesión, YouTube Music no da la
+contraparte audio↔videoclip; los videoclips sólo llegan por las páginas de
+álbum, que pasan a usar su lista de audio. Diseño en ADR-0021.
