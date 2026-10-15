@@ -25,6 +25,8 @@ class _FakeMatchingRepository implements MatchingRepository {
     this.readResult,
     this.readSequence = const <ResolutionReadResult>[],
     this.chooseGate,
+    this.requestResults = const <ResolutionRequestResult>[],
+    this.firstRequestGate,
     this.chooseResult = const ChoiceSuccess(
       ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
     ),
@@ -39,6 +41,13 @@ class _FakeMatchingRepository implements MatchingRepository {
 
   /// Si existe, `choose` espera a que la prueba lo suelte: una elección en vuelo.
   final Completer<void>? chooseGate;
+
+  /// Si no está vacía, la petición n-ésima devuelve el elemento n-ésimo (la
+  /// última se repite).
+  final List<ResolutionRequestResult> requestResults;
+
+  /// Retiene solo la primera petición: la de la sesión que se va.
+  final Completer<void>? firstRequestGate;
   final ChoiceResult chooseResult;
 
   int requests = 0;
@@ -51,6 +60,13 @@ class _FakeMatchingRepository implements MatchingRepository {
     required String trackId,
   }) async {
     requests++;
+    final int call = requests;
+    if (call == 1) {
+      await firstRequestGate?.future;
+    }
+    if (requestResults.isNotEmpty) {
+      return requestResults[(call - 1).clamp(0, requestResults.length - 1)];
+    }
     return requestResult;
   }
 
@@ -217,7 +233,7 @@ void main() {
     final ProviderContainer container = _container(repo);
 
     await container.read(needsPickControllerProvider.notifier).start('t1');
-    final bool aceptado = await container
+    final bool? aceptado = await container
         .read(needsPickControllerProvider.notifier)
         .choose(null);
 
@@ -286,7 +302,7 @@ void main() {
     final ProviderContainer container = _container(repo);
 
     await container.read(needsPickControllerProvider.notifier).start('t1');
-    final bool aceptado = await container
+    final bool? aceptado = await container
         .read(needsPickControllerProvider.notifier)
         .choose('aaaaaaaaaaa');
 
@@ -323,7 +339,7 @@ void main() {
     final ProviderContainer container = _container(repo);
 
     await container.read(needsPickControllerProvider.notifier).start('t1');
-    final bool aceptado = await container
+    final bool? aceptado = await container
         .read(needsPickControllerProvider.notifier)
         .choose('aaaaaaaaaaa');
 
@@ -389,7 +405,7 @@ void main() {
     final ProviderContainer container = _container(repo);
 
     await container.read(needsPickControllerProvider.notifier).start('t1');
-    final bool aceptado = await container
+    final bool? aceptado = await container
         .read(needsPickControllerProvider.notifier)
         .choose('aaaaaaaaaaa');
 
@@ -647,7 +663,7 @@ void main() {
     final ProviderContainer container = _container(repo);
 
     await container.read(needsPickControllerProvider.notifier).start('t1');
-    final bool aceptado = await container
+    final bool? aceptado = await container
         .read(needsPickControllerProvider.notifier)
         .choose('aaaaaaaaaaa');
 
@@ -741,7 +757,7 @@ void main() {
     );
 
     await controller.start('t1');
-    final Future<bool> pending = controller.choose('aaaaaaaaaaa');
+    final Future<bool?> pending = controller.choose('aaaaaaaaaaa');
     await Future<void>.delayed(Duration.zero);
     await controller.start('t2');
     gate.complete();
@@ -752,5 +768,55 @@ void main() {
     expect(estado.status, NeedsPickStatus.needsChoice);
     expect(estado.error, isNull);
     expect(estado.candidates, hasLength(2));
+  });
+  test('start: la respuesta en vuelo de A no se escribe aunque B abra la misma '
+      'pista (sin nadie escuchando)', () async {
+    final Completer<void> gate = Completer<void>();
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestFailure(MatchingErrorCode.network),
+      requestResults: const <ResolutionRequestResult>[
+        // La de A: se identificó sola.
+        ResolutionRequestSuccess(
+          ResolutionRequestResponse(
+            id: 'rA',
+            state: 'resolved_auto',
+            needsYourPick: false,
+          ),
+        ),
+        // La de B: hay que elegir.
+        ResolutionRequestSuccess(
+          ResolutionRequestResponse(
+            id: 'r1',
+            state: 'needs_choice',
+            needsYourPick: true,
+          ),
+        ),
+      ],
+      firstRequestGate: gate,
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    final Future<void> startA = container
+        .read(needsPickControllerProvider.notifier)
+        .start('t1');
+    await Future<void>.delayed(Duration.zero);
+    container.invalidate(needsPickControllerProvider);
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    gate.complete();
+    await startA;
+
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.needsChoice);
+    expect(estado.resolutionId, 'r1');
   });
 }

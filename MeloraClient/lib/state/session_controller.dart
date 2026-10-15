@@ -735,6 +735,10 @@ class SessionController extends Notifier<SessionState>
     if (ref.exists(realAudioPlaybackProvider)) {
       unawaited(ref.read(realAudioPlaybackProvider).stop());
     }
+    // Un aviso con el título de una canción de quien sale no debe seguir a la
+    // vista cuando entra otro. `dismiss` y no invalidar: así el cierre
+    // programado de ese aviso no se confunde con el de uno posterior.
+    ref.read(toastControllerProvider.notifier).dismiss();
     ref
       ..invalidate(libraryControllerProvider)
       ..invalidate(downloadsControllerProvider)

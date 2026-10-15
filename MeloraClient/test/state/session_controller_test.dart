@@ -1258,6 +1258,30 @@ void main() {
       );
     });
 
+    test('el aviso en pantalla de quien sale no sigue visible al cerrar sesión '
+        'ni al cambiar de servidor', () async {
+      for (final bool changeServer in <bool>[false, true]) {
+        final ProviderContainer c = _containerWith(_authRequiredHandler);
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(
+              username: _username,
+              password: _password,
+              rememberDevice: true,
+            );
+        c.read(toastControllerProvider.notifier).show('Requested · Mi canción');
+
+        final SessionController session = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await (changeServer ? session.changeServer() : session.signOut());
+
+        expect(c.read(toastControllerProvider).message, isNull);
+      }
+    });
+
     test('una elección de «Needs your pick» en vuelo de A no escribe en el '
         'estado de B', () async {
       final Completer<void> chooseGate = Completer<void>();
@@ -1275,7 +1299,7 @@ void main() {
             rememberDevice: true,
           );
       await c.read(needsPickControllerProvider.notifier).start('t1');
-      final Future<bool> pending = c
+      final Future<bool?> pending = c
           .read(needsPickControllerProvider.notifier)
           .choose('aaaaaaaaaaa');
       await Future<void>.delayed(Duration.zero);

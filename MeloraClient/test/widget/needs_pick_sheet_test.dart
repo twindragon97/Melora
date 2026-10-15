@@ -10,6 +10,8 @@
 // Quinta vez en esta sesión que el fallo está en la junta entre dos capas que
 // por separado sí están probadas, y la quinta que lo encuentra ejecutar.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +21,10 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/features/downloads/needs_pick_screen.dart';
+import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
 
 class _StubRepository implements MatchingRepository {
   @override
@@ -85,11 +90,51 @@ MatchCandidateResponse _candidate({
   );
 }
 
+/// Sesión con servidor: sin él `choose` ni sale a la red.
+class _SessionWithServer extends SessionController {
+  @override
+  SessionState build() => const SessionState.initial().copyWith(
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+  );
+}
+
+/// Como [_StubRepository], pero la elección espera a que la prueba la suelte.
+class _GatedChoiceRepository extends _StubRepository {
+  _GatedChoiceRepository(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) async {
+    await gate.future;
+    return super.choose(
+      baseUrl: baseUrl,
+      resolutionId: resolutionId,
+      videoId: videoId,
+    );
+  }
+}
+
 /// El expediente ya cargado, para que la prueba sea sobre la pantalla y no
 /// sobre la red.
 class _LoadedController extends NeedsPickController {
   @override
   NeedsPickState build() {
+    // Registra la salvaguarda de generación del controlador real.
+    super.build();
     return const NeedsPickState.initial().copyWith(
       status: NeedsPickStatus.needsChoice,
       trackId: 't1',
@@ -166,5 +211,46 @@ void main() {
     await tester.tap(find.textContaining('rejected version'));
     await tester.pumpAndSettle();
     expect(find.text('Clandestino en directo'), findsNothing);
+  });
+
+  testWidgets('una elección descartada (la sesión cambió) no avisa ni cierra '
+      'la hoja', (WidgetTester tester) async {
+    final Completer<void> gate = Completer<void>();
+    late BuildContext pageContext;
+    late WidgetRef pageRef;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+          matchingRepositoryProvider.overrideWithValue(
+            _GatedChoiceRepository(gate),
+          ),
+          sessionControllerProvider.overrideWith(_SessionWithServer.new),
+          needsPickControllerProvider.overrideWith(_LoadedController.new),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.mobile(),
+          home: Consumer(
+            builder: (BuildContext context, WidgetRef ref, Widget? _) {
+              pageContext = context;
+              pageRef = ref;
+              return const Scaffold(body: Text('PAGE'));
+            },
+          ),
+        ),
+      ),
+    );
+    showNeedsPickSheet(pageContext, pageRef, 't1', variantKey: 'variant-t1');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Clandestino').last);
+    await tester.pump();
+    final ProviderContainer container = ProviderScope.containerOf(pageContext);
+    container.invalidate(needsPickControllerProvider);
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(container.read(toastControllerProvider).message, isNull);
   });
 }

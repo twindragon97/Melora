@@ -149,6 +149,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     if (baseUrl == null) {
       return;
     }
+    final int generation = _generation;
     // Pedir para otra pista **sustituye** lo que hubiera, en vez de retornar en
     // silencio si la anterior seguía resolviendo (`CR-5`). Aquel `return` mudo
     // dejaba en el estado los candidatos de la pista anterior, y quien abría la
@@ -164,7 +165,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
 
     // La respuesta de una pista que ya no es la vigente se tira. Sin esto, una
     // petición lenta de A aterrizaría encima del estado de B.
-    if (state.trackId != trackId) {
+    if (generation != _generation || state.trackId != trackId) {
       return;
     }
 
@@ -197,7 +198,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
           );
           return;
         }
-        await _loadDossier(baseUrl, resolutionId, trackId);
+        await _loadDossier(baseUrl, resolutionId, trackId, generation);
     }
   }
 
@@ -205,12 +206,13 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     String baseUrl,
     String resolutionId,
     String trackId,
+    int generation,
   ) async {
     final ResolutionReadResult result = await ref
         .read(matchingRepositoryProvider)
         .readResolution(baseUrl: baseUrl, resolutionId: resolutionId);
 
-    if (state.trackId != trackId) {
+    if (generation != _generation || state.trackId != trackId) {
       return;
     }
 
@@ -250,7 +252,11 @@ class NeedsPickController extends Notifier<NeedsPickState> {
   /// un fallo que haya que reintentar: la decisión está tomada, así que la
   /// pantalla pasa a `settled` y se cierra. Es lo único que se lo cuenta
   /// mientras no exista el canal de eventos (`D-107`, M19).
-  Future<bool> choose(String? videoId) async {
+  ///
+  /// Devuelve `null` (`bool?`, el cambio mínimo) cuando el resultado se **descartó** porque el estado ya
+  /// no es el de esta elección (otra pista, otra sesión): la pantalla no debe
+  /// avisar ni cerrar nada, porque lo que ve ahora no es lo que se eligió.
+  Future<bool?> choose(String? videoId) async {
     final String? baseUrl = _baseUrl();
     final String? resolutionId = state.resolutionId;
     if (baseUrl == null || resolutionId == null) {
@@ -266,7 +272,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     // Si mientras volaba se abrió otra pista, este resultado es de la anterior:
     // no se aplica a la lista ni al estado de la nueva.
     if (generation != _generation || state.trackId != trackId) {
-      return false;
+      return null;
     }
 
     switch (result) {
@@ -295,9 +301,9 @@ class NeedsPickController extends Notifier<NeedsPickState> {
             for (final MatchCandidateResponse candidate in state.candidates)
               if (candidate.videoId != videoId) candidate,
           ];
-          await _loadDossier(baseUrl, resolutionId, trackId ?? '');
+          await _loadDossier(baseUrl, resolutionId, trackId ?? '', generation);
           if (generation != _generation || state.trackId != trackId) {
-            return false;
+            return null;
           }
           if (state.status == NeedsPickStatus.needsChoice) {
             state = state.copyWith(error: code);

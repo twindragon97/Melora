@@ -278,9 +278,14 @@ Future<void> _choose(
   required String? variantKey,
   required VoidCallback onDone,
 }) async {
-  final bool aceptado = await ref
+  final bool? aceptado = await ref
       .read(needsPickControllerProvider.notifier)
       .choose(videoId);
+  // `null`: el resultado se descartó (otra pista u otra sesión); lo que hay en
+  // pantalla ya no es lo que se eligió, así que ni se avisa ni se cierra.
+  if (aceptado == null || !context.mounted) {
+    return;
+  }
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
 
   if (!aceptado) {
