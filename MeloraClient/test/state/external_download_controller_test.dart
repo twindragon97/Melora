@@ -114,6 +114,28 @@ void main() {
     expect(repository.polledJobIds, hasLength(3));
   });
 
+  test('sondeo: solo available cuenta como descarga completada', () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[
+            jobInState('downloading'),
+            jobInState('available'),
+          ];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    await scheduler.pulse();
+    expect(container.read(externalDownloadCompletionsProvider), 0);
+    await scheduler.pulse();
+    expect(container.read(externalDownloadCompletionsProvider), 1);
+  });
+
   test('sondeo: un 404 tras un estado no terminal quita la fila y permite '
       'pedirla otra vez', () async {
     final FakeExternalDownloadRepository repository =

@@ -22,6 +22,8 @@ import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/search_repository.dart';
 import '../data/api/search_responses.dart';
 import '../domain/session.dart';
+import 'external_download_controller.dart'
+    show externalDownloadCompletionsProvider;
 import 'session_controller.dart';
 
 /// Espera entre la última pulsación y la consulta. 300 ms es el orden de
@@ -113,6 +115,16 @@ class SearchController extends Notifier<SearchState> {
         state = const SearchState.initial();
       }
     });
+    // Una descarga externa terminada: la misma consulta se pide otra vez, una,
+    // para que la fila pase a «On your server».
+    ref.listen<int>(externalDownloadCompletionsProvider, (
+      int? previous,
+      int next,
+    ) {
+      if (state.status == SearchStatus.loaded) {
+        unawaited(_run(_generation, keepOnFailure: true));
+      }
+    });
     return const SearchState.initial();
   }
 
@@ -198,10 +210,14 @@ class SearchController extends Notifier<SearchState> {
     );
   }
 
-  Future<void> _run(int generation) async {
+  /// [keepOnFailure]: recarga silenciosa de lo que ya se ve; si falla, la
+  /// lista se queda como estaba y no se pasa por `loading`.
+  Future<void> _run(int generation, {bool keepOnFailure = false}) async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null) {
-      _failIfCurrent(generation);
+      if (!keepOnFailure) {
+        _failIfCurrent(generation);
+      }
       return;
     }
     final String query = state.query;
@@ -224,7 +240,9 @@ class SearchController extends Notifier<SearchState> {
           context: ErrorDescription('while running a search'),
         ),
       );
-      _failIfCurrent(generation);
+      if (!keepOnFailure) {
+        _failIfCurrent(generation);
+      }
       return;
     }
 
@@ -239,6 +257,9 @@ class SearchController extends Notifier<SearchState> {
           clearError: true,
         );
       case SearchFailure(:final code):
+        if (keepOnFailure) {
+          return;
+        }
         state = state.copyWith(
           status: SearchStatus.error,
           error: code,

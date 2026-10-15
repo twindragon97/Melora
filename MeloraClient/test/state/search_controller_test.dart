@@ -17,6 +17,8 @@ import 'package:melora_client/data/api/search_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/external_download_controller.dart'
+    show externalDownloadCompletionsProvider;
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -343,5 +345,90 @@ void main() {
       SearchStatus.loaded,
     );
     expect(tester.takeException(), isA<StateError>());
+  });
+
+  group('descarga externa completada', () {
+    testWidgets('vuelve a pedir la misma consulta y chip una sola vez, sin '
+        'pasar por loading', (WidgetTester tester) async {
+      final FakeSearchRepository repository = FakeSearchRepository(
+        ({required String query, required SearchType type}) async =>
+            emptySearchResult(query, type: type),
+      );
+      final ProviderContainer container = await _signedInContainer(repository);
+      addTearDown(container.dispose);
+      final SearchController controller = container.read(
+        searchControllerProvider.notifier,
+      );
+      controller.setType(SearchType.songs);
+      controller.setQuery('thu');
+      await tester.pump(kSearchDebounce);
+      await tester.pump();
+      expect(repository.calls, <(String, SearchType)>[
+        ('thu', SearchType.songs),
+      ]);
+
+      final List<SearchStatus> statuses = <SearchStatus>[];
+      container.listen<SearchState>(
+        searchControllerProvider,
+        (SearchState? previous, SearchState next) => statuses.add(next.status),
+      );
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      await tester.pump();
+
+      expect(repository.calls, <(String, SearchType)>[
+        ('thu', SearchType.songs),
+        ('thu', SearchType.songs),
+      ]);
+      expect(statuses, isNot(contains(SearchStatus.loading)));
+      expect(container.read(searchControllerProvider).query, 'thu');
+      expect(container.read(searchControllerProvider).type, SearchType.songs);
+    });
+
+    testWidgets('si la recarga falla, la lista se queda como estaba', (
+      WidgetTester tester,
+    ) async {
+      int calls = 0;
+      final FakeSearchRepository repository = FakeSearchRepository(({
+        required String query,
+        required SearchType type,
+      }) async {
+        calls++;
+        return calls == 1
+            ? emptySearchResult(query, type: type)
+            : const SearchFailure(CatalogErrorCode.network);
+      });
+      final ProviderContainer container = await _signedInContainer(repository);
+      addTearDown(container.dispose);
+      container.read(searchControllerProvider.notifier).setQuery('thu');
+      await tester.pump(kSearchDebounce);
+      await tester.pump();
+      final SearchResponse? before = container
+          .read(searchControllerProvider)
+          .response;
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      await tester.pump();
+
+      expect(calls, 2);
+      final SearchState state = container.read(searchControllerProvider);
+      expect(state.status, SearchStatus.loaded);
+      expect(state.response, same(before));
+    });
+
+    testWidgets('sin descarga completada no hay recarga', (
+      WidgetTester tester,
+    ) async {
+      final FakeSearchRepository repository = FakeSearchRepository(
+        ({required String query, required SearchType type}) async =>
+            emptySearchResult(query, type: type),
+      );
+      final ProviderContainer container = await _signedInContainer(repository);
+      addTearDown(container.dispose);
+      container.read(searchControllerProvider.notifier).setQuery('thu');
+      await tester.pump(kSearchDebounce);
+      await tester.pump(const Duration(seconds: 30));
+
+      expect(repository.calls.length, 1);
+    });
   });
 }

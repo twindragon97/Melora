@@ -143,6 +143,9 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
         if (_isTerminalJobState(download.state)) {
           _stopPolling(videoId);
         }
+        if (download.state == 'available') {
+          ref.read(externalDownloadCompletionsProvider.notifier).increment();
+        }
       case ExternalDownloadPollGone():
         // El servidor ya no devuelve el job (cancelado desde Descargas, sesión
         // o permiso perdidos): la fila vuelve a «no descargada» y puede
@@ -264,6 +267,22 @@ String externalDownloadMessageFor(ExternalDownloadErrorCode code) =>
       ExternalDownloadErrorCode.invalidResponse =>
         AppStrings.externalDownloadUnexpected,
     };
+
+/// Cuenta las descargas externas que han llegado a `available`. Las listas
+/// que muestran filas externas la escuchan para volver a pedirse una vez: el
+/// servidor ya las clasifica entonces como «On your server» con su pista.
+class ExternalDownloadCompletions extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void increment() => state++;
+}
+
+final NotifierProvider<ExternalDownloadCompletions, int>
+externalDownloadCompletionsProvider =
+    NotifierProvider<ExternalDownloadCompletions, int>(
+      ExternalDownloadCompletions.new,
+    );
 
 final NotifierProvider<ExternalDownloadController, ExternalDownloadState>
 externalDownloadControllerProvider =

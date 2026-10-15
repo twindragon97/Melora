@@ -11,6 +11,8 @@ import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/state/external_download_controller.dart'
+    show externalDownloadCompletionsProvider;
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -102,5 +104,114 @@ void main() {
     expect(album, isA<ExternalPageFailure<ExternalAlbumPage>>());
     expect(repository.artistCalls, <String>[_artistId]);
     expect(repository.albumCalls, <String>['MPREb_x']);
+  });
+
+  group('descarga externa completada', () {
+    const ExternalPageResult<ExternalGenrePage> page =
+        ExternalPageSuccess<ExternalGenrePage>(
+          ExternalGenrePage(
+            genre: 'rock',
+            tracks: <ExternalPageTrack>[],
+            externalStatus: ExternalStatus.ok,
+          ),
+        );
+
+    Future<ProviderContainer> signedIn(
+      FakeExternalPageRepository repository,
+    ) async {
+      final ProviderContainer container = _container(repository);
+      addTearDown(container.dispose);
+      await container
+          .read(sessionControllerProvider.notifier)
+          .connect('https://music.melora.io');
+      await container
+          .read(sessionControllerProvider.notifier)
+          .signIn(
+            username: 'joel',
+            password: 'irrelevant',
+            rememberDevice: true,
+          );
+      return container;
+    }
+
+    test('la página abierta se vuelve a pedir una vez y llega sin pasar por '
+        'carga', () async {
+      final FakeExternalPageRepository repository = FakeExternalPageRepository(
+        genreResult: page,
+      );
+      final ProviderContainer container = await signedIn(repository);
+      final ProviderSubscription<
+        AsyncValue<ExternalPageResult<ExternalGenrePage>>
+      >
+      subscription = container.listen(
+        externalGenrePageProvider('rock'),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await container.read(externalGenrePageProvider('rock').future);
+      expect(repository.genreCalls, <String>['rock']);
+
+      const ExternalPageResult<ExternalGenrePage> newer =
+          ExternalPageSuccess<ExternalGenrePage>(
+            ExternalGenrePage(
+              genre: 'rock-b',
+              tracks: <ExternalPageTrack>[],
+              externalStatus: ExternalStatus.ok,
+            ),
+          );
+      repository.genreResult = newer;
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.genreCalls, <String>['rock', 'rock']);
+      expect(subscription.read().value, same(newer));
+      expect(subscription.read().isLoading, isFalse);
+    });
+
+    test('si la recarga falla, se queda la página que había', () async {
+      final FakeExternalPageRepository repository = FakeExternalPageRepository(
+        genreResult: page,
+      );
+      final ProviderContainer container = await signedIn(repository);
+      final ProviderSubscription<
+        AsyncValue<ExternalPageResult<ExternalGenrePage>>
+      >
+      subscription = container.listen(
+        externalGenrePageProvider('rock'),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await container.read(externalGenrePageProvider('rock').future);
+      repository.genreResult = const ExternalPageFailure<ExternalGenrePage>(
+        ExternalPageError.network,
+      );
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.genreCalls.length, 2);
+      expect(subscription.read().value, same(page));
+    });
+
+    test('sin descarga completada no hay recarga', () async {
+      final FakeExternalPageRepository repository = FakeExternalPageRepository(
+        genreResult: page,
+      );
+      final ProviderContainer container = await signedIn(repository);
+      final ProviderSubscription<
+        AsyncValue<ExternalPageResult<ExternalGenrePage>>
+      >
+      subscription = container.listen(
+        externalGenrePageProvider('rock'),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await container.read(externalGenrePageProvider('rock').future);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.genreCalls, <String>['rock']);
+    });
   });
 }
