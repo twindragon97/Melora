@@ -53,7 +53,7 @@ from enum import StrEnum
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from sqlalchemy import text
 
@@ -69,8 +69,13 @@ from melora.audit.entry import (
 )
 from melora.audit.store import record as record_audit
 from melora.matching import store
-from melora.matching.models import RequestKind, Resolution, ResolutionState
-from melora.matching.resolver import resolve
+from melora.matching.models import (
+    MatchTarget,
+    RequestKind,
+    Resolution,
+    ResolutionState,
+)
+from melora.matching.resolver import Ranking, decide, rank_candidates
 from melora.matching.settings import MatchingSettings
 from melora.matching.target_source import MatchTargetSource
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
@@ -87,6 +92,9 @@ _AUTO_CONFIDENCE = "matched_auto"
 #: El índice único parcial de `0014`, por nombre. Es el único conflicto de
 #: integridad que esta capa sabe interpretar; los demás son errores.
 _PENDING_INDEX = "uq_match_resolution_pending_per_track"
+
+#: ADR-0020 §4.1.3: como mucho dos intentos de confirmación automática.
+_MAX_AUTO_ATTEMPTS = 2
 
 
 
@@ -275,40 +283,32 @@ class ResolutionService:
         target = await self._target_source.target_for(track_id)
 
         # Fase 2: la parte lenta, **sin conexión a la base**.
-        resolution = await resolve(
-            target, self._catalog_provider(), self._settings, occupied
+        # `rank_candidates` y `decide` por separado y no `resolve`: si la fase 3
+        # choca con un ocupado nuevo, se recalcula sobre este mismo `Ranking`
+        # sin volver al proveedor.
+        outcome = await rank_candidates(
+            target, self._catalog_provider(), self._settings
+        )
+        ranking = outcome if isinstance(outcome, Ranking) else None
+        resolution = (
+            decide(outcome, self._settings, occupied)
+            if isinstance(outcome, Ranking)
+            else outcome
         )
 
         # Fase 3: la escritura, en una transacción corta.
         try:
             async with self._engine.begin() as connection:
-                resolution_id = await store.save(
+                resolution, resolution_id, asserted = await self._write_dossier(
                     connection,
-                    target,
-                    resolution,
-                    request_kind=RequestKind.USER_PLAY,
-                    requested_by_user_id=user_id,
+                    target=target,
+                    resolution=resolution,
+                    ranking=ranking,
+                    occupied=occupied,
+                    user_id=user_id,
                     track_id=track_id,
                 )
                 if resolution.state is ResolutionState.RESOLVED_AUTO:
-                    chosen = resolution.chosen
-                    assert chosen is not None  # lo garantiza `Resolution`
-                    asserted = await store.record_confirmed_match(
-                        connection,
-                        track_id=track_id,
-                        video_id=chosen.candidate.video_id,
-                        confidence=_AUTO_CONFIDENCE,
-                        resolution_id=resolution_id,
-                    )
-                    await connection.execute(
-                        _UPDATE_STATE_SQL,
-                        {
-                            "id": resolution_id,
-                            "state": ResolutionState.RESOLVED_AUTO.value,
-                            "pending": ResolutionState.RESOLVED_AUTO.value,
-                            "chosen_video_id": chosen.candidate.video_id,
-                        },
-                    )
                     if asserted:
                         # F1: este camino escribía en la pool global **sin
                         # dejar ninguna entrada de auditoría**, y es el más
@@ -386,6 +386,113 @@ class ResolutionService:
             state=resolution.state,
             already_open=False,
         )
+
+    async def _write_dossier(
+        self,
+        connection: AsyncConnection,
+        *,
+        target: MatchTarget,
+        resolution: Resolution,
+        ranking: Ranking | None,
+        occupied: frozenset[str],
+        user_id: uuid.UUID,
+        track_id: uuid.UUID,
+    ) -> tuple[Resolution, uuid.UUID, bool]:
+        """Escribe el expediente; devuelve lo que quedó escrito (ADR-0020 §4.1.3).
+
+        Una decisión automática se intenta, como mucho dos veces, cada una en su
+        propio *savepoint*: `record_confirmed_match` deja la transacción
+        abortada si el `video_id` resulta ser de otra pista, y sin savepoint un
+        segundo choque abortaría la transacción exterior. Tras cada choque se
+        recalcula con `decide` sobre el mismo `Ranking`, sin proveedor.
+
+        Si chocan los dos, se escribe en la transacción exterior la decisión
+        final **forzada a no automática**: esa escritura no toca
+        `track_recording` y no puede chocar. Lo que se devuelve es lo escrito,
+        y `asserted` solo es verdadero si una afirmación quedó en pie.
+        """
+        taken = occupied
+        for _ in range(_MAX_AUTO_ATTEMPTS):
+            if resolution.state is not ResolutionState.RESOLVED_AUTO:
+                return await self._save_only(
+                    connection, target, resolution, user_id, track_id
+                )
+            try:
+                async with connection.begin_nested():
+                    resolution_id, asserted = await self._write_auto(
+                        connection, target, resolution, user_id, track_id
+                    )
+                return resolution, resolution_id, asserted
+            except store.VideoIdTakenByOtherTrackError as exc:
+                assert ranking is not None  # una decisión automática sale de uno
+                logger.info(
+                    "matching.request: el video_id elegido para la pista %s es de "
+                    "otra pista, se recalcula",
+                    track_id,
+                )
+                taken = taken | {exc.video_id}
+                resolution = decide(ranking, self._settings, taken)
+
+        # Dos choques seguidos. Si el último recálculo tampoco es automático,
+        # `allow_auto=False` no cambia nada; si lo es, se fuerza la pregunta.
+        assert ranking is not None
+        forced = decide(ranking, self._settings, taken, allow_auto=False)
+        return await self._save_only(connection, target, forced, user_id, track_id)
+
+    async def _save_only(
+        self,
+        connection: AsyncConnection,
+        target: MatchTarget,
+        resolution: Resolution,
+        user_id: uuid.UUID,
+        track_id: uuid.UUID,
+    ) -> tuple[Resolution, uuid.UUID, bool]:
+        resolution_id = await store.save(
+            connection,
+            target,
+            resolution,
+            request_kind=RequestKind.USER_PLAY,
+            requested_by_user_id=user_id,
+            track_id=track_id,
+        )
+        return resolution, resolution_id, False
+
+    async def _write_auto(
+        self,
+        connection: AsyncConnection,
+        target: MatchTarget,
+        resolution: Resolution,
+        user_id: uuid.UUID,
+        track_id: uuid.UUID,
+    ) -> tuple[uuid.UUID, bool]:
+        """`save`, la afirmación y el `UPDATE` de estado; van juntos en un savepoint."""
+        resolution_id = await store.save(
+            connection,
+            target,
+            resolution,
+            request_kind=RequestKind.USER_PLAY,
+            requested_by_user_id=user_id,
+            track_id=track_id,
+        )
+        chosen = resolution.chosen
+        assert chosen is not None  # lo garantiza `Resolution`
+        asserted = await store.record_confirmed_match(
+            connection,
+            track_id=track_id,
+            video_id=chosen.candidate.video_id,
+            confidence=_AUTO_CONFIDENCE,
+            resolution_id=resolution_id,
+        )
+        await connection.execute(
+            _UPDATE_STATE_SQL,
+            {
+                "id": resolution_id,
+                "state": ResolutionState.RESOLVED_AUTO.value,
+                "pending": ResolutionState.RESOLVED_AUTO.value,
+                "chosen_video_id": chosen.candidate.video_id,
+            },
+        )
+        return resolution_id, asserted
 
     async def read(
         self, *, resolution_id: uuid.UUID, user_id: uuid.UUID

@@ -1344,3 +1344,165 @@ async def test_caducar_no_toca_un_expediente_que_ya_no_esta_pendiente(
         test_db_env, "SELECT state FROM match_resolution WHERE id = :id",
         {"id": resolution_id},
     ) == [{"state": "dismissed"}]
+
+
+# --- M7 S4 (2/2): la carrera del indice unico (ADR-0020 §4.1.3) -------------
+
+
+class _RacingProvider(_FakeProvider):
+    """Al ser llamado por primera vez, otra pista ocupa estos `video_id`.
+
+    La lectura previa de `request` ya ocurrio (fase 1) y la escritura aun no
+    (fase 3): la ventana de la carrera es exactamente la fase 2.
+    """
+
+    def __init__(
+        self, tracks: tuple[CandidateTrack, ...], settings: Settings, occupy: tuple[str, ...]
+    ) -> None:
+        super().__init__(tracks)
+        self._settings = settings
+        self._occupy = occupy
+
+    async def search_tracks(
+        self, query: str, *, limit: int, kind: SearchKind = SearchKind.SONGS
+    ) -> tuple[CandidateTrack, ...]:
+        if self.searches == 0:
+            for video_id in self._occupy:
+                await _ocupar(self._settings, video_id)
+        return await super().search_tracks(query, limit=limit, kind=kind)
+
+
+def _trio() -> tuple[CandidateTrack, ...]:
+    """Tres grabaciones perfectas e identicas: todas Alta, todas pasan la guarda."""
+    return tuple(_exact_candidate(video_id) for video_id in ("vvvvvvvvvvv", "wwwwwwwwwww", "xxxxxxxxxxx"))
+
+
+async def _audit_asserted(settings: Settings) -> list[dict]:
+    return await _owner_rows(
+        settings,
+        "SELECT 1 FROM audit_event WHERE action = 'matching.identity.asserted'",
+    )
+
+
+async def _expedientes(settings: Settings, track_id: uuid.UUID) -> list[dict]:
+    return await _owner_rows(
+        settings,
+        "SELECT state, chosen_video_id FROM match_resolution WHERE track_id = :id",
+        {"id": track_id},
+    )
+
+
+async def _descartes(settings: Settings, resolution_id: str) -> dict[str, str | None]:
+    filas = await _owner_rows(
+        settings,
+        "SELECT video_id, discard_reason FROM match_candidate WHERE resolution_id = :id",
+        {"id": uuid.UUID(resolution_id)},
+    )
+    return {fila["video_id"]: fila["discard_reason"] for fila in filas}
+
+
+async def test_choque_de_v_confirma_w_en_el_segundo_intento_sin_volver_al_proveedor(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    proveedor = _RacingProvider(_trio(), test_db_env, ("vvvvvvvvvvv",))
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+        busquedas_tras_pedir = proveedor.searches
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "resolved_auto"
+    # Dos estantes (top y songs) = una identificacion; un segundo intento no suma.
+    assert busquedas_tras_pedir == 2
+    assert await _expedientes(test_db_env, track_id) == [
+        {"state": "resolved_auto", "chosen_video_id": "wwwwwwwwwww"}
+    ], "el expediente del primer intento (con v) no desaparecio"
+    grabaciones = await _owner_rows(
+        test_db_env,
+        "SELECT video_id FROM track_recording WHERE track_id = :id",
+        {"id": track_id},
+    )
+    assert grabaciones == [{"video_id": "wwwwwwwwwww"}]
+    descartes = await _descartes(test_db_env, respuesta.json()["id"])
+    assert descartes["vvvvvvvvvvv"] == "taken_by_other_track"
+    assert descartes["wwwwwwwwwww"] is None
+    assert len(await _audit_asserted(test_db_env)) == 1
+
+
+async def test_choque_de_v_y_de_w_deja_una_pregunta_forzada_sin_5xx(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    proveedor = _RacingProvider(
+        _trio(), test_db_env, ("vvvvvvvvvvv", "wwwwwwwwwww")
+    )
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    # x esta en Alta y pasaria la guarda: la salida es forzada a no automatica.
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _expedientes(test_db_env, track_id) == [
+        {"state": "needs_choice", "chosen_video_id": None}
+    ]
+    descartes = await _descartes(test_db_env, respuesta.json()["id"])
+    assert descartes == {
+        "vvvvvvvvvvv": "taken_by_other_track",
+        "wwwwwwwwwww": "taken_by_other_track",
+        "xxxxxxxxxxx": None,
+    }
+    assert await _owner_rows(
+        test_db_env, "SELECT 1 FROM track_recording WHERE track_id = :id", {"id": track_id}
+    ) == []
+    assert await _audit_asserted(test_db_env) == [], "audito una afirmacion no hecha"
+
+
+async def test_choque_de_v_y_de_w_sin_mas_elegibles_da_no_candidates(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    dos = _trio()[:2]
+    proveedor = _RacingProvider(dos, test_db_env, ("vvvvvvvvvvv", "wwwwwwwwwww"))
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "no_candidates"
+    assert [e["state"] for e in await _expedientes(test_db_env, track_id)] == [
+        "no_candidates"
+    ]
+    descartes = await _descartes(test_db_env, respuesta.json()["id"])
+    assert descartes == {
+        "vvvvvvvvvvv": "taken_by_other_track",
+        "wwwwwwwwwww": "taken_by_other_track",
+    }
+    assert await _audit_asserted(test_db_env) == []
+
+
+async def test_choque_de_v_con_recalculo_no_automatico_se_escribe_directo(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    degradada = _ambiguous_candidates()[1]  # bbbbbbbbbbb, sin audio oficial
+    proveedor = _RacingProvider(
+        (_exact_candidate("vvvvvvvvvvv"), degradada), test_db_env, ("vvvvvvvvvvv",)
+    )
+    app = create_app(catalog_provider_factory=lambda: proveedor)
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _expedientes(test_db_env, track_id) == [
+        {"state": "needs_choice", "chosen_video_id": None}
+    ]
+    descartes = await _descartes(test_db_env, respuesta.json()["id"])
+    assert descartes == {"vvvvvvvvvvv": "taken_by_other_track", "bbbbbbbbbbb": None}
+    assert await _audit_asserted(test_db_env) == []

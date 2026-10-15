@@ -135,11 +135,17 @@ def decide(
     ranking: Ranking,
     settings: MatchingSettings,
     occupied: frozenset[str] = frozenset(),
+    *,
+    allow_auto: bool = True,
 ) -> Resolution:
     """La decision sobre candidatos ya puntuados. **Pura**: sin proveedor ni red.
 
     Es tambien el recalculo de S4 cuando un ocupado aparece a mitad de camino:
     se llama otra vez con `occupied | {video_id}` sobre el mismo `Ranking`.
+
+    `allow_auto=False` es la salida del segundo choque (ADR-0020 §4.1.3 punto
+    5): aunque quede un elegible en Alta que pase la guarda, el estado es
+    `NEEDS_CHOICE`. Con el valor por defecto nada cambia.
 
     Los ocupados se puntuan y ordenan con todos los demas, pero no pueden ser
     elegidos: el mejor *elegible* es el primero que no lo esta, y la guarda del
@@ -166,7 +172,7 @@ def decide(
     best = eligible[0]
     kept = eligible[: settings.keep_candidates]
 
-    if best.band is Band.HIGH and _passes_guard(ranked, best, settings):
+    if allow_auto and best.band is Band.HIGH and _passes_guard(ranked, best, settings):
         # Invariante 2: solo en banda Alta.
         return Resolution(
             state=ResolutionState.RESOLVED_AUTO,
