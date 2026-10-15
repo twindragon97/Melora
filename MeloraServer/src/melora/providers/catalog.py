@@ -158,6 +158,24 @@ class ArtistPage:
     related: tuple[ExternalArtistRef, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class SongDetails:
+    """Lo que `get_song` dice de un vídeo (m7-search §3.2, S6).
+
+    Es una traducción sin juicio: aquí no se decide si el vídeo se puede dar de
+    alta (D-153), solo se dice qué es. Todo campo que el proveedor no da, o da
+    con una forma que no se entiende, es `None`. `author` es una sola cadena,
+    como la entrega el proveedor, no una lista de artistas.
+    """
+
+    video_id: str
+    title: str | None = None
+    author: str | None = None
+    duration_s: int | None = None
+    video_type: str | None = None
+    playability_status: str | None = None
+
+
 class MusicCatalogProvider(Protocol):
     """Lo que el resolvedor necesita de un catálogo externo. Nada más.
 
@@ -207,6 +225,15 @@ class MusicCatalogProvider(Protocol):
         distingue de un fallo porque un fallo **lanza**. Quien llama tiene que
         dejar el candidato como estaba en los dos casos: inventar una duración
         sería peor que no tenerla.
+        """
+        ...
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        """Título, autor, duración, tipo y estado de reproducción de un vídeo.
+
+        Una sola llamada al proveedor. Nunca devuelve `None`: un `video_id`
+        mal formado, una respuesta sin `videoDetails` o un fallo **lanzan**
+        `ProviderError`.
         """
         ...
 

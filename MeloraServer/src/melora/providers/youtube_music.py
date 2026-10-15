@@ -51,6 +51,7 @@ from melora.providers.catalog import (
     ExternalArtistRef,
     GenreKey,
     SearchKind,
+    SongDetails,
 )
 from melora.providers.errors import (
     ProviderError,
@@ -242,6 +243,38 @@ class YouTubeMusicCatalogProvider:
             # aplica la regla de que un cero significa «no lo se» y no «dura
             # cero», que es lo que §13.1 necesita poder distinguir.
             return _duration_s({"duration_seconds": details.get("lengthSeconds")})
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        """Un `get_song` traducido con desconfianza (M7 S6). No decide nada (D-153).
+
+        A diferencia de `duration_of`, un `video_id` mal formado **lanza**: aquí
+        el id viene del cliente, y devolver algo vacío lo haría pasar por un
+        vídeo sin datos.
+        """
+        # `fullmatch` y no `match` con `$`: este último acepta un salto de línea
+        # final. Sin E/S: se valida antes de tocar el cliente.
+        _require_browse_id(video_id, _VIDEO_ID_PATTERN)
+        payload = await self._call(
+            lambda: self._client.get_song(video_id),
+            what="get_song_details",
+        )
+        with _translation_errors_contained("get_song_details"):
+            details = payload.get("videoDetails") if isinstance(payload, dict) else None
+            if not isinstance(details, dict):
+                raise UpstreamChanged("get_song_details sin `videoDetails`.")
+            playability = payload.get("playabilityStatus")
+            return SongDetails(
+                video_id=video_id,
+                title=_text(details.get("title")),
+                author=_text(details.get("author")),
+                duration_s=_duration_s({"duration_seconds": details.get("lengthSeconds")}),
+                video_type=_text(details.get("musicVideoType")),
+                playability_status=(
+                    _text(playability.get("status"))
+                    if isinstance(playability, dict)
+                    else None
+                ),
+            )
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         # El resolvedor lo saca de `search_albums`; la página externa de álbum

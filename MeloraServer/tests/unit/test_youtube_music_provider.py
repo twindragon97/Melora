@@ -40,8 +40,10 @@ class _FakeClient:
         search_result: Any = None,
         album_result: Any = None,
         artist_result: Any = None,
+        song_result: Any = None,
         raises: Exception | None = None,
     ) -> None:
+        self._song_result = song_result
         self._search_result = search_result
         self._album_result = album_result
         self._artist_result = artist_result
@@ -62,6 +64,13 @@ class _FakeClient:
         if self._raises is not None:
             raise self._raises
         return self._album_result
+
+    def get_song(self, video_id: str) -> Any:
+        self.calls.append(("get_song", (video_id,)))
+        self.thread_names.append(threading.current_thread().name)
+        if self._raises is not None:
+            raise self._raises
+        return self._song_result
 
     def get_artist(self, browse_id: str) -> Any:
         self.calls.append(("get_artist", (browse_id,)))
@@ -1101,3 +1110,117 @@ async def test_el_traductor_nunca_deja_pasar_un_video_id_con_resto_final(
     # lo que importa es que nunca salga un identificador con resto.
     assert [c.video_id for c in candidates if c.video_id.strip() != c.video_id] == []
     assert _VIDEO in [c.video_id for c in candidates]
+
+
+# --- get_song_details (M7 S6) ------------------------------------------------
+
+
+def _song_payload(**details: Any) -> dict[str, Any]:
+    """La forma medida el 2026-10-14 con ytmusicapi 1.12.3 (Back in Black, audio oficial)."""
+    video_details: dict[str, Any] = {
+        "videoId": _VIDEO,
+        "title": "Back In Black",
+        "author": "AC/DC",
+        "lengthSeconds": "255",
+        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV",
+    }
+    video_details.update(details)
+    return {"videoDetails": video_details, "playabilityStatus": {"status": "OK"}}
+
+
+async def test_get_song_details_traduce_la_respuesta_con_una_sola_llamada() -> None:
+    client = _FakeClient(song_result=_song_payload())
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.video_id == _VIDEO
+    assert result.title == "Back In Black"
+    assert result.author == "AC/DC"
+    assert result.duration_s == 255
+    assert result.video_type == "MUSIC_VIDEO_TYPE_ATV"
+    assert result.playability_status == "OK"
+    assert client.calls == [("get_song", (_VIDEO,))]
+    assert all(name.startswith("melora-provider") for name in client.thread_names)
+
+
+@pytest.mark.parametrize(
+    ("length", "expected"),
+    [("255", 255), ("abc", None), ("²", None), ("", None), (None, None), ("0", None)],
+)
+async def test_get_song_details_lengthseconds_texto_a_entero(
+    length: Any, expected: int | None
+) -> None:
+    client = _FakeClient(song_result=_song_payload(lengthSeconds=length))
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.duration_s == expected
+
+
+async def test_get_song_details_campos_ausentes_son_none() -> None:
+    client = _FakeClient(song_result={"videoDetails": {}})
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert (result.title, result.author, result.duration_s) == (None, None, None)
+    assert (result.video_type, result.playability_status) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "video_id",
+    [
+        pytest.param(f"{_VIDEO}\n", id="salto-de-linea-final"),
+        pytest.param(_VIDEO[:10], id="10-caracteres"),
+        pytest.param(_VIDEO + "x", id="12-caracteres"),
+        pytest.param("iKLU7z/xdYQ", id="barra"),
+        pytest.param("", id="vacio"),
+    ],
+)
+async def test_get_song_details_video_id_invalido_lanza_sin_llamar_al_cliente(
+    video_id: str,
+) -> None:
+    client = _FakeClient(song_result=_song_payload())
+
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_song_details(video_id)
+
+    assert client.calls == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [None, [], "x", {}, {"videoDetails": None}, {"videoDetails": "x"}, {"videoDetails": []}],
+)
+async def test_get_song_details_forma_rota_es_upstream_changed(payload: Any) -> None:
+    client = _FakeClient(song_result=payload)
+
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+
+async def test_get_song_details_fallo_del_cliente_es_upstream_unavailable() -> None:
+    client = _FakeClient(raises=RuntimeError("boom"))
+
+    with pytest.raises(UpstreamUnavailable):
+        await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+
+async def test_get_song_details_acota_el_texto_a_500() -> None:
+    huge = "a" * 1_000_000
+    client = _FakeClient(
+        song_result=_song_payload(title=huge, author=huge, musicVideoType=huge)
+    )
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.title is not None and len(result.title) == 500
+    assert result.author is not None and len(result.author) == 500
+    assert result.video_type is not None and len(result.video_type) == 500
+
+
+async def test_get_song_details_quita_caracteres_de_control() -> None:
+    client = _FakeClient(song_result=_song_payload(title="Back\n\x1b[31mInBlack\x00"))
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.title == "Back[31mInBlack"
