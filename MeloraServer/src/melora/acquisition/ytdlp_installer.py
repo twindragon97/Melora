@@ -18,12 +18,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Protocol
 
 from melora.acquisition.ytdlp_toolchain import (
     canonical_version,
@@ -43,6 +45,13 @@ PIP_TIMEOUT_SECONDS = 300.0
 SMOKE_TIMEOUT_SECONDS = 90.0
 
 _MAX_PYPI_BYTES = 20 * 1024 * 1024
+_READ_CHUNK_BYTES = 64 * 1024
+
+
+class _Readable(Protocol):
+    def read(self, size: int, /) -> bytes: ...
+
+
 _VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _EJS_VERSION_PATTERN = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}$", re.ASCII)
 _EJS_REQUIREMENT_PATTERN = re.compile(
@@ -91,9 +100,31 @@ Run = Callable[[list[str], float], CommandResult]
 
 
 def default_fetch(url: str, timeout: float) -> bytes:
-    """`urlopen` con la validación TLS por defecto y tope de tamaño."""
+    """`urlopen` con la validación TLS por defecto, tope de tamaño y plazo total."""
     with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310
-        return response.read(_MAX_PYPI_BYTES)
+        return read_within_deadline(response, timeout)
+
+
+def read_within_deadline(
+    response: _Readable,
+    deadline_seconds: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> bytes:
+    """El `timeout` de `urlopen` es por operación de socket: un servidor que goteé
+    bytes alargaría la lectura sin límite. Aquí el plazo cuenta el total; al
+    pasarlo se lanza `TimeoutError` (un `OSError`, o sea `PYPI_UNREACHABLE`)."""
+    deadline = clock() + deadline_seconds
+    chunks: list[bytes] = []
+    remaining = _MAX_PYPI_BYTES
+    while remaining > 0:
+        chunk = response.read(min(_READ_CHUNK_BYTES, remaining))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+        if clock() > deadline:
+            raise TimeoutError("pypi read exceeded total deadline")
+    return b"".join(chunks)
 
 
 def default_run(argv: list[str], timeout: float) -> CommandResult:

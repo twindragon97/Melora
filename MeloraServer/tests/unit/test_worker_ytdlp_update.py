@@ -53,28 +53,6 @@ async def test_pass_that_raises_does_not_stop_the_schedule() -> None:
     assert len(calls) == 2
 
 
-async def test_shutdown_does_not_wait_for_a_pass_in_progress() -> None:
-    stop_event = asyncio.Event()
-    started = asyncio.Event()
-    cancelled = asyncio.Event()
-
-    async def slow_pass() -> None:
-        started.set()
-        try:
-            await asyncio.sleep(3600)
-        except asyncio.CancelledError:
-            cancelled.set()
-            raise
-
-    loop_task = asyncio.create_task(
-        run_update_loop(stop_event, interval_seconds=3600, update_pass=slow_pass)
-    )
-    await started.wait()
-    stop_event.set()
-    await asyncio.wait_for(loop_task, timeout=2)
-    assert cancelled.is_set()
-
-
 class _FakeLock:
     def __init__(self, acquired: bool) -> None:
         self.acquired = acquired
@@ -88,6 +66,41 @@ class _FakeLock:
 
     async def __aexit__(self, *_exc: object) -> None:
         self.released = True
+
+
+async def test_shutdown_waits_for_the_pass_and_releases_the_lock_only_after_it() -> None:
+    stop_event = asyncio.Event()
+    started = asyncio.Event()
+    finish_pass = asyncio.Event()
+    events: list[str] = []
+
+    async def slow_pass() -> None:
+        started.set()
+        await finish_pass.wait()  # el hilo bloqueante de la pasada real
+        events.append("pass finished")
+
+    class _OrderedLock(_FakeLock):
+        async def __aexit__(self, *_exc: object) -> None:
+            events.append("lock released")
+            await super().__aexit__(*_exc)
+
+    lock = _OrderedLock(acquired=True)
+    loop_task = asyncio.create_task(
+        run_update_loop(
+            stop_event,
+            interval_seconds=3600,
+            update_pass=lambda: run_pass_if_sole_installer(lock, slow_pass),
+        )
+    )
+    await started.wait()
+    stop_event.set()
+    await asyncio.sleep(0.05)
+    assert not loop_task.done()
+    assert not lock.released  # la pasada sigue: el lock no se suelta
+
+    finish_pass.set()
+    await asyncio.wait_for(loop_task, timeout=2)
+    assert events == ["pass finished", "lock released"]
 
 
 async def test_pass_is_skipped_when_the_lock_is_not_obtained() -> None:

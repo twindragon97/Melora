@@ -17,6 +17,7 @@ from melora.acquisition.ytdlp_installer import (
     fetch_release,
     install_environment,
     query_latest_release,
+    read_within_deadline,
     smoke_test,
     smoke_video_id,
 )
@@ -227,3 +228,40 @@ def test_smoke_video_id_default_override_and_validation() -> None:
 def test_query_rejects_non_ascii_digits_in_ejs_version() -> None:
     body = _pypi(requires=['yt-dlp-ejs==٠.٣.٠; extra == "default"'])
     assert query_latest_release(_fetch_of(body)).ejs_version is None
+
+
+class _DrippingResponse:
+    """Un servidor lento: cada lectura devuelve pocos bytes y avanza el reloj."""
+
+    def __init__(self, clock: list[float], seconds_per_read: float) -> None:
+        self._clock = clock
+        self._seconds_per_read = seconds_per_read
+        self.reads = 0
+
+    def read(self, size: int, /) -> bytes:
+        self.reads += 1
+        self._clock[0] += self._seconds_per_read
+        return b"x"
+
+
+def test_slow_pypi_read_hits_the_total_deadline_and_is_unreachable() -> None:
+    clock = [0.0]
+    response = _DrippingResponse(clock, seconds_per_read=5.0)
+
+    def fetch(_url: str, timeout: float) -> bytes:
+        return read_within_deadline(response, timeout, clock=lambda: clock[0])
+
+    result = fetch_release(fetch)
+    assert result.outcome is InstallOutcome.PYPI_UNREACHABLE
+    assert response.reads < 10  # cortó al pasar el plazo, no leyó hasta el tope
+
+
+def test_fast_read_within_deadline_returns_everything() -> None:
+    class Finite:
+        def __init__(self) -> None:
+            self.parts = [b"ab", b"cd", b""]
+
+        def read(self, size: int, /) -> bytes:
+            return self.parts.pop(0)
+
+    assert read_within_deadline(Finite(), 20.0, clock=lambda: 0.0) == b"abcd"

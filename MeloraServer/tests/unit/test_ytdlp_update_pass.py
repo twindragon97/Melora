@@ -116,6 +116,26 @@ def test_install_failure_keeps_current_and_audits(tmp_path: Path) -> None:
     assert _summary(recorder.entries[0])["result"] == "install_failed"
 
 
+def test_switch_failure_deletes_new_keeps_current_and_audits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_current(tmp_path, IMAGE)
+
+    def failing_switch(_root: Path, _version: str) -> None:
+        raise OSError("disk full /secret/path")
+
+    monkeypatch.setattr("melora.acquisition.ytdlp_update_pass.switch_to", failing_switch)
+    recorder = Recorder()
+    result = _pass(tmp_path, recorder)
+    assert result is ToolchainUpdateResult.INSTALL_FAILED
+    assert current_version(tmp_path) == IMAGE
+    assert not (tmp_path / NEWER).exists()
+    (entry,) = recorder.entries
+    assert entry.outcome is AuditOutcome.FAILED
+    assert _summary(entry)["result"] == "install_failed"
+    assert "secret" not in str(entry.reason)
+
+
 def test_pypi_unreachable_audits_without_candidate(tmp_path: Path) -> None:
     recorder = Recorder()
     result = _pass(tmp_path, recorder, fetch=Pypi(version=None))

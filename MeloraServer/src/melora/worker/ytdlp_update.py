@@ -68,20 +68,24 @@ async def run_update_loop(
     """Pasada inmediata y luego una cada `interval_seconds` (contados desde que
     termina la anterior) hasta `stop_event`.
 
-    Si el apagado llega con una pasada en curso, se cancela la espera: el
-    entorno a medias lo limpia la pasada siguiente (D-160) y el hilo bloqueante
-    termina por los límites de tiempo de sus subprocesos.
+    Si el apagado llega con una pasada en curso NO se cancela: se espera a que
+    termine. La pasada corre bajo el advisory lock y su hilo bloqueante (pip hasta
+    300 s, humo 90 s, `switch_to`) no se puede cancelar; soltar el lock antes
+    dejaría a otra réplica borrar o instalar sobre lo que ese hilo aún escribe.
+    El contenedor tiene su propio plazo de parada y, si lo mata, PostgreSQL suelta
+    el lock con la conexión.
     """
     while not stop_event.is_set():
         pass_task = asyncio.ensure_future(update_pass())
         stop_task = asyncio.ensure_future(stop_event.wait())
         try:
             await asyncio.wait({pass_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
+            if not pass_task.done():
+                logger.info("ytdlp.update_pass shutdown requested: waiting for the pass to finish")
+                await asyncio.wait({pass_task})
         finally:
-            for task in (pass_task, stop_task):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(pass_task, stop_task, return_exceptions=True)
+            stop_task.cancel()
+            await asyncio.gather(stop_task, return_exceptions=True)
         if pass_task.done() and not pass_task.cancelled() and pass_task.exception() is not None:
             logger.error(
                 "ytdlp.update_pass crashed: %s", type(pass_task.exception()).__name__

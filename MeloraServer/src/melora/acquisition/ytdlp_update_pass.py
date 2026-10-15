@@ -62,6 +62,8 @@ AuditRecorder = Callable[[AuditEntry], Awaitable[None]]
 
 _IMAGE_VERSION_TIMEOUT_SECONDS = 20.0
 
+_SWITCH_FAILED_CAUSE = "switching current failed"
+
 _FAILURE_RESULTS = {
     InstallOutcome.PYPI_UNREACHABLE: ToolchainUpdateResult.PYPI_UNREACHABLE,
     InstallOutcome.INSTALL_FAILED: ToolchainUpdateResult.INSTALL_FAILED,
@@ -174,7 +176,16 @@ async def _install(
             record_audit, start_version, release.version,
             _FAILURE_RESULTS[smoked.outcome], smoked.cause,
         )
-    await asyncio.to_thread(switch_to, root, release.version)
+    try:
+        await asyncio.to_thread(switch_to, root, release.version)
+    except OSError as exc:
+        # Sin esto el directorio quedaría con `.ready` sin ser `current`.
+        logger.error("ytdlp.update_pass switch failed: %s", type(exc).__name__)
+        await asyncio.to_thread(shutil.rmtree, version_dir(root, release.version), True)
+        return await _finish(
+            record_audit, start_version, release.version,
+            ToolchainUpdateResult.INSTALL_FAILED, _SWITCH_FAILED_CAUSE,
+        )
     return await _finish(
         record_audit, start_version, release.version, ToolchainUpdateResult.SWITCHED, "installed"
     )
