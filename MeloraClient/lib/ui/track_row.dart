@@ -245,9 +245,16 @@ class TrackRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 5),
-              Text(
-                AppStrings.availabilityLabel(availability, MeloraShell.mobile),
-                style: AppTypography.statusLabel.copyWith(color: stateColor),
+              Flexible(
+                child: Text(
+                  AppStrings.availabilityLabel(
+                    availability,
+                    MeloraShell.mobile,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.statusLabel.copyWith(color: stateColor),
+                ),
               ),
             ],
           ],

@@ -1,14 +1,18 @@
 /// Fila de pista del proveedor (M7) como `TrackListItem`, para pintarla con
 /// la misma fila que el catálogo en móvil y en escritorio.
 ///
-/// No tiene `track_id` ni acciones: el botón Download llega con C6. Va como
-/// `notAvailable` (atenuada) y con `availableActions` vacío.
+/// No tiene `track_id`: su `Track.id` es el `video_id`. Por eso su única
+/// acción es Download, y esa **no** pasa por `handleTrackAction` sino por
+/// [requestExternalDownload] (`POST /me/downloads/search-result`, hallazgo B5).
 library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/search_responses.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../state/external_download_controller.dart';
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
   final int? durationMs = row.durationMs;
@@ -34,6 +38,31 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
     availability: Availability.notAvailable,
     playbackState: PlaybackState.idle,
     duration: duration,
+    availableActions: const <TrackAction>[TrackAction.download],
+  );
+}
+
+/// La fila externa [item] con lo que el servidor contestó a su Download, si
+/// ya se pidió. Sin respuesta previa, la fila sigue siendo la del buscador.
+TrackListItem externalItemWithDownloadState(
+  TrackListItem item,
+  ExternalDownloadState downloads,
+) {
+  final Availability? availability =
+      downloads.availabilityByVideoId[item.track.id];
+  if (availability == null) {
+    return item;
+  }
+  return item.copyWith(
+    availability: availability,
     availableActions: const <TrackAction>[],
   );
+}
+
+/// Pide la descarga de la fila externa [item]. Único camino del botón
+/// Download de una fila del proveedor.
+Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
+  return ref
+      .read(externalDownloadControllerProvider.notifier)
+      .request(videoId: item.track.id, title: item.track.title);
 }

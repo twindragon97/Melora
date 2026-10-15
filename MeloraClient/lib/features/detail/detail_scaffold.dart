@@ -33,6 +33,7 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
+import '../../state/external_download_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
@@ -49,6 +50,7 @@ import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
 import '../../state/needs_pick_controller.dart';
+import '../search/external_track_item.dart';
 import 'detail_desktop.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
@@ -190,8 +192,8 @@ class DetailScaffold extends ConsumerWidget {
   final bool showPlaybackButtons;
 
   /// M7 C10: ids de pistas del proveedor, que no existen en el servidor. Su
-  /// fila se pinta pero no responde a toque ni a acciones (Download llega con
-  /// C6).
+  /// fila se pinta sin toque ni menú; su único botón es el Download del
+  /// proveedor (`requestExternalDownload`).
   final Set<String> inertTrackIds;
 
   /// "ALBUM", "ARTIST", "PLAYLIST" (M:L334).
@@ -220,6 +222,25 @@ class DetailScaffold extends ConsumerWidget {
   /// pantallas del catálogo real (`features/catalog/`). Ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
+
+  /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
+  /// por [handleTrackAction]. Sin toque ni menú: no hay pista que reproducir.
+  Widget _externalRow(WidgetRef ref, TrackListItem item) {
+    final TrackListItem shown = externalItemWithDownloadState(
+      item,
+      ref.watch(externalDownloadControllerProvider),
+    );
+    return TrackRow(
+      item: shown,
+      isNowPlaying: false,
+      subtitle: rowSubtitle?.call(item.track),
+      onAction: (TrackAction action) {
+        if (action == TrackAction.download) {
+          requestExternalDownload(ref, shown);
+        }
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -325,11 +346,7 @@ class DetailScaffold extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 2),
                       child: inertTrackIds.contains(item.track.id)
-                          ? TrackRow(
-                              item: item,
-                              isNowPlaying: false,
-                              subtitle: rowSubtitle?.call(item.track),
-                            )
+                          ? _externalRow(ref, item)
                           : TrackRow(
                               item: item,
                               isNowPlaying:

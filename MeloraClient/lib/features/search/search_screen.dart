@@ -31,6 +31,7 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/external_download_controller.dart';
 import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
 import '../../state/server_catalog_controller.dart'
@@ -611,22 +612,35 @@ class _LocalTrackRow extends ConsumerWidget {
   }
 }
 
-/// Pista del proveedor: texto plano, sin `track_id`, sin acciones (ver
-/// [externalTrackListItem]).
-class _ExternalTrackRow extends StatelessWidget {
+/// Pista del proveedor: sin `track_id`; su Download va por su propio contrato
+/// ([requestExternalDownload]) y graba la búsqueda como cualquier acción sobre
+/// un resultado (§3.1.2).
+class _ExternalTrackRow extends ConsumerWidget {
   const _ExternalTrackRow({required this.row});
 
   final ExternalTrackRow row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TrackListItem item = externalItemWithDownloadState(
+      externalTrackListItem(row),
+      ref.watch(externalDownloadControllerProvider),
+    );
     final String artists = row.artists.join(', ');
     final String? albumTitle = row.albumTitle;
     return TrackRow(
       isNowPlaying: false,
       subtitle: albumTitle == null ? artists : '$artists · $albumTitle',
-      // C6: el botón Download llamará aquí a recordCurrentSearch().
-      item: externalTrackListItem(row),
+      item: item,
+      onAction: (TrackAction action) {
+        if (action != TrackAction.download) {
+          return;
+        }
+        ref
+            .read(recentSearchesControllerProvider.notifier)
+            .recordCurrentSearch();
+        requestExternalDownload(ref, item);
+      },
     );
   }
 }

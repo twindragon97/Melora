@@ -4,8 +4,8 @@
 /// Reutiliza `DetailScaffold` como `catalog_album_screen.dart`, sin Play,
 /// Shuffle ni Download all (no hay lista propia que reproducir) y sin portada
 /// (placeholder de D-143). Las pistas son de dos clases: la fila del catálogo
-/// (reproducible) o la fila externa de la búsqueda, atenuada y sin acciones
-/// hasta que C6 añada Download.
+/// (reproducible) o la fila externa del proveedor, sin toque y con su
+/// propio Download.
 library;
 
 import 'package:flutter/material.dart';
@@ -153,7 +153,8 @@ class _Loaded extends StatelessWidget {
       kind: TrackListKind.album,
       title: header.title,
       items: items,
-      // Estado de descarga por pista llega con C6; la tarjeta de resumen no
+      // El estado de descarga de las filas del proveedor lo lleva
+      // `externalDownloadControllerProvider`; la tarjeta de resumen no
       // tiene nada que contar en una página del proveedor.
       summary: const TrackListDownloadSummary(
         total: 0,

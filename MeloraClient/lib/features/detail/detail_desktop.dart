@@ -19,6 +19,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../state/external_download_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
@@ -26,6 +27,7 @@ import '../../ui/hoverable.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_header.dart';
 import '../../ui/track_table_row.dart';
+import '../search/external_track_item.dart';
 import 'desktop_track_menu.dart';
 import 'detail_scaffold.dart';
 
@@ -67,6 +69,25 @@ class DesktopDetailView extends ConsumerWidget {
 
   /// Ver `DetailScaffold.inertTrackIds`.
   final Set<String> inertTrackIds;
+
+  /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
+  /// por [handleTrackAction]. Sin toque ni menú contextual.
+  Widget _externalRow(WidgetRef ref, int index, TrackListItem item) {
+    final TrackListItem shown = externalItemWithDownloadState(
+      item,
+      ref.watch(externalDownloadControllerProvider),
+    );
+    return TrackTableRow(
+      index: index + 1,
+      item: shown,
+      isNowPlaying: false,
+      onAction: (TrackAction action) {
+        if (action == TrackAction.download) {
+          requestExternalDownload(ref, shown);
+        }
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,12 +167,7 @@ class DesktopDetailView extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: inertTrackIds.contains(list.items[i].track.id)
-                        ? TrackTableRow(
-                            index: i + 1,
-                            item: list.items[i],
-                            isNowPlaying: false,
-                            showDisabledDownloadScaffold: true,
-                          )
+                        ? _externalRow(ref, i, list.items[i])
                         : TrackTableRow(
                             index: i + 1,
                             item: list.items[i],

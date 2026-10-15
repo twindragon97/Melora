@@ -1251,6 +1251,37 @@ abstract final class AppStrings {
   static const String downloadRequestFailed =
       "Melora couldn't reach the server to request this download.";
 
+  // Download de un resultado externo (M7 C6, m7-search.md §3.1.4): un texto
+  // por código estable. Solo `externalDownloadServerUnavailable` y
+  // `externalDownloadNetwork` hablan del servidor de Melora.
+  static const String externalDownloadClickInFlight =
+      'Another download from search is still being set up. Try again in a '
+      'moment.';
+  static const String externalDownloadDailyCap =
+      "You've reached today's limit for downloads from search results. Try "
+      'again tomorrow.';
+  static const String externalDownloadTooManyActive =
+      'You already have too many downloads in progress. Try again when some '
+      'finish.';
+  static const String externalDownloadRateLimited =
+      "You're downloading from search too fast. Wait a few seconds.";
+  static const String externalDownloadNotOfficial =
+      'Only official songs can be downloaded from search results. This one '
+      "isn't.";
+  static const String externalDownloadDurationMissing =
+      "This result has no duration, so it can't be downloaded.";
+  static const String externalDownloadDetailsIncomplete =
+      "This result is missing its title or artist, so it can't be "
+      'downloaded.';
+  static const String externalDownloadProviderUnavailable =
+      'The music provider is not responding right now. Try again shortly.';
+  static const String externalDownloadServerUnavailable =
+      'Your server is busy right now. Try again shortly.';
+  static const String externalDownloadInvalidRequest =
+      "Melora couldn't process that download request.";
+  static const String externalDownloadUnexpected =
+      'The server answered with something Melora did not understand.';
+
   /// Toasts del corazón (M:L914).
   static const String favAdded = 'Added to your Liked Songs';
   static const String favRemoved = 'Removed from Liked Songs';

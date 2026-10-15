@@ -125,8 +125,8 @@ class _Loaded extends StatelessWidget {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
             row,
           ),
-          // Download de la fila externa: lo enruta C6 por su propio contrato,
-          // nunca por `handleTrackAction`.
+          // Su Download va por `requestExternalDownload` (DetailScaffold), nunca
+          // por `handleTrackAction`.
           ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
             row,
           ),

@@ -134,7 +134,8 @@ class _Loaded extends StatelessWidget {
       kind: TrackListKind.artist,
       title: header.name,
       items: items,
-      // Estado de descarga por pista llega con C6.
+      // El estado de descarga de las filas del proveedor lo lleva
+      // `externalDownloadControllerProvider`, no este resumen.
       summary: const TrackListDownloadSummary(
         total: 0,
         available: 0,

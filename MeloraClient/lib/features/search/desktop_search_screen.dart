@@ -26,6 +26,7 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/external_download_controller.dart';
 import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
 import '../../state/search_query_controller.dart';
@@ -585,23 +586,35 @@ class _LocalTrackRow extends ConsumerWidget {
 }
 
 /// Pista del proveedor: texto plano, sin acciones ni toque (ver
-/// [externalTrackListItem]); el botón Download llega con C6.
-class _ExternalTrackRow extends StatelessWidget {
+/// [externalTrackListItem]); su Download va por su propio contrato
+/// ([requestExternalDownload]) y graba la búsqueda (§3.1.2).
+class _ExternalTrackRow extends ConsumerWidget {
   const _ExternalTrackRow({required this.row});
 
   final ExternalTrackRow row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TrackListItem item = externalItemWithDownloadState(
+      externalTrackListItem(row),
+      ref.watch(externalDownloadControllerProvider),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      // C6: el botón Download llamará aquí a recordCurrentSearch().
       child: TrackTableRow(
         index: 0,
         showIndex: false,
-        item: externalTrackListItem(row),
+        item: item,
         isNowPlaying: false,
-        showDisabledDownloadScaffold: true,
+        onAction: (TrackAction action) {
+          if (action != TrackAction.download) {
+            return;
+          }
+          ref
+              .read(recentSearchesControllerProvider.notifier)
+              .recordCurrentSearch();
+          requestExternalDownload(ref, item);
+        },
       ),
     );
   }
