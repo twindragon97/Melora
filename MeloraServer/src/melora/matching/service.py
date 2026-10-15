@@ -249,7 +249,9 @@ class ResolutionService:
                     connection, track_id=track_id
                 )
                 still_choosable = existing is not None and (
-                    await store.has_eligible_candidate(connection, existing, occupied)
+                    await store.has_eligible_candidate(
+                        connection, existing, track_id=track_id, occupied=occupied
+                    )
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer el expediente.") from exc
@@ -426,7 +428,7 @@ class ResolutionService:
         y `asserted` solo es verdadero si una afirmación quedó en pie.
         """
         taken = occupied
-        for _ in range(_MAX_AUTO_ATTEMPTS):
+        for attempt in range(_MAX_AUTO_ATTEMPTS):
             if resolution.state is not ResolutionState.RESOLVED_AUTO:
                 return await self._save_only(
                     connection, target, resolution, user_id, track_id
@@ -445,7 +447,8 @@ class ResolutionService:
                     track_id,
                 )
                 taken = taken | {exc.video_id}
-                resolution = decide(ranking, self._settings, taken)
+                if attempt < _MAX_AUTO_ATTEMPTS - 1:
+                    resolution = decide(ranking, self._settings, taken)
 
         # Dos choques seguidos. Si el último recálculo tampoco es automático,
         # `allow_auto=False` no cambia nada; si lo es, se fuerza la pregunta.
@@ -525,8 +528,14 @@ class ResolutionService:
                     header = dossier["resolution"]
                     assert isinstance(header, dict)
                     track_id = header["track_id"]
+                    candidates = dossier["candidates"]
+                    assert isinstance(candidates, list)
                     occupied = (
-                        await store.occupied_video_ids(connection, track_id=track_id)
+                        await store.occupied_video_ids(
+                            connection,
+                            track_id=track_id,
+                            among=frozenset(str(row["video_id"]) for row in candidates),
+                        )
                         if track_id is not None
                         else frozenset()
                     )
@@ -629,7 +638,7 @@ class ResolutionService:
                         row for row in candidates if str(row["video_id"]) == video_id
                     )
                     occupied = await store.occupied_video_ids(
-                        connection, track_id=track_id
+                        connection, track_id=track_id, among=frozenset(offered)
                     )
                     if (
                         chosen_row["discard_reason"]
@@ -748,9 +757,8 @@ class ResolutionService:
         """
         try:
             async with self._engine.begin() as connection:
-                occupied = await store.occupied_video_ids(connection, track_id=track_id)
                 if not await store.has_eligible_candidate(
-                    connection, resolution_id, occupied
+                    connection, resolution_id, track_id=track_id
                 ):
                     await store.expire_pending(connection, resolution_id)
                 state = await store.read_state(

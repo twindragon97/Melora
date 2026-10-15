@@ -1597,9 +1597,9 @@ async def test_la_carrera_al_confirmar_da_el_error_nuevo_y_no_un_5xx(
     real = store.occupied_video_ids
     llamadas = 0
 
-    async def lectura_y_carrera(connection, *, track_id):
+    async def lectura_y_carrera(connection, **resto):
         nonlocal llamadas
-        ocupados = await real(connection, track_id=track_id)
+        ocupados = await real(connection, **resto)
         llamadas += 1
         if llamadas == 1:
             await _ocupar(test_db_env, "bbbbbbbbbbb")
@@ -1631,9 +1631,9 @@ async def test_si_era_el_ultimo_elegible_el_expediente_caduca_y_el_error_lo_dice
     real = store.occupied_video_ids
     llamadas = 0
 
-    async def lectura_y_carrera(connection, *, track_id):
+    async def lectura_y_carrera(connection, **resto):
         nonlocal llamadas
-        ocupados = await real(connection, track_id=track_id)
+        ocupados = await real(connection, **resto)
         llamadas += 1
         if llamadas == 1:
             await _ocupar(test_db_env, "bbbbbbbbbbb")
@@ -1910,3 +1910,89 @@ async def test_con_un_ocupado_encima_lo_guardado_basta_para_recalcular_la_decisi
         ocupados,
     )
     assert con_otra_etiqueta.state is ResolutionState.NEEDS_CHOICE
+
+
+# --- M7 revision (e): toda fila ocupada sale al leer con el motivo sintetico -----
+
+
+async def test_una_descartada_por_filtro_cuyo_video_se_ocupa_sale_como_ocupada(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    rechazable = CandidateTrack(
+        video_id="ddddddddddd",
+        title="Otra Cancion Que No Es",
+        artists=(ArtistRef("Nebula Choir"),),
+        duration_s=150,
+        video_type=_OFFICIAL,
+    )
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(
+            _ambiguous_candidates() + (rechazable,)
+        )
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        antes = await _leer(client, cabeceras, resolution_id)
+        guardado_antes = await _owner_rows(
+            test_db_env,
+            "SELECT video_id, discard_reason, discard_detail, score FROM match_candidate "
+            "WHERE resolution_id = :id ORDER BY video_id",
+            {"id": uuid.UUID(resolution_id)},
+        )
+        await _ocupar(test_db_env, "ddddddddddd")
+        despues = await _leer(client, cabeceras, resolution_id)
+        guardado_despues = await _owner_rows(
+            test_db_env,
+            "SELECT video_id, discard_reason, discard_detail, score FROM match_candidate "
+            "WHERE resolution_id = :id ORDER BY video_id",
+            {"id": uuid.UUID(resolution_id)},
+        )
+        elegida = await _elegir(client, cabeceras, resolution_id, "ddddddddddd")
+
+    original = antes["discarded"][0]
+    assert original["video_id"] == "ddddddddddd"
+    assert original["discard_reason"] not in (None, "taken_by_other_track")
+    assert original["score"] is None
+
+    movida = next(c for c in despues["discarded"] if c["video_id"] == "ddddddddddd")
+    assert movida["discard_reason"] == "taken_by_other_track"
+    assert movida["score"] is None, "no se inventa una puntuacion"
+    assert movida["discard_detail"] is None, "el detalle del filtro ya no aplica"
+    # La base no cambia.
+    assert guardado_despues == guardado_antes
+    # Elegirla da el 409 en vez de ofrecerla en bucle.
+    assert elegida.status_code == 409, elegida.json()
+    assert elegida.json()["code"] == _CODIGO_VERSION_OCUPADA
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_la_lectura_solo_pregunta_por_los_videos_del_expediente(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.matching import store
+
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    real = store.occupied_video_ids
+    pedidos: list[frozenset[str] | None] = []
+
+    async def espia(connection, **resto):
+        pedidos.append(resto.get("among"))
+        return await real(connection, **resto)
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "zzzzzzzzzzz")  # ajeno al expediente
+        monkeypatch.setattr(store, "occupied_video_ids", espia)
+        cuerpo = await _leer(client, cabeceras, resolution_id)
+
+    assert pedidos == [frozenset({"aaaaaaaaaaa", "bbbbbbbbbbb"})]
+    assert [c["video_id"] for c in cuerpo["candidates"]] == [
+        "aaaaaaaaaaa",
+        "bbbbbbbbbbb",
+    ]

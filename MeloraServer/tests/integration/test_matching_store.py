@@ -220,7 +220,7 @@ async def test_el_objetivo_se_guarda_tal_y_como_se_busco(test_db_env: Settings) 
     assert fila["target_duration_s"] == 303
 
 
-async def test_el_elegido_es_el_rank_0_y_las_alternativas_van_detras(
+async def test_sin_ocupados_el_elegido_queda_en_0_y_las_alternativas_van_detras(
     test_db_env: Settings,
 ) -> None:
     """Con un solo candidato esto se cumple hiciera lo que hiciera el bucle.
@@ -229,8 +229,9 @@ async def test_el_elegido_es_el_rank_0_y_las_alternativas_van_detras(
     sobre un expediente de un único candidato, así que invertir el orden de
     escritura la dejaba pasar igual. Lo encontró la prueba de mutación.
 
-    El `rank` importa porque es lo que identifica al elegido sin una columna
-    «es_el_elegido» que pudiera contradecir al estado.
+    Al elegido lo identifica `match_resolution.chosen_video_id`, no el `rank`:
+    con ocupados por encima, el elegido puede no ser el 0. Sin ocupados, queda
+    en 0 y las alternativas detrás.
     """
     resolution = Resolution(
         state=ResolutionState.RESOLVED_AUTO,

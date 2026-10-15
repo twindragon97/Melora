@@ -416,6 +416,11 @@ _SELECT_OCCUPIED_SQL = text(
     "SELECT video_id FROM track_recording WHERE track_id <> :track_id"
 )
 
+_SELECT_OCCUPIED_AMONG_SQL = text(
+    "SELECT video_id FROM track_recording "
+    "WHERE track_id <> :track_id AND video_id = ANY(:ids)"
+)
+
 _SELECT_CANDIDATE_ELIGIBILITY_SQL = text(
     "SELECT video_id, discard_reason FROM match_candidate WHERE resolution_id = :id"
 )
@@ -431,27 +436,52 @@ _EXPIRE_PENDING_SQL = text(
 
 
 async def occupied_video_ids(
-    connection: AsyncConnection, *, track_id: uuid.UUID
+    connection: AsyncConnection,
+    *,
+    track_id: uuid.UUID,
+    among: frozenset[str] | None = None,
 ) -> frozenset[str]:
-    """Los `video_id` con `track_recording` de otra pista que `track_id`."""
-    rows = await connection.execute(_SELECT_OCCUPIED_SQL, {"track_id": track_id})
+    """Los `video_id` con `track_recording` de otra pista que `track_id`.
+
+    Sin `among` lee todos (`request`, que aún no conoce los candidatos). Con
+    `among` solo mira esos: leer, elegir y caducar solo necesitan saber de los
+    `video_id` del expediente, no de toda la tabla.
+    """
+    if among is None:
+        rows = await connection.execute(_SELECT_OCCUPIED_SQL, {"track_id": track_id})
+    else:
+        rows = await connection.execute(
+            _SELECT_OCCUPIED_AMONG_SQL, {"track_id": track_id, "ids": sorted(among)}
+        )
     return frozenset(row[0] for row in rows)
 
 
 async def has_eligible_candidate(
     connection: AsyncConnection,
     resolution_id: uuid.UUID,
-    occupied: frozenset[str],
+    *,
+    track_id: uuid.UUID,
+    occupied: frozenset[str] | None = None,
 ) -> bool:
     """Si al expediente le queda algún candidato que se pueda elegir.
 
     Elegible: no está ocupado ahora **y** no quedó descartado como
     `taken_by_other_track` cuando se guardó. Los descartados por otros motivos
-    (palabra negativa...) siguen siendo elegibles a mano (§5.2).
+    (palabra negativa...) siguen siendo elegibles a mano (§5.2) mientras su
+    vídeo siga libre. Con `occupied` (la lectura global de `request`) se usa tal
+    cual; sin él se lee solo para los vídeos del expediente.
     """
-    rows = await connection.execute(
-        _SELECT_CANDIDATE_ELIGIBILITY_SQL, {"id": resolution_id}
-    )
+    rows = (
+        await connection.execute(
+            _SELECT_CANDIDATE_ELIGIBILITY_SQL, {"id": resolution_id}
+        )
+    ).all()
+    if occupied is None:
+        occupied = await occupied_video_ids(
+            connection,
+            track_id=track_id,
+            among=frozenset(video_id for video_id, _ in rows),
+        )
     return any(
         video_id not in occupied and discard_reason != _TAKEN_REASON
         for video_id, discard_reason in rows
@@ -463,21 +493,31 @@ def mark_occupied_at_read(
 ) -> dict[str, object]:
     """Copia del expediente con los ocupados al leer marcados como descartados.
 
-    ADR-0020 §4.1.4. Una fila puntuada sin motivo cuyo `video_id` es ahora de
-    otra pista recibe `taken_by_other_track` **solo en esta copia**: la fila de
-    `match_candidate` sigue diciendo la verdad sobre el momento de la decisión
-    y aquí no se escribe nada. Conserva `score`, `breakdown` y `band`. Una fila
-    que ya traía motivo (también ese mismo) no se toca.
+    ADR-0020 §4.1.4. **Toda** fila cuyo `video_id` es ahora de otra pista sale
+    con `taken_by_other_track`, tenga o no un motivo de filtro guardado
+    (revisión (e)): si se dejara el de filtro, una descartada por palabra
+    negativa -- elegible a mano -- se seguiría ofreciendo y cada toque daría
+    409. Solo se marca la copia: la fila de `match_candidate` sigue diciendo la
+    verdad sobre el momento de la decisión y aquí no se escribe nada.
+
+    Una fila sin motivo conserva `score`, `breakdown` y `band`. Una que traía un
+    motivo de filtro no tenía puntuación y **no se inventa**; su
+    `discard_detail` deja de salir porque describía otro motivo. Una que ya era
+    `taken_by_other_track` no se toca.
     """
     candidates = dossier["candidates"]
     assert isinstance(candidates, list)
-    projected = [
-        {**row, "discard_reason": _TAKEN_REASON}
-        if row.get("discard_reason") is None and row["video_id"] in occupied
-        else row
-        for row in candidates
-    ]
+    projected = [_project_row(row, occupied) for row in candidates]
     return {**dossier, "candidates": projected}
+
+
+def _project_row(row: dict[str, object], occupied: frozenset[str]) -> dict[str, object]:
+    if row["video_id"] not in occupied or row.get("discard_reason") == _TAKEN_REASON:
+        return row
+    projected = {**row, "discard_reason": _TAKEN_REASON}
+    if row.get("discard_reason") is not None:
+        projected["discard_detail"] = None
+    return projected
 
 
 async def expire_pending(connection: AsyncConnection, resolution_id: uuid.UUID) -> bool:
