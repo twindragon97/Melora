@@ -259,6 +259,8 @@ String externalDownloadMessageFor(ExternalDownloadErrorCode code) =>
         AppStrings.externalDownloadTooManyActive,
       ExternalDownloadErrorCode.videoNotOfficial =>
         AppStrings.externalDownloadNotOfficial,
+      ExternalDownloadErrorCode.videoNotAudio =>
+        AppStrings.externalDownloadNotAudio,
       ExternalDownloadErrorCode.videoDurationMissing =>
         AppStrings.externalDownloadDurationMissing,
       ExternalDownloadErrorCode.videoDetailsIncomplete =>

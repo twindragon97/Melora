@@ -41,6 +41,9 @@ enum ExternalDownloadErrorCode {
   /// `422 video_not_official`.
   videoNotOfficial,
 
+  /// `422 video_not_audio`: el resultado pulsado es un videoclip.
+  videoNotAudio,
+
   /// `422 video_duration_missing`.
   videoDurationMissing,
 
@@ -125,7 +128,8 @@ _errorCodeByWire = <String, ExternalDownloadErrorCode>{
   'search_result_daily_cap_reached': ExternalDownloadErrorCode.dailyCapReached,
   'too_many_active_requests': ExternalDownloadErrorCode.tooManyActiveRequests,
   'video_not_official': ExternalDownloadErrorCode.videoNotOfficial,
-  'video_duration_missing': ExternalDownloadErrorCode.videoDurationMissing,
+  'video_not_audio': ExternalDownloadErrorCode.videoNotAudio,
+  'video_duration_missing':ExternalDownloadErrorCode.videoDurationMissing,
   'video_details_incomplete': ExternalDownloadErrorCode.videoDetailsIncomplete,
   'provider_unavailable': ExternalDownloadErrorCode.providerUnavailable,
   'unavailable': ExternalDownloadErrorCode.unavailable,

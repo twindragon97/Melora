@@ -1282,6 +1282,9 @@ abstract final class AppStrings {
   static const String externalDownloadNotOfficial =
       'Only official songs can be downloaded from search results. This one '
       "isn't.";
+  static const String externalDownloadNotAudio =
+      'Only the audio version of a song can be downloaded. This one is a '
+      'music video.';
   static const String externalDownloadDurationMissing =
       "This result has no duration, so it can't be downloaded.";
   static const String externalDownloadDetailsIncomplete =

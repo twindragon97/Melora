@@ -78,6 +78,7 @@ void main() {
           ExternalDownloadErrorCode.tooManyActiveRequests,
         ),
         'video_not_official': (422, ExternalDownloadErrorCode.videoNotOfficial),
+        'video_not_audio': (422, ExternalDownloadErrorCode.videoNotAudio),
         'video_duration_missing': (
           422,
           ExternalDownloadErrorCode.videoDurationMissing,

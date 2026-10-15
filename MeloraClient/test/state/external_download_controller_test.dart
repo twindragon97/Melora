@@ -343,11 +343,17 @@ void main() {
       ExternalDownloadErrorCode.dailyCapReached,
       ExternalDownloadErrorCode.tooManyActiveRequests,
       ExternalDownloadErrorCode.videoNotOfficial,
+      ExternalDownloadErrorCode.videoNotAudio,
       ExternalDownloadErrorCode.videoDurationMissing,
       ExternalDownloadErrorCode.videoDetailsIncomplete,
       ExternalDownloadErrorCode.providerUnavailable,
       ExternalDownloadErrorCode.unavailable,
     ];
+    expect(
+      externalDownloadMessageFor(ExternalDownloadErrorCode.videoNotAudio),
+      'Only the audio version of a song can be downloaded. This one is a '
+      'music video.',
+    );
     final Set<String> messages = <String>{
       for (final ExternalDownloadErrorCode code in stable)
         externalDownloadMessageFor(code),
