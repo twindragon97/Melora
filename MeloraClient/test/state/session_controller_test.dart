@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/api_error.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
@@ -26,6 +27,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
 import 'package:melora_client/domain/lastfm.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -37,6 +39,7 @@ import 'package:melora_client/state/ui_flags_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
+import '../support/fake_external_download_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_real_audio_playback.dart';
 import '../support/fake_token_store.dart';
@@ -144,6 +147,7 @@ ProviderContainer _containerWith(
   RevokeSessionHandler? revokeSessionHandler,
   RevokeSessionsHandler? revokeSessionsHandler,
   FakeRealAudioPlayback? realAudioPlayback,
+  FakeExternalDownloadRepository? externalDownloadRepository,
 }) {
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
@@ -153,6 +157,10 @@ ProviderContainer _containerWith(
       ),
       if (realAudioPlayback != null)
         realAudioPlaybackProvider.overrideWithValue(realAudioPlayback),
+      if (externalDownloadRepository != null)
+        externalDownloadRepositoryProvider.overrideWithValue(
+          externalDownloadRepository,
+        ),
       authRepositoryProvider.overrideWithValue(
         FakeAuthRepository(
           loginHandler ??
@@ -1181,6 +1189,77 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.disconnected,
       );
+    });
+
+    group('Download externo (revisión (i), M1)', () {
+      late Completer<void> gate;
+      late ProviderContainer c;
+
+      setUp(() async {
+        gate = Completer<void>();
+        c = _containerWith(
+          _authRequiredHandler,
+          externalDownloadRepository: FakeExternalDownloadRepository(
+            createdExternalDownload,
+            gate: gate,
+          ),
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(
+              username: _username,
+              password: _password,
+              rememberDevice: true,
+            );
+      });
+
+      test('lo que pidió A no lo hereda B: la fila vuelve a ofrecer Download '
+          'tras cerrar sesión', () async {
+        gate.complete();
+        await c
+            .read(externalDownloadControllerProvider.notifier)
+            .request(videoId: 'vid-1', title: 'T');
+        expect(
+          c
+              .read(externalDownloadControllerProvider)
+              .availabilityByVideoId
+              .keys,
+          contains('vid-1'),
+        );
+
+        await c.read(sessionControllerProvider.notifier).signOut();
+
+        final ExternalDownloadState state = c.read(
+          externalDownloadControllerProvider,
+        );
+        expect(state.availabilityByVideoId, isEmpty);
+        expect(state.inFlightVideoIds, isEmpty);
+      });
+
+      test('la respuesta de A que llega tras el cambio no toca el estado de '
+          'B ni lanza aviso', () async {
+        // La pantalla escucha el estado; sin oyente, Riverpod difiere la baja.
+        c.listen(externalDownloadControllerProvider, (_, _) {});
+        final Future<bool> pending = c
+            .read(externalDownloadControllerProvider.notifier)
+            .request(videoId: 'vid-1', title: 'T');
+        await Future<void>.delayed(Duration.zero);
+        await c.read(sessionControllerProvider.notifier).signOut();
+        // Riverpod aplica la invalidación en el siguiente turno del bucle.
+        await Future<void>.delayed(Duration.zero);
+        c.read(toastControllerProvider.notifier).dismiss();
+
+        gate.complete();
+        await pending;
+
+        expect(
+          c.read(externalDownloadControllerProvider).availabilityByVideoId,
+          isEmpty,
+        );
+        expect(c.read(toastControllerProvider).message, isNull);
+      });
     });
   });
 

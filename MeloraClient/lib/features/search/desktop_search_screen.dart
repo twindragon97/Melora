@@ -606,6 +606,7 @@ class _ExternalTrackRow extends ConsumerWidget {
         showIndex: false,
         item: item,
         isNowPlaying: false,
+        showLikeHeart: false,
         onAction: (TrackAction action) {
           if (action != TrackAction.download) {
             return;

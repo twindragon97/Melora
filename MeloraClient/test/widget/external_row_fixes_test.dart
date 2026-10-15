@@ -14,6 +14,9 @@ import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/external_track_item.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
@@ -38,6 +41,13 @@ Finder _inRow(String title, Finder matching) => find.descendant(
   of: find.ancestor(of: find.text(title), matching: find.byType(TrackTableRow)),
   matching: matching,
 );
+
+class _AlreadyRequested extends ExternalDownloadController {
+  @override
+  ExternalDownloadState build() => const ExternalDownloadState(
+    availabilityByVideoId: <String, Availability>{'vid-1': Availability.queued},
+  );
+}
 
 void main() {
   testWidgets('M2: la fila externa de la búsqueda de escritorio no tiene '
@@ -162,5 +172,75 @@ void main() {
     expect(find.text('0:00'), findsNothing);
     await pump(_row(durationMs: 300000));
     expect(find.text('5:00'), findsOneWidget);
+  });
+
+  testWidgets('B1: tras un éxito la fila externa de escritorio no tiene '
+      'corazón', (tester) async {
+    tester.view.physicalSize = const Size(1440, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          searchControllerProvider.overrideWith(
+            () => StubSearchController(
+              loadedSearchState(searchResponseFixture()),
+            ),
+          ),
+          externalDownloadControllerProvider.overrideWith(
+            _AlreadyRequested.new,
+          ),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: const Scaffold(body: DesktopSearchScreen()),
+        ),
+      ),
+    );
+    ProviderScope.containerOf(
+      tester.element(find.byType(DesktopSearchScreen)),
+    ).read(searchQueryControllerProvider.notifier).set('acdc');
+    await tester.pump();
+
+    expect(
+      _inRow(_externalTitle, find.byIcon(Icons.favorite_border_rounded)),
+      findsNothing,
+    );
+    expect(
+      _inRow(_externalTitle, find.text(AppStrings.actionDownload)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('B1: el parámetro por defecto conserva el corazón del catálogo', (
+    tester,
+  ) async {
+    final TrackListItem requested = externalTrackListItem(_row()).copyWith(
+      availability: Availability.queued,
+      availableActions: const <TrackAction>[],
+    );
+    Future<void> pump({required bool showLikeHeart}) => tester.pumpWidget(
+      MaterialApp(
+        theme: MeloraTheme.desktop(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 900,
+            child: showLikeHeart
+                ? TrackTableRow(index: 0, item: requested, isNowPlaying: false)
+                : TrackTableRow(
+                    index: 0,
+                    item: requested,
+                    isNowPlaying: false,
+                    showLikeHeart: false,
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    await pump(showLikeHeart: true);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    await pump(showLikeHeart: false);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
   });
 }

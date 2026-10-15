@@ -81,6 +81,7 @@ class DesktopDetailView extends ConsumerWidget {
       index: index + 1,
       item: shown,
       isNowPlaying: false,
+      showLikeHeart: false,
       onAction: (TrackAction action) {
         if (action == TrackAction.download) {
           requestExternalDownload(ref, shown);

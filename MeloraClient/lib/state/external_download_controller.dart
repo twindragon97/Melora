@@ -35,8 +35,17 @@ class ExternalDownloadState {
 }
 
 class ExternalDownloadController extends Notifier<ExternalDownloadState> {
+  /// Cuenta las veces que el estado se ha reconstruido (cierre de sesión).
+  /// Riverpod reutiliza este mismo objeto al invalidar, así que `ref.mounted`
+  /// sigue siendo `true` para una petición de la sesión anterior; esta cuenta
+  /// es lo que la delata.
+  int _generation = 0;
+
   @override
-  ExternalDownloadState build() => const ExternalDownloadState();
+  ExternalDownloadState build() {
+    _generation++;
+    return const ExternalDownloadState();
+  }
 
   /// Pide la descarga de [videoId]. [title] solo se usa para el aviso.
   /// Devuelve `false` sin tocar la red si la fila ya está en vuelo o ya se
@@ -48,6 +57,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
     }
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final int generation = _generation;
     if (baseUrl == null) {
       toast.show(AppStrings.downloadRequestFailed);
       return false;
@@ -61,6 +71,11 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
         .read(externalDownloadRepositoryProvider)
         .requestDownload(baseUrl: baseUrl, videoId: videoId);
 
+    // Si la sesión cambió mientras la petición volaba, este estado ya no es
+    // de quien la pidió: ni se escribe ni se avisa a quien está ahora.
+    if (!ref.mounted || generation != _generation) {
+      return true;
+    }
     final Set<String> inFlight = <String>{...state.inFlightVideoIds}
       ..remove(videoId);
     switch (result) {

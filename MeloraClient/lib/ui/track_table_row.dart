@@ -58,6 +58,7 @@ class TrackTableRow extends StatelessWidget {
     this.onContextMenu,
     this.onCancel,
     this.showDisabledDownloadScaffold = false,
+    this.showLikeHeart = true,
     super.key,
   });
 
@@ -89,6 +90,11 @@ class TrackTableRow extends StatelessWidget {
   /// M6 §6.3: opción aditiva, apagada por defecto -- ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
+
+  /// `false` en las filas del proveedor: no son de la biblioteca y un corazón
+  /// no tendría a qué dar like (revisión (i), B1). El catálogo lo deja en
+  /// `true`.
+  final bool showLikeHeart;
 
   bool get _isCompact => layout == TrackTableLayout.compact;
 
@@ -315,6 +321,9 @@ class TrackTableRow extends StatelessWidget {
         width: width,
         child: Align(alignment: Alignment.centerRight, child: pill),
       );
+    }
+    if (!showLikeHeart) {
+      return SizedBox(width: width);
     }
     final bool isLiked = item.track.isLiked;
     return SizedBox(
