@@ -1506,3 +1506,213 @@ async def test_choque_de_v_con_recalculo_no_automatico_se_escribe_directo(
     descartes = await _descartes(test_db_env, respuesta.json()["id"])
     assert descartes == {"vvvvvvvvvvv": "taken_by_other_track", "bbbbbbbbbbb": None}
     assert await _audit_asserted(test_db_env) == []
+
+
+# --- M7 S5 (1/2): elegir una version ocupada (ADR-0020 §4.1.4) ---------------
+
+_CODIGO_VERSION_OCUPADA = "version_taken_by_other_track"
+
+
+async def _elegir(
+    client: httpx.AsyncClient,
+    cabeceras: dict[str, str],
+    resolution_id: str,
+    video_id: str,
+) -> httpx.Response:
+    return await client.post(
+        f"/api/v1/resolutions/{resolution_id}/choice",
+        headers=cabeceras,
+        json={"video_id": video_id},
+    )
+
+
+async def _sin_rastro_de_eleccion(settings: Settings, track_id: uuid.UUID) -> None:
+    assert await _owner_rows(
+        settings, "SELECT 1 FROM track_recording WHERE track_id = :id", {"id": track_id}
+    ) == [], "se escribio una identidad para una version ocupada"
+    assert await _owner_rows(
+        settings, "SELECT 1 FROM audit_event WHERE action = 'matching.resolution.chosen'"
+    ) == [], "se audito una eleccion que no se confirmo"
+
+
+async def _estado_de(settings: Settings, resolution_id: str) -> str:
+    filas = await _owner_rows(
+        settings,
+        "SELECT state FROM match_resolution WHERE id = :id",
+        {"id": uuid.UUID(resolution_id)},
+    )
+    return filas[0]["state"]
+
+
+async def test_elegir_una_version_guardada_como_ocupada_da_el_error_nuevo(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    await _ocupar(test_db_env, "aaaaaaaaaaa")
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        respuesta = await _elegir(client, cabeceras, resolution_id, "aaaaaaaaaaa")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _estado_de(test_db_env, resolution_id) == "needs_choice"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_elegir_una_version_ocupada_despues_de_guardarse_da_el_error_nuevo(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        respuesta = await _elegir(client, cabeceras, resolution_id, "aaaaaaaaaaa")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _estado_de(test_db_env, resolution_id) == "needs_choice"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_la_carrera_al_confirmar_da_el_error_nuevo_y_no_un_5xx(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La fila ajena aparece tras la lectura de ocupados y antes de confirmar."""
+    from melora.matching import store
+
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    real = store.occupied_video_ids
+    llamadas = 0
+
+    async def lectura_y_carrera(connection, *, track_id):
+        nonlocal llamadas
+        ocupados = await real(connection, track_id=track_id)
+        llamadas += 1
+        if llamadas == 1:
+            await _ocupar(test_db_env, "bbbbbbbbbbb")
+        return ocupados
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        monkeypatch.setattr(store, "occupied_video_ids", lectura_y_carrera)
+        respuesta = await _elegir(client, cabeceras, resolution_id, "bbbbbbbbbbb")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    # Queda aaaaaaaaaaa por elegir.
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _estado_de(test_db_env, resolution_id) == "needs_choice"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_si_era_el_ultimo_elegible_el_expediente_caduca_y_el_error_lo_dice(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.matching import store
+
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    real = store.occupied_video_ids
+    llamadas = 0
+
+    async def lectura_y_carrera(connection, *, track_id):
+        nonlocal llamadas
+        ocupados = await real(connection, track_id=track_id)
+        llamadas += 1
+        if llamadas == 1:
+            await _ocupar(test_db_env, "bbbbbbbbbbb")
+        return ocupados
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        monkeypatch.setattr(store, "occupied_video_ids", lectura_y_carrera)
+        respuesta = await _elegir(client, cabeceras, resolution_id, "bbbbbbbbbbb")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    assert respuesta.json()["state"] == "expired"
+    assert await _estado_de(test_db_env, resolution_id) == "expired"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_una_fila_guardada_como_ocupada_nunca_es_elegible_aunque_ya_no_lo_este(
+    test_db_env: Settings,
+) -> None:
+    """Excepcion a CR-2: `taken_by_other_track` no se elige a mano.
+
+    El `video_id` no tiene `track_recording` de nadie hoy, asi que ni la lectura
+    de ocupados ni el indice unico lo frenan: solo lo frena el motivo guardado.
+    """
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _owner_execute(
+            test_db_env,
+            "UPDATE match_candidate SET discard_reason = 'taken_by_other_track' "
+            "WHERE resolution_id = :id AND video_id = 'aaaaaaaaaaa'",
+            {"id": uuid.UUID(resolution_id)},
+        )
+        respuesta = await _elegir(client, cabeceras, resolution_id, "aaaaaaaaaaa")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    assert respuesta.json()["state"] == "needs_choice"
+    assert await _estado_de(test_db_env, resolution_id) == "needs_choice"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def test_una_version_ya_ocupada_se_frena_antes_de_intentar_escribir(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La lectura previa frena la eleccion; el indice unico es solo la red.
+
+    El resultado visible es el mismo con o sin la lectura, asi que se observa
+    que `record_confirmed_match` no llega a llamarse.
+    """
+    from melora.matching import store
+
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    real = store.record_confirmed_match
+    intentos = 0
+
+    async def espia(*args, **kwargs):
+        nonlocal intentos
+        intentos += 1
+        return await real(*args, **kwargs)
+
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        monkeypatch.setattr(store, "record_confirmed_match", espia)
+        respuesta = await _elegir(client, cabeceras, resolution_id, "aaaaaaaaaaa")
+
+    assert respuesta.status_code == 409, respuesta.json()
+    assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
+    assert intentos == 0, "se llego a escribir: la lectura previa no frena"
+    await _sin_rastro_de_eleccion(test_db_env, track_id)

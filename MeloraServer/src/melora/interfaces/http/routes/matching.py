@@ -50,6 +50,7 @@ from melora.matching.service import (
     ResolutionNotFoundError,
     ResolutionNotPendingError,
     ResolutionService,
+    VersionTakenByOtherTrackError,
 )
 from melora.matching.target_source import UnknownTrackError
 from melora.platform.errors import DatabaseUnavailableError
@@ -331,6 +332,16 @@ def build_matching_router(
                 title="Ya no está pendiente",
                 code="not_pending",
                 detail="Esta identificación ya se había resuelto o descartado.",
+                request_id=request_id,
+                extra={"state": exc.state},
+            )
+        except VersionTakenByOtherTrackError as exc:
+            # El codigo es estable: el cliente mapea por codigo, no por estado.
+            return problem_response(
+                status_code=409,
+                title="Version ya asignada",
+                code="version_taken_by_other_track",
+                detail="Esa version ya es de otra pista; elige otra.",
                 request_id=request_id,
                 extra={"state": exc.state},
             )

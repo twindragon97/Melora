@@ -70,6 +70,7 @@ from melora.audit.entry import (
 from melora.audit.store import record as record_audit
 from melora.matching import store
 from melora.matching.models import (
+    DiscardReason,
     MatchTarget,
     RequestKind,
     Resolution,
@@ -144,6 +145,19 @@ class CandidateNotInDossierError(MeloraError):
     `video_id` en la pool global -- y la pool es compartida, así que eso no
     estropea una biblioteca, estropea la de todos.
     """
+
+
+class VersionTakenByOtherTrackError(MeloraError):
+    """La version elegida ya es de otra pista (ADR-0020 §4.1.4).
+
+    Distinta de `ResolutionNotPendingError` (el expediente sigue pendiente, o
+    caducó por esto) y de `CandidateNotInDossierError` (el candidato sí está en
+    el expediente). Lleva el estado real para que la hoja se recargue.
+    """
+
+    def __init__(self, state: str) -> None:
+        super().__init__(f"Esa version ya es de otra pista; expediente: {state}.")
+        self.state = state
 
 
 class ChoiceOutcome(StrEnum):
@@ -597,13 +611,31 @@ class ResolutionService:
                         raise CandidateNotInDossierError(
                             "Este expediente no apunta a ninguna pista del catálogo."
                         )
-                    await store.record_confirmed_match(
-                        connection,
-                        track_id=track_id,
-                        video_id=video_id,
-                        confidence=_MANUAL_CONFIDENCE,
-                        resolution_id=resolution_id,
+                    chosen_row = next(
+                        row for row in candidates if str(row["video_id"]) == video_id
                     )
+                    occupied = await store.occupied_video_ids(
+                        connection, track_id=track_id
+                    )
+                    if (
+                        chosen_row["discard_reason"]
+                        == DiscardReason.TAKEN_BY_OTHER_TRACK.value
+                        or video_id in occupied
+                    ):
+                        raise _VersionTaken(track_id)
+                    try:
+                        await store.record_confirmed_match(
+                            connection,
+                            track_id=track_id,
+                            video_id=video_id,
+                            confidence=_MANUAL_CONFIDENCE,
+                            resolution_id=resolution_id,
+                        )
+                    except store.VideoIdTakenByOtherTrackError:
+                        # La carrera: la fila ajena apareció tras la lectura.
+                        # La identidad es lo primero que se escribe, así que
+                        # deshacer la transaccion entera basta.
+                        raise _VersionTaken(track_id) from None
                     outcome = ChoiceOutcome.CONFIRMED
                     new_state = ResolutionState.RESOLVED_MANUAL
 
@@ -655,6 +687,8 @@ class ResolutionService:
             # real se lee fuera, ya sin transacción, para contárselo al cliente:
             # su hoja está mirando algo que ya no es verdad.
             await self._raise_real_state(resolution_id, user_id)
+        except _VersionTaken as taken:
+            await self._raise_version_taken(resolution_id, user_id, taken.track_id)
         except (
             ResolutionNotFoundError,
             ResolutionNotPendingError,
@@ -687,6 +721,40 @@ class ResolutionService:
         # Si el expediente desapareció entre medias no hay nada honesto que
         # decir salvo que ya no está pendiente.
         raise ResolutionNotPendingError(state or ResolutionState.EXPIRED.value)
+
+
+    async def _raise_version_taken(
+        self, resolution_id: uuid.UUID, user_id: uuid.UUID, track_id: uuid.UUID
+    ) -> NoReturn:
+        """Tras deshacer la eleccion: caduca si era el ultimo elegible y lanza.
+
+        Transaccion corta aparte (ADR-0020 §4.1.4): el `UPDATE` guardado por
+        `state = 'needs_choice'` no pisa un expediente que otra peticion ya
+        resolvio, y el estado que se dice es el leido despues, el real.
+        """
+        try:
+            async with self._engine.begin() as connection:
+                occupied = await store.occupied_video_ids(connection, track_id=track_id)
+                if not await store.has_eligible_candidate(
+                    connection, resolution_id, occupied
+                ):
+                    await store.expire_pending(connection, resolution_id)
+                state = await store.read_state(
+                    connection, resolution_id, requested_by_user_id=user_id
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer el expediente.") from exc
+        raise VersionTakenByOtherTrackError(
+            state or ResolutionState.EXPIRED.value
+        )
+
+
+class _VersionTaken(Exception):
+    """Señal interna: la version elegida ya es de otra pista; aborta la transaccion."""
+
+    def __init__(self, track_id: uuid.UUID) -> None:
+        super().__init__()
+        self.track_id = track_id
 
 
 class _LostTheRace(Exception):
