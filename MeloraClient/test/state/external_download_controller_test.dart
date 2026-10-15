@@ -114,25 +114,38 @@ void main() {
     expect(repository.polledJobIds, <String>['job-1', 'job-1', 'job-1']);
   });
 
-  test('sondeo: un 404 para y deja la fila como estaba', () async {
+  test('sondeo: un 404 tras un estado no terminal quita la fila y permite '
+      'pedirla otra vez', () async {
     final FakeExternalDownloadRepository repository =
         FakeExternalDownloadRepository(acceptedExternalDownload)
-          ..pollResults = const <ExternalDownloadPollResult>[
-            ExternalDownloadPollGone(),
+          ..pollResults = <ExternalDownloadPollResult>[
+            jobInState('downloading'),
+            const ExternalDownloadPollGone(),
           ];
     final _FakeScheduler scheduler = _FakeScheduler();
     final ProviderContainer container = _pollingContainer(
       repository,
       scheduler,
     );
-    await container
-        .read(externalDownloadControllerProvider.notifier)
-        .request(videoId: 'vid-1', title: 'T');
+    final ExternalDownloadController controller = container.read(
+      externalDownloadControllerProvider.notifier,
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
 
+    await scheduler.pulse();
+    expect(_rowOf(container), Availability.downloading);
     await scheduler.pulse();
 
     expect(scheduler.cancelled, 1);
-    expect(_rowOf(container), Availability.queued);
+    expect(
+      container
+          .read(externalDownloadControllerProvider)
+          .availabilityByVideoId
+          .containsKey('vid-1'),
+      isFalse,
+    );
+    expect(await controller.request(videoId: 'vid-1', title: 'T'), isTrue);
+    expect(repository.videoIds, <String>['vid-1', 'vid-1']);
   });
 
   test('sondeo: un fallo transitorio no para y el siguiente pulso sigue',

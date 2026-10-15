@@ -111,7 +111,18 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
           _stopPolling(videoId);
         }
       case ExternalDownloadPollGone():
+        // El servidor ya no devuelve el job (cancelado desde Descargas, sesión
+        // o permiso perdidos): la fila vuelve a «no descargada» y puede
+        // pedirse otra vez.
         _stopPolling(videoId);
+        state = ExternalDownloadState(
+          inFlightVideoIds: state.inFlightVideoIds,
+          availabilityByVideoId: <String, Availability>{
+            for (final MapEntry<String, Availability> entry
+                in state.availabilityByVideoId.entries)
+              if (entry.key != videoId) entry.key: entry.value,
+          },
+        );
       case ExternalDownloadPollRetry():
         break;
     }

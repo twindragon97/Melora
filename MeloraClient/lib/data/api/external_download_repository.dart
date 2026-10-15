@@ -91,7 +91,8 @@ class ExternalDownloadPollSuccess extends ExternalDownloadPollResult {
   final DownloadInfoResponse download;
 }
 
-/// `404`: el job no es de este usuario o ya no existe. No tiene sentido
+/// `404` (el job no es de este usuario o ya no existe), `401` o `403` (sesión
+/// caducada, permiso retirado). No tiene sentido
 /// volver a preguntar.
 class ExternalDownloadPollGone extends ExternalDownloadPollResult {
   const ExternalDownloadPollGone();
@@ -177,7 +178,8 @@ class DioExternalDownloadRepository implements ExternalDownloadRepository {
       }
       return ExternalDownloadPollSuccess(DownloadInfoResponse.fromJson(body));
     } on DioException catch (exception) {
-      return exception.response?.statusCode == 404
+      final int? status = exception.response?.statusCode;
+      return status == 404 || status == 401 || status == 403
           ? const ExternalDownloadPollGone()
           : const ExternalDownloadPollRetry();
     } catch (_) {

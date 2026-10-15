@@ -174,4 +174,26 @@ void main() {
       });
     },
   );
+
+  group('fetchDownload', () {
+    Future<ExternalDownloadPollResult> poll(int? status) => _repo(
+      status,
+      null,
+    ).repository.fetchDownload(baseUrl: 'http://x', jobId: 'job-1');
+
+    test('404, 401 y 403 paran el sondeo', () async {
+      for (final int status in <int>[404, 401, 403]) {
+        expect(
+          await poll(status),
+          isA<ExternalDownloadPollGone>(),
+          reason: '$status',
+        );
+      }
+    });
+
+    test('503 y sin red siguen sondeando', () async {
+      expect(await poll(503), isA<ExternalDownloadPollRetry>());
+      expect(await poll(null), isA<ExternalDownloadPollRetry>());
+    });
+  });
 }
