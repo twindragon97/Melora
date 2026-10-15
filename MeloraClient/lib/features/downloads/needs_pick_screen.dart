@@ -429,13 +429,19 @@ class _DiscardedSection extends ConsumerWidget {
                       initialsFontSize: 14,
                       gloss: CoverGloss.none,
                     ),
-                    onTap: () => _choose(
-                      context,
-                      ref,
-                      candidate.videoId,
-                      variantKey: variantKey,
-                      onDone: onDone,
-                    ),
+                    // La versión ya asignada a otra canción no se ofrece: el
+                    // servidor la rechazaría. Las de filtro siguen eligibles.
+                    onTap:
+                        candidate.discardReason ==
+                            AppStrings.needsPickTakenByOtherTrack
+                        ? null
+                        : () => _choose(
+                            context,
+                            ref,
+                            candidate.videoId,
+                            variantKey: variantKey,
+                            onDone: onDone,
+                          ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(

@@ -224,7 +224,7 @@ void closeMeloraSheet(BuildContext context) =>
 class SheetRow extends StatelessWidget {
   const SheetRow({
     required this.title,
-    required this.onTap,
+    this.onTap,
     this.subtitle,
     this.leading,
     this.tag,
@@ -239,7 +239,10 @@ class SheetRow extends StatelessWidget {
   final String? tag;
   final Color tagColor;
   final bool destructive;
-  final VoidCallback onTap;
+
+  /// `null` pinta la fila sin acción: un `InkWell` sin `onTap` no responde ni
+  /// dibuja salpicadura.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

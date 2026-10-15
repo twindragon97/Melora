@@ -664,6 +664,10 @@ abstract final class AppStrings {
   static String needsPickDegradations(List<String> codes) =>
       codes.map(needsPickDegradation).join(' · ');
 
+  /// Motivo de descarte de una version ya asignada a otra cancion del
+  /// servidor: no es un filtro, y esa fila no se puede elegir (ADR-0020).
+  static const String needsPickTakenByOtherTrack = 'taken_by_other_track';
+
   /// Por que se descarto, traducido del codigo que manda el servidor.
   ///
   /// Se traduce aqui y no se enseña el codigo crudo porque "title_mismatch" no
@@ -677,6 +681,7 @@ abstract final class AppStrings {
     'negative_keyword' => 'Rejected: looks like a karaoke or cover',
     'unavailable' => 'Rejected: not available on this server',
     'no_video_id' => 'Rejected: incomplete result',
+    needsPickTakenByOtherTrack => 'Already used by another song on this server',
     _ => "Rejected by Melora's filters",
   };
 
