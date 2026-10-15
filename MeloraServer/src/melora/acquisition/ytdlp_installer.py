@@ -44,7 +44,7 @@ SMOKE_TIMEOUT_SECONDS = 90.0
 
 _MAX_PYPI_BYTES = 20 * 1024 * 1024
 _VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
-_EJS_VERSION_PATTERN = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}$")
+_EJS_VERSION_PATTERN = re.compile(r"^\d{1,4}(\.\d{1,4}){1,3}$", re.ASCII)
 _EJS_REQUIREMENT_PATTERN = re.compile(
     r"^\s*yt-dlp-ejs\s*==\s*([^\s;]+)\s*(?:;(.*))?$", re.IGNORECASE
 )

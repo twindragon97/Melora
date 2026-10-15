@@ -943,3 +943,34 @@ async def test_acquire_ignora_configuracion_y_componentes_remotos(
     argv = list(calls[0])
     assert "--ignore-config" in argv
     assert "--no-remote-components" in argv
+
+
+def test_off_tambien_apaga_la_actualizacion(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.providers.youtube_music_audio import _auto_update_enabled
+
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", " OFF ")
+    assert _auto_update_enabled() is False
+
+
+def test_valor_desconocido_enciende_y_deja_aviso_truncado(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from melora.providers.youtube_music_audio import _auto_update_enabled
+
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", "desactivado-por-favor-ahora-mismo")
+    with caplog.at_level("WARNING"):
+        assert _auto_update_enabled() is True
+    assert "desactivado-por-favo" in caplog.text
+    assert "desactivado-por-favor" not in caplog.text
+
+
+@pytest.mark.parametrize("value", ["true", "1", "yes", "on", ""])
+def test_valores_conocidos_encendidos_no_dejan_aviso(
+    value: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from melora.providers.youtube_music_audio import _auto_update_enabled
+
+    monkeypatch.setenv("MELORA_YTDLP_AUTO_UPDATE", value)
+    with caplog.at_level("WARNING"):
+        assert _auto_update_enabled() is True
+    assert caplog.text == ""

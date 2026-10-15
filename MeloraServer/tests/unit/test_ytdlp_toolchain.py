@@ -60,7 +60,7 @@ def test_version_comparison_is_numeric_not_lexical() -> None:
     assert canonical_version("2026.08.09") == "2026.8.9"
 
 
-@pytest.mark.parametrize("bad", ["", "latest", "2026.8", "../2026.8.19", "2026.8.19.1"])
+@pytest.mark.parametrize("bad", ["", "latest", "2026.8", "../2026.8.19", "2026.8.19.1", "٢٠٢٦.٨.١٩"])
 def test_parse_version_rejects_non_versions(bad: str) -> None:
     assert parse_version(bad) is None
 

@@ -256,6 +256,10 @@ services:
       # = `aac`, el valor de fábrica desde el 2026-10-12. Solo `worker`: es quien
       # llama a AudioSource.acquire.
       MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT: ${MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT:-}
+      # Interruptor del actualizador de yt-dlp (ADR-0010 §4.2 punto 6) y vídeo del
+      # smoke test. Vacío = encendido / vídeo por defecto; el código ya lo maneja.
+      MELORA_YTDLP_AUTO_UPDATE: ${MELORA_YTDLP_AUTO_UPDATE:-}
+      MELORA_YTDLP_SMOKE_VIDEO_ID: ${MELORA_YTDLP_SMOKE_VIDEO_ID:-}
       MELORA_WORKER_BACKOFF_BASE_SECONDS: ${MELORA_WORKER_BACKOFF_BASE_SECONDS:-}
       MELORA_WORKER_BACKOFF_CAP_SECONDS: ${MELORA_WORKER_BACKOFF_CAP_SECONDS:-}
       MELORA_WORKER_BACKOFF_JITTER_FRACTION: ${MELORA_WORKER_BACKOFF_JITTER_FRACTION:-}

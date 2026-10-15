@@ -31,7 +31,7 @@ CURRENT_LINK_NAME = "current"
 READY_MARKER_NAME = ".ready"
 _TEMP_LINK_NAME = "current.switching"
 
-_VERSION_PATTERN = re.compile(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})$")
+_VERSION_PATTERN = re.compile(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})$", re.ASCII)
 
 VersionKey = tuple[int, int, int]
 

@@ -222,3 +222,8 @@ def test_smoke_video_id_default_override_and_validation() -> None:
         smoke_video_id({"MELORA_YTDLP_SMOKE_VIDEO_ID": "--exec=rm -rf"})
     with pytest.raises(ValueError):
         smoke_test(Path("."), "2026.8.19", "-oBAD", _Recorder([]))
+
+
+def test_query_rejects_non_ascii_digits_in_ejs_version() -> None:
+    body = _pypi(requires=['yt-dlp-ejs==٠.٣.٠; extra == "default"'])
+    assert query_latest_release(_fetch_of(body)).ejs_version is None

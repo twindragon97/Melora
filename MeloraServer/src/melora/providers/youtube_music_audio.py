@@ -61,7 +61,9 @@ _IMAGE_DENO_PATH = Path("/opt/toolchain/ytdlp/bin/deno")
 #: y solo cuenta el binario fijado de la imagen. Se lee en cada resolución,
 #: igual que `current`, para que cambiarlo no exija reiniciar el worker.
 AUTO_UPDATE_ENV = "MELORA_YTDLP_AUTO_UPDATE"
-_AUTO_UPDATE_OFF_VALUES = frozenset({"false", "0", "no"})
+_AUTO_UPDATE_OFF_VALUES = frozenset({"false", "0", "no", "off"})
+_AUTO_UPDATE_ON_VALUES = frozenset({"true", "1", "yes", "on", ""})
+_UNKNOWN_VALUE_LOG_CHARS = 20
 
 #: ADR-0010 §4.2 punto 2: un administrador puede instalar una versión
 #: alternativa en `/data/toolchain/ytdlp/<versión>/` y hacer que `current`
@@ -140,8 +142,18 @@ _ROBUSTNESS_FLAGS: tuple[str, ...] = (
 
 
 def _auto_update_enabled() -> bool:
-    raw = os.environ.get(AUTO_UPDATE_ENV, "")
-    return raw.strip().lower() not in _AUTO_UPDATE_OFF_VALUES
+    raw = os.environ.get(AUTO_UPDATE_ENV, "").strip().lower()
+    if raw in _AUTO_UPDATE_OFF_VALUES:
+        return False
+    if raw not in _AUTO_UPDATE_ON_VALUES:
+        # Fail-open a propósito (ADR-0010 §4.2), pero un typo en el interruptor
+        # no puede pasar callado. No es secreto; se trunca por si acaso.
+        logger.warning(
+            "%s tiene un valor no reconocido (%r); se trata como encendido",
+            AUTO_UPDATE_ENV,
+            raw[:_UNKNOWN_VALUE_LOG_CHARS],
+        )
+    return True
 
 
 def _resolve_binary_path(override: Path | None) -> Path:
