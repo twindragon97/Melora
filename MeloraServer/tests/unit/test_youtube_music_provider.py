@@ -17,7 +17,8 @@ from typing import Any
 
 import pytest
 
-from melora.providers.catalog import ArtistRef
+from melora.catalog.materialization import NotOfficialVideoError, plan_materialization
+from melora.providers.catalog import ArtistRef, SongDetails
 from melora.providers.errors import (
     ProviderError,
     RateLimited,
@@ -1187,9 +1188,57 @@ async def test_get_song_details_video_id_invalido_lanza_sin_llamar_al_cliente(
     assert client.calls == []
 
 
+async def test_get_song_details_video_desconocido_devuelve_el_estado_sin_datos() -> None:
+    # Forma medida el 2026-10-15 con red real para ids inexistentes.
+    client = _FakeClient(
+        song_result={
+            "playabilityStatus": {"status": "ERROR", "reason": "Video unavailable"}
+        }
+    )
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.video_id == _VIDEO
+    assert result.playability_status == "ERROR"
+    assert (result.title, result.author, result.duration_s, result.video_type) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_video_desconocido_se_rechaza_como_no_oficial_antes_que_por_datos_ausentes() -> None:
+    details = SongDetails(
+        video_id=_VIDEO,
+        title=None,
+        author=None,
+        duration_s=None,
+        video_type=None,
+        playability_status="ERROR",
+    )
+
+    with pytest.raises(NotOfficialVideoError) as raised:
+        plan_materialization(details)
+
+    assert raised.value.code == "video_not_official"
+    assert raised.value.http_status == 422
+
+
 @pytest.mark.parametrize(
     "payload",
-    [None, [], "x", {}, {"videoDetails": None}, {"videoDetails": "x"}, {"videoDetails": []}],
+    [
+        None,
+        [],
+        "x",
+        {},
+        {"videoDetails": None},
+        {"videoDetails": "x"},
+        {"videoDetails": []},
+        {"playabilityStatus": {}},
+        {"playabilityStatus": "ERROR"},
+        {"videoDetails": "x", "playabilityStatus": {"status": "ERROR"}},
+    ],
 )
 async def test_get_song_details_forma_rota_es_upstream_changed(payload: Any) -> None:
     client = _FakeClient(song_result=payload)

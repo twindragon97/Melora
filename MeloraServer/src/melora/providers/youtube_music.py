@@ -288,21 +288,35 @@ class YouTubeMusicCatalogProvider:
             what="get_song_details",
         )
         with _translation_errors_contained("get_song_details"):
-            details = payload.get("videoDetails") if isinstance(payload, dict) else None
+            if not isinstance(payload, dict):
+                raise UpstreamChanged("get_song_details no devolvió un objeto.")
+            playability = payload.get("playabilityStatus")
+            playability_status = (
+                _text(playability.get("status")) if isinstance(playability, dict) else None
+            )
+            details = payload.get("videoDetails")
+            if details is None and playability_status is not None:
+                # Vídeo desconocido o retirado: el proveedor responde solo con
+                # `{"playabilityStatus": {"status": "ERROR", ...}}`. No es una
+                # integración rota: es un vídeo que no se puede dar de alta, y
+                # `plan_materialization` lo rechaza por su estado de reproducción.
+                return SongDetails(
+                    video_id=video_id,
+                    title=None,
+                    author=None,
+                    duration_s=None,
+                    video_type=None,
+                    playability_status=playability_status,
+                )
             if not isinstance(details, dict):
                 raise UpstreamChanged("get_song_details sin `videoDetails`.")
-            playability = payload.get("playabilityStatus")
             return SongDetails(
                 video_id=video_id,
                 title=_text(details.get("title")),
                 author=_text(details.get("author")),
                 duration_s=_duration_s({"duration_seconds": details.get("lengthSeconds")}),
                 video_type=_text(details.get("musicVideoType")),
-                playability_status=(
-                    _text(playability.get("status"))
-                    if isinstance(playability, dict)
-                    else None
-                ),
+                playability_status=playability_status,
             )
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
