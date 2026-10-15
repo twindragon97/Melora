@@ -99,6 +99,10 @@ class SearchController extends Notifier<SearchState> {
   Timer? _debounceTimer;
   int _generation = 0;
 
+  /// Recarga silenciosa más reciente: una respuesta de una anterior, que llega
+  /// tarde, no pisa a la última.
+  int _refreshSequence = 0;
+
   @override
   SearchState build() {
     ref.onDispose(() => _debounceTimer?.cancel());
@@ -122,7 +126,7 @@ class SearchController extends Notifier<SearchState> {
       int next,
     ) {
       if (state.status == SearchStatus.loaded) {
-        unawaited(_run(_generation, keepOnFailure: true));
+        unawaited(_run(_generation, refreshSequence: ++_refreshSequence));
       }
     });
     return const SearchState.initial();
@@ -210,9 +214,10 @@ class SearchController extends Notifier<SearchState> {
     );
   }
 
-  /// [keepOnFailure]: recarga silenciosa de lo que ya se ve; si falla, la
-  /// lista se queda como estaba y no se pasa por `loading`.
-  Future<void> _run(int generation, {bool keepOnFailure = false}) async {
+  /// [refreshSequence] != null: recarga silenciosa de lo que ya se ve; si
+  /// falla, la lista se queda como estaba y no se pasa por `loading`.
+  Future<void> _run(int generation, {int? refreshSequence}) async {
+    final bool keepOnFailure = refreshSequence != null;
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null) {
       if (!keepOnFailure) {
@@ -246,11 +251,19 @@ class SearchController extends Notifier<SearchState> {
       return;
     }
 
-    if (!ref.mounted || generation != _generation) {
+    if (!ref.mounted ||
+        generation != _generation ||
+        (keepOnFailure && refreshSequence != _refreshSequence)) {
       return;
     }
     switch (result) {
       case SearchSuccess(:final response):
+        // El servidor responde 200 con `external.status` distinto de `ok` si el
+        // proveedor está limitado: una recarga silenciosa no cambia por eso la
+        // lista visible.
+        if (keepOnFailure && response.externalStatus != ExternalStatus.ok) {
+          return;
+        }
         state = state.copyWith(
           status: SearchStatus.loaded,
           response: response,

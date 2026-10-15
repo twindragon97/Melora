@@ -7,10 +7,13 @@
 ///
 /// Cuando una descarga externa llega a `available`, la página abierta se pide
 /// otra vez, una, para que el servidor clasifique la fila como «On your
-/// server». La recarga es silenciosa: la página no pasa por carga y, si falla,
-/// se queda la que había.
+/// server». La recarga es silenciosa: la página no pasa por carga y, si falla
+/// o llega vacía (el servidor responde 200 con `external.status` distinto de
+/// `ok` cuando el proveedor está limitado), se queda la que había.
 library;
 
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/external_page_repository.dart';
@@ -23,6 +26,9 @@ import 'session_controller.dart';
 /// reconstruya y lo entregue sin volver a pedirlo.
 class _PrefetchedPage {
   Object? result;
+
+  /// Recarga más reciente: la respuesta de una anterior se descarta.
+  int latestRefresh = 0;
 }
 
 final _prefetchedPageProvider = Provider.autoDispose
@@ -34,6 +40,7 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   Ref ref,
   String key,
   Future<ExternalPageResult<PageT>> Function(String baseUrl) fetch,
+  bool Function(PageT page) isUsable,
 ) async {
   final _PrefetchedPage prefetched = ref.watch(_prefetchedPageProvider(key));
   ref.listen<int>(externalDownloadCompletionsProvider, (
@@ -44,8 +51,27 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
     if (baseUrl == null) {
       return;
     }
-    final ExternalPageResult<PageT> fresh = await fetch(baseUrl);
-    if (ref.mounted && fresh is ExternalPageSuccess<PageT>) {
+    final int refresh = ++prefetched.latestRefresh;
+    final ExternalPageResult<PageT> fresh;
+    try {
+      fresh = await fetch(baseUrl);
+    } catch (error, stackTrace) {
+      // Un defecto, no un fallo esperado (esos vuelven como valor): se informa
+      // y la página se queda como estaba.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'external_page_providers',
+          context: ErrorDescription('while refreshing an external page'),
+        ),
+      );
+      return;
+    }
+    if (ref.mounted &&
+        refresh == prefetched.latestRefresh &&
+        fresh is ExternalPageSuccess<PageT> &&
+        isUsable(fresh.page)) {
       prefetched.result = fresh;
       ref.invalidateSelf();
     }
@@ -70,6 +96,7 @@ final externalArtistPageProvider = FutureProvider.autoDispose
         (String baseUrl) => ref
             .read(externalPageRepositoryProvider)
             .artist(baseUrl: baseUrl, browseId: browseId),
+        (ExternalArtistPage page) => page.externalStatus == ExternalStatus.ok,
       ),
     );
 
@@ -81,6 +108,7 @@ final externalGenrePageProvider = FutureProvider.autoDispose
         (String baseUrl) => ref
             .read(externalPageRepositoryProvider)
             .genre(baseUrl: baseUrl, genre: genre),
+        (ExternalGenrePage page) => page.externalStatus == ExternalStatus.ok,
       ),
     );
 
@@ -92,5 +120,7 @@ final externalAlbumPageProvider = FutureProvider.autoDispose
         (String baseUrl) => ref
             .read(externalPageRepositoryProvider)
             .album(baseUrl: baseUrl, browseId: browseId),
+        (ExternalAlbumPage page) =>
+            page.externalStatus == ExternalStatus.ok && page.album != null,
       ),
     );

@@ -18,7 +18,10 @@ import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/external_download_controller.dart'
-    show externalDownloadCompletionsProvider;
+    show
+        ExternalDownloadCompletions,
+        externalDownloadCompletionsProvider,
+        externalRefreshDelaySchedulerProvider;
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -26,12 +29,16 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_search_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/manual_refresh_scheduler.dart';
+
+ManualRefreshScheduler _refresh = ManualRefreshScheduler();
 
 const String _serverUrl = 'https://music.melora.io';
 
 Future<ProviderContainer> _signedInContainer(
   FakeSearchRepository repository,
 ) async {
+  _refresh = ManualRefreshScheduler();
   final ProviderContainer container = ProviderContainer(
     overrides: [
       handshakeRepositoryProvider.overrideWithValue(
@@ -55,6 +62,7 @@ Future<ProviderContainer> _signedInContainer(
         ),
       ),
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      externalRefreshDelaySchedulerProvider.overrideWithValue(_refresh.call),
       searchRepositoryProvider.overrideWithValue(repository),
     ],
   );
@@ -373,6 +381,7 @@ void main() {
         (SearchState? previous, SearchState next) => statuses.add(next.status),
       );
       container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
       await tester.pump();
 
       expect(repository.calls, <(String, SearchType)>[
@@ -407,6 +416,7 @@ void main() {
           .response;
 
       container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
       await tester.pump();
 
       expect(calls, 2);
@@ -429,6 +439,79 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
 
       expect(repository.calls.length, 1);
+    });
+    testWidgets('una recarga con rate_limited deja la lista anterior', (
+      WidgetTester tester,
+    ) async {
+      int calls = 0;
+      final FakeSearchRepository repository = FakeSearchRepository(({
+        required String query,
+        required SearchType type,
+      }) async {
+        calls++;
+        return emptySearchResult(
+          query,
+          type: type,
+          externalStatus: calls == 1
+              ? ExternalStatus.ok
+              : ExternalStatus.rateLimited,
+        );
+      });
+      final ProviderContainer container = await _signedInContainer(repository);
+      addTearDown(container.dispose);
+      container.read(searchControllerProvider.notifier).setQuery('thu');
+      await tester.pump(kSearchDebounce);
+      await tester.pump();
+      final SearchResponse? before = container
+          .read(searchControllerProvider)
+          .response;
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
+      await tester.pump();
+
+      expect(calls, 2);
+      expect(container.read(searchControllerProvider).response, same(before));
+    });
+
+    testWidgets('una respuesta de una recarga anterior no pisa a la última', (
+      WidgetTester tester,
+    ) async {
+      final List<Completer<SearchResult>> pending = <Completer<SearchResult>>[];
+      int calls = 0;
+      final FakeSearchRepository repository = FakeSearchRepository(({
+        required String query,
+        required SearchType type,
+      }) {
+        calls++;
+        if (calls == 1) {
+          return Future<SearchResult>.value(emptySearchResult(query));
+        }
+        final Completer<SearchResult> completer = Completer<SearchResult>();
+        pending.add(completer);
+        return completer.future;
+      });
+      final ProviderContainer container = await _signedInContainer(repository);
+      addTearDown(container.dispose);
+      container.read(searchControllerProvider.notifier).setQuery('thu');
+      await tester.pump(kSearchDebounce);
+      await tester.pump();
+      final ExternalDownloadCompletions completions = container.read(
+        externalDownloadCompletionsProvider.notifier,
+      );
+      completions.increment();
+      _refresh.elapse();
+      completions.increment();
+      _refresh.elapse();
+      await tester.pump();
+      expect(pending.length, 2);
+
+      pending[1].complete(emptySearchResult('newest'));
+      await tester.pump();
+      pending[0].complete(emptySearchResult('older'));
+      await tester.pump();
+
+      expect(container.read(searchControllerProvider).response!.query, 'newest');
     });
   });
 }

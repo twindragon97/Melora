@@ -1,6 +1,9 @@
 // Proveedores de las páginas externas (M7 §3.1.1): piden al repositorio con
 // el `browse_id` de la familia y la URL del servidor de la sesión.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
@@ -12,7 +15,10 @@ import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/external_download_controller.dart'
-    show externalDownloadCompletionsProvider;
+    show
+        externalDownloadCompletionsProvider,
+        externalRefreshDelaySchedulerProvider,
+        externalRefreshWindow;
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -20,10 +26,14 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/manual_refresh_scheduler.dart';
+
+ManualRefreshScheduler _refresh = ManualRefreshScheduler();
 
 const String _artistId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
 
 ProviderContainer _container(FakeExternalPageRepository repository) {
+  _refresh = ManualRefreshScheduler();
   return ProviderContainer(
     overrides: [
       handshakeRepositoryProvider.overrideWithValue(
@@ -47,6 +57,7 @@ ProviderContainer _container(FakeExternalPageRepository repository) {
         ),
       ),
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      externalRefreshDelaySchedulerProvider.overrideWithValue(_refresh.call),
       externalPageRepositoryProvider.overrideWithValue(repository),
     ],
   );
@@ -161,6 +172,7 @@ void main() {
           );
       repository.genreResult = newer;
       container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
@@ -188,6 +200,7 @@ void main() {
       );
 
       container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
@@ -213,5 +226,131 @@ void main() {
 
       expect(repository.genreCalls, <String>['rock']);
     });
+    Future<ProviderSubscription<AsyncValue<ExternalPageResult<ExternalGenrePage>>>>
+    open(ProviderContainer container) async {
+      final subscription = container.listen(
+        externalGenrePageProvider('rock'),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await container.read(externalGenrePageProvider('rock').future);
+      return subscription;
+    }
+
+    Future<void> settle() async {
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    ExternalPageResult<ExternalGenrePage> pageNamed(
+      String genre, {
+      ExternalStatus status = ExternalStatus.ok,
+    }) => ExternalPageSuccess<ExternalGenrePage>(
+      ExternalGenrePage(
+        genre: genre,
+        tracks: const <ExternalPageTrack>[],
+        externalStatus: status,
+      ),
+    );
+
+    test('una recarga con rate_limited deja la página anterior', () async {
+      final repository = FakeExternalPageRepository(genreResult: page);
+      final container = await signedIn(repository);
+      final subscription = await open(container);
+      repository.genreResult = pageNamed(
+        'vacia',
+        status: ExternalStatus.rateLimited,
+      );
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
+      await settle();
+
+      expect(repository.genreCalls.length, 2);
+      expect(subscription.read().value, same(page));
+    });
+
+    test('tres descargas dentro de la ventana hacen una sola recarga', () async {
+      final repository = FakeExternalPageRepository(genreResult: page);
+      final container = await signedIn(repository);
+      await open(container);
+      final notifier = container.read(externalDownloadCompletionsProvider.notifier);
+
+      notifier.increment();
+      notifier.increment();
+      notifier.increment();
+      expect(_refresh.delays, everyElement(externalRefreshWindow));
+      _refresh.elapse();
+      await settle();
+
+      expect(repository.genreCalls.length, 2);
+    });
+
+    test('una respuesta de una recarga anterior no pisa a la última', () async {
+      final repository = _QueuedGenreRepository(page);
+      final container = await signedIn(repository);
+      final subscription = await open(container);
+      final notifier = container.read(externalDownloadCompletionsProvider.notifier);
+
+      notifier.increment();
+      _refresh.elapse();
+      notifier.increment();
+      _refresh.elapse();
+      await settle();
+      expect(repository.pending.length, 2);
+      final older = pageNamed('older');
+      final newest = pageNamed('newest');
+      repository.pending[0].complete(older);
+      await settle();
+      repository.pending[1].complete(newest);
+      await settle();
+
+      expect(subscription.read().value, same(newest));
+    });
+
+    test('un error que no es de red en la recarga deja la página y no escapa',
+        () async {
+      final repository = _QueuedGenreRepository(page);
+      final container = await signedIn(repository);
+      final subscription = await open(container);
+      final reported = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = previous);
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      _refresh.elapse();
+      await settle();
+      repository.pending[0].completeError(StateError('defecto'));
+      await settle();
+
+      expect(reported.single.exception, isA<StateError>());
+      expect(subscription.read().value, same(page));
+    });
   });
+}
+/// Género cuya primera lectura es inmediata y las siguientes se resuelven a
+/// mano, en el orden que la prueba quiera.
+class _QueuedGenreRepository extends FakeExternalPageRepository {
+  _QueuedGenreRepository(ExternalPageResult<ExternalGenrePage> first)
+    : _first = first;
+
+  final ExternalPageResult<ExternalGenrePage> _first;
+  final List<Completer<ExternalPageResult<ExternalGenrePage>>> pending =
+      <Completer<ExternalPageResult<ExternalGenrePage>>>[];
+  bool _served = false;
+
+  @override
+  Future<ExternalPageResult<ExternalGenrePage>> genre({
+    required String baseUrl,
+    required String genre,
+  }) {
+    if (!_served) {
+      _served = true;
+      return Future<ExternalPageResult<ExternalGenrePage>>.value(_first);
+    }
+    final completer = Completer<ExternalPageResult<ExternalGenrePage>>();
+    pending.add(completer);
+    return completer.future;
+  }
 }

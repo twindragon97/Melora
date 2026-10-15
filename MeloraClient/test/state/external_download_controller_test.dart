@@ -16,6 +16,7 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_download_repository.dart';
+import '../support/manual_refresh_scheduler.dart';
 
 class _SessionWithServer extends SessionController {
   @override
@@ -63,15 +64,19 @@ class _FakeScheduler {
   }
 }
 
+ManualRefreshScheduler _refresh = ManualRefreshScheduler();
+
 ProviderContainer _pollingContainer(
   FakeExternalDownloadRepository repository,
   _FakeScheduler scheduler,
 ) {
+  _refresh = ManualRefreshScheduler();
   final ProviderContainer container = ProviderContainer(
     overrides: [
       sessionControllerProvider.overrideWith(_SessionWithServer.new),
       externalDownloadRepositoryProvider.overrideWithValue(repository),
       downloadTickSchedulerProvider.overrideWithValue(scheduler.call),
+      externalRefreshDelaySchedulerProvider.overrideWithValue(_refresh.call),
     ],
   );
   addTearDown(container.dispose);
@@ -133,6 +138,8 @@ void main() {
     await scheduler.pulse();
     expect(container.read(externalDownloadCompletionsProvider), 0);
     await scheduler.pulse();
+    expect(container.read(externalDownloadCompletionsProvider), 0);
+    _refresh.elapse();
     expect(container.read(externalDownloadCompletionsProvider), 1);
   });
 
@@ -165,8 +172,28 @@ void main() {
         .read(externalDownloadControllerProvider.notifier)
         .request(videoId: 'vid-1', title: 'T');
 
+    _refresh.elapse();
     expect(container.read(externalDownloadCompletionsProvider), 1);
     expect(scheduler.ticks, isEmpty);
+  });
+
+  test('varias descargas dentro de la ventana suben el contador una vez',
+      () async {
+    final ProviderContainer container = _pollingContainer(
+      FakeExternalDownloadRepository(acceptedExternalDownload),
+      _FakeScheduler(),
+    );
+    final ExternalDownloadCompletions completions = container.read(
+      externalDownloadCompletionsProvider.notifier,
+    );
+
+    completions.increment();
+    completions.increment();
+    completions.increment();
+    expect(container.read(externalDownloadCompletionsProvider), 0);
+    expect(_refresh.delays, everyElement(externalRefreshWindow));
+    _refresh.elapse();
+    expect(container.read(externalDownloadCompletionsProvider), 1);
   });
 
   test('sondeo: un 404 tras un estado no terminal quita la fila y permite '

@@ -11,10 +11,13 @@
 /// «On your server» (D-149) y este estado deja de hacer falta.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
 import '../data/api/external_download_repository.dart';
+import '../domain/session.dart';
 import '../domain/track.dart';
 import '../ui/strings/app_strings.dart';
 import 'downloads_controller.dart'
@@ -276,14 +279,66 @@ String externalDownloadMessageFor(ExternalDownloadErrorCode code) =>
         AppStrings.externalDownloadUnexpected,
     };
 
-/// Cuenta las descargas externas que han llegado a `available`. Las listas
-/// que muestran filas externas la escuchan para volver a pedirse una vez: el
-/// servidor ya las clasifica entonces como «On your server» con su pista.
-class ExternalDownloadCompletions extends Notifier<int> {
-  @override
-  int build() => 0;
+/// Ventana de agrupación: varias descargas terminadas dentro de ella provocan
+/// una sola recarga por pantalla, para no gastar el limitador compartido de
+/// peticiones del usuario (60/min).
+const Duration externalRefreshWindow = Duration(milliseconds: 1500);
 
-  void increment() => state++;
+/// Programa [onElapsed] tras [delay] y devuelve cómo cancelarlo. Inyectable
+/// para que las pruebas no esperen tiempo real.
+typedef RefreshDelayScheduler =
+    void Function() Function(Duration delay, void Function() onElapsed);
+
+void Function() realRefreshDelayScheduler(
+  Duration delay,
+  void Function() onElapsed,
+) {
+  final Timer timer = Timer(delay, onElapsed);
+  return timer.cancel;
+}
+
+final Provider<RefreshDelayScheduler> externalRefreshDelaySchedulerProvider =
+    Provider<RefreshDelayScheduler>((Ref ref) => realRefreshDelayScheduler);
+
+/// Cuenta las tandas de descargas externas terminadas (`available`). Las
+/// listas que muestran filas externas la escuchan para volver a pedirse una
+/// vez: el servidor ya las clasifica entonces como «On your server» con su
+/// pista. El contador sube [externalRefreshWindow] después de la última
+/// descarga terminada, no con cada una.
+class ExternalDownloadCompletions extends Notifier<int> {
+  void Function()? _cancelPending;
+
+  @override
+  int build() {
+    ref.onDispose(_cancel);
+    // Lo pendiente era de quien estaba dentro: al cerrar sesión no se recarga.
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (next.phase != ConnectionPhase.authenticated) {
+        _cancel();
+      }
+    });
+    return 0;
+  }
+
+  void _cancel() {
+    _cancelPending?.call();
+    _cancelPending = null;
+  }
+
+  /// Anota una descarga terminada y (re)arranca la ventana.
+  void increment() {
+    _cancel();
+    _cancelPending = ref.read(externalRefreshDelaySchedulerProvider)(
+      externalRefreshWindow,
+      () {
+        _cancelPending = null;
+        state++;
+      },
+    );
+  }
 }
 
 final NotifierProvider<ExternalDownloadCompletions, int>
