@@ -54,6 +54,10 @@ abstract final class Routes {
   static const String externalArtistPattern = '/external/artist/:id';
   static String externalArtist(String browseId) => '/external/artist/$browseId';
 
+  /// M7 C7: página de género (`rock`, `metal`, `classical`).
+  static const String genrePattern = '/genre/:genre';
+  static String genre(String genre) => '/genre/$genre';
+
   static const String libraryPlaylists = '/library/playlists';
   static const String libraryAlbums = '/library/albums';
   static const String libraryArtists = '/library/artists';

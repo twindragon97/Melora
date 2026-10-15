@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
+import '../../data/api/external_page_repository.dart' show ExternalGenre;
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
@@ -351,8 +352,11 @@ class _BrowseTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ExternalGenre? genre = ExternalGenre.fromTileId(tile.id);
     return GestureDetector(
-      // Sin acción hasta que C7 conecte la página de género.
+      onTap: genre == null
+          ? null
+          : () => context.push(Routes.genre(genre.wireValue)),
       child: Container(
         padding: const EdgeInsets.all(13),
         alignment: Alignment.bottomLeft,

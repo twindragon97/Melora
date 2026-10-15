@@ -1,5 +1,6 @@
 // Casillas de Browse de la búsqueda en reposo (M7 C2, D-151.2): solo Rock,
-// Metal y Classics, y sin acción hasta que C7 conecte la página de género.
+// Metal y Classics (la navegación a la página de género se prueba en
+// genre_screen_test.dart).
 
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,7 +44,6 @@ void _expectOnlyThreeTiles(WidgetTester tester) {
   expect(find.text('Live'), findsNothing);
   expect(find.text('Acoustic'), findsNothing);
   expect(find.text('Your mix'), findsNothing);
-  // Sin acción: no hay router en la prueba, así que navegar lanzaría.
   expect(tester.takeException(), isNull);
 }
 
@@ -58,11 +58,6 @@ void main() {
       screen: const SearchScreen(),
     );
     _expectOnlyThreeTiles(tester);
-    for (final String title in <String>['Rock', 'Metal', 'Classics']) {
-      await tester.tap(find.text(title));
-      await tester.pump();
-    }
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('escritorio: Browse muestra solo Rock, Metal y Classics', (
@@ -75,10 +70,5 @@ void main() {
       screen: const DesktopSearchScreen(),
     );
     _expectOnlyThreeTiles(tester);
-    for (final String title in <String>['Rock', 'Metal', 'Classics']) {
-      await tester.tap(find.text(title));
-      await tester.pump();
-    }
-    expect(tester.takeException(), isNull);
   });
 }

@@ -6,10 +6,25 @@ import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 
 class FakeExternalPageRepository implements ExternalPageRepository {
-  FakeExternalPageRepository({this.artistResult, this.albumResult});
+  FakeExternalPageRepository({
+    this.artistResult,
+    this.albumResult,
+    this.genreResult,
+  });
 
   ExternalPageResult<ExternalArtistPage>? artistResult;
   ExternalPageResult<ExternalAlbumPage>? albumResult;
+  ExternalPageResult<ExternalGenrePage>? genreResult;
+  final List<String> genreCalls = <String>[];
+
+  @override
+  Future<ExternalPageResult<ExternalGenrePage>> genre({
+    required String baseUrl,
+    required String genre,
+  }) async {
+    genreCalls.add(genre);
+    return genreResult!;
+  }
 
   /// `browse_id` de cada llamada, en orden.
   final List<String> artistCalls = <String>[];

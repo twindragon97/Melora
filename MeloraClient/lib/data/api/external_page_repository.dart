@@ -27,8 +27,49 @@ bool isValidExternalArtistBrowseId(String browseId) =>
 bool isValidExternalAlbumBrowseId(String browseId) =>
     _albumBrowseId.hasMatch(browseId);
 
+/// Los tres géneros del servidor (§3.1.3, D-151). [title] es el texto de la
+/// casilla de Browse; [tileId] es el id de esa casilla.
+enum ExternalGenre {
+  rock(wireValue: 'rock', title: 'Rock', tileId: 'genre-rock'),
+  metal(wireValue: 'metal', title: 'Metal', tileId: 'genre-metal'),
+  classical(
+    wireValue: 'classical',
+    title: 'Classics',
+    tileId: 'genre-classics',
+  );
+
+  const ExternalGenre({
+    required this.wireValue,
+    required this.title,
+    required this.tileId,
+  });
+
+  final String wireValue;
+  final String title;
+  final String tileId;
+
+  static ExternalGenre? fromWireValue(String value) {
+    for (final ExternalGenre genre in values) {
+      if (genre.wireValue == value) {
+        return genre;
+      }
+    }
+    return null;
+  }
+
+  static ExternalGenre? fromTileId(String tileId) {
+    for (final ExternalGenre genre in values) {
+      if (genre.tileId == tileId) {
+        return genre;
+      }
+    }
+    return null;
+  }
+}
+
 enum ExternalPageError {
-  /// `browse_id` fuera de formato (local, sin red) o `422` del servidor.
+  /// Identificador fuera de formato (`browse_id` o género, local y sin red) o
+  /// `422` del servidor.
   invalidBrowseId,
 
   /// `404`: el proveedor no conoce ese artista o álbum.
@@ -72,6 +113,12 @@ abstract class ExternalPageRepository {
     required String baseUrl,
     required String browseId,
   });
+
+  /// [genre] llega como texto (viene de la ruta) y se valida aquí.
+  Future<ExternalPageResult<ExternalGenrePage>> genre({
+    required String baseUrl,
+    required String genre,
+  });
 }
 
 class DioExternalPageRepository implements ExternalPageRepository {
@@ -112,6 +159,25 @@ class DioExternalPageRepository implements ExternalPageRepository {
     return _get(
       '${_trim(baseUrl)}/api/v1/external/albums/$browseId',
       ExternalAlbumPage.fromJson,
+    );
+  }
+
+  @override
+  Future<ExternalPageResult<ExternalGenrePage>> genre({
+    required String baseUrl,
+    required String genre,
+  }) {
+    final ExternalGenre? known = ExternalGenre.fromWireValue(genre);
+    if (known == null) {
+      return Future.value(
+        const ExternalPageFailure<ExternalGenrePage>(
+          ExternalPageError.invalidBrowseId,
+        ),
+      );
+    }
+    return _get(
+      '${_trim(baseUrl)}/api/v1/genres/${known.wireValue}',
+      ExternalGenrePage.fromJson,
     );
   }
 

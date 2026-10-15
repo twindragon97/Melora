@@ -18,6 +18,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/catalog_responses.dart';
+import '../../data/api/external_page_repository.dart' show ExternalGenre;
 import '../../data/api/recent_searches_repository.dart' show RecentSearch;
 import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
@@ -309,8 +310,11 @@ class _BrowseTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ExternalGenre? genre = ExternalGenre.fromTileId(tile.id);
     return Hoverable(
-      // Sin acción hasta que C7 conecte la página de género.
+      onTap: genre == null
+          ? null
+          : () => context.go(Routes.genre(genre.wireValue)),
       builder: (bool hovered) => Container(
         height: 98,
         padding: const EdgeInsets.all(13),

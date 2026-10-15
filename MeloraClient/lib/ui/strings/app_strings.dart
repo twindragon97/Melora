@@ -387,6 +387,14 @@ abstract final class AppStrings {
       'again later';
   static const String externalAlbumRateLimited =
       'Too many requests outside your server. Try again in a moment';
+  static const String genreKicker = 'Genre';
+  static const String genreNotFound = 'This genre could not be found';
+  static const String genreEmpty = 'No songs found for this genre';
+  static const String genreUnavailable =
+      'This genre cannot be loaded from outside your server right now. Try '
+      'again later';
+  static const String genreRateLimited =
+      'Too many requests outside your server. Try again in a moment';
   static const String albumSaved = 'Saved to your library';
   static const String albumRemoved = 'Removed from your library';
 

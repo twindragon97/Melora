@@ -495,6 +495,31 @@ class ExternalAlbumPage {
   final ExternalStatus externalStatus;
 }
 
+/// `GET /api/v1/genres/{genre}` (§3.1.3). Sin cabecera propia: el nombre del
+/// género lo pone el cliente. Con [externalStatus] distinto de `ok` el
+/// servidor responde `200` con `tracks: []`.
+class ExternalGenrePage {
+  const ExternalGenrePage({
+    required this.genre,
+    required this.tracks,
+    required this.externalStatus,
+  });
+
+  factory ExternalGenrePage.fromJson(Map<String, dynamic> json) {
+    return ExternalGenrePage(
+      genre: _requireString(json, 'genre', 'ExternalGenrePage'),
+      tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
+      externalStatus: ExternalStatus.fromWire(
+        _requireMap(json, 'external', 'ExternalGenrePage')['status'],
+      ),
+    );
+  }
+
+  final String genre;
+  final List<ExternalPageTrack> tracks;
+  final ExternalStatus externalStatus;
+}
+
 /// Una lista ausente se lee como vacía (el cuerpo vacío de `unavailable`);
 /// un elemento que no es objeto es un cuerpo roto.
 List<Row> _pageRows<Row>(

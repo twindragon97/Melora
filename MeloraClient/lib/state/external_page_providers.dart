@@ -28,6 +28,22 @@ final externalArtistPageProvider = FutureProvider.autoDispose
           .artist(baseUrl: baseUrl, browseId: browseId);
     });
 
+final externalGenrePageProvider = FutureProvider.autoDispose
+    .family<ExternalPageResult<ExternalGenrePage>, String>((
+      Ref ref,
+      String genre,
+    ) async {
+      final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+      if (baseUrl == null) {
+        return const ExternalPageFailure<ExternalGenrePage>(
+          ExternalPageError.network,
+        );
+      }
+      return ref
+          .read(externalPageRepositoryProvider)
+          .genre(baseUrl: baseUrl, genre: genre);
+    });
+
 final externalAlbumPageProvider = FutureProvider.autoDispose
     .family<ExternalPageResult<ExternalAlbumPage>, String>((
       Ref ref,
