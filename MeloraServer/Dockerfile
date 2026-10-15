@@ -67,7 +67,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN groupadd --system melora \
     && useradd --system --gid melora --home-dir /app --no-create-home melora \
-    && mkdir -p /data/media /data/cache /data/instance /data/tmp \
+    && mkdir -p /data/media /data/cache /data/instance /data/toolchain /data/tmp \
     && chown -R melora:melora /data \
     && mkdir -p /keyring \
     && chown melora:melora /keyring \
@@ -138,7 +138,7 @@ RUN apt-get update \
 # en lo contrario de lo que ADR-0010 pide.
 COPY toolchain/ytdlp-requirements.txt /tmp/ytdlp-requirements.txt
 RUN python -m venv /opt/toolchain/ytdlp \
-    && /opt/toolchain/ytdlp/bin/pip install --no-cache-dir --require-hashes \
+    && /opt/toolchain/ytdlp/bin/pip install --no-cache-dir --require-hashes --only-binary :all: \
         -r /tmp/ytdlp-requirements.txt \
     && rm /tmp/ytdlp-requirements.txt \
     && /opt/toolchain/ytdlp/bin/yt-dlp --version \
