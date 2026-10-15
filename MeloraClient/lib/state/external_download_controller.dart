@@ -35,15 +35,16 @@ class ExternalDownloadState {
 }
 
 class ExternalDownloadController extends Notifier<ExternalDownloadState> {
-  /// Cuenta las veces que el estado se ha reconstruido (cierre de sesión).
-  /// Riverpod reutiliza este mismo objeto al invalidar, así que `ref.mounted`
-  /// sigue siendo `true` para una petición de la sesión anterior; esta cuenta
-  /// es lo que la delata.
+  /// Sube en el acto en que el estado se invalida (cierre de sesión). Riverpod
+  /// reutiliza este mismo objeto y, si nadie escucha el provider, no lo
+  /// reconstruye hasta que alguien lo lea: `ref.mounted` sigue siendo `true`
+  /// para una petición de la sesión anterior y leer `state` reconstruiría. Esta
+  /// cuenta es lo que la delata, sin leer nada.
   int _generation = 0;
 
   @override
   ExternalDownloadState build() {
-    _generation++;
+    ref.onDispose(() => _generation++);
     return const ExternalDownloadState();
   }
 

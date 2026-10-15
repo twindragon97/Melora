@@ -18,6 +18,8 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/data/api/refresh_response.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
@@ -29,6 +31,7 @@ import 'package:melora_client/mock/mock_users.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
@@ -136,6 +139,67 @@ const String _serverUrl = 'https://music.melora.io';
 const String _username = 'joel';
 const String _password = 'irrelevant-password';
 
+/// Doble de `MatchingRepository` con una elección en vuelo (`chooseGate`) que
+/// termina en un 409 `version_taken_by_other_track`.
+class _GatedMatchingRepository implements MatchingRepository {
+  _GatedMatchingRepository(this.chooseGate);
+
+  final Completer<void> chooseGate;
+
+  @override
+  Future<ResolutionRequestResult> requestResolution({
+    required String baseUrl,
+    required String trackId,
+  }) async => const ResolutionRequestSuccess(
+    ResolutionRequestResponse(
+      id: 'r1',
+      state: 'needs_choice',
+      needsYourPick: true,
+    ),
+  );
+
+  @override
+  Future<ResolutionReadResult> readResolution({
+    required String baseUrl,
+    required String resolutionId,
+  }) async => ResolutionReadSuccess(
+    ResolutionResponse(
+      id: 'r1',
+      trackId: 't1',
+      state: 'needs_choice',
+      targetTitle: 'Halcyon Drift',
+      candidates: <MatchCandidateResponse>[
+        for (final String id in <String>['aaaaaaaaaaa', 'bbbbbbbbbbb'])
+          MatchCandidateResponse(
+            videoId: id,
+            title: 'Halcyon Drift',
+            artists: const <String>['Nebula Choir'],
+            albumTitle: null,
+            durationSeconds: 150,
+            isOfficialAudio: false,
+            band: MatchBand.medium,
+            degradations: const <String>[],
+            discardReason: null,
+          ),
+      ],
+      discarded: const <MatchCandidateResponse>[],
+    ),
+  );
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) async {
+    await chooseGate.future;
+    return const ChoiceFailure(
+      MatchingErrorCode.versionTakenByOtherTrack,
+      state: 'needs_choice',
+    );
+  }
+}
+
 ProviderContainer _containerWith(
   Future<HandshakeResult> Function(String baseUrl) handler, {
   LoginHandler? loginHandler,
@@ -148,6 +212,7 @@ ProviderContainer _containerWith(
   RevokeSessionsHandler? revokeSessionsHandler,
   FakeRealAudioPlayback? realAudioPlayback,
   FakeExternalDownloadRepository? externalDownloadRepository,
+  MatchingRepository? matchingRepository,
 }) {
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
@@ -157,6 +222,8 @@ ProviderContainer _containerWith(
       ),
       if (realAudioPlayback != null)
         realAudioPlaybackProvider.overrideWithValue(realAudioPlayback),
+      if (matchingRepository != null)
+        matchingRepositoryProvider.overrideWithValue(matchingRepository),
       if (externalDownloadRepository != null)
         externalDownloadRepositoryProvider.overrideWithValue(
           externalDownloadRepository,
@@ -1191,6 +1258,38 @@ void main() {
       );
     });
 
+    test('una elección de «Needs your pick» en vuelo de A no escribe en el '
+        'estado de B', () async {
+      final Completer<void> chooseGate = Completer<void>();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        matchingRepository: _GatedMatchingRepository(chooseGate),
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: true,
+          );
+      await c.read(needsPickControllerProvider.notifier).start('t1');
+      final Future<bool> pending = c
+          .read(needsPickControllerProvider.notifier)
+          .choose('aaaaaaaaaaa');
+      await Future<void>.delayed(Duration.zero);
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+      chooseGate.complete();
+      await pending;
+
+      final NeedsPickState estado = c.read(needsPickControllerProvider);
+      expect(estado.status, NeedsPickStatus.idle);
+      expect(estado.candidates, isEmpty);
+      expect(estado.error, isNull);
+    });
+
     group('Download externo (revisión (i), M1)', () {
       late Completer<void> gate;
       late ProviderContainer c;
@@ -1259,6 +1358,25 @@ void main() {
           isEmpty,
         );
         expect(c.read(toastControllerProvider).message, isNull);
+      });
+
+      test('M-1: sin nadie escuchando el provider (la búsqueda desmontada), la '
+          'respuesta de A tampoco toca el estado de B ni lanza aviso', () async {
+        final Future<bool> pending = c
+            .read(externalDownloadControllerProvider.notifier)
+            .request(videoId: 'vid-1', title: 'T');
+        await Future<void>.delayed(Duration.zero);
+        await c.read(sessionControllerProvider.notifier).signOut();
+        c.read(toastControllerProvider.notifier).dismiss();
+
+        gate.complete();
+        await pending;
+
+        expect(c.read(toastControllerProvider).message, isNull);
+        expect(
+          c.read(externalDownloadControllerProvider).availabilityByVideoId,
+          isEmpty,
+        );
       });
     });
   });

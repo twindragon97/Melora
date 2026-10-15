@@ -35,6 +35,7 @@ import 'downloads_controller.dart';
 import 'external_download_controller.dart';
 import 'import_controller.dart';
 import 'lastfm_controller.dart';
+import 'needs_pick_controller.dart';
 import 'library_controller.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
@@ -749,6 +750,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(preferencesControllerProvider)
       ..invalidate(searchQueryControllerProvider)
       ..invalidate(importControllerProvider)
+      ..invalidate(needsPickControllerProvider)
       // Los Download externos pedidos son actividad de quien los pidió: sin
       // esto, quien entra después vería la fila «Downloading» y sin botón.
       ..invalidate(externalDownloadControllerProvider)

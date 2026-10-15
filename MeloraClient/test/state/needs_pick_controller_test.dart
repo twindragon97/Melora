@@ -7,6 +7,8 @@
 /// descartadas nace cerrado.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
@@ -22,6 +24,7 @@ class _FakeMatchingRepository implements MatchingRepository {
     required this.requestResult,
     this.readResult,
     this.readSequence = const <ResolutionReadResult>[],
+    this.chooseGate,
     this.chooseResult = const ChoiceSuccess(
       ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
     ),
@@ -33,6 +36,9 @@ class _FakeMatchingRepository implements MatchingRepository {
   /// Si no está vacía, cada lectura devuelve la siguiente (la última se
   /// repite); permite que la recarga tras un 409 falle.
   final List<ResolutionReadResult> readSequence;
+
+  /// Si existe, `choose` espera a que la prueba lo suelte: una elección en vuelo.
+  final Completer<void>? chooseGate;
   final ChoiceResult chooseResult;
 
   int requests = 0;
@@ -68,6 +74,7 @@ class _FakeMatchingRepository implements MatchingRepository {
     required String? videoId,
   }) async {
     chosen.add(videoId);
+    await chooseGate?.future;
     return chooseResult;
   }
 }
@@ -649,5 +656,101 @@ void main() {
     expect(estado.status, NeedsPickStatus.needsChoice);
     expect(estado.error, MatchingErrorCode.versionTakenByOtherTrack);
     expect(estado.candidates.map((c) => c.videoId), <String>['bbbbbbbbbbb']);
+  });
+
+  test('B-1: con una sola candidata, el 409 y una recarga fallida cierran la '
+      'hoja como expired y conservan el 409', () async {
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readSequence: <ResolutionReadResult>[
+        ResolutionReadSuccess(
+          ResolutionResponse(
+            id: 'r1',
+            trackId: 't1',
+            state: 'needs_choice',
+            targetTitle: 'Halcyon Drift',
+            candidates: <MatchCandidateResponse>[_candidate()],
+            discarded: const <MatchCandidateResponse>[],
+          ),
+        ),
+        const ResolutionReadFailure(MatchingErrorCode.network),
+      ],
+      chooseResult: const ChoiceFailure(
+        MatchingErrorCode.versionTakenByOtherTrack,
+        state: 'needs_choice',
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    await container
+        .read(needsPickControllerProvider.notifier)
+        .choose('aaaaaaaaaaa');
+
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.settled);
+    expect(estado.serverState, 'expired');
+    expect(estado.error, MatchingErrorCode.versionTakenByOtherTrack);
+    expect(needsPickMessageFor(estado), AppStrings.needsPickExpired);
+  });
+
+  test('B-2: el resultado de una elección de la pista anterior no toca la '
+      'lista de la nueva', () async {
+    final Completer<void> gate = Completer<void>();
+    final ResolutionReadSuccess dossier = ResolutionReadSuccess(
+      ResolutionResponse(
+        id: 'r1',
+        trackId: 't1',
+        state: 'needs_choice',
+        targetTitle: 'Halcyon Drift',
+        candidates: <MatchCandidateResponse>[
+          _candidate(),
+          _candidate(videoId: 'bbbbbbbbbbb'),
+        ],
+        discarded: const <MatchCandidateResponse>[],
+      ),
+    );
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readSequence: <ResolutionReadResult>[
+        dossier,
+        dossier,
+        const ResolutionReadFailure(MatchingErrorCode.network),
+      ],
+      chooseGate: gate,
+      chooseResult: const ChoiceFailure(
+        MatchingErrorCode.versionTakenByOtherTrack,
+        state: 'needs_choice',
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+    final NeedsPickController controller = container.read(
+      needsPickControllerProvider.notifier,
+    );
+
+    await controller.start('t1');
+    final Future<bool> pending = controller.choose('aaaaaaaaaaa');
+    await Future<void>.delayed(Duration.zero);
+    await controller.start('t2');
+    gate.complete();
+    await pending;
+
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.trackId, 't2');
+    expect(estado.status, NeedsPickStatus.needsChoice);
+    expect(estado.error, isNull);
+    expect(estado.candidates, hasLength(2));
   });
 }

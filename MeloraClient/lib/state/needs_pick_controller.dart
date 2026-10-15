@@ -124,8 +124,17 @@ const String _pendingState = 'needs_choice';
 const String _expiredState = 'expired';
 
 class NeedsPickController extends Notifier<NeedsPickState> {
+  /// Sube en el acto en que el estado se invalida (cierre de sesión o cambio
+  /// de servidor), sin esperar a la reconstrucción: ver
+  /// `ExternalDownloadController._generation`. Una elección en vuelo de quien
+  /// salió no debe escribir en el estado de quien entra.
+  int _generation = 0;
+
   @override
-  NeedsPickState build() => const NeedsPickState.initial();
+  NeedsPickState build() {
+    ref.onDispose(() => _generation++);
+    return const NeedsPickState.initial();
+  }
 
   String? _baseUrl() => ref.read(sessionControllerProvider).server?.url;
 
@@ -247,10 +256,18 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     if (baseUrl == null || resolutionId == null) {
       return false;
     }
+    final String? trackId = state.trackId;
+    final int generation = _generation;
 
     final ChoiceResult result = await ref
         .read(matchingRepositoryProvider)
         .choose(baseUrl: baseUrl, resolutionId: resolutionId, videoId: videoId);
+
+    // Si mientras volaba se abrió otra pista, este resultado es de la anterior:
+    // no se aplica a la lista ni al estado de la nueva.
+    if (generation != _generation || state.trackId != trackId) {
+      return false;
+    }
 
     switch (result) {
       case ChoiceSuccess():
@@ -278,15 +295,26 @@ class NeedsPickController extends Notifier<NeedsPickState> {
             for (final MatchCandidateResponse candidate in state.candidates)
               if (candidate.videoId != videoId) candidate,
           ];
-          await _loadDossier(baseUrl, resolutionId, state.trackId ?? '');
+          await _loadDossier(baseUrl, resolutionId, trackId ?? '');
+          if (generation != _generation || state.trackId != trackId) {
+            return false;
+          }
           if (state.status == NeedsPickStatus.needsChoice) {
             state = state.copyWith(error: code);
           } else if (state.status == NeedsPickStatus.failed) {
-            state = state.copyWith(
-              status: NeedsPickStatus.needsChoice,
-              candidates: withoutTaken,
-              error: code,
-            );
+            // Sin ninguna otra versión no hay hoja que enseñar (ADR-0020
+            // §4.1.6 punto 4): se cierra con `expired`, conservando el 409.
+            state = withoutTaken.isEmpty
+                ? state.copyWith(
+                    status: NeedsPickStatus.settled,
+                    serverState: _expiredState,
+                    error: code,
+                  )
+                : state.copyWith(
+                    status: NeedsPickStatus.needsChoice,
+                    candidates: withoutTaken,
+                    error: code,
+                  );
           }
           return false;
         }
