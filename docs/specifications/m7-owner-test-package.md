@@ -146,3 +146,37 @@ nuevo (`cf85aae`…`a437ba5`), con los restos menores en
 **Si una descarga se queda esperando:** no es un fallo de la app. Es el
 reintento automático cuando YouTube pide bajar el ritmo (5 minutos como
 mínimo), y la fila termina sola.
+
+## 9. Re-prueba tras tus dos defectos de Windows (2026-10-15)
+
+**1. Thunderstruck salía para descargar dentro de *The Razors Edge*.** Causa
+medida: en YouTube Music la canción tiene dos vídeos, el de audio (el que
+tienes) y el videoclip, y la página del álbum listaba el videoclip. Ahora la
+página del álbum usa la lista de audio del álbum (ADR-0021). Medido contra tu
+api: *Thunderstruck* sale como tuya en ese álbum. Y por tu decisión **D-162**,
+si a una descarga le llega un videoclip, se rechaza con «Only the audio version
+of a song can be downloaded»: así no se pueden crear canciones duplicadas.
+
+**2. Al terminar una descarga, la canción no pasaba a «On your server».** Ahora,
+cuando una descarga termina, la lista que estás viendo (búsqueda, álbum, artista
+o género) se recarga sola, y la canción pasa a «On your server» y se puede
+reproducir. Si descargas varias seguidas, se agrupan en una sola recarga.
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 1 | Busca «Thunderstruck» ⇒ chip Albums ⇒ *The Razors Edge* | *Thunderstruck* sale como tuya y se reproduce |
+| 2 | Lo mismo desde la página de AC/DC ⇒ *The Razors Edge* | igual |
+| 3 | Download de una canción desde la búsqueda y espera | al terminar pasa sola a «On your server» y se reproduce, sin refrescar |
+| 4 | Lo mismo desde la página de un álbum que no tengas | igual |
+
+Ya puedes volver a descargar desde álbumes y artistas.
+
+**Medido por mí sobre el último commit:** servidor 1618 verdes, integración 808,
+cliente 1158; revisión y auditoría en PASS sobre todo lo nuevo, con restos
+menores en `docs/improvements.md` §22 (9-11). Docker reconstruido; la app de
+Windows está abierta con la build nueva y el APK instalado limpio en el
+emulador, en la pantalla de inicio.
+
+**Conocido:** si el proveedor está limitado justo cuando termina una descarga,
+la recarga se descarta y la canción pasa a «On your server» en la siguiente
+búsqueda o al reabrir la página.
