@@ -19,7 +19,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
-import '../../state/external_download_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
@@ -73,10 +72,7 @@ class DesktopDetailView extends ConsumerWidget {
   /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
   /// por [handleTrackAction]. Sin toque ni menú contextual.
   Widget _externalRow(WidgetRef ref, int index, TrackListItem item) {
-    final TrackListItem shown = externalItemWithDownloadState(
-      item,
-      ref.watch(externalDownloadControllerProvider),
-    );
+    final TrackListItem shown = watchExternalItem(ref, item);
     return TrackTableRow(
       index: index + 1,
       item: shown,

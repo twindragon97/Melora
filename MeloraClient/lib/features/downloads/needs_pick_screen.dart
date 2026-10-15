@@ -130,6 +130,8 @@ String needsPickMessageFor(NeedsPickState estado) {
       'transient_failure' => AppStrings.needsPickTryAgain,
       'insufficient_metadata' => AppStrings.needsPickNotEnoughInfo,
       'expired' => AppStrings.needsPickExpired,
+      'dismissed' => AppStrings.needsPickAlreadyDismissed,
+      'resolved_manual' => AppStrings.needsPickAlreadyChosen,
       // Una elección recién hecha no trae `serverState`, y tampoco lo necesita:
       // el toast de la elección ya dijo lo que pasó.
       _ => AppStrings.needsPickResolvedOnItsOwn,

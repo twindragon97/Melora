@@ -270,10 +270,23 @@ class NeedsPickController extends Notifier<NeedsPickState> {
             return false;
           }
           // Sigue pendiente, con una fila menos: se recarga para no ofrecer la
-          // versión ocupada, y el error se conserva para decir por qué.
+          // versión ocupada, y el error se conserva para decir por qué. La
+          // versión ocupada sale de la lista local antes de recargar, para que
+          // siga fuera aunque la recarga falle: el motivo que el usuario ve es
+          // el del 409, no el de la recarga.
+          final List<MatchCandidateResponse> withoutTaken = <MatchCandidateResponse>[
+            for (final MatchCandidateResponse candidate in state.candidates)
+              if (candidate.videoId != videoId) candidate,
+          ];
           await _loadDossier(baseUrl, resolutionId, state.trackId ?? '');
           if (state.status == NeedsPickStatus.needsChoice) {
             state = state.copyWith(error: code);
+          } else if (state.status == NeedsPickStatus.failed) {
+            state = state.copyWith(
+              status: NeedsPickStatus.needsChoice,
+              candidates: withoutTaken,
+              error: code,
+            );
           }
           return false;
         }

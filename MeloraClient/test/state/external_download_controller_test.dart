@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
@@ -95,7 +96,7 @@ void main() {
 
   test('un éxito deja la fila en cola y avisa', () async {
     final FakeExternalDownloadRepository repository =
-        FakeExternalDownloadRepository(createdExternalDownload);
+        FakeExternalDownloadRepository(acceptedExternalDownload);
     final ProviderContainer container = _container(repository);
 
     await container
@@ -110,14 +111,14 @@ void main() {
     );
     expect(
       container.read(toastControllerProvider).message,
-      AppStrings.downloadRequestedFor('Song'),
+      AppStrings.downloadStartedFor('Song'),
     );
   });
 
   test('un segundo toque en vuelo no hace otra petición', () async {
     final Completer<void> gate = Completer<void>();
     final FakeExternalDownloadRepository repository =
-        FakeExternalDownloadRepository(createdExternalDownload, gate: gate);
+        FakeExternalDownloadRepository(acceptedExternalDownload, gate: gate);
     final ProviderContainer container = _container(repository);
     final ExternalDownloadController controller = container.read(
       externalDownloadControllerProvider.notifier,
@@ -137,5 +138,47 @@ void main() {
     expect(second, isFalse);
     expect(third, isFalse, reason: 'ya está pedida');
     expect(repository.videoIds, <String>['vid-1']);
+  });
+
+  test('accepted no dice si se creó o se unió; los otros dos resultados '
+      'conservan su mensaje', () async {
+    Future<String?> messageFor(DownloadResult result) async {
+      final ProviderContainer container = _container(
+        FakeExternalDownloadRepository(
+          ExternalDownloadSuccess(
+            RequestDownloadResponse(
+              result: result,
+              download: const DownloadInfoResponse(
+                jobId: 'j',
+                trackId: 't',
+                state: 'queued',
+                bytesDone: null,
+                bytesTotal: null,
+                percent: null,
+                speedBps: null,
+                etaS: null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await container
+          .read(externalDownloadControllerProvider.notifier)
+          .request(videoId: 'vid-1', title: 'Song');
+      return container.read(toastControllerProvider).message;
+    }
+
+    expect(
+      await messageFor(DownloadResult.accepted),
+      AppStrings.downloadStartedFor('Song'),
+    );
+    expect(
+      await messageFor(DownloadResult.alreadyInPool),
+      AppStrings.downloadAlreadyOnServer('Song'),
+    );
+    expect(
+      await messageFor(DownloadResult.previousFailureSkipped),
+      AppStrings.downloadPreviousFailureSkipped('Song'),
+    );
   });
 }

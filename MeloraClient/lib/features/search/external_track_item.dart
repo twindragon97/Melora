@@ -12,7 +12,9 @@ import '../../data/api/search_responses.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../domain/user.dart' show Permission;
 import '../../state/external_download_controller.dart';
+import '../../state/session_controller.dart';
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
   final int? durationMs = row.durationMs;
@@ -46,12 +48,17 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
 /// ya se pidió. Sin respuesta previa, la fila sigue siendo la del buscador.
 TrackListItem externalItemWithDownloadState(
   TrackListItem item,
-  ExternalDownloadState downloads,
-) {
+  ExternalDownloadState downloads, {
+  required Set<Permission> permissions,
+}) {
   final Availability? availability =
       downloads.availabilityByVideoId[item.track.id];
   if (availability == null) {
-    return item;
+    // Igual que el catálogo (`trackActionsFor`): sin `downloads.request` la
+    // fila no ofrece Download.
+    return permissions.contains(Permission.downloadsRequest)
+        ? item
+        : item.copyWith(availableActions: const <TrackAction>[]);
   }
   return item.copyWith(
     availability: availability,
@@ -65,4 +72,14 @@ Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
   return ref
       .read(externalDownloadControllerProvider.notifier)
       .request(videoId: item.track.id, title: item.track.title);
+}
+
+/// [externalItemWithDownloadState] con lo que la pantalla escucha: lo pedido
+/// en esta sesión y los permisos de quien mira.
+TrackListItem watchExternalItem(WidgetRef ref, TrackListItem item) {
+  return externalItemWithDownloadState(
+    item,
+    ref.watch(externalDownloadControllerProvider),
+    permissions: ref.watch(sessionControllerProvider).permissions,
+  );
 }

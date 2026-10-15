@@ -693,6 +693,16 @@ abstract final class AppStrings {
     _ => "Rejected by Melora's filters",
   };
 
+  /// `dismissed`: se descartaron las versiones propuestas; no hay nada que
+  /// elegir y tampoco se identificó sola.
+  static const String needsPickAlreadyDismissed =
+      'The suggested versions were dismissed.';
+
+  /// `resolved_manual`: ya se eligió una versión (desde otro dispositivo, por
+  /// ejemplo).
+  static const String needsPickAlreadyChosen =
+      'A version has already been chosen for this track.';
+
   /// Se identifico sola: no hay nada que elegir, y decirlo es mejor que abrir
   /// una hoja vacia.
   static const String needsPickResolvedOnItsOwn =
@@ -1211,6 +1221,10 @@ abstract final class AppStrings {
   /// porque significan cosas distintas y decir "Requested" en las cuatro
   /// sería la misma mentira otra vez.
   static String downloadRequestedFor(String title) => 'Requested · $title';
+
+  /// Download externo (auditoría H1): no dice si se creó o se unió.
+  static String downloadStartedFor(String title) =>
+      'Download started · $title';
 
   /// `already_in_pool`: no hubo ninguna solicitud, la pista ya estaba.
   static String downloadAlreadyOnServer(String title) =>

@@ -21,6 +21,7 @@ class _FakeMatchingRepository implements MatchingRepository {
   _FakeMatchingRepository({
     required this.requestResult,
     this.readResult,
+    this.readSequence = const <ResolutionReadResult>[],
     this.chooseResult = const ChoiceSuccess(
       ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
     ),
@@ -28,6 +29,10 @@ class _FakeMatchingRepository implements MatchingRepository {
 
   final ResolutionRequestResult requestResult;
   final ResolutionReadResult? readResult;
+
+  /// Si no está vacía, cada lectura devuelve la siguiente (la última se
+  /// repite); permite que la recarga tras un 409 falle.
+  final List<ResolutionReadResult> readSequence;
   final ChoiceResult chooseResult;
 
   int requests = 0;
@@ -49,6 +54,9 @@ class _FakeMatchingRepository implements MatchingRepository {
     required String resolutionId,
   }) async {
     reads++;
+    if (readSequence.isNotEmpty) {
+      return readSequence[(reads - 1).clamp(0, readSequence.length - 1)];
+    }
     return readResult ??
         const ResolutionReadFailure(MatchingErrorCode.invalidResponse);
   }
@@ -577,5 +585,69 @@ void main() {
       AppStrings.needsPickDegradation('algo_que_no_existe'),
       'Melora is not fully sure about this one',
     );
+  });
+
+  test('B3: dismissed y resolved_manual tienen su propio mensaje', () {
+    String messageFor(String serverState) => needsPickMessageFor(
+      const NeedsPickState.initial().copyWith(
+        status: NeedsPickStatus.settled,
+        serverState: serverState,
+      ),
+    );
+
+    expect(messageFor('dismissed'), AppStrings.needsPickAlreadyDismissed);
+    expect(messageFor('resolved_manual'), AppStrings.needsPickAlreadyChosen);
+    expect(messageFor('resolved_auto'), AppStrings.needsPickResolvedOnItsOwn);
+    expect(<String>{
+      AppStrings.needsPickAlreadyDismissed,
+      AppStrings.needsPickAlreadyChosen,
+      AppStrings.needsPickResolvedOnItsOwn,
+    }, hasLength(3));
+  });
+
+  test('B4: si la recarga tras el 409 falla se conserva el error del 409 y la '
+      'versión ocupada sale de la lista', () async {
+    final ResolutionReadSuccess dossier = ResolutionReadSuccess(
+      ResolutionResponse(
+        id: 'r1',
+        trackId: 't1',
+        state: 'needs_choice',
+        targetTitle: 'Halcyon Drift',
+        candidates: <MatchCandidateResponse>[
+          _candidate(),
+          _candidate(videoId: 'bbbbbbbbbbb'),
+        ],
+        discarded: const <MatchCandidateResponse>[],
+      ),
+    );
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readSequence: <ResolutionReadResult>[
+        dossier,
+        const ResolutionReadFailure(MatchingErrorCode.network),
+      ],
+      chooseResult: const ChoiceFailure(
+        MatchingErrorCode.versionTakenByOtherTrack,
+        state: 'needs_choice',
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final bool aceptado = await container
+        .read(needsPickControllerProvider.notifier)
+        .choose('aaaaaaaaaaa');
+
+    expect(aceptado, isFalse);
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.needsChoice);
+    expect(estado.error, MatchingErrorCode.versionTakenByOtherTrack);
+    expect(estado.candidates.map((c) => c.videoId), <String>['bbbbbbbbbbb']);
   });
 }

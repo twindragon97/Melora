@@ -33,7 +33,6 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
-import '../../state/external_download_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
@@ -226,10 +225,7 @@ class DetailScaffold extends ConsumerWidget {
   /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
   /// por [handleTrackAction]. Sin toque ni menú: no hay pista que reproducir.
   Widget _externalRow(WidgetRef ref, TrackListItem item) {
-    final TrackListItem shown = externalItemWithDownloadState(
-      item,
-      ref.watch(externalDownloadControllerProvider),
-    );
+    final TrackListItem shown = watchExternalItem(ref, item);
     return TrackRow(
       item: shown,
       isNowPlaying: false,
@@ -952,6 +948,7 @@ String _downloadResultMessageFor(
 ) => switch (response.result) {
   DownloadResult.created => AppStrings.downloadRequestedFor(title),
   DownloadResult.joined => AppStrings.downloadAlreadyInProgress,
+  DownloadResult.accepted => AppStrings.downloadStartedFor(title),
   DownloadResult.alreadyInPool => AppStrings.downloadAlreadyOnServer(title),
   DownloadResult.previousFailureSkipped =>
     AppStrings.downloadPreviousFailureSkipped(title),

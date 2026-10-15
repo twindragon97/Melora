@@ -145,30 +145,33 @@ void main() {
     );
   });
 
-  test('el éxito trae el cuerpo de /me/downloads y llama a su ruta', () async {
-    final r = _repo(201, <String, dynamic>{
-      'result': 'created',
-      'download': <String, dynamic>{
-        'job_id': 'j',
-        'track_id': 't',
-        'state': 'queued',
-      },
-    });
-    final ExternalDownloadResult result = await r.repository.requestDownload(
-      baseUrl: 'http://x/',
-      videoId: 'abcdefghijk',
-    );
-    expect(
-      (result as ExternalDownloadSuccess).response.result,
-      DownloadResult.created,
-    );
-    expect(r.adapter.lastRequest!.method, 'POST');
-    expect(
-      r.adapter.lastRequest!.uri.toString(),
-      'http://x/api/v1/me/downloads/search-result',
-    );
-    expect(r.adapter.lastRequest!.data, <String, dynamic>{
-      'video_id': 'abcdefghijk',
-    });
-  });
+  test(
+    '202 accepted: trae el cuerpo de /me/downloads y llama a su ruta',
+    () async {
+      final r = _repo(202, <String, dynamic>{
+        'result': 'accepted',
+        'download': <String, dynamic>{
+          'job_id': 'j',
+          'track_id': 't',
+          'state': 'queued',
+        },
+      });
+      final ExternalDownloadResult result = await r.repository.requestDownload(
+        baseUrl: 'http://x/',
+        videoId: 'abcdefghijk',
+      );
+      expect(
+        (result as ExternalDownloadSuccess).response.result,
+        DownloadResult.accepted,
+      );
+      expect(r.adapter.lastRequest!.method, 'POST');
+      expect(
+        r.adapter.lastRequest!.uri.toString(),
+        'http://x/api/v1/me/downloads/search-result',
+      );
+      expect(r.adapter.lastRequest!.data, <String, dynamic>{
+        'video_id': 'abcdefghijk',
+      });
+    },
+  );
 }

@@ -15,11 +15,13 @@ import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/external_track_item.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 import 'package:melora_client/ui/track_table_row.dart';
 
@@ -42,6 +44,15 @@ Finder _inRow(String title, Finder matching) => find.descendant(
   matching: matching,
 );
 
+/// Sesión con el permiso de descargar: sin él la fila externa no ofrece
+/// Download (B2).
+class _CanDownloadSession extends SessionController {
+  @override
+  SessionState build() => const SessionState.initial().copyWith(
+    permissions: const <Permission>{Permission.downloadsRequest},
+  );
+}
+
 class _AlreadyRequested extends ExternalDownloadController {
   @override
   ExternalDownloadState build() => const ExternalDownloadState(
@@ -58,6 +69,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          sessionControllerProvider.overrideWith(_CanDownloadSession.new),
           searchControllerProvider.overrideWith(
             () => StubSearchController(
               loadedSearchState(searchResponseFixture()),
@@ -114,6 +126,7 @@ void main() {
       ProviderScope(
         overrides: [
           platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+          sessionControllerProvider.overrideWith(_CanDownloadSession.new),
           externalAlbumPageProvider.overrideWith(
             (ref, String browseId) async => ExternalPageSuccess(page),
           ),
@@ -242,5 +255,28 @@ void main() {
     expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
     await pump(showLikeHeart: false);
     expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
+  });
+
+  test('B2: sin downloads.request la fila externa no ofrece Download; con el '
+      'permiso, sí', () {
+    final TrackListItem item = externalTrackListItem(_row());
+    const ExternalDownloadState none = ExternalDownloadState();
+
+    expect(
+      externalItemWithDownloadState(
+        item,
+        none,
+        permissions: const <Permission>{},
+      ).availableActions,
+      isEmpty,
+    );
+    expect(
+      externalItemWithDownloadState(
+        item,
+        none,
+        permissions: const <Permission>{Permission.downloadsRequest},
+      ).availableActions,
+      contains(TrackAction.download),
+    );
   });
 }

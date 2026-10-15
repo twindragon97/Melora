@@ -48,7 +48,7 @@ Availability availabilityFromJobState(String state) => switch (state) {
   _ => Availability.matching,
 };
 
-/// Las cuatro formas en que puede terminar pedir una descarga. Cerrado a
+/// Las cinco formas en que puede terminar pedir una descarga. Cerrado a
 /// propósito: un valor que este cliente no reconoce no tiene un significado
 /// seguro al que caer -- a diferencia de [MatchBand](`matching_responses.dart`),
 /// aquí no hay un lado conservador, así que un `result` desconocido se trata
@@ -64,6 +64,11 @@ enum DownloadResult {
   /// Se creó una solicitud de descarga nueva.
   created,
 
+  /// `POST /me/downloads/search-result` (auditoría H1): el servidor acepta la
+  /// petición sin decir si creó el job o se unió al de otro usuario, porque
+  /// esa diferencia delataba la actividad ajena.
+  accepted,
+
   /// A este usuario ya le había fallado antes, y la política es no
   /// reintentarla sola: hace falta un "Try again" explícito que este
   /// milestone no cablea todavía.
@@ -73,6 +78,7 @@ enum DownloadResult {
     'already_in_pool' => DownloadResult.alreadyInPool,
     'joined' => DownloadResult.joined,
     'created' => DownloadResult.created,
+    'accepted' => DownloadResult.accepted,
     'previous_failure_skipped' => DownloadResult.previousFailureSkipped,
     _ => throw FormatException('RequestDownloadResponse: result desconocido ($value)'),
   };

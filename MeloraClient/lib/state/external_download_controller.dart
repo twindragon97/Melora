@@ -101,8 +101,11 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
 
 String _successMessage(RequestDownloadResponse response, String title) =>
     switch (response.result) {
-      DownloadResult.created => AppStrings.downloadRequestedFor(title),
-      DownloadResult.joined => AppStrings.downloadAlreadyInProgress,
+      // `created` y `joined` ya no los manda esta ruta (auditoría H1); si un
+      // servidor antiguo los mandara, se dice lo mismo que con `accepted`.
+      DownloadResult.accepted ||
+      DownloadResult.created ||
+      DownloadResult.joined => AppStrings.downloadStartedFor(title),
       DownloadResult.alreadyInPool => AppStrings.downloadAlreadyOnServer(title),
       DownloadResult.previousFailureSkipped =>
         AppStrings.downloadPreviousFailureSkipped(title),

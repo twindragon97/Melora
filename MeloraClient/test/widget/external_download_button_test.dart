@@ -19,6 +19,7 @@ import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
@@ -38,6 +39,7 @@ import '../support/stub_recent_searches_controller.dart';
 class _SessionWithServer extends SessionController {
   @override
   SessionState build() => const SessionState.initial().copyWith(
+    permissions: const <Permission>{Permission.downloadsRequest},
     server: const ServerInfo(
       serverName: 'Melora',
       url: 'http://melora.test',
@@ -270,7 +272,7 @@ void main() {
           final _Harness harness = await _pumpSearch(
             tester,
             shell,
-            result: createdExternalDownload,
+            result: acceptedExternalDownload,
           );
 
           expect(_download, findsOneWidget);
@@ -287,7 +289,7 @@ void main() {
           );
           expect(
             harness.toast,
-            AppStrings.downloadRequestedFor('Thunderstruck (Live) <b>x</b>'),
+            AppStrings.downloadStartedFor('Thunderstruck (Live) <b>x</b>'),
           );
           expect(_download, findsNothing, reason: 'la fila ya está en marcha');
         },
@@ -319,7 +321,7 @@ void main() {
         final _Harness harness = await _pumpSearch(
           tester,
           shell,
-          result: createdExternalDownload,
+          result: acceptedExternalDownload,
           gate: gate,
         );
 
@@ -340,7 +342,7 @@ void main() {
         final _Harness harness = await _pumpAlbum(
           tester,
           shell,
-          result: createdExternalDownload,
+          result: acceptedExternalDownload,
         );
 
         await tester.tap(_download);
@@ -352,7 +354,7 @@ void main() {
         expect(harness.catalogPath.calls, 0);
         expect(
           harness.toast,
-          AppStrings.downloadRequestedFor('Only On Provider'),
+          AppStrings.downloadStartedFor('Only On Provider'),
         );
       });
 

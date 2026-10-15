@@ -26,7 +26,6 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
-import '../../state/external_download_controller.dart';
 import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
 import '../../state/search_query_controller.dart';
@@ -595,9 +594,9 @@ class _ExternalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = externalItemWithDownloadState(
+    final TrackListItem item = watchExternalItem(
+      ref,
       externalTrackListItem(row),
-      ref.watch(externalDownloadControllerProvider),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),

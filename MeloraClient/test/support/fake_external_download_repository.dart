@@ -25,9 +25,9 @@ class FakeExternalDownloadRepository implements ExternalDownloadRepository {
   }
 }
 
-const ExternalDownloadResult createdExternalDownload = ExternalDownloadSuccess(
+const ExternalDownloadResult acceptedExternalDownload = ExternalDownloadSuccess(
   RequestDownloadResponse(
-    result: DownloadResult.created,
+    result: DownloadResult.accepted,
     download: DownloadInfoResponse(
       jobId: 'job-1',
       trackId: 'track-1',

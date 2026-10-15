@@ -1200,7 +1200,7 @@ void main() {
         c = _containerWith(
           _authRequiredHandler,
           externalDownloadRepository: FakeExternalDownloadRepository(
-            createdExternalDownload,
+            acceptedExternalDownload,
             gate: gate,
           ),
         );
