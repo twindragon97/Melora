@@ -113,6 +113,10 @@ _RATE_LIMIT_PHRASE = re.compile(
 #: lo único que M11 le pasa a `get_album` (sale de `search_albums`), así que
 #: exigir el prefijo no rompe al resolvedor.
 _ALBUM_BROWSE_ID_PATTERN = re.compile(r"^MPREb_[A-Za-z0-9_-]{1,32}$")
+_AUDIO_PLAYLIST_ID_PATTERN = re.compile(r"^OLAK5uy_[A-Za-z0-9_-]{20,64}$", re.ASCII)
+# Margen sobre el número de pistas esperado: la lista puede traer alguna fila
+# de más y nunca se pide sin tope (`limit=None` recorre la lista entera).
+_AUDIO_PLAYLIST_LIMIT_MARGIN = 5
 
 #: El identificador de artista: `UC` más 22 caracteres. Medido con ytmusicapi
 #: 1.12.3 sobre 14 filas de «AC/DC» (todas de 24 caracteres, alguna con `_` o `-`
@@ -363,6 +367,38 @@ class YouTubeMusicCatalogProvider:
                 artists=album_artists,
                 year=_year(raw.get("year")),
                 tracks=tracks,
+                audio_playlist_id=_audio_playlist_id(raw.get("audioPlaylistId")),
+            )
+
+    async def get_album_audio_tracks(
+        self,
+        playlist_id: str,
+        *,
+        expected_count: int,
+        fallback_artists: tuple[ArtistRef, ...],
+    ) -> tuple[CandidateTrack, ...]:
+        """Las grabaciones de audio de un álbum, en orden (ADR-0021 §1).
+
+        `playlist_id` es el `audioPlaylistId` de `get_album`; se valida antes de
+        llamar (sin E/S si no casa), igual que el `browse_id`.
+        """
+        _require_browse_id(playlist_id, _AUDIO_PLAYLIST_ID_PATTERN)
+        raw = await self._call(
+            lambda: self._client.get_playlist(
+                playlist_id, limit=expected_count + _AUDIO_PLAYLIST_LIMIT_MARGIN
+            ),
+            what="get_album_audio_tracks",
+        )
+        with _translation_errors_contained("get_album_audio_tracks"):
+            if not isinstance(raw, dict):
+                raise UpstreamChanged(
+                    f"get_playlist devolvió {type(raw).__name__} en vez de un objeto."
+                )
+            return tuple(
+                candidate
+                for row in _rows(raw.get("tracks"), what="get_playlist.tracks")
+                if (candidate := _track_from_row(row, fallback_artists=fallback_artists))
+                is not None
             )
 
     async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
@@ -620,6 +656,13 @@ def _track_from_row(
         video_type=_text(row.get("videoType")),
         track_number=_optional_int(row.get("trackNumber")),
     )
+
+
+def _audio_playlist_id(value: Any) -> str | None:
+    """El `audioPlaylistId` si tiene la forma esperada; si no, `None` (no es un error)."""
+    if isinstance(value, str) and _AUDIO_PLAYLIST_ID_PATTERN.fullmatch(value):
+        return value
+    return None
 
 
 def _dig(raw: Any, *path: str | int) -> Any:

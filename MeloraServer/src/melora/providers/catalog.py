@@ -144,6 +144,9 @@ class AlbumDetail:
     artists: tuple[ArtistRef, ...] = ()
     year: int | None = None
     tracks: tuple[CandidateTrack, ...] = field(default=())
+    # Lista "OLAK5uy_..." con las grabaciones de audio (ATV) del álbum
+    # (ADR-0021 §1). `None` si el proveedor no la da o no tiene la forma.
+    audio_playlist_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
