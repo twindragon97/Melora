@@ -48,8 +48,20 @@ que no tiene `DELETE` sobre `track_recording`). Por cada `video_id` repetido:
    exactamente `DELETE 1`, `COMMIT;`; con cualquier otro resultado, `ROLLBACK;`.
 
    La perdedora vuelve a `metadata_only` (sin grabación confirmada). Antes de
-   rearrancar el worker, revisar y cancelar los `acquisition_job` pendientes de
-   la pista perdedora: chocarían con el índice único.
+   rearrancar el worker (con `api` y `worker` todavía parados), cancelar los
+   `acquisition_job` vivos de la pista perdedora, porque chocarían con el
+   índice único. Nunca `DELETE`: se pasan a `cancelled`, que existe en
+   `ck_acquisition_job_state`, y el job queda como histórico::
+
+       BEGIN;
+       UPDATE acquisition_job
+       SET state = 'cancelled', phase = NULL, locked_by = NULL,
+           lease_expires_at = NULL, terminal_at = now()
+       WHERE track_id = :'loser_track_id'
+         AND state NOT IN ('available', 'failed', 'cancelled');
+
+   Revisar el recuento que devuelve (`UPDATE n`): es el número de jobs vivos que
+   se esperaba ver. Si es el esperado, `COMMIT;`; si no, `ROLLBACK;`.
 4. Repetir el paso 3 **por cada** fila que no sea la ganadora de ese `video_id`
    (puede haber más de dos).
 5. Dejar constancia de qué `recording_id` se borró y por qué (el `video_id`, la

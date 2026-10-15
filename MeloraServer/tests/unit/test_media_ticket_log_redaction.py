@@ -166,3 +166,10 @@ def test_un_identificador_con_barra_codificada_se_tapa_entero() -> None:
         assert "secreto" not in redact_external_page_path(path)
         assert redact_external_page_path(path) == f"/api/v1/external/{kind}/<redactado>"
         assert "secreto" not in _redacted_message(path)
+
+
+def test_un_salto_de_linea_decodificado_no_deja_el_identificador_en_claro() -> None:
+    # En el manejador de excepciones `request.url.path` ya viene decodificado (`%0A`).
+    for kind in ("albums", "artists"):
+        path = f"/api/v1/external/{kind}/MPREb_a\nsecreto"
+        assert redact_external_page_path(path) == f"/api/v1/external/{kind}/<redactado>"
