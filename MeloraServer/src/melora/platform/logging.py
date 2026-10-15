@@ -9,6 +9,7 @@ contraseña.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -30,6 +31,10 @@ def configure_logging(level: str = "INFO") -> None:
 
 
 _REDACTED = "<redactado>"
+
+# El identificador del álbum o artista externo viaja en la ruta: abrirlo es
+# actividad personal, igual que `q`. `/genres/{genre}` no se toca (categorías públicas).
+_EXTERNAL_PAGE_PATH = re.compile(r"^(/api/v1/external/(?:albums|artists)/)[^/]+")
 
 
 class MediaTicketRedactionFilter(logging.Filter):
@@ -55,6 +60,9 @@ class MediaTicketRedactionFilter(logging.Filter):
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
             path, separator, _query = args[2].partition("?")
+            path = _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
             if separator:
-                record.args = (*args[:2], f"{path}?{_REDACTED}", *args[3:])
+                path = f"{path}?{_REDACTED}"
+            if path != args[2]:
+                record.args = (*args[:2], path, *args[3:])
         return True

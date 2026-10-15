@@ -467,12 +467,14 @@ async def test_0022_la_aplicacion_inserta_pero_no_actualiza_ni_borra_catalogo(
         await downgrade_to("0021_match_discard_taken")
         for table in _GRANT_TABLES:
             await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
-        await _assert_permission_denied(
-            test_db_env,
+        for insert_sql in (
             "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
             "VALUES (:a, 'n', 'n', 1, now())",
-            {"a": uuid.uuid4()},
-        )
+            "INSERT INTO track (id) VALUES (:a)",
+            "INSERT INTO track_artist (track_id, artist_id, role, position) "
+            "VALUES (:a, :a, 'primary', 0)",
+        ):
+            await _assert_permission_denied(test_db_env, insert_sql, {"a": uuid.uuid4()})
     finally:
         await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()

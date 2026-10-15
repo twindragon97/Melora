@@ -101,6 +101,27 @@ def test_varias_claves_y_parametros_ajenos_quedan_tapados() -> None:
     assert "/x?<redactado> HTTP" in message
 
 
+def test_el_identificador_de_una_pagina_externa_se_tapa_con_y_sin_query() -> None:
+    for kind in ("albums", "artists"):
+        prefix = f"/api/v1/external/{kind}/"
+        assert _redacted_message(f"{prefix}MPREb_secreto") == (
+            f'127.0.0.1:5000 - "GET {prefix}<redactado> HTTP/1.1" 200'
+        )
+        with_query = _redacted_message(f"{prefix}UCsecreto?x=privado")
+        assert "secreto" not in with_query
+        assert "privado" not in with_query
+        assert f"{prefix}<redactado>?<redactado> HTTP" in with_query
+
+
+def test_rutas_parecidas_no_se_tocan() -> None:
+    for path in (
+        "/api/v1/genres/rock",
+        "/api/v1/albums/3f2b8c1e-0000-4000-8000-000000000000",
+        "/api/v1/external/albums",
+    ):
+        assert _redacted_message(path) == f'127.0.0.1:5000 - "GET {path} HTTP/1.1" 200'
+
+
 def test_una_ruta_sin_query_no_cambia() -> None:
     message = _redacted_message("/api/v1/server")
 
