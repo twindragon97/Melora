@@ -99,6 +99,21 @@ void main() {
     );
   });
 
+  test('409 version_taken_by_other_track llega con su código y su estado', () async {
+    final ChoiceResult result = await _repo(409, <String, dynamic>{
+      'code': 'version_taken_by_other_track',
+      'state': 'expired',
+    }).choose(
+      baseUrl: 'http://melora.test',
+      resolutionId: 'r1',
+      videoId: 'aaaaaaaaaaa',
+    );
+    final ChoiceFailure failure = result as ChoiceFailure;
+    expect(failure.code, MatchingErrorCode.versionTakenByOtherTrack);
+    expect(failure.code, isNot(MatchingErrorCode.network));
+    expect(failure.state, 'expired');
+  });
+
   test('422 candidate_not_offered se distingue', () async {
     expect(
       await _codeOfChoice(422, <String, dynamic>{'code': 'candidate_not_offered'}),

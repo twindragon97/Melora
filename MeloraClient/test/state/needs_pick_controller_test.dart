@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
+import 'package:melora_client/features/downloads/needs_pick_screen.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -278,6 +279,73 @@ void main() {
     final NeedsPickState estado = container.read(needsPickControllerProvider);
     expect(estado.status, NeedsPickStatus.settled);
     expect(estado.error, MatchingErrorCode.notPending);
+  });
+
+  test('409 version_taken con expired pasa a settled con ese estado', () async {
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[_candidate()],
+          discarded: const <MatchCandidateResponse>[],
+        ),
+      ),
+      chooseResult: const ChoiceFailure(
+        MatchingErrorCode.versionTakenByOtherTrack,
+        state: 'expired',
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+    final bool aceptado = await container
+        .read(needsPickControllerProvider.notifier)
+        .choose('aaaaaaaaaaa');
+
+    expect(aceptado, isFalse);
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.settled);
+    expect(estado.serverState, 'expired');
+    expect(needsPickMessageFor(estado), AppStrings.needsPickExpired);
+  });
+
+  test('un expediente needs_choice sin elegibles al leerse es expired', () async {
+    final _FakeMatchingRepository repo = _FakeMatchingRepository(
+      requestResult: const ResolutionRequestSuccess(
+        ResolutionRequestResponse(
+          id: 'r1',
+          state: 'needs_choice',
+          needsYourPick: true,
+        ),
+      ),
+      readResult: const ResolutionReadSuccess(
+        ResolutionResponse(
+          id: 'r1',
+          trackId: 't1',
+          state: 'needs_choice',
+          targetTitle: 'Halcyon Drift',
+          candidates: <MatchCandidateResponse>[],
+          discarded: <MatchCandidateResponse>[],
+        ),
+      ),
+    );
+    final ProviderContainer container = _container(repo);
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+
+    final NeedsPickState estado = container.read(needsPickControllerProvider);
+    expect(estado.status, NeedsPickStatus.settled);
+    expect(estado.serverState, 'expired');
   });
 
   test('un fallo de red sí deja la hoja para reintentar', () async {

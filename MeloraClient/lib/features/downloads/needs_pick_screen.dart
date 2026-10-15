@@ -129,6 +129,7 @@ String needsPickMessageFor(NeedsPickState estado) {
       'no_candidates' => AppStrings.needsPickNothingFound,
       'transient_failure' => AppStrings.needsPickTryAgain,
       'insufficient_metadata' => AppStrings.needsPickNotEnoughInfo,
+      'expired' => AppStrings.needsPickExpired,
       // Una elección recién hecha no trae `serverState`, y tampoco lo necesita:
       // el toast de la elección ya dijo lo que pasó.
       _ => AppStrings.needsPickResolvedOnItsOwn,
@@ -136,6 +137,8 @@ String needsPickMessageFor(NeedsPickState estado) {
   }
   return switch (estado.error) {
     MatchingErrorCode.forbidden => AppStrings.needsPickNotAllowed,
+    MatchingErrorCode.versionTakenByOtherTrack =>
+      AppStrings.needsPickVersionTaken,
     MatchingErrorCode.notFound => AppStrings.needsPickNoCandidates,
     MatchingErrorCode.unavailable ||
     MatchingErrorCode.network => AppStrings.needsPickServerUnreachable,
@@ -282,6 +285,10 @@ Future<void> _choose(
     ref
         .read(toastControllerProvider.notifier)
         .show(needsPickMessageFor(estado));
+    // Un expediente caducado no tiene nada más que elegir: la hoja se cierra.
+    if (estado.status == NeedsPickStatus.settled) {
+      onDone();
+    }
     return;
   }
 

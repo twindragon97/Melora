@@ -30,6 +30,10 @@ enum MatchingErrorCode {
   /// `409 not_pending`: alguien ya eligió. Otro dispositivo, u otra pestaña.
   notPending,
 
+  /// `409 version_taken_by_other_track`: esa versión ya es de otra pista del
+  /// servidor (ADR-0020 §4.1.6). El cuerpo trae el estado real del expediente.
+  versionTakenByOtherTrack,
+
   /// `422 candidate_not_offered`: ese vídeo no es uno de los candidatos.
   candidateNotOffered,
 
@@ -86,9 +90,13 @@ class ChoiceSuccess extends ChoiceResult {
 }
 
 class ChoiceFailure extends ChoiceResult {
-  const ChoiceFailure(this.code);
+  const ChoiceFailure(this.code, {this.state});
 
   final MatchingErrorCode code;
+
+  /// Estado real del expediente, si el error lo trae (`needs_choice` o
+  /// `expired` en `version_taken_by_other_track`).
+  final String? state;
 }
 
 abstract class MatchingRepository {
@@ -135,11 +143,11 @@ class DioMatchingRepository implements MatchingRepository {
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
-        return const ResolutionRequestFailure(MatchingErrorCode.invalidResponse);
+        return const ResolutionRequestFailure(
+          MatchingErrorCode.invalidResponse,
+        );
       }
-      return ResolutionRequestSuccess(
-        ResolutionRequestResponse.fromJson(body),
-      );
+      return ResolutionRequestSuccess(ResolutionRequestResponse.fromJson(body));
     } on DioException catch (exception) {
       return ResolutionRequestFailure(_translate(exception));
     } catch (_) {
@@ -188,7 +196,13 @@ class DioMatchingRepository implements MatchingRepository {
       }
       return ChoiceSuccess(ChoiceResponse.fromJson(body));
     } on DioException catch (exception) {
-      return ChoiceFailure(_translate(exception));
+      final Object? serverState = _asJsonMap(
+        exception.response?.data,
+      )?['state'];
+      return ChoiceFailure(
+        _translate(exception),
+        state: serverState is String ? serverState : null,
+      );
     } catch (_) {
       return const ChoiceFailure(MatchingErrorCode.invalidResponse);
     }
@@ -216,6 +230,8 @@ class DioMatchingRepository implements MatchingRepository {
         return MatchingErrorCode.notFound;
       case 'not_pending':
         return MatchingErrorCode.notPending;
+      case 'version_taken_by_other_track':
+        return MatchingErrorCode.versionTakenByOtherTrack;
       case 'candidate_not_offered':
         return MatchingErrorCode.candidateNotOffered;
       case 'unavailable':

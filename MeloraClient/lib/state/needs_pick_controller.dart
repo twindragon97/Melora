@@ -120,6 +120,9 @@ class NeedsPickState {
   }
 }
 
+const String _pendingState = 'needs_choice';
+const String _expiredState = 'expired';
+
 class NeedsPickController extends Notifier<NeedsPickState> {
   @override
   NeedsPickState build() => const NeedsPickState.initial();
@@ -206,6 +209,20 @@ class NeedsPickController extends Notifier<NeedsPickState> {
       case ResolutionReadFailure(:final code):
         state = state.copyWith(status: NeedsPickStatus.failed, error: code);
       case ResolutionReadSuccess(:final response):
+        // Un expediente que ya no está pendiente, o que al leerse se quedó sin
+        // elegibles, no tiene nada que elegir: se cierra con su estado real en
+        // vez de abrir una hoja vacía (ADR-0020 §4.1.6 punto 4).
+        if (response.state != _pendingState || response.candidates.isEmpty) {
+          state = state.copyWith(
+            status: NeedsPickStatus.settled,
+            resolutionId: response.id,
+            serverState: response.state == _pendingState
+                ? _expiredState
+                : response.state,
+            clearError: true,
+          );
+          return;
+        }
         state = state.copyWith(
           status: NeedsPickStatus.needsChoice,
           resolutionId: response.id,
@@ -233,11 +250,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
 
     final ChoiceResult result = await ref
         .read(matchingRepositoryProvider)
-        .choose(
-          baseUrl: baseUrl,
-          resolutionId: resolutionId,
-          videoId: videoId,
-        );
+        .choose(baseUrl: baseUrl, resolutionId: resolutionId, videoId: videoId);
 
     switch (result) {
       case ChoiceSuccess():
@@ -246,12 +259,26 @@ class NeedsPickController extends Notifier<NeedsPickState> {
           clearError: true,
         );
         return true;
-      case ChoiceFailure(:final code):
+      case ChoiceFailure(:final code, state: final serverState):
+        if (code == MatchingErrorCode.versionTakenByOtherTrack) {
+          if (serverState != null && serverState != _pendingState) {
+            state = state.copyWith(
+              status: NeedsPickStatus.settled,
+              serverState: serverState,
+              error: code,
+            );
+            return false;
+          }
+          // Sigue pendiente, con una fila menos: se recarga para no ofrecer la
+          // versión ocupada, y el error se conserva para decir por qué.
+          await _loadDossier(baseUrl, resolutionId, state.trackId ?? '');
+          if (state.status == NeedsPickStatus.needsChoice) {
+            state = state.copyWith(error: code);
+          }
+          return false;
+        }
         if (code == MatchingErrorCode.notPending) {
-          state = state.copyWith(
-            status: NeedsPickStatus.settled,
-            error: code,
-          );
+          state = state.copyWith(status: NeedsPickStatus.settled, error: code);
           return true;
         }
         state = state.copyWith(status: NeedsPickStatus.failed, error: code);

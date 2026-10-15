@@ -715,6 +715,16 @@ abstract final class AppStrings {
   static const String needsPickNotEnoughInfo =
       "This track doesn't have enough information to search for it.";
 
+  /// `version_taken_by_other_track`: la versión elegida ya es de otra canción.
+  static const String needsPickVersionTaken =
+      'That version already belongs to another song. Pick a different one.';
+
+  /// `expired`: el expediente caducó (todas las versiones quedaron ocupadas).
+  /// El siguiente Download abre una resolución nueva (ADR-0020 §4.1.3).
+  static const String needsPickExpired =
+      'The versions found for this track are no longer available. Tap '
+      'Download again to search anew.';
+
   static const String needsPickServerUnreachable =
       "Couldn't reach your server. Check your connection and try again.";
   static const String needsPickFailed =
