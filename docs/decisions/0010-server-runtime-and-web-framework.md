@@ -2,6 +2,7 @@
 
 - Status: **Accepted** (era `Proposed`; pasa a `Accepted` con **D-68**, que confirma la única pregunta de arquitectura que este ADR elevaba. Los residuos del §"Qué queda abierto" que siguen vivos son de implementación y operación, no de arquitectura)
 - Date: 2026-09-12
+- **Revisión 2026-10-15 (decisión del owner: yt-dlp siempre a la última estable):** §4.2 se invierte. La imagen deja de ser la versión por defecto y pasa a ser el **respaldo**; un **actualizador automático** del worker instala la última estable de yt-dlp desde PyPI al arrancar y una vez al día, con prueba de humo `--simulate`, conmutación atómica de `current`, retención de dos versiones y vuelta a la activa si algo falla. Se acepta perder la verificación por hash de lo descargado. Interruptor `MELORA_YTDLP_AUTO_UPDATE`, encendido por defecto. §4.3 punto 3 cierra su [VERIFICAR] (EJS es el paquete local `yt-dlp-ejs`, fijado con hash en la imagen junto a Deno). §3.2 añade el volumen `toolchain`. La UI de administración y la reversión con un clic quedan para M24b.
 - **Revisión 2026-09-16 (D-88 a D-94):** se añaden las **fases de arranque tras una restauración**, con validación del journal y su checkpoint, revocación total de sesiones, reconciliación, purgas idempotentes sin worker y validación de invariantes antes de abrir el socket.
 - **Revisión 2026-09-12 (decisiones del owner):** incorpora **D-68**, por la que el owner **confirma FastAPI** como framework web, junto con **Python 3.12+**, **Uvicorn** y **PostgreSQL 16+**. En consecuencia, §1.3 deja de estar redactado como recomendación pendiente de confirmar y pasa a **decisión tomada**; el punto 1 del §"Qué queda abierto" se marca resuelto conservando el rastro; y §1.4 se refuerza con el detalle práctico del confinamiento de FastAPI en `interfaces/http/` (qué puede importar el framework, qué no puede importar el dominio y cómo se verifica), más un §1.5 nuevo con la prueba de arquitectura correspondiente.
 - **Revisión 2026-09-15 (D-86, última pasada del Architecture Gate):** integra la **reconciliación de restauración** de ADR-0004 §8 en el arranque. §3.3 se reescribe: `api` separa una **fase de preparación** (migraciones → compuerta de restauración y reconciliación por digest → bootstrap del Owner) del lanzamiento de Uvicorn, y **no abre el socket** hasta que la compuerta está abierta; `worker` evalúa la compuerta en solo lectura y **no reclama jobs ni ejecuta el scheduler** mientras esté cerrada. Se definen la señalización de reconciliación pendiente, el comportamiento del healthcheck, el fallo cerrado a mitad, y la exclusión entre réplicas **sin clave nueva de advisory lock**. Ajusta §2.3 (compuerta y `k_tombstone`), §3.1 (healthcheck) y §3.2 (volumen `instance` y llavero fuera de los volúmenes). No toca la pila decidida por D-68.
@@ -241,6 +242,7 @@ volumes:
   media            -> /data/media     (audio + artwork; ADR-0004 §3)
   cache            -> /data/cache     (transcodificaciones y derivados; desechable, fuera del backup)
   instance         -> /data/instance  (Security Reconciliation Journal y marcador de restauración; ADR-0004 §8.2; nunca destino de una restauración)
+  toolchain        -> /data/toolchain (entornos de yt-dlp instalados por el actualizador, §4.2; solo worker; InstanceState sin backup)
   # /data/tmp puede ser efímero
 
 # llavero (MELORA_SECRET_KEY_FILE): fichero del anfitrión montado en api y worker,
@@ -249,6 +251,7 @@ volumes:
 
 - `api` y `worker` montan `media` y `cache`; `api` monta `media` en **solo lectura** salvo para el artwork que sirve, y el worker en lectura y escritura. La publicación de assets es del worker (ADR-0004 §3).
 - **`instance`** se monta en **lectura y escritura en `api`** (anexa al diario y borra el marcador tras reconciliar) y en **solo lectura en `worker`** (solo evalúa la compuerta). No entra en el volcado; su diario se **exporta** junto a cada backup y el volumen **nunca** se sobrescribe al restaurar (ADR-0004 §8.2). Debe ser un sistema de ficheros local con bloqueo POSIX (ADR-0004 §3).
+- **`toolchain`** (añadido en la revisión de 2026-10-15) se monta **solo en `worker`**, en lectura y escritura; `api` no lo monta, porque no lleva yt-dlp (§3.1). Es estado reconstruible: no entra en el backup y su pérdida solo significa que el worker vuelve a la versión de la imagen hasta la siguiente pasada del actualizador (§4.2). **Estado real a 2026-10-15:** el compose del repositorio todavía **no** lo monta (el worker solo monta `media`, `cache` e `instance`), así que hoy cualquier `current` escrito en `/data/toolchain` se pierde al recrear el contenedor. Montarlo es parte del cambio que implementa el actualizador.
 - La clave maestra se entrega por **fichero montado** (`MELORA_SECRET_KEY_FILE`, ADR-0006 §10), no por variable de entorno, para no exponerla en `docker inspect`. **El llavero no vive en ningún volumen de datos** y ninguna restauración lo sustituye, porque sin él la reconciliación de restauración falla cerrada (ADR-0004 §6.1, ADR-0006 §13.4).
 - Las credenciales de `melora_owner` (ADR-0004 §7.1) solo se entregan a `api`, también por fichero montado; `worker` recibe solo las de `melora_worker`.
 - El `.env` **nunca** se versiona; el repositorio lleva `.env.example` sin credenciales (D-06).
@@ -368,32 +371,53 @@ D-48 exige HTTPS fuera de red local. Melora **no implementa TLS en el proceso de
 - **Solo versiones fijas en imagen:** reproducible y auditable, pero cuando YouTube cambia algo un martes, el usuario autohospedado se queda sin descargas hasta que alguien publique una imagen nueva. Con D-02 haciendo obligatoria la descarga, eso es una avería de producto.
 - **Actualización automática en runtime:** siempre al día, pero convierte cada arranque en una instalación no reproducible desde la red, y regala al proyecto un vector de cadena de suministro dentro del proceso que ya ejecuta código de terceros.
 
-### 4.2 Decisión: fijado por defecto, con una vía de actualización rápida, controlada y auditada
+### 4.2 Decisión: la imagen fijada es el respaldo; la última estable se instala sola cada día
+
+**Revisado el 2026-10-15 (decisión del owner).** La versión anterior se titulaba *"fijado por defecto, con una vía de actualización rápida, controlada y auditada"*: la imagen era la versión por defecto, la actualización la iniciaba un administrador con una versión concreta verificada por hash, y la instalación automática existía pero apagada de fábrica. El owner la invierte con estas palabras: *«asegúrate que el paquete que usas para las descargas de youtube esté siempre en la última versión... no le definas una versión ya que lo van actualizando para arreglar errores que da youtube»*, y elige entre opciones: **el worker instala la última estable de yt-dlp desde PyPI al arrancar y una vez al día; si falla la instalación o la prueba de humo, sigue con la versión de la imagen.** Lo hace sabiendo lo que cuesta: **se pierde la verificación por hash** de lo que se descarga y **se confía en PyPI a través de TLS**. De las dos posturas de §4.1 se elige, por tanto, la segunda, acotada por las reglas de abajo; la primera queda como red de seguridad.
 
 Se distingue, y esta distinción es el núcleo de la política:
 
 | Componente | Cómo se ejecuta | Cómo se actualiza |
 |---|---|---|
-| **yt-dlp** | **Subproceso** en un entorno virtual **propio y aislado**, separado del entorno de la aplicación (R4) | **Se puede cambiar en caliente** (§4.3) |
+| **yt-dlp** | **Subproceso** en un entorno virtual **propio y aislado**, separado del entorno de la aplicación (R4) | **Se actualiza solo** a la última estable de PyPI, al arrancar el worker y cada día (punto 3); la versión de la imagen es el respaldo |
 | **ytmusicapi** | **Importado en proceso** | **Solo con la imagen.** Cambiarlo exige reinicio; va en `uv.lock` y se actualiza reconstruyendo. Su ritmo de rotura es mucho menor |
 
 Mecanismo para yt-dlp:
 
-1. La imagen incluye una versión **fijada y verificada por hash**. Es la que se usa por defecto; el sistema funciona sin red hacia PyPI.
-2. `/data/toolchain/ytdlp/<versión>/` aloja entornos alternativos. Un enlace `current` apunta al activo.
-3. **Actualización iniciada por un administrador** desde la sección de Administración (permiso `server.maintenance.run`, y por tratarse de una operación sensible, con reautenticación reciente de ADR-0006 §8):
-   - se descarga **una versión concreta y explícita**, verificando hash, **siempre con validación TLS** (D-48);
-   - se instala en un directorio nuevo, sin tocar el activo;
-   - se ejecuta una **prueba de humo**: resolver y descargar una pista pública corta y conocida, y comprobar duración, códec y bitrate reales;
-   - **solo si la prueba pasa** se conmuta `current`; si no, se descarta y se informa del error;
-   - se conserva la versión anterior para **revertir con un clic**;
-   - todo queda **auditado** (ADR-0006 §13): quién, cuándo, desde qué versión, a cuál y con qué resultado.
-4. **Comprobación de novedades, desactivada por defecto y solo informativa.** Si el administrador la activa, Melora comprueba periódicamente si hay versión nueva y **avisa**; no instala. La instalación automática existe como opción explícita, **apagada por defecto**, y siempre pasa por la prueba de humo y la reversión.
-5. **Señal proactiva:** los fallos `UpstreamChanged` de ADR-0005 ya elevan una alarma de salud de proveedor. Esa alarma **sugiere la actualización de la cadena** en Administración, conectando el síntoma con el remedio en vez de dejar al usuario adivinando.
-6. **Modo sin red (aislado):** una opción de configuración desactiva por completo la descarga de herramientas. La instancia solo se actualiza reconstruyendo la imagen. Debe ser posible operar Melora sin ninguna salida a PyPI.
-7. **Publicación de imágenes con pins refrescados a ritmo alto** (semanal, y extraordinaria ante una rotura conocida), para que quien prefiera inmutabilidad tenga una vía rápida sin usar §4.3.
+1. **La imagen incluye una versión fijada y verificada por hash** (`MeloraServer/toolchain/ytdlp-requirements.txt`, con `--require-hashes`; no va en `uv.lock`, que es del entorno de la aplicación), junto con `yt-dlp-ejs` y el runtime Deno, también fijados con hash (§4.3). **Ya no es la versión por defecto, sino el respaldo**: es la que corre si no hay un `current` válido, si el actualizador está apagado (punto 6) o si ninguna versión descargada ha pasado la prueba de humo. Con ella el sistema sigue funcionando sin ninguna salida a PyPI.
+2. `/data/toolchain/ytdlp/<versión>/` aloja los entornos descargados y `current` es un enlace simbólico al activo. `_resolve_binary_path` (`MeloraServer/src/melora/providers/youtube_music_audio.py`) lee `current/bin/yt-dlp` **en cada adquisición**, y si no existe usa `/opt/toolchain/ytdlp/bin/yt-dlp` de la imagen. Esta lectura es lo único implementado a 2026-10-15; el actualizador de los puntos siguientes está **pendiente de implementar**.
+3. **Actualizador automático.** Es una **tarea del scheduler del worker** (§2.3, clave 3 de advisory lock): su primera pasada ocurre al arrancar y después cada 24 horas. Ser tarea del scheduler le da gratis dos propiedades: **un solo instalador** aunque haya varias réplicas de worker compartiendo el volumen, y **ninguna instalación con la compuerta de restauración cerrada** (§3.3.2). Que la primera pasada sea del scheduler y no un paso de §3.3.2 evita que un PyPI lento retrase el arranque del worker. Cada pasada:
 
-`/data/toolchain` es `InstanceState` sin backup (ADR-0004 §2.1): tras restaurar, el worker usa la versión fijada en la imagen hasta que un administrador reinstale la alternativa.
+   a. **Consulta la última estable** en PyPI (API JSON del proyecto `yt-dlp`), **siempre con validación TLS** (D-48), sin `--trusted-host` ni índices alternativos, y con un timeout explícito. Si no es **estrictamente más nueva** que la activa (`current`, o la imagen si no hay `current`), termina sin hacer nada. Si la imagen es más nueva que `current` —porque se reconstruyó con un pin más reciente—, retira `current` y gana la imagen.
+
+   b. **Qué instala.** Un entorno virtual nuevo, creado con el Python de la imagen, directamente en `/data/toolchain/ytdlp/<versión>/`: un venv queda anclado a su ruta (los guiones de `bin/` llevan el intérprete con ruta absoluta), así que no se puede construir en un directorio temporal y renombrarlo después. En su lugar, **un directorio sin el marcador `.ready` se considera incompleto** y se borra en la siguiente pasada. Dentro van **`yt-dlp==<versión>` y `yt-dlp-ejs`, nada más**: con `--no-deps` (nada entra sin decidirlo; si faltara algo, la prueba de humo lo detecta), con `--only-binary :all:` (instalar no ejecuta código de construcción de nadie) y **sin extras**. El extra `default` de yt-dlp arrastraría brotli, certifi, mutagen —GPL, §3.5—, requests, urllib3 y websockets: más superficie instalada sin hash para nada que Melora use. **`yt-dlp-ejs` no va a la última, sino a la versión compatible**: la que declare en sus metadatos (`Requires-Dist`) la versión de yt-dlp recién instalada, porque los dos se publican acoplados y la última de EJS puede ir por delante de la de yt-dlp. **[VERIFICAR: que yt-dlp declare esa restricción, y si solo la declara dentro del extra `default`, leerla de ahí sin instalar el extra. Si no la declarase, se instala la última de `yt-dlp-ejs` y la puerta de compatibilidad es la prueba de humo.]** **Deno no lo toca el actualizador**: sigue fijado en la imagen. Si una yt-dlp nueva exigiera un Deno más reciente, la prueba de humo falla y la instancia sigue con la activa hasta que se publique una imagen nueva (punto 7).
+
+   c. **Prueba de humo: `--simulate`, no descarga.** Se ejecuta el binario nuevo con `--simulate --no-playlist -f bestaudio` y un `--print` del formato elegido (identificador, códec de audio y si trae URL) contra un **vídeo público conocido** ("Qué queda abierto" 3), con timeout explícito y **sin PO Token ni cookies**: la prueba no toca secretos de instancia. Pasa si: el código de salida es 0; `--version` coincide con la versión instalada; el formato elegido es solo audio y trae una URL `https://`; y no aparece ningún aviso de fallo al resolver el reto n/sig ni de runtime de JavaScript ausente **[PROPUESTA: los textos de esos avisos son de yt-dlp y pueden cambiar entre versiones; se fijan en la prueba del actualizador y se revisan]**. La URL resultante se comprueba y se descarta: está firmada y lleva la IP del servidor, así que **nunca va al log**.
+
+      **Por qué en lugar de la descarga real** que pedía la versión anterior de este punto: para construir las URL de los formatos, yt-dlp ya tiene que resolver el reto n/sig, es decir, **ejercita el runtime de JavaScript y EJS**, que es justo lo que una versión nueva rompe o arregla. Y lo hace sin bajar bytes, sin ffmpeg y sin una petición diaria de medios desde la misma IP, que es lo que con el tiempo acaba en `403` o en bloqueos. Lo que se pierde: no se comprueban duración, códec ni bitrate de un fichero real, ni los fallos que solo aparecen al pedir los bytes. Se acepta porque el primer job real que falle sigue elevando `UpstreamChanged` (punto 5), y porque cada adquisición ya informa del códec que eligió de verdad.
+
+   d. **Conmutación.** Solo si la prueba pasa: se escribe `.ready`, se crea un enlace temporal que apunta a `<versión>` y se **renombra sobre `current`** (`os.replace`, atómico en el mismo sistema de ficheros). Un job en curso ya resolvió la ruta del binario al lanzar su subproceso y su entorno no se borra mientras pueda estar en uso (punto e), así que **ningún job cambia de versión a mitad**: el siguiente job toma la nueva.
+
+   e. **Retención: dos entornos descargados**, el activo y el anterior, más la versión de la imagen, que siempre está. El que queda por detrás del anterior se borra en la **siguiente** conmutación con éxito, nunca en la misma, de modo que todo entorno borrado lleva al menos una cadencia completa (24 h, o un reinicio del worker, que corta sus jobs) sin ser `current`: más que el timeout de cualquier job. El anterior es lo que hará posible revertir con un clic en M24b.
+
+   f. **Respaldo cuando algo falla.** Si PyPI no responde, la instalación falla o la prueba de humo falla, se borra el directorio nuevo, **`current` no se toca** y la instancia **sigue con la versión activa**: la de la imagen en un volumen vacío o recién restaurado, o el `current` anterior, que ya pasó su propia prueba de humo. **[INTERPRETACIÓN pendiente de confirmar por el owner: dijo «sigue con la versión de la imagen». Leído al pie de la letra, una caída de PyPI de un día haría abandonar un `current` válido para volver a una imagen más antigua; por eso se escribe «la activa». Si el owner quiere la lectura literal, el cambio es retirar `current` en este punto.]** No hay reintento en bucle: el siguiente intento es la siguiente pasada.
+
+   g. **Registro.** Cada pasada deja una línea de log con versión de partida, versión candidata, resultado y causa, sin URLs ni secretos. Cada pasada que **instala algo o falla** deja además un evento de **auditoría** (ADR-0006 §13) con **actor sistema** (sin usuario), versión de partida, versión candidata y resultado: `switched`, `pypi_unreachable`, `install_failed` o `smoke_failed`. "Sin novedades" va solo al log, para no llenar la auditoría con una fila diaria. **[VERIFICAR: que el esquema de auditoría de ADR-0006 §13 admita un actor de sistema y que el rol `melora_worker` pueda insertar en esa tabla —§2.3 le niega las tablas privadas—; si no, se resuelve al implementar el actualizador.]**
+
+4. **Ya no hay comprobación de novedades "solo informativa" ni instalación automática apagada de fábrica**: las dos se sustituyen por el actualizador del punto 3, encendido por defecto. La actualización **iniciada por un administrador** —con versión concreta elegida a mano, permiso `server.maintenance.run` y reautenticación reciente de ADR-0006 §8— no desaparece: pasa a M24b como un segundo disparador de **la misma tubería** del punto 3 (instalación, prueba de humo, conmutación, auditoría con el administrador como actor).
+5. **Señal proactiva:** los fallos `UpstreamChanged` de ADR-0005 ya elevan una alarma de salud de proveedor. Esa alarma **sugiere la actualización de la cadena** en Administración (M24b), conectando el síntoma con el remedio en vez de dejar al usuario adivinando.
+6. **Interruptor y modo sin red (aislado):** la variable de entorno **`MELORA_YTDLP_AUTO_UPDATE`**, con valor por defecto **`true`** por decisión del owner, enciende o apaga el actualizador. Con `false` no se ejecuta ninguna pasada, **no hay ninguna salida a PyPI** y la instancia usa **solo la versión de la imagen**: `_resolve_binary_path` debe ignorar `current` cuando el interruptor está apagado (cambio pendiente de implementar), porque "apagado" tiene que significar "lo que viene en la imagen" y servir también para salir de una versión descargada que pasó la prueba de humo pero rompe las descargas reales. Sigue siendo posible operar Melora sin ninguna salida a PyPI.
+7. **Publicación de imágenes con pins refrescados a ritmo alto** (semanal, y extraordinaria ante una rotura conocida). Con el actualizador encendido, la imagen es el respaldo, y conviene que el respaldo no envejezca; con el interruptor apagado, es la única vía de actualización.
+
+`/data/toolchain` es `InstanceState` sin backup (ADR-0004 §2.1) y vive en el volumen `toolchain`, montado **solo en el worker** (§3.2). Tras restaurar, o con un volumen nuevo, el worker usa la versión de la imagen hasta que la primera pasada del actualizador vuelve a instalar la última estable; no hace falta ninguna acción de un administrador.
+
+**Qué queda para M24b** (UI de administración; nada de esto cambia el mecanismo de arriba, solo añade disparadores y vistas):
+
+- ver la versión activa, la anterior y la de la imagen, y el historial de auditoría del actualizador;
+- **revertir con un clic** a la versión anterior conservada (punto 3e), que es un `os.replace` de `current` hacia ella, auditado con el administrador como actor;
+- forzar una pasada del actualizador ahora, sin esperar a la cadencia diaria;
+- instalar una versión concreta elegida a mano (el antiguo punto 3), con `server.maintenance.run` y reautenticación reciente;
+- enlazar la alarma de `UpstreamChanged` (punto 5) con esas acciones.
 
 ### 4.3 El solver EJS remoto: rechazado por defecto
 
@@ -403,7 +427,7 @@ Mecanismo para yt-dlp:
 
 1. **Por defecto, `remote_components` está desactivado.** Melora no descarga ni ejecuta componentes remotos en tiempo de ejecución sin decisión explícita.
 2. **El runtime de JavaScript se instala en la imagen del worker**, con versión fijada, para que la resolución de *challenges* no dependa de descargar nada. Solo en `melora-worker`; `melora-api` no lleva intérprete de JS (§3.1).
-3. **Si el componente resulta imprescindible, se fija en tiempo de construcción**: se descarga la versión concreta durante el build, se verifica su hash, se incluye en la imagen y se apunta yt-dlp a la copia local. Así deja de ser código remoto y pasa a ser una dependencia auditada más. **[VERIFICAR: que la versión fijada de yt-dlp admita una ruta local para ese componente; si no lo admitiera, aplica el punto 4.]**
+3. **Si el componente resulta imprescindible, se fija en tiempo de construcción**: se descarga la versión concreta durante el build, se verifica su hash, se incluye en la imagen y se apunta yt-dlp a la copia local. Así deja de ser código remoto y pasa a ser una dependencia auditada más. **Resuelto el 2026-10-15** (era un [VERIFICAR]): el componente EJS se distribuye como paquete de PyPI, **`yt-dlp-ejs`**, que yt-dlp usa en local sin descargar nada en tiempo de ejecución. Se fija con hash en la imagen del worker, junto con el runtime **Deno**, también fijado con hash. Los entornos que instala el actualizador de §4.2 llevan su propio `yt-dlp-ejs`, instalado desde PyPI **sin hash** (§4.2 punto 3b, decisión del owner): sigue sin ser `remote_components`, porque es código instalado y probado **antes** de ejecutarse, con la misma confianza que el propio yt-dlp, no código bajado en mitad de una extracción.
 4. **Si no hubiera forma de fijarlo**, la descarga remota solo se habilita con un **interruptor de administrador explícito** (`MELORA_YTDLP_ALLOW_REMOTE_COMPONENTS`), apagado de fábrica, documentado sin eufemismos como *"permite que la herramienta de descarga obtenga y ejecute código de un tercero en tiempo de ejecución"*, auditado al activarse, y acotado por:
    - ejecución **solo** en el contenedor `worker`, como usuario no root;
    - **sin acceso a la clave maestra de usuario ni a las tablas privadas** (§2.3);
@@ -468,6 +492,8 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 
 **Añadido en la revisión de 2026-09-15.** La forma más simple de garantizar que "la API no sirve antes de reconciliar" es que **el puerto no exista** hasta entonces. Por eso la reconciliación no vive en el `lifespan` ni tras un middleware de mantenimiento, sino en una fase de preparación previa a Uvicorn: no hay que exceptuar rutas, no se amplía la lista de endpoints públicos y un error en la lógica de la compuerta no puede dejar pasar peticiones, porque no hay nada escuchando. El worker se protege por su lado con una comprobación de solo lectura que no necesita claves, de modo que el proceso que ejecuta código de terceros sigue sin tener acceso a `k_tombstone`.
 
+**Añadido en la revisión de 2026-10-15.** El owner prefiere que las descargas no se queden rotas esperando una imagen a conservar la verificación por hash de yt-dlp, y es una preferencia coherente con D-02: lo que de verdad se rompe es el origen, y yt-dlp publica precisamente para seguirle. El riesgo que se acepta queda acotado por lo que ya existía: yt-dlp corre como subproceso, en el worker, sin claves de usuario ni tablas privadas (§2.3), y una versión que no pasa la prueba de humo no llega a usarse.
+
 ---
 
 ## Consequences
@@ -475,7 +501,7 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 ### Positive
 - Se cierra la laguna que ADR-0003 §58 dejó abierta y se resuelve DT-Q10, la última pregunta de la auditoría sin respuesta.
 - **Con D-68, la pila del servidor queda decidida (FastAPI + Python 3.12+ + Uvicorn + PostgreSQL 16+) y el trabajo de implementación puede empezar sin ambigüedad de plataforma.**
-- Una cadena de adquisición rota se arregla **desde la interfaz de administración en minutos**, sin esperar a una imagen nueva y sin renunciar a construcciones reproducibles.
+- Una cadena de adquisición rota **se arregla sola** en, como mucho, un día desde que yt-dlp publica el arreglo, o al reiniciar el worker, sin esperar a una imagen nueva ni a un administrador; la imagen sigue siendo reproducible y hace de respaldo (revisión de 2026-10-15).
 - El proceso expuesto a Internet no contiene ffmpeg, ni yt-dlp, ni intérprete de JavaScript.
 - El solver EJS remoto deja de ser un comportamiento por defecto heredado y pasa a ser una decisión consciente, apagada de fábrica y auditada.
 - El framework está confinado, y ahora el confinamiento es **comprobable en CI** (§1.5): cambiarlo sería una tarea acotada, no una reescritura.
@@ -487,7 +513,9 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 ### Negative / trade-offs
 - Publicar y mantener **dos imágenes** en lugar de una.
 - El mecanismo de cadena de adquisición sustituible (entorno propio, prueba de humo, reversión, auditoría) es **código de infraestructura real** que hay que escribir y mantener; es la parte más cara de este ADR.
-- La prueba de humo necesita una pista pública conocida y estable: si desapareciera, la validación de la actualización se vuelve frágil.
+- **La versión de yt-dlp que corre de verdad ya no se verifica por hash ni es reproducible**: se confía en PyPI a través de TLS, y dos instancias pueden ejecutar versiones distintas el mismo día. Un paquete malicioso publicado en PyPI que pase la prueba de humo llegaría a ejecutarse en el worker. El owner lo acepta de forma expresa (revisión de 2026-10-15); lo acotan el aislamiento de §2.3, `--only-binary`, `--no-deps` y el interruptor del §4.2 punto 6.
+- El worker necesita salida a PyPI para mantenerse al día; sin ella funciona igual, pero con la versión de la imagen.
+- La prueba de humo necesita un vídeo público conocido y estable: si desapareciera, todas las actualizaciones fallarían la prueba y la instancia se quedaría en la versión activa. Y como es `--simulate`, no detecta fallos que solo aparecen al descargar los bytes.
 - Pydantic v2 y `pydantic-core` engordan la imagen; el peso no es un punto fuerte de la elección.
 - FastAPI no impone la comprobación de capacidad por ruta: **la garantía depende de una prueba de arquitectura** (AT-4), y si esa prueba se debilita, la garantía desaparece. **D-68 no elimina este riesgo: lo asume de forma explícita.**
 - El confinamiento del §1.4 tiene un coste visible en código: modelos de petición/respuesta en la capa HTTP y tipos de dominio separados, con una capa de traducción que hay que escribir y mantener. Es el precio de la reversibilidad.
@@ -495,7 +523,7 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 - El suelo de 2 GB de RAM excluye equipos muy modestos, en parte por Postgres (D-55) y en parte por Argon2id (ADR-0006).
 - Uvicorn con `uvloop` está pensado para Linux: **el despliegue nativo en Windows no se soporta en v1**, solo en contenedor. Windows es plataforma de cliente (D-07), no de servidor.
 - **Durante una reconciliación la instancia es inaccesible** y los clientes no reciben ninguna explicación: solo ven el servidor caído. La información de progreso solo está en el anfitrión.
-- Un volumen más (`instance`) con montajes distintos en `api` y `worker`, y un fichero de credenciales más (`melora_owner`) que entregar solo a `api`.
+- Un volumen más (`instance`) con montajes distintos en `api` y `worker`, y un fichero de credenciales más (`melora_owner`) que entregar solo a `api`. Y otro (`toolchain`), solo en el worker.
 - El healthcheck de Docker no distingue "reconciliando" de "roto": ambos son `unhealthy`, y un `start_period` corto puede hacer que `docker compose up` abandone el arranque del worker.
 
 ---
@@ -508,8 +536,8 @@ Separar las imágenes de `api` y `worker` es el mismo razonamiento aplicado al r
 > detalle de implementación, y por eso no entra en la lista de mejoras.
 
 1. ~~**Confirmación del owner de la recomendación de framework.**~~ → **RESUELTO por D-68 (2026-09-12): FastAPI confirmado**, junto con Python 3.12+, Uvicorn y PostgreSQL 16+. La alternativa Litestar queda documentada en §1.2 y §1.3 punto 6 como registro de la comparación, no como opción viva; reabrirla exigiría revocar D-68 con un ADR que supersede a este.
-2. **[VERIFICAR] si la versión fijada de yt-dlp admite una ruta local para el componente EJS** (§4.3, punto 3). De la respuesta depende que se llegue o no al interruptor del punto 4.
-3. **Qué pista pública se usa como prueba de humo** de la actualización, y qué hacer si deja de estar disponible.
+2. ~~**[VERIFICAR] si la versión fijada de yt-dlp admite una ruta local para el componente EJS** (§4.3, punto 3).~~ → **RESUELTO (2026-10-15):** EJS es el paquete local de PyPI `yt-dlp-ejs`, fijado con hash en la imagen junto a Deno. No hace falta el interruptor del punto 4.
+3. **Qué vídeo público se usa en la prueba de humo** del actualizador (§4.2 punto 3c) y qué hacer si deja de estar disponible. Propuesta: configurable, con un valor por defecto documentado; si desaparece, todas las pasadas fallan la prueba con `smoke_failed` y la instancia sigue en la versión activa, que es un fallo visible en la auditoría y no una avería.
 4. **Cadencia real de publicación de imágenes** con pins refrescados, y quién la opera.
 5. **Medición del perfil mínimo** de §5: las cifras de memoria y el suelo de 2 GB son suposiciones aritméticas, no medidas.
 6. **Observabilidad concreta** (métricas, formato de trazas y logs con redacción obligatoria de ADR-0003 módulo 13): pertenece a la fase 9 del roadmap.
@@ -533,6 +561,7 @@ Se revisa esta decisión si:
 - el intérprete de Python se convierte en cuello de botella medible sirviendo audio concurrente, escenario que ADR-0003 ya identificó como *revisit trigger*;
 - **el confinamiento del §1.4 se erosiona** —importaciones del framework apareciendo en módulos de dominio, lógica de negocio migrando a los routers—, porque en ese momento la reversibilidad que justificó aceptar el punto débil de FastAPI deja de existir;
 - el mecanismo de actualización de la cadena de adquisición resulta poco usado o poco fiable, lo que aconsejaría simplificarlo y depender solo de imágenes con pins frescos;
+- **una versión de yt-dlp instalada por el actualizador pasa la prueba de humo y rompe las descargas reales**, o aparece un incidente de cadena de suministro en yt-dlp o en PyPI: obligaría a endurecer la prueba de humo o a volver a fijar versiones (revisión de 2026-10-15);
 - yt-dlp deja de ser viable (endurecimiento de PO Tokens, SABR, bloqueos sistemáticos: riesgos R1 y R2 de `youtube-music.md` §8), lo que afectaría a D-02 mucho antes que a este ADR;
 - aparece un requisito de despliegue sin contenedores, que obligaría a definir una distribución nativa;
 - el suelo de hardware demuestra ser un obstáculo real de adopción entre usuarios autohospedados, que es el *revisit trigger* que ADR-0004 ya dejó anotado para PostgreSQL;
