@@ -800,6 +800,25 @@ M11 y que M7 no introduce ni empeora:
 
 Ninguno filtra datos ni corrompe la identidad. Pendientes de decisión.
 
+## 21. Restos del usuario anterior en avisos y cargas del cliente (auditoría de M7, 2026-10-15)
+
+La última auditoría de M7 confirmó que **ningún dato por usuario sobrevive al
+cierre de sesión**, y anotó cinco casos menores, todos anteriores a M7:
+
+1. Si se cierra la hoja de «Needs your pick» mientras `choose` está en vuelo y
+   el servidor responde con error, ese aviso no se ve (`needs_pick_screen.dart`).
+2. Si `start` descarta una respuesta tras un cambio de sesión, puede salir un
+   aviso genérico de fallo (`showNeedsPickSheet`, `_identifyThenDownload`).
+3. `requestRealDownload` (`detail_scaffold.dart`) solo comprueba
+   `context.mounted` tras el `await`: si la sesión muere con la petición en
+   vuelo y la ficha sigue montada, el aviso puede llevar el título de la
+   canción del usuario anterior. Arreglo: comparar el usuario de la sesión
+   antes y después.
+4. Las cargas de `server_catalog_controller.dart` no comprueban la sesión tras
+   el `await` (catálogo de la instancia, no datos privados).
+5. `adminControllerProvider` no se invalida al cerrar sesión (hoy son datos de
+   prueba; hay que añadirlo cuando se conecte al servidor).
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
