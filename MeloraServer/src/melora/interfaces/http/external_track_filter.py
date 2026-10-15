@@ -30,9 +30,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.interfaces.http.local_track_search import ON_YOUR_SERVER_CONDITION_SQL
-from melora.providers.catalog import CandidateTrack
-
-ALLOWED_VIDEO_TYPES = frozenset({"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"})
+from melora.providers.catalog import ALLOWED_VIDEO_TYPES, CandidateTrack
 
 _CONFIRMED_VISIBLE_TRACKS_SQL = text(
     "SELECT tr.video_id AS video_id, t.id AS track_id "

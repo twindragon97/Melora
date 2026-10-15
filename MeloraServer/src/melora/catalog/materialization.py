@@ -1,0 +1,152 @@
+"""De los datos de un vídeo a lo que se va a dar de alta (M7 S17, primera mitad; ADR-0020 §1.1).
+
+`plan_materialization` es **pura**: valida D-153, la duración y los topes de
+texto y produce todo lo que la transacción de alta necesita. No toca la base de
+datos. Lo único que consulta este módulo es la reutilización de artista
+(`find_reusable_artist`), y solo lee.
+
+Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
+(ADR-0001: duración desconocida no es cero; `duration_ms_canonical` es NOT NULL).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
+from melora.catalog.variant import VariantDescriptor, variant_key
+from melora.platform.errors import MeloraError
+from melora.providers.catalog import (
+    ALLOWED_VIDEO_TYPES,
+    OFFICIAL_AUDIO_VIDEO_TYPE,
+    SongDetails,
+)
+
+#: Tope de caracteres de título y de nombre de artista (ADR-0020 §1.1). Se corta,
+#: no se descarta: el cliente lo pinta como texto plano.
+MAX_TEXT_LENGTH = 500
+
+_PLAYABLE_STATUS = "OK"
+# M11 aún no extrae la variante del título (ADR-0001 §4): hasta entonces toda
+# pista materializada es la versión original sin etiqueta.
+_DEFAULT_VERSION_TYPE = "original"
+_UNKNOWN_EXPLICITNESS = "unknown"
+
+NOT_OFFICIAL_VIDEO_ERROR_CODE = "video_not_official"
+NOT_OFFICIAL_VIDEO_HTTP_STATUS = 422
+MISSING_DURATION_ERROR_CODE = "video_duration_missing"
+MISSING_DURATION_HTTP_STATUS = 422
+INCOMPLETE_VIDEO_ERROR_CODE = "video_details_incomplete"
+INCOMPLETE_VIDEO_HTTP_STATUS = 422
+
+
+class NotOfficialVideoError(MeloraError):
+    """`videoType` fuera de la lista de permitidos o `playabilityStatus` distinto de OK."""
+
+    code = NOT_OFFICIAL_VIDEO_ERROR_CODE
+    http_status = NOT_OFFICIAL_VIDEO_HTTP_STATUS
+
+    def __init__(self) -> None:
+        super().__init__("El vídeo no es un audio o videoclip oficial reproducible.")
+
+
+class MissingDurationError(MeloraError):
+    """El proveedor no dio duración: no se inventa y no hay segunda llamada."""
+
+    code = MISSING_DURATION_ERROR_CODE
+    http_status = MISSING_DURATION_HTTP_STATUS
+
+    def __init__(self) -> None:
+        super().__init__("El proveedor no informa de la duración del vídeo.")
+
+
+class IncompleteVideoDetailsError(MeloraError):
+    """Falta título o autor: sin ellos no hay pista ni artista que crear."""
+
+    code = INCOMPLETE_VIDEO_ERROR_CODE
+    http_status = INCOMPLETE_VIDEO_HTTP_STATUS
+
+    def __init__(self) -> None:
+        super().__init__("El proveedor no informa del título o del autor del vídeo.")
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationPlan:
+    """Todo lo que la transacción de alta necesita, ya validado."""
+
+    video_id: str
+    title: str
+    title_normalized: str
+    descriptor: VariantDescriptor
+    variant_key: str
+    duration_ms: int
+    artist_name: str
+    artist_name_normalized: str
+    normalizer_version: int
+
+
+def plan_materialization(details: SongDetails) -> MaterializationPlan:
+    if (
+        details.video_type not in ALLOWED_VIDEO_TYPES
+        or details.playability_status != _PLAYABLE_STATUS
+    ):
+        raise NotOfficialVideoError
+    if details.duration_s is None or details.duration_s <= 0:
+        raise MissingDurationError
+    title = _capped(details.title)
+    artist_name = _capped(details.author)
+    if title is None or artist_name is None:
+        raise IncompleteVideoDetailsError
+
+    descriptor = VariantDescriptor(
+        version_type=_DEFAULT_VERSION_TYPE,
+        explicitness=_UNKNOWN_EXPLICITNESS,
+        version_label="",
+        remaster_year=None,
+        is_official_audio=details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE,
+    )
+    return MaterializationPlan(
+        video_id=details.video_id,
+        title=title,
+        title_normalized=normalize_title(title),
+        descriptor=descriptor,
+        variant_key=variant_key(descriptor),
+        duration_ms=details.duration_s * 1000,
+        artist_name=artist_name,
+        artist_name_normalized=normalize_name(artist_name),
+        normalizer_version=NORMALIZER_VERSION,
+    )
+
+
+def _capped(value: str | None) -> str | None:
+    """Texto sin espacios de los bordes y cortado al tope; `None` si queda vacío."""
+    if value is None:
+        return None
+    stripped = value.strip()[:MAX_TEXT_LENGTH].strip()
+    return stripped or None
+
+
+_FIND_REUSABLE_ARTIST_SQL = text(
+    "SELECT id FROM artist "
+    "WHERE name_normalized = :name_normalized AND normalizer_version = :normalizer_version "
+    "ORDER BY id LIMIT 1"
+)
+
+
+async def find_reusable_artist(
+    connection: AsyncConnection, name_normalized: str, normalizer_version: int
+) -> UUID | None:
+    """El artista existente con ese nombre normalizado; con varios, el de `id` menor.
+
+    Determinista a propósito: dos homónimos acaban en el mismo artista (aceptado
+    en v1, ADR-0020 §1.1).
+    """
+    result = await connection.execute(
+        _FIND_REUSABLE_ARTIST_SQL,
+        {"name_normalized": name_normalized, "normalizer_version": normalizer_version},
+    )
+    return result.scalar_one_or_none()
