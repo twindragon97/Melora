@@ -115,8 +115,8 @@ antes no es lo de ahora, así que hay que volver a mirar esto (es corto).
    instala la última estable de PyPI, la prueba con una simulación y sólo
    entonces la usa; si algo falla, sigue con la que ya funcionaba. Medido: la
    pasada al arrancar consulta PyPI y no hace nada porque la imagen ya trae la
-   última (2026.8.19); una instalación forzada a mano instaló, pasó la prueba y
-   conmutó. Para apagarlo: `MELORA_YTDLP_AUTO_UPDATE=false` en tu `.env` y
+   última (2026.8.19); una instalación forzada a mano **con el código final**, en un directorio de
+   prueba que no toca el de verdad, instaló, pasó la prueba y conmutó. Para apagarlo: `MELORA_YTDLP_AUTO_UPDATE=false` en tu `.env` y
    reiniciar el worker.
 
 **Qué probar:**
@@ -133,6 +133,15 @@ antes no es lo de ahora, así que hay que volver a mirar esto (es corto).
 enganchado; cliente 1142 verdes. Revisión y auditoría en PASS sobre todo lo
 nuevo (`cf85aae`…`a437ba5`), con los restos menores en
 `docs/improvements.md` §22.
+
+**Dos avisos más:**
+
+- **Reinicié el worker varias veces** mientras arreglaba esto. Comprobado después:
+  ninguna descarga quedó atascada (7 disponibles y 1 cancelada).
+- **La prueba de humo usa el vídeo de *Maniac*** (`rxCtD4Dc-yY`). Si YouTube lo
+  retirara algún día, las actualizaciones se pararían (las descargas seguirían
+  con la versión activa) y el log diría `smoke_failed`. Se cambia con
+  `MELORA_YTDLP_SMOKE_VIDEO_ID` en tu `.env`.
 
 **Si una descarga se queda esperando:** no es un fallo de la app. Es el
 reintento automático cuando YouTube pide bajar el ritmo (5 minutos como
