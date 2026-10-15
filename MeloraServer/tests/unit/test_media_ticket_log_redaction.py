@@ -157,3 +157,12 @@ def test_el_registro_de_errores_no_lleva_el_browse_id(caplog: pytest.LogCaptureF
     assert response.status_code == 500
     assert "MPREb_secreto" not in caplog.text
     assert "/api/v1/external/albums/<redactado>" in caplog.text
+
+
+def test_un_identificador_con_barra_codificada_se_tapa_entero() -> None:
+    # `%2F` llega a la ruta como `/`: lo que sigue al primer segmento tambien es el id.
+    for kind in ("albums", "artists"):
+        path = f"/api/v1/external/{kind}/MPREb_a/secreto"
+        assert "secreto" not in redact_external_page_path(path)
+        assert redact_external_page_path(path) == f"/api/v1/external/{kind}/<redactado>"
+        assert "secreto" not in _redacted_message(path)

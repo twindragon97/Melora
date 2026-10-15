@@ -34,7 +34,7 @@ _REDACTED = "<redactado>"
 
 # El identificador del álbum o artista externo viaja en la ruta: abrirlo es
 # actividad personal, igual que `q`. `/genres/{genre}` no se toca (categorías públicas).
-_EXTERNAL_PAGE_PATH = re.compile(r"^(/api/v1/external/(?:albums|artists)/)[^/]+")
+_EXTERNAL_PAGE_PATH = re.compile(r"^(/api/v1/external/(?:albums|artists)/).+")
 
 
 def redact_external_page_path(path: str) -> str:
