@@ -383,6 +383,41 @@ DELETE /api/v1/me/recent-searches            -> 204
 - `query` es dato privado: **nunca en los registros**, y se borra con la cuenta
   (M5b).
 
+#### 3.1.3 Página de género (D-151; fijado el 2026-10-15)
+
+```
+GET /api/v1/genres/{genre}      genre ∈ rock | metal | classical
+```
+
+- **Sin endpoint de lista**: las tres casillas son fijas (D-151 punto 2) y el
+  cliente ya las pinta (C2); un endpoint que devolviera siempre las mismas tres
+  sería código sin uso. Se corrige aquí la fila de S15.
+- `genre` fuera de esos tres valores: **422** sin llamar al proveedor ni
+  consumir cupo.
+- Mismo limitador por usuario que la búsqueda y las páginas externas (la misma
+  instancia), y misma degradación: proveedor caído o forma rota ⇒ **200** con
+  `external.status = "unavailable"` y `tracks: []`; límite lleno ⇒ **200** con
+  `rate_limited`, nunca 429.
+- **Sin conexión retenida** durante la llamada al proveedor (§4.3 punto 8).
+
+```json
+{
+  "genre": "rock",
+  "tracks": [ /* fila de pista del catálogo, o fila externa de pista (§3.1) */ ],
+  "external": { "status": "ok" }
+}
+```
+
+- Cada canción pasa por **el filtro único de S13** (`split_external_tracks`):
+  ya en el servidor y «On your server» ⇒ fila del **catálogo**, reproducible,
+  **una vez** (ajuste de D-151, §4.1); el resto ⇒ fila externa sin
+  `track_id`; `videoType` no permitido ⇒ no sale. **En el orden del
+  proveedor**, intercalando las dos clases (la misma función común que las
+  páginas externas, S21/S22).
+- Las filas externas de género **no traen duración** (medido en S9): van con
+  `duration_ms: null` y el cliente ya pinta la celda vacía (arreglo B3).
+- Texto plano; solo lectura.
+
 El contrato de Download (`POST /api/v1/me/downloads/search-result`) es el de
 ADR-0020 §6; los **códigos de error estables** los fija S18 y C6 los mapea. El
 de géneros lo fija S15 con la misma fila externa de pista.
