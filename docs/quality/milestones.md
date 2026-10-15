@@ -1996,3 +1996,44 @@ sólo duele el día que haya datos que importen.
 **Lo que NO hay que hacer:** desactivar `fsync` o tocar la durabilidad para que
 el arranque sea más rápido. Eso cambiaría un mensaje incómodo por riesgo real
 de pérdida.
+
+## Cierre de M7 — Búsqueda (2026-10-15)
+
+**APROBADO del owner el 2026-10-15**, sobre `9d9f772`, tras probar en Windows.
+Árbol revisado y auditado entero (`docs/specifications/m7-search.md` §5.2).
+Medido sobre el árbol aprobado: servidor 1618 (unitarias y arquitectura),
+cliente 1158, integración 808.
+
+**Qué entrega:** búsqueda mientras escribes en el servidor y en YouTube Music,
+con las dos secciones «On your server» / «Not on your server yet»; páginas de
+artista, álbum y género del proveedor; Download desde un resultado (ADR-0020)
+con «Needs your pick»; búsquedas recientes sincronizadas; la fila sigue su
+descarga en vivo y la lista se recarga al terminar (D-161).
+
+**Lo que salió de las pruebas del owner, y cambió el alcance:**
+
+1. Un 403 de YouTube destapó que **yt-dlp corría sin runtime de JavaScript**
+   (Node 20 no lo admite y faltaba `yt-dlp-ejs`). Arreglado con Deno y
+   `yt-dlp-ejs` fijados con hash, y por decisión del owner (D-160) **yt-dlp se
+   actualiza solo** al arrancar y cada 24 h, con prueba de humo y vuelta a la
+   versión activa si falla (ADR-0010 §4.2).
+2. *Thunderstruck* salía para descargar en su álbum: una canción tiene **dos
+   vídeos** (audio y videoclip) y la página del álbum listaba el videoclip. Las
+   páginas de álbum usan ahora su lista de audio, y el Download **rechaza
+   videoclips** (D-162, ADR-0021), así que no puede haber duplicados.
+
+**Lecciones de este milestone:**
+
+- **Verificar en el contenedor real, no sólo con pruebas unitarias.** Dos
+  defectos de hoy sólo existían allí: el compose pasaba una variable vacía que
+  abortaba la actualización de yt-dlp, y el runtime de JavaScript «fijado en la
+  imagen» llevaba meses sin funcionar sin que nadie lo midiera.
+- **`docker compose up` siempre con las dos superposiciones** (`-f
+  docker-compose.yml -f docker-compose.dev.yml`): sin la de desarrollo, Postgres
+  deja de publicar el puerto y la batería de integración sale entera en error.
+- **Medir antes de diseñar sobre una API de terceros.** El primer diseño de
+  ADR-0021 dependía de una contraparte audio/videoclip que, medida, no existe
+  sin sesión; la medición también enseñó que los videoclips sólo llegan por los
+  álbumes, y eso simplificó la decisión.
+
+**Restos aceptados:** `docs/improvements.md` §19–§23.

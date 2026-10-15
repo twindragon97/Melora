@@ -839,6 +839,8 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
 | revisión y auditoría de los dos defectos de Windows, 2026-10-15 | `394a04d..6752d48` (recarga al terminar una descarga, D-161; ADR-0021 y D-162) | PASS las dos | Revisión **M1** (recargas sin agrupar gastaban el limitador), **L1** (dos recargas solapadas), **L2** (error no Dio sin capturar); auditoría **L1** (una recarga silenciosa no `ok` vaciaba la página). **Hechos** en `33d369a`; formato en `1480f65`. |
 | re-cierre de las recargas, 2026-10-15 | `6752d48..1480f65` | PASS las dos | Restos de gravedad baja **aceptados** y anotados en `docs/improvements.md` §23. |
 
+**M7 APROBADO por el owner el 2026-10-15** sobre `9d9f772` (cierre en `docs/quality/milestones.md`).
+
 **Estado del gate (2026-10-15, tras los dos defectos de Windows):** el árbol que se entrega es `e413573`, revisado y auditado entero. Medido: servidor 1618 (unitarias y arquitectura), cliente 1158 sobre `e413573`; integración 808 sobre `be5632c` (después sólo cambios de formato; las pruebas de ADR-0021 repetidas en verde sobre el final). Contra la api viva: *Thunderstruck* sale como tuya en *The Razors Edge*.
 
 **Estado del gate actualizado (2026-10-15, tras D-160 y D-161):** el árbol que se entrega es `a437ba5` más documentación, revisado y auditado entero. Medido sobre él: unitarias y arquitectura 1586, integración 806, cliente 1142; worker reconstruido, pasada real «sin novedades» y una instalación forzada en un directorio de prueba con el código final (instaló, pasó el humo, conmutó y se borró).
