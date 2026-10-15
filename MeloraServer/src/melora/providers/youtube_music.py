@@ -49,6 +49,7 @@ from melora.providers.catalog import (
     ArtistRef,
     CandidateTrack,
     ExternalArtistRef,
+    GenreKey,
     SearchKind,
 )
 from melora.providers.errors import (
@@ -112,6 +113,19 @@ _ALBUM_BROWSE_ID_PATTERN = re.compile(r"^MPREb_[A-Za-z0-9_-]{1,32}$")
 #: 1.12.3 sobre 14 filas de «AC/DC» (todas de 24 caracteres, alguna con `_` o `-`
 #: justo tras el prefijo). Longitud exacta, como el `videoId`.
 _ARTIST_BROWSE_ID_PATTERN = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+
+#: El `params` de cada género en `get_mood_categories`. **No dependen del
+#: idioma**: medido el 2026-10-15 con ytmusicapi 1.12.3 en es/ES, en/US, de/DE y
+#: fr/FR, Rock, Metal y Clásica devuelven el mismo `params` aunque el título
+#: cambie («Clásica», «Classical», «Klassische Musik», «Classique»). Por eso no
+#: se llama a `get_mood_categories` ni se busca por título: costaría una
+#: petición más y atar el lector al idioma. Si YouTube los cambia, la página
+#: deja de tener la forma esperada y el lector lanza `UpstreamChanged`.
+_GENRE_PARAMS: dict[GenreKey, str] = {
+    GenreKey.ROCK: "ggMPOg1uXzJKTm5jUEZ5Uzlu",
+    GenreKey.METAL: "ggMPOg1uXzdlSXhKZ0hMV1Z4",
+    GenreKey.CLASSICAL: "ggMPOg1uX1N4VmduTmdUR3dm",
+}
 
 #: Hilos y peticiones simultáneas contra el proveedor. Pequeño a propósito: el
 #: upstream tampoco agradece más, y lo que se está acotando es cuánto puede
@@ -264,6 +278,37 @@ class YouTubeMusicCatalogProvider:
                 year=_year(raw.get("year")),
                 tracks=tracks,
             )
+
+    async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
+        """Las canciones de la página de un género (M7 S9, D-151).
+
+        **Por qué no `get_mood_playlists`:** con ytmusicapi 1.12.3 lanza
+        `KeyError` para todos los géneros, porque la página ya trae canciones
+        sueltas que su analizador no espera. Se lee la respuesta cruda con
+        `_send_request` (método privado de la librería; es lo único que sirve y
+        está contenido aquí) y se analiza con `_genre_song_rows`.
+        """
+        params = _GENRE_PARAMS[genre]
+        raw = await self._call(
+            lambda: self._client._send_request(
+                "browse",
+                {"browseId": "FEmusic_moods_and_genres_category", "params": params},
+            ),
+            what=f"get_genre_tracks[{genre.value}]",
+        )
+        with _translation_errors_contained(f"get_genre_tracks[{genre.value}]"):
+            rows = _genre_song_rows(raw)
+            tracks: list[CandidateTrack] = []
+            seen: set[str] = set()
+            for row in rows:
+                candidate = _genre_track_from_row(row)
+                if candidate is None or candidate.video_id in seen:
+                    continue
+                seen.add(candidate.video_id)
+                tracks.append(candidate)
+            if rows and not tracks:
+                raise UpstreamChanged("La página de género no trae canciones legibles.")
+            return tuple(tracks)
 
     async def get_artist(self, browse_id: str) -> ArtistPage:
         """La página de un artista (M7 S20). Sin miniaturas (Q8).
@@ -453,6 +498,119 @@ def _track_from_row(
         video_type=_text(row.get("videoType")),
         track_number=_optional_int(row.get("trackNumber")),
     )
+
+
+def _dig(raw: Any, *path: str | int) -> Any:
+    """Baja por `path`; `None` si cualquier paso no existe o no tiene la forma."""
+    current = raw
+    for step in path:
+        if isinstance(step, int):
+            if not isinstance(current, list) or step >= len(current):
+                return None
+            current = current[step]
+        else:
+            if not isinstance(current, dict):
+                return None
+            current = current.get(step)
+    return current
+
+
+def _genre_song_rows(raw: Any) -> tuple[dict[str, Any], ...]:
+    """Las filas del estante de **canciones** de una página de género.
+
+    El estante se identifica por su **estructura**, no por su cabecera: es el
+    carrusel cuyos elementos son `musicResponsiveListItemRenderer` (filas de
+    lista). Los demás estantes son `musicTwoRowItemRenderer` (tarjetas), tanto
+    las listas como los vídeos musicales. La cabecera («Canciones») es la
+    etiqueta del idioma del adaptador y no se lee.
+
+    Medido (2026-10-15, es/ES, en/US, de/DE, fr/FR; Rock, Metal y Clásica):
+    cinco estantes, de los que exactamente uno es de filas de lista.
+    """
+    sections = _dig(
+        raw,
+        "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer",
+        "content", "sectionListRenderer", "contents",
+    )
+    if not isinstance(sections, list):
+        raise UpstreamChanged("La página de género no tiene la lista de estantes.")
+    for section in sections[:_MAX_ROWS]:
+        contents = _dig(section, "musicCarouselShelfRenderer", "contents")
+        if not isinstance(contents, list):
+            continue
+        renderers = [
+            item["musicResponsiveListItemRenderer"]
+            for item in contents
+            if isinstance(item, dict)
+            and isinstance(item.get("musicResponsiveListItemRenderer"), dict)
+        ]
+        if renderers:
+            return _rows(renderers, what="get_genre_tracks")
+    raise UpstreamChanged("La página de género no tiene estante de canciones.")
+
+
+def _genre_track_from_row(row: dict[str, Any]) -> CandidateTrack | None:
+    """Una canción de la página de género. Sin duración: la página no la trae."""
+    title_run = _dig(
+        row, "flexColumns", 0, "musicResponsiveListItemFlexColumnRenderer", "text", "runs", 0
+    )
+    watch = _dig(title_run, "navigationEndpoint", "watchEndpoint")
+    # Sobre la cadena **cruda**, no por `_video_id`: ese pasa antes por `_text`,
+    # que quita los saltos de línea, de modo que `"abc...\n"` se aceptaría
+    # saneado. Aquí un identificador con basura se rechaza, no se arregla.
+    video_id = _dig(watch, "videoId")
+    title = _text(_dig(title_run, "text"))
+    if not isinstance(video_id, str) or not _VIDEO_ID_PATTERN.fullmatch(video_id) or not title:
+        return None
+    video_type = _text(
+        _dig(
+            watch, "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig",
+            "musicVideoType",
+        )
+    )
+    return CandidateTrack(
+        video_id=video_id,
+        title=title,
+        artists=_genre_artists(_genre_runs(row, 1)),
+        album_title=_genre_album(_genre_runs(row, 2)),
+        video_type=video_type,
+    )
+
+
+def _genre_runs(row: dict[str, Any], column: int) -> list[Any]:
+    runs = _dig(
+        row, "flexColumns", column, "musicResponsiveListItemFlexColumnRenderer", "text", "runs"
+    )
+    return runs[:_MAX_ROWS] if isinstance(runs, list) else []
+
+
+def _genre_page_type(run: Any) -> Any:
+    return _dig(
+        run, "navigationEndpoint", "browseEndpoint", "browseEndpointContextSupportedConfigs",
+        "browseEndpointContextMusicConfig", "pageType",
+    )
+
+
+def _genre_artists(runs: list[Any]) -> tuple[ArtistRef, ...]:
+    """Solo los tramos que enlazan a un artista: el resto es separador o «516 M de visualizaciones»."""
+    artists: list[ArtistRef] = []
+    for run in runs:
+        name = _text(_dig(run, "text"))
+        if name and _genre_page_type(run) == "MUSIC_PAGE_TYPE_ARTIST":
+            artists.append(
+                ArtistRef(
+                    name=name,
+                    provider_id=_text(_dig(run, "navigationEndpoint", "browseEndpoint", "browseId")),
+                )
+            )
+    return tuple(artists)
+
+
+def _genre_album(runs: list[Any]) -> str | None:
+    for run in runs:
+        if _genre_page_type(run) == "MUSIC_PAGE_TYPE_ALBUM":
+            return _text(_dig(run, "text"))
+    return None
 
 
 def is_album_browse_id(value: str) -> bool:

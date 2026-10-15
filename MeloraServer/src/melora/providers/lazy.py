@@ -21,6 +21,7 @@ from melora.providers.catalog import (
     ArtistPage,
     CandidateTrack,
     ExternalArtistRef,
+    GenreKey,
     MusicCatalogProvider,
     SearchKind,
 )
@@ -46,3 +47,6 @@ class LazyCatalogProvider:
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         return await self._factory().get_album(browse_id)
+
+    async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
+        return await self._factory().get_genre_tracks(genre)

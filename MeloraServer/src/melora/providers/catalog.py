@@ -43,6 +43,15 @@ class SearchKind(StrEnum):
     VIDEOS = "videos"
 
 
+class GenreKey(StrEnum):
+    """Los géneros cuya página se lee (D-151). Cerrado a propósito: el
+    identificador que el proveedor espera para cada uno vive en el adaptador."""
+
+    ROCK = "rock"
+    METAL = "metal"
+    CLASSICAL = "classical"
+
+
 @dataclass(frozen=True, slots=True)
 class ArtistRef:
     """Un artista tal y como lo nombra el proveedor. Sin identidad de Melora."""
@@ -206,6 +215,13 @@ class MusicCatalogProvider(Protocol):
 
         `None` aquí sí es una respuesta legítima -- el álbum no existe --, y se
         distingue de un fallo porque un fallo **lanza**.
+        """
+        ...
+
+    async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
+        """Las canciones (no las listas ni los vídeos) de la página de un género (D-151).
+
+        Una página que no tiene la forma esperada lanza `UpstreamChanged`.
         """
         ...
 
