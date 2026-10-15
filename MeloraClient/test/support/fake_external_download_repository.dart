@@ -48,7 +48,7 @@ class FakeExternalDownloadRepository implements ExternalDownloadRepository {
 ExternalDownloadPollResult jobInState(String state) =>
     ExternalDownloadPollSuccess(
       DownloadInfoResponse(
-        jobId: 'job-1',
+        jobId: '123e4567-e89b-12d3-a456-426614174000',
         trackId: 'track-1',
         state: state,
         bytesDone: null,
@@ -63,7 +63,7 @@ const ExternalDownloadResult acceptedExternalDownload = ExternalDownloadSuccess(
   RequestDownloadResponse(
     result: DownloadResult.accepted,
     download: DownloadInfoResponse(
-      jobId: 'job-1',
+      jobId: '123e4567-e89b-12d3-a456-426614174000',
       trackId: 'track-1',
       state: 'queued',
       bytesDone: null,

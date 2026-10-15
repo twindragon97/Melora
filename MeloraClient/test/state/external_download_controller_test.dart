@@ -111,7 +111,7 @@ void main() {
     await scheduler.pulse();
     expect(_rowOf(container), Availability.available);
     expect(scheduler.cancelled, 1);
-    expect(repository.polledJobIds, <String>['job-1', 'job-1', 'job-1']);
+    expect(repository.polledJobIds, hasLength(3));
   });
 
   test('sondeo: un 404 tras un estado no terminal quita la fila y permite '
@@ -217,6 +217,67 @@ void main() {
     await scheduler.pulse();
 
     expect(repository.polledJobIds, hasLength(1));
+  });
+
+  test('sondeo: tras el primer minuto el intervalo pasa a 10 s', () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('queued')];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    for (int i = 0; i < 29; i++) {
+      await scheduler.pulse();
+    }
+    expect(scheduler.intervals, <Duration>[const Duration(seconds: 2)]);
+    await scheduler.pulse();
+
+    expect(scheduler.intervals, <Duration>[
+      const Duration(seconds: 2),
+      const Duration(seconds: 10),
+    ]);
+    expect(scheduler.cancelled, 1);
+    // El pulso lento sigue sondeando.
+    await scheduler.pulse(1);
+    expect(repository.polledJobIds, hasLength(31));
+  });
+
+  test('sondeo: un job_id que no es UUID no arranca el sondeo', () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(
+          const ExternalDownloadSuccess(
+            RequestDownloadResponse(
+              result: DownloadResult.accepted,
+              download: DownloadInfoResponse(
+                jobId: '../../admin',
+                trackId: 't',
+                state: 'queued',
+                bytesDone: null,
+                bytesTotal: null,
+                percent: null,
+                speedBps: null,
+                etaS: null,
+              ),
+            ),
+          ),
+        );
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    expect(scheduler.ticks, isEmpty);
+    expect(_rowOf(container), Availability.queued);
   });
 
   test('cada código estable tiene su propio mensaje', () {

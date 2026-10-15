@@ -17,12 +17,25 @@ import '../data/api/downloads_responses.dart';
 import '../data/api/external_download_repository.dart';
 import '../domain/track.dart';
 import '../ui/strings/app_strings.dart';
-import 'downloads_controller.dart' show downloadTickSchedulerProvider;
+import 'downloads_controller.dart'
+    show DownloadTickScheduler, downloadTickSchedulerProvider;
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
 /// Cada cuánto se pregunta por el estado de una descarga pedida.
 const Duration externalDownloadPollInterval = Duration(seconds: 2);
+
+/// Pasado el primer minuto de sondeo se pregunta con calma.
+const Duration externalDownloadFastPollWindow = Duration(minutes: 1);
+const Duration externalDownloadSlowPollInterval = Duration(seconds: 10);
+
+final int _fastPollPulses =
+    externalDownloadFastPollWindow.inSeconds ~/
+    externalDownloadPollInterval.inSeconds;
+
+final RegExp _uuidPattern = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
 
 bool _isTerminalJobState(String state) =>
     state == 'available' || state == 'failed' || state == 'cancelled';
@@ -72,14 +85,34 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   /// La respuesta inmediata del 202 es siempre `queued` y sintética: el estado
   /// real de la descarga solo se conoce preguntando por el job.
   void _startPolling(String videoId, String jobId, String baseUrl) {
-    if (_pollCancelers.containsKey(videoId)) {
+    // `jobId` viene del servidor y acaba en la URL: si no es un UUID no se
+    // sondea y la fila se queda con lo que dijo la respuesta inmediata.
+    if (_pollCancelers.containsKey(videoId) || !_uuidPattern.hasMatch(jobId)) {
       return;
     }
     final int generation = _generation;
-    _pollCancelers[videoId] = ref.read(downloadTickSchedulerProvider)(
-      externalDownloadPollInterval,
+    final DownloadTickScheduler schedule = ref.read(
+      downloadTickSchedulerProvider,
+    );
+    int fastPulses = 0;
+    void Function() startSlow() => schedule(
+      externalDownloadSlowPollInterval,
       () => _poll(videoId, jobId, baseUrl, generation),
     );
+    // El planificador es de intervalo fijo: al acabar el primer minuto se
+    // cancela y se crea otro más lento. El job puede esperar minutos en
+    // `queued` (reintento por límite del proveedor) y no merece 2 s por pulso.
+    late void Function() cancelFast;
+    cancelFast = schedule(externalDownloadPollInterval, () {
+      _poll(videoId, jobId, baseUrl, generation);
+      fastPulses++;
+      if (fastPulses == _fastPollPulses &&
+          _pollCancelers.containsKey(videoId)) {
+        cancelFast();
+        _pollCancelers[videoId] = startSlow();
+      }
+    });
+    _pollCancelers[videoId] = cancelFast;
   }
 
   Future<void> _poll(
