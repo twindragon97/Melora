@@ -219,6 +219,29 @@ void main() {
     expect(_state(container).error, CatalogErrorCode.network);
   });
 
+  test('dos borrados solapados sin red: cada uno devuelve solo lo suyo', () async {
+    final FakeRecentSearchesRepository repository =
+        FakeRecentSearchesRepository(initial: _seed);
+    final ProviderContainer container = await _loaded(repository);
+    repository.failList = true;
+    repository.failRemoveIds.addAll(<String>['a', 'b']);
+    repository.removeGates['a'] = Completer<void>();
+    repository.removeGates['b'] = Completer<void>();
+
+    final Future<void> removeA = _controller(container).remove('a');
+    final Future<void> removeB = _controller(container).remove('b');
+    repository.removeGates['a']!.complete();
+    await removeA;
+    repository.removeGates['b']!.complete();
+    await removeB;
+
+    expect(
+      _state(container).items.map((RecentSearch item) => item.id),
+      unorderedEquals(<String>['a', 'b']),
+    );
+    expect(_state(container).error, CatalogErrorCode.network);
+  });
+
   test('clear es optimista y se revierte si falla', () async {
     final FakeRecentSearchesRepository repository =
         FakeRecentSearchesRepository(initial: _seed);

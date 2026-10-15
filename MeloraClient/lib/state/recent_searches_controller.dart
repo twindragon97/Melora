@@ -186,7 +186,7 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
       return;
     }
     if (result is RecentSearchesFailure) {
-      // No se restaura ninguna copia: con dos borrados solapados la de uno
+      // No se restaura la copia entera: con dos borrados solapados la de uno
       // devolvería a la pantalla lo que el otro ya borró, o pisaría una lista
       // más nueva. Se vuelve a pedir la lista y manda el servidor.
       await load();
@@ -194,13 +194,39 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
         return;
       }
       // Si la lista tampoco llegó (lo normal cuando falla la red), `state.items`
-      // sigue siendo la optimista y mentiría: se vuelve a la copia anterior.
+      // sigue siendo la optimista y mentiría. Tampoco vale reponer `previous`
+      // entero: con borrados solapados ya no contiene lo que otra operación
+      // quitó antes. Solo se devuelve lo que quitó ESTA operación.
       final bool listFailed = state.error != null;
       state = RecentSearchesState(
-        items: listFailed ? previous : state.items,
+        items: listFailed
+            ? _withRemovedRestored(state.items, previous, optimisticItems)
+            : state.items,
         error: result.code,
       );
     }
+  }
+
+  /// [current] más lo que esta operación quitó (está en [previous] y no en
+  /// [optimisticItems]), en su posición de [previous] y sin duplicar.
+  List<RecentSearch> _withRemovedRestored(
+    List<RecentSearch> current,
+    List<RecentSearch> previous,
+    List<RecentSearch> optimisticItems,
+  ) {
+    final Set<String> keptIds = <String>{
+      for (final RecentSearch item in optimisticItems) item.id,
+    };
+    final List<RecentSearch> restored = List<RecentSearch>.of(current);
+    for (int index = 0; index < previous.length; index++) {
+      final RecentSearch item = previous[index];
+      if (keptIds.contains(item.id) ||
+          restored.any((RecentSearch other) => other.id == item.id)) {
+        continue;
+      }
+      restored.insert(index.clamp(0, restored.length), item);
+    }
+    return restored;
   }
 
   void _applyListResult(RecentSearchesResult result, int generation) {
