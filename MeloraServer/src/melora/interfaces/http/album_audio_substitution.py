@@ -1,6 +1,6 @@
 """Sustitución de videoclips de un álbum por sus versiones de audio (ADR-0021 §1).
 
-Vive junto a `external_track_filter` porque se aplicará en el mismo punto: el
+Vive junto a `external_track_filter` porque se aplica en el mismo punto (`fetch_album`): el
 contenido del álbum que ve el cliente. Es pura y no conoce al proveedor.
 """
 
@@ -10,7 +10,6 @@ from dataclasses import replace
 
 from melora.catalog.normalization import normalize_v1
 from melora.providers.catalog import MUSIC_VIDEO_TYPE, OFFICIAL_AUDIO_VIDEO_TYPE, CandidateTrack
-
 
 
 def substitute_audio_versions(
