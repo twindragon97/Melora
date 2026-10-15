@@ -265,3 +265,8 @@ def test_fast_read_within_deadline_returns_everything() -> None:
             return self.parts.pop(0)
 
     assert read_within_deadline(Finite(), 20.0, clock=lambda: 0.0) == b"abcd"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_smoke_video_id_blank_uses_default(blank: str) -> None:
+    assert smoke_video_id({"MELORA_YTDLP_SMOKE_VIDEO_ID": blank}) == "rxCtD4Dc-yY"

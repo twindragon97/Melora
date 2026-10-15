@@ -210,7 +210,8 @@ def _install_failed(target: Path, cause: str) -> StepResult:
 
 def smoke_video_id(environ: dict[str, str] | None = None) -> str:
     source = os.environ if environ is None else environ
-    value = source.get(SMOKE_VIDEO_ENV, DEFAULT_SMOKE_VIDEO_ID)
+    # Vacío o en blanco = sin configurar: compose pasa `${VAR:-}` como cadena vacía.
+    value = source.get(SMOKE_VIDEO_ENV, "").strip() or DEFAULT_SMOKE_VIDEO_ID
     if _VIDEO_ID_PATTERN.match(value) is None:
         raise ValueError(f"{SMOKE_VIDEO_ENV} is not a valid video id")
     return value
