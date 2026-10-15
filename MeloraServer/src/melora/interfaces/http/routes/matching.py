@@ -164,6 +164,15 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
 
 
 def _dossier_body(dossier: dict[str, object]) -> dict[str, object]:
+    """Cuerpo del expediente, repartido por «elegible al leer» (ADR-0020 §4.1.4).
+
+    `candidates` es lo elegible; lo ocupado va a `discarded`. El
+    `discard_reason` de cada fila es **el motivo al leer**: el guardado, o
+    `taken_by_other_track` si el `video_id` se ocupó después de guardarse (lo
+    marca `ResolutionService.read` sobre una copia, sin escribir). Un
+    `NEEDS_CHOICE` con `candidates` vacío por esta regla no es una hoja vacía
+    que enseñar: quien proyecta la fila lo trata como sin elegibles.
+    """
     header = dossier["resolution"]
     assert isinstance(header, dict)
     candidates = dossier["candidates"]

@@ -1716,3 +1716,100 @@ async def test_una_version_ya_ocupada_se_frena_antes_de_intentar_escribir(
     assert respuesta.json()["code"] == _CODIGO_VERSION_OCUPADA
     assert intentos == 0, "se llego a escribir: la lectura previa no frena"
     await _sin_rastro_de_eleccion(test_db_env, track_id)
+
+
+async def _leer(
+    client: httpx.AsyncClient, cabeceras: dict[str, str], resolution_id: str
+) -> dict:
+    respuesta = await client.get(
+        f"/api/v1/resolutions/{resolution_id}", headers=cabeceras
+    )
+    assert respuesta.status_code == 200, respuesta.json()
+    return respuesta.json()
+
+
+async def _motivos_guardados(
+    settings: Settings, resolution_id: str
+) -> dict[str, str | None]:
+    filas = await _owner_rows(
+        settings,
+        "SELECT video_id, discard_reason FROM match_candidate WHERE resolution_id = :id",
+        {"id": uuid.UUID(resolution_id)},
+    )
+    return {fila["video_id"]: fila["discard_reason"] for fila in filas}
+
+
+async def test_la_lectura_mueve_a_descartadas_la_fila_ocupada_despues_sin_escribir(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        antes = await _leer(client, cabeceras, resolution_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        despues = await _leer(client, cabeceras, resolution_id)
+
+    original = next(c for c in antes["candidates"] if c["video_id"] == "aaaaaaaaaaa")
+    assert [c["video_id"] for c in despues["candidates"]] == ["bbbbbbbbbbb"]
+    assert [c["video_id"] for c in despues["discarded"]] == ["aaaaaaaaaaa"]
+    movida = despues["discarded"][0]
+    assert movida["discard_reason"] == "taken_by_other_track"
+    assert movida["score"] is not None
+    assert movida["score"] == original["score"]
+    assert movida["band"] == original["band"]
+    assert movida["breakdown"] == original["breakdown"]
+    # La fila guardada sigue diciendo lo que se decidio entonces.
+    assert await _motivos_guardados(test_db_env, resolution_id) == {
+        "aaaaaaaaaaa": None,
+        "bbbbbbbbbbb": None,
+    }
+
+
+async def test_la_lectura_de_una_fila_guardada_como_ocupada_la_deja_en_descartadas(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    await _ocupar(test_db_env, "aaaaaaaaaaa")
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        cuerpo = await _leer(client, cabeceras, resolution_id)
+
+    assert [c["video_id"] for c in cuerpo["candidates"]] == ["bbbbbbbbbbb"]
+    assert [c["video_id"] for c in cuerpo["discarded"]] == ["aaaaaaaaaaa"]
+    assert cuerpo["discarded"][0]["discard_reason"] == "taken_by_other_track"
+    assert cuerpo["discarded"][0]["score"] is not None
+
+
+async def test_con_todas_ocupadas_el_expediente_no_ofrece_nada_ni_pide_elegir(
+    test_db_env: Settings,
+) -> None:
+    track_id = await _sembrar_pista(test_db_env)
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates())
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        resolution_id = await _abrir_pregunta(client, cabeceras, track_id)
+        await _ocupar(test_db_env, "aaaaaaaaaaa")
+        await _ocupar(test_db_env, "bbbbbbbbbbb")
+        cuerpo = await _leer(client, cabeceras, resolution_id)
+        repetida = await _pedir(client, cabeceras, track_id)
+
+    assert cuerpo["state"] == "needs_choice"
+    assert cuerpo["candidates"] == []
+    assert {c["discard_reason"] for c in cuerpo["discarded"]} == {"taken_by_other_track"}
+    # La unica fuente de «Needs your pick» hoy es esta respuesta: sin elegibles
+    # no debe decirlo.
+    assert repetida.json()["needs_your_pick"] is False
+    assert await _motivos_guardados(test_db_env, resolution_id) == {
+        "aaaaaaaaaaa": None,
+        "bbbbbbbbbbb": None,
+    }

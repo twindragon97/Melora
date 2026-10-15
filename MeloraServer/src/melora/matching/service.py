@@ -511,12 +511,26 @@ class ResolutionService:
     async def read(
         self, *, resolution_id: uuid.UUID, user_id: uuid.UUID
     ) -> dict[str, object]:
-        """El expediente de **este** usuario, o `ResolutionNotFoundError`."""
+        """El expediente de **este** usuario, o `ResolutionNotFoundError`.
+
+        Es una lectura para la pantalla: reparte por «elegible al leer»
+        (ADR-0020 §4.1.4) y no escribe. `choose` lee el expediente crudo.
+        """
         try:
             async with self._engine.connect() as connection:
                 dossier = await store.read_dossier(
                     connection, resolution_id, requested_by_user_id=user_id
                 )
+                if dossier is not None:
+                    header = dossier["resolution"]
+                    assert isinstance(header, dict)
+                    track_id = header["track_id"]
+                    occupied = (
+                        await store.occupied_video_ids(connection, track_id=track_id)
+                        if track_id is not None
+                        else frozenset()
+                    )
+                    dossier = store.mark_occupied_at_read(dossier, occupied)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer el expediente.") from exc
 

@@ -458,6 +458,28 @@ async def has_eligible_candidate(
     )
 
 
+def mark_occupied_at_read(
+    dossier: dict[str, object], occupied: frozenset[str]
+) -> dict[str, object]:
+    """Copia del expediente con los ocupados al leer marcados como descartados.
+
+    ADR-0020 §4.1.4. Una fila puntuada sin motivo cuyo `video_id` es ahora de
+    otra pista recibe `taken_by_other_track` **solo en esta copia**: la fila de
+    `match_candidate` sigue diciendo la verdad sobre el momento de la decisión
+    y aquí no se escribe nada. Conserva `score`, `breakdown` y `band`. Una fila
+    que ya traía motivo (también ese mismo) no se toca.
+    """
+    candidates = dossier["candidates"]
+    assert isinstance(candidates, list)
+    projected = [
+        {**row, "discard_reason": _TAKEN_REASON}
+        if row.get("discard_reason") is None and row["video_id"] in occupied
+        else row
+        for row in candidates
+    ]
+    return {**dossier, "candidates": projected}
+
+
 async def expire_pending(connection: AsyncConnection, resolution_id: uuid.UUID) -> bool:
     """Pasa a `expired` un expediente que sigue pendiente. `False` si ya no lo era."""
     result = await connection.execute(
