@@ -1,0 +1,96 @@
+# M7 — Paquete de prueba del owner
+
+> Preparado el 2026-10-15. El árbol que pruebas es el revisado y auditado
+> entero (`m7-search.md` §5.2, última vuelta PASS en `45ec1c1` y `9a82036`).
+
+## 1. Lo que M7 añade, en una frase
+
+**La búsqueda es de verdad.** Antes era atrezo; ahora busca mientras escribes
+en tu servidor **y** en YouTube Music, separa lo que ya tienes de lo que no, y
+deja descargar desde el resultado.
+
+## 2. Lo que ya está comprobado por mí
+
+| qué | resultado |
+|---|---|
+| batería del servidor (unitarias + arquitectura) | 1463 verdes |
+| batería completa del servidor (antes de los últimos retoques de texto y log) | 2261 verdes |
+| batería del cliente | 1133 verdes, `flutter analyze` limpio |
+| imagen de Docker | reconstruida con el último commit; `api` y `worker` arriba |
+| migraciones en tu base | en `0022_catalog_insert_grant`; índice único de grabación y los tres de búsqueda sin acentos, presentes |
+| api viva | «Thunderstruck»: 1 canción en tu servidor, 19 fuera, YouTube Music `ok`; página de artista externo 200; Rock 50 filas |
+| builds | APK release y Windows release, compilados |
+
+**El primer Download lo dejo para ti**: escribe en tu catálogo compartido y
+cuenta 1 de los 100 diarios.
+
+## 3. Qué probar
+
+En **Windows** y **Android**. Usa canciones reales (*Thunderstruck*,
+*Highway to Hell*), no las ficticias del catálogo.
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 1 | Escribe «thu» poco a poco | los resultados aparecen mientras escribes; sin acentos también encuentra (*«cancion»* encuentra *«canción»*) |
+| 2 | Busca «Thunderstruck» | dos bloques: **On your server** (la tuya) y **Not on your server yet** (las de YouTube Music) |
+| 3 | Cambia de chip: All, Songs, Artists, Albums | cada chip filtra; no sale «No results» mientras carga |
+| 4 | Abre un **artista** y un **álbum** de YouTube Music | se rellenan con datos del proveedor; seguir y «play all» no aparecen (todavía no son tuyos) |
+| 5 | Abre **Rock**, **Metal** y **Classics** | una lista de canciones de YouTube Music; sin duración (es lo que da el proveedor) |
+| 6 | En una canción de «Not on your server yet», pulsa **Download** | aviso de descarga empezada; cuando termina, pasa a **On your server** |
+| 7 | Busca algo y pulsa Intro, o abre un resultado | queda en **recientes**; × quita una, **Clear** todas; las recientes se ven igual en el otro dispositivo |
+| 8 | Si una descarga pide elegir versión (**Needs your pick**) | eliges una y sigue; si esa versión ya la tiene otra canción, lo dice y la quita de la lista |
+| 9 | Cierra sesión y entra con otro usuario (si tienes uno) | no ve las recientes, descargas ni avisos del anterior |
+
+## 4. Desviaciones que decides tú
+
+Cosas que hice sin prototipo ni respuesta tuya. Dime si te valen:
+
+1. **YouTube Music no responde**: el bloque externo dice que el proveedor no
+   está disponible ahora (texto propio).
+2. En **escritorio**, en las recientes, la **×** sustituye al chevron del
+   prototipo.
+3. Página de **artista externo** sin oyentes mensuales: queda una línea vacía
+   bajo el nombre.
+4. Textos de **Needs your pick** para versión ocupada, caducada, descartada y
+   ya elegida (propios).
+5. Mensajes del Download externo, incluido **«Download started · título»** y
+   los de límite («today's limit», «too fast»).
+6. **Download no aparece** si tu usuario no tiene permiso de descargas.
+7. El selector de estado simulado de Ajustes **ya no afecta** a la búsqueda
+   (ahora es real).
+8. Con una sola versión y la recarga fallida, el aviso es el de «caducada /
+   vuelve a pulsar Download», no el del choque.
+
+## 5. Límites conocidos, no los reportes
+
+- Sin carátulas en los resultados externos; sin «Top result» (fiel a D-159).
+- Las filas de géneros no tienen duración.
+- 100 descargas desde búsqueda al día y 10 por minuto, por usuario.
+- YouTube Music a veces no responde: vuelve a intentar.
+- Sin red, si borras dos recientes a la vez el orden puede cambiar hasta la
+  siguiente carga (`docs/improvements.md` §21).
+
+## 6. Cómo lanzarlo
+
+Servidor ya arrancado. Windows (cierra antes la app si la tienes abierta):
+
+```powershell
+& "C:\Users\Joel\Documents\Melora\MeloraClient\build\windows\x64\runner\Release\melora_client.exe"
+```
+
+Android: arranca el emulador y reinstala limpio (borra los datos de la build
+anterior):
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Pixel_10_Pro
+```
+
+```powershell
+adb uninstall io.melora.melora_client; adb install "C:\Users\Joel\Documents\Melora\MeloraClient\build\app\outputs\flutter-apk\app-release.apk"
+```
+
+## 7. Lo que cierra M7
+
+Que los nueve puntos te salgan bien en las dos plataformas, tu decisión sobre
+las desviaciones de §4 y tu **APROBADO**. Lo que arregle después de tu prueba
+vuelve a revisión y auditoría antes del APROBADO.

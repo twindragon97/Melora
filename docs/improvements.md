@@ -818,6 +818,16 @@ cierre de sesión**, y anotó cinco casos menores, todos anteriores a M7:
    el `await` (catálogo de la instancia, no datos privados).
 5. `adminControllerProvider` no se invalida al cerrar sesión (hoy son datos de
    prueba; hay que añadirlo cuando se conecte al servidor).
+6. Búsquedas recientes sin red (`recent_searches_controller.dart`,
+   `_withRemovedRestored`): si un `clear()` llega al servidor mientras otro
+   borrado falla y la lista tampoco carga, la entrada de ese borrado reaparece
+   en pantalla aunque ya no exista; la corrige la siguiente carga. Falta además
+   una prueba fija de `clear()` y `remove()` solapados (revisado a mano en el
+   re-cierre de M7).
+7. Procedimiento manual de `0020`: el `UPDATE` que cancela los jobs de la
+   pista perdedora deja sus `job_requester` vivos (a propósito: cancelar es
+   decisión del usuario, y un job `failed` hace lo mismo) y no escribe
+   `job_event`. Si se usa alguna vez, añadir el evento a mano.
 
 ## Dudosos, que el owner decida si son mejoras
 
