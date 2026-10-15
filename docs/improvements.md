@@ -853,19 +853,21 @@ certificado válido):
    importa con varias réplicas compartiendo el volumen.
 7. Huecos de prueba: la rama de `_clear_stale_directory` con el destino como
    enlace.
-8. El sondeo de la fila externa (D-161) no tiene tope total: 2 s el primer
+## 23. Restos de la fila externa en vivo y de su recarga (D-161, 2026-10-15)
+
+1. El sondeo de la fila externa no tiene tope total: 2 s el primer
    minuto, después 10 s, hasta estado terminal, 404/401/403 o cierre de sesión.
 
-9. Recarga al terminar una descarga (`33d369a`): «sólo aplica la última» compara
+2. Recarga al terminar una descarga (`33d369a`): «sólo aplica la última» compara
    con la última recarga **lanzada**; si una anterior llega `ok` y la última
    llega `rate_limited`, se descartan las dos y la fila no pasa a «On your
    server» hasta la siguiente búsqueda. Arreglo: aplicar si
    `refresh > lastAppliedRefresh`. Raro: exige el limitador casi lleno y dos
    tandas separadas más de 1,5 s.
-10. Faltan pruebas de que cerrar sesión o descartar el provider dentro de la
-    ventana de 1,5 s impide la recarga (el código es correcto).
-11. La recarga de una página externa ya en vuelo al cerrar sesión no comprueba
-    la sesión; hoy inocuo (catálogo compartido, provider `autoDispose`).
+3. Faltan pruebas de que cerrar sesión o descartar el provider dentro de la
+   ventana de 1,5 s impide la recarga (el código es correcto).
+4. La recarga de una página externa ya en vuelo al cerrar sesión no comprueba
+   la sesión; hoy inocuo (catálogo compartido, provider `autoDispose`).
 
 ## Dudosos, que el owner decida si son mejoras
 

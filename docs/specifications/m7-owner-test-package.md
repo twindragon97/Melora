@@ -171,12 +171,14 @@ reproducir. Si descargas varias seguidas, se agrupan en una sola recarga.
 
 Ya puedes volver a descargar desde álbumes y artistas.
 
-**Medido por mí sobre el último commit:** servidor 1618 verdes, integración 808,
-cliente 1158; revisión y auditoría en PASS sobre todo lo nuevo, con restos
-menores en `docs/improvements.md` §22 (9-11). Docker reconstruido; la app de
+**Medido por mí:** servidor 1618 verdes y cliente 1158 sobre el último commit;
+integración 808 justo antes de unos retoques de formato (las pruebas nuevas,
+repetidas después, en verde). Revisión y auditoría en PASS sobre todo lo nuevo,
+con restos menores en `docs/improvements.md` §23. Reinicié la api y el worker
+al reconstruir: comprobado después, ninguna descarga quedó atascada. Docker reconstruido; la app de
 Windows está abierta con la build nueva y el APK instalado limpio en el
 emulador, en la pantalla de inicio.
 
 **Conocido:** si el proveedor está limitado justo cuando termina una descarga,
-la recarga se descarta y la canción pasa a «On your server» en la siguiente
-búsqueda o al reabrir la página.
+la recarga se descarta: **repite la búsqueda o vuelve a abrir la página** y
+saldrá en «On your server». No es una regresión.
