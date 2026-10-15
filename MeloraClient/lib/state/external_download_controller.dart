@@ -210,6 +210,12 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
         );
         toast.show(_successMessage(response, title));
         final DownloadInfoResponse? download = response.download;
+        // La fila ya está en el servidor y no habrá sondeo que lo avise: se
+        // cuenta aquí para que las listas se vuelvan a pedir.
+        if (response.result == DownloadResult.alreadyInPool ||
+            download?.state == 'available') {
+          ref.read(externalDownloadCompletionsProvider.notifier).increment();
+        }
         if (download != null &&
             response.result != DownloadResult.alreadyInPool &&
             !_isTerminalJobState(download.state)) {

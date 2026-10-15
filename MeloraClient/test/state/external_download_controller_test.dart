@@ -136,6 +136,39 @@ void main() {
     expect(container.read(externalDownloadCompletionsProvider), 1);
   });
 
+  test('alreadyInPool cuenta una descarga completada y no arranca sondeo',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(
+          const ExternalDownloadSuccess(
+            RequestDownloadResponse(
+              result: DownloadResult.alreadyInPool,
+              download: DownloadInfoResponse(
+                jobId: '123e4567-e89b-12d3-a456-426614174000',
+                trackId: 'track-1',
+                state: 'available',
+                bytesDone: null,
+                bytesTotal: null,
+                percent: null,
+                speedBps: null,
+                etaS: null,
+              ),
+            ),
+          ),
+        );
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    expect(container.read(externalDownloadCompletionsProvider), 1);
+    expect(scheduler.ticks, isEmpty);
+  });
+
   test('sondeo: un 404 tras un estado no terminal quita la fila y permite '
       'pedirla otra vez', () async {
     final FakeExternalDownloadRepository repository =
