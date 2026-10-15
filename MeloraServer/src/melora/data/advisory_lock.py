@@ -13,6 +13,11 @@ aquí:
 - **Clave 2** (exclusión de procesos `api`, ADR-0006 §7): solo
   `identity/bootstrap.py`, para que N procesos `api` no compitan al decidir
   si crean el Owner.
+- **Clave 6** (un solo instalador de yt-dlp entre réplicas del worker,
+  ADR-0010 §4.2 punto 3): la única de **sesión** y no transaccional, porque
+  la pasada dura minutos (pip, PyPI) y no puede sostener una transacción.
+  Es no bloqueante: quien no la obtiene se salta la pasada. Si el proceso
+  muere, PostgreSQL la libera al cerrarse la conexión.
 - **Clave 5** (cuota de solicitudes activas por usuario, ADR-0005 §5.7/§5.10):
   `acquisition/store.py`, que deriva el `objid` a partir del `user_id` --
   ver su docstring -- porque esta clave serializa *por usuario*, no para
@@ -21,9 +26,13 @@ aquí:
 
 from __future__ import annotations
 
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.errors import (
     DatabaseUnavailableError,
@@ -39,6 +48,11 @@ OWNER_BOOTSTRAP_LOCK_CLASSID = 2
 OWNER_BOOTSTRAP_LOCK_OBJID = 0
 
 ACTIVE_REQUEST_QUOTA_LOCK_CLASSID = 5
+
+YTDLP_UPDATER_LOCK_CLASSID = 6
+YTDLP_UPDATER_LOCK_OBJID = 0
+
+logger = logging.getLogger(__name__)
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
 # `lock_timeout` esperando un lock.
@@ -158,3 +172,32 @@ async def acquire_active_request_quota_lock(
             f"activas (classid=5) dentro de {lock_timeout_ms} ms."
         ),
     )
+
+
+@asynccontextmanager
+async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool]:
+    """Intenta tomar la clave 6 (de sesión, no bloqueante) y la suelta al salir.
+
+    Entrega `True` si esta réplica es la única instaladora, `False` si otra ya
+    lo es. Registrado en `docs/specifications/advisory-lock-keys.md` con la
+    justificación de la excepción a la regla 2 (lock de sesión). Una conexión
+    dedicada sostiene el lock durante toda la pasada; si soltarlo falla, la
+    conexión se invalida para que no vuelva al pool con el lock puesto.
+    """
+    params = {"classid": YTDLP_UPDATER_LOCK_CLASSID, "objid": YTDLP_UPDATER_LOCK_OBJID}
+    async with engine.connect() as connection:
+        row = await connection.execute(text("SELECT pg_try_advisory_lock(:classid, :objid)"), params)
+        acquired = bool(row.scalar_one())
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                await _release_session_lock(connection, params)
+
+
+async def _release_session_lock(connection: AsyncConnection, params: dict[str, int]) -> None:
+    try:
+        await connection.execute(text("SELECT pg_advisory_unlock(:classid, :objid)"), params)
+    except Exception:  # noqa: BLE001 -- se invalida la conexión y se registra; no se oculta el error original.
+        logger.error("No se pudo soltar el advisory lock del actualizador de yt-dlp; se invalida la conexión")
+        await connection.invalidate()

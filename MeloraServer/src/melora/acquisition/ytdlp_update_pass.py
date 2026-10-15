@@ -93,8 +93,15 @@ async def run_update_pass(
         if not is_enabled():
             logger.info("ytdlp.update_pass skipped: auto update disabled")
             return None
+        # Antes de instalar nada: un id inválido no debe dejar un entorno
+        # instalado que luego no se pueda probar.
+        try:
+            video_id = smoke_video_id()
+        except ValueError:
+            logger.error("ytdlp.update_pass aborted: smoke video id setting is invalid")
+            return None
         reader = image_version_reader or (lambda: read_image_version(run))
-        return await _update_pass(record_audit, root, fetch, run, reader)
+        return await _update_pass(record_audit, root, fetch, run, reader, video_id)
     except Exception as exc:  # noqa: BLE001 -- la política es justo no propagar.
         logger.error("ytdlp.update_pass aborted: unexpected %s", type(exc).__name__)
         return None
@@ -106,6 +113,7 @@ async def _update_pass(
     fetch: Fetch,
     run: Run,
     image_version_reader: Callable[[], str],
+    video_id: str,
 ) -> ToolchainUpdateResult | None:
     image_version = await asyncio.to_thread(image_version_reader)
     removed = await asyncio.to_thread(remove_incomplete, root)
@@ -133,7 +141,7 @@ async def _update_pass(
             record_audit, start_version, image_version, ToolchainUpdateResult.RETIRED,
             "image is newer than current",
         )
-    return await _install(record_audit, root, run, release, start_version)
+    return await _install(record_audit, root, run, release, start_version, video_id)
 
 
 async def _install(
@@ -142,6 +150,7 @@ async def _install(
     run: Run,
     release: PypiRelease,
     start_version: str,
+    video_id: str,
 ) -> ToolchainUpdateResult:
     installed = await asyncio.to_thread(install_environment, root, release, run)
     if installed.outcome is not InstallOutcome.OK:
@@ -150,7 +159,7 @@ async def _install(
             _FAILURE_RESULTS[installed.outcome], installed.cause,
         )
     smoked = await asyncio.to_thread(
-        smoke_test, root, release.version, smoke_video_id(), run
+        smoke_test, root, release.version, video_id, run
     )
     if smoked.outcome is not InstallOutcome.OK:
         await asyncio.to_thread(shutil.rmtree, version_dir(root, release.version), True)

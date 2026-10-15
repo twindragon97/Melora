@@ -34,6 +34,7 @@ from melora.data.schema_version import code_head_revision, database_schema_versi
 from melora.platform.config import Settings, load_acquisition_settings, load_worker_settings
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
+from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +177,11 @@ async def run(settings: Settings) -> None:
                 purge=functools.partial(purge_expired_entries, engine),
             ),
             acquisition_worker.run_forever(stop_event),
+            run_update_loop(
+                stop_event,
+                interval_seconds=YTDLP_UPDATE_INTERVAL_SECONDS,
+                update_pass=make_update_pass(engine),
+            ),
         )
     finally:
         await engine.dispose()

@@ -28,6 +28,7 @@ Este registro es la **única fuente de verdad** del espacio de claves. Nadie deb
 | 3 | Scheduler periódico | 0 (global) | ADR-0003 §55, ADR-0010 | Exclusión del componente periódico dentro de `melora-worker` |
 | 4 | Scheduler de adquisición | 0 (global) | ADR-0005 §5.9 | Serializa la decisión de a quién se sirve y el movimiento de relojes virtuales |
 | 5 | Estado por usuario: cuota y rangos | `user_id` (ver §«Cómo se deriva») | ADR-0005 §5.10, §16.6 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82) |
+| 6 | Instalador de yt-dlp | 0 (global) | ADR-0010 §4.2 punto 3 | Que solo una réplica del worker instale la versión nueva. **Lock de sesión** (excepción justificada a la regla 2): la pasada dura minutos y no puede sostener una transacción; `pg_try_advisory_lock`, no bloqueante, y PostgreSQL lo libera si la conexión muere |
 
 ## Cómo se deriva el `objid` de la clave 5 (M13, 2026-10-10)
 
