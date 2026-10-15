@@ -1,0 +1,212 @@
+"""Núcleo de decisión y ficheros del actualizador de yt-dlp (ADR-0010 §4.2
+punto 3, D-160).
+
+Solo decide y toca el sistema de ficheros local: nada de red, subprocesos ni
+planificación. Quien instala (pip), prueba y programa es otra pieza.
+
+Disposición bajo la raíz (`/data/toolchain/ytdlp`):
+
+    <versión>/        un entorno por versión; completo solo si tiene `.ready`
+    current           enlace simbólico relativo a `<versión>`
+
+El binario de la imagen (`/opt/toolchain/ytdlp`) es el respaldo y nunca se toca.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+
+#: Binario fijado en la imagen del worker (ADR-0010 §4.2 punto 1).
+IMAGE_BINARY_PATH = Path("/opt/toolchain/ytdlp/bin/yt-dlp")
+
+#: Raíz de los entornos instalados por el actualizador.
+TOOLCHAIN_ROOT = Path("/data/toolchain/ytdlp")
+
+CURRENT_LINK_NAME = "current"
+READY_MARKER_NAME = ".ready"
+_TEMP_LINK_NAME = "current.switching"
+
+_VERSION_PATTERN = re.compile(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})$")
+
+VersionKey = tuple[int, int, int]
+
+
+def parse_version(text: str) -> VersionKey | None:
+    """`2026.8.19` y `2026.08.19` dan la misma tupla. `None` si no es `AAAA.M.D`
+    (también protege de nombres con `..` o separadores de ruta)."""
+    match = _VERSION_PATTERN.match(text.strip())
+    if match is None:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    return (year, month, day)
+
+
+def canonical_version(text: str) -> str:
+    """Forma única de una versión, usada como nombre de directorio."""
+    key = parse_version(text)
+    if key is None:
+        raise ValueError(f"not a yt-dlp version: {text!r}")
+    return f"{key[0]}.{key[1]}.{key[2]}"
+
+
+class ActionKind(Enum):
+    NOTHING = "nothing"
+    RETIRE_CURRENT = "retire_current"
+    INSTALL = "install"
+
+
+@dataclass(frozen=True)
+class UpdateAction:
+    kind: ActionKind
+    version: str | None = None  # solo con INSTALL
+
+
+def decide_action(
+    latest_stable: str, image_version: str, current_version: str | None
+) -> UpdateAction:
+    """Función pura. La imagen gana sobre un `current` más viejo (se retira
+    antes que cualquier instalación: instalar sobre un `current` obsoleto
+    dejaría la decisión dependiendo de un enlace que va a desaparecer). Si no,
+    se instala solo si la última estable es estrictamente más nueva que la
+    versión activa (`current` si existe, si no la imagen)."""
+    latest = _require(latest_stable)
+    image = _require(image_version)
+    if current_version is None:
+        active = image
+    else:
+        current = _require(current_version)
+        if image > current:
+            return UpdateAction(ActionKind.RETIRE_CURRENT)
+        active = current
+    if latest > active:
+        return UpdateAction(ActionKind.INSTALL, canonical_version(latest_stable))
+    return UpdateAction(ActionKind.NOTHING)
+
+
+def _require(text: str) -> VersionKey:
+    key = parse_version(text)
+    if key is None:
+        raise ValueError(f"not a yt-dlp version: {text!r}")
+    return key
+
+
+def version_dir(root: Path, version: str) -> Path:
+    return root / canonical_version(version)
+
+
+def is_complete(root: Path, version: str) -> bool:
+    return (version_dir(root, version) / READY_MARKER_NAME).is_file()
+
+
+def _version_dirs(root: Path) -> list[Path]:
+    """Directorios reales con nombre de versión; ignora `current`, el enlace
+    temporal y cualquier otra cosa. Un enlace nunca cuenta como entorno."""
+    if not root.is_dir():
+        return []
+    return [
+        entry
+        for entry in root.iterdir()
+        if parse_version(entry.name) is not None
+        and entry.is_dir()
+        and not entry.is_symlink()
+    ]
+
+
+def current_version(root: Path) -> str | None:
+    """Versión a la que apunta `current`, o `None` si no hay enlace o su
+    destino no es una versión."""
+    link = root / CURRENT_LINK_NAME
+    if not link.is_symlink():
+        return None
+    target_name = Path(os.readlink(link)).name
+    if parse_version(target_name) is None:
+        return None
+    return canonical_version(target_name)
+
+
+def remove_incomplete(root: Path) -> list[str]:
+    """Borra los directorios de versión sin `.ready` (instalaciones a medias).
+    Devuelve los nombres borrados. Nunca borra el destino de `current`."""
+    active = current_version(root)
+    removed: list[str] = []
+    for entry in _version_dirs(root):
+        if (entry / READY_MARKER_NAME).is_file() or entry.name == active:
+            continue
+        shutil.rmtree(entry)
+        removed.append(entry.name)
+    return sorted(removed)
+
+
+def switch_to(root: Path, version: str) -> str | None:
+    """Pone `current` apuntando a `version` de forma atómica y aplica la
+    retención. Devuelve la versión que `current` tenía justo antes (el
+    «anterior»), o `None`.
+
+    Orden: marcar `.ready`, enlace temporal, `os.replace` sobre `current`.
+    Si algo falla antes del `os.replace`, `current` queda como estaba.
+
+    Retención: se conservan la nueva activa y la anterior, definida como el
+    destino de `current` leído **antes** del `os.replace`. Se borran los demás
+    entornos completos. Los incompletos no se tocan aquí (`remove_incomplete`).
+    """
+    name = canonical_version(version)
+    target = root / name
+    if not target.is_dir():
+        raise FileNotFoundError(f"yt-dlp environment not installed: {target}")
+
+    previous = current_version(root)
+
+    (target / READY_MARKER_NAME).touch()
+
+    temp_link = root / _TEMP_LINK_NAME
+    _remove_link_or_file(temp_link)
+    os.symlink(name, temp_link, target_is_directory=True)
+    current_link = root / CURRENT_LINK_NAME
+    try:
+        _replace_link(temp_link, current_link)
+    except OSError:
+        _remove_link_or_file(temp_link)
+        raise
+
+    keep = {name}
+    if previous is not None:
+        keep.add(previous)
+    for entry in _version_dirs(root):
+        if entry.name not in keep and (entry / READY_MARKER_NAME).is_file():
+            shutil.rmtree(entry)
+    return previous
+
+
+def _replace_link(temp_link: Path, current_link: Path) -> None:
+    """`os.replace` atómico en POSIX (el worker corre en Linux). Windows no
+    deja renombrar un enlace a directorio sobre otro (WinError 5): ahí, solo
+    para desarrollo, se quita el viejo y se renombra, con una ventana mínima
+    sin `current` -- que `_resolve_binary_path` ya trata como «usar la imagen»."""
+    try:
+        os.replace(temp_link, current_link)
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        _remove_link_or_file(current_link)
+        os.replace(temp_link, current_link)
+
+
+def retire_current(root: Path) -> None:
+    """Quita el enlace `current` sin borrar ningún entorno."""
+    _remove_link_or_file(root / CURRENT_LINK_NAME)
+
+
+def _remove_link_or_file(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        try:
+            path.unlink()
+        except IsADirectoryError:
+            os.rmdir(path)
+        except PermissionError:
+            # Windows: un enlace a directorio se quita con rmdir.
+            os.rmdir(path)

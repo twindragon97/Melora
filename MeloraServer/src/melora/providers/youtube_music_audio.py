@@ -31,6 +31,11 @@ from pathlib import Path
 
 from melora.acquisition.models import FailureClass
 from melora.acquisition.settings import PreferredSourceFormat
+from melora.acquisition.ytdlp_toolchain import (
+    CURRENT_LINK_NAME,
+    IMAGE_BINARY_PATH,
+    TOOLCHAIN_ROOT,
+)
 from melora.platform.subprocess_env import minimal_subprocess_env
 from melora.providers.audio_source import (
     AcquiredAudio,
@@ -45,7 +50,7 @@ from melora.providers.audio_source import (
 #: La imagen del worker trae esta versión, fijada por hash (ADR-0010 §4.2
 #: punto 1). Es el binario de respaldo cuando no hay ninguna alternativa
 #: instalada.
-_IMAGE_BINARY_PATH = Path("/opt/toolchain/ytdlp/bin/yt-dlp")
+_IMAGE_BINARY_PATH = IMAGE_BINARY_PATH
 
 #: Deno se queda siempre en la imagen (ADR-0010 §4.2, D-160): el actualizador
 #: instala yt-dlp pero no Deno, así que, sea cual sea el binario de yt-dlp
@@ -65,7 +70,7 @@ _AUTO_UPDATE_OFF_VALUES = frozenset({"false", "0", "no"})
 #: conmutación, cada vez que hace falta el binario, nunca una sola vez al
 #: construir el adaptador: cachear la ruta serviría una versión vieja hasta
 #: reiniciar el worker.
-_CURRENT_LINK_DIR = Path("/data/toolchain/ytdlp/current")
+_CURRENT_LINK_DIR = TOOLCHAIN_ROOT / CURRENT_LINK_NAME
 
 #: Medido 2026-10-10 contra la imagen del worker (m13-download.md §4.4):
 #: produce líneas `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
