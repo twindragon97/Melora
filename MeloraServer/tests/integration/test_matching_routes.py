@@ -1813,3 +1813,100 @@ async def test_con_todas_ocupadas_el_expediente_no_ofrece_nada_ni_pide_elegir(
         "aaaaaaaaaaa": None,
         "bbbbbbbbbbb": None,
     }
+
+
+# --- M7 T3: la guarda en los dos lados, reproducible desde lo guardado ------------
+
+
+async def test_con_un_ocupado_encima_lo_guardado_basta_para_recalcular_la_decision(
+    test_db_env: Settings,
+) -> None:
+    """ADR-0020 §4.1.3 / §4.1.5: la guarda mira hacia arriba, y `match_candidate`
+    guarda lo que hace falta para verlo.
+
+    **Limite honesto.** Por `request` no se puede llegar a un ocupado pegado por
+    encima *con otras etiquetas sustantivas*: el filtro duro de titulo (§5.3)
+    lo descarta antes de puntuarlo (ver
+    `test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa`). Lo
+    que si se puede probar por el camino real es la mitad que importa aqui:
+    (1) el ocupado queda guardado ENCIMA del elegido con score, banda y rank, y
+    (2) con esas filas, y solo con ellas, `decide` reproduce el mismo estado; y
+    si el titulo guardado del ocupado llevara otra etiqueta, el mismo calculo
+    daria `needs_choice` -- es decir, la guarda de arriba funciona sobre lo que
+    se guarda. No hay funcion que reconstruya candidatos desde filas, asi que
+    se arma `Ranking` a mano a partir de las columnas.
+    """
+    import dataclasses
+
+    from melora.matching.models import Band, ResolutionState, ScoreBreakdown, ScoredCandidate, Stage
+    from melora.matching.resolver import Ranking, decide
+    from melora.matching.settings import MatchingSettings
+
+    track_id = await _sembrar_pista(test_db_env)
+    await _ocupar(test_db_env, "ooooooooooo")
+    app = create_app(
+        catalog_provider_factory=lambda: _FakeProvider(
+            (
+                _exact_candidate("ooooooooooo"),
+                dataclasses.replace(_exact_candidate("bbbbbbbbbbb"), duration_s=151),
+            )
+        )
+    )
+    async with _client(app) as client:
+        cabeceras = await _entrar(client, await _cuenta(test_db_env))
+        respuesta = await _pedir(client, cabeceras, track_id)
+
+    assert respuesta.status_code == 201, respuesta.json()
+    assert respuesta.json()["state"] == "resolved_auto"
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT video_id, title, score, breakdown, band, stage, rank, discard_reason "
+        "FROM match_candidate WHERE resolution_id = :id ORDER BY rank",
+        {"id": uuid.UUID(respuesta.json()["id"])},
+    )
+    assert [(f["video_id"], f["rank"], f["discard_reason"]) for f in filas] == [
+        ("ooooooooooo", 0, "taken_by_other_track"),
+        ("bbbbbbbbbbb", 1, None),
+    ], "el ocupado va encima del elegido y conserva su rank"
+    ocupado, elegido = filas
+    assert ocupado["score"] is not None and ocupado["band"] is not None
+    margen = MatchingSettings().runner_up_margin
+    assert abs(ocupado["score"] - elegido["score"]) <= margen, (
+        "el caso solo ejerce la guarda si el vecino de arriba esta dentro del margen"
+    )
+
+    def _reconstruir(fila: dict, titulo: str | None = None) -> ScoredCandidate:
+        desglose = {k: v for k, v in fila["breakdown"].items() if k != "total"}
+        return ScoredCandidate(
+            candidate=CandidateTrack(
+                video_id=fila["video_id"],
+                title=titulo or fila["title"],
+                artists=(ArtistRef("Nebula Choir"),),
+            ),
+            breakdown=ScoreBreakdown(**desglose),
+            band=Band(fila["band"]),
+            stage=Stage(fila["stage"]),
+            rank=fila["rank"],
+        )
+
+    ajustes = MatchingSettings()
+    ocupados = frozenset({"ooooooooooo"})
+    recalculada = decide(
+        Ranking(ranked=tuple(_reconstruir(f) for f in filas), filtered=()), ajustes, ocupados
+    )
+    assert recalculada.state is ResolutionState.RESOLVED_AUTO
+    assert recalculada.chosen is not None
+    assert recalculada.chosen.candidate.video_id == "bbbbbbbbbbb"
+
+    con_otra_etiqueta = decide(
+        Ranking(
+            ranked=(
+                _reconstruir(ocupado, "Halcyon Drift (Live)"),
+                _reconstruir(elegido),
+            ),
+            filtered=(),
+        ),
+        ajustes,
+        ocupados,
+    )
+    assert con_otra_etiqueta.state is ResolutionState.NEEDS_CHOICE
