@@ -1300,3 +1300,19 @@ async def test_get_song_details_sin_video_id_en_la_respuesta_se_acepta() -> None
     result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
 
     assert result.title == "Back In Black"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"playabilityStatus": {"status": "OK"}},
+        {"videoDetails": None, "playabilityStatus": {"status": "OK"}},
+    ],
+)
+async def test_get_song_details_ok_sin_video_details_es_upstream_changed(payload: Any) -> None:
+    # Si el proveedor moviera `videoDetails` y siguiera diciendo OK, es una
+    # rotura de integracion y no un video que rechazar.
+    client = _FakeClient(song_result=payload)
+
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)

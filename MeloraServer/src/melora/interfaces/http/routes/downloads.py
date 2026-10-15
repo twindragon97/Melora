@@ -45,7 +45,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from melora.acquisition.models import JobPhase, RequesterOrigin
+from melora.acquisition.models import JobPhase, JobState, RequesterOrigin
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     AcquisitionService,
@@ -180,6 +180,26 @@ def _download_body_from_ensured(result: EnsuredAvailability) -> dict[str, object
     }
 
 
+def _fresh_admission_body(result: EnsuredAvailability, variant_key: str) -> dict[str, object]:
+    """El `download` de una admisión recién creada, sea cual sea el estado real
+    del job: solo los identificadores son propios (ADR-0020 §3.3).
+    """
+    assert result.job_id is not None
+    return {
+        "job_id": str(result.job_id),
+        "track_id": str(result.track_id),
+        "variant_key": variant_key,
+        "state": JobState.QUEUED.value,
+        "phase": None,
+        "bytes_done": 0,
+        "bytes_total": None,
+        "percent": None,
+        "speed_bps": None,
+        "eta_s": None,
+        "failure_reason": None,
+    }
+
+
 async def _own_download_body(
     service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
 ) -> dict[str, object]:
@@ -274,14 +294,15 @@ async def ensured_availability_response(
     result: EnsuredAvailability,
     *,
     user_id: UUID,
-    hide_join_from_creation: bool = False,
+    uniform_admission_variant_key: str | None = None,
 ) -> JSONResponse:
     """La respuesta de `POST /me/downloads`, compartida con `.../search-result`:
     misma forma sea cual sea el camino que llevó hasta `ensure_playable`.
 
-    `hide_join_from_creation` (solo `.../search-result`, ADR-0020 §3.3): `created`
-    y `joined` se responden igual (`202 accepted`); un `200 joined` delataría que
-    otro usuario pidió esa pista hace poco.
+    `uniform_admission_variant_key` (solo `.../search-result`, ADR-0020 §3.3): si
+    viene, `created` y `joined` se responden igual -- `202 accepted` con el cuerpo
+    de una admisión nueva, sin leer el snapshot del job compartido --; ni el
+    código ni el progreso de un job ajeno delatan que otro pidió la pista antes.
     """
     if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
         # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
@@ -292,6 +313,15 @@ async def ensured_availability_response(
             content={
                 "result": "already_in_pool",
                 "track": {"id": str(result.track_id), "availability": "available"},
+            },
+        )
+
+    if uniform_admission_variant_key is not None and result.outcome is EnsureOutcome.ACCEPTED:
+        return JSONResponse(
+            status_code=202,
+            content={
+                "result": "accepted",
+                "download": _fresh_admission_body(result, uniform_admission_variant_key),
             },
         )
 
@@ -310,11 +340,6 @@ async def ensured_availability_response(
     # creó/reencoló de verdad" (`201`) de "nos adjuntamos a algo que ya
     # existía, propio o ajeno" (`200 joined`) -- ver el docstring de
     # `EnsuredAvailability.created`, que es justo para esto.
-    if hide_join_from_creation:
-        return JSONResponse(
-            status_code=202,
-            content={"result": "accepted", "download": download_body},
-        )
     if result.created:
         return JSONResponse(
             status_code=201,

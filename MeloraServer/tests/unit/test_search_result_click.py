@@ -63,6 +63,8 @@ class _Rig:
             created=True,
         )
         self.ensure_calls: list[dict[str, object]] = []
+        self.snapshot_state = JobState.QUEUED
+        self.snapshot_bytes_done = 0
         self.handler = SearchResultClick(
             acquisition=self,  # type: ignore[arg-type]
             provider=self,  # type: ignore[arg-type]
@@ -107,10 +109,10 @@ class _Rig:
             job_id=job_id,
             track_id=_TRACK,
             variant_key=_VARIANT_KEY,
-            state=JobState.QUEUED,
+            state=self.snapshot_state,
             phase=None,
-            bytes_done=0,
-            bytes_total=None,
+            bytes_done=self.snapshot_bytes_done,
+            bytes_total=1000 if self.snapshot_bytes_done else None,
             failure_reason=None,
         )
 
@@ -228,3 +230,31 @@ async def test_created_and_joined_have_the_same_code_and_result() -> None:
     assert (first.status_code, _body(first)["result"]) == (202, "accepted")
     assert (second.status_code, _body(second)["result"]) == (202, "accepted")
     assert _body(first) == _body(second)
+
+
+@pytest.mark.asyncio
+async def test_joining_a_running_job_looks_like_a_fresh_admission() -> None:
+    # ADR-0020 §3.3: la respuesta inmediata es igual. El progreso de un job
+    # ajeno ya en marcha delataria que alguien lo pidio antes.
+    created = _Rig()
+    joined = _Rig()
+    joined.ensure_result = EnsuredAvailability(
+        outcome=EnsureOutcome.ACCEPTED,
+        track_id=_TRACK,
+        job_id=_JOB,
+        job_state=JobState.DOWNLOADING,
+        created=False,
+    )
+    joined.snapshot_state = JobState.DOWNLOADING
+    joined.snapshot_bytes_done = 500
+
+    body = _body(await joined.click())
+
+    assert body == _body(await created.click())
+    download = body["download"]
+    assert isinstance(download, dict)
+    assert download["state"] == "queued"
+    assert (download["phase"], download["bytes_done"], download["bytes_total"]) == (None, 0, None)
+    assert download["percent"] is None
+    assert download["failure_reason"] is None
+    assert download["variant_key"] == _VARIANT_KEY

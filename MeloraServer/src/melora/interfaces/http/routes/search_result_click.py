@@ -213,5 +213,8 @@ class SearchResultClick:
             origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
         )
         return await ensured_availability_response(
-            self._acquisition, result, user_id=user_id, hide_join_from_creation=True
+            self._acquisition,
+            result,
+            user_id=user_id,
+            uniform_admission_variant_key=variant_key,
         )

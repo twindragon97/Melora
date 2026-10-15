@@ -84,6 +84,10 @@ _MAX_TEXT_LENGTH = 500
 #: btree (`54000`), y esa transacción es la misma que la operación del usuario.
 _VIDEO_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{11}")
 
+#: `playabilityStatus.status` de un vídeo reproducible; sin `videoDetails` solo se
+#: tolera cualquier otro estado (vídeo desconocido o retirado).
+_PLAYABLE_STATUS = "OK"
+
 #: Por encima de esto no es un número que signifique nada, y `int()` aborta por
 #: encima de 4300 dígitos. Se corta mucho antes.
 _MAX_DIGITS = 12
@@ -295,11 +299,12 @@ class YouTubeMusicCatalogProvider:
                 _text(playability.get("status")) if isinstance(playability, dict) else None
             )
             details = payload.get("videoDetails")
-            if details is None and playability_status is not None:
+            if details is None and playability_status not in (None, _PLAYABLE_STATUS):
                 # Vídeo desconocido o retirado: el proveedor responde solo con
                 # `{"playabilityStatus": {"status": "ERROR", ...}}`. No es una
                 # integración rota: es un vídeo que no se puede dar de alta, y
                 # `plan_materialization` lo rechaza por su estado de reproducción.
+                # `OK` sin `videoDetails` no entra aquí: sería una rotura del proveedor.
                 return SongDetails(
                     video_id=video_id,
                     title=None,
