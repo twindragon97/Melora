@@ -40,12 +40,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.interfaces.http.album_audio_substitution import substitute_audio_versions
 from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
     SplitTracks,
@@ -67,6 +68,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 DEFAULT_RESULTS_PER_TYPE = 10
+_MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
 
 
 class SearchType(StrEnum):
@@ -240,7 +242,25 @@ class ExternalSearchService:
             return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
         if album is None:
             return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
-        return FetchedAlbum(status=ExternalStatus.OK, album=album)
+        return FetchedAlbum(status=ExternalStatus.OK, album=await self._with_audio_versions(album))
+
+    async def _with_audio_versions(self, album: AlbumDetail) -> AlbumDetail:
+        """Cambia los videoclips por su audio (ADR-0021 §1); si falla, el álbum tal cual.
+
+        Segunda llamada de la misma página: no cuenta otro golpe del cupo.
+        """
+        has_music_video = any(t.video_type == _MUSIC_VIDEO_TYPE for t in album.tracks)
+        if not has_music_video or album.audio_playlist_id is None:
+            return album
+        try:
+            audio_tracks = await self._provider.get_album_audio_tracks(
+                album.audio_playlist_id,
+                expected_count=len(album.tracks),
+                fallback_artists=album.artists,
+            )
+        except ProviderError:
+            return album
+        return replace(album, tracks=substitute_audio_versions(album.tracks, audio_tracks))
 
     async def fetch_artist(self, *, user_id: UUID, browse_id: str) -> FetchedArtist:
         """Página externa de artista (M7 S22): como `fetch_album`, mismo cupo, sin conexión."""

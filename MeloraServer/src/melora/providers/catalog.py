@@ -253,6 +253,19 @@ class MusicCatalogProvider(Protocol):
         """
         ...
 
+    async def get_album_audio_tracks(
+        self,
+        playlist_id: str,
+        *,
+        expected_count: int,
+        fallback_artists: tuple[ArtistRef, ...],
+    ) -> tuple[CandidateTrack, ...]:
+        """Las grabaciones de audio de un álbum, en orden (ADR-0021 §1).
+
+        `playlist_id` es `AlbumDetail.audio_playlist_id`. Un fallo **lanza**.
+        """
+        ...
+
     async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
         """Las canciones (no las listas ni los vídeos) de la página de un género (D-151).
 
