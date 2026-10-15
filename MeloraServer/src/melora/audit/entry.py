@@ -83,6 +83,7 @@ class AuditAction(StrEnum):
     MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
+    TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
 
 
 class AuditOutcome(StrEnum):
@@ -137,6 +138,16 @@ class MatchChoice(StrEnum):
     AUTOMATIC = "automatic"
 
 
+class ToolchainUpdateResult(StrEnum):
+    """Cómo acabó una pasada del actualizador de yt-dlp que hizo algo o falló."""
+
+    SWITCHED = "switched"
+    RETIRED = "retired"
+    PYPI_UNREACHABLE = "pypi_unreachable"
+    INSTALL_FAILED = "install_failed"
+    SMOKE_FAILED = "smoke_failed"
+
+
 class SessionRevokeScope(StrEnum):
     ONE = "one"
     OTHERS = "others"
@@ -163,6 +174,24 @@ class SummaryKey(StrEnum):
     RETENTION_DAYS_AFTER = "retention_days_after"
     CHOICE = "choice"
     VIDEO_ID = "video_id"
+    FROM_VERSION = "from_version"
+    TO_VERSION = "to_version"
+    RESULT = "result"
+
+
+_YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
+
+
+@dataclass(frozen=True, slots=True)
+class YtdlpVersion:
+    """Versión de yt-dlp (`AAAA.M.D`): un dato público, no personal. Se valida
+    al construirse, como `VideoId`, para no relajar la guarda de cadenas."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or not _YTDLP_VERSION_PATTERN.fullmatch(self.value):
+            raise ValueError("Una versión de yt-dlp de auditoría debe ser AAAA.M.D.")
 
 
 _VIDEO_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -194,9 +223,10 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     MatchChoice,
     SessionRevokeScope,
     ProvisioningOrigin,
+    ToolchainUpdateResult,
 )
 
-SummaryValue = Union[bool, int, datetime, Enum, VideoId]
+SummaryValue = Union[bool, int, datetime, Enum, VideoId, YtdlpVersion]
 
 
 def _check_summary_fact(key: object, value: object) -> None:
@@ -210,7 +240,7 @@ def _check_summary_fact(key: object, value: object) -> None:
         if value.tzinfo is None:
             raise TypeError("Un instante de auditoría debe llevar zona horaria.")
         return
-    if isinstance(value, (_ALLOWED_ENUMS, VideoId)):
+    if isinstance(value, (_ALLOWED_ENUMS, VideoId, YtdlpVersion)):
         return
     # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
     # rechazado puede ser justo lo que no debía estar ahí.
@@ -222,7 +252,7 @@ def _check_summary_fact(key: object, value: object) -> None:
 
 
 def _json_value(value: SummaryValue) -> object:
-    if isinstance(value, VideoId):
+    if isinstance(value, (VideoId, YtdlpVersion)):
         return value.value
     if isinstance(value, datetime):
         return value.isoformat()
@@ -292,6 +322,20 @@ class ChangeSummary:
         """`{"video_id": "dQw4w9WgXcQ"}`: el vídeo del clic, para las dos acciones
         de ADR-0020 §5.2 (la diferencia entre ellas la lleva `action`)."""
         return cls(facts=((SummaryKey.VIDEO_ID, video_id),))
+
+    @classmethod
+    def toolchain_update(
+        cls,
+        from_version: YtdlpVersion,
+        to_version: YtdlpVersion | None,
+        result: ToolchainUpdateResult,
+    ) -> ChangeSummary:
+        """Versión de partida, candidata (ausente si PyPI no respondió) y resultado."""
+        facts: list[tuple[SummaryKey, SummaryValue]] = [(SummaryKey.FROM_VERSION, from_version)]
+        if to_version is not None:
+            facts.append((SummaryKey.TO_VERSION, to_version))
+        facts.append((SummaryKey.RESULT, result))
+        return cls(facts=tuple(facts))
 
     @classmethod
     def owner_break_glass(cls, revoked_count: int) -> ChangeSummary:

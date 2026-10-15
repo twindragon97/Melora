@@ -170,6 +170,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "owner.break_glass",
         "security.refresh_reuse_detected",
         "settings.audit_retention.changed",
+        "toolchain.ytdlp.update",
         "users.create",
         "users.delete",
     }
