@@ -37,6 +37,11 @@ _REDACTED = "<redactado>"
 _EXTERNAL_PAGE_PATH = re.compile(r"^(/api/v1/external/(?:albums|artists)/)[^/]+")
 
 
+def redact_external_page_path(path: str) -> str:
+    """Tapa el identificador de las páginas externas en una ruta que se va a registrar."""
+    return _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
+
+
 class MediaTicketRedactionFilter(logging.Filter):
     """Tapa la query entera de la línea de petición del log de acceso.
 
@@ -60,7 +65,7 @@ class MediaTicketRedactionFilter(logging.Filter):
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
             path, separator, _query = args[2].partition("?")
-            path = _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
+            path = redact_external_page_path(path)
             if separator:
                 path = f"{path}?{_REDACTED}"
             if path != args[2]:

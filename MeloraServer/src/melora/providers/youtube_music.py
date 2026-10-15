@@ -232,6 +232,7 @@ class YouTubeMusicCatalogProvider:
                 album
                 for row in _rows(raw, what="search_albums")
                 if (album := _album_ref_from_row(row)) is not None
+                and _ALBUM_BROWSE_ID_PATTERN.fullmatch(album.browse_id)
             )
 
     async def search_artists(

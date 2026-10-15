@@ -30,14 +30,28 @@ que no tiene `DELETE` sobre `track_recording`). Por cada `video_id` repetido:
 
 2. Si la perdedora **tiene audio propio** (`has_audio` verdadero), parar: ese
    caso es un merge de pistas (M24), no un borrado. No seguir con el paso 3.
-3. Si no, en una transacción, borrar el mapeo de la perdedora::
+3. Si no, **parar `api` y `worker`** antes de tocar nada (un alta concurrente
+   podría darle audio a la perdedora entre la comprobación y el borrado) y, en
+   una transacción, borrar el mapeo de la perdedora con la guarda puesta en el
+   propio `DELETE`::
 
        BEGIN;
-       DELETE FROM track_recording WHERE id = '<recording_id de la perdedora>';
+       DELETE FROM track_recording
+       WHERE id = :loser_recording_id AND video_id = :video_id
+         AND track_id = :loser_track_id
+         AND NOT EXISTS (SELECT 1 FROM track_asset ta
+                         WHERE ta.track_id = track_recording.track_id);
+       -- Debe devolver exactamente `DELETE 1`. Con cualquier otro resultado:
+       ROLLBACK;
+       -- Solo con `DELETE 1`:
        COMMIT;
 
    La perdedora vuelve a `metadata_only` (sin grabación confirmada).
-4. Repetir `alembic upgrade head`.
+4. Repetir el paso 3 **por cada** fila que no sea la ganadora de ese `video_id`
+   (puede haber más de dos).
+5. Dejar constancia de qué `recording_id` se borró y por qué (el `video_id`, la
+   ganadora y la perdedora) hasta que exista M24: el borrado no se audita solo.
+6. Repetir `alembic upgrade head` y volver a arrancar `api` y `worker`.
 """
 
 from __future__ import annotations

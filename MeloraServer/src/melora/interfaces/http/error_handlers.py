@@ -45,6 +45,7 @@ from melora.interfaces.http.recent_reauth import REAUTH_REQUIRED, RecentReauthRe
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.interfaces.http.routes.server import API_VERSION
+from melora.platform.logging import redact_external_page_path
 
 logger = logging.getLogger(__name__)
 
@@ -291,7 +292,7 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
     logger.exception(
         "Excepción no controlada sirviendo %s %s (request_id=%s)",
         request.method,
-        request.url.path,
+        redact_external_page_path(request.url.path),
         _request_id(request),
     )
     response = problem_response(

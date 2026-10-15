@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from melora.platform.logging import MediaTicketRedactionFilter
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.platform.logging import MediaTicketRedactionFilter, redact_external_page_path
 
 _TICKET = "eyJhbGciOiJub25lIn0.c2VjcmV0bw"
 
@@ -126,3 +131,29 @@ def test_una_ruta_sin_query_no_cambia() -> None:
     message = _redacted_message("/api/v1/server")
 
     assert message == '127.0.0.1:5000 - "GET /api/v1/server HTTP/1.1" 200'
+
+
+def test_la_ruta_de_una_pagina_externa_se_tapa_con_la_funcion_publica() -> None:
+    assert (
+        redact_external_page_path("/api/v1/external/albums/MPREb_abc")
+        == "/api/v1/external/albums/<redactado>"
+    )
+    assert redact_external_page_path("/api/v1/genres/pop") == "/api/v1/genres/pop"
+
+
+def test_el_registro_de_errores_no_lleva_el_browse_id(caplog: pytest.LogCaptureFixture) -> None:
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.get("/api/v1/external/albums/{browse_id}")
+    async def boom(browse_id: str) -> None:
+        raise RuntimeError("fallo")
+
+    with caplog.at_level(logging.ERROR):
+        response = TestClient(app, raise_server_exceptions=False).get(
+            "/api/v1/external/albums/MPREb_secreto"
+        )
+
+    assert response.status_code == 500
+    assert "MPREb_secreto" not in caplog.text
+    assert "/api/v1/external/albums/<redactado>" in caplog.text

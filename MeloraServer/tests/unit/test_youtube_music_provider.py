@@ -1316,3 +1316,16 @@ async def test_get_song_details_ok_sin_video_details_es_upstream_changed(payload
 
     with pytest.raises(UpstreamChanged):
         await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+
+async def test_search_albums_descarta_las_filas_con_browse_id_que_no_pasa_el_patron() -> None:
+    def row(browse_id: str) -> dict[str, Any]:
+        return {"browseId": browse_id, "title": "Disco", "artists": [{"name": "Oasis"}]}
+
+    client = _FakeClient(
+        search_result=[row("MPREb_ok1"), row("../raro"), row("MPREb_"), row("OLAK5uy_x")]
+    )
+
+    albums = await YouTubeMusicCatalogProvider(client).search_albums("x", limit=20)
+
+    assert [album.browse_id for album in albums] == ["MPREb_ok1"]
