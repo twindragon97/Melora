@@ -783,6 +783,23 @@ creados en cada prueba. Después: dos baterías enteras seguidas, 715 verdes
 cada una, sin `TooManyConnectionsError`, máximo 1 conexión tras cualquier
 módulo. Las dos «inestables» eran esto, no carreras del código.
 
+## 20. Dos carreras del matching anteriores a M7 (revisión de M7, 2026-10-15)
+
+La revisión del tramo de identidad de M7 encontró dos casos que ya existían en
+M11 y que M7 no introduce ni empeora:
+
+1. Si `record_confirmed_match` devuelve `False` porque otra afirmación de más
+   precedencia (una elección manual o un administrador) ganó entre la fase 1 y
+   la fase 3 de `request`, el expediente se guarda igualmente como
+   `RESOLVED_AUTO` con `chosen_video_id = v`, aunque `track_recording` apunta a
+   otro vídeo. La auditoría sí se omite. El expediente dice una elección que no
+   quedó en pie (`matching/service.py`, `_write_auto` y el `UPDATE` de estado).
+2. La carrera por el índice de pendientes, cuando el ganador ya no deja
+   pendiente, responde **503** (`DatabaseUnavailableError`) en un camino de
+   concurrencia normal (`service.py`, rama del `_PENDING_INDEX`).
+
+Ninguno filtra datos ni corrompe la identidad. Pendientes de decisión.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
