@@ -1248,6 +1248,26 @@ def load_external_search_settings() -> "ExternalSearchSettings":
     )
 
 
+# --- Tope diario de Downloads sobre resultados externos (M7 S16, ADR-0020 §6.2) --
+SEARCH_RESULT_DAILY_CAP_ENV = f"{_ENV_PREFIX}SEARCH_RESULT_DAILY_CAP"
+
+
+def load_search_result_daily_cap() -> int:
+    """Downloads aceptados por usuario y 24 h sobre resultados externos.
+
+    Defecto 100 y mínimo 1: no hay «sin tope» por omisión (condición de la
+    auditoría de seguridad, a diferencia de la cuota de D-57).
+    """
+    from melora.audit.search_result_audit import DEFAULT_SEARCH_RESULT_DAILY_CAP
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        SEARCH_RESULT_DAILY_CAP_ENV,
+        _optional(SEARCH_RESULT_DAILY_CAP_ENV, str(DEFAULT_SEARCH_RESULT_DAILY_CAP)),
+        minimum=1,
+    )
+
+
 # --- Tope del cuerpo de las peticiones (M7, hallazgo H3) ----------------------
 MAX_REQUEST_BODY_BYTES_ENV = f"{_ENV_PREFIX}MAX_REQUEST_BODY_BYTES"
 

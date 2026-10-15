@@ -47,6 +47,7 @@ no lo va a encontrar. Por eso no se piden por convención sino por tipo:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, StrEnum
@@ -76,6 +77,8 @@ class AuditAction(StrEnum):
     OWNER_BREAK_GLASS = "owner.break_glass"
     SECURITY_REFRESH_REUSE_DETECTED = "security.refresh_reuse_detected"
     SETTINGS_AUDIT_RETENTION_CHANGED = "settings.audit_retention.changed"
+    CATALOG_SEARCH_RESULT_CONFIRMED = "catalog.search_result.confirmed"
+    CATALOG_SEARCH_RESULT_REUSED = "catalog.search_result.reused"
     MATCHING_IDENTITY_ASSERTED = "matching.identity.asserted"
     MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
@@ -104,6 +107,7 @@ class AuditResourceType(StrEnum):
     MATCH_RESOLUTION = "match_resolution"
     SESSION = "session"
     SETTING = "setting"
+    TRACK = "track"
 
 
 class PersonalField(StrEnum):
@@ -158,6 +162,29 @@ class SummaryKey(StrEnum):
     RETENTION_DAYS_BEFORE = "retention_days_before"
     RETENTION_DAYS_AFTER = "retention_days_after"
     CHOICE = "choice"
+    VIDEO_ID = "video_id"
+
+
+_VIDEO_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+@dataclass(frozen=True, slots=True)
+class VideoId:
+    """Un identificador de vídeo del proveedor: el único texto que admite un resumen.
+
+    No es un dato personal (es un identificador público del catálogo del
+    proveedor) y ADR-0020 §5.2 exige que la entrada diga **qué** `video_id` se
+    confirmó o reutilizó. Para no relajar la guarda de «ninguna cadena libre», el
+    valor se valida al construirse con la misma forma que el cuerpo de la
+    petición (11 caracteres `[A-Za-z0-9_-]`): un email o un nombre no caben.
+    """
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or not _VIDEO_ID_PATTERN.fullmatch(self.value):
+            # Sin el valor rechazado: el mensaje acaba en los registros.
+            raise ValueError("Un video_id de auditoría debe tener 11 caracteres [A-Za-z0-9_-].")
 
 
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
@@ -169,7 +196,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     ProvisioningOrigin,
 )
 
-SummaryValue = Union[bool, int, datetime, Enum]
+SummaryValue = Union[bool, int, datetime, Enum, VideoId]
 
 
 def _check_summary_fact(key: object, value: object) -> None:
@@ -183,7 +210,7 @@ def _check_summary_fact(key: object, value: object) -> None:
         if value.tzinfo is None:
             raise TypeError("Un instante de auditoría debe llevar zona horaria.")
         return
-    if isinstance(value, _ALLOWED_ENUMS):
+    if isinstance(value, (_ALLOWED_ENUMS, VideoId)):
         return
     # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
     # rechazado puede ser justo lo que no debía estar ahí.
@@ -195,6 +222,8 @@ def _check_summary_fact(key: object, value: object) -> None:
 
 
 def _json_value(value: SummaryValue) -> object:
+    if isinstance(value, VideoId):
+        return value.value
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, Enum):
@@ -257,6 +286,12 @@ class ChangeSummary:
         `resource_id`, y el expediente dice cuál fue.
         """
         return cls(facts=((SummaryKey.CHOICE, choice),))
+
+    @classmethod
+    def search_result(cls, video_id: VideoId) -> ChangeSummary:
+        """`{"video_id": "dQw4w9WgXcQ"}`: el vídeo del clic, para las dos acciones
+        de ADR-0020 §5.2 (la diferencia entre ellas la lleva `action`)."""
+        return cls(facts=((SummaryKey.VIDEO_ID, video_id),))
 
     @classmethod
     def owner_break_glass(cls, revoked_count: int) -> ChangeSummary:

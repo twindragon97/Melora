@@ -153,6 +153,9 @@ services:
       # tipo que se piden al proveedor. Vacío = el defecto del código.
       MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE: ${MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE:-}
       MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE: ${MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE:-}
+      # Tope diario de Downloads sobre resultados externos por usuario (M7 S16,
+      # ADR-0020 6.2). Vacío = 100; mínimo 1.
+      MELORA_SEARCH_RESULT_DAILY_CAP: ${MELORA_SEARCH_RESULT_DAILY_CAP:-}
       # Tope del cuerpo de las peticiones en bytes (M7 H3). Vacío = 65536.
       MELORA_MAX_REQUEST_BODY_BYTES: ${MELORA_MAX_REQUEST_BODY_BYTES:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y

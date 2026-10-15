@@ -163,6 +163,8 @@ def test_audit_action_identifiers_are_stable() -> None:
         "audit.started",
         "audit.retention.purged",
         "auth.session.revoked",
+        "catalog.search_result.confirmed",
+        "catalog.search_result.reused",
         "matching.identity.asserted",
         "matching.resolution.chosen",
         "owner.break_glass",
