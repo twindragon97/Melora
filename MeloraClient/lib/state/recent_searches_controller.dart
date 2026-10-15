@@ -7,8 +7,9 @@
 ///   recortar, de más de [kSearchMaxQueryLength] caracteres o URL de Spotify
 ///   (D-30) no se graba. Quién lo llama al actuar sobre un resultado lo decide
 ///   la pantalla.
-/// - `remove` y `clear` son optimistas: si el servidor falla, vuelve la lista
-///   anterior y se expone el error.
+/// - `remove` y `clear` son optimistas: si el servidor falla se vuelve a pedir la
+///   lista y mandan sus filas; si esa petición también falla, vuelve la lista
+///   anterior. En ambos casos se expone el error.
 library;
 
 import 'dart:async';
@@ -178,6 +179,7 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
       return;
     }
     final int generation = _generation;
+    final List<RecentSearch> previous = state.items;
     state = RecentSearchesState(items: optimisticItems);
     final RecentSearchesResult result = await send(baseUrl);
     if (!ref.mounted || generation != _generation) {
@@ -191,7 +193,13 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
       if (!ref.mounted || generation != _generation) {
         return;
       }
-      state = RecentSearchesState(items: state.items, error: result.code);
+      // Si la lista tampoco llegó (lo normal cuando falla la red), `state.items`
+      // sigue siendo la optimista y mentiría: se vuelve a la copia anterior.
+      final bool listFailed = state.error != null;
+      state = RecentSearchesState(
+        items: listFailed ? previous : state.items,
+        error: result.code,
+      );
     }
   }
 

@@ -20,6 +20,9 @@ class FakeRecentSearchesRepository implements RecentSearchesRepository {
 
   bool failNext = false;
 
+  /// Hace fallar toda `list` mientras esté puesto.
+  bool failList = false;
+
   /// Por id: `remove` de ese id espera a su puerta y, si está en [failRemoveIds],
   /// falla sin tocar la lista. Permite solapar dos borrados.
   final Map<String, Completer<void>> removeGates = <String, Completer<void>>{};
@@ -44,6 +47,11 @@ class FakeRecentSearchesRepository implements RecentSearchesRepository {
   @override
   Future<RecentSearchesResult> list({required String baseUrl}) {
     calls.add('list');
+    if (failList) {
+      return Future<RecentSearchesResult>.value(
+        const RecentSearchesFailure(CatalogErrorCode.network),
+      );
+    }
     return _run(() => RecentSearchesSuccess(List.of(items)));
   }
 

@@ -201,6 +201,24 @@ void main() {
     expect(_state(container).error, CatalogErrorCode.network);
   });
 
+  test('falla el borrado y falla la lista: vuelve la copia anterior y se '
+      'expone el error', () async {
+    final FakeRecentSearchesRepository repository =
+        FakeRecentSearchesRepository(initial: _seed);
+    final ProviderContainer container = await _loaded(repository);
+    repository.failList = true;
+
+    repository.failNext = true;
+    await _controller(container).remove('a');
+    expect(_state(container).items, _seed);
+    expect(_state(container).error, CatalogErrorCode.network);
+
+    repository.failNext = true;
+    await _controller(container).clear();
+    expect(_state(container).items, _seed);
+    expect(_state(container).error, CatalogErrorCode.network);
+  });
+
   test('clear es optimista y se revierte si falla', () async {
     final FakeRecentSearchesRepository repository =
         FakeRecentSearchesRepository(initial: _seed);
