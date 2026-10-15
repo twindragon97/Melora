@@ -196,7 +196,7 @@ void main() {
         'MPREb_',
         _artistId,
         'MPREb_a/b',
-        'MPREb_${'a' * 59}',
+        'MPREb_${'a' * 33}',
         'mpreb_abc',
       ]) {
         final ExternalPageResult<ExternalAlbumPage> result = await repository

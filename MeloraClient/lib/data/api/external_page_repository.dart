@@ -18,8 +18,9 @@ import 'search_responses.dart';
 /// `UC` + 22 caracteres del alfabeto de YouTube.
 final RegExp _artistBrowseId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
 
-/// `MPREb_` + resto. El servidor acota la longitud total a 64.
-final RegExp _albumBrowseId = RegExp(r'^MPREb_[A-Za-z0-9_-]{1,58}$');
+/// `MPREb_` + de 1 a 32 caracteres, igual que el servidor
+/// (`providers/youtube_music.py`).
+final RegExp _albumBrowseId = RegExp(r'^MPREb_[A-Za-z0-9_-]{1,32}$');
 
 bool isValidExternalArtistBrowseId(String browseId) =>
     _artistBrowseId.hasMatch(browseId);

@@ -180,6 +180,27 @@ void main() {
     },
   );
 
+  test('dos borrados solapados: si falla uno y sale bien el otro, manda el '
+      'servidor y no la copia de ninguno', () async {
+    final FakeRecentSearchesRepository repository =
+        FakeRecentSearchesRepository(initial: _seed);
+    final ProviderContainer container = await _loaded(repository);
+    repository.failRemoveIds.add('a');
+    repository.removeGates['a'] = Completer<void>();
+    repository.removeGates['b'] = Completer<void>();
+
+    final Future<void> removeA = _controller(container).remove('a');
+    final Future<void> removeB = _controller(container).remove('b');
+    expect(_state(container).items, isEmpty);
+    repository.removeGates['b']!.complete();
+    await removeB;
+    repository.removeGates['a']!.complete();
+    await removeA;
+
+    expect(_state(container).items, <RecentSearch>[_seed[0]]);
+    expect(_state(container).error, CatalogErrorCode.network);
+  });
+
   test('clear es optimista y se revierte si falla', () async {
     final FakeRecentSearchesRepository repository =
         FakeRecentSearchesRepository(initial: _seed);

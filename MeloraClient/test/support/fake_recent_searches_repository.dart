@@ -19,6 +19,11 @@ class FakeRecentSearchesRepository implements RecentSearchesRepository {
   final List<String> calls = <String>[];
 
   bool failNext = false;
+
+  /// Por id: `remove` de ese id espera a su puerta y, si está en [failRemoveIds],
+  /// falla sin tocar la lista. Permite solapar dos borrados.
+  final Map<String, Completer<void>> removeGates = <String, Completer<void>>{};
+  final Set<String> failRemoveIds = <String>{};
   Completer<void>? gate;
   int _nextId = 1;
 
@@ -64,8 +69,12 @@ class FakeRecentSearchesRepository implements RecentSearchesRepository {
   Future<RecentSearchesResult> remove({
     required String baseUrl,
     required String id,
-  }) {
+  }) async {
     calls.add('remove:$id');
+    await removeGates[id]?.future;
+    if (failRemoveIds.contains(id)) {
+      return const RecentSearchesFailure(CatalogErrorCode.network);
+    }
     return _run(() {
       items.removeWhere((RecentSearch item) => item.id == id);
       return const RecentSearchesSuccess(<RecentSearch>[]);

@@ -178,14 +178,20 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
       return;
     }
     final int generation = _generation;
-    final List<RecentSearch> previous = state.items;
     state = RecentSearchesState(items: optimisticItems);
     final RecentSearchesResult result = await send(baseUrl);
     if (!ref.mounted || generation != _generation) {
       return;
     }
     if (result is RecentSearchesFailure) {
-      state = RecentSearchesState(items: previous, error: result.code);
+      // No se restaura ninguna copia: con dos borrados solapados la de uno
+      // devolvería a la pantalla lo que el otro ya borró, o pisaría una lista
+      // más nueva. Se vuelve a pedir la lista y manda el servidor.
+      await load();
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      state = RecentSearchesState(items: state.items, error: result.code);
     }
   }
 
