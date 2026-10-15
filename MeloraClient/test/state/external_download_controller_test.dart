@@ -9,6 +9,7 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -43,7 +44,168 @@ ProviderContainer _container(FakeExternalDownloadRepository repository) {
   return container;
 }
 
+/// Planificador falso: guarda los pulsos para dispararlos a mano y cuenta
+/// cuántos se han cancelado.
+class _FakeScheduler {
+  final List<void Function()> ticks = <void Function()>[];
+  final List<Duration> intervals = <Duration>[];
+  int cancelled = 0;
+
+  void Function() call(Duration interval, void Function() onTick) {
+    intervals.add(interval);
+    ticks.add(onTick);
+    return () => cancelled++;
+  }
+
+  Future<void> pulse([int index = 0]) async {
+    ticks[index]();
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+ProviderContainer _pollingContainer(
+  FakeExternalDownloadRepository repository,
+  _FakeScheduler scheduler,
+) {
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      sessionControllerProvider.overrideWith(_SessionWithServer.new),
+      externalDownloadRepositoryProvider.overrideWithValue(repository),
+      downloadTickSchedulerProvider.overrideWithValue(scheduler.call),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+Availability? _rowOf(ProviderContainer container) => container
+    .read(externalDownloadControllerProvider)
+    .availabilityByVideoId['vid-1'];
+
 void main() {
+  test('sondeo: queued, downloading y available actualizan la fila y paran',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[
+            jobInState('queued'),
+            jobInState('downloading'),
+            jobInState('available'),
+          ];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    expect(scheduler.intervals, <Duration>[const Duration(seconds: 2)]);
+    expect(_rowOf(container), Availability.queued);
+    await scheduler.pulse();
+    expect(_rowOf(container), Availability.queued);
+    await scheduler.pulse();
+    expect(_rowOf(container), Availability.downloading);
+    expect(scheduler.cancelled, 0);
+    await scheduler.pulse();
+    expect(_rowOf(container), Availability.available);
+    expect(scheduler.cancelled, 1);
+    expect(repository.polledJobIds, <String>['job-1', 'job-1', 'job-1']);
+  });
+
+  test('sondeo: un 404 para y deja la fila como estaba', () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = const <ExternalDownloadPollResult>[
+            ExternalDownloadPollGone(),
+          ];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    await scheduler.pulse();
+
+    expect(scheduler.cancelled, 1);
+    expect(_rowOf(container), Availability.queued);
+  });
+
+  test('sondeo: un fallo transitorio no para y el siguiente pulso sigue',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[
+            const ExternalDownloadPollRetry(),
+            jobInState('failed'),
+          ];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    await scheduler.pulse();
+    expect(scheduler.cancelled, 0);
+    expect(_rowOf(container), Availability.queued);
+    await scheduler.pulse();
+    expect(_rowOf(container), Availability.failed);
+    expect(scheduler.cancelled, 1);
+  });
+
+  test('sondeo: cerrar sesión con un pulso en vuelo no escribe nada después',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('available')]
+          ..pollGate = Completer<void>();
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+    await scheduler.pulse();
+    expect(repository.polledJobIds, hasLength(1));
+
+    // Cierre de sesión: se invalida el provider mientras la lectura vuela.
+    container.invalidate(externalDownloadControllerProvider);
+    expect(scheduler.cancelled, 1);
+    repository.pollGate!.complete();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(_rowOf(container), isNull);
+  });
+
+  test('sondeo: un pulso no se solapa con una lectura aún en vuelo', () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('downloading')]
+          ..pollGate = Completer<void>();
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    await container
+        .read(externalDownloadControllerProvider.notifier)
+        .request(videoId: 'vid-1', title: 'T');
+
+    await scheduler.pulse();
+    await scheduler.pulse();
+
+    expect(repository.polledJobIds, hasLength(1));
+  });
+
   test('cada código estable tiene su propio mensaje', () {
     const List<ExternalDownloadErrorCode> stable = <ExternalDownloadErrorCode>[
       ExternalDownloadErrorCode.validationError,

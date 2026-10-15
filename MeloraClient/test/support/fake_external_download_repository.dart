@@ -23,7 +23,41 @@ class FakeExternalDownloadRepository implements ExternalDownloadRepository {
     await gate?.future;
     return result;
   }
+
+  /// Respuestas de `fetchDownload`, en orden; la última se repite. Si
+  /// [pollGate] existe, cada lectura espera a que la prueba lo suelte.
+  List<ExternalDownloadPollResult> pollResults =
+      const <ExternalDownloadPollResult>[];
+  Completer<void>? pollGate;
+  final List<String> polledJobIds = <String>[];
+
+  @override
+  Future<ExternalDownloadPollResult> fetchDownload({
+    required String baseUrl,
+    required String jobId,
+  }) async {
+    final int index = polledJobIds.length;
+    polledJobIds.add(jobId);
+    await pollGate?.future;
+    return pollResults[index < pollResults.length
+        ? index
+        : pollResults.length - 1];
+  }
 }
+
+ExternalDownloadPollResult jobInState(String state) =>
+    ExternalDownloadPollSuccess(
+      DownloadInfoResponse(
+        jobId: 'job-1',
+        trackId: 'track-1',
+        state: state,
+        bytesDone: null,
+        bytesTotal: null,
+        percent: null,
+        speedBps: null,
+        etaS: null,
+      ),
+    );
 
 const ExternalDownloadResult acceptedExternalDownload = ExternalDownloadSuccess(
   RequestDownloadResponse(

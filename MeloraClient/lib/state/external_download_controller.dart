@@ -17,8 +17,15 @@ import '../data/api/downloads_responses.dart';
 import '../data/api/external_download_repository.dart';
 import '../domain/track.dart';
 import '../ui/strings/app_strings.dart';
+import 'downloads_controller.dart' show downloadTickSchedulerProvider;
 import 'session_controller.dart';
 import 'toast_controller.dart';
+
+/// Cada cuánto se pregunta por el estado de una descarga pedida.
+const Duration externalDownloadPollInterval = Duration(seconds: 2);
+
+bool _isTerminalJobState(String state) =>
+    state == 'available' || state == 'failed' || state == 'cancelled';
 
 class ExternalDownloadState {
   const ExternalDownloadState({
@@ -42,10 +49,76 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   /// cuenta es lo que la delata, sin leer nada.
   int _generation = 0;
 
+  /// Cómo parar el sondeo de cada fila. Como mucho uno por `video_id`.
+  final Map<String, void Function()> _pollCancelers =
+      <String, void Function()>{};
+
+  /// Sondeos con una lectura en vuelo: un pulso no se solapa con el anterior.
+  final Set<String> _pollsInFlight = <String>{};
+
   @override
   ExternalDownloadState build() {
-    ref.onDispose(() => _generation++);
+    ref.onDispose(() {
+      _generation++;
+      for (final void Function() cancel in _pollCancelers.values) {
+        cancel();
+      }
+      _pollCancelers.clear();
+      _pollsInFlight.clear();
+    });
     return const ExternalDownloadState();
+  }
+
+  /// La respuesta inmediata del 202 es siempre `queued` y sintética: el estado
+  /// real de la descarga solo se conoce preguntando por el job.
+  void _startPolling(String videoId, String jobId, String baseUrl) {
+    if (_pollCancelers.containsKey(videoId)) {
+      return;
+    }
+    final int generation = _generation;
+    _pollCancelers[videoId] = ref.read(downloadTickSchedulerProvider)(
+      externalDownloadPollInterval,
+      () => _poll(videoId, jobId, baseUrl, generation),
+    );
+  }
+
+  Future<void> _poll(
+    String videoId,
+    String jobId,
+    String baseUrl,
+    int generation,
+  ) async {
+    if (generation != _generation || !_pollsInFlight.add(videoId)) {
+      return;
+    }
+    final ExternalDownloadPollResult result = await ref
+        .read(externalDownloadRepositoryProvider)
+        .fetchDownload(baseUrl: baseUrl, jobId: jobId);
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    _pollsInFlight.remove(videoId);
+    switch (result) {
+      case ExternalDownloadPollSuccess(:final download):
+        state = ExternalDownloadState(
+          inFlightVideoIds: state.inFlightVideoIds,
+          availabilityByVideoId: <String, Availability>{
+            ...state.availabilityByVideoId,
+            videoId: availabilityFromJobState(download.state),
+          },
+        );
+        if (_isTerminalJobState(download.state)) {
+          _stopPolling(videoId);
+        }
+      case ExternalDownloadPollGone():
+        _stopPolling(videoId);
+      case ExternalDownloadPollRetry():
+        break;
+    }
+  }
+
+  void _stopPolling(String videoId) {
+    _pollCancelers.remove(videoId)?.call();
   }
 
   /// Pide la descarga de [videoId]. [title] solo se usa para el aviso.
@@ -89,6 +162,12 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
           },
         );
         toast.show(_successMessage(response, title));
+        final DownloadInfoResponse? download = response.download;
+        if (download != null &&
+            response.result != DownloadResult.alreadyInPool &&
+            !_isTerminalJobState(download.state)) {
+          _startPolling(videoId, download.jobId, baseUrl);
+        }
       case ExternalDownloadFailure(:final code):
         state = ExternalDownloadState(
           inFlightVideoIds: inFlight,

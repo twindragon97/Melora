@@ -80,10 +80,39 @@ class ExternalDownloadFailure extends ExternalDownloadResult {
   final ExternalDownloadErrorCode code;
 }
 
+/// Resultado de leer un job propio (`GET /me/downloads/{job_id}`).
+sealed class ExternalDownloadPollResult {
+  const ExternalDownloadPollResult();
+}
+
+class ExternalDownloadPollSuccess extends ExternalDownloadPollResult {
+  const ExternalDownloadPollSuccess(this.download);
+
+  final DownloadInfoResponse download;
+}
+
+/// `404`: el job no es de este usuario o ya no existe. No tiene sentido
+/// volver a preguntar.
+class ExternalDownloadPollGone extends ExternalDownloadPollResult {
+  const ExternalDownloadPollGone();
+}
+
+/// Cualquier otro fallo (red, `503`, cuerpo ilegible): se reintenta en el
+/// siguiente pulso.
+class ExternalDownloadPollRetry extends ExternalDownloadPollResult {
+  const ExternalDownloadPollRetry();
+}
+
 abstract class ExternalDownloadRepository {
   Future<ExternalDownloadResult> requestDownload({
     required String baseUrl,
     required String videoId,
+  });
+
+  /// `GET /me/downloads/{job_id}`: también devuelve los jobs terminales.
+  Future<ExternalDownloadPollResult> fetchDownload({
+    required String baseUrl,
+    required String jobId,
   });
 }
 
@@ -130,6 +159,29 @@ class DioExternalDownloadRepository implements ExternalDownloadRepository {
       return const ExternalDownloadFailure(
         ExternalDownloadErrorCode.invalidResponse,
       );
+    }
+  }
+
+  @override
+  Future<ExternalDownloadPollResult> fetchDownload({
+    required String baseUrl,
+    required String jobId,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/me/downloads/$jobId',
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const ExternalDownloadPollRetry();
+      }
+      return ExternalDownloadPollSuccess(DownloadInfoResponse.fromJson(body));
+    } on DioException catch (exception) {
+      return exception.response?.statusCode == 404
+          ? const ExternalDownloadPollGone()
+          : const ExternalDownloadPollRetry();
+    } catch (_) {
+      return const ExternalDownloadPollRetry();
     }
   }
 
