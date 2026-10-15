@@ -457,6 +457,74 @@ async def test_lista_vacia_responde_200() -> None:
     assert response.json() == {"items": []}
 
 
+# --- GET /me/downloads/{job_id}: seguir un job propio, terminales incluidos --
+
+
+async def test_leer_propio_no_terminal_200() -> None:
+    service = _FakeAcquisitionService(
+        read_own_download_result=_snapshot(
+            state=JobState.DOWNLOADING, bytes_done=50, bytes_total=200
+        )
+    )
+    async with _client(_app(service)) as client:
+        response = await client.get(f"/api/v1/me/downloads/{_JOB_ID}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["job_id"] == str(_JOB_ID)
+    assert body["state"] == JobState.DOWNLOADING.value
+    assert body["percent"] == 25.0
+
+
+async def test_leer_propio_terminal_available_200() -> None:
+    service = _FakeAcquisitionService(
+        read_own_download_result=_snapshot(state=JobState.AVAILABLE)
+    )
+    async with _client(_app(service)) as client:
+        response = await client.get(f"/api/v1/me/downloads/{_JOB_ID}")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == JobState.AVAILABLE.value
+
+
+async def test_leer_ajeno_e_inexistente_dan_el_mismo_404() -> None:
+    """Sin oráculo (D-83): el servicio devuelve `None` para ambos y la ruta no
+    puede distinguirlos; el cuerpo y el código tienen que ser idénticos
+    (salvo el `request_id`, que es por petición).
+    """
+    foreign = _FakeAcquisitionService(read_own_download_result=None)
+    missing = _FakeAcquisitionService(read_own_download_result=None)
+    async with _client(_app(foreign)) as client:
+        foreign_response = await client.get(f"/api/v1/me/downloads/{_JOB_ID}")
+    async with _client(_app(missing)) as client:
+        missing_response = await client.get(f"/api/v1/me/downloads/{uuid.uuid4()}")
+
+    assert foreign_response.status_code == missing_response.status_code == 404
+    foreign_body = foreign_response.json()
+    missing_body = missing_response.json()
+    assert foreign_body["code"] == "not_found"
+    for body in (foreign_body, missing_body):
+        body.pop("request_id", None)
+    assert foreign_body == missing_body
+
+
+async def test_leer_job_id_malformado_422() -> None:
+    service = _FakeAcquisitionService(read_own_download_result=_snapshot())
+    async with _client(_app(service)) as client:
+        response = await client.get("/api/v1/me/downloads/no-es-un-uuid")
+
+    assert response.status_code == 422
+
+
+async def test_leer_sin_permiso_403() -> None:
+    service = _FakeAcquisitionService(read_own_download_result=_snapshot())
+    async with _client(_app(service, permissions=frozenset())) as client:
+        response = await client.get(f"/api/v1/me/downloads/{_JOB_ID}")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+
+
 # --- POST /me/downloads/{job_id}/cancel: el enmascaramiento de D-83 --------
 
 

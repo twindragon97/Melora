@@ -431,6 +431,43 @@ def build_downloads_router(
             content={"items": [_download_body(snapshot) for snapshot in snapshots]},
         )
 
+    @router.get(
+        "/api/v1/me/downloads/{job_id}",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_REQUEST),
+    )
+    async def read_download(
+        request: Request,
+        job_id: Annotated[UUID, Path()],
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        """Un job propio por id, terminales incluidos (D-161): el listado sólo
+        trae los no terminales, así que sin esta ruta el cliente no sabría en
+        qué acabó un job que desaparece de él. "No existe" y "no es mío" dan
+        el mismo `404` (D-83): sin oráculo de existencia de jobs ajenos.
+        """
+        request_id = _request_id(request)
+        try:
+            snapshot = await service.read_own_download(
+                job_id=job_id, user_id=session.user_id
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "downloads.read: base de datos no disponible (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        if snapshot is None:
+            return problem_response(
+                status_code=404,
+                title="No encontrado",
+                code="not_found",
+                detail="No hay ninguna descarga tuya con ese identificador.",
+                request_id=request_id,
+            )
+        return JSONResponse(status_code=200, content=_download_body(snapshot))
+
     @router.post(
         "/api/v1/me/downloads/{job_id}/cancel",
         include_in_schema=False,
