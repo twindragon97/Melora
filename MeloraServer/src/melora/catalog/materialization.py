@@ -30,6 +30,10 @@ from melora.providers.catalog import (
 #: no se descarta: el cliente lo pinta como texto plano.
 MAX_TEXT_LENGTH = 500
 
+#: Techo de duración: 24 h. `duration_ms_canonical` es `Integer` (migración 0006) y un
+#: `lengthSeconds` desmedido desbordaría en `* 1000` como 503 reintentable para siempre.
+MAX_DURATION_SECONDS = 24 * 60 * 60
+
 _PLAYABLE_STATUS = "OK"
 # M11 aún no extrae la variante del título (ADR-0001 §4): hasta entonces toda
 # pista materializada es la versión original sin etiqueta.
@@ -55,13 +59,17 @@ class NotOfficialVideoError(MeloraError):
 
 
 class MissingDurationError(MeloraError):
-    """El proveedor no dio duración: no se inventa y no hay segunda llamada."""
+    """Sin duración válida: ausente, no positiva o por encima del techo de 24 h.
+
+    No se inventa ni hay segunda llamada; un valor fuera de rango es un 422
+    definitivo, no un 503 que el cliente reintentaría para siempre.
+    """
 
     code = MISSING_DURATION_ERROR_CODE
     http_status = MISSING_DURATION_HTTP_STATUS
 
     def __init__(self) -> None:
-        super().__init__("El proveedor no informa de la duración del vídeo.")
+        super().__init__("El vídeo no tiene una duración válida.")
 
 
 class IncompleteVideoDetailsError(MeloraError):
@@ -95,7 +103,7 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         or details.playability_status != _PLAYABLE_STATUS
     ):
         raise NotOfficialVideoError
-    if details.duration_s is None or details.duration_s <= 0:
+    if details.duration_s is None or not 0 < details.duration_s <= MAX_DURATION_SECONDS:
         raise MissingDurationError
     title = _capped(details.title)
     artist_name = _capped(details.author)

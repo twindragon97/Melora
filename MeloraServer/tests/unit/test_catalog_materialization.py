@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from melora.catalog.materialization import (
+    MAX_DURATION_SECONDS,
     MAX_TEXT_LENGTH,
     IncompleteVideoDetailsError,
     MissingDurationError,
@@ -66,6 +67,19 @@ def test_playability_other_than_ok_is_rejected(status: str | None) -> None:
 
 @pytest.mark.parametrize("duration_s", [None, 0, -5])
 def test_missing_duration_is_rejected(duration_s: int | None) -> None:
+    with pytest.raises(MissingDurationError) as raised:
+        plan_materialization(_details(duration_s=duration_s))
+    assert raised.value.code == "video_duration_missing"
+    assert raised.value.http_status == 422
+
+
+def test_duration_of_exactly_the_ceiling_is_accepted() -> None:
+    plan = plan_materialization(_details(duration_s=MAX_DURATION_SECONDS))
+    assert plan.duration_ms == MAX_DURATION_SECONDS * 1000
+
+
+@pytest.mark.parametrize("duration_s", [MAX_DURATION_SECONDS + 1, 2_147_484, 10**12])
+def test_duration_above_the_ceiling_is_rejected(duration_s: int) -> None:
     with pytest.raises(MissingDurationError) as raised:
         plan_materialization(_details(duration_s=duration_s))
     assert raised.value.code == "video_duration_missing"

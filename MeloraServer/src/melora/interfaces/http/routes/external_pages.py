@@ -29,7 +29,9 @@ si hay pistas que cruzar, una conexión corta.
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
 
-**Privacidad.** Ningún registro lleva el `browse_id` ni el género.
+**Privacidad.** El `browse_id` no va a ningún registro propio y queda tapado en
+la línea de acceso. El género sí puede aparecer (en la línea de acceso y en los
+avisos del proveedor): son tres categorías públicas, no dato del usuario.
 """
 
 from __future__ import annotations
