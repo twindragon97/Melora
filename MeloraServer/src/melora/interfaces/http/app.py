@@ -71,6 +71,10 @@ from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
+from melora.interfaces.http.routes.search_result_download import (
+    build_search_result_download_router,
+    handler_not_composed,
+)
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
@@ -440,6 +444,14 @@ def create_app(
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
+    # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
+    # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
+    app.include_router(
+        build_search_result_download_router(
+            handler_not_composed,
+            RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     app.include_router(build_media_tickets_router(PlayableAssets(app_engine), keyring_provider))
     app.include_router(
