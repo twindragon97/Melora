@@ -40,7 +40,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, NoReturn, TypeVar
 
 from melora.providers.catalog import (
     AlbumDetail,
@@ -139,6 +139,32 @@ _DEFAULT_MAX_CONCURRENCY = 4
 #: propio: aunque un hilo se quede colgado, no es un hilo de la autenticación.
 _DEFAULT_TIMEOUT_S = 15.0
 
+#: Plazas de las `_DEFAULT_MAX_CONCURRENCY` que pueden ocupar los clics del
+#: usuario (`get_song_details`, ADR-0020 §6.1). Así, por proceso, los clics
+#: nunca ocupan más de una y la búsqueda conserva el resto.
+_CLICK_SLOTS = 1
+
+#: Timeout de un clic, **espera del cupo incluida**: un usuario que pulsa una
+#: pista no espera los 15 s de una búsqueda.
+_DEFAULT_CLICK_TIMEOUT_S = 5.0
+
+
+def _raise_reclassified(exc: Exception, what: str) -> NoReturn:
+    """Traduce un fallo de la llamada; ver `YouTubeMusicCatalogProvider._call`."""
+    message = str(exc).lower()
+    # `"rate"` como subcadena suelta era el hallazgo CR-10: aparece dentro de
+    # «gene**rate**», «mode**rate**», «sepa**rate**», así que cualquier fallo del
+    # upstream con esas palabras se clasificaba como límite de ritmo. La política
+    # de reintento de §8.4 es distinta para cada uno -- pausa y circuit breaker
+    # frente a backoff --, así que la confusión no es cosmética.
+    if "429" in message or _RATE_LIMIT_PHRASE.search(message):
+        logger.warning("proveedor limitando el ritmo en %s", what)
+        raise RateLimited(f"YouTube Music limita el ritmo ({what}).") from exc
+    logger.warning("fallo del proveedor en %s: %s", what, type(exc).__name__)
+    raise UpstreamUnavailable(
+        f"No se pudo consultar YouTube Music ({what}): {type(exc).__name__}."
+    ) from exc
+
 
 class YouTubeMusicCatalogProvider:
     """Implementación de `MusicCatalogProvider` sobre `ytmusicapi`.
@@ -155,9 +181,11 @@ class YouTubeMusicCatalogProvider:
         *,
         max_concurrency: int = _DEFAULT_MAX_CONCURRENCY,
         timeout_s: float = _DEFAULT_TIMEOUT_S,
+        click_timeout_s: float = _DEFAULT_CLICK_TIMEOUT_S,
     ) -> None:
         self._client = client
         self._timeout_s = timeout_s
+        self._click_timeout_s = click_timeout_s
         # Executor **propio**, no el del bucle: ver `_call`. El número de hilos
         # y el semáforo son el mismo número a propósito -- más hilos que permisos
         # serían hilos que nunca se usan, y más permisos que hilos harían que el
@@ -166,6 +194,7 @@ class YouTubeMusicCatalogProvider:
             max_workers=max_concurrency, thread_name_prefix="melora-provider"
         )
         self._slots = asyncio.Semaphore(max_concurrency)
+        self._click_slots = asyncio.Semaphore(_CLICK_SLOTS)
 
     async def search_tracks(
         self,
@@ -254,7 +283,7 @@ class YouTubeMusicCatalogProvider:
         # `fullmatch` y no `match` con `$`: este último acepta un salto de línea
         # final. Sin E/S: se valida antes de tocar el cliente.
         _require_browse_id(video_id, _VIDEO_ID_PATTERN)
-        payload = await self._call(
+        payload = await self._call_click(
             lambda: self._client.get_song(video_id),
             what="get_song_details",
         )
@@ -420,27 +449,63 @@ class YouTubeMusicCatalogProvider:
                     timeout=self._timeout_s,
                 )
         except asyncio.TimeoutError as exc:
-            logger.warning("el proveedor no contestó en %ss (%s)", self._timeout_s, what)
-            raise UpstreamUnavailable(
-                f"YouTube Music no contestó a tiempo ({what})."
-            ) from exc
+            self._raise_timeout(exc, what, self._timeout_s)
         except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
-            message = str(exc).lower()
-            # `"rate"` como subcadena suelta era el hallazgo CR-10: aparece
-            # dentro de «gene**rate**», «mode**rate**», «sepa**rate**», así que
-            # cualquier fallo del upstream con esas palabras se clasificaba como
-            # límite de ritmo. La política de reintento de §8.4 es distinta para
-            # cada uno -- pausa y circuit breaker frente a backoff --, así que la
-            # confusión no es cosmética.
-            if "429" in message or _RATE_LIMIT_PHRASE.search(message):
-                logger.warning("proveedor limitando el ritmo en %s", what)
-                raise RateLimited(f"YouTube Music limita el ritmo ({what}).") from exc
-            logger.warning(
-                "fallo del proveedor en %s: %s", what, type(exc).__name__
+            _raise_reclassified(exc, what)
+
+    async def _call_click(self, operation: Callable[[], _T], *, what: str) -> _T:
+        """Como `_call`, para un clic del usuario (ADR-0020 §6.1).
+
+        Cupo propio, timeout corto que cubre también la espera del cupo, y los
+        permisos se sueltan **cuando termina el hilo**, no cuando vence el
+        timeout: con el proveedor colgado, cada clic nuevo tomaría la plaza y
+        ocuparía otro hilo. Por eso `wait_for` espera sobre `shield`: el
+        timeout corta la espera sin tocar la tarea del executor.
+        """
+        try:
+            return await asyncio.wait_for(
+                self._submit_and_wait(operation), timeout=self._click_timeout_s
             )
-            raise UpstreamUnavailable(
-                f"No se pudo consultar YouTube Music ({what}): {type(exc).__name__}."
-            ) from exc
+        except asyncio.TimeoutError as exc:
+            self._raise_timeout(exc, what, self._click_timeout_s)
+        except Exception as exc:  # noqa: BLE001 -- se reclasifica, no se traga
+            _raise_reclassified(exc, what)
+
+    async def _submit_and_wait(self, operation: Callable[[], _T]) -> _T:
+        loop = asyncio.get_running_loop()
+        await self._click_slots.acquire()
+        try:
+            await self._slots.acquire()
+        except BaseException:
+            self._click_slots.release()
+            raise
+        # Entre aquí y `add_done_callback` no hay `await`: una cancelación no
+        # puede dejar los permisos sin dueño.
+        try:
+            future = self._executor.submit(operation)
+        except BaseException:
+            self._slots.release()
+            self._click_slots.release()
+            raise
+
+        def release_permits(_done: Any) -> None:
+            # Corre en el hilo del worker: `Semaphore.release` no es seguro
+            # desde ahí. Si el bucle ya se cerró (apagado), no hay a quién soltar.
+            try:
+                loop.call_soon_threadsafe(self._slots.release)
+                loop.call_soon_threadsafe(self._click_slots.release)
+            except RuntimeError:
+                logger.debug("bucle cerrado: permisos del cupo sin soltar")
+
+        future.add_done_callback(release_permits)
+        return await asyncio.shield(asyncio.wrap_future(future, loop=loop))
+
+    @staticmethod
+    def _raise_timeout(exc: BaseException, what: str, timeout_s: float) -> NoReturn:
+        logger.warning("el proveedor no contestó en %ss (%s)", timeout_s, what)
+        raise UpstreamUnavailable(
+            f"YouTube Music no contestó a tiempo ({what})."
+        ) from exc
 
     async def aclose(self) -> None:
         """Cierra el executor propio. Idempotente."""
