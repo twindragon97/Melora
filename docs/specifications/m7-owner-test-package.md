@@ -94,3 +94,46 @@ adb uninstall io.melora.melora_client; adb install "C:\Users\Joel\Documents\Melo
 Que los nueve puntos te salgan bien en las dos plataformas, tu decisión sobre
 las desviaciones de §4 y tu **APROBADO**. Lo que arregle después de tu prueba
 vuelve a revisión y auditoría antes del APROBADO.
+
+## 8. Re-prueba tras tu caso de *Maniac* (2026-10-15)
+
+Tu prueba encontró dos cosas, y las dos han cambiado código: lo que aprobaste
+antes no es lo de ahora, así que hay que volver a mirar esto (es corto).
+
+**Qué cambió:**
+
+1. **La fila sigue su descarga en vivo** (D-161). Ya no se queda en «Queued»:
+   pasa sola a «descargando» y a disponible mientras miras la página. La espera
+   de un reintento se ve igual que «en cola», como en Spotify
+   (`docs/discovery/download-progress-research.md`). Si cancelas la descarga
+   desde Descargas, la fila vuelve a «Download» y puedes pedirla otra vez.
+2. **yt-dlp tenía un fallo de verdad**: corría **sin runtime de JavaScript**,
+   así que no resolvía los retos de YouTube (lo más probable detrás de tu 403).
+   Ahora lleva Deno y `yt-dlp-ejs` en la imagen; medido en el worker: «JS
+   runtimes: deno-2.9.7», sin el aviso.
+3. **yt-dlp se actualiza solo** (D-160): al arrancar el worker y cada 24 h
+   instala la última estable de PyPI, la prueba con una simulación y sólo
+   entonces la usa; si algo falla, sigue con la que ya funcionaba. Medido: la
+   pasada al arrancar consulta PyPI y no hace nada porque la imagen ya trae la
+   última (2026.8.19); una instalación forzada a mano instaló, pasó la prueba y
+   conmutó. Para apagarlo: `MELORA_YTDLP_AUTO_UPDATE=false` en tu `.env` y
+   reiniciar el worker.
+
+**Qué probar:**
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 1 | Download en una canción de «Not on your server yet» y te quedas en la página | la fila pasa sola de en cola a descargando y a disponible, sin repetir la búsqueda |
+| 2 | Lo mismo desde la página de un álbum o artista externo (tu caso de *Maniac*) | igual que el 1 |
+| 3 | Pide una y cancélala desde Descargas | la fila vuelve a «Download» y puedes pedirla otra vez |
+| 4 | Varias descargas seguidas, como hiciste con AC/DC y *Maniac* | deberían salir sin el bloqueo de antes; si alguna espera, la fila se queda en «en cola» y acaba sola |
+
+**Medido por mí sobre el último commit:** servidor (unitarias y arquitectura)
+1586 verdes; batería de integración entera 806 verdes con el actualizador ya
+enganchado; cliente 1142 verdes. Revisión y auditoría en PASS sobre todo lo
+nuevo (`cf85aae`…`a437ba5`), con los restos menores en
+`docs/improvements.md` §22.
+
+**Si una descarga se queda esperando:** no es un fallo de la app. Es el
+reintento automático cuando YouTube pide bajar el ritmo (5 minutos como
+mínimo), y la fila termina sola.

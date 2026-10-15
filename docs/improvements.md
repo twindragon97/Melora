@@ -829,6 +829,33 @@ cierre de sesión**, y anotó cinco casos menores, todos anteriores a M7:
    decisión del usuario, y un job `failed` hace lo mismo) y no escribe
    `job_event`. Si se usa alguna vez, añadir el evento a mano.
 
+## 22. Restos del actualizador de yt-dlp (re-cierre del 2026-10-15)
+
+El actualizador automático (D-160, ADR-0010 §4.2) cerró revisión y auditoría
+en PASS sobre `a437ba5`. Quedan, todos de gravedad baja o informativos y sin
+recorrido real (exigen escribir en el volumen `toolchain` o ser PyPI con un
+certificado válido):
+
+1. `_clear_stale_directory` (`ytdlp_installer.py`) protege sólo un `current`
+   **válido**; `remove_incomplete` protege cualquier destino del enlace. Usar el
+   mismo criterio en los dos, o decirlo en el docstring. Además va fuera del
+   `try`: si su `rmtree` falla, la pasada aborta sin auditoría.
+2. `_resolve_binary_path` vuelve a resolver con `realpath` en vez de usar el
+   binario que `valid_current_dir` ya validó: que la validación devuelva esa
+   ruta.
+3. Un fallo de la pasada mientras se espera a ella tras cancelar el bucle se
+   traga sin log (`worker/ytdlp_update.py`, `suppress(Exception)`).
+4. `_current_link_target_name` sigue un solo salto de enlace.
+5. El hilo abandonado de `run_within_deadline` puede vivir hasta que venza el
+   timeout de socket si PyPI gotea bytes en TLS o cabeceras (uno por pasada).
+6. Riesgo aceptado: si otra tarea del worker falla, `asyncio.run` cancela la
+   pasada directamente y el lock se suelta con pip aún escribiendo. Sólo
+   importa con varias réplicas compartiendo el volumen.
+7. Huecos de prueba: la rama de `_clear_stale_directory` con el destino como
+   enlace.
+8. El sondeo de la fila externa (D-161) no tiene tope total: 2 s el primer
+   minuto, después 10 s, hasta estado terminal, 404/401/403 o cierre de sesión.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
