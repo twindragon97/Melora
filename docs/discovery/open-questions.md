@@ -3463,3 +3463,30 @@ Nota del malentendido, para no repetirlo: el owner entendió «All» como el
 **chip** (que ya existe); la pregunta era por el **resultado destacado**, otra
 cosa. Al preguntar por algo que no está en el diseño, decir dónde iría y qué
 pinta Spotify ahí antes de dar las opciones.
+
+### D-160 · yt-dlp se actualiza solo; si falla, sigue la versión activa (2026-10-15, decidida)
+
+**Decisión del owner**, tras un 403 de YouTube en una descarga desde la
+búsqueda: *«asegúrate que el paquete que usas para las descargas de youtube
+esté siempre en la última versión... no le definas una versión»*. Elegido
+entre opciones: el worker instala la **última estable** de yt-dlp desde PyPI
+**al arrancar y una vez al día**, con prueba de humo antes de usarla; la
+versión fijada con hash en la imagen queda de **respaldo**. Si una
+actualización falla (PyPI caído, prueba fallida), **sigue la versión activa**
+—la última que pasó su prueba—, no la de la imagen. Acepta perder la
+verificación por hash de las versiones descargadas. Diseño en ADR-0010 §4.2.
+
+Lo medido al investigarlo: la versión fijada era ya la última estable; el
+fallo real era que yt-dlp corría **sin runtime de JavaScript** (Node 20 no lo
+admite y faltaba `yt-dlp-ejs`). Arreglado aparte en `cf85aae` (Deno y
+`yt-dlp-ejs` con hash en la imagen). Que eso causara el 403 es lo más
+probable, no está probado.
+
+### D-161 · M7: la fila externa sigue el progreso de su descarga en vivo (2026-10-15, decidida)
+
+**Decisión del owner**, al ver una fila quedarse en «Queued» cinco minutos
+(el job esperaba un reintento por `rate_limited` y luego terminó bien): la
+fila de un resultado externo pedido debe reflejar el estado real (en cola,
+descargándose, disponible) mientras la página está abierta, sin repetir la
+búsqueda. Entra en M7, antes del APROBADO. Cómo se enseña: según cómo lo hace
+Spotify (`.claude/rules/look-at-spotify-first.md`), pendiente de investigar.
