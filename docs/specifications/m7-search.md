@@ -740,6 +740,8 @@ cada uno de estos puntos tiene que salir **con su nombre** en el informe de
 
 **Hecho y comitado:** todo el tramo de búsqueda (S8, S10–S14, S19–S22; C1–C5, C9–C11; T1, T2, T9, T10), con su revisión y auditoría y todos sus hallazgos cerrados; S1 completo (`0020` índice único, `0021` CHECK del motivo nuevo, `0022` `GRANT INSERT`); S2 completo; S3; **S4 primera mitad** (`2975b2c`). La fuga de conexiones de la batería, arreglada (`3da72c4`).
 
+**Actualizado el 2026-10-15:** S4, S5, C8, T3 y T4 hechos (`da8db9c`…`b929376`). **Reordenado:** los géneros (S9 → S15 → T8) van **antes** que el clic de Download, porque desbloquean C7 y el cliente estaría parado las cinco piezas del Download. La revisión y la auditoría del tramo de identidad, en paralelo con S9.
+
 **Siguiente, en este orden:**
 1. **S4 segunda mitad**: los dos intentos con savepoint propio ante `VideoIdTakenByOtherTrackError` (ADR-0020 §4.1.3, «La carrera», puntos 1-6). Hasta entonces ese error sale como 500 en `request`.
 2. **S5**: `choose` y las lecturas del expediente (§4.1.4). Desbloquea **C8**.
