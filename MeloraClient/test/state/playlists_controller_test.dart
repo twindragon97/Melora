@@ -47,35 +47,56 @@ class _FakeSession extends SessionController {
 /// Servidor en memoria con una playlist de tres ítems y una revisión que
 /// sube en cada escritura, como el contrato.
 class _FakeServer implements PlaylistsRepository {
-  int revision = 7;
-  List<String> itemIds = <String>['a', 'b', 'c'];
+  final Map<String, int> revisions = <String, int>{_id: 7};
+  final Map<String, List<String>> items = <String, List<String>>{
+    _id: <String>['a', 'b', 'c'],
+  };
   PlaylistsErrorCode? failNextWrite;
   Completer<void>? holdList;
+
+  /// Si se pone, el siguiente GET de detalle toma su foto al enviarse y
+  /// responde cuando se completa: una respuesta vieja que llega tarde.
+  Completer<void>? holdGet;
+
+  /// Si se pone, la siguiente escritura de [holdWriteOn] espera a esto antes
+  /// de responder.
+  Completer<void>? holdWrite;
+  String holdWriteOn = _id;
   final List<int?> ifMatchSeen = <int?>[];
   int detailReads = 0;
 
-  PlaylistSummary _summary() => PlaylistSummary(
-    id: _id,
+  int get revision => revisions[_id]!;
+  set revision(int value) => revisions[_id] = value;
+  List<String> get itemIds => items[_id]!;
+  set itemIds(List<String> value) => items[_id] = value;
+
+  PlaylistSummary _summary([String id = _id]) => PlaylistSummary(
+    id: id,
     name: 'Gym',
     description: null,
-    trackCount: itemIds.length,
+    trackCount: items[id]!.length,
     createdAt: DateTime.utc(2026, 10, 1),
     updatedAt: DateTime.utc(2026, 10, 2),
-    revision: revision,
+    revision: revisions[id]!,
   );
 
-  PlaylistsResult<T> _write<T>(T value, int? ifMatch) {
+  Future<PlaylistsResult<T>> _write<T>(String id, T value, int? ifMatch) async {
     ifMatchSeen.add(ifMatch);
-    final PlaylistsErrorCode? failure = failNextWrite;
+    final Completer<void>? held = id == holdWriteOn ? holdWrite : null;
+    if (held != null) {
+      holdWrite = null;
+      await held.future;
+    }
+    final PlaylistsErrorCode? failure = id == _id ? failNextWrite : null;
     if (failure != null) {
       failNextWrite = null;
       return PlaylistsFailure<T>(failure);
     }
-    if (ifMatch != null && ifMatch != revision) {
+    if (ifMatch != null && ifMatch != revisions[id]) {
       return PlaylistsFailure<T>(PlaylistsErrorCode.revisionConflict);
     }
-    revision++;
-    return PlaylistsSuccess<T>(value, revision: revision);
+    revisions[id] = revisions[id]! + 1;
+    return PlaylistsSuccess<T>(value, revision: revisions[id]);
   }
 
   @override
@@ -84,7 +105,7 @@ class _FakeServer implements PlaylistsRepository {
   }) async {
     await holdList?.future;
     return PlaylistsSuccess<List<PlaylistSummary>>(<PlaylistSummary>[
-      _summary(),
+      for (final String id in items.keys) _summary(id),
     ]);
   }
 
@@ -95,21 +116,28 @@ class _FakeServer implements PlaylistsRepository {
   }) async {
     detailReads++;
     final entryRow = buildAlbumDetailResponse().items.first;
-    return PlaylistsSuccess<PlaylistDetail>(
-      PlaylistDetail(
-        summary: _summary(),
-        totalDurationMs: 0,
-        items: <PlaylistEntry>[
-          for (final String id in itemIds)
-            PlaylistEntry(
-              itemId: id,
-              addedAt: DateTime.utc(2026, 10, 1),
-              row: entryRow,
-            ),
-        ],
-      ),
-      revision: revision,
-    );
+    final PlaylistsSuccess<PlaylistDetail> snapshot =
+        PlaylistsSuccess<PlaylistDetail>(
+          PlaylistDetail(
+            summary: _summary(playlistId),
+            totalDurationMs: 0,
+            items: <PlaylistEntry>[
+              for (final String id in items[playlistId]!)
+                PlaylistEntry(
+                  itemId: id,
+                  addedAt: DateTime.utc(2026, 10, 1),
+                  row: entryRow,
+                ),
+            ],
+          ),
+          revision: revisions[playlistId],
+        );
+    final Completer<void>? held = holdGet;
+    if (held != null) {
+      holdGet = null;
+      await held.future;
+    }
+    return snapshot;
   }
 
   @override
@@ -127,13 +155,17 @@ class _FakeServer implements PlaylistsRepository {
     required int ifMatchRevision,
     String? name,
     ({String? value})? description,
-  }) async => _write<PlaylistSummary>(_summary(), ifMatchRevision);
+  }) async => _write<PlaylistSummary>(
+    playlistId,
+    _summary(playlistId),
+    ifMatchRevision,
+  );
 
   @override
   Future<PlaylistsResult<void>> delete({
     required String baseUrl,
     required String playlistId,
-  }) async => _write<void>(null, null);
+  }) async => _write<void>(playlistId, null, null);
 
   @override
   Future<PlaylistsResult<PlaylistItemAdded>> addItem({
@@ -143,9 +175,10 @@ class _FakeServer implements PlaylistsRepository {
     bool allowDuplicate = false,
     int? ifMatchRevision,
   }) async {
-    itemIds = <String>[...itemIds, 'new'];
+    items[playlistId] = <String>[...items[playlistId]!, 'new'];
     return _write<PlaylistItemAdded>(
-      PlaylistItemAdded(itemId: 'new', position: itemIds.length - 1),
+      playlistId,
+      PlaylistItemAdded(itemId: 'new', position: items[playlistId]!.length - 1),
       ifMatchRevision,
     );
   }
@@ -157,10 +190,14 @@ class _FakeServer implements PlaylistsRepository {
     required String itemId,
     int? ifMatchRevision,
   }) async {
-    final PlaylistsResult<void> result = _write<void>(null, ifMatchRevision);
+    final PlaylistsResult<void> result = await _write<void>(
+      playlistId,
+      null,
+      ifMatchRevision,
+    );
     if (result is PlaylistsSuccess<void>) {
-      itemIds = <String>[
-        for (final String id in itemIds)
+      items[playlistId] = <String>[
+        for (final String id in items[playlistId]!)
           if (id != itemId) id,
       ];
     }
@@ -175,11 +212,16 @@ class _FakeServer implements PlaylistsRepository {
     required int toIndex,
     required int ifMatchRevision,
   }) async {
-    final PlaylistsResult<void> result = _write<void>(null, ifMatchRevision);
+    final PlaylistsResult<void> result = await _write<void>(
+      playlistId,
+      null,
+      ifMatchRevision,
+    );
     if (result is PlaylistsSuccess<void>) {
-      final List<String> moved = List<String>.of(itemIds)..remove(itemId);
+      final List<String> moved = List<String>.of(items[playlistId]!)
+        ..remove(itemId);
       moved.insert(toIndex, itemId);
-      itemIds = moved;
+      items[playlistId] = moved;
     }
     return result;
   }
@@ -355,5 +397,72 @@ void main() {
     await pending;
 
     expect(state().playlists, isEmpty);
+  });
+
+  test('un GET viejo que llega tras un move confirmado se descarta', () async {
+    final Completer<void> staleGet = server.holdGet = Completer<void>();
+    final Future<void> staleOpen = controller().openDetail(_id);
+    expect(await controller().moveItem(_id, 'c', 0), isNull);
+
+    staleGet.complete();
+    await staleOpen;
+
+    expect(shownIds(), <String>['c', 'a', 'b']);
+    expect(state().details[_id]!.revision, 8);
+    expect(state().details[_id]!.isLoading, isFalse);
+
+    expect(await controller().moveItem(_id, 'b', 0), isNull);
+    expect(server.ifMatchSeen, <int?>[7, 8]);
+    expect(state().changedElsewhere, isFalse);
+    expect(shownIds(), <String>['b', 'c', 'a']);
+  });
+
+  test('quitar A falla por red tras quitar B: B no reaparece', () async {
+    server.failNextWrite = PlaylistsErrorCode.network;
+    final Future<PlaylistsErrorCode?> removeA = controller().removeItem(
+      _id,
+      'a',
+    );
+    final Future<PlaylistsErrorCode?> removeB = controller().removeItem(
+      _id,
+      'b',
+    );
+
+    expect(await removeA, PlaylistsErrorCode.network);
+    expect(await removeB, isNull);
+
+    expect(shownIds(), <String>['a', 'c']);
+    expect(server.itemIds, <String>['a', 'c']);
+    expect(state().details[_id]!.revision, 8);
+    expect(state().playlists.first.revision, 8);
+  });
+
+  test('el fallo de una playlist no toca el estado de otra', () async {
+    server.revisions['pl-2'] = 3;
+    server.items['pl-2'] = <String>['x', 'y'];
+    await controller().reload();
+    await controller().openDetail('pl-2');
+    final Completer<void> release = server.holdWrite = Completer<void>();
+    server.failNextWrite = PlaylistsErrorCode.network;
+    final Future<PlaylistsErrorCode?> failing = controller().removeItem(
+      _id,
+      'a',
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(await controller().moveItem('pl-2', 'y', 0), isNull);
+    release.complete();
+    expect(await failing, PlaylistsErrorCode.network);
+
+    final PlaylistDetailState other = state().details['pl-2']!;
+    expect(
+      <String>[
+        for (final PlaylistEntry entry in other.detail!.items) entry.itemId,
+      ],
+      <String>['y', 'x'],
+    );
+    expect(other.revision, 4);
+    expect(shownIds(), <String>['a', 'b', 'c']);
+    expect(state().details[_id]!.revision, 7);
   });
 }

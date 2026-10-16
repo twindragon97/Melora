@@ -100,10 +100,32 @@ class PlaylistsState {
   }
 }
 
+/// Cuántas veces se reintenta el GET de recarga tras un fallo si otra escritura
+/// lo descarta, antes de rendirse y restaurar.
+const int _maxDetailFetches = 3;
+
+enum _DetailFetch { applied, discarded, failed }
+
+class _WriteFailure {
+  const _WriteFailure({required this.before, required this.reloadList});
+
+  final PlaylistsState before;
+  final bool reloadList;
+}
+
 class PlaylistsController extends Notifier<PlaylistsState> {
   /// Sube al cerrar sesión: una respuesta de otro usuario nunca entra.
   int _generation = 0;
   final Map<String, Future<void>> _writeChains = <String, Future<void>>{};
+
+  /// Sube cuando una escritura de la playlist se encola y cuando termina. Un
+  /// GET que salió antes de un cambio así trae un estado viejo y se descarta.
+  final Map<String, int> _writeEpochs = <String, int>{};
+  final Map<String, int> _pendingWrites = <String, int>{};
+
+  /// Escrituras fallidas cuya recarga espera a que la cola de la playlist
+  /// se vacíe: recargar a mitad pisaría las optimistas que aún están en cola.
+  final Map<String, _WriteFailure> _failures = <String, _WriteFailure>{};
 
   @override
   PlaylistsState build() {
@@ -116,6 +138,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
       if (wasAuthenticated && !isAuthenticated) {
         _generation++;
+        _failures.clear();
         state = const PlaylistsState();
       } else if (!wasAuthenticated && isAuthenticated) {
         unawaited(reload());
@@ -153,6 +176,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       return;
     }
     final int generation = _generation;
+    final Map<String, int> epochsWhenSent = Map<String, int>.of(_writeEpochs);
     state = state.copyWith(isLoading: true, clearError: true);
     final PlaylistsResult<List<PlaylistSummary>> result = await _repository
         .list(baseUrl: baseUrl);
@@ -162,7 +186,13 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     switch (result) {
       case PlaylistsSuccess(:final value):
         state = state.copyWith(
-          playlists: value,
+          playlists: <PlaylistSummary>[
+            for (final PlaylistSummary listed in value)
+              if (_hasWrittenSince(epochsWhenSent, listed.id))
+                summaryOf(listed.id) ?? listed
+              else
+                listed,
+          ],
           isLoading: false,
           hasLoaded: true,
         );
@@ -174,11 +204,16 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// Pide el detalle al abrir la playlist (D-182). Un error no borra lo ya
   /// cargado; un 404 sí lo marca para que la pantalla diga que ya no existe.
   Future<void> openDetail(String playlistId) async {
+    await _fetchDetail(playlistId);
+  }
+
+  Future<_DetailFetch> _fetchDetail(String playlistId) async {
     final String? baseUrl = _baseUrl;
     if (baseUrl == null) {
-      return;
+      return _DetailFetch.failed;
     }
     final int generation = _generation;
+    final Map<String, int> epochsWhenSent = Map<String, int>.of(_writeEpochs);
     _setDetail(
       playlistId,
       (PlaylistDetailState current) =>
@@ -189,7 +224,16 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       playlistId: playlistId,
     );
     if (!_isCurrent(generation)) {
-      return;
+      return _DetailFetch.discarded;
+    }
+    if (_hasWrittenSince(epochsWhenSent, playlistId)) {
+      // Salió antes de que una escritura se encolara o terminara: lo que trae
+      // (ítems y revisión) ya está viejo.
+      _setDetail(
+        playlistId,
+        (PlaylistDetailState current) => current.copyWith(isLoading: false),
+      );
+      return _DetailFetch.discarded;
     }
     switch (result) {
       case PlaylistsSuccess(:final value, :final revision):
@@ -201,12 +245,14 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           ),
         );
         _replaceSummary(value.summary);
+        return _DetailFetch.applied;
       case PlaylistsFailure(:final code):
         _setDetail(
           playlistId,
           (PlaylistDetailState current) =>
               current.copyWith(isLoading: false, error: code),
         );
+        return _DetailFetch.failed;
     }
   }
 
@@ -288,14 +334,14 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       if (!_isCurrent(generation)) {
         return null;
       }
+      _noteWrite(playlistId);
       switch (result) {
         case PlaylistsSuccess(:final value, :final revision):
           _replaceSummary(value);
           _adoptRevision(playlistId, revision ?? value.revision);
           return null;
         case PlaylistsFailure(:final code):
-          await _rollBack(before, playlistId, code);
-          return code;
+          return _failWrite(before, playlistId, code);
       }
     });
   }
@@ -365,6 +411,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       if (!_isCurrent(generation)) {
         return result;
       }
+      _noteWrite(playlistId);
       switch (result) {
         case PlaylistsSuccess(:final revision):
           _adoptRevision(playlistId, revision);
@@ -421,13 +468,13 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       if (!_isCurrent(generation)) {
         return null;
       }
+      _noteWrite(playlistId);
       switch (result) {
         case PlaylistsSuccess(:final revision):
           _adoptRevision(playlistId, revision);
           return null;
         case PlaylistsFailure(:final code):
-          await _rollBack(before, playlistId, code);
-          return code;
+          return _failWrite(before, playlistId, code);
       }
     });
   }
@@ -475,13 +522,13 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       if (!_isCurrent(generation)) {
         return null;
       }
+      _noteWrite(playlistId);
       switch (result) {
         case PlaylistsSuccess(:final revision):
           _adoptRevision(playlistId, revision);
           return null;
         case PlaylistsFailure(:final code):
-          await _rollBack(before, playlistId, code);
-          return code;
+          return _failWrite(before, playlistId, code);
       }
     });
   }
@@ -490,11 +537,111 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// empezar, cuando la anterior ya adoptó la suya. Sin esto, dos escrituras
   /// seguidas salen con el mismo `If-Match` y la segunda recibe un 409 falso.
   Future<T> _enqueueWrite<T>(String playlistId, Future<T> Function() write) {
+    _noteWrite(playlistId);
+    _pendingWrites[playlistId] = (_pendingWrites[playlistId] ?? 0) + 1;
     final Future<void> previous =
         _writeChains[playlistId] ?? Future<void>.value();
-    final Future<T> run = previous.then((_) => write());
+    final Future<T> run = previous.then((_) async {
+      try {
+        return await write();
+      } finally {
+        final int remaining = _pendingWrites[playlistId]! - 1;
+        _pendingWrites[playlistId] = remaining;
+        if (remaining == 0) {
+          await _recoverFromFailures(playlistId);
+        }
+      }
+    });
     _writeChains[playlistId] = run.then<void>((_) {}, onError: (Object _) {});
     return run;
+  }
+
+  void _noteWrite(String playlistId) {
+    _writeEpochs[playlistId] = (_writeEpochs[playlistId] ?? 0) + 1;
+  }
+
+  bool _hasWrittenSince(Map<String, int> epochsWhenSent, String playlistId) {
+    return (_writeEpochs[playlistId] ?? 0) != (epochsWhenSent[playlistId] ?? 0);
+  }
+
+  /// Un 409 recarga al momento (las escrituras en cola leen la revisión al
+  /// ejecutarse y necesitan la nueva). Cualquier otro fallo, red incluida, no
+  /// restaura ninguna foto: anota la playlist y, cuando su cola se vacía, se
+  /// vuelve a pedir al servidor.
+  Future<PlaylistsErrorCode> _failWrite(
+    PlaylistsState before,
+    String playlistId,
+    PlaylistsErrorCode code,
+  ) async {
+    if (code == PlaylistsErrorCode.revisionConflict) {
+      await _handleConflict(playlistId);
+      return code;
+    }
+    final _WriteFailure? earlier = _failures[playlistId];
+    _failures[playlistId] = _WriteFailure(
+      before: earlier?.before ?? before,
+      reloadList:
+          (earlier?.reloadList ?? false) || code != PlaylistsErrorCode.network,
+    );
+    return code;
+  }
+
+  Future<void> _recoverFromFailures(String playlistId) async {
+    final _WriteFailure? failure = _failures.remove(playlistId);
+    if (failure == null) {
+      return;
+    }
+    final int generation = _generation;
+    if (failure.reloadList) {
+      await reload();
+    }
+    if (!_isCurrent(generation) || !state.details.containsKey(playlistId)) {
+      return;
+    }
+    for (int attempt = 0; attempt < _maxDetailFetches; attempt++) {
+      final _DetailFetch fetch = await _fetchDetail(playlistId);
+      if (!_isCurrent(generation) || fetch == _DetailFetch.applied) {
+        return;
+      }
+      if (fetch == _DetailFetch.failed) {
+        break;
+      }
+    }
+    _restoreConfirmed(failure.before, playlistId);
+  }
+
+  /// Último recurso si el servidor no responde: devuelve **sólo** esta
+  /// playlist a lo que tenía antes del fallo, sin bajar la revisión ya
+  /// adoptada y sin tocar las demás.
+  void _restoreConfirmed(PlaylistsState before, String playlistId) {
+    final PlaylistDetailState? earlier = before.details[playlistId];
+    if (earlier == null) {
+      return;
+    }
+    _setDetail(
+      playlistId,
+      (PlaylistDetailState current) => PlaylistDetailState(
+        detail: earlier.detail,
+        revision: _highest(current.revision, earlier.revision),
+        error: current.error,
+      ),
+    );
+    final PlaylistDetail? detail = earlier.detail;
+    if (detail != null) {
+      final int? revision = state.details[playlistId]?.revision;
+      _replaceSummary(
+        revision == null
+            ? detail.summary
+            : _withRevision(detail.summary, revision),
+      );
+    }
+  }
+
+  int? _highest(int? first, int? second) {
+    if (first == null || second == null) {
+      return first ?? second;
+    }
+    return first > second ? first : second;
   }
 
   bool _isCurrent(int generation) => ref.mounted && generation == _generation;
@@ -551,12 +698,15 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     if (state.details.containsKey(playlistId)) {
       _setDetail(
         playlistId,
-        (PlaylistDetailState current) => current.copyWith(revision: revision),
+        (PlaylistDetailState current) =>
+            current.copyWith(revision: _highest(current.revision, revision)),
       );
     }
     final PlaylistSummary? summary = summaryOf(playlistId);
     if (summary != null) {
-      _replaceSummary(_withRevision(summary, revision));
+      _replaceSummary(
+        _withRevision(summary, _highest(summary.revision, revision)!),
+      );
     }
   }
 
