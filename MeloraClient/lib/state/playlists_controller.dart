@@ -19,6 +19,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/playlists_repository.dart';
@@ -265,14 +266,16 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         playlistId,
         (PlaylistDetailState current) => current.copyWith(isLoading: false),
       );
-      if (state.details[playlistId]?.detail != null) {
-        return _DetailFetch.discarded;
-      }
-      // Sin detalle la pantalla sigue cargando: hay que volver a pedirlo.
+      // Con escrituras en cola el detalle pedido se pierde aunque ya hubiera
+      // otro cargado (p. ej. el refresco tras añadir): se pide al vaciar.
       if (_hasPendingWrites(playlistId)) {
         _refetchOnDrain.add(playlistId);
         return _DetailFetch.discarded;
       }
+      if (state.details[playlistId]?.detail != null) {
+        return _DetailFetch.discarded;
+      }
+      // Sin detalle la pantalla sigue cargando: hay que volver a pedirlo.
       return _fetchDetail(playlistId, onlyWhenIdle: onlyWhenIdle);
     }
     switch (result) {
@@ -607,19 +610,27 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     _pendingWrites[playlistId] = (_pendingWrites[playlistId] ?? 0) + 1;
     final Future<void> previous =
         _writeChains[playlistId] ?? Future<void>.value();
-    final Future<T> run = previous.then((_) async {
+    final Completer<T> outcome = Completer<T>();
+    // El llamador recibe el resultado en cuanto llega; la recuperación sólo
+    // retiene la fila, no a quien escribió.
+    _writeChains[playlistId] = previous.then((_) async {
       try {
-        return await write();
-      } finally {
-        final int remaining = _pendingWrites[playlistId]! - 1;
-        _pendingWrites[playlistId] = remaining;
-        if (remaining == 0) {
+        outcome.complete(await write());
+      } catch (error, stackTrace) {
+        outcome.completeError(error, stackTrace);
+      }
+      final int remaining = _pendingWrites[playlistId]! - 1;
+      _pendingWrites[playlistId] = remaining;
+      if (remaining == 0) {
+        try {
           await _recoverFromFailures(playlistId);
+        } catch (error) {
+          // Sin datos del error: puede traer rutas o ids del servidor.
+          debugPrint('playlists: recuperación fallida (${error.runtimeType})');
         }
       }
     });
-    _writeChains[playlistId] = run.then<void>((_) {}, onError: (Object _) {});
-    return run;
+    return outcome.future;
   }
 
   void _noteWrite(String playlistId) {

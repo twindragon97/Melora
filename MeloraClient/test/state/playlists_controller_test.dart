@@ -245,6 +245,10 @@ void main() {
       container.read(playlistsControllerProvider.notifier);
   PlaylistsState state() => container.read(playlistsControllerProvider);
   ToastState toast() => container.read(toastControllerProvider);
+  // Quien escribe recibe su resultado antes de que acabe la recuperación de la
+  // fila: una vuelta del bucle de eventos deja que corra entera (el doble no
+  // usa temporizadores).
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
   List<String> shownIds() => <String>[
     for (final PlaylistEntry entry in state().details[_id]!.detail!.items)
       entry.itemId,
@@ -276,6 +280,7 @@ void main() {
     server.failNextWrite = PlaylistsErrorCode.network;
 
     final PlaylistsErrorCode? failure = await controller().removeItem(_id, 'b');
+    await settle();
 
     expect(failure, PlaylistsErrorCode.network);
     expect(shownIds(), <String>['a', 'b', 'c']);
@@ -317,6 +322,7 @@ void main() {
       'a',
       1,
     );
+    await settle();
 
     expect(failure, PlaylistsErrorCode.revisionConflict);
     expect(toast().message, AppStrings.playlistChangedElsewhere);
@@ -440,6 +446,7 @@ void main() {
 
     expect(await removeA, PlaylistsErrorCode.network);
     expect(await removeB, isNull);
+    await settle();
 
     expect(shownIds(), <String>['a', 'c']);
     expect(server.itemIds, <String>['a', 'c']);
@@ -463,6 +470,7 @@ void main() {
     expect(await controller().moveItem('pl-2', 'y', 0), isNull);
     release.complete();
     expect(await failing, PlaylistsErrorCode.network);
+    await settle();
 
     final PlaylistDetailState other = state().details['pl-2']!;
     expect(
@@ -479,12 +487,14 @@ void main() {
   test('un conflicto sin pantalla no apaga los avisos siguientes', () async {
     server.revision = 12;
     expect(await controller().moveItem(_id, 'a', 1), isNotNull);
+    await settle();
     expect(toast().message, AppStrings.playlistChangedElsewhere);
 
     // Nadie reconoce el aviso: el siguiente conflicto avisa igual.
     container.read(toastControllerProvider.notifier).dismiss();
     server.revision = 20;
     expect(await controller().moveItem(_id, 'a', 1), isNotNull);
+    await settle();
 
     expect(toast().message, AppStrings.playlistChangedElsewhere);
   });
@@ -510,6 +520,7 @@ void main() {
 
     expect(await removeA, PlaylistsErrorCode.network);
     expect(await removeB, isNull);
+    await settle();
     expect(server.itemIds, <String>['a', 'c']);
     expect(shownIds(), server.itemIds);
   });
@@ -533,6 +544,7 @@ void main() {
 
     expect(await first, PlaylistsErrorCode.revisionConflict);
     expect(await second, PlaylistsErrorCode.revisionConflict);
+    await settle();
     expect(server.ifMatchSeen, <int?>[7]);
     expect(state().conflictCount, 1);
     expect(server.detailReads, readsBefore + 1);
@@ -689,8 +701,56 @@ void main() {
     await removeA;
     await adding;
     await removeB;
+    await settle();
 
     expect(server.itemIds, <String>['c', 'new']);
+    expect(shownIds(), server.itemIds);
+  });
+
+  test('el refresco tras añadir descartado por un quitar se repite', () async {
+    final Completer<void> refreshGet = server.holdGet = Completer<void>();
+    final int readsBefore = server.detailReads;
+    final Future<PlaylistsResult<PlaylistItemAdded>> adding = controller()
+        .addItem(_id, 'track-1');
+    while (server.detailReads == readsBefore) {
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    // El GET de refresco está en vuelo: el usuario quita B.
+    final Future<PlaylistsErrorCode?> removing = controller().removeItem(
+      _id,
+      'b',
+    );
+    refreshGet.complete();
+    expect(await removing, isNull);
+    expect(await adding, isA<PlaylistsSuccess<PlaylistItemAdded>>());
+    await Future<void>.delayed(Duration.zero);
+
+    expect(server.itemIds, <String>['a', 'c', 'new']);
+    expect(shownIds(), server.itemIds);
+  });
+
+  test('el llamador no espera a la recuperación de la fila', () async {
+    server.failNextWrite = PlaylistsErrorCode.network;
+    final Completer<void> recoveryGet = server.holdGet = Completer<void>();
+    final Future<PlaylistsErrorCode?> removeA = controller().removeItem(
+      _id,
+      'a',
+    );
+    final Future<PlaylistsErrorCode?> removeB = controller().removeItem(
+      _id,
+      'b',
+    );
+
+    // Con el GET de la recuperación retenido, B ya tiene que haber vuelto.
+    expect(
+      await removeA.timeout(const Duration(seconds: 1)),
+      PlaylistsErrorCode.network,
+    );
+    expect(await removeB.timeout(const Duration(seconds: 1)), isNull);
+
+    recoveryGet.complete();
+    await Future<void>.delayed(Duration.zero);
     expect(shownIds(), server.itemIds);
   });
 
