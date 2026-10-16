@@ -3575,3 +3575,15 @@ envía nunca al servidor, así que no cuenta para historial ni recomendaciones; 
 que suene en otro dispositivo sí cuenta. El servidor no guarda estado de sesión
 privada (desaparecen `private_listening` y `/me/private-session` de la propuesta
 inicial de ADR-0022).
+
+### D-174 · Una escucha se registra en cuanto cuenta, como Spotify (2026-10-17, decidida)
+
+**Decisión del owner**, al aparecer en la re-revisión de M8 que emitir la escucha
+al terminar la canción (introducido por el orquestador para que activar la sesión
+privada a mitad la retirara) hacía perder la escucha al cerrar la app, matarla o
+cerrarla Android a mitad de canción. Elegido: la escucha se encola **en el
+instante en que cumple D-167**, como cuenta Spotify y como decía la
+especificación (`m8-library.md` §2.3.1). Consecuencia aceptada: si la sesión
+privada se activa cuando la canción **ya contó**, esa escucha queda en el
+historial; una reproducción que estuvo en privado **antes** de cualificar sigue sin
+registrarse (D-170).
