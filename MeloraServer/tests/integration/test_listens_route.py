@@ -1,0 +1,220 @@
+"""`POST /api/v1/me/listens` (M8 S1-S3, T1) contra PostgreSQL real.
+
+El CHECK `ck_listen_counts` y los permisos de `app` sobre `listen` (sin UPDATE
+ni DELETE) ya los cubre `test_migrations.py::test_0023_...`; no se duplican.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.identity.permissions import Role
+from melora.identity.user_provisioning import NewUser, create_user
+from melora.interfaces.http.app import create_app
+from melora.platform.config import Settings
+from melora.playback.listen_store import record_listen
+from melora.playback.models import IncomingListen, ListenContext, ListenContextKind, ListenStatus
+from tests.integration.seed_playback import insertar_pista, motor_propietario
+
+_PASSWORD = "correcaminos-azul-42"
+_PATH = "/api/v1/me/listens"
+_PREFIX = "listens-t1-"
+
+
+@pytest.fixture(autouse=True)
+async def _migrated(test_db_env: Settings):
+    await apply_migrations()
+
+
+@pytest.fixture
+async def track_id(test_db_env: Settings):
+    engine = motor_propietario(test_db_env)
+    try:
+        async with engine.begin() as connection:
+            track = await insertar_pista(connection)
+            artist = (
+                await connection.execute(
+                    text("SELECT primary_artist_id FROM track WHERE id = :t"), {"t": track}
+                )
+            ).scalar_one()
+        yield track
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM listen WHERE track_id = :t"), {"t": track})
+            await connection.execute(text("DELETE FROM track WHERE id = :t"), {"t": track})
+            await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist})
+    finally:
+        await engine.dispose()
+
+
+async def _login(settings: Settings, client: httpx.AsyncClient):
+    nombre = f"{_PREFIX}{uuid.uuid4().hex[:10]}"
+    user_id = await create_user(
+        settings,
+        NewUser(
+            username=nombre,
+            email=f"{nombre}@example.test",
+            password=_PASSWORD,
+            role=Role.LISTENER,
+        ),
+    )
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": nombre, "password": _PASSWORD, "remember_device": False},
+    )
+    assert response.status_code == 200
+    return user_id, {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def _item(track, *, client_listen_id=None, started_at=None, context=None, played=200000):
+    start = started_at or datetime.now(timezone.utc) - timedelta(minutes=10)
+    item = {
+        "client_listen_id": str(client_listen_id or uuid.uuid4()),
+        "track_id": str(track),
+        "started_at": start.isoformat(),
+        "played_ms": played,
+        "duration_ms": 200000,
+    }
+    if context is not None:
+        item["context"] = context
+    return item
+
+
+async def _count(settings: Settings, user_id: uuid.UUID) -> int:
+    engine = motor_propietario(settings)
+    try:
+        async with engine.connect() as connection:
+            return (
+                await connection.execute(
+                    text("SELECT count(*) FROM listen WHERE user_id = :u"), {"u": user_id}
+                )
+            ).scalar_one()
+    finally:
+        await engine.dispose()
+
+
+def _client() -> httpx.AsyncClient:
+    app = create_app(catalog_provider_factory=lambda: None)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+async def test_envios_concurrentes_del_mismo_id_dejan_una_fila(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        body = {"items": [_item(track_id, client_listen_id=uuid.uuid4())]}
+        responses = await asyncio.gather(
+            *(client.post(_PATH, json=body, headers=headers) for _ in range(8))
+        )
+    assert all(r.status_code == 200 for r in responses)
+    statuses = sorted(r.json()["results"][0]["status"] for r in responses)
+    assert statuses == ["duplicate"] * 7 + ["recorded"]
+    assert await _count(test_db_env, user_id) == 1
+
+
+async def test_mismo_client_listen_id_en_dos_usuarios_son_dos_recorded_y_aislados(
+    test_db_env, track_id
+) -> None:
+    async with _client() as client:
+        a_id, a = await _login(test_db_env, client)
+        b_id, b = await _login(test_db_env, client)
+        same_id = uuid.uuid4()
+        body = {"items": [_item(track_id, client_listen_id=same_id)]}
+        ra = await client.post(_PATH, json=body, headers=a)
+        rb = await client.post(_PATH, json=body, headers=b)
+        rb_again = await client.post(_PATH, json=body, headers=b)
+    assert ra.json() == {"results": [{"client_listen_id": str(same_id), "status": "recorded"}]}
+    assert rb.json() == ra.json()
+    assert rb_again.json()["results"][0]["status"] == "duplicate"
+    assert await _count(test_db_env, a_id) == 1
+    assert await _count(test_db_env, b_id) == 1
+
+
+async def test_future_too_old_unknown_track_y_contexto_inexistente(test_db_env, track_id) -> None:
+    now = datetime.now(timezone.utc)
+    items = [
+        _item(track_id, started_at=now + timedelta(hours=1)),
+        _item(track_id, started_at=now - timedelta(days=31)),
+        _item(uuid.uuid4()),
+        _item(track_id, context={"kind": "album", "id": str(uuid.uuid4())}),
+        _item(track_id, context={"kind": "artist", "id": str(uuid.uuid4())}),
+    ]
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        response = await client.post(_PATH, json={"items": items}, headers=headers)
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [(r["status"], r.get("reason")) for r in results] == [
+        ("rejected", "future"),
+        ("rejected", "too_old"),
+        ("rejected", "unknown_track"),
+        ("recorded", None),
+        ("recorded", None),
+    ]
+    engine = motor_propietario(test_db_env)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT context_kind, context_album_id, context_artist_id "
+                        "FROM listen WHERE user_id = :u"
+                    ),
+                    {"u": user_id},
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+    assert [tuple(r) for r in rows] == [("other", None, None)] * 2
+
+
+async def test_borrar_usuario_con_el_rol_app_se_lleva_sus_escuchas(test_db_env, track_id) -> None:
+    # Usuarios sembrados con el propietario y sin `audit_event`: `create_user`
+    # deja auditoria append-only que hace al usuario imborrable con `app`.
+    owner = motor_propietario(test_db_env)
+    users = [uuid.uuid4(), uuid.uuid4()]
+    try:
+        async with owner.begin() as connection:
+            for user_id in users:
+                await connection.execute(
+                    text(
+                        "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+                        "role, created_at, updated_at) "
+                        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                    ),
+                    {"id": user_id, "n": f"{_PREFIX}{user_id.hex[:10]}"},
+                )
+        app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+        try:
+            async with app_engine.begin() as connection:
+                for user_id in users:
+                    listen = IncomingListen(
+                        uuid.uuid4(), track_id, datetime.now(timezone.utc), 200000, 200000, "other"
+                    )
+                    outcome = await record_listen(
+                        connection, user_id, listen, ListenContext(ListenContextKind.OTHER)
+                    )
+                    assert outcome.status is ListenStatus.RECORDED
+            assert await _count(test_db_env, users[0]) == 1
+            async with app_engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM app_user WHERE id = :u"), {"u": users[0]}
+                )
+        finally:
+            await app_engine.dispose()
+        assert await _count(test_db_env, users[0]) == 0
+        assert await _count(test_db_env, users[1]) == 1
+    finally:
+        async with owner.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM listen WHERE user_id = ANY(:u)"), {"u": users}
+            )
+            await connection.execute(text("DELETE FROM app_user WHERE id = ANY(:u)"), {"u": users})
+        await owner.dispose()
