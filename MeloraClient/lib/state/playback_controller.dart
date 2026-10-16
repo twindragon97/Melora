@@ -565,11 +565,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return false;
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
-    playTrack(
-      nextId,
-      track: nextTrack,
-      context: _contextForQueued(queue, nextId),
-    );
+    playTrack(nextId, track: nextTrack, context: state.playbackContext);
     // D-125 revertida (owner, 2026-10-13): "que siga sonando la siguiente"
     // en vez de parar al terminar una pista con otra en cola. Antes esta
     // llamada estaba condicionada a `!firedByTrackEnd`; ahora se pide
@@ -587,12 +583,6 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     startRealAudioIfAvailable(nextTrack);
     return true;
   }
-
-  /// Una pista añadida a mano a la cola no tiene origen: suena como `other`.
-  PlaybackContext _contextForQueued(QueueController queue, String trackId) =>
-      queue.isManuallyQueued(trackId)
-      ? PlaybackContext.other
-      : state.playbackContext;
 
   /// Solo la llama [previous] (nunca el final natural de una pista, que no
   /// tiene sentido "hacia atrás"), así que quedarse sin anterior siempre deja
@@ -622,7 +612,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     playTrack(
       previousId,
       track: previousTrack,
-      context: _contextForQueued(queue, previousId),
+      context: state.playbackContext,
     );
     // A diferencia de `_advanceQueue`, nadie llama aquí con
     // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
@@ -1099,9 +1089,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// controlador), así que no hace falta tocarlo aquí.
   void _pauseAtNaturalEnd() {
     _generation++;
-    // Terminar es el fin de una reproduccion: sin esto la escucha retenida
-    // (la mas comun: una cancion que suena entera) no saldria hasta la
-    // siguiente, y darle a reproducir despues contaria como la misma.
+    // Terminar es el fin de una reproduccion: darle a reproducir despues es
+    // una escucha nueva, no la continuacion de la que acaba de terminar.
     state = state.copyWith(
       playbackState: PlaybackState.paused,
       position: Duration.zero,

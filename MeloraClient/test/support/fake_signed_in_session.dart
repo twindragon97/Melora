@@ -9,10 +9,14 @@ class FakeSignedInSession extends SessionController {
   static String? userId = 'user-a';
 
   @override
-  SessionState build() => SessionState(
-    phase: userId == null
+  SessionState build() => _stateIn(
+    userId == null
         ? ConnectionPhase.authRequired
         : ConnectionPhase.authenticated,
+  );
+
+  SessionState _stateIn(ConnectionPhase phase) => SessionState(
+    phase: phase,
     server: const ServerInfo(
       serverName: 'Melora',
       url: 'http://melora.test',
@@ -33,6 +37,9 @@ class FakeSignedInSession extends SessionController {
     userId = id;
     state = build();
   }
+
+  /// Fase transitoria (p. ej. `checking`) conservando al mismo usuario.
+  void enterPhase(ConnectionPhase phase) => state = _stateIn(phase);
 }
 
 User _user(String id) => User(

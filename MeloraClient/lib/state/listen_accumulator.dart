@@ -1,9 +1,9 @@
 /// Acumulador de escuchas (M8 C3, `m8-library.md` §2.3.1, ADR-0022).
 ///
 /// Mide cuánto suena de verdad cada reproducción y, en el instante en que
-/// alcanza el criterio de D-167, la **retiene** y la entrega, **una**, como
-/// [CompletedListen] al sumidero [listenSinkProvider] cuando termina esa
-/// reproducción (cambio de reproducción, parada, pista nula). No sabe nada de red ni de disco: de eso se
+/// alcanza el criterio de D-167, entrega **una** [CompletedListen] al sumidero
+/// [listenSinkProvider], sin esperar a que termine la reproducción (D-174, como
+/// Spotify). No sabe nada de red ni de disco: de eso se
 /// encarga la cola de envío (`listen_outbox.dart`, C4).
 ///
 /// Reglas:
@@ -15,10 +15,11 @@
 ///   pausa tampoco, porque no hay avance.
 /// - Si la sesión privada estuvo activa en cualquier momento de la
 ///   reproducción, queda marcada y nunca emite (D-170); la marca no se quita
-///   al desactivarla. Como se emite al terminar, activarla después de
-///   cualificar y antes del final también la descarta.
-/// - Una escucha retenida o en curso se descarta si cambia la identidad de la
-///   sesión: nunca se emite con la sesión de otro usuario.
+///   al desactivarla. Activarla después de cualificar no retira una escucha
+///   ya emitida (D-174).
+/// - Una escucha en curso se descarta si cambia el usuario de la sesión (su
+///   `user?.id`, como la cola de envío): nunca se emite con el de otro. Una
+///   fase transitoria con el mismo usuario no la descarta.
 ///
 /// Duración: [AudioEngine] no expone la duración del audio, así que se usa la
 /// de `PlaybackSessionState.duration` (la del catálogo, `Track.duration`).
@@ -29,7 +30,6 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/playback_context.dart';
-import '../domain/session.dart';
 import '../domain/track.dart';
 import 'listen_outbox.dart';
 import 'playback_controller.dart';
@@ -50,7 +50,7 @@ class CompletedListen {
   final String clientListenId;
   final String trackId;
 
-  /// Hora UTC del dispositivo al empezar la reproducción.
+  /// Hora UTC del dispositivo en la primera muestra sonando de la reproducción.
   final DateTime startedAt;
   final int playedMs;
   final int durationMs;
@@ -97,7 +97,6 @@ class _ListenInProgress {
     required this.playbackId,
     required this.clientListenId,
     required this.trackId,
-    required this.startedAt,
     required this.context,
     required this.isPrivate,
     required this.userId,
@@ -106,18 +105,16 @@ class _ListenInProgress {
   final int playbackId;
   final String clientListenId;
   final String trackId;
-  final DateTime startedAt;
   final PlaybackContext context;
+
+  /// Primera muestra en `playing`: una pausa antes de empezar no cuenta.
+  DateTime? startedAt;
 
   /// Quien estaba dentro al empezar; `null` si no había sesión (no emite).
   final String? userId;
   bool isPrivate;
   bool isClosed = false;
   Duration played = Duration.zero;
-
-  /// Fijados al cualificar: lo que se emite no cambia aunque siga sonando.
-  int qualifiedPlayedMs = 0;
-  int qualifiedDurationMs = 0;
 }
 
 class ListenAccumulator extends Notifier<void> {
@@ -135,14 +132,11 @@ class ListenAccumulator extends Notifier<void> {
       SessionState? previous,
       SessionState next,
     ) {
-      if (_signedInUserId(previous) != _signedInUserId(next)) {
+      if (previous?.user?.id != next.user?.id) {
         _current = null;
       }
     });
   }
-
-  String? _signedInUserId(SessionState? session) =>
-      session?.phase == ConnectionPhase.authenticated ? session?.user?.id : null;
 
   void _markPrivateIfActive() {
     final _ListenInProgress? current = _current;
@@ -157,16 +151,16 @@ class ListenAccumulator extends Notifier<void> {
     PlaybackSessionState next,
   ) {
     if (next.currentTrackId == null) {
-      _finishCurrent();
+      _current = null;
       return;
     }
     if (_current?.playbackId != next.playbackId) {
-      _finishCurrent();
       _startTracking(next);
       return;
     }
     final _ListenInProgress current = _current!;
     _markPrivateIfActive();
+    _markStartedIfPlaying(current, next);
     if (current.isClosed) {
       return;
     }
@@ -183,6 +177,7 @@ class ListenAccumulator extends Notifier<void> {
   }
 
   void _startTracking(PlaybackSessionState next) {
+    _current = null;
     if (next.track?.assetId == null) {
       return;
     }
@@ -190,11 +185,21 @@ class ListenAccumulator extends Notifier<void> {
       playbackId: next.playbackId,
       clientListenId: ref.read(listenIdGeneratorProvider)(),
       trackId: next.currentTrackId!,
-      startedAt: ref.read(listenClockProvider)(),
       context: next.playbackContext,
       isPrivate: ref.read(privateSessionControllerProvider.notifier).isActive,
-      userId: _signedInUserId(ref.read(sessionControllerProvider)),
+      userId: ref.read(sessionControllerProvider).user?.id,
     );
+    _markStartedIfPlaying(_current!, next);
+  }
+
+  void _markStartedIfPlaying(
+    _ListenInProgress current,
+    PlaybackSessionState state,
+  ) {
+    if (current.startedAt == null &&
+        state.playbackState == PlaybackState.playing) {
+      current.startedAt = ref.read(listenClockProvider)();
+    }
   }
 
   void _closeIfQualified(_ListenInProgress current, PlaybackSessionState next) {
@@ -207,29 +212,27 @@ class ListenAccumulator extends Notifier<void> {
       return;
     }
     current.isClosed = true;
-    current.qualifiedPlayedMs = playedMs;
-    current.qualifiedDurationMs = durationMs;
+    _emit(current, durationMs: durationMs, playedMs: playedMs);
   }
 
-  /// Cierra la reproducción en curso: emite la escucha si cualificó, no es
-  /// privada y sigue dentro quien la empezó.
-  void _finishCurrent() {
-    final _ListenInProgress? current = _current;
-    _current = null;
-    if (current == null ||
-        !current.isClosed ||
-        current.isPrivate ||
+  /// Emite la escucha si no es privada y sigue dentro quien la empezó.
+  void _emit(
+    _ListenInProgress current, {
+    required int playedMs,
+    required int durationMs,
+  }) {
+    if (current.isPrivate ||
         current.userId == null ||
-        current.userId != _signedInUserId(ref.read(sessionControllerProvider))) {
+        current.userId != ref.read(sessionControllerProvider).user?.id) {
       return;
     }
     ref.read(listenSinkProvider)(
       CompletedListen(
         clientListenId: current.clientListenId,
         trackId: current.trackId,
-        startedAt: current.startedAt,
-        playedMs: current.qualifiedPlayedMs,
-        durationMs: current.qualifiedDurationMs,
+        startedAt: current.startedAt!,
+        playedMs: playedMs,
+        durationMs: durationMs,
         context: current.context,
       ),
     );

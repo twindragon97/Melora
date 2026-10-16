@@ -1,6 +1,6 @@
 // M8 C3: el acumulador mide tiempo sonado de verdad y emite una escucha una
-// sola vez, al terminar la reproducción que cualificó (D-167), salvo
-// reproducciones marcadas privadas.
+// sola vez, en el instante en que la reproducción cualifica (D-167, D-174),
+// salvo reproducciones marcadas privadas.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +9,8 @@ import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/state/listen_accumulator.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/private_session_controller.dart';
-import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
+import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_real_audio_playback.dart';
@@ -77,9 +77,6 @@ void main() {
     controller().playTrack(track.id, track: track, context: context);
   }
 
-  /// Termina la reproducción en curso: es cuando se emite la escucha.
-  void finish() => controller().stop();
-
   /// Dispara el tick pendiente con el motor en [position].
   void tickAt(Duration position) {
     engine.enginePosition = position;
@@ -102,9 +99,9 @@ void main() {
     tickSeconds(1, 89);
     expect(listens, isEmpty);
     tickSeconds(90, 91);
-    expect(listens, isEmpty, reason: 'retenida hasta que termine');
-    finish();
     expect(listens, hasLength(1), reason: 'una sola escucha por reproduccion');
+    tickSeconds(92, 120);
+    expect(listens, hasLength(1), reason: 'seguir sonando no repite');
 
     final CompletedListen listen = listens.single;
     expect(listen.trackId, 'track-1');
@@ -137,7 +134,6 @@ void main() {
     tickSeconds(11, 19);
     expect(listens, isEmpty, reason: '19 s < 20 s');
     tickSeconds(20, 20);
-    finish();
     expect(listens, hasLength(1));
     expect(listens.single.playedMs, 20000);
   });
@@ -151,7 +147,6 @@ void main() {
     tickSeconds(1, 20);
     engine.completeTrack();
     tickSeconds(1, 20);
-    finish();
 
     expect(listens, hasLength(2));
     expect(listens[0].clientListenId, isNot(listens[1].clientListenId));
@@ -166,13 +161,11 @@ void main() {
     play(_track(const Duration(milliseconds: 30001)));
     tickSeconds(1, 14);
     tickAt(const Duration(milliseconds: 14999));
-    finish();
     expect(listens, isEmpty, reason: '14999 ms < 15000');
 
     play(_track(const Duration(milliseconds: 30001)));
     tickSeconds(1, 14);
     tickAt(const Duration(milliseconds: 15000));
-    finish();
     expect(listens, hasLength(1), reason: '15000 ms = 30001 ~/ 2 cualifica');
     expect(listens.single.playedMs, 15000);
   });
@@ -182,7 +175,6 @@ void main() {
     tickSeconds(1, 89);
     expect(listens, isEmpty);
     tickSeconds(90, 90);
-    finish();
     expect(listens, hasLength(1));
   });
 
@@ -191,7 +183,6 @@ void main() {
     tickSeconds(1, 239);
     expect(listens, isEmpty);
     tickSeconds(240, 240);
-    finish();
     expect(listens, hasLength(1));
   });
 
@@ -238,31 +229,32 @@ void main() {
       privateSession().deactivate();
       play(_track(const Duration(seconds: 40)));
       tickSeconds(1, 20);
-      finish();
       expect(listens, hasLength(1));
     });
   });
 
-  test('activar la privada tras cualificar y antes del final: no emite', () {
+  test('privada activada tras cualificar: la escucha ya emitida se queda', () {
     play(_track(const Duration(seconds: 40)));
     tickSeconds(1, 25);
+    expect(listens, hasLength(1));
     container.read(privateSessionControllerProvider.notifier).activate();
-    finish();
-    expect(listens, isEmpty);
-  });
-
-  test('sin privada: emite al cambiar de pista, no antes', () {
-    play(_track(const Duration(seconds: 40)));
-    tickSeconds(1, 25);
-    expect(listens, isEmpty);
-    play(_track(const Duration(seconds: 40)));
+    tickSeconds(26, 30);
+    controller().stop();
     expect(listens, hasLength(1));
     expect(listens.single.playedMs, 20000, reason: 'ms fijados al cualificar');
   });
 
+  test('privada activada antes de cualificar: no emite', () {
+    play(_track(const Duration(seconds: 40)));
+    tickSeconds(1, 10);
+    container.read(privateSessionControllerProvider.notifier).activate();
+    tickSeconds(11, 30);
+    expect(listens, isEmpty);
+  });
+
   test('cerrar sesion descarta la escucha de A y B no hereda nada', () {
     play(_track(const Duration(seconds: 40)));
-    tickSeconds(1, 25);
+    tickSeconds(1, 15);
     final FakeSignedInSession session =
         container.read(sessionControllerProvider.notifier)
             as FakeSignedInSession;
@@ -276,61 +268,42 @@ void main() {
     expect(container.read(playbackControllerProvider).playbackId, 0);
     play(_track(const Duration(seconds: 40), id: 'track-b'));
     tickSeconds(1, 25);
-    finish();
 
     expect(listens, hasLength(1), reason: 'solo la de B');
     expect(listens.single.trackId, 'track-b');
     expect(listens.single.clientListenId, isNot('id-1'));
   });
 
-  test('una pista de la cola manual suena con contexto other', () {
-    final Track first = _track(const Duration(seconds: 40));
-    const Track manual = Track(
-      id: 'track-2',
-      title: 'Manual',
-      artistId: 'artist-1',
-      artistName: 'Artist',
-      albumId: 'album-1',
-      albumName: 'Album',
-      duration: Duration(seconds: 40),
-      artworkId: 'track-2',
-      trackNumber: 2,
-      isExplicit: false,
-      variantKey: 'lossless',
-      assetId: 'asset-2',
-    );
-    final QueueController queue = container.read(
-      queueControllerProvider.notifier,
-    );
-    queue.setQueue(<String>[first.id], tracksByTrackId: {first.id: first});
-    queue.addToQueue(manual.id, track: manual);
-    play(first, context: const PlaybackContext.album('al-1'));
-
-    engine.enginePosition = Duration.zero;
-    controller().next();
-    tickSeconds(1, 25);
-    finish();
-
-    expect(
-      container.read(playbackControllerProvider).playbackContext,
-      PlaybackContext.other,
-    );
-    expect(listens.single.trackId, 'track-2');
-    expect(listens.single.context, PlaybackContext.other);
-  });
-
-  test('la ultima pista termina sola sin siguiente: emite una vez', () {
+  test('fase transitoria con el mismo usuario no descarta la escucha', () {
     play(_track(const Duration(seconds: 40)));
-    tickSeconds(1, 25);
-    expect(listens, isEmpty);
+    tickSeconds(1, 15);
+    final FakeSignedInSession session =
+        container.read(sessionControllerProvider.notifier)
+            as FakeSignedInSession;
 
-    engine.completeTrack();
+    session.enterPhase(ConnectionPhase.checking);
+    session.enterPhase(ConnectionPhase.authenticated);
+    tickSeconds(16, 25);
 
     expect(listens, hasLength(1));
-    expect(listens.single.trackId, 'track-1');
     expect(listens.single.playedMs, 20000);
-    finish();
-    expect(listens, hasLength(1), reason: 'no se emite dos veces');
+  });
+
+  test('tras el final natural, play una hora despues lleva su startedAt', () {
+    play(_track(const Duration(seconds: 40)));
+    tickSeconds(1, 25);
+    expect(listens, hasLength(1));
+    expect(listens.single.startedAt, DateTime.utc(2026, 10, 16, 12));
+
+    engine.completeTrack();
+    now = now.add(const Duration(hours: 1));
+    controller().togglePlayPause();
+    engine.enginePosition = Duration.zero;
+    tickSeconds(1, 25);
+
+    expect(listens, hasLength(2));
+    expect(listens.last.startedAt, DateTime.utc(2026, 10, 16, 13));
+    expect(listens.last.clientListenId, isNot(listens.first.clientListenId));
   });
 
   test('el mock de M0 no emite', () {

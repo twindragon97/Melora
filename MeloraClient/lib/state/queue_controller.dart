@@ -113,14 +113,6 @@ class QueueController extends Notifier<QueueState> {
   /// eso.
   Track? trackForTrackId(String trackId) => _tracksById[trackId];
 
-  /// Ids añadidos a mano ("Play next" / "Add to queue") desde el último
-  /// `setQueue`. Esas pistas no tienen origen: al sonar, su contexto de
-  /// reproducción es `other` (`m8-library.md` §2.3.1), no el de la cola que las
-  /// rodea.
-  final Set<String> _manuallyQueuedIds = <String>{};
-
-  bool isManuallyQueued(String trackId) => _manuallyQueuedIds.contains(trackId);
-
   /// Sustituye la cola entera y fija la pista de arranque y el contexto de
   /// "Playing from".
   ///
@@ -140,7 +132,6 @@ class QueueController extends Notifier<QueueState> {
     if (tracksByTrackId != null) {
       _tracksById.addAll(tracksByTrackId);
     }
-    _manuallyQueuedIds.clear();
     final List<String> copy = List<String>.of(trackIds);
     final int clampedIndex = copy.isEmpty
         ? -1
@@ -171,7 +162,6 @@ class QueueController extends Notifier<QueueState> {
   ///
   /// [track], si se da, alimenta [_tracksById] igual que `setQueue`.
   void playNext(String trackId, {Track? track}) {
-    _manuallyQueuedIds.add(trackId);
     if (track != null) {
       _tracksById[trackId] = track;
     }
@@ -188,7 +178,6 @@ class QueueController extends Notifier<QueueState> {
   ///
   /// [track], si se da, alimenta [_tracksById] igual que `setQueue`.
   void addToQueue(String trackId, {Track? track}) {
-    _manuallyQueuedIds.add(trackId);
     if (track != null) {
       _tracksById[trackId] = track;
     }
