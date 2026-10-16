@@ -212,7 +212,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         state = state.copyWith(
           playlists: <PlaylistSummary>[
             for (final PlaylistSummary listed in value)
-              if (_hasWrittenSince(epochsWhenSent, listed.id))
+              if (state.deletedIds.contains(listed.id))
+                ...const <PlaylistSummary>[]
+              else if (_hasWrittenSince(epochsWhenSent, listed.id))
                 summaryOf(listed.id) ?? listed
               else
                 listed,
@@ -448,6 +450,11 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     return _enqueueWrite<
       PlaylistsResult<PlaylistItemAdded>
     >(playlistId, () async {
+      if (!_isCurrent(generation)) {
+        return const PlaylistsFailure<PlaylistItemAdded>(
+          PlaylistsErrorCode.sessionChanged,
+        );
+      }
       // Sin `If-Match`: añadir no depende de la posición y la revisión local
       // puede venir de un detalle viejo (m9-playlists.md §2.2.3).
       final PlaylistsResult<PlaylistItemAdded> result = await _repository
@@ -458,7 +465,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
             allowDuplicate: allowDuplicate,
           );
       if (!_isCurrent(generation)) {
-        return result;
+        // La UI de la sesión siguiente no debe anunciar el resultado de ésta.
+        return const PlaylistsFailure<PlaylistItemAdded>(
+          PlaylistsErrorCode.sessionChanged,
+        );
       }
       _noteWrite(playlistId);
       switch (result) {
@@ -470,9 +480,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
             _replaceSummary(_withTrackCount(summary, summary.trackCount + 1));
           }
           // El detalle cargado ya no refleja el servidor: se recarga si estaba
-          // abierto en alguna pantalla.
+          // abierto en alguna pantalla. Espera al vaciado de la fila para no
+          // pisar los cambios optimistas de las escrituras que siguen en cola.
           if (state.details.containsKey(playlistId)) {
-            unawaited(openDetail(playlistId));
+            _refetchOnDrain.add(playlistId);
           }
         case PlaylistsFailure(:final code):
           if (code == PlaylistsErrorCode.revisionConflict) {
@@ -850,11 +861,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     String playlistId,
     PlaylistsErrorCode code,
   ) async {
-    state = state.copyWith(
-      playlists: before.playlists,
-      details: before.details,
-      deletedIds: <String>{...state.deletedIds}..remove(playlistId),
-    );
+    _restorePlaylist(before, playlistId);
     if (code == PlaylistsErrorCode.revisionConflict) {
       await _handleConflict(playlistId);
       return;
@@ -865,6 +872,33 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         if (before.details.containsKey(playlistId)) openDetail(playlistId),
       ]);
     }
+  }
+
+  /// Devuelve **sólo** [playlistId] a lo que había en [before]: su resumen en
+  /// su sitio de la lista y su detalle. Lo demás se queda como está, porque
+  /// otras playlists pueden haber cambiado mientras el borrado estaba en vuelo.
+  void _restorePlaylist(PlaylistsState before, String playlistId) {
+    final int index = before.playlists.indexWhere(
+      (PlaylistSummary summary) => summary.id == playlistId,
+    );
+    final List<PlaylistSummary> playlists = <PlaylistSummary>[
+      for (final PlaylistSummary summary in state.playlists)
+        if (summary.id != playlistId) summary,
+    ];
+    if (index >= 0) {
+      playlists.insert(
+        index.clamp(0, playlists.length),
+        before.playlists[index],
+      );
+    }
+    final PlaylistDetailState? detail = before.details[playlistId];
+    state = state.copyWith(
+      playlists: playlists,
+      details: detail == null
+          ? state.details
+          : <String, PlaylistDetailState>{...state.details, playlistId: detail},
+      deletedIds: <String>{...state.deletedIds}..remove(playlistId),
+    );
   }
 
   Future<void> _handleConflict(String playlistId) async {

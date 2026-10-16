@@ -154,6 +154,10 @@ class PlaylistViewSortController
   }
 
   void _set(String playlistId, PlaylistViewSort sort) {
+    if (_userId == null) {
+      // Sin usuario no hay dónde guardarlo ni a quién pertenece.
+      return;
+    }
     // Quitar y reinsertar deja la última tocada al final del mapa.
     final Map<String, PlaylistViewSort> next = <String, PlaylistViewSort>{
       ...state,

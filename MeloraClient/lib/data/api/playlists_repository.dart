@@ -115,6 +115,10 @@ enum PlaylistsErrorCode {
   /// permiso, 413, 5xx…): reintentar no ayuda, y culpar a la red engaña.
   unexpected,
   invalidResponse,
+
+  /// La sesión cambió mientras la petición estaba en cola o en vuelo: no es un
+  /// fallo del usuario actual y no debe anunciarse.
+  sessionChanged,
 }
 
 sealed class PlaylistsResult<T> {

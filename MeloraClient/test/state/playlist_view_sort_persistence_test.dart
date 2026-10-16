@@ -96,6 +96,24 @@ class _GatedStore extends FakePlaylistViewSortStore {
 }
 
 void main() {
+  test('sin usuario, cambiar el orden no hace nada', () async {
+    final FakePlaylistViewSortStore store = FakePlaylistViewSortStore();
+    final ProviderContainer container = ProviderContainer(
+      overrides: [playlistViewSortStoreProvider.overrideWithValue(store)],
+    );
+    addTearDown(container.dispose);
+    container.read(playlistViewSortProvider);
+    await Future<void>.delayed(Duration.zero);
+
+    container
+        .read(playlistViewSortProvider.notifier)
+        .select('pl-1', PlaylistViewSortKey.title);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(container.read(playlistViewSortProvider), isEmpty);
+    expect(store.records, isEmpty);
+  });
+
   test('cambiar el orden lo guarda para ese usuario', () async {
     final FakePlaylistViewSortStore store = FakePlaylistViewSortStore();
     final ProviderContainer container = await _signedIn(store);

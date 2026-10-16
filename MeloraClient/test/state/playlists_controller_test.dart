@@ -580,6 +580,120 @@ void main() {
     expect(shownIds(), isNot(contains('b')));
   });
 
+  Future<void> openSecondPlaylist() async {
+    server.revisions['pl-2'] = 3;
+    server.items['pl-2'] = <String>['x', 'y'];
+    await controller().reload();
+    await controller().openDetail('pl-2');
+  }
+
+  test('un borrado que falla restaura sólo esa playlist', () async {
+    await openSecondPlaylist();
+    final Completer<void> release = server.holdWrite = Completer<void>();
+    server.failNextWrite = PlaylistsErrorCode.network;
+    final Future<PlaylistsErrorCode?> deleting = controller().delete(_id);
+    await Future<void>.delayed(Duration.zero);
+
+    // Mientras tanto, otra playlist cambia y sale bien.
+    expect(await controller().moveItem('pl-2', 'y', 0), isNull);
+    release.complete();
+    expect(await deleting, PlaylistsErrorCode.network);
+
+    expect(
+      <String>[
+        for (final PlaylistSummary summary in state().playlists) summary.id,
+      ],
+      <String>[_id, 'pl-2'],
+    );
+    expect(state().deletedIds, isEmpty);
+    expect(state().details.containsKey(_id), isTrue);
+    final PlaylistDetailState other = state().details['pl-2']!;
+    expect(
+      <String>[
+        for (final PlaylistEntry entry in other.detail!.items) entry.itemId,
+      ],
+      <String>['y', 'x'],
+    );
+    expect(other.revision, 4);
+  });
+
+  test('recargar la lista no resucita una playlist recién borrada', () async {
+    final Completer<void> release = server.holdWrite = Completer<void>();
+    final Future<PlaylistsErrorCode?> deleting = controller().delete(_id);
+    await Future<void>.delayed(Duration.zero);
+
+    await controller().reload();
+
+    expect(state().playlists, isEmpty);
+    release.complete();
+    expect(await deleting, isNull);
+  });
+
+  test('añadir en cola cuando la sesión cambia no se envía', () async {
+    final Completer<void> release = server.holdWrite = Completer<void>();
+    final Future<PlaylistsErrorCode?> removing = controller().removeItem(
+      _id,
+      'a',
+    );
+    final Future<PlaylistsResult<PlaylistItemAdded>> adding = controller()
+        .addItem(_id, 'track-1');
+    await Future<void>.delayed(Duration.zero);
+    (container.read(sessionControllerProvider.notifier) as _FakeSession)
+        .signOutLocally();
+    release.complete();
+    await removing;
+
+    final PlaylistsResult<PlaylistItemAdded> result = await adding;
+    expect(result, isA<PlaylistsFailure<PlaylistItemAdded>>());
+    expect(
+      (result as PlaylistsFailure<PlaylistItemAdded>).code,
+      PlaylistsErrorCode.sessionChanged,
+    );
+    expect(server.ifMatchSeen, hasLength(1), reason: 'sólo el quitar salió');
+    expect(server.itemIds, isNot(contains('new')));
+  });
+
+  test(
+    'un añadir cuya respuesta llega tras cambiar de sesión es neutro',
+    () async {
+      final Completer<void> release = server.holdWrite = Completer<void>();
+      final Future<PlaylistsResult<PlaylistItemAdded>> adding = controller()
+          .addItem(_id, 'track-1');
+      await Future<void>.delayed(Duration.zero);
+      (container.read(sessionControllerProvider.notifier) as _FakeSession)
+          .signOutLocally();
+      release.complete();
+
+      final PlaylistsResult<PlaylistItemAdded> result = await adding;
+      expect(result, isA<PlaylistsFailure<PlaylistItemAdded>>());
+      expect(
+        (result as PlaylistsFailure<PlaylistItemAdded>).code,
+        PlaylistsErrorCode.sessionChanged,
+      );
+    },
+  );
+
+  test('el refresco tras añadir no pisa un quitar encolado', () async {
+    final Completer<void> release = server.holdWrite = Completer<void>();
+    final Future<PlaylistsErrorCode?> removeA = controller().removeItem(
+      _id,
+      'a',
+    );
+    final Future<PlaylistsResult<PlaylistItemAdded>> adding = controller()
+        .addItem(_id, 'track-1');
+    final Future<PlaylistsErrorCode?> removeB = controller().removeItem(
+      _id,
+      'b',
+    );
+    release.complete();
+    await removeA;
+    await adding;
+    await removeB;
+
+    expect(server.itemIds, <String>['c', 'new']);
+    expect(shownIds(), server.itemIds);
+  });
+
   test('borrar quita también el detalle cargado', () async {
     expect(await controller().delete(_id), isNull);
 
