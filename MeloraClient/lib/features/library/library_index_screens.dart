@@ -24,7 +24,6 @@ import '../../domain/playlist.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
 import '../../state/library_controller.dart';
@@ -531,23 +530,3 @@ String historyGroupLabel(HistoryGroup group) => switch (group.kind) {
   HistoryGroupKind.earlierThisWeek => AppStrings.historyEarlier,
   HistoryGroupKind.date => AppStrings.historyDateLabel(group.day),
 };
-
-/// Bloque de historial de un día (Today, Yesterday, Earlier), contra el reloj
-/// del mock para que sea determinista. Lo comparten móvil y escritorio.
-String historyBucketLabel(DateTime day) {
-  final DateTime today = DateTime(
-    MockClock.now.year,
-    MockClock.now.month,
-    MockClock.now.day,
-  );
-  final int daysAgo = today
-      .difference(DateTime(day.year, day.month, day.day))
-      .inDays;
-  if (daysAgo <= 0) {
-    return AppStrings.historyToday;
-  }
-  if (daysAgo == 1) {
-    return AppStrings.historyYesterday;
-  }
-  return AppStrings.historyEarlier;
-}

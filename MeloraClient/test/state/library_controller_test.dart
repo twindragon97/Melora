@@ -6,7 +6,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/playlist.dart';
-import 'package:melora_client/mock/mock_library.dart' as mock_library;
 import 'package:melora_client/mock/mock_mixes.dart';
 import 'package:melora_client/state/library_controller.dart';
 
@@ -34,8 +33,8 @@ void main() {
       expect(state.likedTrackIds, contains(trackId));
       // El resto del estado (playlists, álbumes, artistas, historial) no
       // cambia: un like nunca dispara nada más.
-      expect(state.playlists.length, mock_library.userPlaylists.length);
-      expect(state.savedAlbumIds, mock_library.savedAlbumIds);
+      expect(state.playlists, isEmpty);
+      expect(state.savedAlbumIds, isEmpty);
 
       controller().toggleLike(trackId);
       state = container.read(libraryControllerProvider);
@@ -140,41 +139,15 @@ void main() {
     );
   });
 
-  group('historyGroupedByDay', () {
-    test('agrupa por día en orden cronológico inverso', () {
-      final List<HistoryDayGroup> groups = controller().historyGroupedByDay();
-
-      // El mock tiene entradas en 4 días distintos (ver mock_library.dart):
-      // hoy (4 entradas), ayer (2), hace 3 días (2) y hace 7 días (1).
-      expect(groups.length, 4);
-
-      for (int i = 0; i < groups.length - 1; i++) {
-        expect(groups[i].day.isAfter(groups[i + 1].day), isTrue);
-      }
-
-      final int totalEntries = groups.fold(
-        0,
-        (int sum, HistoryDayGroup g) => sum + g.entries.length,
-      );
-      expect(totalEntries, mock_library.playHistory.length);
-    });
-
-    test('clearHistory vacía el historial y por tanto los grupos', () {
-      controller().clearHistory();
-      expect(container.read(libraryControllerProvider).history, isEmpty);
-      expect(controller().historyGroupedByDay(), isEmpty);
-    });
-  });
-
-  group('contadores del usuario (D-03)', () {
-    test('reflejan la biblioteca de joel, no cifras de la instancia', () {
-      expect(controller().likedTrackCount, mock_library.likedTrackIds.length);
-      expect(controller().playlistCount, mock_library.userPlaylists.length);
-      expect(controller().savedAlbumCount, mock_library.savedAlbumIds.length);
-      expect(
-        controller().followedArtistCount,
-        mock_library.followedArtistIds.length,
-      );
+  group('contadores del usuario (D-03, D-166)', () {
+    test('arrancan en 0 y sin semilla, no con cifras de la instancia', () {
+      expect(controller().likedTrackCount, 0);
+      expect(controller().playlistCount, 0);
+      expect(controller().savedAlbumCount, 0);
+      expect(controller().followedArtistCount, 0);
+      final LibraryState state = container.read(libraryControllerProvider);
+      expect(state.history, isEmpty);
+      expect(state.recentlyAdded, isEmpty);
     });
   });
 }

@@ -24,6 +24,7 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -77,8 +78,8 @@ const List<String> _sharedRoutes = <String>[
   Routes.catalog,
   '/catalog/artist/artist-acdc',
   '/catalog/album/album-acdc-back-in-black',
-  '/playlist/playlist-rock-classics',
-  '/playlist/playlist-rock-classics/edit',
+  '/playlist/playlist-custom-1',
+  '/playlist/playlist-custom-1/edit',
   '/mix/mix-daily-1',
   '/downloads/pick/track-master-of-puppets',
   '/settings/profile',
@@ -158,6 +159,11 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
         password: 'irrelevant-password',
         rememberDevice: true,
       );
+  // Sin semilla de biblioteca (D-166): las rutas de playlist necesitan una
+  // que exista; la primera creada recibe el id `playlist-custom-1`.
+  container
+      .read(libraryControllerProvider.notifier)
+      .createPlaylist(name: 'Test', description: '');
   return container;
 }
 

@@ -12,7 +12,6 @@ import '../domain/library.dart';
 import '../domain/mix.dart';
 import '../domain/playlist.dart';
 import '../mock/mock_clock.dart';
-import '../mock/mock_library.dart' as mock_library;
 import '../mock/mock_users.dart' as mock_users;
 
 /// Estado inmutable de la biblioteca privada.
@@ -80,15 +79,6 @@ class LibraryState {
       'LibraryState(playlists: ${playlists.length}, likes: ${likedTrackIds.length})';
 }
 
-/// Un grupo de entradas de historial que ocurrieron el mismo día (UTC, para
-/// ser coherente con `MockClock`, que también trabaja en UTC).
-class HistoryDayGroup {
-  const HistoryDayGroup({required this.day, required this.entries});
-
-  final DateTime day;
-  final List<HistoryEntry> entries;
-}
-
 class LibraryController extends Notifier<LibraryState> {
   /// Contador para generar ids únicos de playlists nuevas dentro de la
   /// sesión. No es un dato del mock ni del dominio: es solo un generador
@@ -98,13 +88,15 @@ class LibraryController extends Notifier<LibraryState> {
 
   @override
   LibraryState build() {
-    return LibraryState(
-      likedTrackIds: Set<String>.of(mock_library.likedTrackIds),
-      playlists: List<Playlist>.of(mock_library.userPlaylists),
-      savedAlbumIds: Set<String>.of(mock_library.savedAlbumIds),
-      followedArtistIds: Set<String>.of(mock_library.followedArtistIds),
-      history: List<HistoryEntry>.of(mock_library.playHistory),
-      recentlyAdded: List<RecentlyAddedEntry>.of(mock_library.recentlyAdded),
+    // Sin semilla (D-166): en M8 ningún usuario tiene likes, playlists,
+    // guardados ni seguidos porque esas funciones no existen todavía.
+    return const LibraryState(
+      likedTrackIds: <String>{},
+      playlists: <Playlist>[],
+      savedAlbumIds: <String>{},
+      followedArtistIds: <String>{},
+      history: <HistoryEntry>[],
+      recentlyAdded: <RecentlyAddedEntry>[],
     );
   }
 
@@ -260,27 +252,6 @@ class LibraryController extends Notifier<LibraryState> {
       }
     }
     return null;
-  }
-
-  /// Agrupa `history` por día (UTC) en orden cronológico inverso: el día
-  /// más reciente primero, y dentro de cada día se conserva el orden de
-  /// `history` (ya de por sí del más reciente al más antiguo en el mock).
-  List<HistoryDayGroup> historyGroupedByDay() {
-    final Map<DateTime, List<HistoryEntry>> grouped =
-        <DateTime, List<HistoryEntry>>{};
-    for (final HistoryEntry entry in state.history) {
-      final DateTime utc = entry.playedAt.toUtc();
-      final DateTime day = DateTime.utc(utc.year, utc.month, utc.day);
-      grouped.putIfAbsent(day, () => <HistoryEntry>[]).add(entry);
-    }
-
-    final List<DateTime> orderedDays = grouped.keys.toList()
-      ..sort((DateTime a, DateTime b) => b.compareTo(a));
-
-    return <HistoryDayGroup>[
-      for (final DateTime day in orderedDays)
-        HistoryDayGroup(day: day, entries: List.unmodifiable(grouped[day]!)),
-    ];
   }
 
   // Contadores DEL USUARIO para "Your library" (`D-03`): nunca los de la

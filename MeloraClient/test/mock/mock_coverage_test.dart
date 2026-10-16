@@ -10,31 +10,12 @@ import 'package:melora_client/mock/mock_admin.dart';
 import 'package:melora_client/mock/mock_catalog.dart';
 import 'package:melora_client/mock/mock_clock.dart';
 import 'package:melora_client/mock/mock_lastfm.dart';
-import 'package:melora_client/mock/mock_library.dart';
 import 'package:melora_client/mock/mock_users.dart';
 
 void main() {
   test('el catálogo cubre los siete valores de Availability', () {
     final Set<Availability> covered = initialGlobalAvailability.values.toSet();
     expect(covered, Availability.values.toSet());
-  });
-
-  test('existe al menos una pista liked sin audio', () {
-    final Set<String> unavailableStates = <String>{};
-    for (final String trackId in likedTrackIds) {
-      final Availability availability =
-          initialGlobalAvailability[trackId] ?? Availability.available;
-      if (availability != Availability.available) {
-        unavailableStates.add(trackId);
-      }
-    }
-    expect(
-      unavailableStates,
-      isNotEmpty,
-      reason:
-          'Debe existir al menos una pista en `likedTrackIds` cuyo '
-          'estado global no sea `available`.',
-    );
   });
 
   test('existe al menos una pista cuyo único solicitante no es el usuario '
