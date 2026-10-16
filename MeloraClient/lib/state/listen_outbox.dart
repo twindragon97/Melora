@@ -206,7 +206,8 @@ class ListenOutbox extends Notifier<void> {
       return;
     }
     final int generation = _generation;
-    if (!await _ensureLoaded(userId, generation)) {
+    await _ensureLoaded(userId, generation);
+    if (_isStale(generation)) {
       return;
     }
     _items.add(listen);
@@ -230,8 +231,15 @@ class ListenOutbox extends Notifier<void> {
       return;
     }
     final int generation = _generation;
-    if (!await _ensureLoaded(userId, generation)) {
+    final bool isLoaded = await _ensureLoaded(userId, generation);
+    if (_isStale(generation)) {
       return;
+    }
+    if (!isLoaded) {
+      // Lo encolado sin poder leer lo guardado se envía igual (el servidor
+      // deduplica por `client_listen_id`), pero [_persist] no escribe hasta
+      // que una lectura funcione; esta se reintenta.
+      _scheduleRetry();
     }
     while (_items.isNotEmpty) {
       if (_removeExpired()) {
@@ -304,22 +312,37 @@ class ListenOutbox extends Notifier<void> {
     _retryTimer = Timer(delay, () => unawaited(flush()));
   }
 
-  /// Carga la cola de [userId] si la memoria no es suya. `false` si mientras
-  /// tanto la cola dejó de ser de quien la pidió.
+  /// Carga la cola de [userId] si la memoria no es suya. `false` si la lectura
+  /// falló (la cola sigue sin cargada y no se escribe encima) o si mientras
+  /// tanto dejó de ser de quien la pidió; [_isStale] las distingue.
+  ///
+  /// Lo encolado en memoria antes de poder leer se fusiona tras lo guardado,
+  /// sin duplicar por `client_listen_id`.
   Future<bool> _ensureLoaded(String userId, int generation) async {
     if (_loadedUserId == userId) {
       return true;
     }
-    final List<PendingListen> stored = await _readStored(userId);
-    if (_isStale(generation)) {
+    final List<PendingListen>? stored = await _readStored(userId);
+    if (_isStale(generation) || stored == null) {
       return false;
     }
-    _items = stored;
+    final Set<String> storedIds = <String>{
+      for (final PendingListen listen in stored) listen.clientListenId,
+    };
+    final List<PendingListen> memoryOnly = _items
+        .where(
+          (PendingListen listen) => !storedIds.contains(listen.clientListenId),
+        )
+        .toList();
+    _items = <PendingListen>[...stored, ...memoryOnly];
     _loadedUserId = userId;
+    if (memoryOnly.isNotEmpty) {
+      await _persist(userId, generation);
+    }
     return true;
   }
 
-  Future<List<PendingListen>> _readStored(String userId) async {
+  Future<List<PendingListen>?> _readStored(String userId) async {
     try {
       final String? raw = await ref
           .read(listenOutboxStoreProvider)
@@ -338,12 +361,12 @@ class ListenOutbox extends Notifier<void> {
       return loaded;
     } catch (error) {
       debugPrint('listen outbox: could not read store (${error.runtimeType})');
-      return <PendingListen>[];
+      return null;
     }
   }
 
   Future<void> _persist(String userId, int generation) async {
-    if (_isStale(generation)) {
+    if (_isStale(generation) || _loadedUserId != userId) {
       return;
     }
     try {

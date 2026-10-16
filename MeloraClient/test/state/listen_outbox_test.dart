@@ -167,6 +167,33 @@ class _HangingSecureStoragePlatform extends FlutterSecureStoragePlatform {
       _never<void>();
 }
 
+/// Almacén en memoria cuya lectura puede fallar, para probar que una lectura
+/// fallida no se toma por una cola vacía.
+class _FlakyStore extends ListenOutboxStore {
+  final Map<String, String> records = <String, String>{};
+  bool failReads = false;
+  int writes = 0;
+
+  @override
+  Future<String?> readListenOutbox(String userId) async {
+    if (failReads) {
+      throw TimeoutException('store did not answer');
+    }
+    return records[userId];
+  }
+
+  @override
+  Future<void> writeListenOutbox(String userId, String json) async {
+    writes++;
+    records[userId] = json;
+  }
+
+  @override
+  Future<void> deleteListenOutbox(String userId) async {
+    records.remove(userId);
+  }
+}
+
 void main() {
   final DateTime now = DateTime.utc(2026, 10, 16, 12);
   late _FakeListensRepository repo;
@@ -296,6 +323,58 @@ void main() {
     expect(repo.calls.length, 1);
     expect(await stored('user-a'), <String>['listen-2']);
   });
+
+  test(
+    'una lectura fallida no marca la cola como cargada ni la pisa',
+    () async {
+      final _FlakyStore store = _FlakyStore()
+        ..records['user-a'] = jsonEncode(<Object?>[
+          PendingListen.fromCompleted(listen(1)).toJson(),
+          PendingListen.fromCompleted(listen(2)).toJson(),
+        ])
+        ..failReads = true;
+      final ProviderContainer flaky = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(_FakeSession.new),
+          listensRepositoryProvider.overrideWithValue(repo),
+          historyRepositoryProvider.overrideWithValue(historyRepo),
+          recentlyPlayedRepositoryProvider.overrideWithValue(recentRepo),
+          listenOutboxStoreProvider.overrideWithValue(store),
+          listenClockProvider.overrideWithValue(() => now),
+          listenRetryDelayProvider.overrideWithValue(
+            (_) => const Duration(days: 1),
+          ),
+        ],
+      );
+      addTearDown(flaky.dispose);
+      final ListenOutbox flakyOutbox = flaky.read(
+        listenOutboxProvider.notifier,
+      );
+      await settle();
+
+      repo.script.add(_retry);
+      flakyOutbox.enqueue(listen(3));
+      await settle();
+
+      expect(store.writes, 0, reason: 'sin leer lo guardado no se escribe');
+      expect(
+        (jsonDecode(store.records['user-a']!) as List<dynamic>).length,
+        2,
+        reason: 'lo guardado sigue intacto',
+      );
+
+      store.failReads = false;
+      repo.script.add(_retry);
+      await flakyOutbox.flush();
+      await settle();
+
+      final List<String> onDisk = <String>[
+        for (final Object? e in jsonDecode(store.records['user-a']!) as List)
+          (e! as Map<String, dynamic>)['client_listen_id'] as String,
+      ];
+      expect(onDisk, <String>['listen-1', 'listen-2', 'listen-3']);
+    },
+  );
 
   test('una fase transitoria con el mismo usuario no borra su cola', () async {
     repo.script.add(_retry);
