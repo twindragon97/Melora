@@ -50,4 +50,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "recent_search": "user_id",
     # M8 S1 (D-163): lo que un usuario escuchó es dato privado suyo.
     "listen": "user_id",
+    # M9 S1 (D-175): las playlists son datos del usuario. `playlist_item` no entra:
+    # no tiene `user_id`, le llega por la cascada `app_user -> playlist -> playlist_item`.
+    "playlist": "user_id",
 }

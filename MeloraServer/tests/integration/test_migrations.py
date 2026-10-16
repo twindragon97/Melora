@@ -558,3 +558,107 @@ async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+async def test_0024_playlist_checks_posicion_diferida_y_sin_delete_sobre_playlist(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0023_listen")
+    await apply_migrations()  # ejecuta el upgrade de 0024
+    user_id, artist_id, playlist_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    insert_playlist = (
+        "INSERT INTO playlist (id, user_id, name, description) VALUES (:id, :u, :n, :d)"
+    )
+    insert_item = (
+        "INSERT INTO playlist_item (id, playlist_id, track_id, position) "
+        "VALUES (:id, :p, :t, :pos)"
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                ),
+                {"id": user_id, "n": f"u0024{user_id.hex[:8]}"},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                    "VALUES (:a, 'a0024', 'a0024', 1, now())"
+                ),
+                {"a": artist_id},
+            )
+            track_id = await _seed_track_with_recording(
+                connection, artist_id, title="t0024", video_id=f"v0024{user_id.hex[:6]}"
+            )
+        try:
+            # Longitudes: 1 y 100 caben; 0 y 101 no; descripcion NULL, 1 y 300 caben; 0 y 301 no.
+            for name, description in (("n", None), ("x" * 100, "d"), ("ok", "y" * 300)):
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_playlist),
+                        {"id": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                    )
+            for name, description, check in (
+                ("", None, "ck_playlist_name_length"),
+                ("x" * 101, None, "ck_playlist_name_length"),
+                ("ok", "", "ck_playlist_description_length"),
+                ("ok", "y" * 301, "ck_playlist_description_length"),
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(
+                            text(insert_playlist),
+                            {"id": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                        )
+                assert check in str(raised.value)
+
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(insert_playlist), {"id": playlist_id, "u": user_id, "n": "p", "d": None}
+                )
+                # La misma pista dos veces en la misma playlist cabe (D-175).
+                for position in (0, 1):
+                    await connection.execute(
+                        text(insert_item),
+                        {"id": uuid.uuid4(), "p": playlist_id, "t": track_id, "pos": position},
+                    )
+            # Intercambiar posiciones dentro de una transaccion no choca a mitad.
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "UPDATE playlist_item SET position = CASE position WHEN 0 THEN 1 ELSE 0 END "
+                        "WHERE playlist_id = :p"
+                    ),
+                    {"p": playlist_id},
+                )
+            # Pero al confirmar, la unicidad se aplica.
+            with pytest.raises(IntegrityError) as raised:
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_item),
+                        {"id": uuid.uuid4(), "p": playlist_id, "t": track_id, "pos": 1},
+                    )
+            assert "uq_playlist_item_position" in str(raised.value)
+
+            await _assert_permission_denied(
+                test_db_env, "DELETE FROM playlist WHERE id = :i", {"i": playlist_id}
+            )
+            await _as_app(test_db_env, "UPDATE playlist SET revision = 2 WHERE id = :i", {"i": playlist_id})
+            await _as_app(
+                test_db_env, "DELETE FROM playlist_item WHERE playlist_id = :i", {"i": playlist_id}
+            )
+        finally:
+            async with engine.begin() as connection:
+                # La cascada app_user -> playlist -> playlist_item hace el resto.
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()
