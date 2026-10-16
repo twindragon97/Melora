@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import 'detail_scaffold.dart' show handleTrackAction, trackActionLabel;
 
@@ -18,8 +19,9 @@ Future<void> showDesktopTrackMenu(
   BuildContext context,
   WidgetRef ref,
   TrackListItem item,
-  Offset globalPosition,
-) async {
+  Offset globalPosition, {
+  PlaybackContext playbackContext = PlaybackContext.other,
+}) async {
   // Gemelo de la guarda de `showTrackActionSheet` (móvil, `detail_scaffold
   // .dart`): `showMenu` exige `items.isNotEmpty` (assert en depuración) y
   // una pista ya descargada recorta `availableActions` a
@@ -62,6 +64,12 @@ Future<void> showDesktopTrackMenu(
     ],
   );
   if (chosen != null && context.mounted) {
-    handleTrackAction(context, ref, item, chosen);
+    handleTrackAction(
+      context,
+      ref,
+      item,
+      chosen,
+      playbackContext: playbackContext,
+    );
   }
 }

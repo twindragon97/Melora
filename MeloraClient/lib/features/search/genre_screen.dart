@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/server_catalog_controller.dart';
@@ -158,6 +159,7 @@ class _Loaded extends StatelessWidget {
       kicker: AppStrings.genreKicker,
       meta: AppStrings.playlistTrackCountLabel(items.length),
       showPlaybackButtons: false,
+      playbackContext: PlaybackContext.genre(genre.wireValue),
       inertTrackIds: externalIds,
       emptyMessage: AppStrings.genreEmpty,
     );

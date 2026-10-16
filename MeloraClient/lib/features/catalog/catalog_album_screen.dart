@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/routing/catalog_album_route_observer.dart';
 import '../../domain/album.dart';
 import '../../domain/artwork.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
@@ -156,6 +157,7 @@ class _Loaded extends StatelessWidget {
         songsAndMinutesSegments: songsAndMinutesFromItems(list.items),
       ),
       coverArtwork: Artwork(id: album.artworkId),
+      playbackContext: PlaybackContext.album(album.id),
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[
         const HeroSquareButton(

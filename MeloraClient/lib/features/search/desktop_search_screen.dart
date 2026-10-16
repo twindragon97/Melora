@@ -22,6 +22,7 @@ import '../../data/api/external_page_repository.dart' show ExternalGenre;
 import '../../data/api/recent_searches_repository.dart' show RecentSearch;
 import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
@@ -573,12 +574,30 @@ class _LocalTrackRow extends ConsumerWidget {
           ref
               .read(recentSearchesControllerProvider.notifier)
               .recordCurrentSearch();
-          handleTrackAction(context, ref, item, TrackAction.play);
+          handleTrackAction(
+            context,
+            ref,
+            item,
+            TrackAction.play,
+            playbackContext: const PlaybackContext.search(),
+          );
         },
         onAction: (TrackAction action) =>
-            handleTrackAction(context, ref, item, action),
+            handleTrackAction(
+              context,
+              ref,
+              item,
+              action,
+              playbackContext: const PlaybackContext.search(),
+            ),
         onContextMenu: (Offset position) =>
-            showDesktopTrackMenu(context, ref, item, position),
+            showDesktopTrackMenu(
+              context,
+              ref,
+              item,
+              position,
+              playbackContext: const PlaybackContext.search(),
+            ),
       ),
     );
   }

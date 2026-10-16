@@ -17,6 +17,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/playback_controller.dart';
@@ -45,8 +46,12 @@ class DesktopDetailView extends ConsumerWidget {
     this.showDisabledDownloadScaffold = false,
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
+    this.playbackContext = PlaybackContext.other,
     super.key,
   });
+
+  /// Ver `DetailScaffold.playbackContext`.
+  final PlaybackContext playbackContext;
 
   final TrackList list;
   final String kicker;
@@ -112,7 +117,10 @@ class DesktopDetailView extends ConsumerWidget {
           buttons: <Widget>[
             if (showPlaybackButtons) ...<Widget>[
               _PlayButton(
-                onTap: list.items.isEmpty ? null : () => playList(ref, list),
+                onTap: list.items.isEmpty
+                    ? null
+                    : () =>
+                          playList(ref, list, playbackContext: playbackContext),
               ),
               // Interruptor, no acción: es el mismo aleatorio del reproductor
               // y decide en qué orden suena "Play".
@@ -181,12 +189,14 @@ class DesktopDetailView extends ConsumerWidget {
                               ref,
                               list.items[i],
                               TrackAction.play,
+                              playbackContext: playbackContext,
                             ),
                             onAction: (TrackAction action) => handleTrackAction(
                               context,
                               ref,
                               list.items[i],
                               action,
+                              playbackContext: playbackContext,
                             ),
                             onContextMenu: (Offset position) =>
                                 showDesktopTrackMenu(
@@ -194,6 +204,7 @@ class DesktopDetailView extends ConsumerWidget {
                                   ref,
                                   list.items[i],
                                   position,
+                                  playbackContext: playbackContext,
                                 ),
                           ),
                   ),

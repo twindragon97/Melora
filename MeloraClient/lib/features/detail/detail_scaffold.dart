@@ -25,6 +25,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_repository.dart';
+import '../../domain/playback_context.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../domain/artwork.dart';
 import '../../domain/playlist.dart';
@@ -181,10 +182,15 @@ class DetailScaffold extends ConsumerWidget {
     this.showDisabledDownloadScaffold = false,
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
+    this.playbackContext = PlaybackContext.other,
     super.key,
   });
 
   final TrackList list;
+
+  /// M8 C1: origen tipado de las reproducciones que arranque esta pantalla
+  /// (álbum, artista o género del catálogo). Por defecto `other`.
+  final PlaybackContext playbackContext;
 
   /// M7 C10: la página externa de álbum no reproduce todo ni baraja (no hay
   /// lista propia que reproducir); sin Play, Shuffle ni Download all.
@@ -255,6 +261,7 @@ class DetailScaffold extends ConsumerWidget {
         showDisabledDownloadScaffold: showDisabledDownloadScaffold,
         showPlaybackButtons: showPlaybackButtons,
         inertTrackIds: inertTrackIds,
+        playbackContext: playbackContext,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
@@ -285,7 +292,12 @@ class DetailScaffold extends ConsumerWidget {
             meta: meta,
             buttons: <Widget>[
               if (showPlaybackButtons) ...<Widget>[
-                Expanded(child: PlayButton(list: list)),
+                Expanded(
+                  child: PlayButton(
+                    list: list,
+                    playbackContext: playbackContext,
+                  ),
+                ),
                 const SizedBox(width: 10),
                 // Interruptor, no acción: es el mismo aleatorio del
                 // reproductor y decide en qué orden suena "Play".
@@ -358,11 +370,22 @@ class DetailScaffold extends ConsumerWidget {
                                 ref,
                                 item,
                                 TrackAction.play,
+                                playbackContext: playbackContext,
                               ),
                               onAction: (TrackAction action) =>
-                                  handleTrackAction(context, ref, item, action),
-                              onLongPress: () =>
-                                  showTrackActionSheet(context, ref, item),
+                                  handleTrackAction(
+                                    context,
+                                    ref,
+                                    item,
+                                    action,
+                                    playbackContext: playbackContext,
+                                  ),
+                              onLongPress: () => showTrackActionSheet(
+                                context,
+                                ref,
+                                item,
+                                playbackContext: playbackContext,
+                              ),
                             ),
                     ),
                 ],
@@ -624,9 +647,14 @@ class StateCountChip extends StatelessWidget {
 
 /// Botón Play del hero: ancho, 50 px, degradado cian (M:L340).
 class PlayButton extends ConsumerWidget {
-  const PlayButton({required this.list, super.key});
+  const PlayButton({
+    required this.list,
+    this.playbackContext = PlaybackContext.other,
+    super.key,
+  });
 
   final TrackList list;
+  final PlaybackContext playbackContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -635,7 +663,9 @@ class PlayButton extends ConsumerWidget {
       size: ButtonSize.medium,
       cyan: true,
       shell: MeloraShell.mobile,
-      onPressed: list.items.isEmpty ? null : () => playList(ref, list),
+      onPressed: list.items.isEmpty
+          ? null
+          : () => playList(ref, list, playbackContext: playbackContext),
     );
   }
 }
@@ -646,7 +676,11 @@ class PlayButton extends ConsumerWidget {
 ///
 /// Las que no están en el servidor se saltan: reproducir no descarga nada
 /// (`D-09`). Si no hay ninguna disponible, se dice.
-void playList(WidgetRef ref, TrackList list) {
+void playList(
+  WidgetRef ref,
+  TrackList list, {
+  PlaybackContext playbackContext = PlaybackContext.other,
+}) {
   final List<String> playableIds = <String>[
     for (final TrackListItem item in list.items)
       if (item.availability == Availability.available) item.track.id,
@@ -695,6 +729,7 @@ void playList(WidgetRef ref, TrackList list) {
     track: nowPlayingTrack,
     fromLabel: list.title,
     fromRouteTarget: _routeTargetFor(list),
+    context: playbackContext,
   );
   // El Play grande cambiaba de pista sin pedir nunca audio real: el panel
   // se actualizaba y el botón pasaba a pausa, pero el reloj se quedaba en
@@ -731,8 +766,9 @@ void handleTrackAction(
   BuildContext context,
   WidgetRef ref,
   TrackListItem item,
-  TrackAction action,
-) {
+  TrackAction action, {
+  PlaybackContext playbackContext = PlaybackContext.other,
+}) {
   final DownloadsController downloads = ref.read(
     downloadsControllerProvider.notifier,
   );
@@ -743,7 +779,12 @@ void handleTrackAction(
     case TrackAction.play:
       final PlayRequestOutcome outcome = ref
           .read(playbackControllerProvider.notifier)
-          .requestPlay(trackId, item.availability, track: item.track);
+          .requestPlay(
+            trackId,
+            item.availability,
+            track: item.track,
+            context: playbackContext,
+          );
       switch (outcome) {
         case PlayRequestOutcome.playing:
           _playRealAudioIfAvailable(ref, item);
@@ -1144,8 +1185,9 @@ String _routeTargetFor(TrackList list) => switch (list.kind) {
 void showTrackActionSheet(
   BuildContext context,
   WidgetRef ref,
-  TrackListItem item,
-) {
+  TrackListItem item, {
+  PlaybackContext playbackContext = PlaybackContext.other,
+}) {
   if (item.availableActions.isEmpty) {
     return;
   }
@@ -1160,7 +1202,13 @@ void showTrackActionSheet(
           destructive: action == TrackAction.cancelDownload,
           onTap: () {
             closeMeloraSheet(context);
-            handleTrackAction(context, ref, item, action);
+            handleTrackAction(
+              context,
+              ref,
+              item,
+              action,
+              playbackContext: playbackContext,
+            );
           },
         ),
     ],

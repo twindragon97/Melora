@@ -16,6 +16,7 @@ import '../../app/routing/routes.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
 import '../../domain/artwork.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/server_catalog_controller.dart';
@@ -111,6 +112,7 @@ class _Loaded extends StatelessWidget {
       meta: artistHeroMeta(albumCount: albums.length, songCount: 0),
       coverArtwork: Artwork(id: artist.artworkId),
       circleCover: true,
+      playbackContext: PlaybackContext.artist(artist.id),
       rowSubtitle: (Track track) => track.albumName ?? track.artistName,
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[

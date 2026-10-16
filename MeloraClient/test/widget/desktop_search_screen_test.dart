@@ -9,6 +9,8 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/search_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
+import 'package:melora_client/domain/playback_context.dart';
+import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/ui/filter_chips.dart';
@@ -29,7 +31,10 @@ Future<StubSearchController> _pump(
   final StubSearchController stub = StubSearchController(initial);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [searchControllerProvider.overrideWith(() => stub)],
+      overrides: [
+        searchControllerProvider.overrideWith(() => stub),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      ],
       child: MaterialApp(
         theme: MeloraTheme.desktop(),
         home: const Scaffold(body: DesktopSearchScreen()),
@@ -187,5 +192,22 @@ void main() {
 
     expect(find.byType(LoadingState), findsNothing);
     expect(find.text(AppStrings.searchNoResults), findsOneWidget);
+  });
+
+  testWidgets('tocar una pista local reproduce con el contexto de búsqueda', (
+    tester,
+  ) async {
+    await _pump(tester, loadedSearchState(searchResponseFixture()));
+
+    await tester.tap(find.text('Thunderstruck'));
+    await tester.pump();
+
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(DesktopSearchScreen)),
+    );
+    expect(
+      container.read(playbackControllerProvider).playbackContext,
+      const PlaybackContext.search(),
+    );
   });
 }

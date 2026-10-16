@@ -181,6 +181,9 @@ class QueueScreen extends ConsumerWidget {
                                         playbackController.playTrack(
                                           next,
                                           track: nextTrack,
+                                          context: ref
+                                              .read(playbackControllerProvider)
+                                              .playbackContext,
                                         );
                                         // Toda esta pulsación es un gesto
                                         // explícito del usuario, igual que

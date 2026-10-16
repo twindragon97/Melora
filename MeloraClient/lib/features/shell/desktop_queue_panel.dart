@@ -197,7 +197,11 @@ class DesktopQueuePanel extends ConsumerWidget {
                     final PlaybackController playbackController = ref.read(
                       playbackControllerProvider.notifier,
                     );
-                    playbackController.playTrack(next, track: nextTrack);
+                    playbackController.playTrack(
+                      next,
+                      track: nextTrack,
+                      context: ref.read(playbackControllerProvider).playbackContext,
+                    );
                     // Gesto explícito del usuario, igual que `previous()`:
                     // siempre puede pedir audio real si lo hay.
                     playbackController.startRealAudioIfAvailable(nextTrack);

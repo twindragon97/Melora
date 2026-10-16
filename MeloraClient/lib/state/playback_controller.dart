@@ -32,6 +32,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/playback_context.dart';
 import '../domain/track.dart';
 import '../playback/real_audio_playback.dart';
 import 'catalog_controller.dart';
@@ -111,6 +112,7 @@ class PlaybackSessionState {
     required this.muted,
     this.playingFromLabel,
     this.playingFromRouteTarget,
+    this.playbackContext = PlaybackContext.other,
   });
 
   /// Estado inicial: nada reproduciéndose.
@@ -125,7 +127,8 @@ class PlaybackSessionState {
       volume = 1.0,
       muted = false,
       playingFromLabel = null,
-      playingFromRouteTarget = null;
+      playingFromRouteTarget = null,
+      playbackContext = PlaybackContext.other;
 
   final String? currentTrackId;
 
@@ -150,6 +153,11 @@ class PlaybackSessionState {
   /// avanzar dentro de la misma cola.
   final String? playingFromLabel;
   final String? playingFromRouteTarget;
+
+  /// Origen tipado de esta reproducción (M8 C1). A diferencia de
+  /// [playingFromLabel], no se hereda: `playTrack` sin contexto es `other`;
+  /// solo el avance de cola y el reintento lo repiten a propósito.
+  final PlaybackContext playbackContext;
 
   /// Copia con reemplazo parcial de los campos que cambian en su sitio
   /// (posición, estado, shuffle, repeat, volumen, mute). `currentTrackId`,
@@ -178,6 +186,7 @@ class PlaybackSessionState {
       muted: muted ?? this.muted,
       playingFromLabel: playingFromLabel,
       playingFromRouteTarget: playingFromRouteTarget,
+      playbackContext: playbackContext,
     );
   }
 
@@ -197,7 +206,8 @@ class PlaybackSessionState {
         other.volume == volume &&
         other.muted == muted &&
         other.playingFromLabel == playingFromLabel &&
-        other.playingFromRouteTarget == playingFromRouteTarget;
+        other.playingFromRouteTarget == playingFromRouteTarget &&
+        other.playbackContext == playbackContext;
   }
 
   @override
@@ -213,6 +223,7 @@ class PlaybackSessionState {
     muted,
     playingFromLabel,
     playingFromRouteTarget,
+    playbackContext,
   );
 
   @override
@@ -314,6 +325,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     Track? track,
     String? fromLabel,
     String? fromRouteTarget,
+    PlaybackContext context = PlaybackContext.other,
   }) {
     final Duration duration =
         track?.duration ??
@@ -337,6 +349,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       // ejemplo, al avanzar dentro de la misma cola con `next()`).
       playingFromLabel: fromLabel ?? state.playingFromLabel,
       playingFromRouteTarget: fromRouteTarget ?? state.playingFromRouteTarget,
+      playbackContext: context,
     );
 
     final String? newAssetId = track?.assetId;
@@ -403,10 +416,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     String trackId,
     Availability projectedAvailability, {
     Track? track,
+    PlaybackContext context = PlaybackContext.other,
   }) {
     switch (projectedAvailability) {
       case Availability.available:
-        playTrack(trackId, track: track);
+        playTrack(trackId, track: track, context: context);
         return PlayRequestOutcome.playing;
       case Availability.notAvailable:
         return PlayRequestOutcome.confirmDownload;
@@ -538,7 +552,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return false;
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
-    playTrack(nextId, track: nextTrack);
+    playTrack(nextId, track: nextTrack, context: state.playbackContext);
     // D-125 revertida (owner, 2026-10-13): "que siga sonando la siguiente"
     // en vez de parar al terminar una pista con otra en cola. Antes esta
     // llamada estaba condicionada a `!firedByTrackEnd`; ahora se pide
@@ -582,7 +596,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     final Track? previousTrack = queue.trackForTrackId(previousId);
-    playTrack(previousId, track: previousTrack);
+    playTrack(
+      previousId,
+      track: previousTrack,
+      context: state.playbackContext,
+    );
     // A diferencia de `_advanceQueue`, nadie llama aquí con
     // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
     // siempre una pulsación explícita, así que siempre puede arrancar audio
@@ -739,6 +757,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       muted: state.muted,
       playingFromLabel: state.playingFromLabel,
       playingFromRouteTarget: state.playingFromRouteTarget,
+      playbackContext: state.playbackContext,
     );
   }
 
@@ -963,7 +982,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     final Track? track = state.track;
-    playTrack(trackId, track: track);
+    playTrack(trackId, track: track, context: state.playbackContext);
     startRealAudioIfAvailable(track);
   }
 

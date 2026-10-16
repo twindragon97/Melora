@@ -22,6 +22,8 @@ import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/genre_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
 import 'package:melora_client/state/external_page_providers.dart';
+import 'package:melora_client/domain/playback_context.dart';
+import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/ui/error_state.dart';
 import 'package:melora_client/ui/loading_state.dart';
@@ -80,6 +82,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         platformOverrideProvider.overrideWithValue(shell),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
         externalGenrePageProvider.overrideWith((ref, String genre) async {
           await gate?.future;
           return repository.genre(baseUrl: 'http://x', genre: genre);
@@ -340,4 +343,26 @@ void main() {
       });
     }
   });
+
+  for (final MeloraShell shell in MeloraShell.values) {
+    testWidgets('${shell.name}: tocar una pista local reproduce con el '
+        'contexto del género (su slug)', (tester) async {
+      await _pump(
+        tester,
+        FakeExternalPageRepository(genreResult: _page()),
+        shell,
+      );
+
+      await tester.tap(find.text('Thunderstruck'));
+      await tester.pump();
+
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(GenreScreen)),
+      );
+      expect(
+        container.read(playbackControllerProvider).playbackContext,
+        const PlaybackContext.genre('rock'),
+      );
+    });
+  }
 }
