@@ -16,7 +16,11 @@ DESCRIPTION_MAX_LENGTH = 300
 MAX_ITEMS_PER_PLAYLIST = 10_000
 MAX_PLAYLISTS_PER_USER = 1_000
 
-_CONTROL_CATEGORY = "Cc"
+# `Cc` (controles) y `Cf` (formato: U+200B, U+202E...) no se pintan y permiten
+# suplantar o esconder texto. `Cs` (sustituto suelto, `"\ud800"` en un JSON) no se
+# puede codificar en UTF-8 y haría fallar el INSERT con un 500. El CHECK de `0025`
+# cubre sólo `Cc`; esto es más estricto a propósito.
+_REJECTED_CATEGORIES = frozenset({"Cc", "Cf", "Cs"})
 
 
 class TextProblem(Enum):
@@ -35,7 +39,7 @@ class CleanedText:
 
 
 def _has_control_character(text: str) -> bool:
-    return any(unicodedata.category(char) == _CONTROL_CATEGORY for char in text)
+    return any(unicodedata.category(char) in _REJECTED_CATEGORIES for char in text)
 
 
 def clean_name(raw: str, max_length: int = NAME_MAX_LENGTH) -> CleanedText:

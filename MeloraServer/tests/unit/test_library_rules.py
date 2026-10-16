@@ -42,6 +42,16 @@ def test_nombre_con_caracter_de_control_interior_se_rechaza(control: str) -> Non
     assert clean_name(f"a{control}b").problem is TextProblem.CONTROL_CHARACTER
 
 
+@pytest.mark.parametrize("invisible", ["​", "‮", "﻿", "\ud800"])
+def test_nombre_y_descripcion_rechazan_formato_y_sustitutos_sueltos(invisible: str) -> None:
+    assert clean_name(f"a{invisible}b").problem is TextProblem.CONTROL_CHARACTER
+    assert clean_description(f"a{invisible}b").problem is TextProblem.CONTROL_CHARACTER
+
+
+def test_nombre_con_acentos_y_emoji_se_acepta() -> None:
+    assert clean_name("Canción ñandú 🎵").value == "Canción ñandú 🎵"
+
+
 def test_descripcion_ausente_o_vacia_es_none() -> None:
     assert clean_description(None) == clean_description("  ") == clean_description("")
     assert clean_description("  ").value is None

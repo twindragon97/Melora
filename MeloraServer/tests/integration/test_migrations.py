@@ -733,6 +733,48 @@ async def test_0025_listen_playlist_context_coherencia_set_null_y_downgrade(
                     await insert(kind, genre=genre, playlist=playlist)
                 assert "ck_listen_context_" in str(raised.value)
 
+            # Índices de las cascadas de borrado.
+            async with engine.begin() as connection:
+                indexes = {
+                    row.indexname: row.indexdef
+                    for row in await connection.execute(
+                        text(
+                            "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN "
+                            "('ix_listen_context_playlist', 'ix_playlist_user')"
+                        )
+                    )
+                }
+            assert "WHERE (context_playlist_id IS NOT NULL)" in indexes["ix_listen_context_playlist"]
+            assert "(user_id)" in indexes["ix_playlist_user"]
+            assert "WHERE" not in indexes["ix_playlist_user"]
+
+            # CHECK de texto de `playlist`: lo que el servicio acepta cabe, el resto no.
+            insert_playlist = "INSERT INTO playlist (id, user_id, name, description) VALUES (:i, :u, :n, :d)"
+            for name, description in (
+                ("Canción ñandú 🎵", "descripción — con acentos"),
+                ("x", None),
+            ):
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_playlist),
+                        {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                    )
+            for name, description, constraint in (
+                (" p", None, "ck_playlist_name_trimmed"),
+                ("p ", None, "ck_playlist_name_trimmed"),
+                ("p\x01q", None, "ck_playlist_name_no_control"),
+                ("p\x7fq", None, "ck_playlist_name_no_control"),
+                ("p", " d", "ck_playlist_description_trimmed"),
+                ("p", "d\x01", "ck_playlist_description_no_control"),
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(
+                            text(insert_playlist),
+                            {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                        )
+                assert constraint in str(raised.value)
+
             # ON DELETE SET NULL: la fila sobrevive con el id a NULL.
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM playlist WHERE id = :p"), {"p": playlist_id})
