@@ -864,6 +864,8 @@ async def test_0026_indices_y_check_de_texto_de_playlist_y_downgrade(
                 ("p ", None, "ck_playlist_name_trimmed"),
                 ("p\x01q", None, "ck_playlist_name_no_control"),
                 ("p\x7fq", None, "ck_playlist_name_no_control"),
+                ("p\x85q", None, "ck_playlist_name_no_control"),
+                ("p\x9fq", None, "ck_playlist_name_no_control"),
                 ("p", " d", "ck_playlist_description_trimmed"),
                 ("p", "d\x01", "ck_playlist_description_no_control"),
             ):
