@@ -193,7 +193,6 @@ class _Loaded extends StatelessWidget {
     id: row.browseId,
     name: row.name,
     artworkId: row.browseId,
-    isFollowedByUser: false,
     albumIds: const <String>[],
     topTrackIds: const <String>[],
     similarArtistIds: const <String>[],

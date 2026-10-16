@@ -7,15 +7,11 @@
 /// `catalogXxx` son el resultado ya calculado, listo para que lo consuman
 /// los controladores de `state/`.
 ///
-/// Decisión de diseño (huecos de la especificación de dominio): `Track`,
-/// `Album` y `Artist` tienen campos "de usuario" (`isLiked`,
-/// `isSavedByUser`, `isFollowedByUser`) definidos directamente en el
-/// modelo, aunque conceptualmente son datos privados por usuario. Como el
-/// catálogo es compartido, aquí siempre valen `false`: es la línea base
-/// global. La proyección por usuario (qué le gusta o qué ha guardado
-/// `joel`) vive en `mock_library.dart`, que un futuro controlador combinará
-/// con este catálogo mediante `copyWith`. Este fichero no hace esa mezcla:
-/// solo entrega los datos crudos.
+/// Los modelos de catálogo (`Track`, `Album`, `Artist`) no llevan estado
+/// privado del usuario (M8 C9a-c, `m6-catalog.md` §6.5): el like, el álbum
+/// guardado y el artista seguido viven en `LibraryState` y en
+/// `TrackListItem.userState`. Este fichero solo entrega los datos crudos del
+/// catálogo compartido.
 library;
 
 import '../domain/library.dart';
@@ -460,7 +456,6 @@ List<Artist> buildCatalogArtists() => const <Artist>[
     id: 'artist-acdc',
     name: 'AC/DC',
     artworkId: 'art-artist-acdc',
-    isFollowedByUser: false,
     albumIds: <String>[
       'album-acdc-back-in-black',
       'album-acdc-razors-edge',
@@ -485,7 +480,6 @@ List<Artist> buildCatalogArtists() => const <Artist>[
     id: 'artist-metallica',
     name: 'Metallica',
     artworkId: 'art-artist-metallica',
-    isFollowedByUser: false,
     albumIds: <String>[
       'album-metallica-master-of-puppets',
       'album-metallica-ride-the-lightning',
@@ -509,7 +503,6 @@ List<Artist> buildCatalogArtists() => const <Artist>[
     id: 'artist-gnr',
     name: "Guns N' Roses",
     artworkId: 'art-artist-gnr',
-    isFollowedByUser: false,
     albumIds: <String>[
       'album-gnr-appetite-for-destruction',
       'single-gnr-november-rain',
@@ -534,7 +527,6 @@ List<Artist> buildCatalogArtists() => const <Artist>[
     name: 'Led Zeppelin',
     // Sin artwork a propósito: no hay foto de artista con licencia clara.
     artworkId: 'art-artist-ledzep',
-    isFollowedByUser: false,
     albumIds: <String>['album-ledzep-iv', 'album-ledzep-houses-of-the-holy'],
     topTrackIds: <String>[
       'track-stairway-to-heaven',
@@ -555,7 +547,6 @@ List<Artist> buildCatalogArtists() => const <Artist>[
     id: 'artist-queen',
     name: 'Queen',
     artworkId: 'art-artist-queen',
-    isFollowedByUser: false,
     albumIds: <String>[
       'album-queen-a-night-at-the-opera',
       'album-queen-news-of-the-world',

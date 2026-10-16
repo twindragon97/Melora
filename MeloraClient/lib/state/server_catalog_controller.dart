@@ -50,9 +50,9 @@ enum CatalogListStatus { idle, loading, loaded, empty, error }
 enum CatalogDetailStatus { idle, loading, loaded, error }
 
 /// El artista de una fila de `GET /api/v1/artists`, ya como dominio.
-/// `Artist.isFollowedByUser`/`topTrackIds`/`similarArtistIds`/
-/// `monthlyListeners` no tienen productor en el catálogo del servidor
-/// (M6 §6.5, D-99): siempre `false`/vacío/`null`, nunca derivados de aquí.
+/// `Artist.topTrackIds`/`similarArtistIds`/`monthlyListeners` no tienen
+/// productor en el catálogo del servidor (M6 §6.5, D-99): siempre
+/// vacío/`null`, nunca derivados de aquí.
 Artist _artistFromSummary(ArtistSummaryResponse response) {
   return Artist(
     id: response.id,
@@ -62,7 +62,6 @@ Artist _artistFromSummary(ArtistSummaryResponse response) {
     // (`domain/artwork.dart ArtworkFallback.derive`), igual que hace
     // `CatalogController` cuando no encuentra artwork en el mock.
     artworkId: response.id,
-    isFollowedByUser: false,
     albumIds: const <String>[],
     topTrackIds: const <String>[],
     similarArtistIds: const <String>[],
@@ -75,7 +74,6 @@ Artist _artistFromDetail(ArtistDetailResponse response) {
     id: response.id,
     name: response.name,
     artworkId: response.id,
-    isFollowedByUser: false,
     albumIds: response.albums
         .map((AlbumSummaryResponse album) => album.id)
         .toList(growable: false),

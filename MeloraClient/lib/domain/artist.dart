@@ -6,7 +6,6 @@ class Artist {
     required this.id,
     required this.name,
     required this.artworkId,
-    required this.isFollowedByUser,
     required this.albumIds,
     required this.topTrackIds,
     required this.similarArtistIds,
@@ -16,9 +15,6 @@ class Artist {
   final String id;
   final String name;
   final String artworkId;
-
-  /// Seguido por la biblioteca **del usuario actual** (`D-12`).
-  final bool isFollowedByUser;
 
   final List<String> albumIds;
   final List<String> topTrackIds;
@@ -32,7 +28,6 @@ class Artist {
     String? id,
     String? name,
     String? artworkId,
-    bool? isFollowedByUser,
     List<String>? albumIds,
     List<String>? topTrackIds,
     List<String>? similarArtistIds,
@@ -42,7 +37,6 @@ class Artist {
       id: id ?? this.id,
       name: name ?? this.name,
       artworkId: artworkId ?? this.artworkId,
-      isFollowedByUser: isFollowedByUser ?? this.isFollowedByUser,
       albumIds: albumIds ?? this.albumIds,
       topTrackIds: topTrackIds ?? this.topTrackIds,
       similarArtistIds: similarArtistIds ?? this.similarArtistIds,
@@ -59,7 +53,6 @@ class Artist {
         other.id == id &&
         other.name == name &&
         other.artworkId == artworkId &&
-        other.isFollowedByUser == isFollowedByUser &&
         _listEquals(other.albumIds, albumIds) &&
         _listEquals(other.topTrackIds, topTrackIds) &&
         _listEquals(other.similarArtistIds, similarArtistIds) &&
@@ -71,7 +64,6 @@ class Artist {
     id,
     name,
     artworkId,
-    isFollowedByUser,
     Object.hashAll(albumIds),
     Object.hashAll(topTrackIds),
     Object.hashAll(similarArtistIds),
