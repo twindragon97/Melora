@@ -70,6 +70,7 @@ from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.history import build_history_router
+from melora.interfaces.http.routes.recently_played import build_recently_played_router
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
@@ -448,6 +449,8 @@ def create_app(
     app.include_router(build_recent_searches_router(app_engine))
     # M8 S4.
     app.include_router(build_history_router(app_engine, permission_store))
+    # M8 S5.
+    app.include_router(build_recently_played_router(app_engine))
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
     app.include_router(
         build_listens_router(

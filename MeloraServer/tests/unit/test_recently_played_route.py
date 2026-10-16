@@ -1,0 +1,180 @@
+"""`routes/recently_played.py` (M8 S5) sin base: derivación de contextos."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.routes import recently_played as module
+from melora.playback.history_store import HistoryListen
+
+_USER_ID = uuid.uuid4()
+_SESSION = AuthenticatedSession(
+    user_id=_USER_ID, session_id=uuid.uuid4(), role="listener", remember_device=False
+)
+_PATH = "/api/v1/me/recently-played"
+_NOW = datetime(2026, 10, 16, 12, 0, 0, tzinfo=UTC)
+_ALBUM_A, _ALBUM_B, _ALBUM_C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+_ARTIST = uuid.uuid4()
+
+
+class _Engine:
+    @asynccontextmanager
+    async def connect(self):  # type: ignore[no-untyped-def]
+        yield object()
+
+
+def _listen(
+    minutes_ago: int,
+    *,
+    kind: str = "album",
+    context_id: uuid.UUID | str | None = None,
+    track_id: uuid.UUID | None = None,
+) -> HistoryListen:
+    return HistoryListen(
+        listen_id=uuid.uuid4(),
+        track_id=track_id or uuid.uuid4(),
+        started_at=_NOW - timedelta(minutes=minutes_ago),
+        context_kind=kind,
+        context_id=None if context_id is None else str(context_id),
+    )
+
+
+class _World:
+    def __init__(self) -> None:
+        self.listens: list[HistoryListen] = []
+        self.album_of_track: dict[uuid.UUID, uuid.UUID | None] = {}
+        self.calls: list[dict] = []  # type: ignore[type-arg]
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> _World:
+    state = _World()
+
+    async def fake_list(connection, user_id, *, window_start_at, cursor, limit):  # type: ignore[no-untyped-def]
+        state.calls.append({"user_id": user_id, "window": window_start_at, "limit": limit})
+        return sorted(state.listens, key=lambda item: item.started_at, reverse=True)
+
+    async def fake_metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        return {
+            track_id: SimpleNamespace(album_id=state.album_of_track.get(track_id))
+            for track_id in track_ids
+        }
+
+    async def fake_albums(connection, ids):  # type: ignore[no-untyped-def]
+        return {
+            album_id: {"id": str(album_id), "title": "T", "artist": {"id": "x", "name": "N"}}
+            for album_id in ids
+            if album_id != _ALBUM_C  # _ALBUM_C: ya no existe
+        }
+
+    async def fake_artists(connection, ids):  # type: ignore[no-untyped-def]
+        return {artist_id: {"id": str(artist_id), "name": "Ar"} for artist_id in ids}
+
+    monkeypatch.setattr(module, "list_history", fake_list)
+    monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
+    monkeypatch.setattr(module, "load_album_bodies", fake_albums)
+    monkeypatch.setattr(module, "load_artist_bodies", fake_artists)
+    return state
+
+
+def _client(*, authenticated: bool = True) -> httpx.AsyncClient:
+    app = FastAPI()
+    app.include_router(module.build_recently_played_router(_Engine(), clock=lambda: _NOW))  # type: ignore[arg-type]
+    if authenticated:
+        app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+
+
+async def _get(**params: str) -> httpx.Response:
+    async with _client() as client:
+        return await client.get(_PATH, params=params)
+
+
+async def test_sin_sesion_401(world: _World) -> None:
+    async with _client(authenticated=False) as client:
+        response = await client.get(_PATH)
+    assert response.status_code == 401
+    assert world.calls == []
+
+
+async def test_search_cae_al_album_de_la_pista(world: _World) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.listens = [_listen(5, kind="search", track_id=track)]
+    body = (await _get()).json()
+    assert [item["kind"] for item in body["items"]] == ["album"]
+    assert body["items"][0]["album"]["id"] == str(_ALBUM_A)
+
+
+@pytest.mark.parametrize("kind", ["search", "genre", "other"])
+async def test_pista_sin_album_se_salta(world: _World, kind: str) -> None:
+    world.listens = [_listen(5, kind=kind)]
+    assert (await _get()).json() == {"items": []}
+
+
+async def test_contexto_album_borrado_no_cae_al_album_de_la_pista(world: _World) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.listens = [_listen(5, kind="album", context_id=None, track_id=track)]
+    assert (await _get()).json() == {"items": []}
+
+
+async def test_album_que_ya_no_existe_se_salta(world: _World) -> None:
+    world.listens = [_listen(5, context_id=_ALBUM_C), _listen(9, context_id=_ALBUM_A)]
+    items = (await _get()).json()["items"]
+    assert [item["album"]["id"] for item in items] == [str(_ALBUM_A)]
+
+
+async def test_dos_escuchas_del_mismo_album_dan_un_elemento_con_la_mas_reciente(
+    world: _World,
+) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.listens = [
+        _listen(30, context_id=_ALBUM_A),
+        _listen(5, kind="search", track_id=track),
+    ]
+    items = (await _get()).json()["items"]
+    assert len(items) == 1
+    assert items[0]["last_played_at"] == "2026-10-16T11:55:00.000000Z"
+
+
+async def test_orden_por_la_mas_reciente_y_artista_distinto_del_album(world: _World) -> None:
+    world.listens = [
+        _listen(50, context_id=_ALBUM_B),
+        _listen(10, kind="artist", context_id=_ARTIST),
+        _listen(20, context_id=_ALBUM_A),
+    ]
+    items = (await _get()).json()["items"]
+    assert [item["kind"] for item in items] == ["artist", "album", "album"]
+    assert items[0]["artist"]["id"] == str(_ARTIST)
+    assert [item["album"]["id"] for item in items[1:]] == [str(_ALBUM_A), str(_ALBUM_B)]
+    assert set(items[0]) == {"kind", "artist", "last_played_at"}
+
+
+async def test_tope_por_limit_y_limit_fuera_de_rango_422(world: _World) -> None:
+    world.listens = [_listen(minutes, context_id=uuid.uuid4()) for minutes in range(1, 31)]
+    assert len((await _get()).json()["items"]) == 10
+    assert len((await _get(limit="3")).json()["items"]) == 3
+    assert len((await _get(limit="20")).json()["items"]) == 20
+    for bad in ("0", "21", "x"):
+        assert (await _get(limit=bad)).status_code == 422
+
+
+async def test_usa_el_usuario_la_ventana_y_el_recorrido_acotado(world: _World) -> None:
+    await _get()
+    assert world.calls == [
+        {"user_id": _USER_ID, "window": _NOW - timedelta(days=30), "limit": module.SCAN_LIMIT}
+    ]
+    assert module.SCAN_LIMIT == 500
