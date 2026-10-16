@@ -869,6 +869,34 @@ certificado válido):
 4. La recarga de una página externa ya en vuelo al cerrar sesión no comprueba
    la sesión; hoy inocuo (catálogo compartido, provider `autoDispose`).
 
+## 24. Restos de M8 (biblioteca e historial, 2026-10-17)
+
+Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de M8:
+
+1. **Interceptor de sesión** (anterior a M8, `session_interceptor.dart`): una
+   petición en vuelo de A que vuelve con 401 después de que B haya entrado se
+   reintenta con la credencial de B o cierra la sesión de B. La cola de escuchas
+   añade peticiones en segundo plano que pueden caer en esa ventana. Arreglo:
+   anotar la sesión en `onRequest` y no reintentar si cambió. Merece su encargo.
+2. Una escucha que cualifica justo durante un cambio de servidor (fase
+   `checking`) la descarta la cola, que exige `authenticated`.
+3. Al cerrar sesión no se intenta un último envío de la cola (la cola ya
+   envía en cada escucha).
+4. La duración que cualifica es la de la pista (medida del fichero en M18),
+   no la del motor, que ningún motor expone.
+5. Un 400/413/422 descarta el lote entero de la cola; no hay envío al volver
+   la red (sólo el reintento con espera, hasta 15 min).
+6. En Windows la cola comparte el fichero cifrado del almacén seguro con el
+   token de sesión: cada escucha reescribe ese fichero.
+7. Una pista añadida a mano a la cola hereda el contexto de la reproducción
+   (decidido al retirar la regla que la marcaba `other`).
+8. «Earlier this week» usa la semana de lunes a domingo, y la cabecera de
+   fecha no se recalcula si la pantalla sigue abierta al pasar la medianoche.
+9. El subtítulo de una tarjeta de álbum en Recently played puede llevar el
+   nombre de un artista principal oculto (igual que `GET /albums/{id}`).
+10. Comentario de `local_track_search.py` ~L67-70 encima de la constante
+    equivocada.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

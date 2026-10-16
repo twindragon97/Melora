@@ -521,8 +521,9 @@ borrado al cerrar sesión).
   ve en ese dispositivo. **En el otro dispositivo**, sin sesión privada, lo que
   suena **sí** aparece (D-173). Al desactivarla, **al cerrar y reabrir la app**
   o a las 6 h, vuelve a registrar (D-172).
-- Activa la sesión privada a mitad de una canción: esa canción no aparece
-  (propuesta propia, Q5).
+- Activa la sesión privada a mitad de una canción **antes de que cuente**
+  (antes de la mitad): esa canción no aparece. Si la canción **ya contó**,
+  se queda en el historial (D-174, como Spotify).
 - Liked songs, Albums, Artists y Playlists salen **con 0 y el vacío del
   diseño**; Recently added vacío; **Catalogue sigue**.
 - No hay «Clear my history» ni «Keep listening history» en ninguna parte
@@ -587,3 +588,17 @@ borrado al cerrar sesión).
   se enseñan en el paquete de prueba.
 - **Q6 (orquestador)**: confirmado: en M8 no hay endpoint de contadores ni
   composición nueva de `user_state` (§2.1).
+
+
+## 7. Revisión, auditoría y estado del gate (2026-10-17)
+
+| informe | alcance | veredicto | hallazgos y decisión |
+|---|---|---|---|
+| revisión servidor | `3e61511..bdca909` | PASS con hallazgos | **H1** hora que desborda ⇒ 500 en el lote; **H2** hora sin zona guardada como hora local; **H3** recently-played con SQL propio y sin visibilidad de artistas. **Hechos** (`7e8ff12`, `814446a`). H4 (regla del cliente distinta) con el cliente; H5-H7 aceptados. |
+| auditoría servidor | `3e61511..bdca909` | PASS | **H1** historial y recently-played revelaban pistas y artistas ocultos (D-150) con un UUID conocido ⇒ visibilidad en la ingesta y en el estante (`814446a`); **H2** = revisión H1. I1 (borrado de usuario por `melora_app` y `listen`) anotado para M24a. |
+| revisión cliente | `3e61511..e9b716c` | FAIL | **H1 (alta)** C4 quitó el plazo de 5 s del almacén de credenciales ⇒ vuelve (`4c5edb2`); M1 cola borrada por cambio de fase ⇒ sólo por cambio de usuario (`4ff48f9`); L1 regla literal; L6 plazo en la cola; L8 restos. M2, M3 y los demás bajos, aceptados (§23-24 de mejoras). |
+| auditoría cliente | `3e61511..e9b716c` | PASS con condiciones | **1** almacén genérico con claves libres ⇒ `ListenOutboxStore` (`7e97dc0`); **3** privada tras cualificar; **H1** escuchas cruzadas entre usuarios ⇒ descarte por usuario (`f1448f5`). 4 y 5 aceptados. |
+| re-revisión / re-auditoría | `e9b716c..4ff48f9` | revisión FAIL, auditoría PASS | **H1 (alta)**: `f1448f5` emitía al final y perdía la escucha al cerrar la app, contra §2.3.1 ⇒ **el owner decide D-174** (en cuanto cuenta) (`a29dcb2`); **H2-H4**: la regla de la cola manual dejaba el contexto en `other` y marcas viejas ⇒ **retirada** (una pista añadida hereda el contexto). L1 `startedAt`, L2 usuario por id, F1 lectura fallida de la cola, HIP-2 pistas fusionadas ⇒ **hechos** (`a29dcb2`, `8531f58`, `6c099a3`). |
+| re-cierre final | `4ff48f9..8531f58` | PASS las dos | Restos bajos anotados en `docs/improvements.md` §24. |
+
+**Estado del gate (2026-10-17):** el árbol que se entrega es `8531f58` más documentación, revisado y auditado entero. Medido: servidor 1680 (unitarias y arquitectura), cliente 1261; migración `0023_listen` aplicada en la base de desarrollo; prueba rápida contra la api viva (escucha que no cuenta ⇒ `not_counted` sin escribir; hora sin zona ⇒ 422; historial y recently-played 200 vacíos).
