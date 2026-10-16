@@ -278,7 +278,9 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     PlaylistsState? previous,
     PlaylistsState next,
   ) {
-    if (previous != null && next.conflictCount > previous.conflictCount) {
+    if (previous != null &&
+        next.conflictCount > previous.conflictCount &&
+        next.lastConflictPlaylistId == widget.playlistId) {
       _awaitingServerVersion = true;
       _serverVersionRequested = false;
     }
@@ -467,6 +469,10 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
                     nameError: _nameError,
                     descriptionError: _descriptionError,
                     onChanged: () {
+                      // Lo que escribe tras el aviso es más reciente que la
+                      // versión del servidor que aún no llegó (o que no llegará
+                      // si la recarga falla): ya no se pisa.
+                      _awaitingServerVersion = false;
                       if (_nameError != null || _descriptionError != null) {
                         setState(() {
                           _nameError = null;

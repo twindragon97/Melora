@@ -49,9 +49,15 @@ class MobileToastHost extends ConsumerWidget {
             // Sin un `Material` por encima, el texto heredaría el estilo de
             // error de `WidgetsApp` (subrayado amarillo); dentro del shell
             // se lo daba el `Scaffold`.
-            child: Material(
-              type: MaterialType.transparency,
-              child: _Toast(message: toast.message!),
+            //
+            // Sin tocar: el toast queda por encima de hojas y diálogos, y si
+            // recibiera toques taparía lo que haya debajo (la fila Delete de
+            // una hoja, por ejemplo).
+            child: IgnorePointer(
+              child: Material(
+                type: MaterialType.transparency,
+                child: _Toast(message: toast.message!),
+              ),
             ),
           ),
       ],

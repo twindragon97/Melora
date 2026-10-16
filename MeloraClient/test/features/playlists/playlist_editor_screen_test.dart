@@ -410,6 +410,68 @@ void main() {
     expect(find.text('B'), findsNothing);
   });
 
+  testWidgets('el 409 de otra playlist no pisa lo que se escribe aqui', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+    final PlaylistsController controller = container.read(
+      playlistsControllerProvider.notifier,
+    );
+    await controller.openDetail('pl-2');
+    await tester.enterText(find.byType(EditableText).first, 'Escribiendo');
+    await tester.pump();
+
+    // Otra playlist recibe un 409 (la revisión del servidor se adelantó).
+    repository.revision = 9;
+    await controller.update('pl-2', name: 'X');
+    await tester.pumpAndSettle();
+    expect(container.read(playlistsControllerProvider).conflictCount, 1);
+
+    // Una recarga normal de ESTA playlist después de aquel aviso.
+    repository.serverName = 'B';
+    await controller.openDetail(_playlistId);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Escribiendo'), findsOneWidget);
+    expect(find.text('B'), findsNothing);
+  });
+
+  testWidgets('si la recarga tras el 409 falla, lo escrito despues se queda', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+    repository
+      ..serverName = 'B'
+      ..revision = 4
+      ..failGet = true;
+
+    await tester.enterText(find.byType(EditableText).first, 'C');
+    await tester.pump();
+    await tester.tap(find.text(AppStrings.save));
+    await tester.pumpAndSettle();
+    expect(container.read(playlistsControllerProvider).conflictCount, 1);
+
+    // Tras el aviso, el usuario sigue editando; la red vuelve más tarde.
+    await tester.enterText(find.byType(EditableText).first, 'D');
+    await tester.pump();
+    repository.failGet = false;
+    await container
+        .read(playlistsControllerProvider.notifier)
+        .openDetail(_playlistId);
+    await tester.pumpAndSettle();
+
+    expect(find.text('D'), findsOneWidget);
+    expect(find.text('B'), findsNothing);
+  });
+
   testWidgets('un fallo de guardado se ve', (WidgetTester tester) async {
     await pumpAt(
       tester,

@@ -80,6 +80,7 @@ class PlaylistsState {
     this.hasLoaded = false,
     this.error,
     this.conflictCount = 0,
+    this.lastConflictPlaylistId,
     this.deletedIds = const <String>{},
   });
 
@@ -95,6 +96,10 @@ class PlaylistsState {
   /// Cuántos 409 de revisión ha habido. Sólo sube: nadie tiene que bajarlo.
   final int conflictCount;
 
+  /// Playlist del último 409. Junto a [conflictCount] (global) dice **cuál**
+  /// cambió en otro sitio: un editor sólo debe reaccionar al suyo.
+  final String? lastConflictPlaylistId;
+
   /// Borradas en esta sesión: su pantalla dice «no existe» sin esperar a que
   /// la lista se recargue. No se deduce de la ausencia en [playlists], que puede
   /// estar desfasada (una playlist de otro dispositivo sigue siendo válida).
@@ -108,6 +113,7 @@ class PlaylistsState {
     PlaylistsErrorCode? error,
     bool clearError = false,
     int? conflictCount,
+    String? lastConflictPlaylistId,
     Set<String>? deletedIds,
   }) {
     return PlaylistsState(
@@ -117,6 +123,8 @@ class PlaylistsState {
       hasLoaded: hasLoaded ?? this.hasLoaded,
       error: clearError ? null : (error ?? this.error),
       conflictCount: conflictCount ?? this.conflictCount,
+      lastConflictPlaylistId:
+          lastConflictPlaylistId ?? this.lastConflictPlaylistId,
       deletedIds: deletedIds ?? this.deletedIds,
     );
   }
@@ -906,7 +914,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   }
 
   void _noteConflict(String playlistId, PlaylistsState before) {
-    state = state.copyWith(conflictCount: state.conflictCount + 1);
+    state = state.copyWith(
+      conflictCount: state.conflictCount + 1,
+      lastConflictPlaylistId: playlistId,
+    );
     ref
         .read(toastControllerProvider.notifier)
         .show(AppStrings.playlistChangedElsewhere);
@@ -1129,7 +1140,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   }
 
   Future<void> _handleConflict(String playlistId) async {
-    state = state.copyWith(conflictCount: state.conflictCount + 1);
+    state = state.copyWith(
+      conflictCount: state.conflictCount + 1,
+      lastConflictPlaylistId: playlistId,
+    );
     ref
         .read(toastControllerProvider.notifier)
         .show(AppStrings.playlistChangedElsewhere);

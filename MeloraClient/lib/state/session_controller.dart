@@ -285,6 +285,13 @@ class SessionController extends Notifier<SessionState>
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
   Future<void> connect(String rawUrl) async {
+    // Salir de `authenticated` por aquí no pasa por `_clearUserScopedState`: un
+    // aviso con datos del usuario que sale no debe verse en la pantalla de
+    // conexión ni en la sesión del siguiente. `ToastController` no puede
+    // escuchar la sesión (la sesión ya lee el toast: dependencia circular).
+    if (state.phase == ConnectionPhase.authenticated) {
+      ref.read(toastControllerProvider.notifier).dismiss();
+    }
     // B2 (revisión M3): `copyWith(errorMessage: null)` es un no-op --
     // `copyWith` resuelve `errorMessage ?? this.errorMessage`, así que un
     // `errorMessage` de un intento anterior (por ejemplo, credenciales
