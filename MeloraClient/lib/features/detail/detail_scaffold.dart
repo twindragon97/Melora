@@ -55,6 +55,7 @@ import '../downloads/needs_pick_screen.dart';
 import '../../state/needs_pick_controller.dart';
 import '../search/external_track_item.dart';
 import 'detail_desktop.dart';
+import 'playlist_sort_bar.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
 /// usuario actual ya aplicado.
@@ -188,6 +189,7 @@ class DetailScaffold extends ConsumerWidget {
     this.playbackContext = PlaybackContext.other,
     this.showPriorityNote = true,
     this.rowKeys,
+    this.viewSortPlaylistId,
     super.key,
   });
 
@@ -200,6 +202,10 @@ class DetailScaffold extends ConsumerWidget {
   /// Clave de cada fila, en el orden de [list]. Una playlist puede repetir la
   /// pista (D-175), así que la identidad de la fila es el `itemId`, no la pista.
   final List<Key>? rowKeys;
+
+  /// Playlist cuyo orden de vista se puede cambiar (D-176): enseña el selector
+  /// y, en escritorio, activa los clics en la cabecera de la tabla.
+  final String? viewSortPlaylistId;
 
   /// M8 C1: origen tipado de las reproducciones que arranque esta pantalla
   /// (álbum, artista o género del catálogo). Por defecto `other`.
@@ -277,6 +283,7 @@ class DetailScaffold extends ConsumerWidget {
         playbackContext: playbackContext,
         showPriorityNote: showPriorityNote,
         rowKeys: rowKeys,
+        viewSortPlaylistId: viewSortPlaylistId,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
@@ -365,6 +372,8 @@ class DetailScaffold extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
               child: Column(
                 children: <Widget>[
+                  if (viewSortPlaylistId != null)
+                    PlaylistSortBar(playlistId: viewSortPlaylistId!),
                   for (final (int i, TrackListItem item) in list.items.indexed)
                     Padding(
                       key: rowKeys?[i],

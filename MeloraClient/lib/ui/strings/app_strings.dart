@@ -535,6 +535,16 @@ abstract final class AppStrings {
   static const String sortRecent = 'Recent';
   static const String sortAlphabetical = 'A–Z';
   static const String sortRecentlyAdded = 'Recently added';
+  static const String playlistSortLabel = 'Sort';
+  static const String playlistSortTitle = 'Sort this playlist';
+  static const String playlistSortSubtitle =
+      'Only changes how you see it, not the saved order.';
+  static const String playlistSortCustom = 'Custom order';
+  static const String playlistSortByTitle = 'Title';
+  static const String playlistSortByAlbum = 'Album';
+  static const String playlistSortByAddedAt = 'Date added';
+  static const String playlistSortByDuration = 'Duration';
+  static const String playlistSortReverse = 'Reverse order';
   static const String createPlaylist = 'Create playlist';
   static const String importPlaylist = 'Import playlist';
   static const String playlistCreate = 'New playlist';

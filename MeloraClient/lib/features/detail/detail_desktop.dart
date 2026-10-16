@@ -21,6 +21,7 @@ import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/playback_controller.dart';
+import '../../state/playlist_view_sort.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/hoverable.dart';
@@ -30,6 +31,7 @@ import '../../ui/track_table_row.dart';
 import '../search/external_track_item.dart';
 import 'desktop_track_menu.dart';
 import 'detail_scaffold.dart';
+import 'playlist_sort_bar.dart';
 
 class DesktopDetailView extends ConsumerWidget {
   const DesktopDetailView({
@@ -49,6 +51,7 @@ class DesktopDetailView extends ConsumerWidget {
     this.playbackContext = PlaybackContext.other,
     this.showPriorityNote = true,
     this.rowKeys,
+    this.viewSortPlaylistId,
     super.key,
   });
 
@@ -60,6 +63,9 @@ class DesktopDetailView extends ConsumerWidget {
 
   /// Ver `DetailScaffold.rowKeys`.
   final List<Key>? rowKeys;
+
+  /// Ver `DetailScaffold.viewSortPlaylistId`.
+  final String? viewSortPlaylistId;
 
   final TrackList list;
   final String kicker;
@@ -174,7 +180,23 @@ class DesktopDetailView extends ConsumerWidget {
                   ),
                 )
               else ...<Widget>[
-                const TrackTableHeader(),
+                if (viewSortPlaylistId != null) ...<Widget>[
+                  PlaylistSortBar(playlistId: viewSortPlaylistId!),
+                  const SizedBox(height: 4),
+                ],
+                TrackTableHeader(
+                  sort: viewSortPlaylistId == null
+                      ? null
+                      : ref.watch(
+                              playlistViewSortProvider,
+                            )[viewSortPlaylistId!] ??
+                            PlaylistViewSort.saved,
+                  onSort: viewSortPlaylistId == null
+                      ? null
+                      : (PlaylistViewSortKey key) => ref
+                            .read(playlistViewSortProvider.notifier)
+                            .choose(viewSortPlaylistId!, key),
+                ),
                 const SizedBox(height: 2),
                 for (int i = 0; i < list.items.length; i++)
                   Padding(

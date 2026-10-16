@@ -27,6 +27,7 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../state/catalog_controller.dart';
 import '../../state/playlists_controller.dart';
+import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
@@ -97,8 +98,15 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     final PlaylistSummary playlist = detail.summary;
     final String owner =
         ref.watch(sessionControllerProvider).user?.username ?? '';
+    // Orden de vista (D-176): sólo cambia lo que se pinta y lo que suena desde
+    // aquí; el orden guardado y lo que se manda al servidor no se tocan.
+    final List<PlaylistEntry> shownEntries = sortedPlaylistEntries(
+      detail.items,
+      ref.watch(playlistViewSortProvider)[widget.playlistId] ??
+          PlaylistViewSort.saved,
+    );
     final List<TrackListItem> items = <TrackListItem>[
-      for (final PlaylistEntry entry in detail.items)
+      for (final PlaylistEntry entry in shownEntries)
         trackListItemFromResponse(entry.row),
     ];
     final TrackList list = TrackList(
@@ -131,8 +139,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       playbackContext: PlaybackContext.playlist(playlist.id),
       // «Drag to reprioritise» no aplica hasta M14.
       showPriorityNote: false,
+      viewSortPlaylistId: playlist.id,
       rowKeys: <Key>[
-        for (final PlaylistEntry entry in detail.items)
+        for (final PlaylistEntry entry in shownEntries)
           ValueKey<String>(entry.itemId),
       ],
       extraButtons: <Widget>[
