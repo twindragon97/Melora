@@ -7,6 +7,8 @@
 /// cabecera y los mismos componentes para no parecer de otra app.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,12 +49,45 @@ import '../detail/detail_scaffold.dart';
 
 /// Criterios de orden de los índices (`D-18`: recientes y alfabético como
 /// mínimo).
-enum LibrarySort { recent, alphabetical }
+///
+/// `recentlyAdded` sólo lo ofrecen las playlists (M9 C7); va al final para no
+/// mover los índices de los selectores de dos chips.
+enum LibrarySort { recent, alphabetical, recentlyAdded }
 
-const List<String> _sortLabels = <String>[
-  AppStrings.sortRecent,
-  AppStrings.sortAlphabetical,
+const Map<LibrarySort, String> _sortLabels = <LibrarySort, String>{
+  LibrarySort.recent: AppStrings.sortRecent,
+  LibrarySort.alphabetical: AppStrings.sortAlphabetical,
+  LibrarySort.recentlyAdded: AppStrings.sortRecentlyAdded,
+};
+
+const List<LibrarySort> _defaultSorts = <LibrarySort>[
+  LibrarySort.recent,
+  LibrarySort.alphabetical,
 ];
+
+/// Orden local de las playlists (D-176). «Recent» es el orden del servidor
+/// (`updated_at DESC`) y no se toca; nada de esto llama al servidor.
+List<PlaylistSummary> sortedPlaylists(
+  List<PlaylistSummary> playlists,
+  LibrarySort sort,
+) {
+  final List<PlaylistSummary> sorted = List<PlaylistSummary>.of(playlists);
+  switch (sort) {
+    case LibrarySort.recent:
+      break;
+    case LibrarySort.recentlyAdded:
+      sorted.sort(
+        (PlaylistSummary a, PlaylistSummary b) =>
+            b.createdAt.compareTo(a.createdAt),
+      );
+    case LibrarySort.alphabetical:
+      sorted.sort(
+        (PlaylistSummary a, PlaylistSummary b) =>
+            a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+  }
+  return sorted;
+}
 
 /// Página de lista: fondo, márgenes y cabecera del prototipo.
 class _ListPage extends StatelessWidget {
@@ -117,11 +152,15 @@ class _SortedIndex extends StatefulWidget {
     required this.title,
     required this.builder,
     this.actions = const <Widget>[],
+    this.sorts = _defaultSorts,
   });
 
   final String title;
   final List<Widget> Function(LibrarySort sort) builder;
   final List<Widget> actions;
+
+  /// Criterios que ofrece el selector, en el orden de los chips.
+  final List<LibrarySort> sorts;
 
   @override
   State<_SortedIndex> createState() => _SortedIndexState();
@@ -136,11 +175,11 @@ class _SortedIndexState extends State<_SortedIndex> {
       title: widget.title,
       children: <Widget>[
         FilterChips(
-          labels: _sortLabels,
-          selectedIndex: _sort.index,
+          labels: <String>[for (final LibrarySort s in widget.sorts) _sortLabels[s]!],
+          selectedIndex: widget.sorts.indexOf(_sort),
           shell: MeloraShell.mobile,
           onSelected: (int index) =>
-              setState(() => _sort = LibrarySort.values[index]),
+              setState(() => _sort = widget.sorts[index]),
         ),
         if (widget.actions.isNotEmpty) ...<Widget>[
           const SizedBox(height: 14),
@@ -160,15 +199,39 @@ class _SortedIndexState extends State<_SortedIndex> {
   }
 }
 
-class LibraryPlaylistsScreen extends ConsumerWidget {
+class LibraryPlaylistsScreen extends ConsumerStatefulWidget {
   const LibraryPlaylistsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<PlaylistSummary> playlists = ref.watch(playlistsControllerProvider).playlists;
+  ConsumerState<LibraryPlaylistsScreen> createState() =>
+      _LibraryPlaylistsScreenState();
+}
+
+class _LibraryPlaylistsScreenState
+    extends ConsumerState<LibraryPlaylistsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Recarga al abrir el índice (D-182); si falla, lo cargado se queda.
+    Future<void>.microtask(() {
+      if (mounted) {
+        unawaited(ref.read(playlistsControllerProvider.notifier).reload());
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final PlaylistsState state = ref.watch(playlistsControllerProvider);
+    final List<PlaylistSummary> playlists = state.playlists;
 
     return _SortedIndex(
       title: AppStrings.libraryPlaylists,
+      sorts: const <LibrarySort>[
+        LibrarySort.recent,
+        LibrarySort.recentlyAdded,
+        LibrarySort.alphabetical,
+      ],
       actions: <Widget>[
         GhostButton(
           label: AppStrings.playlistCreate,
@@ -184,6 +247,24 @@ class LibraryPlaylistsScreen extends ConsumerWidget {
         ),
       ],
       builder: (LibrarySort sort) {
+        if (!state.hasLoaded) {
+          return <Widget>[
+            if (state.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 36),
+                child: ErrorState(
+                  icon: Icons.queue_music_outlined,
+                  title: AppStrings.playlistsLoadFailed,
+                  shell: MeloraShell.mobile,
+                  onRetry: () => unawaited(
+                    ref.read(playlistsControllerProvider.notifier).reload(),
+                  ),
+                ),
+              )
+            else
+              const LoadingState(),
+          ];
+        }
         if (playlists.isEmpty) {
           return const <Widget>[
             _IndexEmpty(
@@ -192,14 +273,11 @@ class LibraryPlaylistsScreen extends ConsumerWidget {
             ),
           ];
         }
-        final List<PlaylistSummary> sorted = List<PlaylistSummary>.of(playlists)
-          ..sort(
-            (PlaylistSummary a, PlaylistSummary b) => sort == LibrarySort.alphabetical
-                ? a.name.compareTo(b.name)
-                : b.updatedAt.compareTo(a.updatedAt),
-          );
         return <Widget>[
-          for (final PlaylistSummary playlist in sorted)
+          for (final PlaylistSummary playlist in sortedPlaylists(
+            playlists,
+            sort,
+          ))
             PlaylistCard(
               title: playlist.name,
               subtitle: AppStrings.playlistTrackCountLabel(

@@ -456,6 +456,7 @@ abstract final class AppStrings {
       'Coming soon: keep this playlist in sync with its original source';
   static const String playlistEmpty = 'This playlist has no tracks yet';
   static const String playlistNotFound = 'This playlist could not be found';
+  static const String playlistsLoadFailed = "Your playlists couldn't be loaded";
   static const String playlistLoadFailed =
       "This playlist couldn't be loaded. Try again";
   static const String playlistSavedAsPlaylistConfirmation =
@@ -533,6 +534,7 @@ abstract final class AppStrings {
 
   static const String sortRecent = 'Recent';
   static const String sortAlphabetical = 'A–Z';
+  static const String sortRecentlyAdded = 'Recently added';
   static const String createPlaylist = 'Create playlist';
   static const String importPlaylist = 'Import playlist';
   static const String playlistCreate = 'New playlist';

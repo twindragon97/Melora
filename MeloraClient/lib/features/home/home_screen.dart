@@ -58,6 +58,9 @@ import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
 
+/// Cuántas playlists enseña el carril de Home (las más recientes primero).
+const int _homePlaylistLimit = 10;
+
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -147,7 +150,13 @@ class _HomeContent extends ConsumerWidget {
         _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
       if (recommendations.isNotEmpty)
         _QuickPicks(trackIds: recommendations.take(4).toList()),
-      _YourPlaylists(playlists: ref.watch(playlistsControllerProvider).playlists),
+      _YourPlaylists(
+        playlists: ref
+            .watch(playlistsControllerProvider)
+            .playlists
+            .take(_homePlaylistLimit)
+            .toList(),
+      ),
     ];
 
     return ListView(
