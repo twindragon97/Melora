@@ -23,7 +23,7 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from melora.playback.listen_store import record_listen
 from melora.playback.models import IncomingListen, ListenContext, ListenContextKind, ListenStatus
-from tests.integration.seed_playback import insertar_pista, motor_propietario
+from tests.integration.seed_playback import enlazar, insertar_asset, insertar_pista, motor_propietario
 
 _PASSWORD = "correcaminos-azul-42"
 _PATH = "/api/v1/me/listens"
@@ -41,6 +41,11 @@ async def track_id(test_db_env: Settings):
     try:
         async with engine.begin() as connection:
             track = await insertar_pista(connection)
+            # Sin audio la pista no es visible (D-150) y la ruta la rechaza.
+            asset = await insertar_asset(connection)
+            await enlazar(
+                connection, track, asset, is_primary=True, bound_at=datetime.now(timezone.utc)
+            )
             artist = (
                 await connection.execute(
                     text("SELECT primary_artist_id FROM track WHERE id = :t"), {"t": track}
@@ -49,6 +54,8 @@ async def track_id(test_db_env: Settings):
         yield track
         async with engine.begin() as connection:
             await connection.execute(text("DELETE FROM listen WHERE track_id = :t"), {"t": track})
+            await connection.execute(text("DELETE FROM track_asset WHERE track_id = :t"), {"t": track})
+            await connection.execute(text("DELETE FROM audio_asset WHERE id = :a"), {"a": asset})
             await connection.execute(text("DELETE FROM track WHERE id = :t"), {"t": track})
             await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist})
     finally:
