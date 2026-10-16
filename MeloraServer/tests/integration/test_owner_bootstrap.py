@@ -108,8 +108,8 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # por lo mismo: referencia `app_user` por `user_id`.
                 await connection.execute(
                     text(
-                        "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
-                        "user_permission_grant, refresh_token, session, recent_search, "
+                        "TRUNCATE listen, job_event, job_attempt, job_requester, acquisition_job, "
+                        "user_permission_grant, refresh_token, session, recent_search, listen, "
                         "audit_event, match_candidate, match_resolution, track_recording, app_user"
                     )
                 )

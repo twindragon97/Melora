@@ -44,7 +44,7 @@ from melora.platform.config import Settings
 pytestmark = pytest.mark.asyncio
 
 _TRUNCATE = (
-    "TRUNCATE job_event, job_attempt, job_requester, acquisition_job, "
+    "TRUNCATE listen, job_event, job_attempt, job_requester, acquisition_job, "
     "match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, "
     "track_artist, album_track, track, album, artist"

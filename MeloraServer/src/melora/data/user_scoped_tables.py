@@ -48,4 +48,6 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "job_requester": "user_id",
     # M7 S19 (D-148): el texto que un usuario buscó es dato privado suyo.
     "recent_search": "user_id",
+    # M8 S1 (D-163): lo que un usuario escuchó es dato privado suyo.
+    "listen": "user_id",
 }

@@ -478,3 +478,83 @@ async def test_0022_la_aplicacion_inserta_pero_no_actualiza_ni_borra_catalogo(
     finally:
         await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()
+
+
+async def _app_insert_listen_probe(settings: Settings, user_id, track_id, *, played_ms, duration_ms):
+    await _as_app(
+        settings,
+        "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
+        "played_ms, duration_ms, context_kind) "
+        "VALUES (:id, :u, :c, :t, now(), :p, :d, 'other')",
+        {
+            "id": uuid.uuid4(),
+            "u": user_id,
+            "c": uuid.uuid4(),
+            "t": track_id,
+            "p": played_ms,
+            "d": duration_ms,
+        },
+    )
+
+
+async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0022_catalog_insert_grant")
+    await apply_migrations()  # ejecuta el upgrade de 0023
+    user_id, artist_id = uuid.uuid4(), uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                ),
+                {"id": user_id, "n": f"u0023{user_id.hex[:8]}"},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                    "VALUES (:a, 'a0023', 'a0023', 1, now())"
+                ),
+                {"a": artist_id},
+            )
+            track_id = await _seed_track_with_recording(
+                connection, artist_id, title="t0023", video_id=f"v0023{user_id.hex[:6]}"
+            )
+        try:
+            # Cuenta: 200 s reproducidos de 200 s (>= LEAST(100 s, 240 s)).
+            await _app_insert_listen_probe(
+                test_db_env, user_id, track_id, played_ms=200000, duration_ms=200000
+            )
+            for played_ms, duration_ms in (
+                (20000, 30000),  # la pista no supera los 30 s
+                (99999, 200000),  # menos de la mitad
+                (239999, 600000),  # menos de 4 min en una pista larga
+                (210000, 200000),  # mas de duration + 5 s
+            ):
+                with pytest.raises(Exception) as raised:
+                    await _app_insert_listen_probe(
+                        test_db_env, user_id, track_id, played_ms=played_ms, duration_ms=duration_ms
+                    )
+                assert "ck_listen_counts" in str(raised.value)
+
+            missing = uuid.uuid4()
+            await _assert_permission_denied(
+                test_db_env, "UPDATE listen SET played_ms = 1 WHERE id = :i", {"i": missing}
+            )
+            await _assert_permission_denied(
+                test_db_env, "DELETE FROM listen WHERE id = :i", {"i": missing}
+            )
+        finally:
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

@@ -165,3 +165,19 @@ def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
     # devolvería la de `0011` y la prueba volvería a aprobar el defecto que la
     # hizo nacer.
     assert "video_search" in _literal_tuple("_STAGES")
+
+
+def test_listen_context_kinds_es_tupla_literal_con_los_cinco_contextos() -> None:
+    """M8 S1: `0023` fija el CHECK de `listen.context_kind` con una tupla literal.
+
+    Aun no hay enum de dominio con el que compararla (llega con la ingesta);
+    mientras tanto se exige que exista, sea literal y sea la de la especificación,
+    para que el enum futuro se ate a ella con `_PINNED`.
+    """
+    assert _literal_tuple("_LISTEN_CONTEXT_KINDS") == (
+        "album",
+        "artist",
+        "search",
+        "genre",
+        "other",
+    )
