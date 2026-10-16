@@ -944,6 +944,16 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
    y daría 422. Hoy no ocurre (no hay merge); al construirlo, mover
    `album_track`, `playlist_item` y `listen` al destino o no anunciar la
    acción (re-revisión M9, nota A).
+10. **Descarga en vivo fuera del álbum y la playlist.** Tras pulsar Download,
+    las filas de **History** (y lo que se pinta desde él: Recently played,
+    índices de Library) y las filas locales de **Search** no reciben el
+    resultado ni se sondean (`HistoryController._entryFromResponse`,
+    `_LocalTrackRow`); sólo álbum (M7) y playlist (prueba del owner de M9)
+    lo hacen. Las de Search casi nunca están sin audio (son
+    `ON_YOUR_SERVER`), las de History raras veces. Mismo arreglo que la
+    playlist cuando haga falta.
+11. `alreadyInPool` deja la fila `available` sin `asset_id` y sin sondeo, así
+    que no suena hasta reabrir (álbum y playlist por igual).
 9. Los `assert` de las respuestas de escritura de `routes/playlists.py`
    desaparecen con `python -O` (saldría `ETag: "None"`); cambiarlos por un
    `raise` explícito. Con el store actual no se alcanza (nota B).
