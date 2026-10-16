@@ -29,6 +29,7 @@ import '../../domain/recent_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
+import 'recent_context_route.dart';
 import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
@@ -566,15 +567,16 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
             for (final RecentContext item in items)
               _RecentTile(
                 title: item.title,
-                subtitle: item.kind == RecentContextKind.artist
-                    ? AppStrings.detailKindArtist
-                    : item.artistName ?? '',
+                subtitle: switch (item.kind) {
+                  RecentContextKind.artist => AppStrings.detailKindArtist,
+                  RecentContextKind.playlist => AppStrings.detailKindPlaylist,
+                  RecentContextKind.album => item.artistName ?? '',
+                },
                 isArtist: item.kind == RecentContextKind.artist,
-                onTap: () => context.go(
-                  item.kind == RecentContextKind.artist
-                      ? Routes.catalogArtist(item.id)
-                      : Routes.catalogAlbum(item.id),
-                ),
+                gradientKey: item.kind == RecentContextKind.playlist
+                    ? mock_catalog.coverGradientForList(item.id)
+                    : null,
+                onTap: () => context.go(recentContextRoute(item)),
               ),
           ],
         ),
@@ -589,11 +591,15 @@ class _RecentTile extends StatelessWidget {
     required this.subtitle,
     required this.isArtist,
     required this.onTap,
+    this.gradientKey,
   });
 
   final String title;
   final String subtitle;
   final bool isArtist;
+
+  /// Portada de playlist del prototipo; sin ella, la inicial de siempre.
+  final String? gradientKey;
   final VoidCallback onTap;
 
   @override
@@ -621,6 +627,7 @@ class _RecentTile extends StatelessWidget {
                     opacity: hovered ? 0.88 : 1,
                     child: ArtworkImage(
                       fallbackText: title,
+                      gradientKey: gradientKey,
                       size: constraints.maxWidth,
                       radius: BorderRadius.circular(13),
                       circle: isArtist,

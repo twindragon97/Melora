@@ -20,6 +20,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/home/home_screen.dart';
+import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/recently_played_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -43,6 +44,13 @@ RecentContext _artist() => RecentContext(
   kind: RecentContextKind.artist,
   id: 'ar-1',
   title: 'Nova Reyes',
+  lastPlayedAt: _when,
+);
+
+RecentContext _playlist() => RecentContext(
+  kind: RecentContextKind.playlist,
+  id: 'pl-1',
+  title: 'Gym mix',
   lastPlayedAt: _when,
 );
 
@@ -87,6 +95,11 @@ Future<void> _pump(
         builder: (_, _) => shell == MeloraShell.mobile
             ? const HomeScreen()
             : const Scaffold(body: DesktopHomeScreen()),
+      ),
+      GoRoute(
+        path: '/playlist/:id',
+        builder: (_, GoRouterState s) =>
+            PlaylistScreen(playlistId: s.pathParameters['id']!),
       ),
       GoRoute(
         path: '/catalog/artist/:id',
@@ -194,6 +207,28 @@ void main() {
         await tester.tap(find.text(AppStrings.detailKindArtist));
         await tester.pumpAndSettle();
         expect(find.text('ARTIST PAGE ar-1'), findsOneWidget);
+      });
+
+      testWidgets('un reciente playlist abre la pantalla de la playlist', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, <RecentContext>[_playlist()], shell: shell);
+
+        expect(find.text('Gym mix'), findsOneWidget);
+        expect(find.text(AppStrings.detailKindPlaylist), findsOneWidget);
+
+        await tester.tap(find.text('Gym mix'));
+        // La pantalla de destino carga con un indicador que anima sin parar.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) => w is PlaylistScreen && w.playlistId == 'pl-1',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('ALBUM PAGE pl-1'), findsNothing);
       });
 
       testWidgets('tocar un album abre su pagina', (WidgetTester tester) async {

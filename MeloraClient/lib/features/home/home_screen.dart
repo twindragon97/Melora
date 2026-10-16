@@ -35,6 +35,7 @@ import '../../domain/recent_context.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
+import 'recent_context_route.dart';
 import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
@@ -401,20 +402,25 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
       header: const SectionHeader(title: AppStrings.homeRecentlyPlayed),
       children: <Widget>[
         for (final RecentContext item in items)
-          AlbumCard(
-            title: item.title,
-            subtitle: item.kind == RecentContextKind.artist
-                ? AppStrings.detailKindArtist
-                : item.artistName ?? '',
-            circle: item.kind == RecentContextKind.artist,
-            size: 132,
-            initialsFontSize: 30,
-            onTap: () => context.go(
-              item.kind == RecentContextKind.artist
-                  ? Routes.catalogArtist(item.id)
-                  : Routes.catalogAlbum(item.id),
+          if (item.kind == RecentContextKind.playlist)
+            PlaylistCard(
+              title: item.title,
+              subtitle: AppStrings.detailKindPlaylist,
+              gradientKey: mock_catalog.coverGradientForList(item.id),
+              size: 132,
+              onTap: () => context.go(recentContextRoute(item)),
+            )
+          else
+            AlbumCard(
+              title: item.title,
+              subtitle: item.kind == RecentContextKind.artist
+                  ? AppStrings.detailKindArtist
+                  : item.artistName ?? '',
+              circle: item.kind == RecentContextKind.artist,
+              size: 132,
+              initialsFontSize: 30,
+              onTap: () => context.go(recentContextRoute(item)),
             ),
-          ),
       ],
     );
   }
