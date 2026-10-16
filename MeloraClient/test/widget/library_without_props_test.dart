@@ -13,7 +13,17 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/features/library/library_hub_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
+import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+
+/// Lista ya cargada y vacía: sin sesión el controlador real se quedaría cargando.
+class _LoadedEmptyPlaylists extends PlaylistsController {
+  @override
+  PlaylistsState build() => const PlaylistsState(hasLoaded: true);
+
+  @override
+  Future<void> reload() async {}
+}
 
 void main() {
   testWidgets('hub móvil: contadores en 0, vacío del diseño y Catalogue', (
@@ -97,6 +107,7 @@ void main() {
         ProviderScope(
           overrides: [
             platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+            playlistsControllerProvider.overrideWith(_LoadedEmptyPlaylists.new),
           ],
           child: MaterialApp(
             theme: MeloraTheme.desktop(),

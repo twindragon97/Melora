@@ -13,6 +13,8 @@
 /// - Cada pestaña es su propia ruta, para que atrás y adelante funcionen.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -49,7 +51,8 @@ import '../common/desktop_tiles.dart';
 import '../common/track_items.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
-import 'library_index_screens.dart' show LibrarySort, historyGroupLabel;
+import 'library_index_screens.dart'
+    show LibrarySort, historyGroupLabel, sortedPlaylists;
 
 enum DesktopLibraryTab { playlists, albums, artists, liked, history }
 
@@ -237,20 +240,33 @@ class _GridTile extends StatelessWidget {
   }
 }
 
-class _Playlists extends ConsumerWidget {
+class _Playlists extends ConsumerStatefulWidget {
   const _Playlists({required this.sort});
 
   final LibrarySort sort;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<PlaylistSummary> playlists = List<PlaylistSummary>.of(
-      ref.watch(playlistsControllerProvider).playlists,
-    );
-    playlists.sort(
-      (PlaylistSummary a, PlaylistSummary b) => sort == LibrarySort.alphabetical
-          ? a.name.compareTo(b.name)
-          : b.updatedAt.compareTo(a.updatedAt),
+  ConsumerState<_Playlists> createState() => _PlaylistsState();
+}
+
+class _PlaylistsState extends ConsumerState<_Playlists> {
+  @override
+  void initState() {
+    super.initState();
+    // Recarga al abrir la pestaña (D-182); si falla, lo cargado se queda.
+    Future<void>.microtask(() {
+      if (mounted) {
+        unawaited(ref.read(playlistsControllerProvider.notifier).reload());
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final PlaylistsState state = ref.watch(playlistsControllerProvider);
+    final List<PlaylistSummary> playlists = sortedPlaylists(
+      state.playlists,
+      widget.sort,
     );
 
     return Column(
@@ -273,7 +289,21 @@ class _Playlists extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 22),
-        if (playlists.isEmpty)
+        if (!state.hasLoaded)
+          state.error != null
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 30),
+                  child: ErrorState(
+                    icon: Icons.queue_music_outlined,
+                    title: AppStrings.playlistsLoadFailed,
+                    shell: MeloraShell.desktop,
+                    onRetry: () => unawaited(
+                      ref.read(playlistsControllerProvider.notifier).reload(),
+                    ),
+                  ),
+                )
+              : const LoadingState(lineCount: 7)
+        else if (playlists.isEmpty)
           const _Empty(
             icon: Icons.queue_music_outlined,
             title: AppStrings.playlistsEmpty,
