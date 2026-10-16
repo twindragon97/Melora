@@ -3554,3 +3554,24 @@ se cubre con la sesión privada (D-170).
 está activa **no entra en el historial** ni cuenta para recomendaciones, y se
 apaga sola a las **6 horas**. No está en el prototipo: su sitio en la interfaz se
 decide en la especificación y se enseña al owner como desviación.
+
+### D-171 · Privacy: «Private session» sustituye a «Keep listening history» y desaparece «Clear my history» (2026-10-16, decidida)
+
+**Decisión del owner** (Q3 de `docs/specifications/m8-library.md`), sabiendo que el
+prototipo móvil tiene en Privacy «Keep listening history» y «Clear my history»
+(CAP-098, que el descubrimiento de M8 dio por inexistentes por error). Coherente
+con D-169 y D-170. Mientras la sesión está activa, un candado en el avatar.
+Desviación del prototipo, a enseñar en el paquete de prueba.
+
+### D-172 · La sesión privada se apaga al cerrar la app, como Spotify (2026-10-16, decidida)
+
+**Decisión del owner** (Q1). Termina a las 6 horas, al desactivarla o al cerrar la
+aplicación.
+
+### D-173 · La sesión privada es de cada dispositivo, como Spotify (2026-10-16, decidida)
+
+**Decisión del owner** (Q2). Vive en el cliente: lo que suena en privado no se
+envía nunca al servidor, así que no cuenta para historial ni recomendaciones; lo
+que suene en otro dispositivo sí cuenta. El servidor no guarda estado de sesión
+privada (desaparecen `private_listening` y `/me/private-session` de la propuesta
+inicial de ADR-0022).
