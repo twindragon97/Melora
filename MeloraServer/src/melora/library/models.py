@@ -1,0 +1,63 @@
+"""Tipos del store de playlists (M9 S2)."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+
+
+class WriteStatus(Enum):
+    OK = "ok"
+    # Inexistente, ajena o borrada: indistinguibles a propósito (§2.2).
+    NOT_FOUND = "not_found"
+    REVISION_CONFLICT = "revision_conflict"
+    UNKNOWN_TRACK = "unknown_track"
+    ALREADY_PRESENT = "already_present"
+    LIMIT_REACHED = "limit_reached"
+    ITEM_NOT_FOUND = "item_not_found"
+    INDEX_OUT_OF_RANGE = "index_out_of_range"
+
+
+@dataclass(frozen=True)
+class PlaylistSummary:
+    id: uuid.UUID
+    name: str
+    description: str | None
+    track_count: int
+    created_at: datetime
+    updated_at: datetime
+    revision: int
+
+
+@dataclass(frozen=True)
+class PlaylistItemRecord:
+    item_id: uuid.UUID
+    track_id: uuid.UUID
+    position: int
+    added_at: datetime
+
+
+@dataclass(frozen=True)
+class PlaylistDetail:
+    summary: PlaylistSummary
+    items: list[PlaylistItemRecord]
+
+
+@dataclass(frozen=True)
+class PlaylistChanges:
+    """Cambios de un PATCH. `description` None con `changes_description` borra."""
+
+    name: str | None = None
+    description: str | None = None
+    changes_description: bool = False
+
+
+@dataclass(frozen=True)
+class WriteOutcome:
+    status: WriteStatus
+    revision: int | None = None
+    playlist: PlaylistSummary | None = None
+    item_id: uuid.UUID | None = None
+    position: int | None = None

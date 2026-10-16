@@ -1,0 +1,405 @@
+"""Store de playlists (M9 S2, `0024_playlist`).
+
+Recibe una conexión y deja el `COMMIT` al llamador. Todo se hace por `user_id`
+(el de la sesión): una playlist ajena o borrada es `NOT_FOUND`, igual que una
+inexistente. Toda mutación de una playlist empieza con `SELECT ... FOR UPDATE`
+sobre ella, comprueba la revisión esperada sin escribir si no coincide, y sube
+`revision` y `updated_at` en la misma transacción que renumera los ítems. El
+orden es un entero denso 0..n-1; `UNIQUE (playlist_id, position)` es diferido,
+así que desplazar posiciones dentro de la transacción no choca a mitad.
+
+Este módulo no registra nada: nombre, descripción y pistas son datos privados.
+La visibilidad de la pista (D-150) la decide el llamador antes de añadir; aquí
+solo se comprueba que exista.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.library.models import (
+    PlaylistChanges,
+    PlaylistDetail,
+    PlaylistItemRecord,
+    PlaylistSummary,
+    WriteOutcome,
+    WriteStatus,
+)
+from melora.library.rules import (
+    MAX_ITEMS_PER_PLAYLIST,
+    MAX_PLAYLISTS_PER_USER,
+    can_add_item,
+    can_create_playlist,
+    is_valid_move_target,
+)
+
+_LOCK_PLAYLIST = text(
+    "SELECT revision FROM playlist "
+    "WHERE id = :playlist_id AND user_id = :user_id AND deleted_at IS NULL "
+    "FOR UPDATE"
+)
+
+# Serializa las altas de un mismo usuario para que el tope de playlists no se
+# salte con dos peticiones a la vez, sin bloquear la fila de `app_user`.
+_LOCK_USER_CREATES = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+
+_COUNT_LIVE_PLAYLISTS = text(
+    "SELECT count(*) FROM playlist WHERE user_id = :user_id AND deleted_at IS NULL"
+)
+
+_TRACK_EXISTS = text("SELECT 1 FROM track WHERE id = :id")
+
+_SUMMARY_COLUMNS = (
+    "p.id, p.name, p.description, p.created_at, p.updated_at, p.revision, "
+    "(SELECT count(*) FROM playlist_item i WHERE i.playlist_id = p.id) AS track_count"
+)
+
+_LIST = text(
+    f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
+    "WHERE p.user_id = :user_id AND p.deleted_at IS NULL "
+    "ORDER BY p.updated_at DESC, p.id DESC"
+)
+
+_GET = text(
+    f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
+    "WHERE p.id = :playlist_id AND p.user_id = :user_id AND p.deleted_at IS NULL"
+)
+
+_ITEMS = text(
+    "SELECT id, track_id, position, added_at FROM playlist_item "
+    "WHERE playlist_id = :playlist_id ORDER BY position"
+)
+
+_INSERT_PLAYLIST = text(
+    "INSERT INTO playlist (id, user_id, name, description) "
+    "VALUES (:id, :user_id, :name, :description)"
+)
+
+_INSERT_ITEM = text(
+    "INSERT INTO playlist_item (id, playlist_id, track_id, position) "
+    "VALUES (:id, :playlist_id, :track_id, :position)"
+)
+
+_BUMP_REVISION = text(
+    "UPDATE playlist SET revision = revision + 1, updated_at = now() "
+    "WHERE id = :playlist_id RETURNING revision"
+)
+
+_ITEM_COUNT = text("SELECT count(*) FROM playlist_item WHERE playlist_id = :playlist_id")
+
+_TRACK_ALREADY_IN_PLAYLIST = text(
+    "SELECT 1 FROM playlist_item WHERE playlist_id = :playlist_id AND track_id = :track_id LIMIT 1"
+)
+
+_ITEM_POSITION = text(
+    "SELECT position FROM playlist_item WHERE id = :item_id AND playlist_id = :playlist_id"
+)
+
+_DELETE_ITEM = text("DELETE FROM playlist_item WHERE id = :item_id AND playlist_id = :playlist_id")
+
+# Cierra el hueco que deja un ítem quitado.
+_CLOSE_GAP = text(
+    "UPDATE playlist_item SET position = position - 1 "
+    "WHERE playlist_id = :playlist_id AND position > :removed_position"
+)
+
+_SHIFT_UP_RANGE = text(
+    "UPDATE playlist_item SET position = position + 1 "
+    "WHERE playlist_id = :playlist_id AND position >= :low AND position < :high"
+)
+
+_SHIFT_DOWN_RANGE = text(
+    "UPDATE playlist_item SET position = position - 1 "
+    "WHERE playlist_id = :playlist_id AND position > :low AND position <= :high"
+)
+
+_SET_ITEM_POSITION = text(
+    "UPDATE playlist_item SET position = :position "
+    "WHERE id = :item_id AND playlist_id = :playlist_id"
+)
+
+_SOFT_DELETE = text(
+    "UPDATE playlist SET deleted_at = now(), revision = revision + 1, updated_at = now() "
+    "WHERE id = :playlist_id RETURNING revision"
+)
+
+
+def _summary_from_row(row) -> PlaylistSummary:
+    return PlaylistSummary(
+        id=row.id,
+        name=row.name,
+        description=row.description,
+        track_count=row.track_count,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        revision=row.revision,
+    )
+
+
+async def _lock(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
+) -> int | None:
+    """Bloquea la playlist del usuario y devuelve su revisión, o None."""
+    row = (
+        await connection.execute(_LOCK_PLAYLIST, {"playlist_id": playlist_id, "user_id": user_id})
+    ).first()
+    return None if row is None else row.revision
+
+
+def _revision_conflicts(current: int, expected: int | None) -> bool:
+    return expected is not None and expected != current
+
+
+async def _bump_revision(connection: AsyncConnection, playlist_id: uuid.UUID) -> int:
+    return (await connection.execute(_BUMP_REVISION, {"playlist_id": playlist_id})).scalar_one()
+
+
+async def _item_count(connection: AsyncConnection, playlist_id: uuid.UUID) -> int:
+    return (await connection.execute(_ITEM_COUNT, {"playlist_id": playlist_id})).scalar_one()
+
+
+async def _track_exists(connection: AsyncConnection, track_id: uuid.UUID) -> bool:
+    return (await connection.execute(_TRACK_EXISTS, {"id": track_id})).first() is not None
+
+
+async def _append_item(
+    connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
+) -> uuid.UUID:
+    item_id = uuid.uuid4()
+    await connection.execute(
+        _INSERT_ITEM,
+        {"id": item_id, "playlist_id": playlist_id, "track_id": track_id, "position": position},
+    )
+    return item_id
+
+
+async def _read_summary(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
+) -> PlaylistSummary:
+    row = (
+        await connection.execute(_GET, {"playlist_id": playlist_id, "user_id": user_id})
+    ).one()
+    return _summary_from_row(row)
+
+
+async def create_playlist(
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    name: str,
+    description: str | None,
+    initial_track_id: uuid.UUID | None,
+    *,
+    max_playlists: int = MAX_PLAYLISTS_PER_USER,
+) -> WriteOutcome:
+    """Crea la playlist, con su pista inicial si la hay, en la transacción actual.
+
+    `name` y `description` llegan ya limpios (`rules`). Si la pista no existe o
+    se llegó al tope, no se escribe nada: la comprobación va antes del INSERT.
+    """
+    await connection.execute(_LOCK_USER_CREATES, {"key": f"playlist-create:{user_id}"})
+    live_count = (
+        await connection.execute(_COUNT_LIVE_PLAYLISTS, {"user_id": user_id})
+    ).scalar_one()
+    if not can_create_playlist(live_count, max_playlists):
+        return WriteOutcome(WriteStatus.LIMIT_REACHED)
+    if initial_track_id is not None and not await _track_exists(connection, initial_track_id):
+        return WriteOutcome(WriteStatus.UNKNOWN_TRACK)
+
+    playlist_id = uuid.uuid4()
+    await connection.execute(
+        _INSERT_PLAYLIST,
+        {"id": playlist_id, "user_id": user_id, "name": name, "description": description},
+    )
+    item_id = None
+    if initial_track_id is not None:
+        item_id = await _append_item(connection, playlist_id, initial_track_id, 0)
+    summary = await _read_summary(connection, user_id, playlist_id)
+    return WriteOutcome(
+        WriteStatus.OK,
+        revision=summary.revision,
+        playlist=summary,
+        item_id=item_id,
+        position=None if item_id is None else 0,
+    )
+
+
+async def list_playlists(connection: AsyncConnection, user_id: uuid.UUID) -> list[PlaylistSummary]:
+    """Playlists vivas del usuario, la más recientemente cambiada primero."""
+    rows = (await connection.execute(_LIST, {"user_id": user_id})).all()
+    return [_summary_from_row(row) for row in rows]
+
+
+async def get_playlist(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
+) -> PlaylistDetail | None:
+    """La playlist con sus ítems en orden, o None si no es una viva del usuario."""
+    row = (
+        await connection.execute(_GET, {"playlist_id": playlist_id, "user_id": user_id})
+    ).first()
+    if row is None:
+        return None
+    item_rows = (await connection.execute(_ITEMS, {"playlist_id": playlist_id})).all()
+    items = [
+        PlaylistItemRecord(
+            item_id=item.id, track_id=item.track_id, position=item.position, added_at=item.added_at
+        )
+        for item in item_rows
+    ]
+    return PlaylistDetail(_summary_from_row(row), items)
+
+
+async def update_playlist(
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    playlist_id: uuid.UUID,
+    changes: PlaylistChanges,
+    expected_revision: int | None,
+) -> WriteOutcome:
+    """Renombra y/o cambia la descripción. Valores ya limpios."""
+    current = await _lock(connection, user_id, playlist_id)
+    if current is None:
+        return WriteOutcome(WriteStatus.NOT_FOUND)
+    if _revision_conflicts(current, expected_revision):
+        return WriteOutcome(WriteStatus.REVISION_CONFLICT, revision=current)
+
+    assignments = []
+    parameters: dict[str, object] = {"playlist_id": playlist_id}
+    if changes.name is not None:
+        assignments.append("name = :name")
+        parameters["name"] = changes.name
+    if changes.changes_description:
+        assignments.append("description = :description")
+        parameters["description"] = changes.description
+    if assignments:
+        await connection.execute(
+            text(f"UPDATE playlist SET {', '.join(assignments)} WHERE id = :playlist_id"),
+            parameters,
+        )
+    await _bump_revision(connection, playlist_id)
+    summary = await _read_summary(connection, user_id, playlist_id)
+    return WriteOutcome(WriteStatus.OK, revision=summary.revision, playlist=summary)
+
+
+async def delete_playlist(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
+) -> WriteOutcome:
+    """Borrado blando (D-180). Sin comparación de revisión: es recuperable."""
+    if await _lock(connection, user_id, playlist_id) is None:
+        return WriteOutcome(WriteStatus.NOT_FOUND)
+    revision = (await connection.execute(_SOFT_DELETE, {"playlist_id": playlist_id})).scalar_one()
+    return WriteOutcome(WriteStatus.OK, revision=revision)
+
+
+async def add_item(
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    playlist_id: uuid.UUID,
+    track_id: uuid.UUID,
+    *,
+    allow_duplicate: bool,
+    expected_revision: int | None = None,
+    max_items: int = MAX_ITEMS_PER_PLAYLIST,
+) -> WriteOutcome:
+    """Añade la pista al final. Sin `allow_duplicate`, una pista ya presente
+    devuelve `ALREADY_PRESENT` sin escribir (D-175)."""
+    current = await _lock(connection, user_id, playlist_id)
+    if current is None:
+        return WriteOutcome(WriteStatus.NOT_FOUND)
+    if _revision_conflicts(current, expected_revision):
+        return WriteOutcome(WriteStatus.REVISION_CONFLICT, revision=current)
+    if not await _track_exists(connection, track_id):
+        return WriteOutcome(WriteStatus.UNKNOWN_TRACK, revision=current)
+    if not allow_duplicate:
+        already = (
+            await connection.execute(
+                _TRACK_ALREADY_IN_PLAYLIST, {"playlist_id": playlist_id, "track_id": track_id}
+            )
+        ).first()
+        if already is not None:
+            return WriteOutcome(WriteStatus.ALREADY_PRESENT, revision=current)
+    count = await _item_count(connection, playlist_id)
+    if not can_add_item(count, max_items):
+        return WriteOutcome(WriteStatus.LIMIT_REACHED, revision=current)
+
+    item_id = await _append_item(connection, playlist_id, track_id, count)
+    revision = await _bump_revision(connection, playlist_id)
+    return WriteOutcome(WriteStatus.OK, revision=revision, item_id=item_id, position=count)
+
+
+async def remove_item(
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    playlist_id: uuid.UUID,
+    item_id: uuid.UUID,
+    *,
+    expected_revision: int | None = None,
+) -> WriteOutcome:
+    """Quita ese ítem y cierra el hueco. Un ítem que ya no está es `OK` sin
+    escribir ni subir la revisión (idempotente)."""
+    current = await _lock(connection, user_id, playlist_id)
+    if current is None:
+        return WriteOutcome(WriteStatus.NOT_FOUND)
+    if _revision_conflicts(current, expected_revision):
+        return WriteOutcome(WriteStatus.REVISION_CONFLICT, revision=current)
+
+    row = (
+        await connection.execute(_ITEM_POSITION, {"item_id": item_id, "playlist_id": playlist_id})
+    ).first()
+    if row is None:
+        return WriteOutcome(WriteStatus.OK, revision=current)
+    await connection.execute(_DELETE_ITEM, {"item_id": item_id, "playlist_id": playlist_id})
+    await connection.execute(
+        _CLOSE_GAP, {"playlist_id": playlist_id, "removed_position": row.position}
+    )
+    revision = await _bump_revision(connection, playlist_id)
+    return WriteOutcome(WriteStatus.OK, revision=revision)
+
+
+async def move_item(
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    playlist_id: uuid.UUID,
+    item_id: uuid.UUID,
+    to_index: int,
+    *,
+    expected_revision: int,
+) -> WriteOutcome:
+    """Deja el ítem en `to_index` (posición final) y desplaza los intermedios.
+
+    Moverlo donde ya está no cambia nada, así que no sube la revisión.
+    """
+    current = await _lock(connection, user_id, playlist_id)
+    if current is None:
+        return WriteOutcome(WriteStatus.NOT_FOUND)
+    if _revision_conflicts(current, expected_revision):
+        return WriteOutcome(WriteStatus.REVISION_CONFLICT, revision=current)
+
+    row = (
+        await connection.execute(_ITEM_POSITION, {"item_id": item_id, "playlist_id": playlist_id})
+    ).first()
+    if row is None:
+        return WriteOutcome(WriteStatus.ITEM_NOT_FOUND, revision=current)
+    count = await _item_count(connection, playlist_id)
+    if not is_valid_move_target(to_index, count):
+        return WriteOutcome(WriteStatus.INDEX_OUT_OF_RANGE, revision=current)
+
+    from_index = row.position
+    if to_index == from_index:
+        return WriteOutcome(WriteStatus.OK, revision=current, item_id=item_id, position=to_index)
+    if to_index < from_index:
+        await connection.execute(
+            _SHIFT_UP_RANGE, {"playlist_id": playlist_id, "low": to_index, "high": from_index}
+        )
+    else:
+        await connection.execute(
+            _SHIFT_DOWN_RANGE, {"playlist_id": playlist_id, "low": from_index, "high": to_index}
+        )
+    await connection.execute(
+        _SET_ITEM_POSITION,
+        {"playlist_id": playlist_id, "item_id": item_id, "position": to_index},
+    )
+    revision = await _bump_revision(connection, playlist_id)
+    return WriteOutcome(WriteStatus.OK, revision=revision, item_id=item_id, position=to_index)
