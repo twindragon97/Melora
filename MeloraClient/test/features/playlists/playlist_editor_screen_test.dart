@@ -25,6 +25,7 @@ import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/melora_sheet.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../../support/fake_auth_repository.dart';
@@ -91,6 +92,9 @@ class _RecordingRepository extends FakePlaylistsRepository {
   final List<PlaylistEntry> entries;
   int revision = 3;
   bool failUpdate = false;
+  bool failGet = false;
+  bool failList = false;
+  Completer<void>? removeGate;
   String? createdInitialTrackId;
   int? updateIfMatch;
   String? updatedName;
@@ -110,21 +114,26 @@ class _RecordingRepository extends FakePlaylistsRepository {
   @override
   Future<PlaylistsResult<List<PlaylistSummary>>> list({
     required String baseUrl,
-  }) async =>
-      PlaylistsSuccess<List<PlaylistSummary>>(<PlaylistSummary>[_summary()]);
+  }) async => failList
+      ? const PlaylistsFailure<List<PlaylistSummary>>(
+          PlaylistsErrorCode.network,
+        )
+      : PlaylistsSuccess<List<PlaylistSummary>>(<PlaylistSummary>[_summary()]);
 
   @override
   Future<PlaylistsResult<PlaylistDetail>> get({
     required String baseUrl,
     required String playlistId,
-  }) async => PlaylistsSuccess<PlaylistDetail>(
-    PlaylistDetail(
-      summary: _summary(),
-      totalDurationMs: entries.length * 180000,
-      items: List<PlaylistEntry>.of(entries),
-    ),
-    revision: revision,
-  );
+  }) async => failGet
+      ? const PlaylistsFailure<PlaylistDetail>(PlaylistsErrorCode.network)
+      : PlaylistsSuccess<PlaylistDetail>(
+          PlaylistDetail(
+            summary: _summary(),
+            totalDurationMs: entries.length * 180000,
+            items: List<PlaylistEntry>.of(entries),
+          ),
+          revision: revision,
+        );
 
   @override
   Future<PlaylistsResult<PlaylistSummary>> create({
@@ -164,6 +173,10 @@ class _RecordingRepository extends FakePlaylistsRepository {
     int? ifMatchRevision,
   }) async {
     removedItemIds.add(itemId);
+    if (removeGate != null) {
+      await removeGate!.future;
+      return const PlaylistsFailure<void>(PlaylistsErrorCode.network);
+    }
     entries.removeWhere((PlaylistEntry e) => e.itemId == itemId);
     revision++;
     return PlaylistsSuccess<void>(null, revision: revision);
@@ -182,17 +195,23 @@ class _RecordingRepository extends FakePlaylistsRepository {
 void main() {
   late ProviderContainer container;
   late _RecordingRepository repository;
+  late GoRouter router;
 
   Future<void> pumpAt(
     WidgetTester tester, {
     required String location,
     required List<PlaylistEntry> entries,
+    bool failList = false,
+    bool failGet = false,
+    bool settles = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(412, 915);
     addTearDown(tester.view.reset);
 
-    repository = _RecordingRepository(entries);
+    repository = _RecordingRepository(entries)
+      ..failList = failList
+      ..failGet = failGet;
     container = ProviderContainer(
       overrides: [
         platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
@@ -223,7 +242,7 @@ void main() {
           rememberDevice: true,
         );
 
-    final GoRouter router = GoRouter(
+    router = GoRouter(
       routes: <RouteBase>[
         GoRoute(path: '/', builder: (_, _) => const Text('home-page')),
         GoRoute(
@@ -260,7 +279,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     unawaited(router.push(location));
-    await tester.pumpAndSettle();
+    if (settles) {
+      await tester.pumpAndSettle();
+    } else {
+      // El spinner nunca se detiene: pumpAndSettle no terminaría.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
   }
 
   testWidgets('crear con ?add= manda initial_track_id', (
@@ -370,5 +395,111 @@ void main() {
 
     expect(repository.deletedIds, <String>[_playlistId]);
     expect(find.text('index-page'), findsOneWidget);
+  });
+  testWidgets('borrar y volver atras no enseña la playlist borrada', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+    unawaited(router.push('/playlist/$_playlistId/edit'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(AppStrings.playlistDelete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppStrings.playlistDelete).last);
+    await tester.pumpAndSettle();
+    expect(find.text('index-page'), findsOneWidget);
+
+    if (router.canPop()) {
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('playlist-$_playlistId'), findsNothing);
+  });
+
+  testWidgets('openDetail fallido con la lista cargada enseña el error', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+      failGet: true,
+    );
+
+    expect(find.text(AppStrings.playlistLoadFailed), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text(AppStrings.save), findsNothing);
+  });
+
+  testWidgets('openDetail fallido sin lista cargada enseña el error', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+      failList: true,
+      failGet: true,
+      settles: false,
+    );
+
+    expect(find.text(AppStrings.playlistLoadFailed), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('quitar y desmontar antes de que falle no lanza', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+    repository.removeGate = Completer<void>();
+
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pump();
+    router.go('/');
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistEditScreen), findsNothing);
+
+    repository.removeGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      container.read(toastControllerProvider).message,
+      AppStrings.playlistActionFailed,
+    );
+  });
+
+  testWidgets('doble toque en Delete borra y navega una sola vez', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+
+    await tester.tap(find.text(AppStrings.playlistDelete));
+    await tester.pumpAndSettle();
+    // Dos toques en el mismo fotograma: la hoja aún no ha dejado de recibir
+    // puntero, así que con `tap` el segundo no llega y no probaría nada.
+    final VoidCallback? confirm = tester
+        .widget<SheetRow>(find.byType(SheetRow))
+        .onTap;
+    confirm!();
+    confirm();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(repository.deletedIds, <String>[_playlistId]);
+    expect(find.text('index-page'), findsOneWidget);
+    expect(find.byType(PlaylistEditScreen), findsNothing);
   });
 }

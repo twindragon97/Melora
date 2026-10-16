@@ -227,6 +227,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   late final TextEditingController _description;
   bool _initialised = false;
   bool _isSaving = false;
+  bool _isDeleting = false;
   String? _nameError;
   String? _descriptionError;
 
@@ -297,20 +298,16 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     context.pop();
   }
 
-  void _warnIfFailed(PlaylistsErrorCode? failure) {
-    if (failure != null && failure != PlaylistsErrorCode.revisionConflict) {
-      ref
-          .read(toastControllerProvider.notifier)
-          .show(AppStrings.playlistActionFailed);
-    }
-  }
-
   Future<void> _remove(String itemId) async {
-    _warnIfFailed(
-      await ref
-          .read(playlistsControllerProvider.notifier)
-          .removeItem(widget.playlistId, itemId),
-    );
+    // El toast se toma antes del `await`: el fallo puede llegar con la pantalla
+    // ya desmontada y `ref` ya no se puede usar.
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final PlaylistsErrorCode? failure = await ref
+        .read(playlistsControllerProvider.notifier)
+        .removeItem(widget.playlistId, itemId);
+    if (failure != null && failure != PlaylistsErrorCode.revisionConflict) {
+      toast.show(AppStrings.playlistActionFailed);
+    }
   }
 
   Future<void> _move(
@@ -337,7 +334,8 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
             .read(playlistsControllerProvider.notifier)
             .summaryOf(widget.playlistId);
 
-    if (loaded?.error == PlaylistsErrorCode.notFound ||
+    if (state.deletedIds.contains(widget.playlistId) ||
+        loaded?.error == PlaylistsErrorCode.notFound ||
         (playlist == null && state.hasLoaded && loaded?.isLoading != true)) {
       return const SubPage(
         title: AppStrings.playlistEdit,
@@ -346,6 +344,19 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
           EmptyState(
             icon: Icons.queue_music_outlined,
             title: AppStrings.playlistNotFound,
+            shell: MeloraShell.mobile,
+          ),
+        ],
+      );
+    }
+    if (loaded?.detail == null && loaded?.error != null) {
+      return const SubPage(
+        title: AppStrings.playlistEdit,
+        largeTitle: true,
+        children: <Widget>[
+          EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: AppStrings.playlistLoadFailed,
             shell: MeloraShell.mobile,
           ),
         ],
@@ -364,6 +375,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
       _initialised = true;
     }
 
+    final bool isLoadingItems = loaded?.detail == null;
     final List<PlaylistEntry> items =
         loaded?.detail?.items ?? const <PlaylistEntry>[];
 
@@ -412,6 +424,13 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
                 ],
               ),
             ),
+            if (isLoadingItems)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
               sliver: SliverReorderableList(
@@ -466,10 +485,18 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
           title: AppStrings.playlistDelete,
           destructive: true,
           onTap: () {
+            // Dos toques antes de que la hoja termine de cerrarse harían dos
+            // `pop`, y el segundo se llevaría otra ruta.
+            if (_isDeleting) {
+              return;
+            }
+            _isDeleting = true;
             closeMeloraSheet(context);
             // Se vuelve al índice al momento; si el servidor falla, el
-            // controlador restaura la lista y aquí se avisa.
-            replaceCurrentScreen(context, ref, Routes.libraryPlaylists);
+            // controlador restaura la lista y aquí se avisa. `go` y no un
+            // reemplazo: en móvil el editor está encima de la playlist
+            // borrada, y reemplazarlo dejaría "atrás" apuntando a ella.
+            context.go(Routes.libraryPlaylists);
             unawaited(_delete(controller, toast, playlist.id));
           },
         ),
