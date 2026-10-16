@@ -274,6 +274,68 @@ void main() {
     expect(state().changedElsewhere, isFalse);
   });
 
+  test(
+    'dos mover seguidos sin esperar: los dos salen, sin aviso falso',
+    () async {
+      final Future<PlaylistsErrorCode?> first = controller().moveItem(
+        _id,
+        'c',
+        0,
+      );
+      final Future<PlaylistsErrorCode?> second = controller().moveItem(
+        _id,
+        'b',
+        0,
+      );
+
+      expect(await first, isNull);
+      expect(await second, isNull);
+      expect(state().changedElsewhere, isFalse);
+      expect(server.ifMatchSeen, <int?>[7, 8]);
+      expect(server.itemIds, <String>['b', 'c', 'a']);
+      expect(state().details[_id]!.revision, 9);
+    },
+  );
+
+  test('dos quitar seguidos sin esperar: los dos salen', () async {
+    final Future<PlaylistsErrorCode?> first = controller().removeItem(_id, 'a');
+    final Future<PlaylistsErrorCode?> second = controller().removeItem(
+      _id,
+      'b',
+    );
+
+    expect(await first, isNull);
+    expect(await second, isNull);
+    expect(state().changedElsewhere, isFalse);
+    expect(server.itemIds, <String>['c']);
+  });
+
+  test('quitar y añadir no mandan If-Match', () async {
+    await controller().removeItem(_id, 'a');
+    await controller().addItem(_id, 'track-1');
+
+    expect(server.ifMatchSeen, <int?>[null, null]);
+  });
+
+  test('añadir con un detalle viejo en memoria no da 409 falso', () async {
+    // Otro dispositivo avanzó la revisión; el detalle local sigue en 7.
+    server.revision = 12;
+
+    final PlaylistsResult<PlaylistItemAdded> result = await controller()
+        .addItem(_id, 'track-1');
+
+    expect(result, isA<PlaylistsSuccess<PlaylistItemAdded>>());
+    expect(server.ifMatchSeen.last, isNull);
+    expect(state().changedElsewhere, isFalse);
+  });
+
+  test('editar sin nombre ni descripción no llama al servidor', () async {
+    final PlaylistsErrorCode? failure = await controller().update(_id);
+
+    expect(failure, isNull);
+    expect(server.ifMatchSeen, isEmpty);
+  });
+
   test('cerrar sesión vacía el estado', () async {
     (container.read(sessionControllerProvider.notifier) as _FakeSession)
         .signOutLocally();

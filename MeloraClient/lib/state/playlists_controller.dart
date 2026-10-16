@@ -103,6 +103,7 @@ class PlaylistsState {
 class PlaylistsController extends Notifier<PlaylistsState> {
   /// Sube al cerrar sesión: una respuesta de otro usuario nunca entra.
   int _generation = 0;
+  final Map<String, Future<void>> _writeChains = <String, Future<void>>{};
 
   @override
   PlaylistsState build() {
@@ -244,9 +245,13 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     String? name,
     ({String? value})? description,
   }) async {
+    if (name == null && description == null) {
+      // El servidor rechaza un PATCH vacío (422): no hay nada que guardar.
+      return null;
+    }
     final String? baseUrl = _baseUrl;
-    final int? revision = _revisionOf(playlistId);
-    if (baseUrl == null || revision == null) {
+    final int? revisionWhenQueued = _revisionOf(playlistId);
+    if (baseUrl == null || revisionWhenQueued == null) {
       return PlaylistsErrorCode.network;
     }
     final PlaylistsState before = state;
@@ -269,25 +274,30 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       );
     });
     final int generation = _generation;
-    final PlaylistsResult<PlaylistSummary> result = await _repository.update(
-      baseUrl: baseUrl,
-      playlistId: playlistId,
-      ifMatchRevision: revision,
-      name: name,
-      description: description,
-    );
-    if (!_isCurrent(generation)) {
-      return null;
-    }
-    switch (result) {
-      case PlaylistsSuccess(:final value, :final revision):
-        _replaceSummary(value);
-        _adoptRevision(playlistId, revision ?? value.revision);
+    return _enqueueWrite<PlaylistsErrorCode?>(playlistId, () async {
+      if (!_isCurrent(generation)) {
         return null;
-      case PlaylistsFailure(:final code):
-        await _rollBack(before, playlistId, code);
-        return code;
-    }
+      }
+      final PlaylistsResult<PlaylistSummary> result = await _repository.update(
+        baseUrl: baseUrl,
+        playlistId: playlistId,
+        ifMatchRevision: _revisionOf(playlistId) ?? revisionWhenQueued,
+        name: name,
+        description: description,
+      );
+      if (!_isCurrent(generation)) {
+        return null;
+      }
+      switch (result) {
+        case PlaylistsSuccess(:final value, :final revision):
+          _replaceSummary(value);
+          _adoptRevision(playlistId, revision ?? value.revision);
+          return null;
+        case PlaylistsFailure(:final code):
+          await _rollBack(before, playlistId, code);
+          return code;
+      }
+    });
   }
 
   /// Borra la playlist (borrado blando en el servidor). Optimista: sale de la
@@ -340,34 +350,40 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       );
     }
     final int generation = _generation;
-    final PlaylistsResult<PlaylistItemAdded> result = await _repository.addItem(
-      baseUrl: baseUrl,
-      playlistId: playlistId,
-      trackId: trackId,
-      allowDuplicate: allowDuplicate,
-      ifMatchRevision: _revisionOf(playlistId),
-    );
-    if (!_isCurrent(generation)) {
+    return _enqueueWrite<
+      PlaylistsResult<PlaylistItemAdded>
+    >(playlistId, () async {
+      // Sin `If-Match`: añadir no depende de la posición y la revisión local
+      // puede venir de un detalle viejo (m9-playlists.md §2.2.3).
+      final PlaylistsResult<PlaylistItemAdded> result = await _repository
+          .addItem(
+            baseUrl: baseUrl,
+            playlistId: playlistId,
+            trackId: trackId,
+            allowDuplicate: allowDuplicate,
+          );
+      if (!_isCurrent(generation)) {
+        return result;
+      }
+      switch (result) {
+        case PlaylistsSuccess(:final revision):
+          _adoptRevision(playlistId, revision);
+          final PlaylistSummary? summary = summaryOf(playlistId);
+          if (summary != null) {
+            _replaceSummary(_withTrackCount(summary, summary.trackCount + 1));
+          }
+          // El detalle cargado ya no refleja el servidor: se recarga si estaba
+          // abierto en alguna pantalla.
+          if (state.details.containsKey(playlistId)) {
+            unawaited(openDetail(playlistId));
+          }
+        case PlaylistsFailure(:final code):
+          if (code == PlaylistsErrorCode.revisionConflict) {
+            await _handleConflict(playlistId);
+          }
+      }
       return result;
-    }
-    switch (result) {
-      case PlaylistsSuccess(:final revision):
-        _adoptRevision(playlistId, revision);
-        final PlaylistSummary? summary = summaryOf(playlistId);
-        if (summary != null) {
-          _replaceSummary(_withTrackCount(summary, summary.trackCount + 1));
-        }
-        // El detalle cargado ya no refleja el servidor: se recarga si estaba
-        // abierto en alguna pantalla.
-        if (state.details.containsKey(playlistId)) {
-          unawaited(openDetail(playlistId));
-        }
-      case PlaylistsFailure(:final code):
-        if (code == PlaylistsErrorCode.revisionConflict) {
-          await _handleConflict(playlistId);
-        }
-    }
-    return result;
+    });
   }
 
   /// Quita **ese** ítem (no todas las apariciones de la pista).
@@ -392,23 +408,28 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       );
     });
     final int generation = _generation;
-    final PlaylistsResult<void> result = await _repository.removeItem(
-      baseUrl: baseUrl,
-      playlistId: playlistId,
-      itemId: itemId,
-      ifMatchRevision: _revisionOf(playlistId),
-    );
-    if (!_isCurrent(generation)) {
-      return null;
-    }
-    switch (result) {
-      case PlaylistsSuccess(:final revision):
-        _adoptRevision(playlistId, revision);
+    return _enqueueWrite<PlaylistsErrorCode?>(playlistId, () async {
+      if (!_isCurrent(generation)) {
         return null;
-      case PlaylistsFailure(:final code):
-        await _rollBack(before, playlistId, code);
-        return code;
-    }
+      }
+      // Sin `If-Match`: el ítem se identifica por su id estable.
+      final PlaylistsResult<void> result = await _repository.removeItem(
+        baseUrl: baseUrl,
+        playlistId: playlistId,
+        itemId: itemId,
+      );
+      if (!_isCurrent(generation)) {
+        return null;
+      }
+      switch (result) {
+        case PlaylistsSuccess(:final revision):
+          _adoptRevision(playlistId, revision);
+          return null;
+        case PlaylistsFailure(:final code):
+          await _rollBack(before, playlistId, code);
+          return code;
+      }
+    });
   }
 
   /// Mueve el ítem a [toIndex] (posición final, 0-based).
@@ -418,8 +439,8 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     int toIndex,
   ) async {
     final String? baseUrl = _baseUrl;
-    final int? revision = _revisionOf(playlistId);
-    if (baseUrl == null || revision == null) {
+    final int? revisionWhenQueued = _revisionOf(playlistId);
+    if (baseUrl == null || revisionWhenQueued == null) {
       return PlaylistsErrorCode.network;
     }
     final PlaylistsState before = state;
@@ -440,24 +461,40 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       );
     });
     final int generation = _generation;
-    final PlaylistsResult<void> result = await _repository.moveItem(
-      baseUrl: baseUrl,
-      playlistId: playlistId,
-      itemId: itemId,
-      toIndex: toIndex,
-      ifMatchRevision: revision,
-    );
-    if (!_isCurrent(generation)) {
-      return null;
-    }
-    switch (result) {
-      case PlaylistsSuccess(:final revision):
-        _adoptRevision(playlistId, revision);
+    return _enqueueWrite<PlaylistsErrorCode?>(playlistId, () async {
+      if (!_isCurrent(generation)) {
         return null;
-      case PlaylistsFailure(:final code):
-        await _rollBack(before, playlistId, code);
-        return code;
-    }
+      }
+      final PlaylistsResult<void> result = await _repository.moveItem(
+        baseUrl: baseUrl,
+        playlistId: playlistId,
+        itemId: itemId,
+        toIndex: toIndex,
+        ifMatchRevision: _revisionOf(playlistId) ?? revisionWhenQueued,
+      );
+      if (!_isCurrent(generation)) {
+        return null;
+      }
+      switch (result) {
+        case PlaylistsSuccess(:final revision):
+          _adoptRevision(playlistId, revision);
+          return null;
+        case PlaylistsFailure(:final code):
+          await _rollBack(before, playlistId, code);
+          return code;
+      }
+    });
+  }
+
+  /// Serializa las escrituras de una playlist: cada una lee la revisión al
+  /// empezar, cuando la anterior ya adoptó la suya. Sin esto, dos escrituras
+  /// seguidas salen con el mismo `If-Match` y la segunda recibe un 409 falso.
+  Future<T> _enqueueWrite<T>(String playlistId, Future<T> Function() write) {
+    final Future<void> previous =
+        _writeChains[playlistId] ?? Future<void>.value();
+    final Future<T> run = previous.then((_) => write());
+    _writeChains[playlistId] = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
   }
 
   bool _isCurrent(int generation) => ref.mounted && generation == _generation;
