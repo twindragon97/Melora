@@ -60,7 +60,7 @@ Además hay un problema operativo específico del self-hosting: **cliente y serv
 - **Nulos con significado (D-37):** cuando un dato no se conoce se devuelve `null`, jamás un valor inventado ni un cero. Esto aplica literalmente a `percent`, `eta_s`, `bytes_total` y `speed_bps` de una descarga sin `Content-Length` (ADR-0005 §11).
 - **Cabeceras de petición:** `Authorization: Bearer` (ADR-0006 §5) y `X-Melora-Client: melora-flutter/<version> (<platform>)`, obligatoria y tolerante: si falta o no se puede interpretar, la petición se atiende pero se registra como cliente desconocido y **no** obtiene ninguna concesión de compatibilidad. `<version>` es **SemVer** (D-77, §5).
 - **Cabeceras de respuesta:** `X-Request-Id` siempre (correlación con logs y con `problem+json`), `Cache-Control: private` por defecto, `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset` en endpoints limitados, `Retry-After` en `429` y `503`.
-- **Concurrencia optimista** donde hay edición multi-dispositivo: las playlists llevan `revision` y admiten `If-Match` con su `ETag`. Un reordenado manual (D-10) que compite con una resincronización de importación (D-31) falla con `409` en vez de perder la edición.
+- **Concurrencia optimista** donde hay edición multi-dispositivo: las playlists llevan `revision` y admiten `If-Match` con su `ETag`. Un reordenado manual (D-10) que compite con una resincronización de importación (D-31) falla con `409` en vez de perder la edición. Qué escrituras exigen `If-Match`: ADR-0023 §2.
 
 ### 2. Errores
 
@@ -102,7 +102,7 @@ Repetir la llamada N veces no crea filas ni duplica atribución. Esto es lo que 
 
 **Relación con D-83.** Antes de esta llamada, un usuario sin solicitud propia ve la pista como `not_available` aunque exista un job global activo (§8, §10.2). Al pedirla se **añade como solicitante del job existente** (`joined`, mismo `job_id`, sin job nuevo) y **a partir de ese momento** ve su estado y su progreso. Es la única revelación que D-83 acepta, y no incluye ni quién ni cuántos esperan la pista.
 
-**b) `Idempotency-Key` para lo que no converge solo.** Cabecera obligatoria en `POST` que crean entidades nuevas sin clave natural: crear playlist, confirmar importación (D-31, porque reenviarla duplicaría una playlist de 500 pistas), crear invitación. El servidor guarda `(user_id, endpoint, key) → respuesta` con TTL 24 h; repetir con el mismo cuerpo devuelve la respuesta guardada, y repetir la misma clave con **otro** cuerpo devuelve `409 conflict.idempotency_key_reused`.
+**b) `Idempotency-Key` para lo que no converge solo.** Cabecera obligatoria en `POST` que crean entidades nuevas sin clave natural: crear playlist, confirmar importación (D-31, porque reenviarla duplicaría una playlist de 500 pistas), crear invitación. El servidor guarda `(user_id, endpoint, key) → respuesta` con TTL 24 h; repetir con el mismo cuerpo devuelve la respuesta guardada, y repetir la misma clave con **otro** cuerpo devuelve `409 conflict.idempotency_key_reused`. Aplazado para playlists en M9: ADR-0023 §4.
 
 ### 5. Versionado y compatibilidad cliente/servidor (UI-Q29, D-73, D-77, D-84)
 
@@ -460,6 +460,13 @@ Toda lista compatible devuelve, junto a `items[]`, un resumen **derivado de los 
 | `needs_pick` | `choose_version` |
 | `failed` | `try_again` |
 | `available` | `play`, `add_to_queue`, y las de biblioteca (`like`, `add_to_playlist`…) según `user_state` |
+
+> **`add_to_playlist` en todos los estados de catálogo (M9, 2026-10-17,
+> D-177, D-178, ADR-0023 §5).** Las filas `not_available`, `matching`,
+> `needs_pick`, `queued`, `downloading` y `failed` también anuncian
+> `add_to_playlist`: pertenecer a una playlist no depende del audio (L425).
+> Una fila externa (sin `track` del catálogo, o pista ajena sin audio que la
+> búsqueda presenta como externa, D-150) **nunca** la anuncia.
 
 > **`matching` no tenía fila, y M13 (2026-10-11) le dio una.** La revisión de
 > código de M13 encontró que era el único estado donde el cliente y el servidor

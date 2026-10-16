@@ -282,6 +282,13 @@ Operaciones explícitas, con permiso, auditadas y reversibles en la medida de lo
 
 - **Rebind:** cambiar el `AudioAsset` primario de una `Track`. No toca datos privados.
 - **Merge:** `Track A → Track B` cuando se demuestra que son la misma grabación. Se reescriben las referencias privadas (likes, ítems de playlist, historial, loved-sync) hacia `B` respetando restricciones de unicidad, `A.merged_into_id = B.id` y se conserva una fila `TrackAlias` para que los ids antiguos de la API sigan resolviendo.
+
+> **2026-10-17 (M9, D-175, ADR-0023 §3).** Una playlist **sí** puede contener
+> dos veces la misma pista. Al fusionar `A → B`, los ítems de playlist se
+> reescriben de A a B conservando todos (id, posición, `added_at`): no hay
+> unicidad que respetar en `playlist_item`. La restricción de unicidad de
+> este punto sigue valiendo para likes y demás relaciones únicas.
+
 - **Split:** separar identidades fusionadas por error; genera una `Track` nueva y deja las referencias privadas en la original salvo reasignación explícita.
 - Toda corrección queda en un log de auditoría con actor, motivo y estado anterior.
 
@@ -330,7 +337,7 @@ Riesgos secundarios que el implementador debe tener presentes: el conjunto de ca
 - Más "Needs your pick" que en Downtify (que simplemente falla o acierta por suerte). Es deliberado (D-33) y aumenta la fricción de la primera importación grande.
 - **Sin ISRC en ninguna fuente de v1**, la identidad descansa por completo en texto y duración: habrá falsos negativos (misma grabación duplicada como dos `Track`). Se mitiga con merge administrativo, no se elimina. El nivel R1 queda como estructura latente sin uso.
 - El `VariantDescriptor` depende del parseo de títulos, que es ruidoso en contenido de YouTube; algunas variantes quedarán como `unknown` y, por regla, forzarán pregunta en vez de dedup.
-- `merge` obliga a reescribir referencias privadas: operación transaccional no trivial, con riesgo de colisión de unicidad (misma pista dos veces en una playlist) que hay que resolver explícitamente.
+- `merge` obliga a reescribir referencias privadas: operación transaccional no trivial, con riesgo de colisión de unicidad (misma pista dos veces en una playlist) que hay que resolver explícitamente. (Para playlists, resuelto por ADR-0023 §3: no hay colisión.)
 - Mantener candidatos y scores persistidos ocupa espacio y debe tener retención.
 - Los umbrales y pesos se estrenan **sin calibrar**, porque el corpus queda aplazado (D-60). Se compensa con el banco de regresión determinista de `matching-baseline.md` §15.2.2, que sí puede escribirse hoy, y con observabilidad agregada.
 
