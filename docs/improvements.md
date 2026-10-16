@@ -914,6 +914,30 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
    falló una vez en la batería entera de integración (`acquire_calls == 0`,
    esperaba 1) y pasa aislada (medido dos veces por el verificador y una por
    mí, 2026-10-17). Carrera de tiempo bajo carga, ajena a playlists.
+2. **Borrar una cuenta con el rol `melora_app` falla** con `playlist` (y ya
+   fallaba con `listen`, 0023): `user_deletion.py` hace `DELETE` por cada
+   tabla de `USER_SCOPED_TABLES` y el rol no tiene `DELETE` sobre ellas. Hoy
+   funciona porque el borrado usa `owner_database_url`; el docstring de
+   `user_deletion.py` (L117-119) dice lo contrario. Decidir en M24a: marcar
+   en el registro las tablas que se van por cascada, o una función
+   `SECURITY DEFINER`, y la prueba con el rol `app` (auditoría M9, H1).
+3. **El detalle de una playlist no pagina** (hasta 10 000 filas por GET) y
+   los GET no tienen limitador de lectura (auditoría M9, H4). Paginación por
+   cursor cuando una playlist real lo pida (ADR-0023 «Revisar si»).
+4. `GET /me/playlists` calcula `track_count` con un `count(*)` correlado por
+   playlist (revisión M9, datos 8); vigilar en M20.
+5. El limitador de escritura de playlists vive en memoria de cada proceso
+   (el límite se multiplica por workers), el tope configurable llega a
+   100 000 playlists, las borradas en blando no cuentan para el tope y no hay
+   purga, y el rol `app` puede hacer `UPDATE` de `playlist.user_id` (el
+   código no lo hace; GRANT por columnas si se quiere endurecer). Auditoría
+   M9, H5.
+6. Las páginas de álbum del catálogo (`routes/catalog.py`) muestran pistas
+   sin audio de artistas visibles sin aplicar `ON_YOUR_SERVER`: comportamiento
+   de M7 que convive con D-150. El criterio de «se puede añadir a playlist»
+   reutiliza ese fragmento, así que si se endurece, el añadido le sigue.
+7. Quitar un ítem que ya no está y mover al mismo índice no suben la
+   revisión (no son mutaciones); `PATCH` con el mismo nombre sí. Aceptado.
 
 ## Dudosos, que el owner decida si son mejoras
 
