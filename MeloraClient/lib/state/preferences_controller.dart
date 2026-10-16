@@ -17,7 +17,6 @@ enum Preference {
   reducedMotion,
   notifyDownloadFinished,
   notifyServerProblems,
-  keepListeningHistory,
   useHistoryForRecommendations,
 }
 
@@ -27,7 +26,6 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
   Preference.reducedMotion: false,
   Preference.notifyDownloadFinished: true,
   Preference.notifyServerProblems: true,
-  Preference.keepListeningHistory: true,
   Preference.useHistoryForRecommendations: true,
 };
 

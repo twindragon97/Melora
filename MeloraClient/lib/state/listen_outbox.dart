@@ -133,23 +133,34 @@ class ListenOutbox extends Notifier<void> {
       _isDisposed = true;
       _retryTimer?.cancel();
     });
-    ref.listen<String?>(sessionControllerProvider.select(_signedInUserId), (
-      String? previous,
-      String? next,
-    ) {
-      _resetMemory();
-      // Quien estaba dentro salió (cierre de sesión, sesión muerta o cambio de
-      // servidor) o lo sustituyó otro: su cola no puede sobrevivir en el
-      // dispositivo (§2.3.3, mismo motivo que `_clearUserScopedState`). Se
-      // detecta aquí y no con una llamada desde `SessionController`, porque
-      // esta cola ya depende de la sesión y la sesión no puede leerla.
-      if (previous != null && previous != next) {
-        unawaited(_deleteStored(previous));
-      }
-      if (next != null) {
-        unawaited(flush());
-      }
-    }, fireImmediately: true);
+    // Dos cosas distintas: de quién es la cola (`user`, que sobrevive a las
+    // fases transitorias como `checking`) y si se puede enviar ahora
+    // (`authenticated`). Borrar la cola por perder lo segundo perdería
+    // escuchas hechas sin conexión de quien sigue siendo el mismo usuario.
+    ref.listen<(String?, String?)>(
+      sessionControllerProvider.select(
+        (SessionState session) => (session.user?.id, _signedInUserId(session)),
+      ),
+      (previous, next) {
+        final String? previousOwner = previous?.$1;
+        final String? nextOwner = next.$1;
+        if (previousOwner != nextOwner) {
+          _resetMemory();
+          // Quien estaba dentro salió (cierre de sesión o sesión muerta) o lo
+          // sustituyó otro: su cola no puede sobrevivir en el dispositivo
+          // (§2.3.3, mismo motivo que `_clearUserScopedState`). Se detecta aquí
+          // y no con una llamada desde `SessionController`, porque esta cola ya
+          // depende de la sesión y la sesión no puede leerla.
+          if (previousOwner != null) {
+            unawaited(_deleteStored(previousOwner));
+          }
+        }
+        if (next.$2 != null) {
+          unawaited(flush());
+        }
+      },
+      fireImmediately: true,
+    );
   }
 
   /// Punto de entrada del sumidero del acumulador.

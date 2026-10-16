@@ -80,11 +80,16 @@ class _CountingRecentlyPlayedRepository implements RecentlyPlayedRepository {
 class _FakeSession extends SessionController {
   static String? userId = 'user-a';
 
+  /// Fase forzada (p. ej. `checking` con el mismo usuario); `null` la deduce.
+  static ConnectionPhase? forcedPhase;
+
   @override
   SessionState build() => SessionState(
-    phase: userId == null
-        ? ConnectionPhase.authRequired
-        : ConnectionPhase.authenticated,
+    phase:
+        forcedPhase ??
+        (userId == null
+            ? ConnectionPhase.authRequired
+            : ConnectionPhase.authenticated),
     server: const ServerInfo(
       serverName: 'Melora',
       url: 'http://melora.test',
@@ -103,6 +108,11 @@ class _FakeSession extends SessionController {
 
   void signInAs(String? id) {
     userId = id;
+    state = build();
+  }
+
+  void setPhase(ConnectionPhase? phase) {
+    forcedPhase = phase;
     state = build();
   }
 }
@@ -198,6 +208,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues(<String, String>{});
     storage = const FlutterSecureStorage();
     _FakeSession.userId = 'user-a';
+    _FakeSession.forcedPhase = null;
     repo = _FakeListensRepository();
     historyRepo = _CountingHistoryRepository();
     recentRepo = _CountingRecentlyPlayedRepository();
@@ -284,6 +295,39 @@ void main() {
 
     expect(repo.calls.length, 1);
     expect(await stored('user-a'), <String>['listen-2']);
+  });
+
+  test('una fase transitoria con el mismo usuario no borra su cola', () async {
+    repo.script.add(_retry);
+    outbox().enqueue(listen(1));
+    await settle();
+    final _FakeSession session =
+        container.read(sessionControllerProvider.notifier) as _FakeSession;
+
+    session.setPhase(ConnectionPhase.checking);
+    await settle();
+    expect(await stored('user-a'), <String>['listen-1']);
+
+    session.setPhase(null);
+    await settle();
+    expect(
+      repo.calls.expand((List<String> ids) => ids),
+      contains('listen-1'),
+      reason: 'al volver a authenticated se reintenta',
+    );
+  });
+
+  test('cambiar de usuario (A a B) borra la cola de A', () async {
+    repo.script.add(_retry);
+    outbox().enqueue(listen(1));
+    await settle();
+    expect(await stored('user-a'), isNotEmpty);
+
+    (container.read(sessionControllerProvider.notifier) as _FakeSession)
+        .signInAs('user-b');
+    await settle();
+
+    expect(await stored('user-a'), isEmpty);
   });
 
   test('cierra sesión: la cola se vacía en memoria y en disco', () async {

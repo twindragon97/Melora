@@ -339,7 +339,7 @@ enum SubPageActionStyle {
   /// Degradado de marca: "Invite a user", "Connect Last.fm".
   primary,
 
-  /// Rojo sólido: "Sign out everywhere", "Clear my history".
+  /// Rojo sólido: "Sign out everywhere".
   destructive,
 
   /// Rojo suave con borde: "Sign out" de Ajustes (M:L650).
