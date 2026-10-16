@@ -22,6 +22,7 @@ import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -90,6 +91,22 @@ class _DetailRepository extends FakePlaylistsRepository {
 
   final List<PlaylistEntry> entries;
 
+  PlaylistSummary get _summary => PlaylistSummary(
+    id: _playlistId,
+    name: 'Gym mix',
+    description: 'Para entrenar',
+    trackCount: entries.length,
+    createdAt: DateTime.utc(2026, 10, 1),
+    updatedAt: DateTime.utc(2026, 10, 2),
+    revision: 3,
+  );
+
+  @override
+  Future<PlaylistsResult<void>> delete({
+    required String baseUrl,
+    required String playlistId,
+  }) async => const PlaylistsSuccess<void>(null);
+
   @override
   Future<PlaylistsResult<PlaylistDetail>> get({
     required String baseUrl,
@@ -100,18 +117,9 @@ class _DetailRepository extends FakePlaylistsRepository {
         PlaylistsErrorCode.notFound,
       );
     }
-    final PlaylistSummary summary = PlaylistSummary(
-      id: _playlistId,
-      name: 'Gym mix',
-      description: 'Para entrenar',
-      trackCount: entries.length,
-      createdAt: DateTime.utc(2026, 10, 1),
-      updatedAt: DateTime.utc(2026, 10, 2),
-      revision: 3,
-    );
     return PlaylistsSuccess<PlaylistDetail>(
       PlaylistDetail(
-        summary: summary,
+        summary: _summary,
         totalDurationMs: entries.length * 180000,
         items: entries,
       ),
@@ -277,6 +285,43 @@ void main() {
         );
 
         expect(find.text(AppStrings.playlistNotFound), findsOneWidget);
+      });
+
+      testWidgets(
+        'fuera de la lista pero el servidor la devuelve: pinta el detalle',
+        (WidgetTester tester) async {
+          await pumpScreen(
+            tester,
+            shell: shell,
+            entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+          );
+
+          expect(
+            container.read(playlistsControllerProvider).playlists,
+            isEmpty,
+          );
+          expect(find.text('Canción Uno'), findsOneWidget);
+          expect(find.text(AppStrings.playlistNotFound), findsNothing);
+        },
+      );
+
+      testWidgets('borrada: ya no pinta el detalle en caché', (
+        WidgetTester tester,
+      ) async {
+        await pumpScreen(
+          tester,
+          shell: shell,
+          entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+        );
+        expect(find.text('Canción Uno'), findsOneWidget);
+
+        await container
+            .read(playlistsControllerProvider.notifier)
+            .delete(_playlistId);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.playlistNotFound), findsOneWidget);
+        expect(find.text('Canción Uno'), findsNothing);
       });
 
       testWidgets('con descargas en marcha no sale «Drag to reprioritise»', (

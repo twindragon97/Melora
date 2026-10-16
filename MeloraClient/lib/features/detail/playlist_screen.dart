@@ -32,7 +32,6 @@ import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../playlists/reorder_playlist_item.dart';
@@ -76,28 +75,19 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<bool>(
-      playlistsControllerProvider.select(
-        (PlaylistsState s) => s.changedElsewhere,
-      ),
-      (bool? previous, bool changed) {
-        if (!changed) {
-          return;
-        }
-        ref
-            .read(toastControllerProvider.notifier)
-            .show(AppStrings.playlistChangedElsewhere);
-        ref.read(playlistsControllerProvider.notifier).acknowledgeChange();
-      },
-    );
     final PlaylistDetailState? loaded = ref.watch(
       playlistsControllerProvider.select(
         (PlaylistsState s) => s.details[widget.playlistId],
       ),
     );
+    final bool isDeleted = ref.watch(
+      playlistsControllerProvider.select(
+        (PlaylistsState s) => s.deletedIds.contains(widget.playlistId),
+      ),
+    );
     final PlaylistDetail? detail = loaded?.detail;
 
-    if (loaded?.error == PlaylistsErrorCode.notFound) {
+    if (isDeleted || loaded?.error == PlaylistsErrorCode.notFound) {
       return const _PlaylistMessage(
         icon: Icons.queue_music_outlined,
         message: AppStrings.playlistNotFound,

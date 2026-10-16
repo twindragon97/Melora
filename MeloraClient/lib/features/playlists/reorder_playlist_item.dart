@@ -17,8 +17,7 @@ int finalPositionAfterReorder(int oldIndex, int newIndex) =>
     newIndex > oldIndex ? newIndex - 1 : newIndex;
 
 /// Mueve el ítem en [oldIndex] de [items] (orden guardado). Un fallo que no
-/// sea el 409 avisa con un toast; el 409 lo avisa el escuchador de
-/// `changedElsewhere` de cada pantalla.
+/// sea el 409 avisa con un toast; el 409 lo avisa el controlador.
 Future<void> reorderPlaylistItem(
   WidgetRef ref, {
   required String playlistId,

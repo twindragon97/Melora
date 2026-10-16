@@ -286,7 +286,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
       return;
     }
     if (failure == PlaylistsErrorCode.revisionConflict) {
-      // El aviso lo da el escuchador de `changedElsewhere`.
+      // El aviso ya lo dio el controlador al detectar el 409.
       return;
     }
     if (failure != null) {
@@ -329,20 +329,6 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<bool>(
-      playlistsControllerProvider.select(
-        (PlaylistsState s) => s.changedElsewhere,
-      ),
-      (bool? previous, bool changed) {
-        if (!changed) {
-          return;
-        }
-        ref
-            .read(toastControllerProvider.notifier)
-            .show(AppStrings.playlistChangedElsewhere);
-        ref.read(playlistsControllerProvider.notifier).acknowledgeChange();
-      },
-    );
     final PlaylistsState state = ref.watch(playlistsControllerProvider);
     final PlaylistDetailState? loaded = state.details[widget.playlistId];
     final PlaylistSummary? playlist =

@@ -9,8 +9,8 @@
 ///   recarga lo que el servidor tenga.
 /// - **Adopta la revisión de cada respuesta de escritura**: sin eso, arrastrar
 ///   y luego guardar mandaría un `If-Match` viejo y daría un conflicto falso.
-/// - **409 de revisión**: se marca [PlaylistsState.changedElsewhere] para que
-///   la pantalla avise, y se recarga; nunca se reintenta solo.
+/// - **409 de revisión**: se sube [PlaylistsState.conflictCount], el controlador avisa con un
+///   toast (una vez por evento, haya o no pantalla montada) y se recarga; nunca se reintenta solo.
 /// - **409 `track_already_present`** no se trata aquí: se devuelve al
 ///   llamador, que decide si repite con `allowDuplicate`.
 /// - Sin sesión no hay estado: se vacía al cerrarla y las respuestas en vuelo
@@ -23,7 +23,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/playlists_repository.dart';
 import '../domain/session.dart';
+import '../ui/strings/app_strings.dart';
 import 'session_controller.dart';
+import 'toast_controller.dart';
 
 /// Detalle cargado de una playlist, con la revisión que se mandará en
 /// `If-Match`.
@@ -65,7 +67,8 @@ class PlaylistsState {
     this.isLoading = false,
     this.hasLoaded = false,
     this.error,
-    this.changedElsewhere = false,
+    this.conflictCount = 0,
+    this.deletedIds = const <String>{},
   });
 
   /// Resúmenes en el orden del servidor («recientes»).
@@ -77,8 +80,13 @@ class PlaylistsState {
   final bool hasLoaded;
   final PlaylistsErrorCode? error;
 
-  /// `true` tras un 409 de revisión, hasta [PlaylistsController.acknowledgeChange].
-  final bool changedElsewhere;
+  /// Cuántos 409 de revisión ha habido. Sólo sube: nadie tiene que bajarlo.
+  final int conflictCount;
+
+  /// Borradas en esta sesión: su pantalla dice «no existe» sin esperar a que
+  /// la lista se recargue. No se deduce de la ausencia en [playlists], que puede
+  /// estar desfasada (una playlist de otro dispositivo sigue siendo válida).
+  final Set<String> deletedIds;
 
   PlaylistsState copyWith({
     List<PlaylistSummary>? playlists,
@@ -87,7 +95,8 @@ class PlaylistsState {
     bool? hasLoaded,
     PlaylistsErrorCode? error,
     bool clearError = false,
-    bool? changedElsewhere,
+    int? conflictCount,
+    Set<String>? deletedIds,
   }) {
     return PlaylistsState(
       playlists: playlists ?? this.playlists,
@@ -95,7 +104,8 @@ class PlaylistsState {
       isLoading: isLoading ?? this.isLoading,
       hasLoaded: hasLoaded ?? this.hasLoaded,
       error: clearError ? null : (error ?? this.error),
-      changedElsewhere: changedElsewhere ?? this.changedElsewhere,
+      conflictCount: conflictCount ?? this.conflictCount,
+      deletedIds: deletedIds ?? this.deletedIds,
     );
   }
 }
@@ -163,10 +173,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       }
     }
     return null;
-  }
-
-  void acknowledgeChange() {
-    state = state.copyWith(changedElsewhere: false);
   }
 
   /// Vuelve a pedir la lista. Si falla, lo cargado se queda.
@@ -355,10 +361,16 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     final PlaylistsState before = state;
     state = state.copyWith(
+      deletedIds: <String>{...state.deletedIds, playlistId},
       playlists: <PlaylistSummary>[
         for (final PlaylistSummary summary in state.playlists)
           if (summary.id != playlistId) summary,
       ],
+      details: <String, PlaylistDetailState>{
+        for (final MapEntry<String, PlaylistDetailState> entry
+            in state.details.entries)
+          if (entry.key != playlistId) entry.key: entry.value,
+      },
     );
     final int generation = _generation;
     final PlaylistsResult<void> result = await _repository.delete(
@@ -720,6 +732,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     state = state.copyWith(
       playlists: before.playlists,
       details: before.details,
+      deletedIds: <String>{...state.deletedIds}..remove(playlistId),
     );
     if (code == PlaylistsErrorCode.revisionConflict) {
       await _handleConflict(playlistId);
@@ -734,7 +747,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   }
 
   Future<void> _handleConflict(String playlistId) async {
-    state = state.copyWith(changedElsewhere: true);
+    state = state.copyWith(conflictCount: state.conflictCount + 1);
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.playlistChangedElsewhere);
     await Future.wait<void>(<Future<void>>[
       reload(),
       if (state.details.containsKey(playlistId)) openDetail(playlistId),

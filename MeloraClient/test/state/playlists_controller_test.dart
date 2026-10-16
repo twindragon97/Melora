@@ -12,6 +12,8 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_catalog_repository.dart';
 
@@ -234,6 +236,7 @@ void main() {
   PlaylistsController controller() =>
       container.read(playlistsControllerProvider.notifier);
   PlaylistsState state() => container.read(playlistsControllerProvider);
+  ToastState toast() => container.read(toastControllerProvider);
   List<String> shownIds() => <String>[
     for (final PlaylistEntry entry in state().details[_id]!.detail!.items)
       entry.itemId,
@@ -246,6 +249,7 @@ void main() {
       overrides: [
         sessionControllerProvider.overrideWith(_FakeSession.new),
         playlistsRepositoryProvider.overrideWithValue(server),
+        toastSchedulerProvider.overrideWithValue((_, _) {}),
       ],
     );
     addTearDown(container.dispose);
@@ -307,13 +311,11 @@ void main() {
     );
 
     expect(failure, PlaylistsErrorCode.revisionConflict);
-    expect(state().changedElsewhere, isTrue);
+    expect(toast().message, AppStrings.playlistChangedElsewhere);
+    expect(state().conflictCount, 1);
     expect(server.detailReads, readsBefore + 1);
     expect(shownIds(), <String>['x', 'y']);
     expect(state().details[_id]!.revision, 12);
-
-    controller().acknowledgeChange();
-    expect(state().changedElsewhere, isFalse);
   });
 
   test(
@@ -332,7 +334,7 @@ void main() {
 
       expect(await first, isNull);
       expect(await second, isNull);
-      expect(state().changedElsewhere, isFalse);
+      expect(toast().message, isNull);
       expect(server.ifMatchSeen, <int?>[7, 8]);
       expect(server.itemIds, <String>['b', 'c', 'a']);
       expect(state().details[_id]!.revision, 9);
@@ -348,7 +350,7 @@ void main() {
 
     expect(await first, isNull);
     expect(await second, isNull);
-    expect(state().changedElsewhere, isFalse);
+    expect(toast().message, isNull);
     expect(server.itemIds, <String>['c']);
   });
 
@@ -368,7 +370,7 @@ void main() {
 
     expect(result, isA<PlaylistsSuccess<PlaylistItemAdded>>());
     expect(server.ifMatchSeen.last, isNull);
-    expect(state().changedElsewhere, isFalse);
+    expect(toast().message, isNull);
   });
 
   test('editar sin nombre ni descripción no llama al servidor', () async {
@@ -413,7 +415,7 @@ void main() {
 
     expect(await controller().moveItem(_id, 'b', 0), isNull);
     expect(server.ifMatchSeen, <int?>[7, 8]);
-    expect(state().changedElsewhere, isFalse);
+    expect(toast().message, isNull);
     expect(shownIds(), <String>['b', 'c', 'a']);
   });
 
@@ -464,5 +466,25 @@ void main() {
     expect(other.revision, 4);
     expect(shownIds(), <String>['a', 'b', 'c']);
     expect(state().details[_id]!.revision, 7);
+  });
+
+  test('un conflicto sin pantalla no apaga los avisos siguientes', () async {
+    server.revision = 12;
+    expect(await controller().moveItem(_id, 'a', 1), isNotNull);
+    expect(toast().message, AppStrings.playlistChangedElsewhere);
+
+    // Nadie reconoce el aviso: el siguiente conflicto avisa igual.
+    container.read(toastControllerProvider.notifier).dismiss();
+    server.revision = 20;
+    expect(await controller().moveItem(_id, 'a', 1), isNotNull);
+
+    expect(toast().message, AppStrings.playlistChangedElsewhere);
+  });
+
+  test('borrar quita también el detalle cargado', () async {
+    expect(await controller().delete(_id), isNull);
+
+    expect(state().details.containsKey(_id), isFalse);
+    expect(state().playlists, isEmpty);
   });
 }
