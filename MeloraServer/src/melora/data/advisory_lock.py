@@ -94,9 +94,14 @@ async def _acquire_advisory_xact_lock(
         # caída, permisos) se deja pasar tal cual, porque disfrazarlo de
         # "timeout" manda a quien diagnostica un incidente al sitio
         # equivocado.
-        if getattr(getattr(exc.orig, "sqlstate", None), "upper", lambda: "")() != _LOCK_NOT_AVAILABLE:
+        if not is_lock_timeout(exc):
             raise
         raise timeout_error_type(timeout_message) from exc
+
+
+def is_lock_timeout(exc: DBAPIError) -> bool:
+    """True si PostgreSQL abortó la sentencia por vencer `lock_timeout` (`55P03`)."""
+    return getattr(getattr(exc.orig, "sqlstate", None), "upper", lambda: "")() == _LOCK_NOT_AVAILABLE
 
 
 async def acquire_migrations_lock(connection: AsyncConnection, lock_timeout_ms: int) -> None:

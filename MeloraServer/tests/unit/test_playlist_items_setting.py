@@ -26,7 +26,7 @@ def test_tope_de_items_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert load_max_items_per_playlist() == 250
 
 
-@pytest.mark.parametrize("valor", ["0", "-3", "100001", "abc"])
+@pytest.mark.parametrize("valor", ["0", "-3", "20001", "abc"])
 def test_tope_de_items_fuera_de_rango_se_rechaza(
     monkeypatch: pytest.MonkeyPatch, valor: str
 ) -> None:

@@ -938,6 +938,15 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
    reutiliza ese fragmento, así que si se endurece, el añadido le sigue.
 7. Quitar un ítem que ya no está y mover al mismo índice no suben la
    revisión (no son mutaciones); `PATCH` con el mismo nombre sí. Aceptado.
+8. **Para M24 (merge):** `is_track_addable_by_user` rechaza una pista
+   fusionada, pero las filas de álbum, historial y playlist no filtran
+   `merged_into_id`, así que una fila fusionada anunciaría `add_to_playlist`
+   y daría 422. Hoy no ocurre (no hay merge); al construirlo, mover
+   `album_track`, `playlist_item` y `listen` al destino o no anunciar la
+   acción (re-revisión M9, nota A).
+9. Los `assert` de las respuestas de escritura de `routes/playlists.py`
+   desaparecen con `python -O` (saldría `ETag: "None"`); cambiarlos por un
+   `raise` explícito. Con el store actual no se alcanza (nota B).
 
 ## Dudosos, que el owner decida si son mejoras
 

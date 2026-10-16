@@ -19,9 +19,10 @@ import uuid
 import zlib
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.data.advisory_lock import acquire_playlist_create_lock
+from melora.data.advisory_lock import acquire_playlist_create_lock, is_lock_timeout
 from melora.library.models import (
     PlaylistChanges,
     PlaylistDetail,
@@ -37,6 +38,7 @@ from melora.library.rules import (
     can_create_playlist,
     is_valid_move_target,
 )
+from melora.platform.errors import DatabaseUnavailableError
 
 _LOCK_PLAYLIST = text(
     "SELECT revision FROM playlist "
@@ -48,6 +50,9 @@ _LOCK_PLAYLIST = text(
 # locks) para que el tope de playlists no se salte con dos peticiones a la vez,
 # sin bloquear la fila de `app_user`.
 _CREATE_LOCK_TIMEOUT_MS = 5000
+
+# Espera máxima del `FOR SHARE` de la lectura del detalle.
+_READ_LOCK_TIMEOUT_MS = 5000
 
 
 def _create_lock_objid(user_id: uuid.UUID) -> int:
@@ -275,9 +280,20 @@ async def get_playlist(
     connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
 ) -> PlaylistDetail | None:
     """La playlist con sus ítems en orden, o None si no es una viva del usuario."""
-    row = (
-        await connection.execute(_GET_STABLE, {"playlist_id": playlist_id, "user_id": user_id})
-    ).first()
+    # Sin límite, un escritor que tarde dejaría esta lectura esperando al
+    # `FOR SHARE` hasta el timeout del cliente.
+    await connection.execute(text(f"SET LOCAL lock_timeout = '{_READ_LOCK_TIMEOUT_MS}ms'"))
+    try:
+        row = (
+            await connection.execute(_GET_STABLE, {"playlist_id": playlist_id, "user_id": user_id})
+        ).first()
+    except DBAPIError as exc:
+        if not is_lock_timeout(exc):
+            raise
+        raise DatabaseUnavailableError(
+            f"No se pudo leer la playlist dentro de {_READ_LOCK_TIMEOUT_MS} ms: "
+            "hay una escritura en curso."
+        ) from exc
     if row is None:
         return None
     item_rows = (await connection.execute(_ITEMS, {"playlist_id": playlist_id})).all()

@@ -733,48 +733,6 @@ async def test_0025_listen_playlist_context_coherencia_set_null_y_downgrade(
                     await insert(kind, genre=genre, playlist=playlist)
                 assert "ck_listen_context_" in str(raised.value)
 
-            # Índices de las cascadas de borrado.
-            async with engine.begin() as connection:
-                indexes = {
-                    row.indexname: row.indexdef
-                    for row in await connection.execute(
-                        text(
-                            "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN "
-                            "('ix_listen_context_playlist', 'ix_playlist_user')"
-                        )
-                    )
-                }
-            assert "WHERE (context_playlist_id IS NOT NULL)" in indexes["ix_listen_context_playlist"]
-            assert "(user_id)" in indexes["ix_playlist_user"]
-            assert "WHERE" not in indexes["ix_playlist_user"]
-
-            # CHECK de texto de `playlist`: lo que el servicio acepta cabe, el resto no.
-            insert_playlist = "INSERT INTO playlist (id, user_id, name, description) VALUES (:i, :u, :n, :d)"
-            for name, description in (
-                ("Canción ñandú 🎵", "descripción — con acentos"),
-                ("x", None),
-            ):
-                async with engine.begin() as connection:
-                    await connection.execute(
-                        text(insert_playlist),
-                        {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
-                    )
-            for name, description, constraint in (
-                (" p", None, "ck_playlist_name_trimmed"),
-                ("p ", None, "ck_playlist_name_trimmed"),
-                ("p\x01q", None, "ck_playlist_name_no_control"),
-                ("p\x7fq", None, "ck_playlist_name_no_control"),
-                ("p", " d", "ck_playlist_description_trimmed"),
-                ("p", "d\x01", "ck_playlist_description_no_control"),
-            ):
-                with pytest.raises(IntegrityError) as raised:
-                    async with engine.begin() as connection:
-                        await connection.execute(
-                            text(insert_playlist),
-                            {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
-                        )
-                assert constraint in str(raised.value)
-
             # ON DELETE SET NULL: la fila sobrevive con el id a NULL.
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM playlist WHERE id = :p"), {"p": playlist_id})
@@ -811,5 +769,118 @@ async def test_0025_listen_playlist_context_coherencia_set_null_y_downgrade(
                     text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
                 )
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()
+
+
+_PLAYLIST_INDEXES = ("ix_listen_context_playlist", "ix_playlist_user", "ix_listen_user_track")
+_PLAYLIST_TEXT_CHECKS = (
+    "ck_playlist_name_trimmed",
+    "ck_playlist_name_no_control",
+    "ck_playlist_description_trimmed",
+    "ck_playlist_description_no_control",
+)
+
+
+async def _playlist_indexes(engine) -> dict[str, str]:
+    async with engine.begin() as connection:
+        return {
+            row.indexname: row.indexdef
+            for row in await connection.execute(
+                text("SELECT indexname, indexdef FROM pg_indexes WHERE indexname = ANY(:names)"),
+                {"names": list(_PLAYLIST_INDEXES)},
+            )
+        }
+
+
+async def _playlist_text_checks(engine) -> set[str]:
+    async with engine.begin() as connection:
+        return {
+            row.conname
+            for row in await connection.execute(
+                text("SELECT conname FROM pg_constraint WHERE conname = ANY(:names)"),
+                {"names": list(_PLAYLIST_TEXT_CHECKS)},
+            )
+        }
+
+
+async def test_head_tiene_los_tres_indices_y_los_cuatro_check_de_texto_de_playlist(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        assert set(await _playlist_indexes(engine)) == set(_PLAYLIST_INDEXES)
+        assert await _playlist_text_checks(engine) == set(_PLAYLIST_TEXT_CHECKS)
+    finally:
+        await engine.dispose()
+
+
+async def test_0026_indices_y_check_de_texto_de_playlist_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0025_listen_playlist_context")
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    user_id = uuid.uuid4()
+    try:
+        # En la 0025 no hay nada de esto: lo trae la 0026 y nada más.
+        assert await _playlist_indexes(engine) == {}
+        assert await _playlist_text_checks(engine) == set()
+
+        await apply_migrations()  # ejecuta el upgrade de 0026
+
+        indexes = await _playlist_indexes(engine)
+        assert set(indexes) == set(_PLAYLIST_INDEXES)
+        assert "WHERE (context_playlist_id IS NOT NULL)" in indexes["ix_listen_context_playlist"]
+        assert "(user_id)" in indexes["ix_playlist_user"]
+        assert "WHERE" not in indexes["ix_playlist_user"]
+        assert "(track_id, user_id)" in indexes["ix_listen_user_track"]
+        assert await _playlist_text_checks(engine) == set(_PLAYLIST_TEXT_CHECKS)
+
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+                        "created_at, updated_at) "
+                        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                    ),
+                    {"id": user_id, "n": f"u0026{user_id.hex[:8]}"},
+                )
+            # CHECK de texto: lo que el servicio acepta cabe, el resto no.
+            insert_playlist = "INSERT INTO playlist (id, user_id, name, description) VALUES (:i, :u, :n, :d)"
+            for name, description in (
+                ("Canción ñandú 🎵", "descripción — con acentos"),
+                ("x", None),
+            ):
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_playlist),
+                        {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                    )
+            for name, description, constraint in (
+                (" p", None, "ck_playlist_name_trimmed"),
+                ("p ", None, "ck_playlist_name_trimmed"),
+                ("p\x01q", None, "ck_playlist_name_no_control"),
+                ("p\x7fq", None, "ck_playlist_name_no_control"),
+                ("p", " d", "ck_playlist_description_trimmed"),
+                ("p", "d\x01", "ck_playlist_description_no_control"),
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(
+                            text(insert_playlist),
+                            {"i": uuid.uuid4(), "u": user_id, "n": name, "d": description},
+                        )
+                assert constraint in str(raised.value)
+
+            await downgrade_to("0025_listen_playlist_context")
+            assert await _playlist_indexes(engine) == {}
+            assert await _playlist_text_checks(engine) == set()
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
     finally:
         await engine.dispose()

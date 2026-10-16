@@ -1359,7 +1359,7 @@ def load_playlist_write_rate_limit_per_minute() -> int:
 def load_max_items_per_playlist() -> int:
     """Tope de ítems por playlist (defecto 10 000); pasarlo es 409."""
     load_dotenv_into_environ()
-    return _bounded_int_env(PLAYLIST_ITEMS_MAX_ENV, 10_000, (1, 100_000))
+    return _bounded_int_env(PLAYLIST_ITEMS_MAX_ENV, 10_000, (1, 20_000))
 
 
 def load_max_playlists_per_user() -> int:
