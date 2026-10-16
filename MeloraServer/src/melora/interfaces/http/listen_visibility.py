@@ -18,7 +18,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.catalog.artist_visibility import artist_visible_sql
+from melora.catalog.artist_visibility import artist_visible_sql, track_on_album_page_sql
 from melora.interfaces.http.local_track_search import (
     NOT_MERGED_CONDITION_SQL,
     ON_YOUR_SERVER_CONDITION_SQL,
@@ -33,12 +33,38 @@ TRACK_VISIBLE_TO_USER_SQL = text(
 )
 ARTIST_VISIBLE_SQL = text(f"SELECT 1 FROM artist a WHERE a.id = :id AND {artist_visible_sql('a')}")
 
+# Añadir a una playlist (D-177) admite pistas sin audio, así que no sirve la
+# condición de la escucha. Invariante: se puede añadir exactamente lo que puede
+# salir como fila de catálogo para el usuario, porque `add_to_playlist` se anuncia
+# en esas filas. La ingesta de `listen` NO usa esto (H1 de M8). Espera `:user_id`.
+TRACK_ADDABLE_TO_PLAYLIST_SQL = text(
+    "SELECT 1 FROM track t WHERE t.id = :track_id "
+    f"AND {NOT_MERGED_CONDITION_SQL} AND ("
+    f"{ON_YOUR_SERVER_CONDITION_SQL} "
+    f"OR {track_on_album_page_sql('t.id')} "
+    "OR EXISTS ("
+    "  SELECT 1 FROM playlist_item pi JOIN playlist pl ON pl.id = pi.playlist_id "
+    "  WHERE pi.track_id = t.id AND pl.user_id = :user_id"
+    ") OR EXISTS ("
+    "  SELECT 1 FROM listen l WHERE l.track_id = t.id AND l.user_id = :user_id"
+    "))"
+)
+
 
 async def is_track_visible_to_user(
     connection: AsyncConnection, user_id: UUID, track_id: UUID
 ) -> bool:
     result = await connection.execute(
         TRACK_VISIBLE_TO_USER_SQL, {"track_id": track_id, "user_id": user_id}
+    )
+    return result.first() is not None
+
+
+async def is_track_addable_by_user(
+    connection: AsyncConnection, user_id: UUID, track_id: UUID
+) -> bool:
+    result = await connection.execute(
+        TRACK_ADDABLE_TO_PLAYLIST_SQL, {"track_id": track_id, "user_id": user_id}
     )
     return result.first() is not None
 

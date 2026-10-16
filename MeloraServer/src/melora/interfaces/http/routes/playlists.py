@@ -37,7 +37,7 @@ from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
-from melora.interfaces.http.listen_visibility import is_track_visible_to_user
+from melora.interfaces.http.listen_visibility import is_track_addable_by_user
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
@@ -422,7 +422,7 @@ def build_playlists_router(
             async with engine.begin() as connection:
                 track_id = body.initial_track_id
                 # D-150: la misma función que la ingesta de `listen`; antes de escribir nada.
-                if track_id is not None and not await is_track_visible_to_user(
+                if track_id is not None and not await is_track_addable_by_user(
                     connection, session.user_id, track_id
                 ):
                     return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
@@ -522,7 +522,7 @@ def build_playlists_router(
         try:
             async with engine.begin() as connection:
                 # D-150: inexistente y no visible dan lo mismo.
-                if not await is_track_visible_to_user(connection, session.user_id, body.track_id):
+                if not await is_track_addable_by_user(connection, session.user_id, body.track_id):
                     return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
                 outcome = await add_item(
                     connection,

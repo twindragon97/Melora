@@ -33,6 +33,19 @@ añada uno ("Songs", "Top tracks") debe aplicar el filtro de D-150 de ADR-0020
 from __future__ import annotations
 
 
+def track_on_album_page_sql(track_id_column: str) -> str:
+    """Fragmento `EXISTS(...)`: la pista sale como fila en alguna página de álbum.
+
+    `GET /albums/{id}` pinta todas las filas de `album_track` sin más filtro
+    (`queries._SELECT_ALBUM_TRACKS_SQL`), así que "tiene `album_track`" es la
+    condición de que una fila de catálogo exista aunque no tenga audio. Es la
+    cláusula (b) de `artist_visible_sql` y la que usan las playlists para decidir
+    qué pistas sin audio se pueden añadir. `track_id_column` es un identificador
+    SQL fijo del llamador, nunca un valor de usuario.
+    """
+    return f"EXISTS (SELECT 1 FROM album_track vat WHERE vat.track_id = {track_id_column})"
+
+
 def artist_visible_sql(artist_alias: str) -> str:
     """Fragmento SQL `EXISTS(...) OR EXISTS(...)` para filtrar `artist_alias`.
 
@@ -48,8 +61,7 @@ def artist_visible_sql(artist_alias: str) -> str:
         f"WHERE vta.artist_id = {artist_alias}.id AND vaa.state = 'available'"
         ") OR EXISTS ("
         "SELECT 1 FROM track_artist vtb "
-        "JOIN album_track vat ON vat.track_id = vtb.track_id "
-        f"WHERE vtb.artist_id = {artist_alias}.id"
+        f"WHERE vtb.artist_id = {artist_alias}.id AND {track_on_album_page_sql('vtb.track_id')}"
         ")"
         ")"
     )

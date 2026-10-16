@@ -305,10 +305,14 @@ POST   /api/v1/me/playlists/{playlist_id}/items     If-Match opcional
   viejo (D-182). Con `allow_duplicate: false` y la pista ya presente, 409 sin
   escribir; el cliente pregunta «Add anyway / Don't add» y, si se elige añadir,
   repite con `allow_duplicate: true`.
-- `track_id` inexistente **o no visible para este usuario** (D-150, misma
-  función de visibilidad que la ingesta de `listen` tras el hallazgo H1 de la
-  auditoría de M8, `814446a`) ⇒ **422 `playlist.unknown_track`**, idéntico en
-  los dos casos. Sólo pistas del catálogo (D-178); con o sin audio (D-177).
+- `track_id` inexistente **o no añadible para este usuario** ⇒ **422
+  `playlist.unknown_track`**, idéntico en los dos casos. «Añadible» =
+  `is_track_addable_by_user` (`listen_visibility.py`): no fusionada y, o bien
+  en tu servidor (D-150), o bien con fila en una página de álbum
+  (`album_track`), o bien ya en una playlist tuya (viva o borrada), o bien en
+  una escucha tuya; es decir, exactamente lo que puede salir como fila de
+  catálogo que anuncia `add_to_playlist`. **No** es la función de la ingesta de
+  `listen` (H1 de M8, `814446a`), que sigue exigiendo audio o solicitud propia. Sólo pistas del catálogo (D-178); con o sin audio (D-177).
 
 ```
 DELETE /api/v1/me/playlists/{playlist_id}/items/{item_id}     If-Match opcional
@@ -614,7 +618,7 @@ con el `TRUNCATE` del bootstrap.
    llega en añadir y quitar; el ETag es la revisión, no un hash de la
    respuesta.
 7. **Cuerpo acotado antes de leer** (8 KiB, 413) y limitador de escritura.
-8. **D-150 al añadir**: 422 idéntico para pista inexistente y no visible;
+8. **D-150 al añadir**: 422 idéntico para pista inexistente y no añadible (§2.2.2);
    ninguna fila externa anuncia `add_to_playlist`.
 9. **Propiedad del contexto `playlist`** en la ingesta (ajena ⇒ `other`, sin
    oráculo) y en recently-played.
