@@ -23,13 +23,14 @@ from melora.playback.models import (
 _TRACK_EXISTS = text("SELECT 1 FROM track WHERE id = :id")
 _ALBUM_EXISTS = text("SELECT 1 FROM album WHERE id = :id")
 _ARTIST_EXISTS = text("SELECT 1 FROM artist WHERE id = :id")
+_PLAYLIST_OWNED = text("SELECT 1 FROM playlist WHERE id = :id AND user_id = :user_id")
 
 _INSERT = text(
     "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
     "played_ms, duration_ms, context_kind, context_album_id, context_artist_id, "
-    "context_genre) "
+    "context_genre, context_playlist_id) "
     "VALUES (:id, :user_id, :client_listen_id, :track_id, :started_at, "
-    ":played_ms, :duration_ms, :context_kind, :album_id, :artist_id, :genre) "
+    ":played_ms, :duration_ms, :context_kind, :album_id, :artist_id, :genre, :playlist_id) "
     "ON CONFLICT (user_id, client_listen_id) DO NOTHING "
     "RETURNING id"
 )
@@ -40,9 +41,20 @@ async def _exists(connection: AsyncConnection, query: TextClause, entity_id: uui
 
 
 async def _resolved_context(
-    connection: AsyncConnection, context: ListenContext
+    connection: AsyncConnection, user_id: uuid.UUID, context: ListenContext
 ) -> ListenContext:
-    """Un álbum o artista inexistente no rechaza la escucha: pasa a `other`."""
+    """Un álbum, artista o playlist inexistente no rechaza la escucha: pasa a `other`.
+
+    La playlist ha de ser del propio usuario (borrada o no: puede borrarse
+    mientras suena). Una ajena se trata igual que una inexistente, para no
+    revelar que existe.
+    """
+    if context.playlist_id is not None:
+        owned = await connection.execute(
+            _PLAYLIST_OWNED, {"id": context.playlist_id, "user_id": user_id}
+        )
+        if owned.first() is None:
+            return ListenContext(ListenContextKind.OTHER)
     if context.album_id is not None and not await _exists(
         connection, _ALBUM_EXISTS, context.album_id
     ):
@@ -69,7 +81,7 @@ async def record_listen(
         return ListenOutcome(
             listen.client_listen_id, ListenStatus.REJECTED, RejectionReason.UNKNOWN_TRACK
         )
-    context = await _resolved_context(connection, context)
+    context = await _resolved_context(connection, user_id, context)
     result = await connection.execute(
         _INSERT,
         {
@@ -84,6 +96,7 @@ async def record_listen(
             "album_id": context.album_id,
             "artist_id": context.artist_id,
             "genre": context.genre,
+            "playlist_id": context.playlist_id,
         },
     )
     status = ListenStatus.RECORDED if result.first() is not None else ListenStatus.DUPLICATE

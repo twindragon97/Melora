@@ -101,6 +101,7 @@ def test_thirty_days_boundary() -> None:
         ("genre", None),
         ("album", "no-es-uuid"),
         ("artist", "tampoco"),
+        ("playlist", "no-es-uuid"),
     ],
 )
 def test_incoherent_context_is_invalid(kind: str, ref: str | None) -> None:
@@ -130,3 +131,18 @@ def test_start_of_calendar_started_at_is_too_old() -> None:
     verdict = validate_listen(make(started_at=datetime.min.replace(tzinfo=timezone.utc)), NOW, WINDOW)
     assert verdict.status is ListenStatus.REJECTED
     assert verdict.reason is RejectionReason.TOO_OLD
+
+
+def test_playlist_context_carries_only_the_playlist_id() -> None:
+    playlist_id = uuid.uuid4()
+    verdict = validate_listen(
+        make(context_kind="playlist", context_ref=str(playlist_id)), NOW, WINDOW
+    )
+    assert verdict.status is None
+    assert verdict.context.kind is ListenContextKind.PLAYLIST
+    assert verdict.context.playlist_id == playlist_id
+    assert (verdict.context.album_id, verdict.context.artist_id, verdict.context.genre) == (
+        None,
+        None,
+        None,
+    )

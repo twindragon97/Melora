@@ -9,12 +9,13 @@ from enum import StrEnum
 
 
 class ListenContextKind(StrEnum):
-    """De dónde sonó la pista. Atado por AT-11 a `_LISTEN_CONTEXT_KINDS` de `0023`."""
+    """De dónde sonó la pista. Atado por AT-11 a `_LISTEN_CONTEXT_KINDS` de `0025`."""
 
     ALBUM = "album"
     ARTIST = "artist"
     SEARCH = "search"
     GENRE = "genre"
+    PLAYLIST = "playlist"
     OTHER = "other"
 
 
@@ -41,7 +42,7 @@ class IncomingListen:
     """Una escucha tal como llega del cliente, sin validar.
 
     `context_ref` es el `id` del contexto: un UUID (en texto) para álbum y
-    artista, el slug para género, y se ignora en búsqueda y otro.
+    artista y playlist, el slug para género, y se ignora en búsqueda y otro.
     """
 
     client_listen_id: uuid.UUID
@@ -61,6 +62,7 @@ class ListenContext:
     album_id: uuid.UUID | None = None
     artist_id: uuid.UUID | None = None
     genre: str | None = None
+    playlist_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

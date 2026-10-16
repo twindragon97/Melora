@@ -58,7 +58,11 @@ def parse_context(kind: str, ref: str | None) -> ListenContext | None:
         context_kind = ListenContextKind(kind)
     except ValueError:
         return None
-    if context_kind in (ListenContextKind.ALBUM, ListenContextKind.ARTIST):
+    if context_kind in (
+        ListenContextKind.ALBUM,
+        ListenContextKind.ARTIST,
+        ListenContextKind.PLAYLIST,
+    ):
         entity_id: uuid.UUID | None = None
         if ref is not None:
             try:
@@ -67,7 +71,9 @@ def parse_context(kind: str, ref: str | None) -> ListenContext | None:
                 return None
         if context_kind is ListenContextKind.ALBUM:
             return ListenContext(context_kind, album_id=entity_id)
-        return ListenContext(context_kind, artist_id=entity_id)
+        if context_kind is ListenContextKind.ARTIST:
+            return ListenContext(context_kind, artist_id=entity_id)
+        return ListenContext(context_kind, playlist_id=entity_id)
     if context_kind is ListenContextKind.GENRE:
         if ref not in LISTEN_GENRES:
             return None

@@ -662,3 +662,112 @@ async def test_0024_playlist_checks_posicion_diferida_y_sin_delete_sobre_playlis
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+async def test_0025_listen_playlist_context_coherencia_set_null_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0024_playlist")
+    await apply_migrations()  # ejecuta el upgrade de 0025
+    user_id, artist_id, playlist_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    insert_listen = (
+        "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
+        "played_ms, duration_ms, context_kind, context_genre, context_playlist_id) "
+        "VALUES (:id, :u, :c, :t, now(), 200000, 200000, :k, :g, :p)"
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                ),
+                {"id": user_id, "n": f"u0025{user_id.hex[:8]}"},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                    "VALUES (:a, 'a0025', 'a0025', 1, now())"
+                ),
+                {"a": artist_id},
+            )
+            track_id = await _seed_track_with_recording(
+                connection, artist_id, title="t0025", video_id=f"v0025{user_id.hex[:6]}"
+            )
+            await connection.execute(
+                text("INSERT INTO playlist (id, user_id, name) VALUES (:p, :u, 'p')"),
+                {"p": playlist_id, "u": user_id},
+            )
+
+        async def insert(kind: str, *, genre: str | None, playlist: uuid.UUID | None) -> uuid.UUID:
+            listen_id = uuid.uuid4()
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(insert_listen),
+                    {
+                        "id": listen_id,
+                        "u": user_id,
+                        "c": uuid.uuid4(),
+                        "t": track_id,
+                        "k": kind,
+                        "g": genre,
+                        "p": playlist,
+                    },
+                )
+            return listen_id
+
+        try:
+            # `playlist` con su id cabe, y tambien sin id (como album sin id).
+            with_playlist = await insert("playlist", genre=None, playlist=playlist_id)
+            await insert("playlist", genre=None, playlist=None)
+            for kind, genre, playlist in (
+                ("other", None, playlist_id),  # el resto exige context_playlist_id nulo
+                ("album", None, playlist_id),
+                ("playlist", "rock", playlist_id),  # playlist exige los demas nulos
+                ("podcast", None, None),  # fuera de ck_listen_context_kind
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    await insert(kind, genre=genre, playlist=playlist)
+                assert "ck_listen_context_" in str(raised.value)
+
+            # ON DELETE SET NULL: la fila sobrevive con el id a NULL.
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM playlist WHERE id = :p"), {"p": playlist_id})
+                row = (
+                    await connection.execute(
+                        text("SELECT context_kind, context_playlist_id FROM listen WHERE id = :i"),
+                        {"i": with_playlist},
+                    )
+                ).one()
+            assert (row.context_kind, row.context_playlist_id) == ("playlist", None)
+
+            # El downgrade falla mientras haya escuchas `playlist` (docstring de 0025).
+            with pytest.raises(Exception):
+                await downgrade_to("0024_playlist")
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM listen WHERE context_kind = 'playlist' AND user_id = :u"),
+                    {"u": user_id},
+                )
+            await downgrade_to("0024_playlist")
+            async with engine.begin() as connection:
+                columns = await connection.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_name = 'listen' AND column_name = 'context_playlist_id'"
+                    )
+                )
+                assert columns.first() is None
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

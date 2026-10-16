@@ -170,17 +170,18 @@ def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
     assert "video_search" in _literal_tuple("_STAGES")
 
 
-def test_listen_context_kinds_es_tupla_literal_con_los_cinco_contextos() -> None:
-    """M8 S1: `0023` fija el CHECK de `listen.context_kind` con una tupla literal.
+def test_listen_context_kinds_es_tupla_literal_con_los_seis_contextos() -> None:
+    """M9 S7: `0025` redefine el CHECK de `listen.context_kind` con `playlist`.
 
-    Aun no hay enum de dominio con el que compararla (llega con la ingesta);
-    mientras tanto se exige que exista, sea literal y sea la de la especificación,
-    para que el enum futuro se ate a ella con `_PINNED`.
+    `_literal_tuple` lee la última migración que define el nombre; el enum del
+    dominio se ata a ella con `_PINNED`. Esta prueba fija además el valor exacto
+    de la especificación (m9-playlists §2.3).
     """
     assert _literal_tuple("_LISTEN_CONTEXT_KINDS") == (
         "album",
         "artist",
         "search",
         "genre",
+        "playlist",
         "other",
     )
