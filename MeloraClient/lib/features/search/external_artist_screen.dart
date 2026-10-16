@@ -186,7 +186,6 @@ class _Loaded extends StatelessWidget {
     year: row.year,
     artworkId: row.browseId,
     trackIds: const <String>[],
-    isSavedByUser: false,
     kind: kind,
   );
 

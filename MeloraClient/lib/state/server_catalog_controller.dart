@@ -125,7 +125,6 @@ Album _albumFromSummary(
     // `GET /api/v1/albums/{id}` los trae): sin pistas que enumerar aquí, se
     // deja vacía en vez de inventar ids.
     trackIds: const <String>[],
-    isSavedByUser: false,
     kind: _albumKindFromReleaseType(response.releaseType),
   );
 }
@@ -141,7 +140,6 @@ Album _albumFromDetail(AlbumDetailResponse response) {
     trackIds: response.items
         .map((TrackListItemResponse item) => item.track.id)
         .toList(growable: false),
-    isSavedByUser: false,
     kind: _albumKindFromReleaseType(response.releaseType),
   );
 }

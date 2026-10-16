@@ -13,7 +13,6 @@ class Album {
     required this.year,
     required this.artworkId,
     required this.trackIds,
-    required this.isSavedByUser,
     required this.kind,
   });
 
@@ -32,10 +31,6 @@ class Album {
   final String artworkId;
   final List<String> trackIds;
 
-  /// Guardado en la biblioteca **del usuario actual** (`D-18`), no un dato
-  /// del catálogo compartido.
-  final bool isSavedByUser;
-
   final AlbumKind kind;
 
   Album copyWith({
@@ -46,7 +41,6 @@ class Album {
     int? year,
     String? artworkId,
     List<String>? trackIds,
-    bool? isSavedByUser,
     AlbumKind? kind,
   }) {
     return Album(
@@ -57,7 +51,6 @@ class Album {
       year: year ?? this.year,
       artworkId: artworkId ?? this.artworkId,
       trackIds: trackIds ?? this.trackIds,
-      isSavedByUser: isSavedByUser ?? this.isSavedByUser,
       kind: kind ?? this.kind,
     );
   }
@@ -75,7 +68,6 @@ class Album {
         other.year == year &&
         other.artworkId == artworkId &&
         _listEquals(other.trackIds, trackIds) &&
-        other.isSavedByUser == isSavedByUser &&
         other.kind == kind;
   }
 
@@ -88,7 +80,6 @@ class Album {
     year,
     artworkId,
     Object.hashAll(trackIds),
-    isSavedByUser,
     kind,
   );
 

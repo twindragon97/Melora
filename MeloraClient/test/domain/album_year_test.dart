@@ -18,7 +18,6 @@ Album _album({required String id, required String title, required int? year}) {
     year: year,
     artworkId: 'art-1',
     trackIds: const <String>[],
-    isSavedByUser: false,
     kind: AlbumKind.album,
   );
 }

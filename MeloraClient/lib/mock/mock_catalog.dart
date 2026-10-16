@@ -446,7 +446,6 @@ List<Album> buildCatalogAlbums() => <Album>[
       year: album.year,
       artworkId: album.artworkId,
       trackIds: <String>[for (final _TrackSeed track in album.tracks) track.id],
-      isSavedByUser: false,
       kind: album.kind,
     ),
 ];
