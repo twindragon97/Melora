@@ -1,7 +1,9 @@
 /// Playlist y mix (M:L1179-1186 sobre la plantilla de detalle).
 ///
 /// Tres variantes, y la diferencia importa:
-/// - **Propia**: editable (`D-10`). Botón de editar en el hero.
+/// - **Propia**: editable (`D-10`). Botón de editar en el hero. Sus filas,
+///   cabecera y estado salen del detalle del servidor (M9 C4); dos ítems de la
+///   misma pista se ven ambos (`D-175`) y cada fila se identifica por `itemId`.
 /// - **Importada de Spotify**: es una **copia**, no una sincronización
 ///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
 ///   **visible pero deshabilitado**, con su motivo (§9.3).
@@ -13,62 +15,126 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/mix.dart';
-import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../data/api/playlists_repository.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../state/catalog_controller.dart';
 import '../../state/playlists_controller.dart';
+import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
 
-class PlaylistScreen extends ConsumerWidget {
+class PlaylistScreen extends ConsumerStatefulWidget {
   const PlaylistScreen({required this.playlistId, super.key});
 
   final String playlistId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final PlaylistSummary? playlist = ref
-        .watch(playlistsControllerProvider)
-        .playlists
-        .where((PlaylistSummary p) => p.id == playlistId)
-        .firstOrNull;
+  ConsumerState<PlaylistScreen> createState() => _PlaylistScreenState();
+}
 
-    if (playlist == null) {
-      return const _NotFound(
+class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Recarga cada vez que se abre (D-182). No se puede tocar el estado
+    // durante el primer build.
+    Future<void>.microtask(_open);
+  }
+
+  @override
+  void didUpdateWidget(PlaylistScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playlistId != widget.playlistId) {
+      Future<void>.microtask(_open);
+    }
+  }
+
+  void _open() {
+    if (!mounted) {
+      return;
+    }
+    ref
+        .read(playlistsControllerProvider.notifier)
+        .openDetail(widget.playlistId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final PlaylistDetailState? loaded = ref.watch(
+      playlistsControllerProvider.select(
+        (PlaylistsState s) => s.details[widget.playlistId],
+      ),
+    );
+    final PlaylistDetail? detail = loaded?.detail;
+
+    if (loaded?.error == PlaylistsErrorCode.notFound) {
+      return const _PlaylistMessage(
         icon: Icons.queue_music_outlined,
         message: AppStrings.playlistNotFound,
       );
     }
+    if (detail == null) {
+      if (loaded?.error != null) {
+        return const _PlaylistMessage(
+          icon: Icons.cloud_off_outlined,
+          message: AppStrings.playlistLoadFailed,
+        );
+      }
+      return const _PlaylistMessage(loading: true);
+    }
 
+    final PlaylistSummary playlist = detail.summary;
     final String owner =
         ref.watch(sessionControllerProvider).user?.username ?? '';
-
-    final TrackList list = buildDetailTrackList(
-      ref,
+    final List<TrackListItem> items = <TrackListItem>[
+      for (final PlaylistEntry entry in detail.items)
+        trackListItemFromResponse(entry.row),
+    ];
+    final TrackList list = TrackList(
       id: playlist.id,
       kind: TrackListKind.playlist,
       title: playlist.name,
-      // Provisional hasta C4: las filas vendrán del detalle del servidor.
-      trackIds: const <String>[],
+      items: items,
+      // Los contadores salen de las filas reales del servidor: la tarjeta de
+      // estado sólo cuenta lo que esas filas dicen.
+      summary: TrackListDownloadSummary.from(items),
+      supportsBulkDownload: false,
     );
+
+    final String? description = playlist.description;
+    final String counts = <String>[
+      owner,
+      ...songsAndMinutesLabel(
+        trackCount: playlist.trackCount,
+        totalSeconds: (detail.totalDurationMs / 1000).round(),
+      ),
+    ].where((String part) => part.isNotEmpty).join(' · ');
 
     return DetailScaffold(
       list: list,
       kicker: AppStrings.detailKindPlaylist,
-      meta: <String>[
-        owner,
-        AppStrings.playlistTrackCountLabel(playlist.trackCount),
-      ].where((String part) => part.isNotEmpty).join(' · '),
+      meta: description == null || description.isEmpty
+          ? counts
+          : '$counts\n$description',
       coverGradientKey: mock_catalog.coverGradientForList(playlist.id),
+      playbackContext: PlaybackContext.playlist(playlist.id),
+      // «Drag to reprioritise» no aplica hasta M14.
+      showPriorityNote: false,
+      rowKeys: <Key>[
+        for (final PlaylistEntry entry in detail.items)
+          ValueKey<String>(entry.itemId),
+      ],
       extraButtons: <Widget>[
         HeroSquareButton(
           icon: Icons.edit_outlined,
@@ -77,6 +143,31 @@ class PlaylistScreen extends ConsumerWidget {
         ),
       ],
       emptyMessage: AppStrings.playlistEmpty,
+    );
+  }
+}
+
+/// Playlist sin detalle que enseñar: cargando, no encontrada (borrada o
+/// ajena, el servidor no las distingue) o fallo de carga.
+class _PlaylistMessage extends ConsumerWidget {
+  const _PlaylistMessage({this.icon, this.message, this.loading = false});
+
+  final IconData? icon;
+  final String? message;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final MeloraShell shell = ref.watch(meloraShellProvider);
+    final Widget body = loading
+        ? const CircularProgressIndicator()
+        : EmptyState(icon: icon!, title: message!, shell: shell);
+    if (shell == MeloraShell.desktop) {
+      return Center(child: body);
+    }
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: Center(child: body),
     );
   }
 }

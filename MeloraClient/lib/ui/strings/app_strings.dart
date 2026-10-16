@@ -456,6 +456,8 @@ abstract final class AppStrings {
       'Coming soon: keep this playlist in sync with its original source';
   static const String playlistEmpty = 'This playlist has no tracks yet';
   static const String playlistNotFound = 'This playlist could not be found';
+  static const String playlistLoadFailed =
+      "This playlist couldn't be loaded. Try again";
   static const String playlistSavedAsPlaylistConfirmation =
       'Saved to your playlists';
 

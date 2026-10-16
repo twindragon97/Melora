@@ -47,11 +47,19 @@ class DesktopDetailView extends ConsumerWidget {
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
     this.playbackContext = PlaybackContext.other,
+    this.showPriorityNote = true,
+    this.rowKeys,
     super.key,
   });
 
   /// Ver `DetailScaffold.playbackContext`.
   final PlaybackContext playbackContext;
+
+  /// Ver `DetailScaffold.showPriorityNote`.
+  final bool showPriorityNote;
+
+  /// Ver `DetailScaffold.rowKeys`.
+  final List<Key>? rowKeys;
 
   final TrackList list;
   final String kicker;
@@ -153,7 +161,7 @@ class DesktopDetailView extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (list.summary.available < list.summary.total) ...<Widget>[
-                _StatusCard(list: list),
+                _StatusCard(list: list, showPriorityNote: showPriorityNote),
                 const SizedBox(height: 22),
               ],
               if (list.items.isEmpty && emptyMessage != null)
@@ -170,6 +178,7 @@ class DesktopDetailView extends ConsumerWidget {
                 const SizedBox(height: 2),
                 for (int i = 0; i < list.items.length; i++)
                   Padding(
+                    key: rowKeys?[i],
                     padding: const EdgeInsets.only(bottom: 2),
                     child: inertTrackIds.contains(list.items[i].track.id)
                         ? _externalRow(ref, i, list.items[i])
@@ -427,9 +436,10 @@ class DesktopHeroButton extends StatelessWidget {
 /// Tarjeta de estado (D:L445-455): chips con cuántas pistas hay en cada
 /// estado y, si hay algo en marcha, la nota del orden de descarga.
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.list});
+  const _StatusCard({required this.list, required this.showPriorityNote});
 
   final TrackList list;
+  final bool showPriorityNote;
 
   @override
   Widget build(BuildContext context) {
@@ -449,7 +459,8 @@ class _StatusCard extends StatelessWidget {
       (Availability.failed, s.failed),
       (Availability.notAvailable, notAvailable),
     ].where(((Availability, int) c) => c.$2 > 0).toList();
-    final bool inProgress = s.downloading > 0 || s.queued > 0;
+    final bool inProgress =
+        showPriorityNote && (s.downloading > 0 || s.queued > 0);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 15),

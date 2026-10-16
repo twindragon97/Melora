@@ -186,10 +186,20 @@ class DetailScaffold extends ConsumerWidget {
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
     this.playbackContext = PlaybackContext.other,
+    this.showPriorityNote = true,
+    this.rowKeys,
     super.key,
   });
 
   final TrackList list;
+
+  /// La nota «Drag to reprioritise» de la tarjeta de estado. Una playlist la
+  /// oculta hasta M14 (reprioridad de descargas): no hay nada que arrastrar.
+  final bool showPriorityNote;
+
+  /// Clave de cada fila, en el orden de [list]. Una playlist puede repetir la
+  /// pista (D-175), así que la identidad de la fila es el `itemId`, no la pista.
+  final List<Key>? rowKeys;
 
   /// M8 C1: origen tipado de las reproducciones que arranque esta pantalla
   /// (álbum, artista o género del catálogo). Por defecto `other`.
@@ -265,6 +275,8 @@ class DetailScaffold extends ConsumerWidget {
         showPlaybackButtons: showPlaybackButtons,
         inertTrackIds: inertTrackIds,
         playbackContext: playbackContext,
+        showPriorityNote: showPriorityNote,
+        rowKeys: rowKeys,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
@@ -336,7 +348,7 @@ class DetailScaffold extends ConsumerWidget {
           ),
           if (list.summary.available < list.summary.total) ...<Widget>[
             const SizedBox(height: 20),
-            _StatusCard(list: list),
+            _StatusCard(list: list, showPriorityNote: showPriorityNote),
           ],
           const SizedBox(height: 20),
           if (list.items.isEmpty && emptyMessage != null)
@@ -353,8 +365,9 @@ class DetailScaffold extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
               child: Column(
                 children: <Widget>[
-                  for (final TrackListItem item in list.items)
+                  for (final (int i, TrackListItem item) in list.items.indexed)
                     Padding(
+                      key: rowKeys?[i],
                       padding: const EdgeInsets.only(bottom: 2),
                       child: inertTrackIds.contains(item.track.id)
                           ? _externalRow(ref, item)
@@ -547,9 +560,10 @@ class RoundBackButton extends StatelessWidget {
 /// `D-82` §5: la cabecera enseña solo el **resumen agregado**; cada fila lleva
 /// su propio estado.
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.list});
+  const _StatusCard({required this.list, required this.showPriorityNote});
 
   final TrackList list;
+  final bool showPriorityNote;
 
   @override
   Widget build(BuildContext context) {
@@ -569,7 +583,8 @@ class _StatusCard extends StatelessWidget {
       (Availability.failed, s.failed),
       (Availability.notAvailable, notAvailable),
     ].where(((Availability, int) c) => c.$2 > 0).toList();
-    final bool inProgress = s.downloading > 0 || s.queued > 0;
+    final bool inProgress =
+        showPriorityNote && (s.downloading > 0 || s.queued > 0);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
