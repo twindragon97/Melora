@@ -366,8 +366,10 @@ def track_list_item_body(
         "item_id": item_id,
         "position": position,
         "track": track,
-        # Sin biblioteca privada en M6 (D-03, m6-catalog.md §4): nada está
-        # en ella todavía, para nadie.
+        # Valor real, no atrezo: ningún usuario puede tener likes ni guardados
+        # porque esas funciones no existen todavía (D-166). Se compone por
+        # usuario cuando nazcan los likes (M10) y las playlists (M9); hasta
+        # entonces `m8-library.md` §2.1 lo deja fijo.
         "user_state": {"is_liked": False, "in_library": False, "added_at": None},
         "availability": row_availability.value,
         "audio": audio_reference(playable_asset),
