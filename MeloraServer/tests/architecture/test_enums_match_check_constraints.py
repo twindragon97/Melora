@@ -55,6 +55,7 @@ from melora.acquisition.models import (
     RequesterOrigin,
     RequesterState,
 )
+from melora.playback.models import ListenContextKind
 from melora.matching.models import (
     Band,
     DiscardReason,
@@ -89,6 +90,8 @@ _PINNED = (
     (RequesterOrigin, "_REQUESTER_ORIGINS"),
     (RequesterState, "_REQUESTER_STATES"),
     (FailureClass, "_FAILURE_CLASSES"),
+    # M8 S2. Los cinco contextos de una escucha (`0023`).
+    (ListenContextKind, "_LISTEN_CONTEXT_KINDS"),
 )
 
 
