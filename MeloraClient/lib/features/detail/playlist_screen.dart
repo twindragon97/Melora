@@ -47,10 +47,18 @@ class PlaylistScreen extends ConsumerStatefulWidget {
   ConsumerState<PlaylistScreen> createState() => _PlaylistScreenState();
 }
 
-class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
+class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
+    with WidgetsBindingObserver {
+  // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
+  // la instancia del notifier no cambia mientras el provider siga vivo.
+  late final PlaylistsController _playlistsController;
+
   @override
   void initState() {
     super.initState();
+    _playlistsController = ref.read(playlistsControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
+    _playlistsController.setPollingTarget(widget.playlistId);
     // Recarga cada vez que se abre (D-182). No se puede tocar el estado
     // durante el primer build.
     Future<void>.microtask(_open);
@@ -60,8 +68,36 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   void didUpdateWidget(PlaylistScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playlistId != widget.playlistId) {
+      _playlistsController.setPollingTarget(widget.playlistId);
       Future<void>.microtask(_open);
     }
+  }
+
+  // Sondeo de descargas (D-161, como la pantalla de álbum): Flutter no
+  // garantiza que un `Timer` siga vivo en segundo plano, así que se pausa
+  // explícitamente y se reanuda sólo en `resumed`.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _playlistsController.resumePolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _playlistsController.pausePolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // El objetivo es un recurso compartido entre pantallas de playlist: sólo
+    // se borra si esta todavía es la dueña.
+    if (_playlistsController.polledPlaylistId == widget.playlistId) {
+      _playlistsController.setPollingTarget(null);
+    }
+    super.dispose();
   }
 
   void _open() {

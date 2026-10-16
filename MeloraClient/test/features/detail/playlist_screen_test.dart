@@ -23,6 +23,7 @@ import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/playlists_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -161,6 +162,9 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
+        // Con filas en marcha la pantalla arranca el sondeo de D-161: sin esto
+        // quedaría un Timer real pendiente.
+        albumPollSchedulerProvider.overrideWithValue((_, _) {}),
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
         ),

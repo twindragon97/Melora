@@ -1025,6 +1025,11 @@ Future<void> requestRealDownload(
       ref
           .read(serverCatalogControllerProvider.notifier)
           .applyDownloadResult(trackId, response);
+      // La misma pista puede estar en playlists abiertas o cargadas: su
+      // controlador es independiente del del álbum (D-175).
+      ref
+          .read(playlistsControllerProvider.notifier)
+          .applyDownloadResult(trackId, response);
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
       toast.show(_downloadErrorMessageFor(code));

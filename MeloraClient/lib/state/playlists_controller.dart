@@ -22,9 +22,20 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/catalog_responses.dart';
+import '../data/api/downloads_responses.dart';
 import '../data/api/playlists_repository.dart';
 import '../domain/session.dart';
+import '../domain/track_list.dart';
+import '../domain/user.dart';
 import '../ui/strings/app_strings.dart';
+import 'server_catalog_controller.dart'
+    show
+        albumPollSchedulerProvider,
+        pollBackoffDelay,
+        pollRampUpDelay,
+        servedActionsFor,
+        trackListItemFromResponse;
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
@@ -154,6 +165,21 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// cola: se vuelven a pedir al vaciarse la fila.
   final Set<String> _refetchOnDrain = <String>{};
 
+  /// Playlist que la pantalla visible quiere ver sondeada mientras tenga filas
+  /// vivas (mismo contrato que `ServerCatalogController._polledAlbumId`, D-161),
+  /// o `null`. Lo fija `PlaylistScreen`, nunca el editor ni `openDetail`.
+  String? _polledPlaylistId;
+
+  /// Con la app en segundo plano ningún tick hace red, aunque su generación
+  /// siga siendo la vigente.
+  bool _pollingPaused = false;
+
+  /// El planificador inyectable no devuelve un `Timer` cancelable: "cancelar"
+  /// es subir la generación, y un tick con una vieja se ignora al llegar.
+  int _pollGeneration = 0;
+  int _consecutivePollErrors = 0;
+  int _pollRampUpIndex = 0;
+
   @override
   PlaylistsState build() {
     ref.listen<SessionState>(sessionControllerProvider, (
@@ -165,6 +191,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
       if (wasAuthenticated && !isAuthenticated) {
         _generation++;
+        _pollGeneration++;
         _failures.clear();
         _unresolvedConflicts.clear();
         _refetchOnDrain.clear();
@@ -234,6 +261,190 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     await _fetchDetail(playlistId);
   }
 
+  /// Pinta en **todas** las filas de [trackId] de **todos** los detalles
+  /// cargados el estado que acaba de devolver `POST /me/downloads`, sin volver
+  /// a pedir nada. Es el equivalente de playlist de
+  /// `ServerCatalogController.applyDownloadResult`: sin esto la fila se
+  /// quedaba en su primer estado hasta salir y volver a entrar.
+  ///
+  /// La misma pista puede estar dos veces en una playlist (D-175) y en varias:
+  /// se recorren todas las entradas, no la primera. Cada playlist tocada sube su
+  /// época de escrituras, para que un GET enviado antes del Download y
+  /// respondido después no devuelva la fila a su estado anterior.
+  void applyDownloadResult(String trackId, RequestDownloadResponse response) {
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    final Map<String, PlaylistDetailState> details =
+        <String, PlaylistDetailState>{...state.details};
+    final List<String> touched = <String>[];
+    state.details.forEach((String playlistId, PlaylistDetailState loaded) {
+      final PlaylistDetail? detail = loaded.detail;
+      if (detail == null ||
+          !detail.items.any(
+            (PlaylistEntry entry) => entry.row.track.id == trackId,
+          )) {
+        return;
+      }
+      details[playlistId] = loaded.copyWith(
+        detail: PlaylistDetail(
+          summary: detail.summary,
+          totalDurationMs: detail.totalDurationMs,
+          items: <PlaylistEntry>[
+            for (final PlaylistEntry entry in detail.items)
+              entry.row.track.id == trackId
+                  ? PlaylistEntry(
+                      itemId: entry.itemId,
+                      addedAt: entry.addedAt,
+                      row: _rowAfterDownload(entry.row, response, permissions),
+                    )
+                  : entry,
+          ],
+        ),
+      );
+      touched.add(playlistId);
+    });
+    if (touched.isEmpty) {
+      return;
+    }
+    touched.forEach(_noteWrite);
+    state = state.copyWith(details: details);
+    final String? polled = _polledPlaylistId;
+    if (polled != null && touched.contains(polled)) {
+      _scheduleNextPollIfNeeded(polled);
+    }
+  }
+
+  /// La fila tal como la deja el POST: la foto del instante en que se pidió, no
+  /// progreso por byte (D-37), así que `download_progress`, `pick_ref` y
+  /// `failure` se borran en vez de heredarse. `TrackListItemResponse` no tiene
+  /// `copyWith`, de ahí la reconstrucción entera.
+  TrackListItemResponse _rowAfterDownload(
+    TrackListItemResponse row,
+    RequestDownloadResponse response,
+    Set<Permission> permissions,
+  ) {
+    final TrackListItem current = trackListItemFromResponse(row);
+    final TrackListItem provisional = TrackListItem(
+      track: current.track,
+      artwork: current.artwork,
+      availability: response.rowAvailability,
+      downloadProgress: null,
+      playbackState: current.playbackState,
+      duration: current.duration,
+      availableActions: current.availableActions,
+      userState: current.userState,
+    );
+    return TrackListItemResponse(
+      itemId: row.itemId,
+      position: row.position,
+      track: row.track,
+      userState: row.userState,
+      availability: provisional.availability,
+      playbackState: row.playbackState,
+      availableActions: servedActionsFor(provisional, permissions),
+      assetId: row.assetId,
+      measuredDurationMs: row.measuredDurationMs,
+    );
+  }
+
+  /// Declara qué playlist debe sondearse mientras tenga filas vivas. La llama
+  /// `PlaylistScreen` al abrir y con `null` al salir. No pide nada por sí sola:
+  /// si el detalle ya cargado tiene filas vivas, arma el primer tick.
+  void setPollingTarget(String? playlistId) {
+    if (playlistId != null && _pollingPaused) {
+      // Una pantalla pidiendo sondeo prueba que hay algo en primer plano.
+      _pollingPaused = false;
+    }
+    if (_polledPlaylistId == playlistId) {
+      return;
+    }
+    _polledPlaylistId = playlistId;
+    _consecutivePollErrors = 0;
+    _pollRampUpIndex = 0;
+    // Invalida el tick que esperaba para la playlist que se deja de mirar.
+    _pollGeneration++;
+    if (playlistId != null) {
+      _scheduleNextPollIfNeeded(playlistId);
+    }
+  }
+
+  /// Objetivo vigente: quien se va sólo puede borrarlo si todavía es el dueño.
+  String? get polledPlaylistId => _polledPlaylistId;
+
+  void pausePolling() {
+    _pollingPaused = true;
+    _pollGeneration++;
+  }
+
+  /// Al volver a primer plano el dato visible es viejo: se pide de inmediato y
+  /// el propio GET decide si hace falta otro tick.
+  void resumePolling() {
+    if (!_pollingPaused) {
+      return;
+    }
+    _pollingPaused = false;
+    final String? playlistId = _polledPlaylistId;
+    if (playlistId != null) {
+      unawaited(_fetchDetail(playlistId, onlyWhenIdle: true));
+    }
+  }
+
+  bool _hasLiveRows(String playlistId) {
+    final PlaylistDetail? detail = state.details[playlistId]?.detail;
+    return detail != null &&
+        hasLiveAcquisitionRows(<TrackListItem>[
+          for (final PlaylistEntry entry in detail.items)
+            trackListItemFromResponse(entry.row),
+        ]);
+  }
+
+  /// Sin filas vivas no hay temporizador; y nunca más de un tick vivo, porque
+  /// [_schedulePollTick] invalida el anterior.
+  void _scheduleNextPollIfNeeded(String playlistId) {
+    if (_polledPlaylistId != playlistId ||
+        _pollingPaused ||
+        !_hasLiveRows(playlistId)) {
+      return;
+    }
+    final Duration delay = pollRampUpDelay(_pollRampUpIndex);
+    _pollRampUpIndex++;
+    _schedulePollTick(playlistId, delay);
+  }
+
+  /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un
+  /// error de lectura no resucita un sondeo ya parado), con espaciado creciente.
+  void _scheduleNextPollAfterError(String playlistId) {
+    if (_polledPlaylistId != playlistId ||
+        _pollingPaused ||
+        !_hasLiveRows(playlistId)) {
+      return;
+    }
+    _consecutivePollErrors++;
+    _schedulePollTick(playlistId, pollBackoffDelay(_consecutivePollErrors));
+  }
+
+  void _schedulePollTick(String playlistId, Duration delay) {
+    _pollGeneration++;
+    final int tickGeneration = _pollGeneration;
+    ref.read(albumPollSchedulerProvider)(
+      delay,
+      () => _onPollTick(playlistId, tickGeneration),
+    );
+  }
+
+  void _onPollTick(String playlistId, int tickGeneration) {
+    if (!ref.mounted ||
+        tickGeneration != _pollGeneration ||
+        _polledPlaylistId != playlistId ||
+        _pollingPaused) {
+      return;
+    }
+    // `onlyWhenIdle`: el sondeo sólo observa, nunca pisa una escritura
+    // optimista pendiente.
+    unawaited(_fetchDetail(playlistId, onlyWhenIdle: true));
+  }
+
   /// [onlyWhenIdle] (la recuperación) descarta la respuesta si hay escrituras
   /// en cola: aplicarla pisaría sus cambios optimistas.
   Future<_DetailFetch> _fetchDetail(
@@ -273,6 +484,8 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         return _DetailFetch.discarded;
       }
       if (state.details[playlistId]?.detail != null) {
+        // Un GET de sondeo descartado no puede dejar morir la cadena de ticks.
+        _scheduleNextPollIfNeeded(playlistId);
         return _DetailFetch.discarded;
       }
       // Sin detalle la pantalla sigue cargando: hay que volver a pedirlo.
@@ -288,6 +501,8 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           ),
         );
         _replaceSummary(value.summary);
+        _consecutivePollErrors = 0;
+        _scheduleNextPollIfNeeded(playlistId);
         return _DetailFetch.applied;
       case PlaylistsFailure(:final code):
         _setDetail(
@@ -295,6 +510,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           (PlaylistDetailState current) =>
               current.copyWith(isLoading: false, error: code),
         );
+        _scheduleNextPollAfterError(playlistId);
         return _DetailFetch.failed;
     }
   }

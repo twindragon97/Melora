@@ -431,6 +431,60 @@ void realAlbumPollScheduler(Duration delay, void Function() onElapsed) {
 final Provider<AlbumPollScheduler> albumPollSchedulerProvider =
     Provider<AlbumPollScheduler>((Ref ref) => realAlbumPollScheduler);
 
+/// Espejo en el cliente de `SERVED_ACTIONS`
+/// (`interfaces/http/track_row.py` en el servidor): las únicas acciones
+/// que una escritura optimista puede prometer hoy, porque son las únicas
+/// con un `POST` real detrás (`routes/downloads.py`). `trackActionsFor`
+/// conoce el vocabulario completo del prototipo M0 -- `retryDownload`,
+/// `reprioritise`, `like`, `play`, `addToPlaylist`... -- porque el
+/// catálogo simulado (`catalog_controller.dart`, D-100) todavía necesita
+/// ese vocabulario entero y no se toca aquí. Pero tras un resultado real
+/// del servidor, ofrecer cualquier acción fuera de este conjunto sería un
+/// botón que parece activo y no hace lo que promete -- el mismo defecto
+/// que el servidor ya evita no anunciando `try_again` ni
+/// `reprioritize_own`. Si el servidor empieza a servir más (M14, bulk...),
+/// esta lista crece con él.
+const Set<TrackAction> _servedTrackActions = <TrackAction>{
+  TrackAction.download,
+  TrackAction.cancelDownload,
+};
+
+/// Recorta lo que devuelve [trackActionsFor] a [_servedTrackActions]: esa
+/// función ya decide qué acciones *significan* algo para la fila según su
+/// disponibilidad y permisos, pero no distingue una escritura real de una
+/// simulada. Ese tercer filtro -- "¿existe de verdad el endpoint?" -- es
+/// exactamente lo que `available_actions()` del servidor aplica con
+/// `served_actions`, y toda escritura optimista (el álbum aquí, las filas de
+/// playlist en `PlaylistsController`) tiene que aplicarlo también para no
+/// mentir mientras el sondeo no ha vuelto a confirmar nada.
+List<TrackAction> servedActionsFor(
+  TrackListItem item,
+  Set<Permission> permissions,
+) {
+  return trackActionsFor(
+    item,
+    permissions,
+  ).where(_servedTrackActions.contains).toList(growable: false);
+}
+
+/// Siguiente espaciado del camino feliz del sondeo: el escalón
+/// [rampUpIndex] de [kAlbumPollRampUp], o [kAlbumPollInterval] en cuanto la
+/// rampa se agota. Lo comparten el álbum y la playlist abierta.
+Duration pollRampUpDelay(int rampUpIndex) {
+  return rampUpIndex < kAlbumPollRampUp.length
+      ? kAlbumPollRampUp[rampUpIndex]
+      : kAlbumPollInterval;
+}
+
+/// Espaciado tras [consecutiveErrors] errores seguidos (regla de higiene 6):
+/// dobla en cada fallo hasta [kAlbumPollMaxBackoff], en vez de insistir cada
+/// [kAlbumPollInterval] contra un servidor que ya está respondiendo mal.
+Duration pollBackoffDelay(int consecutiveErrors) {
+  final int exponent = consecutiveErrors.clamp(1, 10);
+  final Duration delay = kAlbumPollInterval * (1 << (exponent - 1));
+  return delay > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : delay;
+}
+
 class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// Álbum que la pantalla visible quiere ver sondeado (ADR-0009 §1), o
   /// `null` si ninguna pantalla lo ha pedido. Lo fija
@@ -815,9 +869,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// Cada llamada avanza el escalón -- este método solo lo invoca
   /// [_scheduleNextAlbumPollIfNeeded], una vez por tick programado.
   Duration _nextAlbumPollDelay() {
-    final Duration delay = _albumPollRampUpIndex < kAlbumPollRampUp.length
-        ? kAlbumPollRampUp[_albumPollRampUpIndex]
-        : kAlbumPollInterval;
+    final Duration delay = pollRampUpDelay(_albumPollRampUpIndex);
     _albumPollRampUpIndex++;
     return delay;
   }
@@ -846,9 +898,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// cada [kAlbumPollInterval] contra un servidor que ya está respondiendo
   /// mal.
   Duration _albumPollBackoffDelay() {
-    final int exponent = _consecutiveAlbumPollErrors.clamp(1, 10);
-    final Duration delay = kAlbumPollInterval * (1 << (exponent - 1));
-    return delay > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : delay;
+    return pollBackoffDelay(_consecutiveAlbumPollErrors);
   }
 
   void _scheduleAlbumPollTick(String albumId, Duration delay) {
@@ -885,42 +935,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       return;
     }
     unawaited(loadAlbum(albumId));
-  }
-
-  /// Espejo en el cliente de `SERVED_ACTIONS`
-  /// (`interfaces/http/track_row.py` en el servidor): las únicas acciones
-  /// que esta escritura optimista puede prometer hoy, porque son las únicas
-  /// con un `POST` real detrás (`routes/downloads.py`). `trackActionsFor`
-  /// conoce el vocabulario completo del prototipo M0 -- `retryDownload`,
-  /// `reprioritise`, `like`, `play`, `addToPlaylist`... -- porque el
-  /// catálogo simulado (`catalog_controller.dart`, D-100) todavía necesita
-  /// ese vocabulario entero y no se toca aquí. Pero tras un resultado real
-  /// del servidor, ofrecer cualquier acción fuera de este conjunto sería un
-  /// botón que parece activo y no hace lo que promete -- el mismo defecto
-  /// que el servidor ya evita no anunciando `try_again` ni
-  /// `reprioritize_own`. Si el servidor empieza a servir más (M14, bulk...),
-  /// esta lista crece con él.
-  static const Set<TrackAction> _servedTrackActions = <TrackAction>{
-    TrackAction.download,
-    TrackAction.cancelDownload,
-  };
-
-  /// Recorta lo que devuelve [trackActionsFor] a [_servedTrackActions]: esa
-  /// función ya decide qué acciones *significan* algo para la fila según su
-  /// disponibilidad y permisos, pero no distingue una escritura real de una
-  /// simulada. Ese tercer filtro -- "¿existe de verdad el endpoint?" -- es
-  /// exactamente lo que `available_actions()` del servidor aplica con
-  /// `served_actions`, y esta escritura optimista tiene que aplicarlo
-  /// también para no mentir mientras el sondeo no ha vuelto a confirmar
-  /// nada.
-  List<TrackAction> _servedActionsFor(
-    TrackListItem item,
-    Set<Permission> permissions,
-  ) {
-    return trackActionsFor(
-      item,
-      permissions,
-    ).where(_servedTrackActions.contains).toList(growable: false);
   }
 
   /// Pinta en la fila de [trackId] el estado que acaba de devolver
@@ -993,7 +1007,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       userState: current.userState,
     );
     final TrackListItem updated = provisional.copyWith(
-      availableActions: _servedActionsFor(provisional, permissions),
+      availableActions: servedActionsFor(provisional, permissions),
     );
 
     final List<TrackListItem> items = List<TrackListItem>.of(list.items);
@@ -1062,7 +1076,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       userState: current.userState,
     );
     final TrackListItem updated = provisional.copyWith(
-      availableActions: _servedActionsFor(provisional, permissions),
+      availableActions: servedActionsFor(provisional, permissions),
     );
 
     final List<TrackListItem> items = List<TrackListItem>.of(list.items);
