@@ -28,7 +28,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -108,21 +108,22 @@ class AddItemBody(BaseModel):
     model_config = {"extra": "forbid"}
 
     track_id: UUID
-    allow_duplicate: bool = False
+    allow_duplicate: bool = Field(default=False, strict=True)
 
 
 class MoveItemBody(BaseModel):
     model_config = {"extra": "forbid"}
 
-    to_index: int
+    to_index: int = Field(strict=True)
 
 
 def revision_response(
     status_code: int, outcome: WriteOutcome, request_id: str | None, content: dict[str, object]
 ) -> JSONResponse:
     """Respuesta de escritura de ítems: cuerpo con `revision` y `ETag`."""
-    if outcome.status is not WriteStatus.OK or outcome.revision is None:
+    if outcome.status is not WriteStatus.OK:
         return write_failure_response(outcome.status, request_id)
+    assert outcome.revision is not None, "el store devolvió OK sin revisión"
     return JSONResponse(
         status_code=status_code,
         content={**content, "revision": outcome.revision},
@@ -197,6 +198,16 @@ def _invalid_text_response(request_id: str | None, field: str) -> JSONResponse:
     )
 
 
+def _empty_update_response(request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Solicitud no válida",
+        code="validation_error",
+        detail="Indica al menos un campo: name o description.",
+        request_id=request_id,
+    )
+
+
 def _if_match_required_response(request_id: str | None) -> JSONResponse:
     return problem_response(
         status_code=428,
@@ -223,8 +234,9 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
 def _outcome_summary_response(
     status_code: int, outcome: WriteOutcome, request_id: str | None
 ) -> JSONResponse:
-    if outcome.status is not WriteStatus.OK or outcome.playlist is None:
+    if outcome.status is not WriteStatus.OK:
         return write_failure_response(outcome.status, request_id)
+    assert outcome.playlist is not None, "el store devolvió OK sin playlist"
     return JSONResponse(
         status_code=status_code,
         content=playlist_summary_body(outcome.playlist),
@@ -347,6 +359,10 @@ def build_playlists_router(
 ) -> APIRouter:
     router = APIRouter()
 
+    def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        return None if allowed else _rate_limited_response(request_id, retry_after_s)
+
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
     async def get_playlists(
         request: Request, session: AuthenticatedSession = Depends(require_session)
@@ -410,9 +426,8 @@ def build_playlists_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
-        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
-        if not allowed:
-            return _rate_limited_response(request_id, retry_after_s)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
         name = clean_name(body.name)
         if name.problem is not None or name.value is None:
             return _invalid_text_response(request_id, "name")
@@ -454,12 +469,13 @@ def build_playlists_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
-        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
-        if not allowed:
-            return _rate_limited_response(request_id, retry_after_s)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
         expected_revision = parse_if_match(if_match)
         if expected_revision is None:
             return _if_match_required_response(request_id)
+        if not body.model_fields_set:
+            return _empty_update_response(request_id)
         changes = clean_changes(body.model_fields_set, body.name, body.description)
         if isinstance(changes, str):
             return _invalid_text_response(request_id, changes)
@@ -485,9 +501,8 @@ def build_playlists_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> Response:
         request_id = request_id_of(request)
-        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
-        if not allowed:
-            return _rate_limited_response(request_id, retry_after_s)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
         try:
             async with engine.begin() as connection:
                 outcome = await delete_playlist(connection, session.user_id, playlist_id)
@@ -497,10 +512,6 @@ def build_playlists_router(
         if outcome.status is not WriteStatus.OK:
             return write_failure_response(outcome.status, request_id)
         return Response(status_code=204)
-
-    def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
-        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
-        return None if allowed else _rate_limited_response(request_id, retry_after_s)
 
     @router.post(
         _PATH + "/{playlist_id}/items",
@@ -538,8 +549,9 @@ def build_playlists_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        if outcome.item_id is None:
+        if outcome.status is not WriteStatus.OK:
             return write_failure_response(outcome.status, request_id)
+        assert outcome.item_id is not None, "el store devolvió OK sin ítem"
         return revision_response(
             201, outcome, request_id, {"item_id": str(outcome.item_id), "position": outcome.position}
         )
@@ -575,8 +587,9 @@ def build_playlists_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        if outcome.status is not WriteStatus.OK or outcome.revision is None:
+        if outcome.status is not WriteStatus.OK:
             return write_failure_response(outcome.status, request_id)
+        assert outcome.revision is not None, "el store devolvió OK sin revisión"
         return Response(status_code=204, headers={"ETag": f'"{outcome.revision}"'})
 
     @router.post(

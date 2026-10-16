@@ -538,3 +538,31 @@ async def test_la_ingesta_de_escuchas_sigue_rechazando_la_pista_de_album_sin_aud
     resultado = respuesta.json()["results"][0]
     assert resultado["status"] == "rejected"
     assert resultado["reason"] == "unknown_track"
+
+
+async def test_patch_vacio_da_422_con_detalle_propio_y_no_escribe(world: World) -> None:
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        playlist = await _create(client, h)
+        response = await client.patch(
+            f"{_PATH}/{playlist['id']}", json={}, headers={**h, **_etag(playlist["revision"])}
+        )
+        assert response.status_code == 422
+        assert "al menos un campo" in response.json()["detail"]
+
+
+async def test_valores_convertidos_de_allow_duplicate_y_to_index_dan_422(world: World) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        playlist = await _create(client, h)
+        added = await _add(client, h, playlist["id"], track, revision=playlist["revision"])
+        for bad in ("yes", 1, "true"):
+            response = await _add(client, h, playlist["id"], track, allow_duplicate=bad)
+            assert response.status_code == 422, bad
+        move = await client.post(
+            f"{_PATH}/{playlist['id']}/items/{added.json()['item_id']}/move",
+            json={"to_index": "0"},
+            headers={**h, **_etag(added.json()["revision"])},
+        )
+        assert move.status_code == 422

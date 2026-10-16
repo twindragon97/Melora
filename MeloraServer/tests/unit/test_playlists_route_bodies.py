@@ -181,3 +181,50 @@ def test_revision_response_turns_a_failed_outcome_into_its_error() -> None:
     )
     assert response.status_code == 409
     assert "etag" not in response.headers
+
+
+@pytest.mark.parametrize("value", ["yes", "true", 1, 0, "1", None])
+def test_allow_duplicate_only_accepts_a_real_boolean(value) -> None:
+    from pydantic import ValidationError
+
+    from melora.interfaces.http.routes.playlists import AddItemBody
+
+    with pytest.raises(ValidationError):
+        AddItemBody.model_validate({"track_id": str(UUID(int=1)), "allow_duplicate": value})
+    assert AddItemBody.model_validate(
+        {"track_id": str(UUID(int=1)), "allow_duplicate": True}
+    ).allow_duplicate is True
+
+
+@pytest.mark.parametrize("value", ["3", 3.0, 3.5, True, None])
+def test_to_index_only_accepts_a_real_integer(value) -> None:
+    from pydantic import ValidationError
+
+    from melora.interfaces.http.routes.playlists import MoveItemBody
+
+    with pytest.raises(ValidationError):
+        MoveItemBody.model_validate({"to_index": value})
+    assert MoveItemBody.model_validate({"to_index": 3}).to_index == 3
+
+
+def test_empty_patch_has_its_own_detail_not_the_name_one() -> None:
+    from melora.interfaces.http.routes.playlists import _empty_update_response
+
+    response = _empty_update_response("req-1")
+    detail = json.loads(response.body)["detail"]
+    assert response.status_code == 422
+    assert "al menos un campo" in detail and "name no es válido" not in detail
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: revision_response(200, WriteOutcome(WriteStatus.OK), "r", {}),
+        lambda: __import__(
+            "melora.interfaces.http.routes.playlists", fromlist=["x"]
+        )._outcome_summary_response(200, WriteOutcome(WriteStatus.OK), "r"),
+    ],
+)
+def test_an_ok_outcome_missing_its_field_is_an_explicit_assertion_not_a_keyerror(build) -> None:
+    with pytest.raises(AssertionError):
+        build()

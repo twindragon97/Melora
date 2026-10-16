@@ -73,6 +73,11 @@ _LIST = text(
     "ORDER BY p.updated_at DESC, p.id DESC"
 )
 
+_LIST_BY_IDS = text(
+    f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
+    "WHERE p.id = ANY(:ids) AND p.user_id = :user_id AND p.deleted_at IS NULL"
+)
+
 _GET = text(
     f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
     "WHERE p.id = :playlist_id AND p.user_id = :user_id AND p.deleted_at IS NULL"
@@ -251,6 +256,18 @@ async def create_playlist(
 async def list_playlists(connection: AsyncConnection, user_id: uuid.UUID) -> list[PlaylistSummary]:
     """Playlists vivas del usuario, la más recientemente cambiada primero."""
     rows = (await connection.execute(_LIST, {"user_id": user_id})).all()
+    return [_summary_from_row(row) for row in rows]
+
+
+async def list_playlists_by_ids(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_ids: list[uuid.UUID]
+) -> list[PlaylistSummary]:
+    """Resumen de las playlists vivas del usuario entre `playlist_ids`; el resto no sale."""
+    if not playlist_ids:
+        return []
+    rows = (
+        await connection.execute(_LIST_BY_IDS, {"ids": playlist_ids, "user_id": user_id})
+    ).all()
     return [_summary_from_row(row) for row in rows]
 
 

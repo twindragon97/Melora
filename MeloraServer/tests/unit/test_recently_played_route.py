@@ -82,7 +82,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def fake_artists(connection, ids):  # type: ignore[no-untyped-def]
         return {artist_id: {"id": str(artist_id), "name": "Ar"} for artist_id in ids}
 
-    async def fake_playlists(connection, user_id):  # type: ignore[no-untyped-def]
+    async def fake_playlists(connection, user_id, playlist_ids):  # type: ignore[no-untyped-def]
         now = datetime(2026, 1, 1, tzinfo=UTC)
         return [
             PlaylistSummary(
@@ -95,13 +95,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
                 revision=1,
             )
             for playlist_id, name in state.playlists.items()
+            if playlist_id in playlist_ids
         ]
 
     monkeypatch.setattr(module, "list_history", fake_list)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(module, "load_album_bodies", fake_albums)
     monkeypatch.setattr(module, "load_artist_bodies", fake_artists)
-    monkeypatch.setattr(module, "list_playlists", fake_playlists)
+    monkeypatch.setattr(module, "list_playlists_by_ids", fake_playlists)
     return state
 
 

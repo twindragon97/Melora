@@ -36,7 +36,7 @@ from melora.interfaces.http.local_track_metadata import load_local_track_metadat
 from melora.interfaces.http.routes.catalog import album_summary_body, artist_summary_body
 from melora.interfaces.http.routes.playlists import playlist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
-from melora.library.playlist_store import list_playlists
+from melora.library.playlist_store import list_playlists_by_ids
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.history_store import HistoryListen, list_history, window_start
 
@@ -142,14 +142,14 @@ def build_recently_played_router(
                     connection, [key[1] for key, _ in keys if key[0] == "artist"]
                 )
                 # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
-                playlists = (
-                    {
-                        summary.id: playlist_summary_body(summary)
-                        for summary in await list_playlists(connection, session.user_id)
-                    }
-                    if any(key[0] == "playlist" for key, _ in keys)
-                    else {}
-                )
+                playlists = {
+                    summary.id: playlist_summary_body(summary)
+                    for summary in await list_playlists_by_ids(
+                        connection,
+                        session.user_id,
+                        [key[1] for key, _ in keys if key[0] == "playlist"],
+                    )
+                }
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("recently-played: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
