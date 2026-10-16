@@ -117,7 +117,7 @@ Owner approval
 | **M5b** | **Bases de seguridad**: auditoría, tombstones, Security Reconciliation Journal, seudonimización | Técnico | M5 |
 | **M6** | Catálogo: artista, álbum, pista | Slice | M5 |
 | **M7** | Búsqueda | Slice | M6 |
-| **M8** | Biblioteca privada | Slice | M6 |
+| **M8** | Biblioteca privada: base de la biblioteca e historial de escucha (D-163) | Slice | M6, M17, M18 |
 | **M9** | Playlists | Slice | M8 |
 | **M10** | Likes, álbumes guardados, follows | Slice | M8 |
 | **M11** | Matching | Técnico | M6 |

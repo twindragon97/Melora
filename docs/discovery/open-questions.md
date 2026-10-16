@@ -3502,3 +3502,55 @@ canciones). Así no se pueden crear duplicados audio/videoclip en el catálogo
 compartido. Medido antes de decidir: sin sesión, YouTube Music no da la
 contraparte audio↔videoclip; los videoclips sólo llegan por las páginas de
 álbum, que pasan a usar su lista de audio. Diseño en ADR-0021.
+
+### D-163 · M8 es la base de la biblioteca más el historial de escucha (2026-10-16, decidida)
+
+**Decisión del owner** (P1 de `docs/discovery/m8-library-discovery.md`). Con las
+playlists en M9 y likes, álbumes guardados y follows en M10, **M8 entrega la base
+de la biblioteca** (datos reales en vez del atrezo, contadores, `user_state`
+real, modelos del cliente) **y el historial de escucha** (registro de lo que se
+reproduce, History y «Recently played» de Home). M8 pasa a depender también de
+M17/M18 (la reproducción es quien produce las escuchas). El historial vive en el
+módulo Playback & History (ADR-0003), no en Library.
+
+### D-164 · Pedir una descarga no mete la pista en la biblioteca (2026-10-16, confirmada)
+
+**Confirmación del owner** de ADR-0005 §16.3: descargar trae el audio al servidor
+para todos; «mi biblioteca» es lo que el usuario guarda. Lo pedido se ve en
+Descargas.
+
+### D-165 · «Catalogue» se mantiene hasta M10 (2026-10-16, decidida; ajusta D-141)
+
+**Decisión del owner.** Sigue siendo la única forma de ver qué hay en el servidor
+sin saber qué escribir; se retira cuando la biblioteca tenga guardados (M10).
+
+### D-166 · En M8, Liked songs, Albums, Artists y Playlists salen vacías de verdad (2026-10-16, decidida)
+
+**Decisión del owner.** Visibles, con contador 0 y el estado vacío del diseño. No
+se mezclan datos de atrezo con datos reales.
+
+### D-167 · Una escucha cuenta con el criterio de Last.fm (2026-10-16, decidida)
+
+**Decisión del owner**, tras investigar (`docs/discovery/listening-history-research.md`):
+Spotify no publica el umbral de su historial. Cuenta como escuchada una pista de
+**más de 30 s** reproducida **la mitad o 4 minutos**, lo que ocurra antes (criterio
+oficial de Last.fm). El mismo criterio sirve después para scrobbling (M22) y
+recomendaciones (M23). Es decisión propia de Melora, no el estándar de Spotify.
+
+### D-168 · El historial se guarda entero y se muestran los últimos 30 días (2026-10-16, decidida)
+
+**Decisión del owner.** El servidor no purga escuchas; History muestra los últimos
+**30 días**, agrupados por día, como el texto «Last 30 days» del prototipo.
+(Spotify: 50 en escritorio según su ayuda oficial; ~90 días en móvil según prensa.)
+
+### D-169 · El historial no se puede borrar (2026-10-16, decidida)
+
+**Decisión del owner**, como Spotify (ni entradas sueltas ni entero). La privacidad
+se cubre con la sesión privada (D-170).
+
+### D-170 · Sesión privada, como Spotify (2026-10-16, decidida)
+
+**Decisión del owner.** Un interruptor de sesión privada: lo que suena mientras
+está activa **no entra en el historial** ni cuenta para recomendaciones, y se
+apaga sola a las **6 horas**. No está en el prototipo: su sitio en la interfaz se
+decide en la especificación y se enseña al owner como desviación.
