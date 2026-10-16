@@ -3,7 +3,7 @@
 /// historial por pista es [HistoryEntry].
 library;
 
-enum RecentContextKind { album, artist }
+enum RecentContextKind { album, artist, playlist }
 
 class RecentContext {
   const RecentContext({

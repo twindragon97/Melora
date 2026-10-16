@@ -6,7 +6,7 @@
 /// origen y, si lo hay, su identificador público.
 library;
 
-enum PlaybackContextKind { album, artist, search, genre, other }
+enum PlaybackContextKind { album, artist, search, genre, playlist, other }
 
 class PlaybackContext {
   const PlaybackContext(this.kind, [this.id]);
@@ -25,6 +25,10 @@ class PlaybackContext {
   const PlaybackContext.genre(String slug)
     : kind = PlaybackContextKind.genre,
       id = slug;
+
+  /// [id] es el UUID de la playlist del usuario (M9, `m9-playlists.md` §2.3).
+  const PlaybackContext.playlist(String this.id)
+    : kind = PlaybackContextKind.playlist;
 
   /// Páginas externas, Catalogue, cola manual sin origen y todo lo que no
   /// pasa un contexto.

@@ -57,6 +57,17 @@ RecentContext _parseItem(Object? raw) {
         title: _requireString(artist, 'name'),
         lastPlayedAt: playedAt,
       );
+    case 'playlist':
+      final Object? playlist = raw['playlist'];
+      if (playlist is! Map<String, dynamic>) {
+        throw const FormatException('RecentlyPlayed: falta playlist');
+      }
+      return RecentContext(
+        kind: RecentContextKind.playlist,
+        id: _requireString(playlist, 'id'),
+        title: _requireString(playlist, 'name'),
+        lastPlayedAt: playedAt,
+      );
     default:
       throw FormatException('RecentlyPlayed: kind desconocido "$kind"');
   }
