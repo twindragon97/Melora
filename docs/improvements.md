@@ -901,6 +901,12 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
     descarta el primero.
 12. El microtask de refresco de Recently played en Home móvil usa `ref` sin
     comprobar `mounted` (ventana estrecha si Home se destruye en ese frame).
+13. «Playing from» al reproducir desde una página de **álbum externo** o de
+    **género** apunta a `/catalog/album/<browseId|género>`, que no existe
+    (antes del arreglo de `7c1edd5` apuntaba al atrezo, igual de mal). Debería
+    ir a la página externa o a ninguna.
+14. Una pista sin artista principal (o una fila externa) ofrece «Go to artist»
+    con id vacío; no debería ofrecerlo.
 
 ## Dudosos, que el owner decida si son mejoras
 

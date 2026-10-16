@@ -15,7 +15,7 @@ recientes. Hay sesión privada para escuchar sin dejar rastro.
 |---|---|
 | servidor (unitarias y arquitectura) | 1680 verdes |
 | integración del servidor | 825 verdes sobre el código final del servidor |
-| cliente | 1264 verdes |
+| cliente | 1273 verdes |
 | tu base | migración `0023_listen` aplicada; la tabla del historial existe y está vacía |
 | api viva | una escucha que no cuenta responde `not_counted` sin guardar nada; una hora sin zona, 422; History y Recently played, 200 vacíos |
 | builds | Windows abierta; APK instalado limpio en el emulador, en la pantalla de inicio |
@@ -46,7 +46,8 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 | 3 | Adelanta una canción hasta el final con la barra | no aparece (no se escuchó) |
 | 4 | Escucha en un dispositivo y mira el otro | sale también en el otro (es tu historial, en el servidor) |
 | 5 | Toca una canción de History | suena |
-| 6 | Toca un álbum o artista de Recently played | abre su página |
+| 6 | En **Home**, estante «Recently played», toca un álbum o un artista | abre su página del catálogo (no la de «This artist could not be found») |
+| 6b | Con una canción sonando, **Go to artist** del panel derecho (escritorio) o del menú de la canción | abre la página real del artista |
 | 7 | **Privacy → Private session**, actívala y escucha una canción entera | no aparece en History; ves un **candado** en tu avatar |
 | 8 | Con la sesión privada activa en un dispositivo, escucha en **el otro** | en el otro **sí** cuenta (la sesión privada es de cada dispositivo, D-173) |
 | 9 | Cierra y vuelve a abrir la app | la sesión privada está **apagada** (D-172); sin candado |
@@ -83,6 +84,11 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 - Sin carátulas todavía (iniciales).
 - La página de un artista del catálogo todavía no lista sus canciones
   (anterior a M8).
+- La pestaña **Albums** de la biblioteca es la de álbumes **guardados** (llega en
+  M10): sale vacía; «Recent» y «A–Z» sólo ordenan esa lista. Lo que escuchaste
+  está en «Recently played» de Home.
+- «Playing from» desde una página de álbum externo o de género no lleva a
+  ningún sitio útil (anterior a M8, anotado).
 
 ## 7. Cómo lanzarlo
 
