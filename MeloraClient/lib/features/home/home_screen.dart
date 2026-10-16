@@ -26,13 +26,10 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
-import '../../domain/artist.dart';
 import '../../domain/lastfm.dart';
-import '../../domain/library.dart';
 import '../../domain/mix.dart';
 import '../../domain/playlist.dart';
-import '../../domain/track.dart';
+import '../../domain/recent_context.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
@@ -41,6 +38,7 @@ import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/recently_played_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/album_card.dart';
@@ -142,12 +140,11 @@ class _HomeContent extends ConsumerWidget {
           message: AppStrings.homeLastFmWarmingUp,
           showConnect: false,
         ),
-      _RecentlyPlayed(history: library.history),
+      const _RecentlyPlayed(),
       if (mixes.isNotEmpty)
         _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
       if (recommendations.isNotEmpty)
         _QuickPicks(trackIds: recommendations.take(4).toList()),
-      if (personalized) _BecauseYouPlayed(history: library.history),
       _YourPlaylists(playlists: library.playlists),
     ];
 
@@ -324,41 +321,51 @@ class _RailSection extends StatelessWidget {
   }
 }
 
-/// "Recently played" (M:L139-155): un álbum por cada pista escuchada hace
-/// poco, sin repetir.
-class _RecentlyPlayed extends ConsumerWidget {
-  const _RecentlyPlayed({required this.history});
-
-  final List<HistoryEntry> history;
+/// "Recently played" (M:L139-155): los álbumes y artistas escuchados hace
+/// poco, desde `GET /me/recently-played`. Sin nada que mostrar no se pinta.
+/// Se pide de nuevo cada vez que Home se monta.
+class _RecentlyPlayed extends ConsumerStatefulWidget {
+  const _RecentlyPlayed();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
+  ConsumerState<_RecentlyPlayed> createState() => _RecentlyPlayedState();
+}
+
+class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(
+      () => ref.read(recentlyPlayedControllerProvider.notifier).refresh(),
     );
-    final List<Album> albums = <Album>[];
-    for (final HistoryEntry entry in history) {
-      final String? albumId = catalog.trackById(entry.trackId)?.albumId;
-      final Album? album = albumId == null ? null : catalog.albumById(albumId);
-      if (album != null && !albums.contains(album)) {
-        albums.add(album);
-      }
-    }
-    if (albums.isEmpty) {
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<RecentContext> items = ref
+        .watch(recentlyPlayedControllerProvider)
+        .items;
+    if (items.isEmpty) {
       return const SizedBox.shrink();
     }
 
     return _RailSection(
       header: const SectionHeader(title: AppStrings.homeRecentlyPlayed),
       children: <Widget>[
-        for (final Album album in albums)
+        for (final RecentContext item in items)
           AlbumCard(
-            title: album.title,
-            subtitle: album.artistName,
-            artwork: catalog.artworkOf(album.artworkId),
+            title: item.title,
+            subtitle: item.kind == RecentContextKind.artist
+                ? AppStrings.detailKindArtist
+                : item.artistName ?? '',
+            circle: item.kind == RecentContextKind.artist,
             size: 132,
             initialsFontSize: 30,
-            onTap: () => context.go(Routes.album(album.id)),
+            onTap: () => context.go(
+              item.kind == RecentContextKind.artist
+                  ? Routes.artist(item.id)
+                  : Routes.album(item.id),
+            ),
           ),
       ],
     );
@@ -433,85 +440,6 @@ class _QuickPicks extends ConsumerWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-/// "Because you played…" (M:L181-201): álbumes de artistas parecidos al que
-/// más suena, con el aro rosa y la insignia "New". Solo aparece con la
-/// personalización lista.
-class _BecauseYouPlayed extends ConsumerWidget {
-  const _BecauseYouPlayed({required this.history});
-
-  final List<HistoryEntry> history;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
-    if (history.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    // El id del álbum puede no estar en el catálogo (un artista similar del
-    // mock que apunta a algo que no existe), así que se resuelve el objeto y
-    // se descarta si falta, en vez de forzarlo con `!` dentro del `build`.
-    Album? firstAlbumOf(String artistId) {
-      final List<String> albumIds =
-          catalog.artistById(artistId)?.albumIds ?? const <String>[];
-      return albumIds.isEmpty ? null : catalog.albumById(albumIds.first);
-    }
-
-    final Track? seed = catalog.trackById(history.first.trackId);
-    final Artist? artist = seed == null
-        ? null
-        : catalog.artistById(seed.artistId);
-    if (artist == null) {
-      return const SizedBox.shrink();
-    }
-    final List<Album> albums = <Album>[
-      for (final String similarId in artist.similarArtistIds)
-        ?firstAlbumOf(similarId),
-    ].take(3).toList();
-    if (albums.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return _RailSection(
-      header: Row(
-        children: <Widget>[
-          Flexible(
-            child: Text(
-              AppStrings.homeBecauseYouPlayed(artist.name),
-              style: AppTypography.sectionTitle,
-            ),
-          ),
-          const SizedBox(width: 9),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              gradient: AppGradients.newBadge,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(
-              AppStrings.homeNewBadge.toUpperCase(),
-              style: AppTypography.badge.copyWith(fontSize: 9.5),
-            ),
-          ),
-        ],
-      ),
-      children: <Widget>[
-        for (final Album album in albums)
-          AlbumCard(
-            title: album.title,
-            subtitle: album.artistName,
-            artwork: catalog.artworkOf(album.artworkId),
-            size: 126,
-            initialsFontSize: 28,
-            ring: true,
-            onTap: () => context.go(Routes.album(album.id)),
-          ),
-      ],
     );
   }
 }

@@ -22,6 +22,7 @@ class AlbumCard extends StatelessWidget {
     this.initialsFontSize,
     this.ring = false,
     this.compactText = false,
+    this.circle = false,
     this.onTap,
     super.key,
   });
@@ -45,6 +46,9 @@ class AlbumCard extends StatelessWidget {
   /// biblioteca usan 13 / 11,5 px en vez de 13,5 / 12.
   final bool compactText;
 
+  /// Portada redonda: los artistas de "Recently played".
+  final bool circle;
+
   final VoidCallback? onTap;
 
   @override
@@ -54,7 +58,8 @@ class AlbumCard extends StatelessWidget {
         final double side = size ?? constraints.maxWidth;
         return DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            shape: circle ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: circle ? null : BorderRadius.circular(16),
             boxShadow: <BoxShadow>[
               if (ring)
                 const BoxShadow(color: Color(0x59FF2D87), spreadRadius: 1),
@@ -73,6 +78,7 @@ class AlbumCard extends StatelessWidget {
             fallbackText: title,
             size: side,
             radius: BorderRadius.circular(16),
+            circle: circle,
             initialsFontSize: initialsFontSize ?? (side * 0.227).clamp(20, 32),
           ),
         );

@@ -20,12 +20,12 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
-import '../../domain/artwork.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/library.dart';
 import '../../domain/mix.dart';
+import '../../domain/album.dart';
 import '../../domain/playlist.dart';
+import '../../domain/recent_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
@@ -35,6 +35,7 @@ import '../../state/lastfm_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
+import '../../state/recently_played_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
@@ -113,7 +114,6 @@ class _HomeContent extends ConsumerWidget {
     final List<String> recommendations = ref.watch(recommendationsProvider);
     final LibraryState library = ref.watch(libraryControllerProvider);
     final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
-    final List<Album> recentAlbums = _recentAlbums(ref, library.history);
 
     return DesktopPage(
       children: <Widget>[
@@ -140,25 +140,9 @@ class _HomeContent extends ConsumerWidget {
         // igual en móvil y en escritorio.
         if (recommendations.isNotEmpty)
           _QuickPicks(trackIds: recommendations.take(5).toList()),
-        _RecentlyPlayed(albums: recentAlbums.take(6).toList(), columns: 6),
+        const _RecentlyPlayed(columns: 6),
       ],
     );
-  }
-
-  /// Un álbum por cada pista escuchada hace poco, sin repetir.
-  static List<Album> _recentAlbums(WidgetRef ref, List<HistoryEntry> history) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
-    final List<Album> albums = <Album>[];
-    for (final HistoryEntry entry in history) {
-      final String? albumId = catalog.trackById(entry.trackId)?.albumId;
-      final Album? album = albumId == null ? null : catalog.albumById(albumId);
-      if (album != null && !albums.contains(album)) {
-        albums.add(album);
-      }
-    }
-    return albums;
   }
 }
 
@@ -560,21 +544,37 @@ class _QuickPicks extends ConsumerWidget {
   }
 }
 
-/// "Recently played" (D:L205-220): portadas cuadradas en rejilla.
-class _RecentlyPlayed extends ConsumerWidget {
-  const _RecentlyPlayed({required this.albums, required this.columns});
+/// "Recently played" (D:L205-220): portadas cuadradas en rejilla, los
+/// artistas en círculo. Vienen de `GET /me/recently-played`; sin nada que
+/// mostrar no se pinta. Se pide de nuevo cada vez que Home se monta.
+class _RecentlyPlayed extends ConsumerStatefulWidget {
+  const _RecentlyPlayed({required this.columns});
 
-  final List<Album> albums;
   final int columns;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (albums.isEmpty) {
+  ConsumerState<_RecentlyPlayed> createState() => _RecentlyPlayedState();
+}
+
+class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(
+      () => ref.read(recentlyPlayedControllerProvider.notifier).refresh(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<RecentContext> items = ref
+        .watch(recentlyPlayedControllerProvider)
+        .items
+        .take(widget.columns)
+        .toList();
+    if (items.isEmpty) {
       return const SizedBox.shrink();
     }
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -583,13 +583,20 @@ class _RecentlyPlayed extends ConsumerWidget {
         const SizedBox(height: 12),
         DesktopGrid(
           minTileWidth: 120,
-          maxColumns: columns,
+          maxColumns: widget.columns,
           children: <Widget>[
-            for (final Album album in albums)
-              _AlbumTile(
-                album: album,
-                artwork: catalog.artworkOf(album.artworkId),
-                onTap: () => context.go(Routes.album(album.id)),
+            for (final RecentContext item in items)
+              _RecentTile(
+                title: item.title,
+                subtitle: item.kind == RecentContextKind.artist
+                    ? AppStrings.detailKindArtist
+                    : item.artistName ?? '',
+                isArtist: item.kind == RecentContextKind.artist,
+                onTap: () => context.go(
+                  item.kind == RecentContextKind.artist
+                      ? Routes.artist(item.id)
+                      : Routes.album(item.id),
+                ),
               ),
           ],
         ),
@@ -598,15 +605,17 @@ class _RecentlyPlayed extends ConsumerWidget {
   }
 }
 
-class _AlbumTile extends StatelessWidget {
-  const _AlbumTile({
-    required this.album,
-    required this.artwork,
+class _RecentTile extends StatelessWidget {
+  const _RecentTile({
+    required this.title,
+    required this.subtitle,
+    required this.isArtist,
     required this.onTap,
   });
 
-  final Album album;
-  final Artwork? artwork;
+  final String title;
+  final String subtitle;
+  final bool isArtist;
   final VoidCallback onTap;
 
   @override
@@ -619,8 +628,9 @@ class _AlbumTile extends StatelessWidget {
           LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) =>
                 DecoratedBox(
-                  decoration: const BoxDecoration(
-                    boxShadow: <BoxShadow>[
+                  decoration: BoxDecoration(
+                    shape: isArtist ? BoxShape.circle : BoxShape.rectangle,
+                    boxShadow: const <BoxShadow>[
                       BoxShadow(
                         color: Color(0xE6000000),
                         blurRadius: 30,
@@ -632,10 +642,10 @@ class _AlbumTile extends StatelessWidget {
                   child: Opacity(
                     opacity: hovered ? 0.88 : 1,
                     child: ArtworkImage(
-                      artwork: artwork,
-                      fallbackText: album.title,
+                      fallbackText: title,
                       size: constraints.maxWidth,
                       radius: BorderRadius.circular(13),
+                      circle: isArtist,
                       initialsFontSize: 28,
                     ),
                   ),
@@ -643,14 +653,14 @@ class _AlbumTile extends StatelessWidget {
           ),
           const SizedBox(height: 9),
           Text(
-            album.title,
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.cardTitle.copyWith(fontSize: 13),
           ),
           const SizedBox(height: 2),
           Text(
-            album.artistName,
+            subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.caption.copyWith(fontSize: 11.5),

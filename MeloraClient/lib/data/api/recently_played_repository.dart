@@ -1,0 +1,132 @@
+/// Repositorio de `GET /api/v1/me/recently-played` (M8 C10,
+/// `m8-library.md` §2.4.2). Mismo patrón que `history_repository.dart`.
+library;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../domain/recent_context.dart';
+import 'auth_repository.dart' show sessionDioProvider;
+import 'catalog_result.dart' show CatalogErrorCode;
+
+/// Parsea `{"items": [...]}`. Lanza [FormatException] si el cuerpo o una
+/// entrada no encajan: un estante con huecos silenciosos sería engañoso.
+List<RecentContext> parseRecentlyPlayed(Map<String, dynamic> body) {
+  final Object? rawItems = body['items'];
+  if (rawItems is! List<dynamic>) {
+    throw const FormatException('RecentlyPlayed: falta items o no es lista');
+  }
+  return <RecentContext>[for (final Object? raw in rawItems) _parseItem(raw)];
+}
+
+RecentContext _parseItem(Object? raw) {
+  if (raw is! Map<String, dynamic>) {
+    throw const FormatException('RecentlyPlayed: entrada que no es objeto');
+  }
+  final Object? kind = raw['kind'];
+  final Object? lastPlayedAt = raw['last_played_at'];
+  if (kind is! String || lastPlayedAt is! String) {
+    throw const FormatException('RecentlyPlayed: entrada incompleta');
+  }
+  final DateTime playedAt = DateTime.parse(lastPlayedAt).toUtc();
+  switch (kind) {
+    case 'album':
+      final Object? album = raw['album'];
+      if (album is! Map<String, dynamic>) {
+        throw const FormatException('RecentlyPlayed: falta album');
+      }
+      final Object? artist = album['artist'];
+      final Object? artistName = artist is Map<String, dynamic>
+          ? artist['name']
+          : null;
+      return RecentContext(
+        kind: RecentContextKind.album,
+        id: _requireString(album, 'id'),
+        title: _requireString(album, 'title'),
+        artistName: artistName is String ? artistName : null,
+        lastPlayedAt: playedAt,
+      );
+    case 'artist':
+      final Object? artist = raw['artist'];
+      if (artist is! Map<String, dynamic>) {
+        throw const FormatException('RecentlyPlayed: falta artist');
+      }
+      return RecentContext(
+        kind: RecentContextKind.artist,
+        id: _requireString(artist, 'id'),
+        title: _requireString(artist, 'name'),
+        lastPlayedAt: playedAt,
+      );
+    default:
+      throw FormatException('RecentlyPlayed: kind desconocido "$kind"');
+  }
+}
+
+String _requireString(Map<String, dynamic> json, String key) {
+  final Object? value = json[key];
+  if (value is! String) {
+    throw FormatException('RecentlyPlayed: falta $key');
+  }
+  return value;
+}
+
+sealed class RecentlyPlayedResult {
+  const RecentlyPlayedResult();
+}
+
+class RecentlyPlayedSuccess extends RecentlyPlayedResult {
+  const RecentlyPlayedSuccess(this.items);
+
+  final List<RecentContext> items;
+}
+
+class RecentlyPlayedFailure extends RecentlyPlayedResult {
+  const RecentlyPlayedFailure(this.code);
+
+  final CatalogErrorCode code;
+}
+
+abstract class RecentlyPlayedRepository {
+  Future<RecentlyPlayedResult> fetch({required String baseUrl});
+}
+
+class DioRecentlyPlayedRepository implements RecentlyPlayedRepository {
+  const DioRecentlyPlayedRepository(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<RecentlyPlayedResult> fetch({required String baseUrl}) async {
+    final String trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '$trimmed/api/v1/me/recently-played',
+        queryParameters: const <String, dynamic>{'limit': 10},
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const RecentlyPlayedFailure(CatalogErrorCode.invalidResponse);
+      }
+      return RecentlyPlayedSuccess(parseRecentlyPlayed(body));
+    } on DioException catch (exception) {
+      return RecentlyPlayedFailure(_translate(exception));
+    } on FormatException {
+      return const RecentlyPlayedFailure(CatalogErrorCode.invalidResponse);
+    }
+  }
+
+  CatalogErrorCode _translate(DioException exception) {
+    final Object? body = exception.response?.data;
+    if (body is Map<String, dynamic> && body['code'] == 'unavailable') {
+      return CatalogErrorCode.unavailable;
+    }
+    return CatalogErrorCode.network;
+  }
+}
+
+final Provider<RecentlyPlayedRepository> recentlyPlayedRepositoryProvider =
+    Provider<RecentlyPlayedRepository>((Ref ref) {
+      return DioRecentlyPlayedRepository(ref.watch(sessionDioProvider));
+    });
