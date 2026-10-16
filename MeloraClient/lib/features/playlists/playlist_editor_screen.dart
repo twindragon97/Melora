@@ -118,7 +118,12 @@ class _PlaylistCreateScreenState extends ConsumerState<PlaylistCreateScreen> {
     if (result is! PlaylistsSuccess<PlaylistSummary>) {
       ref
           .read(toastControllerProvider.notifier)
-          .show(AppStrings.playlistCreateFailed);
+          .show(
+            result is PlaylistsFailure<PlaylistSummary> &&
+                    result.code == PlaylistsErrorCode.limitReached
+                ? AppStrings.playlistLimitReached
+                : AppStrings.playlistCreateFailed,
+          );
       return;
     }
     ref.read(toastControllerProvider.notifier).show(AppStrings.playlistCreated);

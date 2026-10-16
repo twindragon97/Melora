@@ -1362,11 +1362,14 @@ Future<void> _addToPlaylist(
       allowDuplicate: true,
     );
   }
-  toast.show(
-    result is PlaylistsSuccess<PlaylistItemAdded>
-        ? AppStrings.addedToPlaylist(playlist.name)
-        : AppStrings.addToPlaylistFailed,
-  );
+  toast.show(switch (result) {
+    PlaylistsSuccess<PlaylistItemAdded>() => AppStrings.addedToPlaylist(
+      playlist.name,
+    ),
+    PlaylistsFailure(code: PlaylistsErrorCode.limitReached) =>
+      AppStrings.playlistLimitReached,
+    PlaylistsFailure() => AppStrings.addToPlaylistFailed,
+  });
 }
 
 /// «Already added»: `true` sólo si el usuario elige «Add anyway».

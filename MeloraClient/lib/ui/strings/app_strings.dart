@@ -617,6 +617,8 @@ abstract final class AppStrings {
       'Descriptions can be up to $playlistDescriptionMaxLength characters';
   static const String playlistCreateFailed =
       "Couldn't create the playlist. Try again";
+  static const String playlistLimitReached =
+      "You've reached the playlist limit";
   static const String playlistSaveFailed =
       "Couldn't save the playlist. Try again";
   static const String playlistActionFailed =

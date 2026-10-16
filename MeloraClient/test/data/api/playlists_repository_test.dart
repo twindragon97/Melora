@@ -41,6 +41,23 @@ class _FixedAdapter implements HttpClientAdapter {
   }
 }
 
+class _ThrowingAdapter implements HttpClientAdapter {
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    throw DioException.connectionError(
+      requestOptions: options,
+      reason: 'sin conexión',
+    );
+  }
+}
+
 const String _base = 'http://melora.test';
 const String _root = '$_base/api/v1/me/playlists';
 const String _id = '123e4567-e89b-42d3-a456-426614174000';
@@ -280,7 +297,104 @@ void main() {
       PlaylistsErrorCode.unknownTrack,
     );
     expect(await addFailure(422, null), PlaylistsErrorCode.validation);
-    expect(await addFailure(500, null), PlaylistsErrorCode.network);
+  });
+
+  test(
+    '403, 409 limit_reached, 413 y 500 no se confunden con la red',
+    () async {
+      expect(
+        await addFailure(409, _error('playlist.limit_reached')),
+        PlaylistsErrorCode.limitReached,
+      );
+      expect(
+        await addFailure(403, _error('auth.forbidden')),
+        PlaylistsErrorCode.unexpected,
+      );
+      expect(await addFailure(413, null), PlaylistsErrorCode.unexpected);
+      expect(await addFailure(500, null), PlaylistsErrorCode.unexpected);
+      expect(await addFailure(429, null), PlaylistsErrorCode.unavailable);
+    },
+  );
+
+  test('sin respuesta del servidor es network', () async {
+    final Dio dio = Dio();
+    dio.httpClientAdapter = _ThrowingAdapter();
+
+    final result = await DioPlaylistsRepository(
+      dio,
+    ).addItem(baseUrl: _base, playlistId: _id, trackId: 'track-1');
+
+    expect(
+      (result as PlaylistsFailure<PlaylistItemAdded>).code,
+      PlaylistsErrorCode.network,
+    );
+  });
+
+  test('un id con ../x?y#z viaja codificado en cada ruta', () async {
+    const String hostile = '../x?y#z';
+    const String encoded = '..%2Fx%3Fy%23z';
+
+    Future<String> pathOf(
+      Future<Object?> Function(DioPlaylistsRepository repository) call,
+    ) async {
+      final r = _repo(200, <String, dynamic>{
+        'playlist': _summary(),
+        'items': <Object?>[],
+        'item_id': _item,
+        'position': 0,
+        'revision': 1,
+      });
+      await call(r.repository);
+      final Uri uri = r.adapter.lastRequest!.uri;
+      expect(uri.hasQuery, isFalse);
+      expect(uri.hasFragment, isFalse);
+      return uri.toString();
+    }
+
+    expect(
+      await pathOf((r) => r.get(baseUrl: _base, playlistId: hostile)),
+      '$_root/$encoded',
+    );
+    expect(
+      await pathOf(
+        (r) => r.update(
+          baseUrl: _base,
+          playlistId: hostile,
+          ifMatchRevision: 1,
+          name: 'x',
+        ),
+      ),
+      '$_root/$encoded',
+    );
+    expect(
+      await pathOf((r) => r.delete(baseUrl: _base, playlistId: hostile)),
+      '$_root/$encoded',
+    );
+    expect(
+      await pathOf(
+        (r) => r.addItem(baseUrl: _base, playlistId: hostile, trackId: 't'),
+      ),
+      '$_root/$encoded/items',
+    );
+    expect(
+      await pathOf(
+        (r) =>
+            r.removeItem(baseUrl: _base, playlistId: hostile, itemId: hostile),
+      ),
+      '$_root/$encoded/items/$encoded',
+    );
+    expect(
+      await pathOf(
+        (r) => r.moveItem(
+          baseUrl: _base,
+          playlistId: hostile,
+          itemId: hostile,
+          toIndex: 0,
+          ifMatchRevision: 1,
+        ),
+      ),
+      '$_root/$encoded/items/$encoded/move',
+    );
   });
 
   test('también entiende el code en la raíz (problem+json)', () async {

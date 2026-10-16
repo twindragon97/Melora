@@ -102,9 +102,18 @@ enum PlaylistsErrorCode {
   /// Cualquier otro 422 (nombre, descripción, `to_index` fuera de rango).
   validation,
 
+  /// 409 `playlist.limit_reached`: tope de playlists o de pistas por playlist.
+  limitReached,
+
   /// 429 o 503.
   unavailable,
+
+  /// Sin respuesta del servidor: sin conexión, timeout o corte.
   network,
+
+  /// El servidor respondió con algo que el cliente no distingue (403 sin
+  /// permiso, 413, 5xx…): reintentar no ayuda, y culpar a la red engaña.
+  unexpected,
   invalidResponse,
 }
 
@@ -212,7 +221,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
     required String playlistId,
   }) {
     return _send<PlaylistDetail>(
-      () => _dio.get<dynamic>('${_root(baseUrl)}/$playlistId'),
+      () => _dio.get<dynamic>(_playlistPath(baseUrl, playlistId)),
       (Map<String, dynamic> body) {
         final Object? rawItems = body['items'];
         if (rawItems is! List<dynamic>) {
@@ -263,7 +272,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
   }) {
     return _send<PlaylistSummary>(
       () => _dio.patch<dynamic>(
-        '${_root(baseUrl)}/$playlistId',
+        _playlistPath(baseUrl, playlistId),
         data: <String, Object?>{
           'name': ?name,
           if (description != null) 'description': description.value,
@@ -280,7 +289,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
     required String playlistId,
   }) {
     return _sendWithoutBody(
-      () => _dio.delete<dynamic>('${_root(baseUrl)}/$playlistId'),
+      () => _dio.delete<dynamic>(_playlistPath(baseUrl, playlistId)),
     );
   }
 
@@ -294,7 +303,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
   }) {
     return _send<PlaylistItemAdded>(
       () => _dio.post<dynamic>(
-        '${_root(baseUrl)}/$playlistId/items',
+        '${_playlistPath(baseUrl, playlistId)}/items',
         data: <String, Object?>{
           'track_id': trackId,
           'allow_duplicate': allowDuplicate,
@@ -317,7 +326,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
   }) {
     return _sendWithoutBody(
       () => _dio.delete<dynamic>(
-        '${_root(baseUrl)}/$playlistId/items/$itemId',
+        _itemPath(baseUrl, playlistId, itemId),
         options: ifMatchRevision == null ? null : _ifMatch(ifMatchRevision),
       ),
     );
@@ -333,11 +342,22 @@ class DioPlaylistsRepository implements PlaylistsRepository {
   }) {
     return _sendWithoutBody(
       () => _dio.post<dynamic>(
-        '${_root(baseUrl)}/$playlistId/items/$itemId/move',
+        '${_itemPath(baseUrl, playlistId, itemId)}/move',
         data: <String, Object?>{'to_index': toIndex},
         options: _ifMatch(ifMatchRevision),
       ),
     );
+  }
+
+  /// Los ids vienen de datos ajenos al cliente; sin codificar, un `../`, `?` o
+  /// `#` reescribiría la ruta. Se codifica cada segmento.
+  String _playlistPath(String baseUrl, String playlistId) {
+    return '${_root(baseUrl)}/${Uri.encodeComponent(playlistId)}';
+  }
+
+  String _itemPath(String baseUrl, String playlistId, String itemId) {
+    return '${_playlistPath(baseUrl, playlistId)}/items/'
+        '${Uri.encodeComponent(itemId)}';
   }
 
   String _root(String baseUrl) {
@@ -423,6 +443,8 @@ class DioPlaylistsRepository implements PlaylistsRepository {
         return PlaylistsErrorCode.ifMatchRequired;
       case 'playlist.unknown_track':
         return PlaylistsErrorCode.unknownTrack;
+      case 'playlist.limit_reached':
+        return PlaylistsErrorCode.limitReached;
     }
     switch (response.statusCode) {
       case 404:
@@ -435,7 +457,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
       case 503:
         return PlaylistsErrorCode.unavailable;
     }
-    return PlaylistsErrorCode.network;
+    return PlaylistsErrorCode.unexpected;
   }
 
   /// El contrato escribe `{"error": {"code": …}}`; el resto de la API usa
