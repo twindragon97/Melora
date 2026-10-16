@@ -146,7 +146,9 @@ GoRouter buildMobileRouter() {
       ),
       GoRoute(
         path: Routes.playlistNew,
-        builder: (_, _) => const PlaylistCreateScreen(),
+        builder: (_, GoRouterState state) => PlaylistCreateScreen(
+          initialTrackId: state.uri.queryParameters['add'],
+        ),
       ),
       GoRoute(
         path: Routes.playlistEditPattern,

@@ -66,6 +66,10 @@ abstract final class Routes {
 
   static const String playlistNew = '/playlist/new';
 
+  /// Crear una playlist con esta pista dentro (`initial_track_id`).
+  static String playlistNewWithTrack(String trackId) =>
+      '/playlist/new?add=${Uri.encodeQueryComponent(trackId)}';
+
   static const String playlistEditPattern = '/playlist/:id/edit';
   static String playlistEdit(String id) => '/playlist/$id/edit';
 

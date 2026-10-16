@@ -196,7 +196,9 @@ GoRouter buildDesktopRouter() {
           ),
           _instantRoute(
             Routes.playlistNew,
-            (_) => const PlaylistCreateScreen(),
+            (GoRouterState state) => PlaylistCreateScreen(
+              initialTrackId: state.uri.queryParameters['add'],
+            ),
           ),
           _instantRoute(
             Routes.playlistEditPattern,

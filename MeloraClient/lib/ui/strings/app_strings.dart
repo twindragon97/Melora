@@ -593,9 +593,26 @@ abstract final class AppStrings {
   // 15-16. Create / Edit playlist.
   // ---------------------------------------------------------------------
 
+  // Límites de `playlist.name` y `playlist.description` (m9-playlists §2.1).
+  static const int playlistNameMaxLength = 100;
+  static const int playlistDescriptionMaxLength = 300;
   static const String playlistNameLabel = 'Name';
   static const String playlistDescriptionLabel = 'Description';
   static const String playlistNameRequired = 'Give your playlist a name';
+  static const String playlistNameTooLong =
+      'Names can be up to $playlistNameMaxLength characters';
+  static const String playlistDescriptionTooLong =
+      'Descriptions can be up to $playlistDescriptionMaxLength characters';
+  static const String playlistCreateFailed =
+      "Couldn't create the playlist. Try again";
+  static const String playlistSaveFailed =
+      "Couldn't save the playlist. Try again";
+  static const String playlistActionFailed =
+      "That change couldn't be saved. Try again";
+  static const String playlistDeleteFailed =
+      "Couldn't delete the playlist. Try again";
+  static const String playlistChangedElsewhere =
+      'This playlist changed somewhere else. It has been reloaded';
   static const String playlistCreated = 'Playlist created';
   static const String playlistSaved = 'Playlist saved';
   static const String playlistDeleted = 'Playlist deleted';
