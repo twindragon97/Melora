@@ -11,9 +11,9 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../state/playlists_controller.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../state/library_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
@@ -50,9 +50,7 @@ class DesktopSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
-    final List<Playlist> playlists = ref
-        .watch(libraryControllerProvider)
-        .playlists;
+    final List<PlaylistSummary> playlists = ref.watch(playlistsControllerProvider).playlists;
     final int downloads = activeDesktopDownloadsCount(ref);
 
     return Container(
@@ -150,7 +148,7 @@ class DesktopSidebar extends ConsumerWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: <Widget>[
-                  for (final Playlist playlist in playlists)
+                  for (final PlaylistSummary playlist in playlists)
                     _SidebarPlaylist(
                       playlist: playlist,
                       active: location == Routes.playlist(playlist.id),
@@ -254,7 +252,7 @@ class _SidebarEntry extends StatelessWidget {
 class _SidebarPlaylist extends StatelessWidget {
   const _SidebarPlaylist({required this.playlist, required this.active});
 
-  final Playlist playlist;
+  final PlaylistSummary playlist;
   final bool active;
 
   @override
@@ -297,7 +295,7 @@ class _SidebarPlaylist extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     AppStrings.playlistTrackCountLabel(
-                      playlist.trackIds.length,
+                      playlist.trackCount,
                     ),
                     style: AppTypography.caption.copyWith(
                       fontSize: 11,

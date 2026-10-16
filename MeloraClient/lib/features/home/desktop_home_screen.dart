@@ -23,7 +23,8 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/mix.dart';
 import '../../domain/album.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
@@ -247,7 +248,7 @@ class _Shortcuts extends ConsumerWidget {
         ),
         onTap: () => context.go(Routes.libraryLiked),
       ),
-      for (final Playlist playlist in library.playlists)
+      for (final PlaylistSummary playlist in ref.watch(playlistsControllerProvider).playlists)
         _ShortcutTile(
           cover: ArtworkImage(
             fallbackText: playlist.name,
@@ -259,7 +260,7 @@ class _Shortcuts extends ConsumerWidget {
           ),
           title: playlist.name,
           subtitle: AppStrings.playlistTrackCountLabel(
-            playlist.trackIds.length,
+            playlist.trackCount,
           ),
           onTap: () => context.go(Routes.playlist(playlist.id)),
         ),

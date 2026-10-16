@@ -17,14 +17,13 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/mix.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/playlists_controller.dart';
 import '../../state/session_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import 'detail_meta.dart';
@@ -37,10 +36,10 @@ class PlaylistScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final Playlist? playlist = ref
-        .watch(libraryControllerProvider)
+    final PlaylistSummary? playlist = ref
+        .watch(playlistsControllerProvider)
         .playlists
-        .where((Playlist p) => p.id == playlistId)
+        .where((PlaylistSummary p) => p.id == playlistId)
         .firstOrNull;
 
     if (playlist == null) {
@@ -50,30 +49,24 @@ class PlaylistScreen extends ConsumerWidget {
       );
     }
 
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
     final String owner =
         ref.watch(sessionControllerProvider).user?.username ?? '';
-    final bool isImported =
-        playlist.origin == PlaylistOrigin.importedFromSpotify;
 
     final TrackList list = buildDetailTrackList(
       ref,
       id: playlist.id,
       kind: TrackListKind.playlist,
       title: playlist.name,
-      trackIds: playlist.trackIds,
+      // Provisional hasta C4: las filas vendrán del detalle del servidor.
+      trackIds: const <String>[],
     );
 
     return DetailScaffold(
       list: list,
-      kicker: isImported
-          ? AppStrings.detailKindImportedPlaylist
-          : AppStrings.detailKindPlaylist,
+      kicker: AppStrings.detailKindPlaylist,
       meta: <String>[
         owner,
-        ...songsAndMinutes(catalog, playlist.trackIds),
+        AppStrings.playlistTrackCountLabel(playlist.trackCount),
       ].where((String part) => part.isNotEmpty).join(' · '),
       coverGradientKey: mock_catalog.coverGradientForList(playlist.id),
       extraButtons: <Widget>[
@@ -82,13 +75,6 @@ class PlaylistScreen extends ConsumerWidget {
           tooltip: AppStrings.playlistEdit,
           onPressed: () => context.push(Routes.playlistEdit(playlist.id)),
         ),
-        if (isImported)
-          const HeroSquareButton(
-            icon: Icons.sync_rounded,
-            tooltip: AppStrings.playlistResync,
-            onPressed: null,
-            disabledReason: AppStrings.playlistResyncDisabledHint,
-          ),
       ],
       emptyMessage: AppStrings.playlistEmpty,
     );
@@ -136,18 +122,8 @@ class MixScreen extends ConsumerWidget {
         ...songsAndMinutes(catalog, mix.trackIds),
       ].join(' · '),
       coverGradientKey: mock_catalog.coverGradientForList(mix.id),
-      extraButtons: <Widget>[
-        HeroSquareButton(
-          icon: Icons.playlist_add_rounded,
-          tooltip: AppStrings.playlistSaveAsPlaylist,
-          onPressed: () {
-            ref.read(libraryControllerProvider.notifier).saveMixAsPlaylist(mix);
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(AppStrings.playlistSavedAsPlaylistConfirmation);
-          },
-        ),
-      ],
+      // «Save as playlist» oculto hasta M23 (guardar mix): no hay forma de
+      // crear una playlist real con los ids de atrezo del mix.
     );
   }
 }

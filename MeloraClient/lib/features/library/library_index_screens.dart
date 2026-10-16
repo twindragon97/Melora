@@ -20,7 +20,8 @@ import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../state/playlists_controller.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
@@ -164,9 +165,7 @@ class LibraryPlaylistsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<Playlist> playlists = ref
-        .watch(libraryControllerProvider)
-        .playlists;
+    final List<PlaylistSummary> playlists = ref.watch(playlistsControllerProvider).playlists;
 
     return _SortedIndex(
       title: AppStrings.libraryPlaylists,
@@ -193,18 +192,18 @@ class LibraryPlaylistsScreen extends ConsumerWidget {
             ),
           ];
         }
-        final List<Playlist> sorted = List<Playlist>.of(playlists)
+        final List<PlaylistSummary> sorted = List<PlaylistSummary>.of(playlists)
           ..sort(
-            (Playlist a, Playlist b) => sort == LibrarySort.alphabetical
+            (PlaylistSummary a, PlaylistSummary b) => sort == LibrarySort.alphabetical
                 ? a.name.compareTo(b.name)
                 : b.updatedAt.compareTo(a.updatedAt),
           );
         return <Widget>[
-          for (final Playlist playlist in sorted)
+          for (final PlaylistSummary playlist in sorted)
             PlaylistCard(
               title: playlist.name,
               subtitle: AppStrings.playlistTrackCountLabel(
-                playlist.trackIds.length,
+                playlist.trackCount,
               ),
               gradientKey: mock_catalog.coverGradientForList(playlist.id),
               variant: PlaylistCardVariant.listItem,

@@ -9,37 +9,29 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/library.dart';
-import '../domain/mix.dart';
-import '../domain/playlist.dart';
-import '../mock/mock_clock.dart';
-import '../mock/mock_users.dart' as mock_users;
 
 /// Estado inmutable de la biblioteca privada.
 class LibraryState {
   const LibraryState({
     required this.likedTrackIds,
-    required this.playlists,
     required this.savedAlbumIds,
     required this.followedArtistIds,
     required this.recentlyAdded,
   });
 
   final Set<String> likedTrackIds;
-  final List<Playlist> playlists;
   final Set<String> savedAlbumIds;
   final Set<String> followedArtistIds;
   final List<RecentlyAddedEntry> recentlyAdded;
 
   LibraryState copyWith({
     Set<String>? likedTrackIds,
-    List<Playlist>? playlists,
     Set<String>? savedAlbumIds,
     Set<String>? followedArtistIds,
     List<RecentlyAddedEntry>? recentlyAdded,
   }) {
     return LibraryState(
       likedTrackIds: likedTrackIds ?? this.likedTrackIds,
-      playlists: playlists ?? this.playlists,
       savedAlbumIds: savedAlbumIds ?? this.savedAlbumIds,
       followedArtistIds: followedArtistIds ?? this.followedArtistIds,
       recentlyAdded: recentlyAdded ?? this.recentlyAdded,
@@ -53,7 +45,6 @@ class LibraryState {
     }
     return other is LibraryState &&
         _setEquals(other.likedTrackIds, likedTrackIds) &&
-        _listEquals(other.playlists, playlists) &&
         _setEquals(other.savedAlbumIds, savedAlbumIds) &&
         _setEquals(other.followedArtistIds, followedArtistIds) &&
         _listEquals(other.recentlyAdded, recentlyAdded);
@@ -62,7 +53,6 @@ class LibraryState {
   @override
   int get hashCode => Object.hash(
     Object.hashAllUnordered(likedTrackIds),
-    Object.hashAll(playlists),
     Object.hashAllUnordered(savedAlbumIds),
     Object.hashAllUnordered(followedArtistIds),
     Object.hashAll(recentlyAdded),
@@ -70,23 +60,16 @@ class LibraryState {
 
   @override
   String toString() =>
-      'LibraryState(playlists: ${playlists.length}, likes: ${likedTrackIds.length})';
+      'LibraryState(likes: ${likedTrackIds.length})';
 }
 
 class LibraryController extends Notifier<LibraryState> {
-  /// Contador para generar ids únicos de playlists nuevas dentro de la
-  /// sesión. No es un dato del mock ni del dominio: es solo un generador
-  /// de identificadores locales al controlador, coherente en cada
-  /// secuencia de llamadas (no depende del reloj real).
-  int _customPlaylistSequence = 0;
-
   @override
   LibraryState build() {
     // Sin semilla (D-166): en M8 ningún usuario tiene likes, playlists,
     // guardados ni seguidos porque esas funciones no existen todavía.
     return const LibraryState(
       likedTrackIds: <String>{},
-      playlists: <Playlist>[],
       savedAlbumIds: <String>{},
       followedArtistIds: <String>{},
       recentlyAdded: <RecentlyAddedEntry>[],
@@ -105,100 +88,6 @@ class LibraryController extends Notifier<LibraryState> {
     state = state.copyWith(likedTrackIds: updated);
   }
 
-  Playlist createPlaylist({required String name, required String description}) {
-    _customPlaylistSequence += 1;
-    final Playlist playlist = Playlist(
-      id: 'playlist-custom-$_customPlaylistSequence',
-      name: name,
-      description: description,
-      // M0 es de un único usuario mock (`joel`): no hay `sessionController`
-      // del que leer un usuario distinto, así que se usa la misma
-      // constante que ya usa todo `mock/mock_library.dart` como dueño de
-      // las playlists.
-      ownerId: mock_users.joel.id,
-      trackIds: const <String>[],
-      createdAt: MockClock.now,
-      updatedAt: MockClock.now,
-      origin: PlaylistOrigin.user,
-    );
-    state = state.copyWith(playlists: <Playlist>[...state.playlists, playlist]);
-    return playlist;
-  }
-
-  void renamePlaylist(String playlistId, String newName) {
-    _updatePlaylist(
-      playlistId,
-      (Playlist playlist) =>
-          playlist.copyWith(name: newName, updatedAt: MockClock.now),
-    );
-  }
-
-  void updateDescription(String playlistId, String description) {
-    _updatePlaylist(
-      playlistId,
-      (Playlist playlist) =>
-          playlist.copyWith(description: description, updatedAt: MockClock.now),
-    );
-  }
-
-  void deletePlaylist(String playlistId) {
-    state = state.copyWith(
-      playlists: state.playlists
-          .where((Playlist playlist) => playlist.id != playlistId)
-          .toList(),
-    );
-  }
-
-  void addTrackToPlaylist(String playlistId, String trackId) {
-    _updatePlaylist(playlistId, (Playlist playlist) {
-      if (playlist.trackIds.contains(trackId)) {
-        // Ya está: añadir no duplica.
-        return playlist;
-      }
-      return playlist.copyWith(
-        trackIds: <String>[...playlist.trackIds, trackId],
-        updatedAt: MockClock.now,
-      );
-    });
-  }
-
-  void removeTrackFromPlaylist(String playlistId, String trackId) {
-    _updatePlaylist(
-      playlistId,
-      (Playlist playlist) => playlist.copyWith(
-        trackIds: playlist.trackIds
-            .where((String id) => id != trackId)
-            .toList(),
-        updatedAt: MockClock.now,
-      ),
-    );
-  }
-
-  void reorderPlaylistTracks(String playlistId, int oldIndex, int newIndex) {
-    _updatePlaylist(playlistId, (Playlist playlist) {
-      if (oldIndex < 0 || oldIndex >= playlist.trackIds.length) {
-        return playlist;
-      }
-      final List<String> trackIds = List<String>.of(playlist.trackIds);
-      final String trackId = trackIds.removeAt(oldIndex);
-      final int clampedNewIndex = newIndex.clamp(0, trackIds.length);
-      trackIds.insert(clampedNewIndex, trackId);
-      return playlist.copyWith(trackIds: trackIds, updatedAt: MockClock.now);
-    });
-  }
-
-  void _updatePlaylist(
-    String playlistId,
-    Playlist Function(Playlist playlist) update,
-  ) {
-    state = state.copyWith(
-      playlists: <Playlist>[
-        for (final Playlist playlist in state.playlists)
-          if (playlist.id == playlistId) update(playlist) else playlist,
-      ],
-    );
-  }
-
   void toggleSavedAlbum(String albumId) {
     final Set<String> updated = Set<String>.of(state.savedAlbumIds);
     if (!updated.remove(albumId)) {
@@ -215,38 +104,9 @@ class LibraryController extends Notifier<LibraryState> {
     state = state.copyWith(followedArtistIds: updated);
   }
 
-  /// Guarda [mix] como una playlist propia y editable (`D-13`): un mix
-  /// generado por el sistema es siempre de solo lectura, así que esto crea
-  /// una copia normal en `PlaylistOrigin.user`, no una referencia al mix.
-  Playlist saveMixAsPlaylist(Mix mix) {
-    _customPlaylistSequence += 1;
-    final Playlist playlist = Playlist(
-      id: 'playlist-from-mix-$_customPlaylistSequence',
-      name: mix.name,
-      description: mix.description,
-      ownerId: mock_users.joel.id,
-      trackIds: List<String>.of(mix.trackIds),
-      createdAt: MockClock.now,
-      updatedAt: MockClock.now,
-      origin: PlaylistOrigin.user,
-    );
-    state = state.copyWith(playlists: <Playlist>[...state.playlists, playlist]);
-    return playlist;
-  }
-
-  Playlist? playlistById(String id) {
-    for (final Playlist playlist in state.playlists) {
-      if (playlist.id == id) {
-        return playlist;
-      }
-    }
-    return null;
-  }
-
   // Contadores DEL USUARIO para "Your library" (`D-03`): nunca los de la
   // instancia, que solo aparecen en Administración.
   int get likedTrackCount => state.likedTrackIds.length;
-  int get playlistCount => state.playlists.length;
   int get savedAlbumCount => state.savedAlbumIds.length;
   int get followedArtistCount => state.followedArtistIds.length;
 }

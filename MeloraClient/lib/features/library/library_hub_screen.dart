@@ -25,6 +25,7 @@ import '../../domain/artist.dart';
 import '../../domain/library.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
+import '../../state/playlists_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
@@ -132,7 +133,7 @@ class _HubContent extends ConsumerWidget {
           icon: Icons.queue_music_rounded,
           gradientKey: 'puppets',
           label: AppStrings.libraryPlaylists,
-          sub: AppStrings.libraryPlaylistCount(count(library.playlistCount)),
+          sub: AppStrings.libraryPlaylistCount(count(ref.watch(playlistsControllerProvider).playlists.length)),
           route: Routes.libraryPlaylists,
         ),
         _LibraryRow(

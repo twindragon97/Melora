@@ -1,0 +1,586 @@
+/// Controlador de las playlists del usuario, respaldado por el servidor
+/// (M9 C3, `m9-playlists.md` §2.2.3 y §2.4). Sustituye a las playlists de
+/// atrezo de `library_controller.dart`.
+///
+/// - **Recarga al abrir** (D-182): [PlaylistsController.reload] y
+///   [PlaylistsController.openDetail] piden al servidor cada vez.
+/// - **Optimista con vuelta atrás**: quitar, mover, editar y borrar cambian el
+///   estado al momento; si el servidor falla se restaura lo anterior y se
+///   recarga lo que el servidor tenga.
+/// - **Adopta la revisión de cada respuesta de escritura**: sin eso, arrastrar
+///   y luego guardar mandaría un `If-Match` viejo y daría un conflicto falso.
+/// - **409 de revisión**: se marca [PlaylistsState.changedElsewhere] para que
+///   la pantalla avise, y se recarga; nunca se reintenta solo.
+/// - **409 `track_already_present`** no se trata aquí: se devuelve al
+///   llamador, que decide si repite con `allowDuplicate`.
+/// - Sin sesión no hay estado: se vacía al cerrarla y las respuestas en vuelo
+///   de la sesión anterior no entran (generación, como `history_controller`).
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/playlists_repository.dart';
+import '../domain/session.dart';
+import 'session_controller.dart';
+
+/// Detalle cargado de una playlist, con la revisión que se mandará en
+/// `If-Match`.
+class PlaylistDetailState {
+  const PlaylistDetailState({
+    this.detail,
+    this.revision,
+    this.isLoading = false,
+    this.error,
+  });
+
+  final PlaylistDetail? detail;
+
+  /// Última revisión que el servidor anunció para esta playlist.
+  final int? revision;
+  final bool isLoading;
+  final PlaylistsErrorCode? error;
+
+  PlaylistDetailState copyWith({
+    PlaylistDetail? detail,
+    int? revision,
+    bool? isLoading,
+    PlaylistsErrorCode? error,
+    bool clearError = false,
+  }) {
+    return PlaylistDetailState(
+      detail: detail ?? this.detail,
+      revision: revision ?? this.revision,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
+class PlaylistsState {
+  const PlaylistsState({
+    this.playlists = const <PlaylistSummary>[],
+    this.details = const <String, PlaylistDetailState>{},
+    this.isLoading = false,
+    this.hasLoaded = false,
+    this.error,
+    this.changedElsewhere = false,
+  });
+
+  /// Resúmenes en el orden del servidor («recientes»).
+  final List<PlaylistSummary> playlists;
+  final Map<String, PlaylistDetailState> details;
+  final bool isLoading;
+
+  /// Distingue «cargando por primera vez» de «sin playlists».
+  final bool hasLoaded;
+  final PlaylistsErrorCode? error;
+
+  /// `true` tras un 409 de revisión, hasta [PlaylistsController.acknowledgeChange].
+  final bool changedElsewhere;
+
+  PlaylistsState copyWith({
+    List<PlaylistSummary>? playlists,
+    Map<String, PlaylistDetailState>? details,
+    bool? isLoading,
+    bool? hasLoaded,
+    PlaylistsErrorCode? error,
+    bool clearError = false,
+    bool? changedElsewhere,
+  }) {
+    return PlaylistsState(
+      playlists: playlists ?? this.playlists,
+      details: details ?? this.details,
+      isLoading: isLoading ?? this.isLoading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      error: clearError ? null : (error ?? this.error),
+      changedElsewhere: changedElsewhere ?? this.changedElsewhere,
+    );
+  }
+}
+
+class PlaylistsController extends Notifier<PlaylistsState> {
+  /// Sube al cerrar sesión: una respuesta de otro usuario nunca entra.
+  int _generation = 0;
+
+  @override
+  PlaylistsState build() {
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      final bool wasAuthenticated =
+          previous?.phase == ConnectionPhase.authenticated;
+      final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
+      if (wasAuthenticated && !isAuthenticated) {
+        _generation++;
+        state = const PlaylistsState();
+      } else if (!wasAuthenticated && isAuthenticated) {
+        unawaited(reload());
+      }
+    });
+    if (ref.read(sessionControllerProvider).phase ==
+        ConnectionPhase.authenticated) {
+      // No se puede cambiar el estado durante build.
+      Future<void>.microtask(reload);
+    }
+    return const PlaylistsState();
+  }
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+  PlaylistsRepository get _repository => ref.read(playlistsRepositoryProvider);
+
+  /// Resumen de [playlistId] en la lista, o `null`.
+  PlaylistSummary? summaryOf(String playlistId) {
+    for (final PlaylistSummary summary in state.playlists) {
+      if (summary.id == playlistId) {
+        return summary;
+      }
+    }
+    return null;
+  }
+
+  void acknowledgeChange() {
+    state = state.copyWith(changedElsewhere: false);
+  }
+
+  /// Vuelve a pedir la lista. Si falla, lo cargado se queda.
+  Future<void> reload() async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    state = state.copyWith(isLoading: true, clearError: true);
+    final PlaylistsResult<List<PlaylistSummary>> result = await _repository
+        .list(baseUrl: baseUrl);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final value):
+        state = state.copyWith(
+          playlists: value,
+          isLoading: false,
+          hasLoaded: true,
+        );
+      case PlaylistsFailure(:final code):
+        state = state.copyWith(isLoading: false, error: code);
+    }
+  }
+
+  /// Pide el detalle al abrir la playlist (D-182). Un error no borra lo ya
+  /// cargado; un 404 sí lo marca para que la pantalla diga que ya no existe.
+  Future<void> openDetail(String playlistId) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    _setDetail(
+      playlistId,
+      (PlaylistDetailState current) =>
+          current.copyWith(isLoading: true, clearError: true),
+    );
+    final PlaylistsResult<PlaylistDetail> result = await _repository.get(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+    );
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final value, :final revision):
+        _setDetail(
+          playlistId,
+          (PlaylistDetailState current) => PlaylistDetailState(
+            detail: value,
+            revision: revision ?? value.summary.revision,
+          ),
+        );
+        _replaceSummary(value.summary);
+      case PlaylistsFailure(:final code):
+        _setDetail(
+          playlistId,
+          (PlaylistDetailState current) =>
+              current.copyWith(isLoading: false, error: code),
+        );
+    }
+  }
+
+  /// Crea una playlist, con [initialTrackId] dentro si se da («New playlist»
+  /// de la hoja). El resultado vuelve al llamador para navegar o avisar.
+  Future<PlaylistsResult<PlaylistSummary>> create({
+    required String name,
+    String? description,
+    String? initialTrackId,
+  }) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return const PlaylistsFailure<PlaylistSummary>(
+        PlaylistsErrorCode.network,
+      );
+    }
+    final int generation = _generation;
+    final PlaylistsResult<PlaylistSummary> result = await _repository.create(
+      baseUrl: baseUrl,
+      name: name,
+      description: description,
+      initialTrackId: initialTrackId,
+    );
+    if (_isCurrent(generation) && result is PlaylistsSuccess<PlaylistSummary>) {
+      state = state.copyWith(
+        playlists: <PlaylistSummary>[result.value, ...state.playlists],
+      );
+    }
+    return result;
+  }
+
+  /// El «Save» del editor: [name] y [description] (`(value: null)` la borra).
+  /// Devuelve `null` si salió bien, o el código del fallo.
+  Future<PlaylistsErrorCode?> update(
+    String playlistId, {
+    String? name,
+    ({String? value})? description,
+  }) async {
+    final String? baseUrl = _baseUrl;
+    final int? revision = _revisionOf(playlistId);
+    if (baseUrl == null || revision == null) {
+      return PlaylistsErrorCode.network;
+    }
+    final PlaylistsState before = state;
+    _applyOptimistic(playlistId, (PlaylistDetail detail) {
+      final PlaylistSummary summary = detail.summary;
+      return PlaylistDetail(
+        summary: PlaylistSummary(
+          id: summary.id,
+          name: name ?? summary.name,
+          description: description == null
+              ? summary.description
+              : description.value,
+          trackCount: summary.trackCount,
+          createdAt: summary.createdAt,
+          updatedAt: summary.updatedAt,
+          revision: summary.revision,
+        ),
+        totalDurationMs: detail.totalDurationMs,
+        items: detail.items,
+      );
+    });
+    final int generation = _generation;
+    final PlaylistsResult<PlaylistSummary> result = await _repository.update(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+      ifMatchRevision: revision,
+      name: name,
+      description: description,
+    );
+    if (!_isCurrent(generation)) {
+      return null;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final value, :final revision):
+        _replaceSummary(value);
+        _adoptRevision(playlistId, revision ?? value.revision);
+        return null;
+      case PlaylistsFailure(:final code):
+        await _rollBack(before, playlistId, code);
+        return code;
+    }
+  }
+
+  /// Borra la playlist (borrado blando en el servidor). Optimista: sale de la
+  /// lista al momento y vuelve si el servidor falla.
+  Future<PlaylistsErrorCode?> delete(String playlistId) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return PlaylistsErrorCode.network;
+    }
+    final PlaylistsState before = state;
+    state = state.copyWith(
+      playlists: <PlaylistSummary>[
+        for (final PlaylistSummary summary in state.playlists)
+          if (summary.id != playlistId) summary,
+      ],
+    );
+    final int generation = _generation;
+    final PlaylistsResult<void> result = await _repository.delete(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+    );
+    if (!_isCurrent(generation)) {
+      return null;
+    }
+    switch (result) {
+      case PlaylistsSuccess():
+        return null;
+      case PlaylistsFailure(:final code):
+        // Una 404 significa que ya no estaba: el estado optimista es el bueno.
+        if (code == PlaylistsErrorCode.notFound) {
+          return code;
+        }
+        await _rollBack(before, playlistId, code);
+        return code;
+    }
+  }
+
+  /// Añade [trackId] al final. No es optimista: la posición y el `item_id` los
+  /// pone el servidor. Con la pista ya presente devuelve
+  /// [PlaylistsErrorCode.trackAlreadyPresent] sin tocar nada.
+  Future<PlaylistsResult<PlaylistItemAdded>> addItem(
+    String playlistId,
+    String trackId, {
+    bool allowDuplicate = false,
+  }) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return const PlaylistsFailure<PlaylistItemAdded>(
+        PlaylistsErrorCode.network,
+      );
+    }
+    final int generation = _generation;
+    final PlaylistsResult<PlaylistItemAdded> result = await _repository.addItem(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+      trackId: trackId,
+      allowDuplicate: allowDuplicate,
+      ifMatchRevision: _revisionOf(playlistId),
+    );
+    if (!_isCurrent(generation)) {
+      return result;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final revision):
+        _adoptRevision(playlistId, revision);
+        final PlaylistSummary? summary = summaryOf(playlistId);
+        if (summary != null) {
+          _replaceSummary(_withTrackCount(summary, summary.trackCount + 1));
+        }
+        // El detalle cargado ya no refleja el servidor: se recarga si estaba
+        // abierto en alguna pantalla.
+        if (state.details.containsKey(playlistId)) {
+          unawaited(openDetail(playlistId));
+        }
+      case PlaylistsFailure(:final code):
+        if (code == PlaylistsErrorCode.revisionConflict) {
+          await _handleConflict(playlistId);
+        }
+    }
+    return result;
+  }
+
+  /// Quita **ese** ítem (no todas las apariciones de la pista).
+  Future<PlaylistsErrorCode?> removeItem(
+    String playlistId,
+    String itemId,
+  ) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return PlaylistsErrorCode.network;
+    }
+    final PlaylistsState before = state;
+    _applyOptimistic(playlistId, (PlaylistDetail detail) {
+      final List<PlaylistEntry> items = <PlaylistEntry>[
+        for (final PlaylistEntry entry in detail.items)
+          if (entry.itemId != itemId) entry,
+      ];
+      return PlaylistDetail(
+        summary: _withTrackCount(detail.summary, items.length),
+        totalDurationMs: detail.totalDurationMs,
+        items: items,
+      );
+    });
+    final int generation = _generation;
+    final PlaylistsResult<void> result = await _repository.removeItem(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+      itemId: itemId,
+      ifMatchRevision: _revisionOf(playlistId),
+    );
+    if (!_isCurrent(generation)) {
+      return null;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final revision):
+        _adoptRevision(playlistId, revision);
+        return null;
+      case PlaylistsFailure(:final code):
+        await _rollBack(before, playlistId, code);
+        return code;
+    }
+  }
+
+  /// Mueve el ítem a [toIndex] (posición final, 0-based).
+  Future<PlaylistsErrorCode?> moveItem(
+    String playlistId,
+    String itemId,
+    int toIndex,
+  ) async {
+    final String? baseUrl = _baseUrl;
+    final int? revision = _revisionOf(playlistId);
+    if (baseUrl == null || revision == null) {
+      return PlaylistsErrorCode.network;
+    }
+    final PlaylistsState before = state;
+    _applyOptimistic(playlistId, (PlaylistDetail detail) {
+      final List<PlaylistEntry> items = List<PlaylistEntry>.of(detail.items);
+      final int from = items.indexWhere(
+        (PlaylistEntry entry) => entry.itemId == itemId,
+      );
+      if (from < 0) {
+        return detail;
+      }
+      final PlaylistEntry moved = items.removeAt(from);
+      items.insert(toIndex.clamp(0, items.length), moved);
+      return PlaylistDetail(
+        summary: detail.summary,
+        totalDurationMs: detail.totalDurationMs,
+        items: items,
+      );
+    });
+    final int generation = _generation;
+    final PlaylistsResult<void> result = await _repository.moveItem(
+      baseUrl: baseUrl,
+      playlistId: playlistId,
+      itemId: itemId,
+      toIndex: toIndex,
+      ifMatchRevision: revision,
+    );
+    if (!_isCurrent(generation)) {
+      return null;
+    }
+    switch (result) {
+      case PlaylistsSuccess(:final revision):
+        _adoptRevision(playlistId, revision);
+        return null;
+      case PlaylistsFailure(:final code):
+        await _rollBack(before, playlistId, code);
+        return code;
+    }
+  }
+
+  bool _isCurrent(int generation) => ref.mounted && generation == _generation;
+
+  int? _revisionOf(String playlistId) {
+    return state.details[playlistId]?.revision ??
+        summaryOf(playlistId)?.revision;
+  }
+
+  void _setDetail(
+    String playlistId,
+    PlaylistDetailState Function(PlaylistDetailState current) change,
+  ) {
+    final PlaylistDetailState current =
+        state.details[playlistId] ?? const PlaylistDetailState();
+    state = state.copyWith(
+      details: <String, PlaylistDetailState>{
+        ...state.details,
+        playlistId: change(current),
+      },
+    );
+  }
+
+  void _applyOptimistic(
+    String playlistId,
+    PlaylistDetail Function(PlaylistDetail detail) change,
+  ) {
+    final PlaylistDetail? detail = state.details[playlistId]?.detail;
+    if (detail == null) {
+      return;
+    }
+    final PlaylistDetail changed = change(detail);
+    _setDetail(
+      playlistId,
+      (PlaylistDetailState current) => current.copyWith(detail: changed),
+    );
+    _replaceSummary(changed.summary);
+  }
+
+  void _replaceSummary(PlaylistSummary summary) {
+    state = state.copyWith(
+      playlists: <PlaylistSummary>[
+        for (final PlaylistSummary listed in state.playlists)
+          if (listed.id == summary.id) summary else listed,
+      ],
+    );
+  }
+
+  /// Guarda [revision] en el detalle y en el resumen de la lista.
+  void _adoptRevision(String playlistId, int? revision) {
+    if (revision == null) {
+      return;
+    }
+    if (state.details.containsKey(playlistId)) {
+      _setDetail(
+        playlistId,
+        (PlaylistDetailState current) => current.copyWith(revision: revision),
+      );
+    }
+    final PlaylistSummary? summary = summaryOf(playlistId);
+    if (summary != null) {
+      _replaceSummary(_withRevision(summary, revision));
+    }
+  }
+
+  /// Vuelta atrás tras un fallo: restaura lo que había y recarga lo que el
+  /// servidor tenga. Un 409 de revisión además levanta el aviso.
+  Future<void> _rollBack(
+    PlaylistsState before,
+    String playlistId,
+    PlaylistsErrorCode code,
+  ) async {
+    state = state.copyWith(
+      playlists: before.playlists,
+      details: before.details,
+    );
+    if (code == PlaylistsErrorCode.revisionConflict) {
+      await _handleConflict(playlistId);
+      return;
+    }
+    if (code != PlaylistsErrorCode.network) {
+      await Future.wait<void>(<Future<void>>[
+        reload(),
+        if (before.details.containsKey(playlistId)) openDetail(playlistId),
+      ]);
+    }
+  }
+
+  Future<void> _handleConflict(String playlistId) async {
+    state = state.copyWith(changedElsewhere: true);
+    await Future.wait<void>(<Future<void>>[
+      reload(),
+      if (state.details.containsKey(playlistId)) openDetail(playlistId),
+    ]);
+  }
+
+  PlaylistSummary _withTrackCount(PlaylistSummary summary, int trackCount) {
+    return PlaylistSummary(
+      id: summary.id,
+      name: summary.name,
+      description: summary.description,
+      trackCount: trackCount,
+      createdAt: summary.createdAt,
+      updatedAt: summary.updatedAt,
+      revision: summary.revision,
+    );
+  }
+
+  PlaylistSummary _withRevision(PlaylistSummary summary, int revision) {
+    return PlaylistSummary(
+      id: summary.id,
+      name: summary.name,
+      description: summary.description,
+      trackCount: summary.trackCount,
+      createdAt: summary.createdAt,
+      updatedAt: summary.updatedAt,
+      revision: revision,
+    );
+  }
+}
+
+final NotifierProvider<PlaylistsController, PlaylistsState>
+playlistsControllerProvider =
+    NotifierProvider<PlaylistsController, PlaylistsState>(
+      PlaylistsController.new,
+    );

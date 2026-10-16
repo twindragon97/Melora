@@ -37,6 +37,7 @@ import 'import_controller.dart';
 import 'lastfm_controller.dart';
 import 'needs_pick_controller.dart';
 import 'library_controller.dart';
+import 'playlists_controller.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'private_session_controller.dart';
@@ -742,6 +743,7 @@ class SessionController extends Notifier<SessionState>
     ref.read(toastControllerProvider.notifier).dismiss();
     ref
       ..invalidate(libraryControllerProvider)
+      ..invalidate(playlistsControllerProvider)
       ..invalidate(downloadsControllerProvider)
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)

@@ -26,7 +26,8 @@ import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../state/playlists_controller.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
@@ -243,11 +244,11 @@ class _Playlists extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<Playlist> playlists = List<Playlist>.of(
-      ref.watch(libraryControllerProvider).playlists,
+    final List<PlaylistSummary> playlists = List<PlaylistSummary>.of(
+      ref.watch(playlistsControllerProvider).playlists,
     );
     playlists.sort(
-      (Playlist a, Playlist b) => sort == LibrarySort.alphabetical
+      (PlaylistSummary a, PlaylistSummary b) => sort == LibrarySort.alphabetical
           ? a.name.compareTo(b.name)
           : b.updatedAt.compareTo(a.updatedAt),
     );
@@ -282,7 +283,7 @@ class _Playlists extends ConsumerWidget {
             minTileWidth: 168,
             gap: 18,
             children: <Widget>[
-              for (final Playlist playlist in playlists)
+              for (final PlaylistSummary playlist in playlists)
                 _GridTile(
                   cover: (double size) => ArtworkImage(
                     fallbackText: playlist.name,
@@ -293,7 +294,7 @@ class _Playlists extends ConsumerWidget {
                   ),
                   title: playlist.name,
                   subtitle: AppStrings.playlistTrackCountLabel(
-                    playlist.trackIds.length,
+                    playlist.trackCount,
                   ),
                   onTap: () => context.go(Routes.playlist(playlist.id)),
                 ),

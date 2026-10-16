@@ -13,6 +13,8 @@
 /// (`D-82` §15). Ninguna pantalla de detalle vuelve a decidir nada de eso.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,13 +30,14 @@ import '../../data/api/downloads_repository.dart';
 import '../../domain/playback_context.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../domain/artwork.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
+import '../../state/playlists_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
 import '../../state/server_catalog_controller.dart';
@@ -1237,20 +1240,18 @@ void showAddToPlaylistSheet(
   WidgetRef ref,
   String trackId,
 ) {
-  final List<Playlist> playlists = ref
-      .read(libraryControllerProvider)
+  final List<PlaylistSummary> playlists = ref
+      .read(playlistsControllerProvider)
       .playlists;
   showMeloraSheet<void>(
     context: context,
     title: AppStrings.addToPlaylistSheetTitle,
     subtitle: AppStrings.addToPlaylistSheetSubtitle,
     children: <Widget>[
-      for (final Playlist playlist in playlists)
+      for (final PlaylistSummary playlist in playlists)
         SheetRow(
           title: playlist.name,
-          subtitle: AppStrings.addToPlaylistRowSubtitle(
-            playlist.trackIds.length,
-          ),
+          subtitle: AppStrings.addToPlaylistRowSubtitle(playlist.trackCount),
           tag: '+',
           leading: ArtworkImage(
             gradientKey: mock_catalog.coverGradientForList(playlist.id),
@@ -1262,12 +1263,9 @@ void showAddToPlaylistSheet(
           ),
           onTap: () {
             closeMeloraSheet(context);
-            ref
-                .read(libraryControllerProvider.notifier)
-                .addTrackToPlaylist(playlist.id, trackId);
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(AppStrings.addedToPlaylist(playlist.name));
+            // Provisional hasta C6 (diálogo de duplicado): el aviso de éxito
+            // sale sólo si el servidor aceptó.
+            unawaited(_addToPlaylist(ref, playlist, trackId));
           },
         ),
       SheetRow(
@@ -1280,6 +1278,21 @@ void showAddToPlaylistSheet(
       ),
     ],
   );
+}
+
+Future<void> _addToPlaylist(
+  WidgetRef ref,
+  PlaylistSummary playlist,
+  String trackId,
+) async {
+  final PlaylistsResult<PlaylistItemAdded> result = await ref
+      .read(playlistsControllerProvider.notifier)
+      .addItem(playlist.id, trackId);
+  if (result is PlaylistsSuccess<PlaylistItemAdded>) {
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.addedToPlaylist(playlist.name));
+  }
 }
 
 /// Si "Download all" tiene algo que hacer en [list]: alguna pista que no está

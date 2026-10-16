@@ -24,11 +24,12 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
-import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import 'package:melora_client/data/api/playlists_repository.dart';
+import '../support/fake_playlists_repository.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_handshake_repository.dart';
@@ -139,6 +140,13 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // girando para siempre.
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+      playlistsRepositoryProvider.overrideWithValue(
+        FakePlaylistsRepository(
+          seed: <PlaylistSummary>[
+            FakePlaylistsRepository.summary('playlist-custom-1'),
+          ],
+        ),
+      ),
       // M6: las tres rutas de catálogo piden datos al montar. Sin este
       // doble, `/catalog/...` dispararía una petición HTTP real contra
       // `https://melora.test`, que ni existe.
@@ -161,11 +169,6 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
         password: 'irrelevant-password',
         rememberDevice: true,
       );
-  // Sin semilla de biblioteca (D-166): las rutas de playlist necesitan una
-  // que exista; la primera creada recibe el id `playlist-custom-1`.
-  container
-      .read(libraryControllerProvider.notifier)
-      .createPlaylist(name: 'Test', description: '');
   return container;
 }
 

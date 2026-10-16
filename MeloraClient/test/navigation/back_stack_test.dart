@@ -27,6 +27,8 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import 'package:melora_client/data/api/playlists_repository.dart';
+import '../support/fake_playlists_repository.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
@@ -68,6 +70,9 @@ void main() {
         // M4 paso 8: ver la misma nota en `routes_test.dart`.
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+        playlistsRepositoryProvider.overrideWithValue(
+          FakePlaylistsRepository(),
+        ),
       ],
     );
     addTearDown(container.dispose);

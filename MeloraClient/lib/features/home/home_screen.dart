@@ -29,7 +29,8 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/mix.dart';
-import '../../domain/playlist.dart';
+import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
@@ -125,7 +126,6 @@ class _HomeContent extends ConsumerWidget {
             .compareTo(_mixOrder.indexOf(b.strategy)),
       );
     final List<String> recommendations = ref.watch(recommendationsProvider);
-    final LibraryState library = ref.watch(libraryControllerProvider);
     final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
     final List<Widget> sections = <Widget>[
@@ -147,7 +147,7 @@ class _HomeContent extends ConsumerWidget {
         _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
       if (recommendations.isNotEmpty)
         _QuickPicks(trackIds: recommendations.take(4).toList()),
-      _YourPlaylists(playlists: library.playlists),
+      _YourPlaylists(playlists: ref.watch(playlistsControllerProvider).playlists),
     ];
 
     return ListView(
@@ -487,7 +487,7 @@ class _QuickPicks extends ConsumerWidget {
 class _YourPlaylists extends StatelessWidget {
   const _YourPlaylists({required this.playlists});
 
-  final List<Playlist> playlists;
+  final List<PlaylistSummary> playlists;
 
   @override
   Widget build(BuildContext context) {
@@ -497,11 +497,11 @@ class _YourPlaylists extends StatelessWidget {
     return _RailSection(
       header: const SectionHeader(title: AppStrings.homeYourPlaylists),
       children: <Widget>[
-        for (final Playlist playlist in playlists)
+        for (final PlaylistSummary playlist in playlists)
           PlaylistCard(
             title: playlist.name,
             subtitle: AppStrings.playlistTrackCountLabel(
-              playlist.trackIds.length,
+              playlist.trackCount,
             ),
             gradientKey: mock_catalog.coverGradientForList(playlist.id),
             onTap: () => context.go(Routes.playlist(playlist.id)),

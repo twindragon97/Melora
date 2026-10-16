@@ -10,6 +10,8 @@
 /// fuera de v1, así que aquí no hay ningún control para subir una imagen.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,12 +21,9 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/playlist.dart';
-import '../../domain/track.dart';
-import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
+import '../../data/api/playlists_repository.dart';
+import '../../state/playlists_controller.dart';
 import '../../state/toast_controller.dart';
-import '../../ui/artwork_image.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/field_box.dart';
@@ -56,19 +55,24 @@ class _PlaylistCreateScreenState extends ConsumerState<PlaylistCreateScreen> {
     super.dispose();
   }
 
-  void _create() {
+  Future<void> _create() async {
     if (_name.text.trim().isEmpty) {
       setState(() => _nameError = AppStrings.playlistNameRequired);
       return;
     }
-    final Playlist created = ref
-        .read(libraryControllerProvider.notifier)
-        .createPlaylist(
+    final PlaylistsResult<PlaylistSummary> result = await ref
+        .read(playlistsControllerProvider.notifier)
+        .create(
           name: _name.text.trim(),
-          description: _description.text.trim(),
+          description: _description.text.trim().isEmpty
+              ? null
+              : _description.text.trim(),
         );
+    if (!mounted || result is! PlaylistsSuccess<PlaylistSummary>) {
+      return;
+    }
     ref.read(toastControllerProvider.notifier).show(AppStrings.playlistCreated);
-    replaceCurrentScreen(context, ref, Routes.playlist(created.id));
+    replaceCurrentScreen(context, ref, Routes.playlist(result.value.id));
   }
 
   @override
@@ -171,11 +175,11 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final LibraryController library = ref.read(
-      libraryControllerProvider.notifier,
+    final PlaylistsController controller = ref.read(
+      playlistsControllerProvider.notifier,
     );
-    ref.watch(libraryControllerProvider);
-    final Playlist? playlist = library.playlistById(widget.playlistId);
+    ref.watch(playlistsControllerProvider);
+    final PlaylistSummary? playlist = controller.summaryOf(widget.playlistId);
 
     if (playlist == null) {
       return const SubPage(
@@ -193,13 +197,9 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
 
     if (!_initialised) {
       _name = TextEditingController(text: playlist.name);
-      _description = TextEditingController(text: playlist.description);
+      _description = TextEditingController(text: playlist.description ?? '');
       _initialised = true;
     }
-
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
 
     return Scaffold(
       backgroundColor: AppColors.app,
@@ -219,13 +219,19 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
                   PageHeader(
                     title: AppStrings.playlistEdit,
                     trailing: _SavePill(
-                      onTap: () {
-                        library
-                          ..renamePlaylist(playlist.id, _name.text.trim())
-                          ..updateDescription(
-                            playlist.id,
-                            _description.text.trim(),
-                          );
+                      onTap: () async {
+                        final String description = _description.text.trim();
+                        final PlaylistsErrorCode? failure = await controller
+                            .update(
+                              playlist.id,
+                              name: _name.text.trim(),
+                              description: (
+                                value: description.isEmpty ? null : description,
+                              ),
+                            );
+                        if (!context.mounted || failure != null) {
+                          return;
+                        }
                         ref
                             .read(toastControllerProvider.notifier)
                             .show(AppStrings.playlistSaved);
@@ -247,24 +253,6 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
-              sliver: SliverReorderableList(
-                itemCount: playlist.trackIds.length,
-                onReorder: (int oldIndex, int newIndex) => library
-                    .reorderPlaylistTracks(playlist.id, oldIndex, newIndex),
-                itemBuilder: (BuildContext context, int index) {
-                  final String trackId = playlist.trackIds[index];
-                  return _EditorRow(
-                    key: ValueKey<String>(trackId),
-                    index: index,
-                    track: catalog.trackById(trackId),
-                    onRemove: () =>
-                        library.removeTrackFromPlaylist(playlist.id, trackId),
-                  );
-                },
-              ),
-            ),
-            SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                 pageSideGap,
                 22,
@@ -275,7 +263,8 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
                 child: SubPageAction(
                   label: AppStrings.playlistDelete,
                   style: SubPageActionStyle.destructiveSoft,
-                  onPressed: () => _confirmDelete(context, library, playlist),
+                  onPressed: () =>
+                      _confirmDelete(context, controller, playlist),
                 ),
               ),
             ),
@@ -288,8 +277,8 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   /// Borrar es destructivo, así que **siempre** pasa por confirmación.
   void _confirmDelete(
     BuildContext context,
-    LibraryController library,
-    Playlist playlist,
+    PlaylistsController controller,
+    PlaylistSummary playlist,
   ) {
     showMeloraSheet<void>(
       context: context,
@@ -301,7 +290,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
           destructive: true,
           onTap: () {
             closeMeloraSheet(context);
-            library.deletePlaylist(playlist.id);
+            unawaited(controller.delete(playlist.id));
             ref
                 .read(toastControllerProvider.notifier)
                 .show(AppStrings.playlistDeleted);
@@ -326,96 +315,6 @@ class _SavePill extends StatelessWidget {
       size: ButtonSize.small,
       shell: MeloraShell.mobile,
       onPressed: onTap,
-    );
-  }
-}
-
-/// Fila del editor: asa, portada, título y artista, y "✕" (como la cola,
-/// M:L797-808).
-class _EditorRow extends ConsumerWidget {
-  const _EditorRow({
-    required this.index,
-    required this.track,
-    required this.onRemove,
-    super.key,
-  });
-
-  final int index;
-  final Track? track;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final Track? value = track;
-    if (value == null) {
-      return const SizedBox.shrink();
-    }
-    return Material(
-      type: MaterialType.transparency,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          children: <Widget>[
-            ReorderableDragStartListener(
-              index: index,
-              child: const SizedBox(
-                width: 20,
-                height: 48,
-                child: Icon(
-                  Icons.drag_handle_rounded,
-                  size: 18,
-                  color: Color(0xFF4E5372),
-                ),
-              ),
-            ),
-            const SizedBox(width: 11),
-            ArtworkImage(
-              artwork: ref
-                  .read(catalogControllerProvider.notifier)
-                  .artworkOf(value.artworkId),
-              fallbackText: value.artworkFallbackText,
-              gloss: CoverGloss.row,
-            ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    value.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.rowTitle,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(value.artistName, style: AppTypography.rowSubtitle),
-                ],
-              ),
-            ),
-            const SizedBox(width: 11),
-            Semantics(
-              button: true,
-              label: AppStrings.queueRemove,
-              child: GestureDetector(
-                onTap: onRemove,
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: const BoxDecoration(
-                    color: AppColors.ghostFill,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 15,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
