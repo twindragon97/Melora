@@ -908,6 +908,13 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
 14. Una pista sin artista principal (o una fila externa) ofrece «Go to artist»
     con id vacío; no debería ofrecerlo.
 
+## 25. Restos de M9 (playlists, en curso)
+
+1. `test_acquisition_worker_chain.py::test_cancelacion_en_vuelo_aborta_borra_temporal_y_nunca_queda_available`
+   falló una vez en la batería entera de integración (`acquire_calls == 0`,
+   esperaba 1) y pasa aislada (medido dos veces por el verificador y una por
+   mí, 2026-10-17). Carrera de tiempo bajo carga, ajena a playlists.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
