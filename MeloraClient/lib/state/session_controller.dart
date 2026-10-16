@@ -39,6 +39,7 @@ import 'needs_pick_controller.dart';
 import 'library_controller.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
+import 'private_session_controller.dart';
 import 'queue_controller.dart';
 import 'real_audio_playback_provider.dart';
 import 'search_query_controller.dart';
@@ -760,7 +761,10 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(externalDownloadControllerProvider)
       // El panel de estados de demostración también es de quien lo tocó: un
       // rol forzado o una sección puesta en "error" no deben heredarse.
-      ..invalidate(uiFlagsControllerProvider);
+      ..invalidate(uiFlagsControllerProvider)
+      // La sesión privada es de quien la activó (D-172): quien entra después
+      // no debe heredar el «no registrar» del anterior.
+      ..invalidate(privateSessionControllerProvider);
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.

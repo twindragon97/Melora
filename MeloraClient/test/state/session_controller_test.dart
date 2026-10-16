@@ -35,6 +35,7 @@ import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
+import 'package:melora_client/state/private_session_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -1205,6 +1206,11 @@ void main() {
       container
           .read(uiFlagsControllerProvider.notifier)
           .setHomeState(SectionLoadState.error);
+      container.read(privateSessionControllerProvider.notifier).activate();
+      expect(
+        container.read(privateSessionControllerProvider.notifier).isActive,
+        isTrue,
+      );
       // Leerlos aquí es parte de la huella: estos dos providers se quedan con
       // lo calculado hasta que alguien los invalide a mano.
       expect(container.read(personalizedMixesProvider), isNotEmpty);
@@ -1227,6 +1233,10 @@ void main() {
       expect(
         container.read(uiFlagsControllerProvider).homeState,
         SectionLoadState.normal,
+      );
+      expect(
+        container.read(privateSessionControllerProvider.notifier).isActive,
+        isFalse,
       );
       expect(container.read(sessionControllerProvider).user, isNull);
     }
