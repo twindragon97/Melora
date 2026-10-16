@@ -1,8 +1,9 @@
 /// Acumulador de escuchas (M8 C3, `m8-library.md` §2.3.1, ADR-0022).
 ///
 /// Mide cuánto suena de verdad cada reproducción y, en el instante en que
-/// alcanza el criterio de D-167, entrega **una** [CompletedListen] al
-/// sumidero [listenSinkProvider]. No sabe nada de red ni de disco: de eso se
+/// alcanza el criterio de D-167, la **retiene** y la entrega, **una**, como
+/// [CompletedListen] al sumidero [listenSinkProvider] cuando termina esa
+/// reproducción (cambio de reproducción, parada, pista nula). No sabe nada de red ni de disco: de eso se
 /// encarga la cola de envío (`listen_outbox.dart`, C4).
 ///
 /// Reglas:
@@ -14,7 +15,10 @@
 ///   pausa tampoco, porque no hay avance.
 /// - Si la sesión privada estuvo activa en cualquier momento de la
 ///   reproducción, queda marcada y nunca emite (D-170); la marca no se quita
-///   al desactivarla.
+///   al desactivarla. Como se emite al terminar, activarla después de
+///   cualificar y antes del final también la descarta.
+/// - Una escucha retenida o en curso se descarta si cambia la identidad de la
+///   sesión: nunca se emite con la sesión de otro usuario.
 ///
 /// Duración: [AudioEngine] no expone la duración del audio, así que se usa la
 /// de `PlaybackSessionState.duration` (la del catálogo, `Track.duration`).
@@ -25,10 +29,12 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/playback_context.dart';
+import '../domain/session.dart';
 import '../domain/track.dart';
 import 'listen_outbox.dart';
 import 'playback_controller.dart';
 import 'private_session_controller.dart';
+import 'session_controller.dart';
 
 /// Una escucha cerrada: ya cumplió D-167 y no era privada.
 class CompletedListen {
@@ -94,6 +100,7 @@ class _ListenInProgress {
     required this.startedAt,
     required this.context,
     required this.isPrivate,
+    required this.userId,
   });
 
   final int playbackId;
@@ -101,9 +108,16 @@ class _ListenInProgress {
   final String trackId;
   final DateTime startedAt;
   final PlaybackContext context;
+
+  /// Quien estaba dentro al empezar; `null` si no había sesión (no emite).
+  final String? userId;
   bool isPrivate;
   bool isClosed = false;
   Duration played = Duration.zero;
+
+  /// Fijados al cualificar: lo que se emite no cambia aunque siga sonando.
+  int qualifiedPlayedMs = 0;
+  int qualifiedDurationMs = 0;
 }
 
 class ListenAccumulator extends Notifier<void> {
@@ -115,7 +129,20 @@ class ListenAccumulator extends Notifier<void> {
     ref.listen(privateSessionControllerProvider, (_, _) {
       _markPrivateIfActive();
     });
+    // Al salir o cambiar de usuario `playbackId` vuelve a 0: sin descartar,
+    // la primera reproducción del siguiente podría confundirse con la anterior.
+    ref.listen(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (_signedInUserId(previous) != _signedInUserId(next)) {
+        _current = null;
+      }
+    });
   }
+
+  String? _signedInUserId(SessionState? session) =>
+      session?.phase == ConnectionPhase.authenticated ? session?.user?.id : null;
 
   void _markPrivateIfActive() {
     final _ListenInProgress? current = _current;
@@ -130,10 +157,11 @@ class ListenAccumulator extends Notifier<void> {
     PlaybackSessionState next,
   ) {
     if (next.currentTrackId == null) {
-      _current = null;
+      _finishCurrent();
       return;
     }
     if (_current?.playbackId != next.playbackId) {
+      _finishCurrent();
       _startTracking(next);
       return;
     }
@@ -155,7 +183,6 @@ class ListenAccumulator extends Notifier<void> {
   }
 
   void _startTracking(PlaybackSessionState next) {
-    _current = null;
     if (next.track?.assetId == null) {
       return;
     }
@@ -166,6 +193,7 @@ class ListenAccumulator extends Notifier<void> {
       startedAt: ref.read(listenClockProvider)(),
       context: next.playbackContext,
       isPrivate: ref.read(privateSessionControllerProvider.notifier).isActive,
+      userId: _signedInUserId(ref.read(sessionControllerProvider)),
     );
   }
 
@@ -174,13 +202,25 @@ class ListenAccumulator extends Notifier<void> {
     final int playedMs = current.played.inMilliseconds;
     final bool qualifies =
         durationMs > listenMinimumTrackDurationMs &&
-        (playedMs * 2 >= durationMs ||
-            playedMs >= listenMaximumRequiredPlayedMs);
+        playedMs >= min(durationMs ~/ 2, listenMaximumRequiredPlayedMs);
     if (!qualifies) {
       return;
     }
     current.isClosed = true;
-    if (current.isPrivate) {
+    current.qualifiedPlayedMs = playedMs;
+    current.qualifiedDurationMs = durationMs;
+  }
+
+  /// Cierra la reproducción en curso: emite la escucha si cualificó, no es
+  /// privada y sigue dentro quien la empezó.
+  void _finishCurrent() {
+    final _ListenInProgress? current = _current;
+    _current = null;
+    if (current == null ||
+        !current.isClosed ||
+        current.isPrivate ||
+        current.userId == null ||
+        current.userId != _signedInUserId(ref.read(sessionControllerProvider))) {
       return;
     }
     ref.read(listenSinkProvider)(
@@ -188,8 +228,8 @@ class ListenAccumulator extends Notifier<void> {
         clientListenId: current.clientListenId,
         trackId: current.trackId,
         startedAt: current.startedAt,
-        playedMs: playedMs,
-        durationMs: durationMs,
+        playedMs: current.qualifiedPlayedMs,
+        durationMs: current.qualifiedDurationMs,
         context: current.context,
       ),
     );

@@ -162,8 +162,9 @@ class PlaybackSessionState {
   final PlaybackContext playbackContext;
 
   /// Identifica cada reproduccion (M8 C3, `m8-library.md` 2.3.1): cambia en
-  /// `playTrack` (tambien avance, retroceso, encadenado y reintento) y en cada
-  /// vuelta de repetir-una; no cambia con pausa, reanudar ni `seek`.
+  /// `playTrack` (tambien avance, retroceso, encadenado y reintento), en cada
+  /// vuelta de repetir-una y al terminar la ultima pista sin siguiente; no
+  /// cambia con pausa, reanudar ni `seek`.
   final int playbackId;
 
   /// Copia con reemplazo parcial de los campos que cambian en su sitio
@@ -564,7 +565,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return false;
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
-    playTrack(nextId, track: nextTrack, context: state.playbackContext);
+    playTrack(
+      nextId,
+      track: nextTrack,
+      context: _contextForQueued(queue, nextId),
+    );
     // D-125 revertida (owner, 2026-10-13): "que siga sonando la siguiente"
     // en vez de parar al terminar una pista con otra en cola. Antes esta
     // llamada estaba condicionada a `!firedByTrackEnd`; ahora se pide
@@ -582,6 +587,12 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     startRealAudioIfAvailable(nextTrack);
     return true;
   }
+
+  /// Una pista añadida a mano a la cola no tiene origen: suena como `other`.
+  PlaybackContext _contextForQueued(QueueController queue, String trackId) =>
+      queue.isManuallyQueued(trackId)
+      ? PlaybackContext.other
+      : state.playbackContext;
 
   /// Solo la llama [previous] (nunca el final natural de una pista, que no
   /// tiene sentido "hacia atrás"), así que quedarse sin anterior siempre deja
@@ -611,7 +622,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     playTrack(
       previousId,
       track: previousTrack,
-      context: state.playbackContext,
+      context: _contextForQueued(queue, previousId),
     );
     // A diferencia de `_advanceQueue`, nadie llama aquí con
     // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
@@ -1088,9 +1099,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// controlador), así que no hace falta tocarlo aquí.
   void _pauseAtNaturalEnd() {
     _generation++;
+    // Terminar es el fin de una reproduccion: sin esto la escucha retenida
+    // (la mas comun: una cancion que suena entera) no saldria hasta la
+    // siguiente, y darle a reproducir despues contaria como la misma.
     state = state.copyWith(
       playbackState: PlaybackState.paused,
       position: Duration.zero,
+      playbackId: state.playbackId + 1,
     );
     if (_engineHasRealAudioLoaded) {
       // Pausa antes de rebobinar, no al revés: `AudioPlayer.seek` no puede
