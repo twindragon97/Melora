@@ -34,6 +34,7 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 
 /// Devuelve un artista de prueba con el mismo id que se pidió: así cualquier
@@ -140,6 +141,9 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // girando para siempre.
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+      playlistViewSortStoreProvider.overrideWithValue(
+        FakePlaylistViewSortStore(),
+      ),
       playlistsRepositoryProvider.overrideWithValue(
         FakePlaylistsRepository(
           seed: <PlaylistSummary>[

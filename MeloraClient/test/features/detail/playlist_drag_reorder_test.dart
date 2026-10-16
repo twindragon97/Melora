@@ -28,6 +28,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../../support/fake_auth_repository.dart';
 import '../../support/fake_handshake_repository.dart';
 import '../../support/fake_playlists_repository.dart';
+import '../../support/fake_playlist_view_sort_store.dart';
 import '../../support/fake_record_store.dart';
 import '../../support/fake_token_store.dart';
 
@@ -159,6 +160,9 @@ void main() {
         ),
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+        playlistViewSortStoreProvider.overrideWithValue(
+          FakePlaylistViewSortStore(),
+        ),
         playlistsRepositoryProvider.overrideWithValue(repository),
       ],
     );

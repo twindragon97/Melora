@@ -5,13 +5,21 @@
 /// (el que mueve el editor) no se toca: [sortedPlaylistEntries] devuelve una
 /// copia.
 ///
-/// La preferencia vive **en memoria, por playlist**, en un único mapa
-/// [PlaylistViewSortController.state] para que la persistencia entre sesiones
-/// (C12) pueda leerlo y escribirlo sin cambiar quién lo usa. Se vacía al cerrar
-/// sesión como el resto del estado por usuario.
+/// La preferencia es **por playlist** y se recuerda en el dispositivo (C12, D-184):
+/// el mapa [PlaylistViewSortController.state] se carga del
+/// [PlaylistViewSortStore] del usuario al iniciar sesión y se guarda con cada
+/// cambio. Cerrar sesión vacía la memoria (como el resto del estado por
+/// usuario) pero no lo guardado: es preferencia suya en este dispositivo.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/auth/token_store.dart';
+import 'session_controller.dart';
 
 import '../data/api/playlists_repository.dart';
 
@@ -82,8 +90,30 @@ int _durationMs(PlaylistEntry entry) =>
 
 class PlaylistViewSortController
     extends Notifier<Map<String, PlaylistViewSort>> {
+  /// Tope de playlists recordadas por usuario; al pasarlo se olvidan las que
+  /// hace más que no se tocan.
+  static const int maxRemembered = 500;
+
+  int _generation = 0;
+  String? _loadedUserId;
+  Future<void> _writeChain = Future<void>.value();
+
   @override
-  Map<String, PlaylistViewSort> build() => const <String, PlaylistViewSort>{};
+  Map<String, PlaylistViewSort> build() {
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (previous?.user?.id != next.user?.id) {
+        unawaited(_load());
+      }
+    });
+    if (ref.read(sessionControllerProvider).user != null) {
+      // No se puede cambiar el estado durante build.
+      Future<void>.microtask(_load);
+    }
+    return const <String, PlaylistViewSort>{};
+  }
 
   PlaylistViewSort of(String playlistId) =>
       state[playlistId] ?? PlaylistViewSort.saved;
@@ -115,7 +145,63 @@ class PlaylistViewSortController
   }
 
   void _set(String playlistId, PlaylistViewSort sort) {
-    state = <String, PlaylistViewSort>{...state, playlistId: sort};
+    // Quitar y reinsertar deja la última tocada al final del mapa.
+    final Map<String, PlaylistViewSort> next = <String, PlaylistViewSort>{
+      ...state,
+    }..remove(playlistId);
+    next[playlistId] = sort;
+    while (next.length > maxRemembered) {
+      next.remove(next.keys.first);
+    }
+    state = next;
+    unawaited(_persist());
+  }
+
+  String? get _userId => ref.read(sessionControllerProvider).user?.id;
+
+  /// Carga lo guardado del usuario actual. Lo ya cambiado en memoria gana. Si
+  /// la lectura falla no se vuelve a escribir: se sobrescribiría lo guardado
+  /// con un mapa incompleto.
+  Future<void> _load() async {
+    final String? userId = _userId;
+    final int generation = ++_generation;
+    _loadedUserId = null;
+    if (userId == null) {
+      return;
+    }
+    try {
+      final String? raw = await ref
+          .read(playlistViewSortStoreProvider)
+          .read(userId);
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      final Map<String, PlaylistViewSort> stored = raw == null
+          ? const <String, PlaylistViewSort>{}
+          : decodePlaylistViewSorts(raw);
+      _loadedUserId = userId;
+      state = <String, PlaylistViewSort>{...stored, ...state};
+    } on Object catch (error) {
+      debugPrint('playlist view sort: could not read (${error.runtimeType})');
+    }
+  }
+
+  Future<void> _persist() {
+    final String? userId = _loadedUserId;
+    if (userId == null) {
+      return Future<void>.value();
+    }
+    final String json = encodePlaylistViewSorts(state);
+    final PlaylistViewSortStore store = ref.read(playlistViewSortStoreProvider);
+    return _writeChain = _writeChain.then((_) async {
+      try {
+        await store.write(userId, json);
+      } on Object catch (error) {
+        debugPrint(
+          'playlist view sort: could not write (${error.runtimeType})',
+        );
+      }
+    });
   }
 }
 
@@ -127,3 +213,46 @@ playlistViewSortProvider =
     NotifierProvider<PlaylistViewSortController, Map<String, PlaylistViewSort>>(
       PlaylistViewSortController.new,
     );
+
+String encodePlaylistViewSorts(Map<String, PlaylistViewSort> sorts) =>
+    jsonEncode(<String, Object>{
+      for (final MapEntry<String, PlaylistViewSort> entry in sorts.entries)
+        entry.key: <String, Object>{
+          'key': entry.value.key.name,
+          'reversed': entry.value.descending,
+        },
+    });
+
+/// Lee lo guardado. Lo corrupto se ignora y vale el defecto: un JSON ilegible
+/// da un mapa vacío, y una entrada mala se salta sin tirar las demás.
+Map<String, PlaylistViewSort> decodePlaylistViewSorts(String raw) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } on FormatException {
+    return const <String, PlaylistViewSort>{};
+  }
+  if (decoded is! Map<String, dynamic>) {
+    return const <String, PlaylistViewSort>{};
+  }
+  final Map<String, PlaylistViewSort> sorts = <String, PlaylistViewSort>{};
+  for (final MapEntry<String, dynamic> entry in decoded.entries) {
+    final Object? value = entry.value;
+    if (value is! Map<String, dynamic> || value['reversed'] is! bool) {
+      continue;
+    }
+    final PlaylistViewSortKey? key = PlaylistViewSortKey.values
+        .where((PlaylistViewSortKey k) => k.name == value['key'])
+        .firstOrNull;
+    if (key != null) {
+      sorts[entry.key] = PlaylistViewSort(
+        key: key,
+        descending: value['reversed'] as bool,
+      );
+    }
+  }
+  while (sorts.length > PlaylistViewSortController.maxRemembered) {
+    sorts.remove(sorts.keys.first);
+  }
+  return sorts;
+}

@@ -32,6 +32,7 @@ import '../support/fake_playlists_repository.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 
 Future<void> _loadFonts() async {
@@ -70,6 +71,9 @@ void main() {
         // M4 paso 8: ver la misma nota en `routes_test.dart`.
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+        playlistViewSortStoreProvider.overrideWithValue(
+          FakePlaylistViewSortStore(),
+        ),
         playlistsRepositoryProvider.overrideWithValue(
           FakePlaylistsRepository(),
         ),

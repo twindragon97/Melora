@@ -360,3 +360,40 @@ class ListenOutboxStore {
 
 final Provider<ListenOutboxStore> listenOutboxStoreProvider =
     Provider<ListenOutboxStore>((Ref ref) => ListenOutboxStore());
+
+/// Clave del orden de vista de las playlists de un usuario (M9 C12). Misma
+/// validación que [listenOutboxKey]: el `userId` no puede apuntar a otra clave.
+String playlistViewSortStoreKey(String userId) {
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.playlist_view_sort.$userId';
+}
+
+/// Almacén del orden de vista de las playlists (D-176, D-184), por usuario y
+/// con **una sola clave** que guarda el mapa serializado. No es dato sensible,
+/// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero
+/// (ADR-0017) y un almacén de claves libres abriría las credenciales. Mismo
+/// plazo por operación que [ListenOutboxStore].
+class PlaylistViewSortStore {
+  PlaylistViewSortStore([
+    FlutterSecureStorage? storage,
+    Duration? operationTimeout,
+  ]) : _storage = storage ?? const FlutterSecureStorage(),
+       _operationTimeout =
+           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+
+  final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
+
+  Future<String?> read(String userId) => _storage
+      .read(key: playlistViewSortStoreKey(userId))
+      .timeout(_operationTimeout);
+
+  Future<void> write(String userId, String json) => _storage
+      .write(key: playlistViewSortStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+}
+
+final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
+    Provider<PlaylistViewSortStore>((Ref ref) => PlaylistViewSortStore());
