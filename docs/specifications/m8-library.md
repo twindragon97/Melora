@@ -603,4 +603,6 @@ borrado al cerrar sesión).
 | re-revisión / re-auditoría | `e9b716c..4ff48f9` | revisión FAIL, auditoría PASS | **H1 (alta)**: `f1448f5` emitía al final y perdía la escucha al cerrar la app, contra §2.3.1 ⇒ **el owner decide D-174** (en cuanto cuenta) (`a29dcb2`); **H2-H4**: la regla de la cola manual dejaba el contexto en `other` y marcas viejas ⇒ **retirada** (una pista añadida hereda el contexto). L1 `startedAt`, L2 usuario por id, F1 lectura fallida de la cola, HIP-2 pistas fusionadas ⇒ **hechos** (`a29dcb2`, `8531f58`, `6c099a3`). |
 | re-cierre final | `4ff48f9..8531f58` | PASS las dos | Restos bajos anotados en `docs/improvements.md` §24. |
 
+**M8 APROBADO por el owner el 2026-10-17** sobre `8d95bcf` (cierre en `docs/quality/milestones.md`).
+
 **Estado del gate (2026-10-17):** el árbol que se entrega es `4ab9c6a` más documentación, revisado y auditado entero (el último commit, recarga de History y Home al abrirse, con su revisión). Medido: servidor 1680 (unitarias y arquitectura) e integración 825 sobre el código final, cliente 1264; migración `0023_listen` aplicada en la base de desarrollo; prueba rápida contra la api viva (escucha que no cuenta ⇒ `not_counted` sin escribir; hora sin zona ⇒ 422; historial y recently-played 200 vacíos).

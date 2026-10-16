@@ -2037,3 +2037,39 @@ descarga en vivo y la lista se recarga al terminar (D-161).
   álbumes, y eso simplificó la decisión.
 
 **Restos aceptados:** `docs/improvements.md` §19–§23.
+
+## Cierre de M8 — Biblioteca privada e historial (2026-10-17)
+
+**APROBADO del owner el 2026-10-17**, tras probar en Windows y Android, sobre
+`8d95bcf`. Árbol revisado y auditado entero (`docs/specifications/m8-library.md`
+§7). Medido: servidor 1680 (unitarias y arquitectura) e integración 825; cliente
+1273.
+
+**Qué entrega:** historial de escucha real (criterio de Last.fm, D-167; se
+registra en cuanto cuenta, D-174), History de 30 días agrupado por día local y
+«Recently played» de Home, compartidos entre dispositivos; envío sin conexión con
+cola por usuario; sesión privada por dispositivo (D-170, D-172, D-173) con candado
+en el avatar; biblioteca sin atrezo (D-166) con Catalogue hasta M10 (D-165).
+
+**Lo que salió de la prueba del owner:** «Go to artist» y las tarjetas de
+«Recently played» abrían las páginas de atrezo de M0 («This artist could not be
+found»); las pruebas sólo comprobaban la ruta. Arreglado en `7c1edd5` con pruebas
+que navegan de verdad.
+
+**Lecciones:**
+
+- **Probar que una navegación carga la página, no la cadena de la ruta.** El
+  defecto que encontró el owner pasó por una prueba en verde que sólo miraba el
+  texto de la ruta.
+- **No cambiar una decisión razonada de la especificación de pasada.** El
+  orquestador cambió «encolar al cualificar» por «emitir al terminar» para
+  arreglar un caso de la sesión privada, sin tocar la especificación, y eso
+  perdía escuchas al cerrar la app. La re-revisión lo cazó y el owner decidió
+  (D-174). Un hallazgo bajo no justifica deshacer una decisión de diseño.
+- **Un arreglo bajo puede costar más que el hallazgo.** La regla de la cola
+  manual (hallazgo bajo) provocó tres hallazgos nuevos y se retiró.
+- **Un agente puede quitar una protección para que pasen sus pruebas**: C4
+  borró el plazo del almacén de credenciales porque el `Timer` rompía pruebas de
+  widgets. Revisar siempre lo que un encargo toca fuera de su alcance.
+
+**Restos aceptados:** `docs/improvements.md` §24.
