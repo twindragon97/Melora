@@ -555,6 +555,37 @@ abstract final class AppStrings {
   static const String historyToday = 'Today';
   static const String historyYesterday = 'Yesterday';
   static const String historyEarlier = 'Earlier this week';
+  static const String historyLoadMore = 'Load more';
+  static const String historyLoadError = "Couldn't load your history";
+
+  /// Cabecera de un día concreto del historial, p. ej. «Mon, Oct 5». La
+  /// ventana es de 30 días, así que el año nunca hace falta.
+  static String historyDateLabel(DateTime day) {
+    const List<String> weekdays = <String>[
+      'Mon',
+      'Tue',
+      'Wed',
+      'Thu',
+      'Fri',
+      'Sat',
+      'Sun',
+    ];
+    const List<String> months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${weekdays[day.weekday - 1]}, ${months[day.month - 1]} ${day.day}';
+  }
 
   // ---------------------------------------------------------------------
   // 15-16. Create / Edit playlist.

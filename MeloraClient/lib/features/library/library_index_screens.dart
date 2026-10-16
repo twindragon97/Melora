@@ -17,13 +17,16 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
-import '../../domain/library.dart';
+import '../../domain/history_entry.dart'
+    show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
+import '../../domain/playback_context.dart';
 import '../../domain/playlist.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
+import '../../state/history_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
@@ -31,8 +34,10 @@ import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
+import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
 import '../../ui/ghost_button.dart';
+import '../../ui/loading_state.dart';
 import '../../ui/playlist_card.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
@@ -349,7 +354,12 @@ List<TrackListItem> _items(WidgetRef ref, List<String> trackIds) {
 
 /// Fila de una lista: segunda línea "artista · álbum", como en el prototipo
 /// (`showAlbum: true`, M:L1130).
-Widget _row(BuildContext context, WidgetRef ref, TrackListItem item) {
+Widget _row(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem item, {
+  PlaybackContext playbackContext = PlaybackContext.other,
+}) {
   final Track track = item.track;
   final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
   return TrackRow(
@@ -359,10 +369,26 @@ Widget _row(BuildContext context, WidgetRef ref, TrackListItem item) {
     subtitle: track.albumName == null || track.albumName == track.title
         ? track.artistName
         : track.artistAndAlbumLabel,
-    onTap: () => handleTrackAction(context, ref, item, TrackAction.play),
-    onAction: (TrackAction action) =>
-        handleTrackAction(context, ref, item, action),
-    onLongPress: () => showTrackActionSheet(context, ref, item),
+    onTap: () => handleTrackAction(
+      context,
+      ref,
+      item,
+      TrackAction.play,
+      playbackContext: playbackContext,
+    ),
+    onAction: (TrackAction action) => handleTrackAction(
+      context,
+      ref,
+      item,
+      action,
+      playbackContext: playbackContext,
+    ),
+    onLongPress: () => showTrackActionSheet(
+      context,
+      ref,
+      item,
+      playbackContext: playbackContext,
+    ),
   );
 }
 
@@ -417,19 +443,12 @@ class HistoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(libraryControllerProvider);
-    final List<HistoryDayGroup> groups = ref
-        .read(libraryControllerProvider.notifier)
-        .historyGroupedByDay();
-
-    // Los días se agrupan en los tres bloques del prototipo.
-    final Map<String, List<String>> buckets = <String, List<String>>{};
-    for (final HistoryDayGroup group in groups) {
-      final String label = historyBucketLabel(group.day);
-      buckets.putIfAbsent(label, () => <String>[]).addAll(<String>[
-        for (final HistoryEntry entry in group.entries) entry.trackId,
-      ]);
-    }
+    final HistoryState history = ref.watch(historyControllerProvider);
+    final List<HistoryGroup> groups = groupHistoryByLocalDay(
+      history.entries,
+      now: DateTime.now(),
+    );
+    final bool isFirstLoad = history.entries.isEmpty && !history.hasLoaded;
 
     return _ListPage(
       title: AppStrings.libraryHistory,
@@ -442,7 +461,20 @@ class HistoryScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 20),
-        if (buckets.isEmpty)
+        if (history.entries.isEmpty && history.error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 36),
+            child: ErrorState(
+              icon: Icons.cloud_off,
+              title: AppStrings.historyLoadError,
+              shell: MeloraShell.mobile,
+              onRetry: () =>
+                  ref.read(historyControllerProvider.notifier).reload(),
+            ),
+          )
+        else if (isFirstLoad)
+          const LoadingState(lineCount: 7)
+        else if (groups.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 36),
             child: EmptyState(
@@ -451,27 +483,53 @@ class HistoryScreen extends ConsumerWidget {
               shell: MeloraShell.mobile,
             ),
           )
-        else
-          for (final MapEntry<String, List<String>> bucket in buckets.entries)
+        else ...<Widget>[
+          for (final HistoryGroup group in groups)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    bucket.key.toUpperCase(),
+                    _historyGroupLabel(group).toUpperCase(),
                     style: AppTypography.stateOverline,
                   ),
                   const SizedBox(height: 6),
-                  for (final TrackListItem item in _items(ref, bucket.value))
-                    _row(context, ref, item),
+                  for (final entry in group.entries)
+                    _row(
+                      context,
+                      ref,
+                      entry.item,
+                      playbackContext: PlaybackContext.other,
+                    ),
                 ],
               ),
             ),
+          if (history.hasMore)
+            GhostButton(
+              // Si la última página falló, el mismo botón es el reintento.
+              label: history.error == null
+                  ? AppStrings.historyLoadMore
+                  : AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.mobile,
+              onPressed: history.isLoading
+                  ? null
+                  : () =>
+                        ref.read(historyControllerProvider.notifier).loadMore(),
+            ),
+        ],
       ],
     );
   }
 }
+
+String _historyGroupLabel(HistoryGroup group) => switch (group.kind) {
+  HistoryGroupKind.today => AppStrings.historyToday,
+  HistoryGroupKind.yesterday => AppStrings.historyYesterday,
+  HistoryGroupKind.earlierThisWeek => AppStrings.historyEarlier,
+  HistoryGroupKind.date => AppStrings.historyDateLabel(group.day),
+};
 
 /// Bloque de historial de un día (Today, Yesterday, Earlier), contra el reloj
 /// del mock para que sea determinista. Lo comparten móvil y escritorio.
