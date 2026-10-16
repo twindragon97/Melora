@@ -404,3 +404,137 @@ async def test_las_filas_del_detalle_ofrecen_add_to_playlist_aunque_no_haya_audi
     assert row["availability"] == "not_available"
     assert row["audio"] is None
     assert "add_to_playlist" in row["available_actions"]
+
+
+# --- D-177: que se puede anadir sin audio (is_track_addable_by_user) ---------
+
+
+async def _in_album_without_audio(world: World) -> uuid.UUID:
+    track = await world.track()
+    await world.album(track)
+    return track
+
+
+async def test_pista_de_pagina_de_album_sin_audio_se_ofrece_y_se_puede_anadir(
+    world: World,
+) -> None:
+    track = await _in_album_without_audio(world)
+    album_id = world.album_ids[-1]
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        pagina = await client.get(f"/api/v1/albums/{album_id}", headers=h)
+        playlist = await _create(client, h)
+        anadir = await _add(client, h, playlist["id"], track, revision=playlist["revision"])
+        crear = await client.post(
+            _PATH, json={"name": "Otra", "initial_track_id": str(track)}, headers=h
+        )
+
+    fila = pagina.json()["items"][0]
+    assert fila["availability"] == "not_available"
+    assert "add_to_playlist" in fila["available_actions"]
+    assert anadir.status_code == 201, anadir.text
+    assert crear.status_code == 201, crear.text
+    assert await _item_count(world) == 2
+
+
+async def test_pista_sin_album_ni_audio_pero_en_otra_playlist_propia_se_puede_anadir(
+    world: World,
+) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        lista_a = await _create(client, h, name="A")
+        primera = await _add(client, h, lista_a["id"], track, revision=lista_a["revision"])
+        assert primera.status_code == 201
+        await _set_asset_state(world, track, "missing")  # sin audio, sin job, sin album
+        lista_b = await _create(client, h, name="B")
+        segunda = await _add(client, h, lista_b["id"], track, revision=lista_b["revision"])
+
+    assert segunda.status_code == 201, segunda.text
+    assert await _item_count(world) == 2
+
+
+async def test_pista_sin_album_ni_audio_con_escucha_propia_se_puede_anadir(
+    world: World,
+) -> None:
+    track = await world.track()
+    async with _client() as client:
+        uid, h = await _login(world, client)
+        await world.listen(uid, track, datetime.now(timezone.utc))
+        playlist = await _create(client, h)
+        anadir = await _add(client, h, playlist["id"], track, revision=playlist["revision"])
+
+    assert anadir.status_code == 201, anadir.text
+
+
+async def test_pista_ajena_sin_audio_ni_album_sigue_igual_que_un_uuid_inexistente(
+    world: World,
+) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        _otro, h_otro = await _login(world, client)
+        lista_otro = await _create(client, h_otro, name="Del otro")
+        anadida = await _add(client, h_otro, lista_otro["id"], track, revision=lista_otro["revision"])
+        assert anadida.status_code == 201
+        await _set_asset_state(world, track, "missing")
+
+        _uid, h = await _login(world, client)
+        playlist = await _create(client, h)
+        antes = await _item_count(world)
+        ajena = await _add(client, h, playlist["id"], track, revision=playlist["revision"])
+        inexistente = await _add(
+            client, h, playlist["id"], uuid.uuid4(), revision=playlist["revision"]
+        )
+        crear_ajena = await client.post(
+            _PATH, json={"name": "X", "initial_track_id": str(track)}, headers=h
+        )
+        despues = await _item_count(world)
+
+    for respuesta in (ajena, inexistente, crear_ajena):
+        assert respuesta.status_code == 422, respuesta.text
+    assert _without_request_id(ajena.json()) == _without_request_id(inexistente.json())
+    assert ajena.json()["code"] == "playlist.unknown_track"
+    assert despues == antes
+
+
+async def test_pista_fusionada_con_album_no_se_puede_anadir(world: World) -> None:
+    track = await _in_album_without_audio(world)
+    superviviente = await world.track()
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE track SET merged_into_id = :s WHERE id = :t"),
+            {"s": superviviente, "t": track},
+        )
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        playlist = await _create(client, h)
+        anadir = await _add(client, h, playlist["id"], track, revision=playlist["revision"])
+
+    assert anadir.status_code == 422, anadir.text
+    assert anadir.json()["code"] == "playlist.unknown_track"
+    assert await _item_count(world) == 0
+
+
+async def test_la_ingesta_de_escuchas_sigue_rechazando_la_pista_de_album_sin_audio(
+    world: World,
+) -> None:
+    track = await _in_album_without_audio(world)
+    cuerpo = {
+        "items": [
+            {
+                "client_listen_id": str(uuid.uuid4()),
+                "track_id": str(track),
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "played_ms": 200000,
+                "duration_ms": 200000,
+            }
+        ]
+    }
+    async with _client() as client:
+        _uid, h = await _login(world, client)
+        respuesta = await client.post("/api/v1/me/listens", json=cuerpo, headers=h)
+
+    assert respuesta.status_code == 200, respuesta.text
+    resultado = respuesta.json()["results"][0]
+    assert resultado["status"] == "rejected"
+    assert resultado["reason"] == "unknown_track"
