@@ -584,6 +584,8 @@ falsos).
 tiene `DELETE` sobre `playlist`: los fixtures limpian con el rol propietario o
 con el `TRUNCATE` del bootstrap.
 
+**M9 APROBADO por el owner el 2026-10-17** sobre `bc08491` (cierre en `docs/quality/milestones.md`).
+
 ## 4. Lo que cierra M9
 
 - El owner crea una playlist con nombre (móvil y escritorio, incluido el «+»

@@ -2073,3 +2073,50 @@ que navegan de verdad.
   widgets. Revisar siempre lo que un encargo toca fuera de su alcance.
 
 **Restos aceptados:** `docs/improvements.md` §24.
+
+## Cierre de M9 — Playlists (2026-10-17)
+
+**APROBADO del owner el 2026-10-17**, tras probar en Windows y Android, sobre
+`bc08491`. Árbol revisado y auditado entero, incluidos los arreglos de su
+prueba (`docs/specifications/m9-playlists.md` §4). Medido: servidor 2643
+(unitarias, arquitectura e integración juntas); cliente 1410.
+
+**Qué entrega:** playlists propias de verdad (migraciones 0024-0026): crear,
+editar con concurrencia optimista (`If-Match`/ETag), quitar, reordenar
+(arrastre en escritorio, D-183), borrado blando con confirmación (D-180);
+duplicados con aviso (D-175); canciones sin audio añadibles (D-177) con un
+criterio propio de «se puede añadir» que no amplía la ingesta de escuchas;
+orden de vista local recordado en el dispositivo (D-184); escuchas con
+contexto playlist y playlists en Recently played (D-181).
+
+**Lo que salió de la prueba del owner:** la descarga no se actualizaba dentro
+de la playlist (el sondeo de D-161 sólo existía en el álbum), y en Android el
+editor tapaba los avisos porque el toast lo pintaba el shell y el editor va
+fuera de él — el servidor sí había respondido 409. Además el editor no
+enseñaba la versión nueva tras un conflicto, y la prueba 12 del paquete estaba
+mal escrita (el editor recarga al abrirse).
+
+**Lecciones:**
+
+- **Leer el registro del servidor antes de diagnosticar.** «No me llega el
+  aviso» parecía un fallo de detección; el registro mostró un 409 seguido de
+  recarga y un Save que entró. El fallo era de presentación, y el registro lo
+  dijo en un minuto.
+- **Una superficie compartida (el toast) depende de dónde se monta cada
+  ruta.** Ninguna prueba cubría un aviso sobre una ruta fuera del shell; sólo
+  una prueba con el router real lo demostró.
+- **Una cola optimista con recuperación genera casos límite en cascada.** El
+  controlador de playlists pasó cuatro rondas de re-revisión (fila, épocas,
+  recuperación al vaciar, sesión). Cada ronda cerró lo suyo y destapó lo
+  siguiente; mantener una pieza por encargo y re-revisar cada diff fue lo que
+  lo hizo converger.
+- **No reescribir una migración ya aplicada.** Meter índices y CHECK en la
+  0025 comitada dejaba sin ellos cualquier base que ya la tuviera; se llevó
+  todo a una 0026 aditiva.
+- **El paquete se escribe con la misma exactitud que el código.** Dos frases
+  del paquete (la tabla de revisión «PASS» que ocultaba un FAIL inicial, y la
+  prueba 12) habrían mandado al owner a perseguir fallos que no lo eran.
+- **Mi filtro para ocultar una credencial falló** y la imprimió en la salida
+  de una orden. Leer secretos sólo dentro de un script que no los imprima.
+
+**Restos aceptados:** `docs/improvements.md` §25.
