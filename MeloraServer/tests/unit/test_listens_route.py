@@ -118,6 +118,32 @@ async def test_lote_mixto_devuelve_un_resultado_por_item_en_orden(recorded: list
     assert engine.transactions == 1
 
 
+async def test_started_at_del_final_del_calendario_se_rechaza_y_el_resto_del_lote_se_guarda(
+    recorded: list[tuple],
+) -> None:
+    far = {**_item(), "started_at": "9999-12-31T23:59:59Z"}
+    items = [_item(), far, _item()]
+    async with _client() as client:
+        response = await client.post(_PATH, json={"items": items})
+    assert response.status_code == 200
+    assert [(r["status"], r.get("reason")) for r in response.json()["results"]] == [
+        ("recorded", None),
+        ("rejected", "future"),
+        ("recorded", None),
+    ]
+    assert len(recorded) == 2
+
+
+async def test_started_at_sin_zona_es_422_y_no_escribe(recorded: list[tuple]) -> None:
+    naive = {**_item(), "started_at": "2026-10-16T12:00:00"}
+    engine = _Engine()
+    async with _client(engine) as client:
+        response = await client.post(_PATH, json={"items": [_item(), naive]})
+    assert response.status_code == 422
+    assert recorded == []
+    assert engine.transactions == 0
+
+
 async def test_el_user_id_es_el_de_la_sesion_aunque_el_cuerpo_traiga_otro(
     recorded: list[tuple],
 ) -> None:

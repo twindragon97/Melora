@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from melora.playback.models import (
     LISTEN_GENRES,
@@ -84,10 +84,13 @@ def validate_listen(listen: IncomingListen, now: datetime, window: ListenWindow)
     context = parse_context(listen.context_kind, listen.context_ref)
     if context is None:
         return Verdict(ListenStatus.REJECTED, RejectionReason.INVALID_CONTEXT)
+    # La ruta ya rechaza horas sin zona (422); aquí `started_at` siempre lleva zona.
     started_at = listen.started_at
-    if started_at.tzinfo is None:
-        started_at = started_at.replace(tzinfo=timezone.utc)
-    ends_at = started_at + timedelta(milliseconds=listen.played_ms)
+    try:
+        ends_at = started_at + timedelta(milliseconds=listen.played_ms)
+    except OverflowError:
+        # Una hora al final del calendario (año 9999) no cabe: es futura, no un 500.
+        return Verdict(ListenStatus.REJECTED, RejectionReason.FUTURE)
     if ends_at > now + window.future_margin:
         return Verdict(ListenStatus.REJECTED, RejectionReason.FUTURE)
     if started_at < now - window.max_age:

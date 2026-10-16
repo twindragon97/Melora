@@ -119,6 +119,14 @@ def test_context_ids_map_to_the_right_column() -> None:
     assert genre.context.genre == "rock"
 
 
-def test_naive_started_at_is_taken_as_utc() -> None:
-    naive = (NOW - timedelta(hours=1)).replace(tzinfo=None)
-    assert validate_listen(make(started_at=naive), NOW, WINDOW).status is None
+def test_end_of_calendar_started_at_is_rejected_as_future_not_an_exception() -> None:
+    end_of_time = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    verdict = validate_listen(make(started_at=end_of_time), NOW, WINDOW)
+    assert verdict.status is ListenStatus.REJECTED
+    assert verdict.reason is RejectionReason.FUTURE
+
+
+def test_start_of_calendar_started_at_is_too_old() -> None:
+    verdict = validate_listen(make(started_at=datetime.min.replace(tzinfo=timezone.utc)), NOW, WINDOW)
+    assert verdict.status is ListenStatus.REJECTED
+    assert verdict.reason is RejectionReason.TOO_OLD

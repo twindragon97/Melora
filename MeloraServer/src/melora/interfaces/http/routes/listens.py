@@ -19,7 +19,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -58,7 +58,9 @@ class ListenItemBody(BaseModel):
 
     client_listen_id: UUID
     track_id: UUID
-    started_at: datetime
+    # El contrato pide zona (`Z`): una hora sin zona la leería asyncpg como hora
+    # local del proceso, así que se rechaza con 422 en vez de adivinarla.
+    started_at: AwareDatetime
     played_ms: int = Field(ge=0, le=_MAX_INT32)
     duration_ms: int = Field(ge=0, le=_MAX_INT32)
     context: ListenContextBody | None = None
