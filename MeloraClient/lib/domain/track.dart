@@ -191,7 +191,6 @@ class Track {
     required this.albumName,
     required this.duration,
     required this.artworkId,
-    required this.isLiked,
     required this.trackNumber,
     required this.isExplicit,
     required this.variantKey,
@@ -213,7 +212,6 @@ class Track {
   final String? albumName;
   final Duration duration;
   final String artworkId;
-  final bool isLiked;
   final int trackNumber;
   final bool isExplicit;
 
@@ -249,7 +247,6 @@ class Track {
     String? albumName,
     Duration? duration,
     String? artworkId,
-    bool? isLiked,
     int? trackNumber,
     bool? isExplicit,
     String? variantKey,
@@ -265,7 +262,6 @@ class Track {
       albumName: albumName ?? this.albumName,
       duration: duration ?? this.duration,
       artworkId: artworkId ?? this.artworkId,
-      isLiked: isLiked ?? this.isLiked,
       trackNumber: trackNumber ?? this.trackNumber,
       isExplicit: isExplicit ?? this.isExplicit,
       variantKey: variantKey ?? this.variantKey,
@@ -288,7 +284,6 @@ class Track {
         other.albumName == albumName &&
         other.duration == duration &&
         other.artworkId == artworkId &&
-        other.isLiked == isLiked &&
         other.trackNumber == trackNumber &&
         other.isExplicit == isExplicit &&
         other.variantKey == variantKey &&
@@ -306,7 +301,6 @@ class Track {
     albumName,
     duration,
     artworkId,
-    isLiked,
     trackNumber,
     isExplicit,
     variantKey,

@@ -21,7 +21,6 @@ Track _track(Duration duration, {String? assetId = 'asset-1'}) => Track(
   albumName: 'Album',
   duration: duration,
   artworkId: 'track-1',
-  isLiked: false,
   trackNumber: 1,
   isExplicit: false,
   variantKey: 'lossless',

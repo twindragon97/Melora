@@ -416,7 +416,6 @@ List<Track> _tracksFor(_AlbumSeed album) {
         albumName: album.title,
         duration: album.tracks[i].duration,
         artworkId: album.artworkId,
-        isLiked: false,
         trackNumber: i + 1,
         isExplicit: false,
         // Mock puro (M0): este catálogo nunca pide una descarga de verdad,

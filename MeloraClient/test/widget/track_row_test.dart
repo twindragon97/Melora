@@ -5,11 +5,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/theme/app_gradients.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/artwork.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/domain/user_state.dart';
 import 'package:melora_client/ui/download_bar.dart';
 import 'package:melora_client/ui/equalizer_bars.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -22,17 +24,16 @@ Widget _wrap(Widget child) {
   );
 }
 
-Track _track({bool isLiked = false}) {
-  return Track(
+Track _track() {
+  return const Track(
     id: 'thunder',
     title: 'Thunderstruck',
     artistId: 'ac-dc',
     artistName: 'AC/DC',
     albumId: 'razors-edge',
     albumName: 'The Razors Edge',
-    duration: const Duration(minutes: 4, seconds: 52),
+    duration: Duration(minutes: 4, seconds: 52),
     artworkId: 'thunder-art',
-    isLiked: isLiked,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'variant-thunder',
@@ -61,7 +62,41 @@ TrackListItem _item({
   );
 }
 
+Finder _likedDot() => find.byWidgetPredicate(
+  (Widget widget) =>
+      widget is Container &&
+      widget.decoration is BoxDecoration &&
+      (widget.decoration! as BoxDecoration).gradient == AppGradients.likedDot,
+);
+
 void main() {
+  // M8 C9a: el like sale de `user_state` de la fila, no del objeto Track.
+  testWidgets('una fila con user_state.isLiked se pinta con like', (
+    WidgetTester tester,
+  ) async {
+    final TrackListItem liked = _item(
+      availability: Availability.available,
+    ).copyWith(userState: const TrackUserState(isLiked: true));
+    await tester.pumpWidget(_wrap(TrackRow(item: liked, isNowPlaying: false)));
+
+    expect(_likedDot(), findsOneWidget);
+  });
+
+  testWidgets('una fila sin like no pinta el punto', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(availability: Availability.available),
+          isNowPlaying: false,
+        ),
+      ),
+    );
+
+    expect(_likedDot(), findsNothing);
+  });
+
   testWidgets('failed ofrece Try again y nunca Choose version', (
     WidgetTester tester,
   ) async {
@@ -276,7 +311,6 @@ void main() {
       albumName: null,
       duration: Duration(minutes: 3),
       artworkId: 'rs-1',
-      isLiked: false,
       trackNumber: 1,
       isExplicit: false,
       variantKey: 'variant-rs-1',

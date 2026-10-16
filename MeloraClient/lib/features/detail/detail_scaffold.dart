@@ -807,7 +807,7 @@ void handleTrackAction(
       showAddToPlaylistSheet(context, ref, trackId);
     case TrackAction.like:
     case TrackAction.unlike:
-      final bool wasLiked = item.track.isLiked;
+      final bool wasLiked = item.userState.isLiked;
       ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
       toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:

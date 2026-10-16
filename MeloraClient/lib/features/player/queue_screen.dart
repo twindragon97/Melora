@@ -22,6 +22,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../domain/user_state.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
@@ -296,18 +297,16 @@ class QueueScreen extends ConsumerWidget {
     if (track == null) {
       return null;
     }
-    final Track likedTrack = track.copyWith(
-      isLiked: likedTrackIds.contains(trackId),
-    );
     return TrackListItem(
-      track: likedTrack,
-      artwork: Artwork(id: likedTrack.artworkId),
+      track: track,
+      artwork: Artwork(id: track.artworkId),
       availability: Availability.available,
       playbackState: trackId == playback.currentTrackId
           ? playback.playbackState
           : PlaybackState.idle,
-      duration: likedTrack.duration,
+      duration: track.duration,
       availableActions: const <TrackAction>[],
+      userState: TrackUserState(isLiked: likedTrackIds.contains(trackId)),
     );
   }
 }

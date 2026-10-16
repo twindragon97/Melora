@@ -208,7 +208,7 @@ class TrackRow extends StatelessWidget {
                 style: AppTypography.rowTitle.copyWith(color: titleColor),
               ),
             ),
-            if (item.track.isLiked) ...<Widget>[
+            if (item.userState.isLiked) ...<Widget>[
               const SizedBox(width: 7),
               Container(
                 width: 11,

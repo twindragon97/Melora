@@ -80,7 +80,6 @@ void main() {
         albumName: 'Fake Album',
         artworkId: 'art-fake',
         duration: const Duration(minutes: 3),
-        isLiked: false,
         trackNumber: 1,
         isExplicit: false,
         variantKey: 'variant-$trackId',

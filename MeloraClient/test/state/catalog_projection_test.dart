@@ -100,7 +100,7 @@ void main() {
         likedTrackIds: const <String>{'track-back-in-black'},
       );
 
-      expect(items.single.track.isLiked, isTrue);
+      expect(items.single.userState.isLiked, isTrue);
       expect(items.single.availableActions, contains(TrackAction.unlike));
     });
 

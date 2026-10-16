@@ -168,7 +168,6 @@ const Track _realTrack = Track(
   albumName: 'Album Repeat One',
   duration: Duration(minutes: 3),
   artworkId: 'track-repeat-one-real',
-  isLiked: false,
   trackNumber: 1,
   isExplicit: false,
   variantKey: 'lossless',

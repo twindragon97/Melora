@@ -70,7 +70,6 @@ Track _track({
     albumName: 'Album X',
     duration: const Duration(minutes: 3),
     artworkId: id,
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'lossless',

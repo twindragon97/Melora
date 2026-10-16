@@ -155,7 +155,6 @@ const Track _corruptTrack = Track(
   albumName: 'Album Corrupt',
   duration: Duration(minutes: 3),
   artworkId: 'track-corrupt-freeze',
-  isLiked: false,
   trackNumber: 1,
   isExplicit: false,
   variantKey: 'lossless',

@@ -114,7 +114,6 @@ Track _track(String id) => Track(
   albumName: 'Album $id',
   duration: const Duration(minutes: 3),
   artworkId: id,
-  isLiked: false,
   trackNumber: 1,
   isExplicit: false,
   variantKey: 'lossless',

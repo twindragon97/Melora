@@ -325,7 +325,7 @@ class TrackTableRow extends StatelessWidget {
     if (!showLikeHeart) {
       return SizedBox(width: width);
     }
-    final bool isLiked = item.track.isLiked;
+    final bool isLiked = item.userState.isLiked;
     return SizedBox(
       width: width,
       child: Align(

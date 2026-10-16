@@ -16,7 +16,6 @@ TrackListItem _itemWith(Availability availability, String id) {
     albumName: 'Back in Black',
     duration: const Duration(minutes: 3),
     artworkId: 'artwork-$id',
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'variant-$id',

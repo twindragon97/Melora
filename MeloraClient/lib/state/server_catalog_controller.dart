@@ -27,6 +27,7 @@ import '../domain/artwork.dart';
 import '../domain/session.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../domain/user_state.dart';
 import '../domain/user.dart';
 import 'session_controller.dart';
 
@@ -177,10 +178,6 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     albumName: track.album?.title,
     duration: duration,
     artworkId: track.id,
-    // `Track.isLiked` es biblioteca privada (M8): nunca se deriva de
-    // `user_state` aquí, aunque el contrato ya lo traiga en `false`
-    // (m6-catalog.md §6.5).
-    isLiked: false,
     trackNumber: item.position,
     isExplicit: track.variant.explicitness == 'explicit',
     // Mitad de la clave de convergencia del servidor (M13): hace falta tal
@@ -198,6 +195,8 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     playbackState: item.playbackState,
     duration: duration,
     availableActions: item.availableActions,
+    // `user_state` viaja junto al objeto de catálogo, no dentro (§6.5).
+    userState: TrackUserState(isLiked: item.userState.isLiked),
   );
 }
 
@@ -995,6 +994,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       playbackState: current.playbackState,
       duration: current.duration,
       availableActions: current.availableActions,
+      userState: current.userState,
     );
     final TrackListItem updated = provisional.copyWith(
       availableActions: _servedActionsFor(provisional, permissions),
@@ -1063,6 +1063,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       playbackState: current.playbackState,
       duration: current.duration,
       availableActions: current.availableActions,
+      userState: current.userState,
     );
     final TrackListItem updated = provisional.copyWith(
       availableActions: _servedActionsFor(provisional, permissions),

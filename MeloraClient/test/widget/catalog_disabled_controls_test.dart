@@ -38,7 +38,6 @@ TrackListItem _fila({
     albumName: 'Glass Orbit',
     duration: duracion,
     artworkId: 'glass-orbit-art',
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'variant-glass-orbit',

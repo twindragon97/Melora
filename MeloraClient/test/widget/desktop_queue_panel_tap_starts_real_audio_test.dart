@@ -58,7 +58,6 @@ Track _realTrackFor(String mockCatalogId, String assetId) {
     albumName: 'Album X',
     duration: const Duration(minutes: 3),
     artworkId: mockCatalogId,
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'lossless',

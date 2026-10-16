@@ -5,6 +5,7 @@ library;
 import 'artwork.dart';
 import 'track.dart';
 import 'user.dart';
+import 'user_state.dart';
 
 /// Acciones posibles sobre una pista dentro de una lista (`D-11`).
 enum TrackAction {
@@ -87,6 +88,7 @@ class TrackListItem {
     required this.playbackState,
     required this.duration,
     required this.availableActions,
+    this.userState = const TrackUserState(),
   });
 
   final Track track;
@@ -118,6 +120,10 @@ class TrackListItem {
   /// afirmarlo.
   final List<TrackAction> availableActions;
 
+  /// Lo privado del usuario sobre esta pista (like), mapeado de `user_state`
+  /// de la fila; no forma parte del objeto de catálogo [track].
+  final TrackUserState userState;
+
   TrackListItem copyWith({
     Track? track,
     Artwork? artwork,
@@ -126,6 +132,7 @@ class TrackListItem {
     PlaybackState? playbackState,
     Duration? duration,
     List<TrackAction>? availableActions,
+    TrackUserState? userState,
   }) {
     return TrackListItem(
       track: track ?? this.track,
@@ -135,6 +142,7 @@ class TrackListItem {
       playbackState: playbackState ?? this.playbackState,
       duration: duration ?? this.duration,
       availableActions: availableActions ?? this.availableActions,
+      userState: userState ?? this.userState,
     );
   }
 
@@ -150,6 +158,7 @@ class TrackListItem {
         other.downloadProgress == downloadProgress &&
         other.playbackState == playbackState &&
         other.duration == duration &&
+        other.userState == userState &&
         _listEquals(other.availableActions, availableActions);
   }
 
@@ -161,6 +170,7 @@ class TrackListItem {
     downloadProgress,
     playbackState,
     duration,
+    userState,
     Object.hashAll(availableActions),
   );
 
@@ -395,7 +405,7 @@ List<TrackAction> trackActionsFor(
   }
 
   actions.add(TrackAction.addToPlaylist);
-  actions.add(item.track.isLiked ? TrackAction.unlike : TrackAction.like);
+  actions.add(item.userState.isLiked ? TrackAction.unlike : TrackAction.like);
   if (item.track.albumId != null) {
     actions.add(TrackAction.goToAlbum);
   }

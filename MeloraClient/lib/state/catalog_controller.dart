@@ -14,6 +14,7 @@ import '../domain/download.dart';
 import '../domain/spotify_import.dart' as domain_spotify;
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../domain/user_state.dart';
 import '../domain/user.dart';
 import '../mock/mock_catalog.dart' as mock_catalog;
 
@@ -174,9 +175,7 @@ class CatalogController extends Notifier<CatalogState> {
         viewerCanSeeGlobalQueue: viewerCanSeeGlobalQueue,
       );
 
-      final Track track = rawTrack.copyWith(
-        isLiked: likedTrackIds.contains(trackId),
-      );
+      final Track track = rawTrack;
 
       final PlaybackState playbackState = trackId == nowPlayingTrackId
           ? nowPlayingState
@@ -204,6 +203,7 @@ class CatalogController extends Notifier<CatalogState> {
         playbackState: playbackState,
         duration: track.duration,
         availableActions: const <TrackAction>[],
+        userState: TrackUserState(isLiked: likedTrackIds.contains(trackId)),
       );
 
       items.add(

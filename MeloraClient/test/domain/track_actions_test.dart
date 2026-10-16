@@ -6,6 +6,7 @@ import 'package:melora_client/domain/artwork.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/domain/user_state.dart';
 
 TrackListItem _item({
   required Availability availability,
@@ -20,18 +21,18 @@ TrackListItem _item({
     albumName: 'The Razors Edge',
     duration: Duration(minutes: 4, seconds: 52),
     artworkId: 'artwork-1',
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'variant-1',
   );
   return TrackListItem(
-    track: track.copyWith(isLiked: isLiked),
+    track: track,
     artwork: const Artwork(id: 'artwork-1'),
     availability: availability,
     playbackState: PlaybackState.idle,
     duration: track.duration,
     availableActions: const <TrackAction>[],
+    userState: TrackUserState(isLiked: isLiked),
   );
 }
 
@@ -166,7 +167,6 @@ void main() {
       albumName: null,
       duration: Duration(minutes: 3),
       artworkId: 'rs-1',
-      isLiked: false,
       trackNumber: 1,
       isExplicit: false,
       variantKey: 'variant-rs-1',

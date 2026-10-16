@@ -98,7 +98,6 @@ TrackListItem _queuedItem() {
     albumName: 'Glass Orbit',
     duration: Duration(minutes: 3, seconds: 20),
     artworkId: 'art-1',
-    isLiked: false,
     trackNumber: 1,
     isExplicit: false,
     variantKey: 'variant-xyz',

@@ -62,7 +62,6 @@ const Track _realTrack = Track(
   albumName: 'Album X',
   duration: Duration(minutes: 3),
   artworkId: 'srv-track-1',
-  isLiked: false,
   trackNumber: 1,
   isExplicit: false,
   variantKey: 'lossless',

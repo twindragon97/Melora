@@ -229,7 +229,6 @@ void main() {
       albumName: 'Server Album',
       duration: Duration(minutes: 3),
       artworkId: 'server-track-not-in-mock-catalog',
-      isLiked: false,
       trackNumber: 1,
       isExplicit: false,
       variantKey: 'lossless',
