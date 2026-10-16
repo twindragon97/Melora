@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+
+import pytest
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -11,12 +13,21 @@ from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes.playlists import (
     _not_found_response,
+    clean_changes,
+    parse_if_match,
+    write_failure_response,
     playlist_detail_body,
     playlist_list_body,
     playlist_summary_body,
 )
 from melora.interfaces.http.track_row import RowAvailability
-from melora.library.models import PlaylistDetail, PlaylistItemRecord, PlaylistSummary
+from melora.library.models import (
+    PlaylistChanges,
+    PlaylistDetail,
+    PlaylistItemRecord,
+    PlaylistSummary,
+    WriteStatus,
+)
 
 _SUMMARY = PlaylistSummary(
     id=UUID("00000000-0000-4000-8000-000000000001"),
@@ -92,3 +103,45 @@ def test_first_row_has_position_one_while_store_index_is_zero() -> None:
     assert row["position"] == 1
     assert row["item_id"] == str(item_id)
     assert body["playlist"]["total_duration_ms"] == 200_000
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [('"7"', 7), (' "0" ', 0), (None, None), ("*", None), ('W/"7"', None), ("7", None), ('""', None)],
+)
+def test_parse_if_match_accepts_only_a_strong_quoted_revision(header, expected) -> None:
+    assert parse_if_match(header) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "http_status", "code"),
+    [
+        (WriteStatus.NOT_FOUND, 404, "playlist.not_found"),
+        (WriteStatus.REVISION_CONFLICT, 409, "conflict.playlist_revision"),
+        (WriteStatus.UNKNOWN_TRACK, 422, "playlist.unknown_track"),
+        (WriteStatus.LIMIT_REACHED, 409, "playlist.limit_reached"),
+    ],
+)
+def test_write_failures_map_to_the_documented_http_error(status, http_status, code) -> None:
+    response = write_failure_response(status, "req-1")
+    assert response.status_code == http_status
+    assert json.loads(response.body)["code"] == code
+
+
+def test_patch_with_only_description_null_clears_it_and_keeps_the_name() -> None:
+    changes = clean_changes({"description"}, None, None)
+    assert changes == PlaylistChanges(name=None, description=None, changes_description=True)
+
+
+def test_patch_trims_the_name_and_rejects_empty_or_null_name() -> None:
+    assert clean_changes({"name"}, "  Gym 2 ", None) == PlaylistChanges(name="Gym 2")
+    assert clean_changes({"name"}, "   ", None) == "name"
+    assert clean_changes({"name"}, None, None) == "name"
+
+
+def test_patch_without_any_field_is_rejected() -> None:
+    assert isinstance(clean_changes(set(), None, None), str)
+
+
+def test_patch_rejects_a_description_with_a_control_character() -> None:
+    assert clean_changes({"description"}, None, "a\nb") == "description"

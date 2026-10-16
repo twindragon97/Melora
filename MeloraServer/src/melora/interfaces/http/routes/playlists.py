@@ -6,6 +6,11 @@ registros; **esta ruta compone** las filas con la misma función que el
 catálogo y el historial (`local_track_row`), así que la disponibilidad es la del
 usuario que mira (D-83).
 
+Escrituras (S4): `POST`, `PATCH`, `DELETE` exigen `playlists.manage.own`, un
+limitador por usuario y, en `PATCH`, `If-Match` (428 si falta, 409 si es vieja).
+El tope de 8 KiB del cuerpo lo aplica `RequestBodyLimitMiddleware` antes de que
+nada lea el cuerpo.
+
 Ajena, borrada e inexistente dan el mismo 404 (§2.5). La visibilidad D-150 se
 comprobó al añadir (§2.2.2), así que aquí no se vuelve a filtrar: una pista
 que estuvo en la playlist sigue saliendo.
@@ -16,12 +21,14 @@ Privacidad: ningún registro lleva nombre, descripción ni ids de pista.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -29,25 +36,175 @@ from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.capability import requires_session_only
+from melora.interfaces.http.capability import requires_permission, requires_session_only
+from melora.interfaces.http.listen_visibility import is_track_visible_to_user
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
 )
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
     local_track_row,
     request_id_of,
 )
-from melora.library.models import PlaylistDetail, PlaylistItemRecord, PlaylistSummary
-from melora.library.playlist_store import get_playlist, list_playlists
+from melora.library.models import (
+    PlaylistChanges,
+    PlaylistDetail,
+    PlaylistItemRecord,
+    PlaylistSummary,
+    WriteOutcome,
+    WriteStatus,
+)
+from melora.library.playlist_store import (
+    create_playlist,
+    delete_playlist,
+    get_playlist,
+    list_playlists,
+    update_playlist,
+)
+from melora.library.rules import (
+    MAX_PLAYLISTS_PER_USER,
+    CleanedText,
+    clean_description,
+    clean_name,
+)
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-_PATH = "/api/v1/me/playlists"
+PLAYLISTS_PATH = "/api/v1/me/playlists"
+_PATH = PLAYLISTS_PATH
+#: Mayor cuerpo válido: nombre de 100 + descripción de 300 caracteres (§2.2).
+PLAYLIST_WRITE_BODY_LIMIT_BYTES = 8 * 1024
+
+# Una revisión entre comillas, fuerte: `*` y los débiles (`W/"7"`) no se aceptan.
+_IF_MATCH_PATTERN = re.compile(r'^"(\d{1,18})"$')
+
+
+class CreatePlaylistBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    name: str
+    description: str | None = None
+    initial_track_id: UUID | None = None
+
+
+class UpdatePlaylistBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    name: str | None = None
+    description: str | None = None
+
+
+def parse_if_match(header: str | None) -> int | None:
+    """Revisión de un `If-Match: "<n>"`, o None si falta o no es una usable."""
+    if header is None:
+        return None
+    match = _IF_MATCH_PATTERN.match(header.strip())
+    return None if match is None else int(match.group(1))
+
+
+_FAILURE_RESPONSES: dict[WriteStatus, tuple[int, str, str, str]] = {
+    WriteStatus.NOT_FOUND: (404, "No encontrada", "playlist.not_found", "La playlist no existe."),
+    WriteStatus.REVISION_CONFLICT: (
+        409,
+        "Conflicto",
+        "conflict.playlist_revision",
+        "La playlist ha cambiado desde que se leyó.",
+    ),
+    WriteStatus.UNKNOWN_TRACK: (
+        422,
+        "Solicitud no válida",
+        "playlist.unknown_track",
+        "La pista no existe.",
+    ),
+    WriteStatus.LIMIT_REACHED: (
+        409,
+        "Conflicto",
+        "playlist.limit_reached",
+        "Se alcanzó el máximo de playlists.",
+    ),
+}
+
+
+def write_failure_response(status: WriteStatus, request_id: str | None) -> JSONResponse:
+    """Respuesta de error de un `WriteStatus` que no es `OK`."""
+    status_code, title, code, detail = _FAILURE_RESPONSES[status]
+    return problem_response(
+        status_code=status_code, title=title, code=code, detail=detail, request_id=request_id
+    )
+
+
+def _invalid_text_response(request_id: str | None, field: str) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Solicitud no válida",
+        code="validation_error",
+        detail=f"El campo {field} no es válido.",
+        request_id=request_id,
+    )
+
+
+def _if_match_required_response(request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=428,
+        title="Precondición requerida",
+        code="precondition.if_match_required",
+        detail='Hace falta una cabecera If-Match con la revisión, p. ej. "7".',
+        request_id=request_id,
+    )
+
+
+def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    response = problem_response(
+        status_code=429,
+        title="Demasiadas peticiones",
+        code="rate_limited",
+        detail="Demasiados cambios en tus playlists. Inténtalo de nuevo en un momento.",
+        request_id=request_id,
+        retry_after_s=retry_after_s,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+    return response
+
+
+def _outcome_summary_response(
+    status_code: int, outcome: WriteOutcome, request_id: str | None
+) -> JSONResponse:
+    if outcome.status is not WriteStatus.OK or outcome.playlist is None:
+        return write_failure_response(outcome.status, request_id)
+    return JSONResponse(
+        status_code=status_code,
+        content=playlist_summary_body(outcome.playlist),
+        headers={"ETag": f'"{outcome.playlist.revision}"'},
+    )
+
+
+def clean_changes(fields_set: set[str], name: str | None, description: str | None) -> (
+    PlaylistChanges | str
+):
+    """Cambios limpios de un PATCH, o el nombre del campo inválido."""
+    cleaned_name: CleanedText | None = None
+    if "name" in fields_set:
+        cleaned_name = clean_name(name) if name is not None else None
+        if cleaned_name is None or cleaned_name.problem is not None:
+            return "name"
+    cleaned_description: CleanedText | None = None
+    if "description" in fields_set:
+        cleaned_description = clean_description(description)
+        if cleaned_description.problem is not None:
+            return "description"
+    if cleaned_name is None and cleaned_description is None:
+        return "name"
+    return PlaylistChanges(
+        name=None if cleaned_name is None else cleaned_name.value,
+        description=None if cleaned_description is None else cleaned_description.value,
+        changes_description=cleaned_description is not None,
+    )
 
 
 def _timestamp(value: datetime) -> str:
@@ -132,7 +289,13 @@ def _not_found_response(request_id: str | None) -> JSONResponse:
     )
 
 
-def build_playlists_router(engine: AsyncEngine, permission_store: PermissionStore) -> APIRouter:
+def build_playlists_router(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    write_rate_limiter: RefreshSessionRateLimiter,
+    *,
+    max_playlists: int = MAX_PLAYLISTS_PER_USER,
+) -> APIRouter:
     router = APIRouter()
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
@@ -188,5 +351,102 @@ def build_playlists_router(engine: AsyncEngine, permission_store: PermissionStor
             content=body,
             headers={"ETag": f'"{detail.summary.revision}"'},
         )
+
+    @router.post(
+        _PATH, include_in_schema=False, **requires_permission(Permission.PLAYLISTS_MANAGE_OWN)
+    )
+    async def post_playlist(
+        request: Request,
+        body: CreatePlaylistBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _rate_limited_response(request_id, retry_after_s)
+        name = clean_name(body.name)
+        if name.problem is not None or name.value is None:
+            return _invalid_text_response(request_id, "name")
+        description = clean_description(body.description)
+        if description.problem is not None:
+            return _invalid_text_response(request_id, "description")
+
+        try:
+            async with engine.begin() as connection:
+                track_id = body.initial_track_id
+                # D-150: la misma función que la ingesta de `listen`; antes de escribir nada.
+                if track_id is not None and not await is_track_visible_to_user(
+                    connection, session.user_id, track_id
+                ):
+                    return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
+                outcome = await create_playlist(
+                    connection,
+                    session.user_id,
+                    name.value,
+                    description.value,
+                    track_id,
+                    max_playlists=max_playlists,
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return _outcome_summary_response(201, outcome, request_id)
+
+    @router.patch(
+        _PATH + "/{playlist_id}",
+        include_in_schema=False,
+        **requires_permission(Permission.PLAYLISTS_MANAGE_OWN),
+    )
+    async def patch_playlist(
+        request: Request,
+        playlist_id: UUID,
+        body: UpdatePlaylistBody,
+        if_match: str | None = Header(default=None),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _rate_limited_response(request_id, retry_after_s)
+        expected_revision = parse_if_match(if_match)
+        if expected_revision is None:
+            return _if_match_required_response(request_id)
+        changes = clean_changes(body.model_fields_set, body.name, body.description)
+        if isinstance(changes, str):
+            return _invalid_text_response(request_id, changes)
+
+        try:
+            async with engine.begin() as connection:
+                outcome = await update_playlist(
+                    connection, session.user_id, playlist_id, changes, expected_revision
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return _outcome_summary_response(200, outcome, request_id)
+
+    @router.delete(
+        _PATH + "/{playlist_id}",
+        include_in_schema=False,
+        **requires_permission(Permission.PLAYLISTS_MANAGE_OWN),
+    )
+    async def delete_playlist_route(
+        request: Request,
+        playlist_id: UUID,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _rate_limited_response(request_id, retry_after_s)
+        try:
+            async with engine.begin() as connection:
+                outcome = await delete_playlist(connection, session.user_id, playlist_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if outcome.status is not WriteStatus.OK:
+            return write_failure_response(outcome.status, request_id)
+        return Response(status_code=204)
 
     return router

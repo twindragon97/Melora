@@ -104,3 +104,34 @@ async def test_413_carries_request_id_and_problem_json() -> None:
     assert body["code"] == "request.body_too_large"
     assert body["status"] == 413
     assert body["request_id"] == headers[b"x-request-id"].decode()
+
+
+async def _run_on_path(path: str, method: str, size: int) -> tuple[_Probe, list[dict]]:
+    probe = _Probe()
+    app = RequestBodyLimitMiddleware(
+        probe, max_body_bytes=_LIMIT, route_limits={"/api/v1/me/playlists": 4}
+    )
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"x" * size, "more_body": False}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    headers = [(b"content-length", str(size).encode())]
+    await app({"type": "http", "method": method, "path": path, "headers": headers}, receive, send)
+    return probe, sent
+
+
+async def test_route_limit_lowers_the_cap_for_writes_under_its_prefix() -> None:
+    probe, sent = await _run_on_path("/api/v1/me/playlists/abc", "PATCH", 5)
+    assert _status(sent) == 413
+    assert probe.calls == 0
+
+
+async def test_route_limit_does_not_touch_other_paths_or_bodyless_methods() -> None:
+    other, other_sent = await _run_on_path("/api/v1/me/playlistsx", "POST", 5)
+    assert _status(other_sent) == 200 and other.calls == 1
+    read, read_sent = await _run_on_path("/api/v1/me/playlists", "GET", 5)
+    assert _status(read_sent) == 200 and read.calls == 1

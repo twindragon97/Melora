@@ -1342,3 +1342,20 @@ def load_listen_rate_limit_per_minute() -> int:
     return _bounded_int_env(
         LISTEN_RATE_LIMIT_PER_MINUTE_ENV, 30, _LISTEN_RATE_LIMIT_PER_MINUTE_BOUNDS
     )
+
+
+# --- Playlists (M9 S4, m9-playlists §2.1 y §2.2) -------------------------------
+PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE"
+PLAYLISTS_PER_USER_MAX_ENV = f"{_ENV_PREFIX}PLAYLISTS_PER_USER_MAX"
+
+
+def load_playlist_write_rate_limit_per_minute() -> int:
+    """Escrituras por minuto y usuario a `/me/playlists…` (defecto 120)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
+
+
+def load_max_playlists_per_user() -> int:
+    """Tope de playlists vivas por usuario (defecto 1 000); pasarlo es 409."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(PLAYLISTS_PER_USER_MAX_ENV, 1_000, (1, 100_000))

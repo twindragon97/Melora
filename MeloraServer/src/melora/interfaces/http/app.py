@@ -70,7 +70,11 @@ from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.history import build_history_router
-from melora.interfaces.http.routes.playlists import build_playlists_router
+from melora.interfaces.http.routes.playlists import (
+    PLAYLIST_WRITE_BODY_LIMIT_BYTES,
+    PLAYLISTS_PATH,
+    build_playlists_router,
+)
 from melora.interfaces.http.routes.recently_played import build_recently_played_router
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
@@ -98,6 +102,8 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_listen_rate_limit_per_minute,
+    load_max_playlists_per_user,
+    load_playlist_write_rate_limit_per_minute,
     load_listen_window,
     load_max_request_body_bytes,
     load_search_result_daily_cap,
@@ -453,7 +459,14 @@ def create_app(
     # M8 S5.
     app.include_router(build_recently_played_router(app_engine))
     # M9 S3.
-    app.include_router(build_playlists_router(app_engine, permission_store))
+    app.include_router(
+        build_playlists_router(
+            app_engine,
+            permission_store,
+            RefreshSessionRateLimiter(limit_per_minute=load_playlist_write_rate_limit_per_minute()),
+            max_playlists=load_max_playlists_per_user(),
+        )
+    )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
     app.include_router(
         build_listens_router(
@@ -536,7 +549,11 @@ def create_app(
     )
     # Por dentro de las cabeceras base (el 413 lleva `request_id`) y la más
     # externa de las demás: rechaza antes de que nada lea el cuerpo.
-    app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=load_max_request_body_bytes())
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=load_max_request_body_bytes(),
+        route_limits={PLAYLISTS_PATH: PLAYLIST_WRITE_BODY_LIMIT_BYTES},
+    )
     app.add_middleware(ResponseHeadersMiddleware)
 
     assert_all_routes_declare_capability(app)

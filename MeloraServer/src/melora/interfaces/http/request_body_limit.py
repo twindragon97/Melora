@@ -17,6 +17,8 @@ ASGI puro, por el mismo motivo que `response_headers.py`. Va por dentro de
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -25,17 +27,37 @@ from melora.interfaces.http.problem_json import problem_response
 DEFAULT_MAX_REQUEST_BODY_BYTES = 64 * 1024
 
 
+_BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "DELETE"})
+
+
 class RequestBodyLimitMiddleware:
-    def __init__(self, app: ASGIApp, max_body_bytes: int) -> None:
+    """`route_limits` baja el tope para las escrituras bajo un prefijo de ruta
+    (M9: 8 KiB en `/api/v1/me/playlists`). Nunca lo sube por encima del global."""
+
+    def __init__(
+        self, app: ASGIApp, max_body_bytes: int, route_limits: Mapping[str, int] | None = None
+    ) -> None:
         self.app = app
         self._max_body_bytes = max_body_bytes
+        self._route_limits = dict(route_limits or {})
 
-    def _too_large_response(self, scope: Scope):
+    def _limit_for(self, scope: Scope) -> int:
+        if scope["method"] in _BODYLESS_METHODS:
+            return self._max_body_bytes
+        path = scope["path"]
+        limit = self._max_body_bytes
+        for prefix, prefix_limit in self._route_limits.items():
+            if path == prefix or path.startswith(prefix + "/"):
+                limit = min(limit, prefix_limit)
+        return limit
+
+    @staticmethod
+    def _too_large_response(scope: Scope, limit: int):
         return problem_response(
             status_code=413,
             title="Cuerpo demasiado grande",
             code="request.body_too_large",
-            detail=f"El cuerpo de la petición supera el máximo de {self._max_body_bytes} bytes.",
+            detail=f"El cuerpo de la petición supera el máximo de {limit} bytes.",
             request_id=scope.get("state", {}).get("request_id"),
         )
 
@@ -44,10 +66,11 @@ class RequestBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        limit = self._limit_for(scope)
         declared = Headers(scope=scope).get("content-length")
         if declared is not None and declared.isascii() and declared.isdigit():
-            if int(declared) > self._max_body_bytes:
-                await self._too_large_response(scope)(scope, receive, send)
+            if int(declared) > limit:
+                await self._too_large_response(scope, limit)(scope, receive, send)
                 return
 
         received_bytes = 0
@@ -61,9 +84,9 @@ class RequestBodyLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received_bytes += len(message.get("body", b""))
-                if received_bytes > self._max_body_bytes and not response_started:
+                if received_bytes > limit and not response_started:
                     rejected = True
-                    await self._too_large_response(scope)(scope, receive, send)
+                    await self._too_large_response(scope, limit)(scope, receive, send)
                     return {"type": "http.disconnect"}
             return message
 
