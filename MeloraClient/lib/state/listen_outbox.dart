@@ -45,6 +45,9 @@ final Provider<Duration Function(int attempt)> listenRetryDelayProvider =
       (Ref ref) => defaultListenRetryDelay,
     );
 
+/// Estado con el que el servidor confirma que contó la escucha.
+const String recordedListenStatus = 'recorded';
+
 String listenOutboxKey(String userId) => 'melora.listen_outbox.$userId';
 
 /// Una escucha en la cola: tiene exactamente la forma del cuerpo de §2.3.2.
@@ -247,6 +250,9 @@ class ListenOutbox extends Notifier<void> {
         case ListensBatchRefused():
           _items.removeWhere(batch.contains);
         case ListensDelivered(:final Map<String, String> statusByListenId):
+          if (statusByListenId.containsValue(recordedListenStatus)) {
+            ref.read(listenRecordedCountProvider.notifier).increment();
+          }
           _items.removeWhere(
             (PendingListen listen) =>
                 batch.contains(listen) &&
@@ -360,3 +366,16 @@ class ListenOutbox extends Notifier<void> {
 
 final NotifierProvider<ListenOutbox, void> listenOutboxProvider =
     NotifierProvider<ListenOutbox, void>(ListenOutbox.new);
+
+/// Cuenta las entregas en las que el servidor contestó `recorded` al menos
+/// una vez: el historial y «Recently played» la escuchan para recargarse una
+/// vez, como `externalDownloadCompletionsProvider` con las descargas.
+class ListenRecordedCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void increment() => state++;
+}
+
+final NotifierProvider<ListenRecordedCount, int> listenRecordedCountProvider =
+    NotifierProvider<ListenRecordedCount, int>(ListenRecordedCount.new);

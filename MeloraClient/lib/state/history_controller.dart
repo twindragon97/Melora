@@ -19,6 +19,7 @@ import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/history_repository.dart';
 import '../domain/history_entry.dart';
 import '../domain/session.dart';
+import 'listen_outbox.dart' show listenRecordedCountProvider;
 import 'server_catalog_controller.dart' show trackListItemFromResponse;
 import 'session_controller.dart';
 
@@ -81,6 +82,14 @@ class HistoryController extends Notifier<HistoryState> {
         _generation++;
         state = const HistoryState();
       } else if (!wasAuthenticated && isAuthenticated) {
+        unawaited(reload());
+      }
+    });
+    // Una escucha nueva ya está en el servidor: se recarga la primera página,
+    // una vez por entrega. Sin sesión no hay nada que recargar.
+    ref.listen<int>(listenRecordedCountProvider, (int? previous, int next) {
+      if (ref.read(sessionControllerProvider).phase ==
+          ConnectionPhase.authenticated) {
         unawaited(reload());
       }
     });

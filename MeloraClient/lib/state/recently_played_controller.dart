@@ -15,6 +15,7 @@ import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/recently_played_repository.dart';
 import '../domain/recent_context.dart';
 import '../domain/session.dart';
+import 'listen_outbox.dart' show listenRecordedCountProvider;
 import 'session_controller.dart';
 
 class RecentlyPlayedState {
@@ -47,6 +48,14 @@ class RecentlyPlayedController extends Notifier<RecentlyPlayedState> {
         _generation++;
         state = const RecentlyPlayedState();
       } else if (!wasAuthenticated && isAuthenticated) {
+        unawaited(_fetch());
+      }
+    });
+    // Una escucha nueva ya está en el servidor: se vuelve a pedir el estante,
+    // una vez por entrega.
+    ref.listen<int>(listenRecordedCountProvider, (int? previous, int next) {
+      if (ref.read(sessionControllerProvider).phase ==
+          ConnectionPhase.authenticated) {
         unawaited(_fetch());
       }
     });

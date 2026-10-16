@@ -21,7 +21,6 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
-import '../../domain/library.dart';
 import '../../domain/mix.dart';
 import '../../domain/album.dart';
 import '../../domain/playlist.dart';
@@ -34,10 +33,8 @@ import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
-import '../../state/queue_controller.dart';
 import '../../state/recently_played_controller.dart';
 import '../../state/session_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
@@ -154,88 +151,68 @@ class _Greeting extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final String name =
         ref.watch(sessionControllerProvider).user?.displayName ?? '';
+    final bool hasLoadedTrack =
+        ref.watch(playbackControllerProvider).currentTrackId != null;
 
     return DesktopPageTitle(
       kicker: _kicker(MockClock.now),
       title: AppStrings.homeGreetingTitle(name),
-      trailing: Hoverable(
-        onTap: () => _resume(ref),
-        builder: (bool hovered) => Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: AppGradients.ctaCyan,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(
-                color: Color(0xD98B3DFF),
-                blurRadius: 30,
-                offset: Offset(0, 14),
-                spreadRadius: -14,
-              ),
-            ],
-          ),
-          foregroundDecoration: hovered
-              ? BoxDecoration(
-                  color: const Color(0x1AFFFFFF),
+      trailing: !hasLoadedTrack
+          ? null
+          : Hoverable(
+              onTap: () => _resume(ref),
+              builder: (bool hovered) => Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.ctaCyan,
                   borderRadius: BorderRadius.circular(12),
-                )
-              : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              const Icon(
-                Icons.play_arrow_rounded,
-                size: 18,
-                color: Colors.white,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                AppStrings.homeResume,
-                style: AppTypography.button.copyWith(
-                  fontSize: 13.5,
-                  color: Colors.white,
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0xD98B3DFF),
+                      blurRadius: 30,
+                      offset: Offset(0, 14),
+                      spreadRadius: -14,
+                    ),
+                  ],
+                ),
+                foregroundDecoration: hovered
+                    ? BoxDecoration(
+                        color: const Color(0x1AFFFFFF),
+                        borderRadius: BorderRadius.circular(12),
+                      )
+                    : null,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.play_arrow_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      AppStrings.homeResume,
+                      style: AppTypography.button.copyWith(
+                        fontSize: 13.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
-  /// "Resume": si hay algo cargado, lo reanuda; si no, vuelve a lo último que
-  /// se escuchó, en el orden del historial.
+  /// "Resume": reanuda lo que hay cargado. El botón sólo se pinta si hay algo
+  /// cargado; "volver a lo último escuchado" espera a tener fuente (D-99).
   void _resume(WidgetRef ref) {
-    final PlaybackController playback = ref.read(
-      playbackControllerProvider.notifier,
-    );
-    if (ref.read(playbackControllerProvider).currentTrackId != null) {
-      if (ref.read(playbackControllerProvider).playbackState !=
-          PlaybackState.playing) {
-        playback.togglePlayPause();
-      }
-      return;
+    final PlaybackSessionState session = ref.read(playbackControllerProvider);
+    if (session.playbackState != PlaybackState.playing) {
+      ref.read(playbackControllerProvider.notifier).togglePlayPause();
     }
-    final Map<String, Availability> global = ref
-        .read(catalogControllerProvider)
-        .globalAvailability;
-    final List<String> recent = <String>{
-      for (final HistoryEntry entry
-          in ref.read(libraryControllerProvider).history)
-        if (global[entry.trackId] == Availability.available) entry.trackId,
-    }.toList();
-    if (recent.isEmpty) {
-      ref
-          .read(toastControllerProvider.notifier)
-          .show(AppStrings.nothingToPlayYet);
-      return;
-    }
-    ref
-        .read(queueControllerProvider.notifier)
-        .setQueue(recent, fromLabel: AppStrings.libraryHistory);
-    playback.playTrack(recent.first, fromLabel: AppStrings.libraryHistory);
   }
 
   String _kicker(DateTime now) {

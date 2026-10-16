@@ -6,12 +6,17 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/history_repository.dart';
 import 'package:melora_client/data/api/listens_repository.dart';
+import 'package:melora_client/data/api/recently_played_repository.dart';
 import 'package:melora_client/domain/playback_context.dart';
+import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/listen_accumulator.dart';
+import 'package:melora_client/state/history_controller.dart';
 import 'package:melora_client/state/listen_outbox.dart';
+import 'package:melora_client/state/recently_played_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 class _FakeListensRepository implements ListensRepository {
@@ -43,6 +48,31 @@ ListensSendResult Function(List<String>) _all(String status) =>
     });
 
 ListensSendResult _retry(List<String> ids) => const ListensRetryLater();
+
+class _CountingHistoryRepository implements HistoryRepository {
+  int fetches = 0;
+
+  @override
+  Future<HistoryResult> fetchPage({
+    required String baseUrl,
+    String? cursor,
+  }) async {
+    fetches++;
+    return const HistorySuccess(
+      HistoryPageResponse(items: <HistoryItemResponse>[], nextCursor: null),
+    );
+  }
+}
+
+class _CountingRecentlyPlayedRepository implements RecentlyPlayedRepository {
+  int fetches = 0;
+
+  @override
+  Future<RecentlyPlayedResult> fetch({required String baseUrl}) async {
+    fetches++;
+    return const RecentlyPlayedSuccess(<RecentContext>[]);
+  }
+}
 
 class _FakeSession extends SessionController {
   static String? userId = 'user-a';
@@ -89,6 +119,8 @@ User _user(String id) => User(
 void main() {
   final DateTime now = DateTime.utc(2026, 10, 16, 12);
   late _FakeListensRepository repo;
+  late _CountingHistoryRepository historyRepo;
+  late _CountingRecentlyPlayedRepository recentRepo;
   late ProviderContainer container;
   late FlutterSecureStorage storage;
 
@@ -126,10 +158,14 @@ void main() {
     storage = const FlutterSecureStorage();
     _FakeSession.userId = 'user-a';
     repo = _FakeListensRepository();
+    historyRepo = _CountingHistoryRepository();
+    recentRepo = _CountingRecentlyPlayedRepository();
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(_FakeSession.new),
         listensRepositoryProvider.overrideWithValue(repo),
+        historyRepositoryProvider.overrideWithValue(historyRepo),
+        recentlyPlayedRepositoryProvider.overrideWithValue(recentRepo),
         listenClockProvider.overrideWithValue(() => now),
         // Un reintento que no llega a dispararse dentro de la prueba.
         listenRetryDelayProvider.overrideWithValue(
@@ -139,6 +175,8 @@ void main() {
     );
     addTearDown(container.dispose);
     container.read(listenOutboxProvider);
+    container.listen(historyControllerProvider, (_, _) {});
+    container.listen(recentlyPlayedControllerProvider, (_, _) {});
   });
 
   test(
@@ -197,8 +235,7 @@ void main() {
       ]),
     );
     repo.script.add(
-      (_) =>
-          const ListensDelivered(<String, String>{'listen-1': 'recorded'}),
+      (_) => const ListensDelivered(<String, String>{'listen-1': 'recorded'}),
     );
     container.invalidate(listenOutboxProvider);
     container.read(listenOutboxProvider);
@@ -326,5 +363,35 @@ void main() {
     // ignore: avoid_print
     print('500 listens JSON bytes: ${utf8.encode(json).length}');
     expect(utf8.encode(json).length, lessThan(200 * 1024));
+  });
+
+  test(
+    'una entrega con recorded recarga historial y recientes una vez',
+    () async {
+      await settle();
+      final int historyBefore = historyRepo.fetches;
+      final int recentBefore = recentRepo.fetches;
+
+      outbox().enqueue(listen(1));
+      outbox().enqueue(listen(2));
+      await settle();
+
+      expect(historyRepo.fetches - historyBefore, 1);
+      expect(recentRepo.fetches - recentBefore, 1);
+    },
+  );
+
+  test('una entrega solo con duplicate no recarga nada', () async {
+    await settle();
+    final int historyBefore = historyRepo.fetches;
+    final int recentBefore = recentRepo.fetches;
+
+    repo.script.add(_all('duplicate'));
+    outbox().enqueue(listen(1));
+    await settle();
+
+    expect(repo.calls.length, 1);
+    expect(historyRepo.fetches, historyBefore);
+    expect(recentRepo.fetches, recentBefore);
   });
 }
