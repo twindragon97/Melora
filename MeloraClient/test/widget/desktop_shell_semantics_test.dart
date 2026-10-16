@@ -97,7 +97,7 @@ void main() {
           alwaysSucceedingAuthRepository(),
         ),
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
-        secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
+        listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
       ],
     );
     addTearDown(container.dispose);

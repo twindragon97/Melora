@@ -1,7 +1,7 @@
 /// Cola de envío de escuchas (M8 C4, `m8-library.md` §2.3.3).
 ///
 /// Recibe las [CompletedListen] del acumulador (C3), las guarda en
-/// `flutter_secure_storage` (vía `SecureRecordStore`) **por usuario** y las manda a `POST /me/listens`
+/// `flutter_secure_storage` (vía `ListenOutboxStore`) **por usuario** y las manda a `POST /me/listens`
 /// en lotes. Una escucha solo sale de la cola cuando el servidor contestó algo
 /// sobre ella (`recorded`, `duplicate`, `not_counted`, `rejected`...); un
 /// fallo de transporte, `429` o `5xx` la deja y se reintenta con espera
@@ -47,8 +47,6 @@ final Provider<Duration Function(int attempt)> listenRetryDelayProvider =
 
 /// Estado con el que el servidor confirma que contó la escucha.
 const String recordedListenStatus = 'recorded';
-
-String listenOutboxKey(String userId) => 'melora.listen_outbox.$userId';
 
 /// Una escucha en la cola: tiene exactamente la forma del cuerpo de §2.3.2.
 class PendingListen {
@@ -313,8 +311,8 @@ class ListenOutbox extends Notifier<void> {
   Future<List<PendingListen>> _readStored(String userId) async {
     try {
       final String? raw = await ref
-          .read(secureRecordStoreProvider)
-          .read(listenOutboxKey(userId));
+          .read(listenOutboxStoreProvider)
+          .readListenOutbox(userId);
       if (raw == null) {
         return <PendingListen>[];
       }
@@ -338,13 +336,13 @@ class ListenOutbox extends Notifier<void> {
       return;
     }
     try {
-      final SecureRecordStore store = ref.read(secureRecordStoreProvider);
+      final ListenOutboxStore store = ref.read(listenOutboxStoreProvider);
       if (_items.isEmpty) {
-        await store.delete(listenOutboxKey(userId));
+        await store.deleteListenOutbox(userId);
         return;
       }
-      await store.write(
-        listenOutboxKey(userId),
+      await store.writeListenOutbox(
+        userId,
         jsonEncode(<Object?>[
           for (final PendingListen listen in _items) listen.toJson(),
         ]),
@@ -357,7 +355,7 @@ class ListenOutbox extends Notifier<void> {
 
   Future<void> _deleteStored(String userId) async {
     try {
-      await ref.read(secureRecordStoreProvider).delete(listenOutboxKey(userId));
+      await ref.read(listenOutboxStoreProvider).deleteListenOutbox(userId);
     } catch (error) {
       debugPrint('listen outbox: could not clear store (${error.runtimeType})');
     }

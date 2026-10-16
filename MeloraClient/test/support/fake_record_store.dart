@@ -1,23 +1,23 @@
-// Doble en memoria de `SecureRecordStore`. Contesta al instante: el real pone
+// Doble en memoria de `ListenOutboxStore`. Contesta al instante: el real pone
 // un `Timer` de plazo a cada operación, y las pruebas de widgets que montan el
 // shell (la cola de escuchas lee su almacén al arrancar) no admiten un `Timer`
 // pendiente al terminar.
 
 import 'package:melora_client/data/auth/token_store.dart';
 
-class FakeRecordStore extends SecureRecordStore {
+class FakeRecordStore extends ListenOutboxStore {
   final Map<String, String> _records = <String, String>{};
 
   @override
-  Future<String?> read(String key) async => _records[key];
+  Future<String?> readListenOutbox(String userId) async => _records[userId];
 
   @override
-  Future<void> write(String key, String value) async {
-    _records[key] = value;
+  Future<void> writeListenOutbox(String userId, String json) async {
+    _records[userId] = json;
   }
 
   @override
-  Future<void> delete(String key) async {
-    _records.remove(key);
+  Future<void> deleteListenOutbox(String userId) async {
+    _records.remove(userId);
   }
 }

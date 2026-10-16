@@ -65,7 +65,7 @@ void main() {
         ),
         // M4 paso 8: ver la misma nota en `routes_test.dart`.
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
-        secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
+        listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
       ],
     );
     addTearDown(container.dispose);

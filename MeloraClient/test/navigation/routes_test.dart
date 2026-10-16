@@ -138,7 +138,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // `testWidgets` sin mock no falla rápido y deja el spinner de sesión
       // girando para siempre.
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
-      secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
+      listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
       // M6: las tres rutas de catálogo piden datos al montar. Sin este
       // doble, `/catalog/...` dispararía una petición HTTP real contra
       // `https://melora.test`, que ni existe.

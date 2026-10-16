@@ -308,34 +308,55 @@ final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>((
   return SecureTokenStore();
 });
 
-/// Almacén cifrado de registros privados del usuario (M8 C4: la cola de
-/// escuchas), por clave.
+/// Clave de la cola de escuchas de un usuario. Pública solo para que las
+/// pruebas puedan sembrar y leer el almacén nativo directamente.
+///
+/// Rechaza lo que no sea un identificador sencillo: la clave se construye con
+/// el `userId`, y un valor con puntos o separadores podría apuntar a otra
+/// clave del almacén (p. ej. una credencial de [SecureTokenStore]).
+String listenOutboxKey(String userId) {
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.listen_outbox.$userId';
+}
+
+final RegExp _safeUserIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+/// Almacén cifrado de la cola de escuchas pendientes (M8 C4), por usuario.
 ///
 /// Vive aquí y no en quien lo usa porque `secure_storage_confinement_test`
-/// permite importar `flutter_secure_storage` **solo** a este fichero. Misma
-/// regla que [SecureTokenStore] para fallos: quien llama decide qué hacer con
-/// el error. Cada operación tiene el mismo plazo que [SecureTokenStore]: la cola
-/// de escuchas encadena sus operaciones en serie, así que un almacén que no
-/// contesta la bloquearía para siempre. Agotarlo lanza un `TimeoutException`,
-/// que la cola trata como fallo de almacenamiento.
-class SecureRecordStore {
-  SecureRecordStore([FlutterSecureStorage? storage, Duration? operationTimeout])
-    : _storage = storage ?? const FlutterSecureStorage(),
-      _operationTimeout =
-          operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+/// permite importar `flutter_secure_storage` **solo** a este fichero. A
+/// propósito no acepta claves libres: un almacén genérico de claves permitiría
+/// a cualquier fichero de `lib/` leer o sobrescribir las credenciales de
+/// [SecureTokenStore] y saltarse ADR-0017. Solo `listen_outbox.dart` puede
+/// usar su proveedor (`listen_outbox_store_confinement_test`).
+///
+/// Quien llama decide qué hacer con el error. Cada operación tiene el mismo
+/// plazo que [SecureTokenStore]: la cola encadena sus operaciones en serie, así
+/// que un almacén que no contesta la bloquearía para siempre. Agotarlo lanza un
+/// `TimeoutException`, que la cola trata como fallo de almacenamiento.
+class ListenOutboxStore {
+  ListenOutboxStore([
+    FlutterSecureStorage? storage,
+    Duration? operationTimeout,
+  ]) : _storage = storage ?? const FlutterSecureStorage(),
+       _operationTimeout =
+           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
 
   final FlutterSecureStorage _storage;
   final Duration _operationTimeout;
 
-  Future<String?> read(String key) =>
-      _storage.read(key: key).timeout(_operationTimeout);
+  Future<String?> readListenOutbox(String userId) =>
+      _storage.read(key: listenOutboxKey(userId)).timeout(_operationTimeout);
 
-  Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value).timeout(_operationTimeout);
+  Future<void> writeListenOutbox(String userId, String json) => _storage
+      .write(key: listenOutboxKey(userId), value: json)
+      .timeout(_operationTimeout);
 
-  Future<void> delete(String key) =>
-      _storage.delete(key: key).timeout(_operationTimeout);
+  Future<void> deleteListenOutbox(String userId) =>
+      _storage.delete(key: listenOutboxKey(userId)).timeout(_operationTimeout);
 }
 
-final Provider<SecureRecordStore> secureRecordStoreProvider =
-    Provider<SecureRecordStore>((Ref ref) => SecureRecordStore());
+final Provider<ListenOutboxStore> listenOutboxStoreProvider =
+    Provider<ListenOutboxStore>((Ref ref) => ListenOutboxStore());

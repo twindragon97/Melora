@@ -103,6 +103,8 @@ class _HangingSecureStoragePlatform extends FlutterSecureStoragePlatform {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  _listenOutboxKeyTests();
+
   group('almacén disponible (doble oficial del paquete)', () {
     setUp(() {
       FlutterSecureStorage.setMockInitialValues(<String, String>{});
@@ -360,4 +362,18 @@ void main() {
       });
     },
   );
+}
+
+void _listenOutboxKeyTests() {
+  group('clave de la cola de escuchas', () {
+    test('un identificador sencillo da la clave del usuario', () {
+      expect(listenOutboxKey('user-a'), 'melora.listen_outbox.user-a');
+    });
+
+    test('vacío o con caracteres raros se rechaza', () {
+      for (final String bad in <String>['', 'a.b', 'a/b', 'a b', '../x']) {
+        expect(() => listenOutboxKey(bad), throwsArgumentError, reason: bad);
+      }
+    });
+  });
 }

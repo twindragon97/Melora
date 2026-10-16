@@ -453,8 +453,8 @@ void main() {
           listenRetryDelayProvider.overrideWithValue(
             (_) => const Duration(days: 1),
           ),
-          secureRecordStoreProvider.overrideWithValue(
-            SecureRecordStore(
+          listenOutboxStoreProvider.overrideWithValue(
+            ListenOutboxStore(
               const FlutterSecureStorage(),
               const Duration(milliseconds: 20),
             ),

@@ -75,7 +75,7 @@ Future<ProviderContainer> _signedIn() async {
         alwaysSucceedingAuthRepository(),
       ),
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
-      secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
+      listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
     ],
   );
   await container
