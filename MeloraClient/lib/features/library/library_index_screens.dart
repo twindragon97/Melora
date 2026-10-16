@@ -437,11 +437,26 @@ class LikedSongsScreen extends ConsumerWidget {
 }
 
 /// History (M:L1194-1201): agrupado en Today, Yesterday y Earlier this week.
-class HistoryScreen extends ConsumerWidget {
+class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  /// El historial es del servidor y se comparte entre dispositivos: se pide de
+  /// nuevo cada vez que se abre. Lo ya cargado se queda a la vista.
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(
+      () => ref.read(historyControllerProvider.notifier).reload(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final HistoryState history = ref.watch(historyControllerProvider);
     final List<HistoryGroup> groups = groupHistoryByLocalDay(
       history.entries,

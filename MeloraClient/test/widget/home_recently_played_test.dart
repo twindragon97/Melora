@@ -46,6 +46,8 @@ RecentContext _artist() => RecentContext(
   lastPlayedAt: _when,
 );
 
+int refreshes = 0;
+
 class _FakeRecentlyPlayedController extends RecentlyPlayedController {
   _FakeRecentlyPlayedController(this.items);
 
@@ -55,7 +57,7 @@ class _FakeRecentlyPlayedController extends RecentlyPlayedController {
   RecentlyPlayedState build() => RecentlyPlayedState(items: items);
 
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh() async => refreshes++;
 }
 
 class _FakeRepository implements RecentlyPlayedRepository {
@@ -120,6 +122,50 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('Home movil refresca una vez al volver a ser visible', (
+    WidgetTester tester,
+  ) async {
+    refreshes = 0;
+    final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+    addTearDown(visible.dispose);
+    tester.view.physicalSize = const Size(412, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          recentlyPlayedControllerProvider.overrideWith(
+            () => _FakeRecentlyPlayedController(<RecentContext>[_album()]),
+          ),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.mobile(),
+          home: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (_, bool isVisible, _) =>
+                TickerMode(enabled: isVisible, child: const HomeScreen()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(refreshes, 1);
+
+    visible.value = false;
+    await tester.pump();
+    expect(refreshes, 1);
+
+    visible.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(refreshes, 2);
+
+    await tester.pump();
+    expect(refreshes, 2);
+  });
+
   for (final MeloraShell shell in MeloraShell.values) {
     group('Home ${shell.name}', () {
       testWidgets('estante vacio no se pinta', (WidgetTester tester) async {

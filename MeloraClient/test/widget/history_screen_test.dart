@@ -75,6 +75,8 @@ Future<_FakeHistoryController> _pump(
 }
 
 void main() {
+  _openReloadsTest();
+
   testWidgets('agrupa en Today, Yesterday y un grupo con fecha', (
     WidgetTester tester,
   ) async {
@@ -131,7 +133,8 @@ void main() {
     await tester.tap(find.text(AppStrings.retry));
     await tester.pump();
 
-    expect(fake.reloads, 1);
+    // Una al abrir la pantalla y otra por el reintento.
+    expect(fake.reloads, 2);
   });
 
   testWidgets('con más páginas, Load more llama a loadMore', (
@@ -174,5 +177,25 @@ void main() {
     );
     expect(playback.currentTrackId, isNotNull);
     expect(playback.playbackContext, PlaybackContext.other);
+  });
+}
+
+// El historial es del servidor y lo comparten los dispositivos: abrirlo lo
+// recarga, y lo que ya se veía no se esconde tras un esqueleto.
+void _openReloadsTest() {
+  testWidgets('abrir History recarga sin vaciar lo cargado', (
+    WidgetTester tester,
+  ) async {
+    final _FakeHistoryController fake = await _pump(
+      tester,
+      HistoryState(
+        hasLoaded: true,
+        entries: <HistoryEntry>[_entry('l-1', DateTime.now())],
+      ),
+    );
+
+    expect(fake.reloads, 1);
+    expect(find.byType(LoadingState), findsNothing);
+    expect(find.text('Thunderstruck'), findsOneWidget);
   });
 }

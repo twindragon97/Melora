@@ -17,6 +17,7 @@
 /// Esta pantalla no vuelve a decidir si hay personalización.
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -336,9 +337,43 @@ class _RecentlyPlayed extends ConsumerStatefulWidget {
 }
 
 class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
+  /// La rama Home sigue montada mientras se ve otra pestaña (`indexedStack`),
+  /// así que `initState` no basta: lo escuchado en otro dispositivo llegaría
+  /// sólo tras reiniciar. El navegador desactiva el `TickerMode` de lo que no
+  /// se ve, y su paso a activo es «Home vuelve a ser visible».
+  ValueListenable<TickerModeData>? _isVisible;
+
   @override
   void initState() {
     super.initState();
+    _refresh();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ValueListenable<TickerModeData> next = TickerMode.getValuesNotifier(
+      context,
+    );
+    if (next != _isVisible) {
+      _isVisible?.removeListener(_refreshWhenVisible);
+      _isVisible = next..addListener(_refreshWhenVisible);
+    }
+  }
+
+  @override
+  void dispose() {
+    _isVisible?.removeListener(_refreshWhenVisible);
+    super.dispose();
+  }
+
+  void _refreshWhenVisible() {
+    if (_isVisible!.value.enabled) {
+      _refresh();
+    }
+  }
+
+  void _refresh() {
     Future<void>.microtask(
       () => ref.read(recentlyPlayedControllerProvider.notifier).refresh(),
     );

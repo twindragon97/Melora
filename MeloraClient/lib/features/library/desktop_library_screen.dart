@@ -462,11 +462,26 @@ class _Liked extends ConsumerWidget {
 
 /// History, agrupado en Today, Yesterday y Earlier (D:L576-579), sobre el
 /// historial real del servidor (M8 C7).
-class _History extends ConsumerWidget {
+class _History extends ConsumerStatefulWidget {
   const _History();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_History> createState() => _HistoryState();
+}
+
+class _HistoryState extends ConsumerState<_History> {
+  /// El historial es del servidor y se comparte entre dispositivos: se pide de
+  /// nuevo cada vez que se abre. Lo ya cargado se queda a la vista.
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(
+      () => ref.read(historyControllerProvider.notifier).reload(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final HistoryState history = ref.watch(historyControllerProvider);
     if (history.entries.isEmpty && history.error != null) {
       return Padding(
