@@ -1,18 +1,22 @@
 # M8 — Biblioteca privada: base de la biblioteca e historial de escucha
 
-> Estado: **plan escrito para revisión del orquestador y del owner**, 2026-10-16.
-> Sin código. Las piezas de §3 **no empiezan** hasta que el owner responda las
-> preguntas de §6 que las bloquean (marcadas en cada pieza).
+> Estado: **plan cerrado para implementación**, escrito el 2026-10-16 y puesto
+> al día el mismo día con las respuestas del owner (D-171 a D-173) y la
+> confirmación del orquestador sobre `user_state` (§2.1). Sin código.
 > Decisiones que lo fijan: **D-163** (alcance: base + historial), **D-164**
 > (descargar no es biblioteca), **D-165** (Catalogue se queda hasta M10),
 > **D-166** (Liked/Albums/Artists/Playlists vacías de verdad), **D-167**
 > (criterio de Last.fm), **D-168** (se guarda todo, se ven 30 días), **D-169**
-> (no se borra), **D-170** (sesión privada de 6 h); y las anteriores que cita
+> (no se borra), **D-170** (sesión privada de 6 h), **D-171** (Privacy:
+> «Private session» sustituye a «Keep listening history», sin «Clear my
+> history», candado en el avatar), **D-172** (la sesión privada se apaga a las
+> 6 h, al desactivarla o al cerrar la app), **D-173** (la sesión privada es de
+> cada dispositivo y vive solo en el cliente); y las anteriores que cita
 > `docs/discovery/m8-library-discovery.md` §3 (D-03, D-18, D-21, D-43, D-45,
 > D-46, D-47, ADR-0005 §16.3, ADR-0011 §3 y §10.4, ADR-0003 módulos 6 y 9).
-> ADR: **ADR-0022** (`docs/decisions/0022-listening-events-and-private-session.md`),
-> escrito con esta especificación. Esta especificación no lo copia: remite a él
-> y asigna cada condición a una pieza.
+> ADR: **ADR-0022** (`docs/decisions/0022-listening-events-and-private-session.md`).
+> Esta especificación no lo copia: remite a él y asigna cada condición a una
+> pieza.
 > Depende de: M6 (catálogo), **M17/M18** (reproducción real, que es quien produce
 > las escuchas: D-163), M7 (filas de búsqueda y página de género, que pasan
 > contexto).
@@ -32,8 +36,8 @@ Hechos con cita, para que los encargos no los re-deriven.
   `migrations/versions/0019_recent_search.py` (FK `app_user` con
   `ON DELETE CASCADE`, índice `(user_id, …DESC)`, `GRANT` mínimos con
   `validate_role_name(load_settings().db_app.user)`).
-- **Última migración: `0022_catalog_materialization_insert.py`.** Las de M8
-  son `0023` y `0024`.
+- **Última migración: `0022_catalog_materialization_insert.py`.** La de M8 es
+  **`0023`** (la única: la sesión privada no toca el servidor, D-173).
 - El `TRUNCATE` de `tests/integration/test_owner_bootstrap.py` (L111-113) lista
   las tablas a mano y **falla a propósito** si falta una con FK a `app_user`
   (`.claude/rules/server.md`).
@@ -79,8 +83,7 @@ Hechos con cita, para que los encargos no los re-deriven.
 - **Corrección al discovery:** su L13 dice que «Clear my history» no está en
   los prototipos. **Sí está**: `Melora App.dc.html` L1247-1255 (sub `privacy`:
   `shareListening`, `keepHistory`, `useHistory` y la acción `clearHistory`;
-  CAP-098, UI-Q61). D-169 y D-170 lo contradicen; §2.5 lo resuelve como
-  desviación.
+  CAP-098, UI-Q61). Resuelto por **D-171** (§2.5).
 - Home: móvil `home_screen.dart` L145 y escritorio `desktop_home_screen.dart`
   L143 pintan «Recently played» como **álbumes** derivados de
   `library.history` (mock), sin repetir. `_BecauseYouPlayed` (L150, L443) lee
@@ -92,33 +95,28 @@ Hechos con cita, para que los encargos no los re-deriven.
 ### 2.1 Base de la biblioteca (punto 1 del encargo)
 
 **Qué sirve el servidor en M8 a la biblioteca: nada nuevo salvo el historial.**
+Decidido (confirmado por el orquestador el 2026-10-16, sobre D-166).
 
 - **Contadores** de Liked songs, Your playlists, Albums y Artists: **0 por
-  construcción** (D-166). No hay endpoint de contadores en M8: un
+  construcción** (D-166). **No hay endpoint de contadores en M8**: un
   `GET /me/library` que devolviera cuatro ceros fijos sería atrezo con forma de
-  contrato, justo lo que D-166 prohíbe ("no se mezclan datos de atrezo con
-  datos reales"). El endpoint de resumen nace con su primer productor (M9
-  playlists o M10 likes), que es quien sabe contar. El cliente pinta 0 desde un
+  contrato, justo lo que D-166 prohíbe. El endpoint de resumen nace con su
+  primer productor (M9 playlists o M10 likes). El cliente pinta 0 desde un
   `LibraryState` **vacío de verdad** (sin semilla).
 - **`user_state` en `track_row`**: se queda como hoy, `false/false/null`, y
   **eso es el valor real** en M8: ningún usuario puede tener likes ni guardados
-  porque esas funciones no existen (D-166). Añadir ahora una función
-  `user_state_for()` que siempre devuelve falso, o tablas de M10 vacías, es
-  abstracción especulativa (`.claude/rules/code-style.md`). El comentario de
+  porque esas funciones no existen (D-166). **No hay composición nueva de
+  `user_state` en el servidor en M8**; nace con M9/M10. El comentario de
   `track_row.py` L369-370 pasa a citar D-166/M10 (pieza S4, que ya toca ese
   fichero).
-  **Interpretación de D-163 que el orquestador debe confirmar:** «`user_state`
-  real» se cumple en M8 por el lado que sí tiene trabajo, el **cliente**, que
-  deja de llevar privados dentro del objeto de catálogo (siguiente punto). Si
-  el owner quiere el punto de composición del servidor ya puesto, es una pieza
-  S pequeña añadible (§6, Q6).
 - **Modelos del cliente** (`m6-catalog.md` §6.5): `isLiked` (Track),
   `isSavedByUser` (Album) e `isFollowedByUser` (Artist) salen del objeto de
   catálogo a un `UserState` hermano que se mapea de `user_state` de la fila.
-  Una pieza **por modelo** (C8a-c) por la lección de los catorce ficheros
-  (`agent-boundaries.md`, M17 D-122). Antes de tocar nada, cada pieza comprueba
-  si el `TrackListItem` del cliente ya mapea `user_state` desde M6/M7; si sí,
-  la pieza se reduce a quitar el campo y redirigir lectores.
+  Es el trabajo real de «`user_state`» en M8 (D-163). Una pieza **por modelo**
+  (C9a-c) por la lección de los catorce ficheros (`agent-boundaries.md`, M17
+  D-122). Antes de tocar nada, cada pieza comprueba si el `TrackListItem` del
+  cliente ya mapea `user_state` desde M6/M7; si sí, la pieza se reduce a quitar
+  el campo y redirigir lectores.
 - **Filas que existen y qué muestran:**
 
 | Fila / pestaña | Móvil (hub) | Escritorio (pestaña) | Dato en M8 |
@@ -136,7 +134,7 @@ Hechos con cita, para que los encargos no los re-deriven.
   `history`, `recentlyAdded`) y **`clearHistory()`** (D-169). Los mutadores de
   M9/M10 (`toggleLike`, CRUD de playlist, `toggleSavedAlbum`,
   `toggleFollowedArtist`, `saveMixAsPlaylist`) **no** se borran a ciegas: la
-  pieza C7 hace `grep` de sus llamadas; si otra pantalla todavía mock depende
+  pieza C8 hace `grep` de sus llamadas; si otra pantalla todavía mock depende
   de ellos se quedan, operando sobre el estado vacío, y se anota cuáles. El
   fichero `mock_library.dart` se borra solo si queda sin uso.
 - **Catalogue se queda** (D-165) y el comentario desfasado de
@@ -150,8 +148,8 @@ Hechos con cita, para que los encargos no los re-deriven.
 ### 2.2 Modelo de datos del historial (punto 2)
 
 Vive en el **módulo 9, Playback & History** (ADR-0003, D-163): paquete nuevo
-`melora/playback/` (store y servicio de escuchas y de sesión privada). La
-biblioteca (módulo 6) **no** tiene código de servidor en M8.
+`melora/playback/` (store y servicio de escuchas). La biblioteca (módulo 6)
+**no** tiene código de servidor en M8.
 
 Tabla **`listen`**, migración **`0023_listen`** (pieza S1):
 
@@ -195,7 +193,7 @@ Tabla **`listen`**, migración **`0023_listen`** (pieza S1):
 ### 2.3 Ingesta (punto 3)
 
 **Quién decide.** El cliente **mide** y **pre-filtra**; el servidor **decide**
-(D-43, ADR-0012 §4). En concreto (ADR-0022 §1):
+(D-43, ADR-0012 §4). En concreto (ADR-0022 decisión 1):
 
 1. El cliente acumula el tiempo efectivamente sonado de cada reproducción
    (§2.3.1) y, en el instante en que alcanza el criterio de D-167 con la
@@ -228,13 +226,16 @@ el scrobble (ADR-0012 §4: duración, tiempo reproducido, inicio) basta.
   posición». Pausa no suma porque no hay ticks.
 - **Duración**: la que dé el motor si es > 0; si no, `track.duration` del
   catálogo (D-126: no siempre coinciden; la diferencia no cambia el umbral de
-  forma apreciable). La pieza C2 **mide** qué devuelve cada motor (Android y
+  forma apreciable). La pieza C3 **mide** qué devuelve cada motor (Android y
   Windows) y lo deja escrito.
+- **Marca privada** (§2.5): la reproducción en curso queda marcada privada si
+  la sesión privada está activa al empezar **o se activa en cualquier momento**
+  mientras dura. La marca no se quita al desactivarla.
 - **Cualifica** cuando `duration > 30 s` y `acumulado >= min(duration/2, 240 s)`.
-  En ese instante: si la reproducción está **marcada privada** (§2.5) se
-  descarta; si no, se encola `{client_listen_id, track_id, started_at,
-  played_ms, duration_ms, context}`. `started_at` = hora UTC del dispositivo
-  al empezar esa reproducción.
+  En ese instante: si la reproducción está **marcada privada**, se descarta y
+  **no sale del dispositivo**; si no, se encola `{client_listen_id, track_id,
+  started_at, played_ms, duration_ms, context}`. `started_at` = hora UTC del
+  dispositivo al empezar esa reproducción.
 - **Contexto tipado** (pieza C1): `playTrack` recibe un
   `PlaybackContext {kind: album|artist|search|genre|other, id?}` además de las
   cadenas de UI de hoy, y lo conserva al avanzar en la misma cola, igual que
@@ -271,10 +272,10 @@ POST /api/v1/me/listens
     entregada. **Un `client_listen_id` de otro usuario no es duplicado para
     mí** (la clave incluye `user_id`).
   - `not_counted`: no cumple D-167 con lo recibido; no se guarda.
-  - `private`: cae en la ventana de sesión privada del usuario (§2.5); no se
-    guarda.
   - `rejected` con `reason` ∈ `unknown_track`, `future`, `too_old`,
     `invalid_context`: no se guarda y **no se reintenta**.
+  - **No hay estado `private`**: el servidor no sabe nada de la sesión privada
+    (D-173); lo privado nunca llega.
 - **Idempotencia**: `INSERT … ON CONFLICT (user_id, client_listen_id) DO
   NOTHING`. Dos envíos simultáneos del mismo id dejan **una** fila (T1, vista en
   rojo sin la restricción).
@@ -303,17 +304,20 @@ POST /api/v1/me/listens
 - Cola local **por usuario**, en `flutter_secure_storage` (único almacén que hay;
   además cifrado, y son datos privados). Tope **500** escuchas; al pasarlo se
   descarta la más antigua. Se descartan también las de más de 30 días (el
-  servidor las rechazaría).
+  servidor las rechazaría). En la cola **solo entran escuchas no privadas**: la
+  marca se aplica antes de encolar (§2.3.1).
 - Se envía en lotes de hasta 50: al encolar si hay red, al reconectar, al
   arrancar con sesión, y con reintento con espera creciente ante red caída,
-  5xx o 429. `recorded`, `duplicate`, `not_counted`, `private` y `rejected`
-  **salen** de la cola; solo un fallo de transporte o 5xx/429 la deja.
+  5xx o 429. `recorded`, `duplicate`, `not_counted` y `rejected` **salen** de
+  la cola; solo un fallo de transporte o 5xx/429 la deja.
+- Lo que ya estaba en la cola antes de activar la sesión privada **se envía**
+  (sonó en público).
 - **Cierre de sesión**: un intento de envío y lo que quede **se borra**. La
   cola de A no puede sobrevivir en un dispositivo compartido ni enviarse con
   el token de B (mismo motivo que `SessionController._clearUserScopedState`
   para el motor).
-- **Riesgo a medir en C3**: si `flutter_secure_storage` en Windows tiene un
-  tope de tamaño por clave que no admite 500 escuchas, C3 lo mide y lo dice;
+- **Riesgo a medir en C4**: si `flutter_secure_storage` en Windows tiene un
+  tope de tamaño por clave que no admite 500 escuchas, C4 lo mide y lo dice;
   un almacén distinto es dependencia nueva y **exige ADR**, no se cuela.
 
 ### 2.4 Lectura (punto 4)
@@ -348,8 +352,9 @@ GET /api/v1/me/history?cursor=<opaco>&limit=50
   (`library_controller.dart` L265-284): se cambia. Grupos: **Today**,
   **Yesterday**, **Earlier this week** (textos del prototipo, M:L1194-1201,
   D:L1098-1102) y, para lo anterior a esta semana dentro de los 30 días, **un
-  grupo por día** con la fecha como cabecera (D-168, «agrupados por día»). Los
-  textos de esa última cabecera son propuesta revisable (Q4).
+  grupo por día** con la fecha como cabecera (D-168, «agrupados por día»).
+  **Esta última parte es propuesta propia** (el owner no respondió Q4): se
+  implementa así y **se enseña en el paquete de prueba** como decisión propia.
 - Composición (ADR-0003, ADR-0011 §8, T1 del discovery): **la ruta compone**.
   `melora/playback` devuelve escuchas (ids, horas, contexto); la ruta pide las
   filas al catálogo con la función común de `track_row.py`. Ningún módulo
@@ -379,55 +384,36 @@ GET /api/v1/me/recently-played?limit=10
 
 ### 2.5 Sesión privada (punto 5)
 
-**Estado: en el servidor, por usuario** (ADR-0022 §2).
+**Estado: solo en el cliente, por dispositivo, en memoria** (D-173, D-172;
+ADR-0022 decisión 4). Como Spotify, que la describe por aplicación y la termina
+«a las 6 horas o al reiniciar Spotify» (investigación §1.4, [O]).
 
-- Motivo: D-170 dice que lo que suena en privado **no cuenta para
-  recomendaciones**, y las recomendaciones (M23) y el scrobble (M22) se deciden
-  en el servidor; un estado solo local no protege las escuchas de un segundo
-  dispositivo ni las que llegan tarde desde la cola offline. **Desviación de
-  Spotify, dicha como propia**: su ayuda oficial la describe por aplicación
-  («termina a las 6 horas o al reiniciar Spotify»); aquí vale para todos los
-  dispositivos del usuario a la vez (Q2).
-- Tabla **`private_listening`**, migración **`0024_private_listening`** (pieza
-  S6): una fila por usuario como mucho, `user_id` PK y FK `app_user`
-  `ON DELETE CASCADE`, `started_at`, `ends_at` (timestamptz NOT NULL).
-  `melora_app`: `SELECT, INSERT` y `UPDATE (started_at, ends_at)`, **sin
-  `DELETE`**: ningún endpoint borra la fila y el borrado con la cuenta llega por
-  la cascada. En `USER_SCOPED_TABLES` y en el `TRUNCATE`.
-- Contrato:
+- **El servidor no guarda nada ni recibe nada** de la sesión privada: ni tabla,
+  ni endpoint, ni estado de ingesta. Lo que suena en privado **no sale del
+  dispositivo**, así que no cuenta para historial, scrobble (M22) ni
+  recomendaciones (M23), que es lo que pide D-170. Lo que suene en **otro
+  dispositivo** del mismo usuario **sí cuenta** (D-173).
+- **Controlador local** (pieza C2): estado `{endsAt: DateTime?}` **solo en
+  memoria**, nunca en `flutter_secure_storage` ni en disco. Se apaga:
+  1. a las **6 h** de activarla: `active = now < endsAt`, comprobado **en cada
+     lectura** (no solo con el temporizador, que en un proceso suspendido puede
+     llegar tarde); el temporizador solo refresca la interfaz;
+  2. al **desactivarla**;
+  3. al **cerrar la app** (D-172): al no persistirse, un proceso nuevo arranca
+     sin sesión privada. Si el sistema mata la app en segundo plano, cuenta
+     como cierre;
+  4. al **cerrar sesión** (es estado por usuario; se invalida con el resto).
+- Activarla con una sesión ya activa **reinicia** las 6 h (como volver a
+  pulsar). No necesita red.
+- **Escucha que empezó antes de activarla**: queda **fuera** del historial,
+  igual que una que empezó en privado y cualifica tras desactivarla («privada
+  en algún momento», §2.3.1). **Propuesta propia** (el owner no respondió Q5;
+  Spotify no documenta el caso): quien activa la sesión a mitad de canción
+  quiere esa canción fuera. Se enseña en el paquete de prueba.
+- Lo que ya estaba en la cola **se envía** (§2.3.3).
 
-```
-GET    /api/v1/me/private-session   -> 200 {"active": true, "ends_at": "…"} | {"active": false, "ends_at": null}
-PUT    /api/v1/me/private-session   -> 200 {"active": true, "ends_at": now+6h}
-DELETE /api/v1/me/private-session   -> 200 {"active": false, "ends_at": null}
-```
-
-- `PUT` con una sesión activa **conserva `started_at`** y sólo mueve `ends_at`
-  a `now + 6 h` (como volver a pulsar). Si reiniciara `started_at`, una escucha
-  offline de la primera parte de la sesión llegaría como `recorded`. `PUT` sin
-  sesión activa abre una ventana nueva (`started_at = now`).
-  `DELETE` fija `ends_at = now` (no borra la fila: la ventana sigue sirviendo
-  para juzgar escuchas que lleguen tarde). Caducidad: `active` = `now < ends_at`;
-  **no hay trabajo de fondo**, se calcula al leer.
-- **Ingesta**: una escucha con `started_at ∈ [started_at, ends_at)` de la
-  **última** ventana guardada ⇒ `private`, no se guarda. Límite aceptado: si el
-  usuario abre otra ventana después, una escucha offline de la anterior que
-  llegue tarde ya no se reconoce en el servidor. Lo cubre el cliente (abajo).
-- **Cliente**: lee el estado al arrancar, al volver al primer plano y tras
-  cambiarlo; lo guarda en memoria con su `ends_at` y un temporizador local que
-  lo apaga al vencer. **Marca privada toda reproducción que haya estado en
-  sesión privada en algún momento** y nunca la encola. Así, una escucha que
-  **empezó antes de activarla** y cualifica después **no se registra**
-  (decisión propia: quien activa la sesión a mitad de canción quiere esa
-  canción fuera; Spotify no documenta el caso, Q5). Y una escucha que empezó
-  en privado y cualifica tras desactivarla, tampoco.
-- Lo que ya estaba en la cola antes de activarla **se envía** (sonó en
-  público).
-- Sin conexión al activarla: el interruptor exige red (es un `PUT`); sin red,
-  error visible, no un estado local a medias.
-
-**Dónde va el interruptor** (no está en el prototipo; D-170 pide decidirlo aquí
-y enseñarlo como desviación):
+**Dónde va el interruptor** (D-171, aprobado por el owner como desviación del
+prototipo):
 
 - **Spotify [O]**: móvil, avatar → Settings and privacy → Privacy and social →
   Listening activity → Private Session; escritorio, menú del avatar → Private
@@ -437,26 +423,25 @@ y enseñarlo como desviación):
   Privacy, `desktop_settings_screen.dart` L95). Es el equivalente directo de
   la ruta móvil de Spotify y no inventa un menú de avatar que el escritorio de
   Melora no tiene (su avatar abre Ajustes, D:L56).
-- **Cambios en esa pantalla, como desviación del prototipo:**
+- **Cambios en esa pantalla (D-171):**
   1. «Keep listening history» (M:L1251) se **sustituye** por **«Private
      session»** con subtítulo «Ends at HH:MM» si está activa, o «Hide what you
-     play for 6 hours» si no (textos propuestos, revisables).
+     play on this device for 6 hours» si no (textos propuestos, revisables;
+     «on this device» porque es por dispositivo, D-173).
   2. «Clear my history» (M:L1254) **desaparece** (D-169).
   3. «Use my history for recommendations» (M:L1252) **se queda como está**:
      preferencia local sin efecto hasta M23, que decide si es real.
   4. El aviso de atribución de D-45 se queda.
-- **Indicador mientras está activa** (propuesta, Q3): un candado pequeño sobre
-  el avatar (escritorio, barra de título D:L56; móvil, avatar del saludo de
-  Home). Spotify muestra un indicador de sesión privada [N, sin fuente en la
-  investigación]; sin indicador, el usuario olvida que la activó.
+- **Candado en el avatar mientras está activa** (D-171): escritorio, barra de
+  título (D:L56); móvil, avatar del saludo de Home.
 
 ### 2.6 Privacidad y aislamiento (punto 6)
 
-- Toda consulta de `listen` y `private_listening` filtra por el `user_id` del
-  token. Ningún endpoint acepta un `user_id`.
-- **Ningún `/api/v1/admin/*` lee `listen` ni `private_listening`** (D-45, D-46):
-  la atribución de descargas no da acceso al historial.
-- **Sin auditoría** de escuchas ni de la sesión privada (ADR-0006 L403).
+- Toda consulta de `listen` filtra por el `user_id` del token. Ningún endpoint
+  acepta un `user_id`.
+- **Ningún `/api/v1/admin/*` lee `listen`** (D-45, D-46): la atribución de
+  descargas no da acceso al historial.
+- **Sin auditoría** de escuchas (ADR-0006 L403).
 - **Logs**: ningún log propio con `track_id`, `client_listen_id`, `started_at`
   ni contexto junto al usuario; ningún middleware vuelca el cuerpo de
   `POST /me/listens`. La línea de acceso solo lleva rutas sin datos privados
@@ -466,8 +451,10 @@ y enseñarlo como desviación):
 - **Oráculo de existencia**: `unknown_track` responde si un UUID de pista
   existe. Los ids son UUIDv4 no adivinables y la búsqueda ya oculta las pistas
   ajenas sin audio (D-150); se acepta, pero revisión y auditoría lo nombran.
-- **Cliente**: la cola y el estado de sesión privada se borran al cerrar sesión;
-  el historial en memoria se invalida con el resto del estado por usuario.
+- **Cliente**: la cola se borra al cerrar sesión; la sesión privada nunca se
+  persiste; una reproducción marcada privada nunca entra en la cola ni en
+  ninguna petición; el historial en memoria se invalida con el resto del
+  estado por usuario.
 
 ## 3. Piezas, una por encargo
 
@@ -481,7 +468,8 @@ en rojo** con la salida pegada y la mutación **revertida antes de informar**
 **Paralelismo** (`model-policy.md` regla 7): carril servidor y carril cliente
 **a la vez**; dentro de cada carril, en secuencia; **nunca dos S a la vez**. Las
 T no se solapan con ningún agente de código. Las C solo esperan al **contrato
-escrito en §2**, no a las S (con doble mientras la S no exista).
+escrito en §2**, no a las S (con doble mientras la S no exista). **Ninguna
+pieza está bloqueada por preguntas abiertas.**
 
 | # | Pieza | Lado | Depende de | Prueba vista en rojo (mínimo) |
 |---|---|---|---|---|
@@ -492,30 +480,33 @@ escrito en §2**, no a las S (con doble mientras la S no exista).
 | **S4** | `GET /api/v1/me/history` (§2.4.1): ventana de 30 días, cursor opaco, `limit`, fila común de `track_row.py` con disponibilidad por usuario; actualiza el comentario de `user_state` en `track_row.py` (§2.1) | S | S2 | escucha de hace 30 días + 1 min no sale; cursor malformado 422 |
 | **S5** | `GET /api/v1/me/recently-played` (§2.4.2) | S | S4 | contexto `search` cae al álbum de la pista; pista sin álbum se salta; distintos por `(kind,id)` |
 | **T2** | Integración S4-S5: aislamiento (B no ve nada de A); paginación estable con inserciones entre páginas; fila con disponibilidad por usuario (asset ajeno `downloading` ⇒ no disponible); recently-played con álbum borrado se salta | T | S5 | las indicadas |
-| **S6** | Sesión privada (§2.5): migración `0024_private_listening` + registro + `TRUNCATE` (batería entera); `GET/PUT/DELETE /api/v1/me/private-session`; la ingesta de S3 devuelve `private` dentro de la ventana | S | S3; **Q2** | escucha con `started_at` dentro ⇒ `private`; justo en `ends_at` ⇒ `recorded` |
-| **T3** | Integración S6: dos usuarios; reinicio de 6 h con `PUT`; `DELETE` y escucha tardía de la ventana; borrado con la cuenta | T | S6 | las indicadas |
-| **C1** | `PlaybackContext` tipado en `playTrack`, conservado al avanzar; lo pasan álbum, artista, búsqueda y género (§2.3.1) | C | — | contexto se conserva con `next()`; se pierde con `playTrack` sin contexto ⇒ `other` |
-| **C2** | Identificador de reproducción en `PlaybackSessionState` + acumulador de tiempo sonado + cualificación D-167 + marca privada (§2.3.1, §2.5), emitiendo a un sumidero inyectable; **mide** la duración que da cada motor | C | C1 | seek adelante no suma; repetir-una cuenta dos escuchas; pausa no suma; mock de M0 no emite; marcado privado a mitad ⇒ no emite |
-| **C3** | Outbox por usuario en `flutter_secure_storage` + repositorio de `POST /me/listens` (§2.3.3): lotes, resultados por ítem, reintento, tope 500, 30 días, borrado al cerrar sesión; mide el tope de Windows | C | C2 | `duplicate` sale de la cola; 5xx la deja; logout la vacía |
-| **C4** | Repositorio + controlador del historial (`GET /me/history`, paginación) y **agrupación por día local** pura (§2.4.1) | C | — | 23:30 local de ayer en UTC+2 cae en Yesterday, no en Today |
-| **C5** | Pantalla History móvil sobre C4 (grupos, vacío, cargando, error; tocar reproduce con contexto `other`) | C | C4 | — (widget: grupos y vacío) |
-| **C6** | Pestaña History de escritorio sobre C4 | C | C5 | ídem |
-| **C7** | Hub móvil y Biblioteca de escritorio sin atrezo (§2.1): `LibraryState` vacío, contadores 0, vacíos del diseño, Catalogue se queda, comentario de D-165, retirar `clearHistory` y la siembra; `grep` de los mutadores antes de borrar | C | C4 | contadores 0 sin semilla; fila History lleva a C5 |
-| **C8a/b/c** | `UserState` hermano: **una pieza por modelo** — Track (`isLiked`), Album (`isSavedByUser`), Artist (`isFollowedByUser`) — mapeado de `user_state` | C | C7 | fila con `user_state.is_liked = true` se pinta con like (y sin el campo en `Track`) |
-| **C9** | «Recently played» de Home móvil y escritorio desde `GET /me/recently-played`; `_BecauseYouPlayed` deja de leer el historial y queda oculto hasta M23 (no mezclar historial real con recomendaciones de atrezo, D-99) | C | C4 | estante vacío no se pinta; artista abre su página |
-| **C10** | Controlador de sesión privada: `GET/PUT/DELETE`, temporizador local de caducidad, recarga al volver al primer plano, borrado al cerrar sesión; alimenta la marca de C2 | C | C2; **Q1, Q2** | a las 6 h se apaga sin red; activar sin red ⇒ error, estado intacto |
-| **C11** | `_PrivacyView`: «Private session» en lugar de «Keep listening history», sin «Clear my history» (§2.5) | C | C10; **Q3** | — (widget) |
-| **C12** | Indicador de candado en el avatar, dos shells | C | C10; **Q3** | — (widget) |
-| **R** | Revisión + auditoría sobre el diff, verificación extremo a extremo (reconstruir `api` y `worker` en Docker antes) y paquete de prueba del owner | — | todo | `milestone-gates.md` |
+| **C1** | `PlaybackContext` tipado en `playTrack`, conservado al avanzar; lo pasan álbum, artista, búsqueda y género (§2.3.1) | C | — | contexto se conserva con `next()`; `playTrack` sin contexto ⇒ `other` |
+| **C2** | Controlador **local** de sesión privada (§2.5): en memoria, `active = now < endsAt` en cada lectura, temporizador que solo refresca la UI, reactivar reinicia 6 h, se invalida al cerrar sesión; **nada en disco ni en red** | C | — | a las 6 h `active` es falso aunque el temporizador no haya disparado; un controlador nuevo (app reabierta) arranca inactivo |
+| **C3** | Identificador de reproducción en `PlaybackSessionState` + acumulador de tiempo sonado + cualificación D-167 + **marca privada** leída de C2 («privada en algún momento»), emitiendo a un sumidero inyectable; **mide** la duración que da cada motor | C | C1, C2 | seek adelante no suma; repetir-una cuenta dos escuchas; pausa no suma; mock de M0 no emite; activar la sesión privada a mitad ⇒ no emite, y desactivarla antes de cualificar tampoco |
+| **C4** | Outbox por usuario en `flutter_secure_storage` + repositorio de `POST /me/listens` (§2.3.3): lotes, resultados por ítem, reintento, tope 500, 30 días, borrado al cerrar sesión; mide el tope de Windows | C | C3 | `duplicate` sale de la cola; 5xx la deja; logout la vacía |
+| **C5** | Repositorio + controlador del historial (`GET /me/history`, paginación) y **agrupación por día local** pura (§2.4.1) | C | — | 23:30 local de ayer en UTC+2 cae en Yesterday, no en Today |
+| **C6** | Pantalla History móvil sobre C5 (grupos, vacío, cargando, error; tocar reproduce con contexto `other`) | C | C5 | — (widget: grupos y vacío) |
+| **C7** | Pestaña History de escritorio sobre C5 | C | C6 | ídem |
+| **C8** | Hub móvil y Biblioteca de escritorio sin atrezo (§2.1): `LibraryState` vacío, contadores 0, vacíos del diseño, Catalogue se queda, comentario de D-165, retirar `clearHistory` y la siembra; `grep` de los mutadores antes de borrar | C | C5 | contadores 0 sin semilla; fila History lleva a C6 |
+| **C9a/b/c** | `UserState` hermano: **una pieza por modelo** — Track (`isLiked`), Album (`isSavedByUser`), Artist (`isFollowedByUser`) — mapeado de `user_state` | C | C8 | fila con `user_state.is_liked = true` se pinta con like (y sin el campo en `Track`) |
+| **C10** | «Recently played» de Home móvil y escritorio desde `GET /me/recently-played`; `_BecauseYouPlayed` deja de leer el historial y queda oculto hasta M23 (no mezclar historial real con recomendaciones de atrezo, D-99) | C | C5 | estante vacío no se pinta; artista abre su página |
+| **C11** | `_PrivacyView` (D-171): «Private session» sobre C2 en lugar de «Keep listening history», sin «Clear my history» | C | C2, C8 | — (widget: el interruptor cambia C2; no hay «Clear my history») |
+| **C12** | Candado en el avatar mientras C2 está activa, dos shells (D-171) | C | C2 | — (widget) |
+| **R** | Revisión + auditoría sobre el diff, verificación extremo a extremo (reconstruir `api` y `worker` en Docker antes) y paquete de prueba del owner, que enseña como decisiones propias los grupos por fecha (Q4) y «a mitad de canción queda fuera» (Q5), y como desviaciones del prototipo los cambios de D-171 | — | todo | `milestone-gates.md` |
 
-**Orden propuesto.** Carril servidor: S1 → S2 → S3 → **T1** → S4 → S5 → **T2** →
-S6 → **T3**. Carril cliente: C1 → C2 → C3 → C4 → C5 → C6 → C7 → C8a → C8b →
-C8c → C9 → C10 → C11 → C12. Las T son pausas en los dos carriles.
+**Orden propuesto.** Carril servidor: S1 → S2 → S3 → **T1** → S4 → S5 → **T2**.
+Carril cliente: C1 → C2 → C3 → C4 → C5 → C6 → C7 → C8 → C9a → C9b → C9c → C10
+→ C11 → C12. Las T son pausas en los dos carriles.
 
-**Las delicadas:** C2 (el acumulador decide qué cuenta; sus pruebas solo valen
-vistas en rojo), S3 (frontera nueva de escritura con cuerpo del cliente), C3
-(datos privados en el dispositivo y su borrado al cerrar sesión) y S6/C10
-(la regla de «privada en algún momento» repartida entre cliente y servidor).
+**Nota para T1/T2:** `listen.track_id` es `ON DELETE RESTRICT` y `melora_app`
+no tiene `DELETE` sobre `listen`, así que un fixture que borre `track`/`album`
+en su limpieza fallará si quedó una escucha. Las pruebas limpian `listen` con
+el rol propietario o con el `TRUNCATE` del bootstrap.
+
+**Las delicadas:** C3 (el acumulador y la marca privada deciden qué sale del
+dispositivo; sus pruebas solo valen vistas en rojo), S3 (frontera nueva de
+escritura con cuerpo del cliente) y C4 (datos privados en el dispositivo y su
+borrado al cerrar sesión).
 
 ## 4. Lo que cierra M8
 
@@ -525,23 +516,28 @@ vistas en rojo), S3 (frontera nueva de escritura con cuerpo del cliente), C3
 - Hace `seek` al final de una canción: no cuenta.
 - Escucha sin red (modo avión tras cargar) y, al volver la red, la escucha
   aparece con la hora en que sonó, **una sola vez** aunque la app reintente.
-- Activa la **sesión privada** en Privacy, escucha una canción entera: no
-  aparece, tampoco desde el otro dispositivo; el candado se ve; a las 6 h (o al
-  desactivarla) vuelve a registrar.
+- Activa la **sesión privada** en Privacy de un dispositivo y escucha una
+  canción entera: no aparece en History (en ningún dispositivo); el candado se
+  ve en ese dispositivo. **En el otro dispositivo**, sin sesión privada, lo que
+  suena **sí** aparece (D-173). Al desactivarla, **al cerrar y reabrir la app**
+  o a las 6 h, vuelve a registrar (D-172).
+- Activa la sesión privada a mitad de una canción: esa canción no aparece
+  (propuesta propia, Q5).
 - Liked songs, Albums, Artists y Playlists salen **con 0 y el vacío del
   diseño**; Recently added vacío; **Catalogue sigue**.
-- No hay «Clear my history» en ninguna parte.
+- No hay «Clear my history» ni «Keep listening history» en ninguna parte
+  (D-171).
 - Un segundo usuario no ve nada del historial del primero, ni el
   administrador.
-- Borrar un usuario se lleva sus escuchas y su sesión privada.
+- Borrar un usuario se lleva sus escuchas.
 - Todas las piezas con su prueba vista en rojo; revisión y auditoría sobre el
   diff entregado **antes** del paquete.
 
 ### 4.1 Lista que la revisión y la auditoría deben nombrar
 
-1. **Privilegios** de `melora_app` sobre `listen` (`SELECT, INSERT` y nada más)
-   y sobre `private_listening`; la prueba de T1 que borra un usuario con el
-   rol `app` sin `DELETE` sobre `listen`.
+1. **Privilegios** de `melora_app` sobre `listen` (`SELECT, INSERT` y nada
+   más); la prueba de T1 que borra un usuario con el rol `app` sin `DELETE`
+   sobre `listen`.
 2. **Cuerpo acotado antes de leer** en `POST /me/listens` (64 KiB, 413) y el
    tope de 50 ítems.
 3. **Idempotencia**: `UNIQUE (user_id, client_listen_id)`, `ON CONFLICT DO
@@ -551,24 +547,26 @@ vistas en rojo), S3 (frontera nueva de escritura con cuerpo del cliente), C3
 5. **Logs y middleware**: ningún log propio con datos de la escucha; ningún
    volcado de cuerpos; la query de `GET /me/history` (cursor) cubierta por
    `MediaTicketRedactionFilter`; ninguna ruta con datos privados en el path.
-6. **Admin y auditoría**: ningún `/admin/*` ni `audit_event` toca `listen` o
-   `private_listening`.
-7. **Aislamiento** en historial, recently-played y sesión privada.
+6. **Admin y auditoría**: ningún `/admin/*` ni `audit_event` toca `listen`.
+7. **Aislamiento** en historial y recently-played.
 8. **Oráculo de `unknown_track`** (§2.6): aceptado o cerrado con decisión
    explícita.
-9. **Cliente**: la cola y el estado de sesión privada se borran al cerrar sesión;
-   la cola de un usuario nunca se envía con el token de otro; la cola vive en
-   almacenamiento cifrado.
-10. **El CHECK de D-167** en la tabla coincide con la función de S2 y con la
-    del cliente (C2): tres sitios, una regla.
-11. `ON DELETE RESTRICT` de `listen.track_id`: anotado para M24.
+9. **Cliente, cola**: se borra al cerrar sesión; la de un usuario nunca se
+   envía con el token de otro; vive en almacenamiento cifrado.
+10. **Cliente, sesión privada** (D-172, D-173): solo en memoria, nunca en disco
+    ni en red; caducidad comprobada en cada lectura; una reproducción marcada
+    privada **en algún momento** no entra en la cola ni en ninguna petición.
+11. **El CHECK de D-167** en la tabla coincide con la función de S2 y con la
+    del cliente (C3): tres sitios, una regla.
+12. `ON DELETE RESTRICT` de `listen.track_id`: anotado para M24.
 
 ## 5. Fuera, y por qué
 
 - Likes, guardados, follows (M10) y playlists (M9): sus filas salen vacías
-  (D-166). Endpoint de contadores y punto de composición de `user_state` en el
+  (D-166). Endpoint de contadores y composición de `user_state` en el
   servidor: con su productor (§2.1).
 - Borrar historial (D-169). Retención/purga (D-168).
+- Sesión privada en el servidor o sincronizada entre dispositivos (D-173).
 - Scrobbling (M22): M8 deja la fila que necesita (inicio, duración, tiempo
   sonado). Now playing en el servidor: M22.
 - Saltos como señal de recomendación (M23): no se envían (§2.3).
@@ -576,34 +574,16 @@ vistas en rojo), S3 (frontera nueva de escritura con cuerpo del cliente), C3
 - «Use my history for recommendations» real: M23.
 - Filtros de Recents por tipo (Spotify): no hay podcasts ni audiolibros.
 
-**Nota para las piezas T1/T2 (integración):** `listen.track_id` es `ON DELETE
-RESTRICT` y `melora_app` no tiene `DELETE` sobre `listen`, así que un fixture que
-borre `track`/`album` en su limpieza fallará si quedó una escucha. Las pruebas
-limpian `listen` con el rol propietario o con el `TRUNCATE` del bootstrap.
+## 6. Preguntas para el owner — respondidas el 2026-10-16
 
-## 6. Preguntas para el owner (solo producto)
-
-- **Q1 · La sesión privada sobrevive a cerrar la app.** Spotify la termina
-  también al reiniciar la aplicación [O]. Propuesta propia: solo a las 6 h o al
-  desactivarla, porque al ser del servidor no hay «reinicio» que la apague, y
-  un cierre inesperado de la app no debe volver a registrar sin avisar.
-  Alternativa: imitar a Spotify y apagarla al arrancar la app. **Bloquea C10.**
-- **Q2 · La sesión privada vale para todos tus dispositivos a la vez.**
-  Spotify: por aplicación. Propuesta propia: todos, por D-170 (no cuenta para
-  recomendaciones, que viven en el servidor). Alternativa: por dispositivo, y
-  el servidor no sabe nada (más simple, pero una escucha en el otro dispositivo
-  sí cuenta). **Bloquea S6 y C10.**
-- **Q3 · Sitio del interruptor y cambios en Privacy** (§2.5): «Private
-  session» sustituye a «Keep listening history»; desaparece «Clear my
-  history»; candado en el avatar mientras está activa. Desviación del
-  prototipo. **Bloquea C11 y C12.**
-- **Q4 · Cabeceras del historial más allá de «Earlier this week»:** un grupo
-  por día con la fecha (propuesta) o un único «Earlier». No bloquea: C5
-  implementa la propuesta y se cambia si dice otra cosa.
-- **Q5 · Activar la sesión privada a mitad de canción deja esa canción fuera**
-  del historial (propuesta propia; Spotify no lo documenta). Alternativa: se
-  registra si empezó antes de activarla. No bloquea: C2 implementa la
-  propuesta.
-- **Q6 (para el orquestador, no el owner)**: confirmar la lectura de «`user_state`
-  real» de D-163 en §2.1; si se quiere el punto de composición del servidor ya,
-  es una pieza S7 pequeña tras S4.
+- **Q1 → D-172**: la sesión privada se apaga a las 6 h, al desactivarla **o al
+  cerrar la app**, como Spotify.
+- **Q2 → D-173**: **por dispositivo, solo cliente**. Quedan fuera la tabla
+  `private_listening`, la migración `0024`, `/me/private-session`, el estado de
+  ingesta `private` y las piezas de servidor e integración que los cubrían.
+- **Q3 → D-171**: aprobado tal como se propuso.
+- **Q4 y Q5: sin respuesta.** Quedan las propuestas, dichas como **propias**
+  (§2.4.1 grupos por fecha; §2.5 activar a mitad de canción la deja fuera) y
+  se enseñan en el paquete de prueba.
+- **Q6 (orquestador)**: confirmado: en M8 no hay endpoint de contadores ni
+  composición nueva de `user_state` (§2.1).
