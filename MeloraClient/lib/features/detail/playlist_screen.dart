@@ -11,6 +11,8 @@
 ///   guardar como una playlist normal.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,8 +32,10 @@ import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
+import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
 
@@ -72,6 +76,20 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(
+      playlistsControllerProvider.select(
+        (PlaylistsState s) => s.changedElsewhere,
+      ),
+      (bool? previous, bool changed) {
+        if (!changed) {
+          return;
+        }
+        ref
+            .read(toastControllerProvider.notifier)
+            .show(AppStrings.playlistChangedElsewhere);
+        ref.read(playlistsControllerProvider.notifier).acknowledgeChange();
+      },
+    );
     final PlaylistDetailState? loaded = ref.watch(
       playlistsControllerProvider.select(
         (PlaylistsState s) => s.details[widget.playlistId],
@@ -96,14 +114,16 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     }
 
     final PlaylistSummary playlist = detail.summary;
+    final PlaylistViewSort viewSort =
+        ref.watch(playlistViewSortProvider)[widget.playlistId] ??
+        PlaylistViewSort.saved;
     final String owner =
         ref.watch(sessionControllerProvider).user?.username ?? '';
     // Orden de vista (D-176): sólo cambia lo que se pinta y lo que suena desde
     // aquí; el orden guardado y lo que se manda al servidor no se tocan.
     final List<PlaylistEntry> shownEntries = sortedPlaylistEntries(
       detail.items,
-      ref.watch(playlistViewSortProvider)[widget.playlistId] ??
-          PlaylistViewSort.saved,
+      viewSort,
     );
     final List<TrackListItem> items = <TrackListItem>[
       for (final PlaylistEntry entry in shownEntries)
@@ -140,6 +160,19 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       // «Drag to reprioritise» no aplica hasta M14.
       showPriorityNote: false,
       viewSortPlaylistId: playlist.id,
+      // Arrastrar (escritorio) sólo en el orden guardado: con otra vista los
+      // índices de la tabla no son los del servidor (M9 C11, como Spotify).
+      onReorderRows: viewSort == PlaylistViewSort.saved
+          ? (int oldIndex, int newIndex) => unawaited(
+              reorderPlaylistItem(
+                ref,
+                playlistId: playlist.id,
+                items: detail.items,
+                oldIndex: oldIndex,
+                newIndex: newIndex,
+              ),
+            )
+          : null,
       rowKeys: <Key>[
         for (final PlaylistEntry entry in shownEntries)
           ValueKey<String>(entry.itemId),

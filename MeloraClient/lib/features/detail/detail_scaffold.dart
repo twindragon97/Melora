@@ -190,10 +190,16 @@ class DetailScaffold extends ConsumerWidget {
     this.showPriorityNote = true,
     this.rowKeys,
     this.viewSortPlaylistId,
+    this.onReorderRows,
     super.key,
   });
 
   final TrackList list;
+
+  /// Sólo escritorio (M9 C11): si no es null, las filas se arrastran y esto
+  /// recibe el `onReorder` de Flutter. Sólo la playlist propia en orden
+  /// guardado lo pasa; el resto de listas no se reordenan.
+  final ReorderCallback? onReorderRows;
 
   /// La nota «Drag to reprioritise» de la tarjeta de estado. Una playlist la
   /// oculta hasta M14 (reprioridad de descargas): no hay nada que arrastrar.
@@ -284,6 +290,7 @@ class DetailScaffold extends ConsumerWidget {
         showPriorityNote: showPriorityNote,
         rowKeys: rowKeys,
         viewSortPlaylistId: viewSortPlaylistId,
+        onReorderRows: onReorderRows,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);

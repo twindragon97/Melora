@@ -41,6 +41,7 @@ import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
 import '../profile/sub_page.dart';
+import 'reorder_playlist_item.dart';
 
 /// Errores de validación del formulario (`null` si el texto vale). Mismos
 /// límites que el servidor (§2.1), para no ir a que los rechace.
@@ -317,15 +318,12 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     int newIndex,
     List<PlaylistEntry> items,
   ) async {
-    // `onReorder` da el índice de inserción antes de quitar el ítem.
-    final int toIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
-    if (toIndex == oldIndex) {
-      return;
-    }
-    _warnIfFailed(
-      await ref
-          .read(playlistsControllerProvider.notifier)
-          .moveItem(widget.playlistId, items[oldIndex].itemId, toIndex),
+    await reorderPlaylistItem(
+      ref,
+      playlistId: widget.playlistId,
+      items: items,
+      oldIndex: oldIndex,
+      newIndex: newIndex,
     );
   }
 

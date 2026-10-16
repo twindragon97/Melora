@@ -52,8 +52,12 @@ class DesktopDetailView extends ConsumerWidget {
     this.showPriorityNote = true,
     this.rowKeys,
     this.viewSortPlaylistId,
+    this.onReorderRows,
     super.key,
   });
+
+  /// Ver `DetailScaffold.onReorderRows`.
+  final ReorderCallback? onReorderRows;
 
   /// Ver `DetailScaffold.playbackContext`.
   final PlaybackContext playbackContext;
@@ -102,6 +106,46 @@ class DesktopDetailView extends ConsumerWidget {
           requestExternalDownload(ref, shown);
         }
       },
+    );
+  }
+
+  Widget _row(
+    BuildContext context,
+    WidgetRef ref,
+    PlaybackSessionState playback,
+    int i,
+  ) {
+    final TrackListItem item = list.items[i];
+    if (inertTrackIds.contains(item.track.id)) {
+      return _externalRow(ref, i, item);
+    }
+    return TrackTableRow(
+      index: i + 1,
+      item: item,
+      isNowPlaying: item.track.id == playback.currentTrackId,
+      isPlaying: playback.isPlayingTrackId(item.track.id),
+      showDisabledDownloadScaffold: showDisabledDownloadScaffold,
+      onTap: () => handleTrackAction(
+        context,
+        ref,
+        item,
+        TrackAction.play,
+        playbackContext: playbackContext,
+      ),
+      onAction: (TrackAction action) => handleTrackAction(
+        context,
+        ref,
+        item,
+        action,
+        playbackContext: playbackContext,
+      ),
+      onContextMenu: (Offset position) => showDesktopTrackMenu(
+        context,
+        ref,
+        item,
+        position,
+        playbackContext: playbackContext,
+      ),
     );
   }
 
@@ -198,47 +242,30 @@ class DesktopDetailView extends ConsumerWidget {
                             .choose(viewSortPlaylistId!, key),
                 ),
                 const SizedBox(height: 2),
-                for (int i = 0; i < list.items.length; i++)
-                  Padding(
-                    key: rowKeys?[i],
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: inertTrackIds.contains(list.items[i].track.id)
-                        ? _externalRow(ref, i, list.items[i])
-                        : TrackTableRow(
-                            index: i + 1,
-                            item: list.items[i],
-                            isNowPlaying:
-                                list.items[i].track.id ==
-                                playback.currentTrackId,
-                            isPlaying: playback.isPlayingTrackId(
-                              list.items[i].track.id,
-                            ),
-                            showDisabledDownloadScaffold:
-                                showDisabledDownloadScaffold,
-                            onTap: () => handleTrackAction(
-                              context,
-                              ref,
-                              list.items[i],
-                              TrackAction.play,
-                              playbackContext: playbackContext,
-                            ),
-                            onAction: (TrackAction action) => handleTrackAction(
-                              context,
-                              ref,
-                              list.items[i],
-                              action,
-                              playbackContext: playbackContext,
-                            ),
-                            onContextMenu: (Offset position) =>
-                                showDesktopTrackMenu(
-                                  context,
-                                  ref,
-                                  list.items[i],
-                                  position,
-                                  playbackContext: playbackContext,
-                                ),
+                if (onReorderRows != null)
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    itemCount: list.items.length,
+                    onReorder: onReorderRows!,
+                    itemBuilder: (BuildContext context, int i) =>
+                        ReorderableDragStartListener(
+                          key: rowKeys?[i],
+                          index: i,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: _row(context, ref, playback, i),
                           ),
-                  ),
+                        ),
+                  )
+                else
+                  for (int i = 0; i < list.items.length; i++)
+                    Padding(
+                      key: rowKeys?[i],
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: _row(context, ref, playback, i),
+                    ),
               ],
               for (final Widget section in extraSections) ...<Widget>[
                 const SizedBox(height: 22),
