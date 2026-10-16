@@ -96,6 +96,15 @@ class PlaylistViewSortController
 
   int _generation = 0;
   String? _loadedUserId;
+
+  /// Dueño del mapa que hay en memoria. Si la sesión pasa a otro usuario sin
+  /// que se invalide el provider, el mapa del anterior no puede fusionarse con
+  /// lo de éste ni escribirse en su clave.
+  String? _stateUserId;
+
+  /// Hubo un cambio mientras la carga seguía en vuelo: `_persist` no pudo
+  /// escribirlo y se escribe al terminar la carga.
+  bool _hasUnsavedChanges = false;
   Future<void> _writeChain = Future<void>.value();
 
   @override
@@ -154,6 +163,7 @@ class PlaylistViewSortController
       next.remove(next.keys.first);
     }
     state = next;
+    _hasUnsavedChanges = _loadedUserId == null;
     unawaited(_persist());
   }
 
@@ -166,6 +176,11 @@ class PlaylistViewSortController
     final String? userId = _userId;
     final int generation = ++_generation;
     _loadedUserId = null;
+    if (_stateUserId != null && _stateUserId != userId) {
+      state = const <String, PlaylistViewSort>{};
+      _hasUnsavedChanges = false;
+    }
+    _stateUserId = userId;
     if (userId == null) {
       return;
     }
@@ -181,6 +196,10 @@ class PlaylistViewSortController
           : decodePlaylistViewSorts(raw);
       _loadedUserId = userId;
       state = <String, PlaylistViewSort>{...stored, ...state};
+      if (_hasUnsavedChanges) {
+        _hasUnsavedChanges = false;
+        unawaited(_persist());
+      }
     } on Object catch (error) {
       debugPrint('playlist view sort: could not read (${error.runtimeType})');
     }
