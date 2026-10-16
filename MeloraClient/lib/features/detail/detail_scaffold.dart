@@ -1004,6 +1004,12 @@ Future<void> requestRealDownload(
     return;
   }
 
+  // La respuesta es del usuario que pulsó: si la sesión cambia mientras el
+  // servidor contesta, ni se pinta en las filas del nuevo usuario ni se avisa.
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  final int playlistsGeneration = ref
+      .read(playlistsControllerProvider.notifier)
+      .sessionGeneration;
   final RequestDownloadResult result = await ref
       .read(downloadsRepositoryProvider)
       .requestDownload(
@@ -1012,7 +1018,8 @@ Future<void> requestRealDownload(
         variantKey: variantKey,
         origin: explicitDownloadOrigin,
       );
-  if (!context.mounted) {
+  if (!context.mounted ||
+      ref.read(sessionControllerProvider).user?.id != requesterId) {
     return;
   }
 
@@ -1029,7 +1036,11 @@ Future<void> requestRealDownload(
       // controlador es independiente del del álbum (D-175).
       ref
           .read(playlistsControllerProvider.notifier)
-          .applyDownloadResult(trackId, response);
+          .applyDownloadResult(
+            trackId,
+            response,
+            sessionGeneration: playlistsGeneration,
+          );
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
       toast.show(_downloadErrorMessageFor(code));

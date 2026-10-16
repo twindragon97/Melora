@@ -208,9 +208,14 @@ void main() {
       // Salir de la pantalla suelta el objetivo: un tick que llegue tarde no
       // hace red.
       server.availabilityOf['t1'] = Availability.queued;
-      container
-          .read(playlistsControllerProvider.notifier)
-          .applyDownloadResult('t1', queuedDownloadResponse);
+      final PlaylistsController playlists = container.read(
+        playlistsControllerProvider.notifier,
+      );
+      playlists.applyDownloadResult(
+        't1',
+        queuedDownloadResponse,
+        sessionGeneration: playlists.sessionGeneration,
+      );
       expect(scheduler.scheduled, hasLength(2));
       await tester.pumpWidget(const SizedBox());
       server.detailReads = 0;

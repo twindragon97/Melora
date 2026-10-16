@@ -78,7 +78,11 @@ void main() {
 
   test('(a) Download de una pista que está dos veces cambia las dos filas al '
       'momento', () {
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
 
     expect(rows(), <Availability>[
       Availability.queued,
@@ -88,7 +92,11 @@ void main() {
   });
 
   test('(a) la fila no hereda acciones que el servidor no sirve', () {
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
 
     final PlaylistEntry first = container
         .read(playlistsControllerProvider)
@@ -110,7 +118,11 @@ void main() {
     await pumpEventQueue();
     expect(server.detailReads, 1, reason: 'el GET ya salió con notAvailable');
 
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
     gate.complete();
     await inFlight;
 
@@ -126,7 +138,11 @@ void main() {
     controller.setPollingTarget(_id);
     expect(scheduler.scheduled, isEmpty, reason: 'sin filas vivas no hay tick');
 
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
     expect(scheduler.scheduled, hasLength(1));
     expect(scheduler.scheduled.last.delay, kAlbumPollRampUp.first);
 
@@ -152,10 +168,18 @@ void main() {
 
   test('(c) los ticks viejos no hacen red: sólo cuenta el último', () async {
     controller.setPollingTarget(_id);
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
     server.availabilityOf['t1'] = Availability.downloading;
     // Un segundo Download invalida el tick anterior (nunca más de uno vivo).
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
     expect(scheduler.scheduled, hasLength(2));
 
     scheduler.fireAll();
@@ -173,7 +197,11 @@ void main() {
 
   test('(e) salir de la pantalla: los ticks pendientes no hacen red', () async {
     controller.setPollingTarget(_id);
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
     expect(scheduler.scheduled, hasLength(1));
 
     controller.setPollingTarget(null);
@@ -186,7 +214,11 @@ void main() {
   test('(e) pausar la app: los ticks pendientes no hacen red, y al reanudar '
       'se vuelve a pedir', () async {
     controller.setPollingTarget(_id);
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
 
     controller.pausePolling();
     scheduler.fireAll();
@@ -204,7 +236,11 @@ void main() {
   test('un fallo del sondeo no tira la pantalla y se reintenta con espera '
       'creciente', () async {
     controller.setPollingTarget(_id);
-    controller.applyDownloadResult('t1', queuedDownloadResponse);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
 
     server.failNextGet = PlaylistsErrorCode.network;
     scheduler.fireLast();

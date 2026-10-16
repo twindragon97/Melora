@@ -200,6 +200,13 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       if (wasAuthenticated && !isAuthenticated) {
         _generation++;
         _pollGeneration++;
+        // El objetivo y la pausa eran de la sesión que se va: si sobrevivieran,
+        // al volver a primer plano `resumePolling` pediría la playlist del
+        // usuario anterior con la sesión del nuevo.
+        _polledPlaylistId = null;
+        _pollingPaused = false;
+        _consecutivePollErrors = 0;
+        _pollRampUpIndex = 0;
         _failures.clear();
         _unresolvedConflicts.clear();
         _refetchOnDrain.clear();
@@ -269,6 +276,12 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     await _fetchDetail(playlistId);
   }
 
+  /// Generación de sesión de este controlador: quien va a esperar una respuesta
+  /// del servidor la captura antes del `await` y la devuelve a
+  /// [applyDownloadResult], para que la respuesta de un usuario no se pinte en
+  /// los detalles de otro.
+  int get sessionGeneration => _generation;
+
   /// Pinta en **todas** las filas de [trackId] de **todos** los detalles
   /// cargados el estado que acaba de devolver `POST /me/downloads`, sin volver
   /// a pedir nada. Es el equivalente de playlist de
@@ -279,7 +292,14 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// se recorren todas las entradas, no la primera. Cada playlist tocada sube su
   /// época de escrituras, para que un GET enviado antes del Download y
   /// respondido después no devuelva la fila a su estado anterior.
-  void applyDownloadResult(String trackId, RequestDownloadResponse response) {
+  void applyDownloadResult(
+    String trackId,
+    RequestDownloadResponse response, {
+    required int sessionGeneration,
+  }) {
+    if (!_isCurrent(sessionGeneration)) {
+      return;
+    }
     final Set<Permission> permissions = ref
         .read(sessionControllerProvider)
         .permissions;
@@ -518,7 +538,16 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           (PlaylistDetailState current) =>
               current.copyWith(isLoading: false, error: code),
         );
-        _scheduleNextPollAfterError(playlistId);
+        if (code == PlaylistsErrorCode.notFound) {
+          // Borrada en otro dispositivo: la pantalla dice «no existe», y el
+          // detalle viejo conserva filas vivas que ya nadie va a completar.
+          // Subir la generación invalida el tick pendiente.
+          if (_polledPlaylistId == playlistId) {
+            _pollGeneration++;
+          }
+        } else {
+          _scheduleNextPollAfterError(playlistId);
+        }
         return _DetailFetch.failed;
     }
   }
