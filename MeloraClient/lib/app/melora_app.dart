@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/shell/mobile_toast_host.dart';
 import '../state/real_audio_playback_provider.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
@@ -72,6 +73,13 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
           ? MeloraTheme.mobile()
           : MeloraTheme.desktop(),
       routerConfig: router,
+      // El toast móvil vive por encima del `Navigator`: las rutas fuera del
+      // shell (editor de playlist, reproductor, cola) lo taparían si lo
+      // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
+      builder: (BuildContext context, Widget? navigator) =>
+          shell == MeloraShell.mobile
+          ? MobileToastHost(child: navigator!)
+          : navigator!,
     );
   }
 }

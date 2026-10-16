@@ -1,5 +1,7 @@
 /// Shell móvil, copiado del prototipo (M:L692-721 y L847-852): contenido con
-/// scroll, mini-player flotante, barra de navegación de cinco pestañas y toast.
+/// scroll, mini-player flotante y barra de navegación de cinco pestañas. El
+/// toast ya no se pinta aquí sino en `MobileToastHost`, por encima de todas
+/// las rutas (también las que se montan fuera de este shell).
 ///
 /// `splash`, `connect` y `login` no viven dentro de este shell (son rutas fuera
 /// del `StatefulShellRoute`), así que "sin navegación en las pantallas de
@@ -26,7 +28,6 @@ import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/nav_icon.dart';
 import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
@@ -80,7 +81,6 @@ class MobileShell extends ConsumerWidget {
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     ref.watch(listenAccumulatorProvider);
     ref.watch(listenOutboxProvider);
-    final ToastState toast = ref.watch(toastControllerProvider);
     final int downloadsBadge = _activeDownloadsCount(ref);
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
 
@@ -112,13 +112,6 @@ class MobileShell extends ConsumerWidget {
               ),
             ),
           ),
-          if (toast.message != null)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 158 + bottomInset,
-              child: _Toast(message: toast.message!),
-            ),
         ],
       ),
     );
@@ -423,55 +416,6 @@ class _RoundButton extends StatelessWidget {
           decoration: BoxDecoration(shape: BoxShape.circle, gradient: gradient),
           child: child,
         ),
-      ),
-    );
-  }
-}
-
-/// Toast (M:L847-852): tarjeta con un punto de degradado y el mensaje.
-class _Toast extends StatelessWidget {
-  const _Toast({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0x14FFFFFF)),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0xF2000000),
-            blurRadius: 40,
-            offset: Offset(0, 20),
-            spreadRadius: -18,
-          ),
-        ],
-      ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: AppGradients.badge,
-            ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTypography.listTitle.copyWith(
-                fontSize: 13.5,
-                height: 1.4,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
