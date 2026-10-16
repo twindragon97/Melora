@@ -5,7 +5,8 @@ Se derivan de las mismas escuchas del historial (`playback.history_store`,
 ventana de 30 días, últimas `SCAN_LIMIT`), y **esta ruta compone** con el
 catálogo (ADR-0003): `playback` no importa `catalog`.
 
-Reglas de derivación (§2.4.2): contexto `album` ⇒ ese álbum; `artist` ⇒ ese
+Reglas de derivación (§2.4.2, M9 §2.3): contexto `playlist` ⇒ esa playlist si es viva y
+del usuario (nombre leído por id; borrada o ajena se salta); `album` ⇒ ese álbum; `artist` ⇒ ese
 artista; `search`/`genre`/`other` ⇒ el álbum de la pista (el mismo que elige
 `load_local_track_metadata`), y sin álbum se salta. Un contexto `album`/`artist`
 cuyo objetivo se borró (id `NULL` por SET NULL) también se salta, sin caer al
@@ -33,7 +34,9 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.catalog import album_summary_body, artist_summary_body
+from melora.interfaces.http.routes.playlists import playlist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.library.playlist_store import list_playlists
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.history_store import HistoryListen, list_history, window_start
 
@@ -46,6 +49,8 @@ MAX_LIMIT = 20
 SCAN_LIMIT = 500
 
 ContextKey = tuple[str, UUID]
+#: Contextos que llevan su propio id: si ese id es nulo se saltan, sin caer al álbum de la pista.
+_ID_CONTEXT_KINDS = ("album", "artist", "playlist")
 
 
 async def load_album_bodies(
@@ -75,7 +80,7 @@ def _utc_now() -> datetime:
 
 
 def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None]) -> ContextKey | None:
-    if listen.context_kind in ("album", "artist"):
+    if listen.context_kind in _ID_CONTEXT_KINDS:
         if listen.context_id is None:
             return None
         return listen.context_kind, UUID(listen.context_id)
@@ -123,7 +128,7 @@ def build_recently_played_router(
                     dict.fromkeys(
                         listen.track_id
                         for listen in listens
-                        if listen.context_kind not in ("album", "artist")
+                        if listen.context_kind not in _ID_CONTEXT_KINDS
                     )
                 )
                 metadata = await load_local_track_metadata(connection, fallback_track_ids)
@@ -136,13 +141,23 @@ def build_recently_played_router(
                 artists = await load_artist_bodies(
                     connection, [key[1] for key, _ in keys if key[0] == "artist"]
                 )
+                # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
+                playlists = (
+                    {
+                        summary.id: playlist_summary_body(summary)
+                        for summary in await list_playlists(connection, session.user_id)
+                    }
+                    if any(key[0] == "playlist" for key, _ in keys)
+                    else {}
+                )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("recently-played: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
         items: list[dict[str, object]] = []
         for (kind, entity_id), last_played_at in keys:
-            body = (albums if kind == "album" else artists).get(entity_id)
+            bodies = {"album": albums, "artist": artists, "playlist": playlists}[kind]
+            body = bodies.get(entity_id)
             if body is None:
                 continue
             items.append(

@@ -15,6 +15,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes import recently_played as module
+from melora.library.models import PlaylistSummary
 from melora.playback.history_store import HistoryListen
 
 _USER_ID = uuid.uuid4()
@@ -54,6 +55,7 @@ class _World:
         self.listens: list[HistoryListen] = []
         self.album_of_track: dict[uuid.UUID, uuid.UUID | None] = {}
         self.calls: list[dict] = []  # type: ignore[type-arg]
+        self.playlists: dict[uuid.UUID, str] = {}  # vivas y del usuario: id -> nombre actual
 
 
 @pytest.fixture
@@ -80,10 +82,26 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def fake_artists(connection, ids):  # type: ignore[no-untyped-def]
         return {artist_id: {"id": str(artist_id), "name": "Ar"} for artist_id in ids}
 
+    async def fake_playlists(connection, user_id):  # type: ignore[no-untyped-def]
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        return [
+            PlaylistSummary(
+                id=playlist_id,
+                name=name,
+                description=None,
+                track_count=0,
+                created_at=now,
+                updated_at=now,
+                revision=1,
+            )
+            for playlist_id, name in state.playlists.items()
+        ]
+
     monkeypatch.setattr(module, "list_history", fake_list)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(module, "load_album_bodies", fake_albums)
     monkeypatch.setattr(module, "load_artist_bodies", fake_artists)
+    monkeypatch.setattr(module, "list_playlists", fake_playlists)
     return state
 
 
@@ -204,3 +222,39 @@ async def test_artista_que_dejo_de_ser_visible_no_sale_en_el_estante(
 
 async def _async(value):  # type: ignore[no-untyped-def]
     return value
+
+
+async def test_contexto_playlist_viva_sale_con_su_nombre_actual(world: _World) -> None:
+    playlist_id = uuid.uuid4()
+    world.playlists[playlist_id] = "Nombre nuevo"
+    world.listens = [_listen(5, kind="playlist", context_id=playlist_id)]
+    item = (await _get()).json()["items"][0]
+    assert item["kind"] == "playlist"
+    assert item["playlist"]["id"] == str(playlist_id)
+    assert item["playlist"]["name"] == "Nombre nuevo"
+    assert "last_played_at" in item
+
+
+async def test_playlist_borrada_o_ajena_se_salta_sin_caer_al_album_de_la_pista(
+    world: _World,
+) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    # `world.playlists` no la contiene: borrada o de otro usuario.
+    world.listens = [
+        _listen(5, kind="playlist", context_id=uuid.uuid4(), track_id=track),
+        _listen(6, kind="playlist", context_id=None, track_id=track),
+    ]
+    assert (await _get()).json() == {"items": []}
+
+
+async def test_playlist_se_deduplica_por_kind_e_id_y_convive_con_album(world: _World) -> None:
+    playlist_id = uuid.uuid4()
+    world.playlists[playlist_id] = "P"
+    world.listens = [
+        _listen(1, kind="playlist", context_id=playlist_id),
+        _listen(2, kind="album", context_id=_ALBUM_A),
+        _listen(3, kind="playlist", context_id=playlist_id),
+    ]
+    items = (await _get()).json()["items"]
+    assert [item["kind"] for item in items] == ["playlist", "album"]
