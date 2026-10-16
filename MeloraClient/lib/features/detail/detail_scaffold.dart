@@ -1250,64 +1250,130 @@ void showTrackActionSheet(
 
 /// Hoja "Add to playlist" (M:L1354-1362): las playlists del usuario, todas
 /// privadas, y al final crear una nueva.
+///
+/// Las playlists salen del servidor (M9 C6): si aún no se han cargado se
+/// esperan; si ya estaban, se enseñan y se refrescan de fondo (D-182).
 void showAddToPlaylistSheet(
   BuildContext context,
   WidgetRef ref,
   String trackId,
 ) {
+  unawaited(_openAddToPlaylistSheet(context, ref, trackId));
+}
+
+Future<void> _openAddToPlaylistSheet(
+  BuildContext context,
+  WidgetRef ref,
+  String trackId,
+) async {
+  final PlaylistsController controller = ref.read(
+    playlistsControllerProvider.notifier,
+  );
+  if (ref.read(playlistsControllerProvider).hasLoaded) {
+    unawaited(controller.reload());
+  } else {
+    await controller.reload();
+  }
+  if (!context.mounted) {
+    return;
+  }
   final List<PlaylistSummary> playlists = ref
       .read(playlistsControllerProvider)
       .playlists;
-  showMeloraSheet<void>(
-    context: context,
-    title: AppStrings.addToPlaylistSheetTitle,
-    subtitle: AppStrings.addToPlaylistSheetSubtitle,
-    children: <Widget>[
-      for (final PlaylistSummary playlist in playlists)
-        SheetRow(
-          title: playlist.name,
-          subtitle: AppStrings.addToPlaylistRowSubtitle(playlist.trackCount),
-          tag: '+',
-          leading: ArtworkImage(
-            gradientKey: mock_catalog.coverGradientForList(playlist.id),
-            fallbackText: playlist.name,
-            size: 44,
-            radius: BorderRadius.circular(12),
-            initialsFontSize: 14,
-            gloss: CoverGloss.none,
+  unawaited(
+    showMeloraSheet<void>(
+      context: context,
+      title: AppStrings.addToPlaylistSheetTitle,
+      subtitle: AppStrings.addToPlaylistSheetSubtitle,
+      children: <Widget>[
+        for (final PlaylistSummary playlist in playlists)
+          SheetRow(
+            title: playlist.name,
+            subtitle: AppStrings.addToPlaylistRowSubtitle(playlist.trackCount),
+            tag: '+',
+            leading: ArtworkImage(
+              gradientKey: mock_catalog.coverGradientForList(playlist.id),
+              fallbackText: playlist.name,
+              size: 44,
+              radius: BorderRadius.circular(12),
+              initialsFontSize: 14,
+              gloss: CoverGloss.none,
+            ),
+            onTap: () {
+              closeMeloraSheet(context);
+              unawaited(_addToPlaylist(context, ref, playlist, trackId));
+            },
           ),
+        SheetRow(
+          title: AppStrings.addToPlaylistCreateNew,
+          tag: '+',
           onTap: () {
             closeMeloraSheet(context);
-            // Provisional hasta C6 (diálogo de duplicado): el aviso de éxito
-            // sale sólo si el servidor aceptó.
-            unawaited(_addToPlaylist(ref, playlist, trackId));
+            openScreen(context, ref, Routes.playlistNewWithTrack(trackId));
           },
         ),
-      SheetRow(
-        title: AppStrings.addToPlaylistCreateNew,
-        tag: '+',
-        onTap: () {
-          closeMeloraSheet(context);
-          openScreen(context, ref, Routes.playlistNew);
-        },
-      ),
-    ],
+      ],
+    ),
   );
 }
 
+/// Añade [trackId] al final de [playlist]. El servidor decide si ya estaba
+/// (D-175): ante `track_already_present` se pregunta y sólo «Add anyway»
+/// repite con `allowDuplicate`.
 Future<void> _addToPlaylist(
+  BuildContext context,
   WidgetRef ref,
   PlaylistSummary playlist,
   String trackId,
 ) async {
-  final PlaylistsResult<PlaylistItemAdded> result = await ref
-      .read(playlistsControllerProvider.notifier)
-      .addItem(playlist.id, trackId);
-  if (result is PlaylistsSuccess<PlaylistItemAdded>) {
-    ref
-        .read(toastControllerProvider.notifier)
-        .show(AppStrings.addedToPlaylist(playlist.name));
+  final PlaylistsController controller = ref.read(
+    playlistsControllerProvider.notifier,
+  );
+  final ToastController toast = ref.read(toastControllerProvider.notifier);
+  PlaylistsResult<PlaylistItemAdded> result = await controller.addItem(
+    playlist.id,
+    trackId,
+  );
+  if (result case PlaylistsFailure(
+    code: PlaylistsErrorCode.trackAlreadyPresent,
+  )) {
+    if (!context.mounted || !await _confirmAddDuplicate(context, playlist)) {
+      return;
+    }
+    result = await controller.addItem(
+      playlist.id,
+      trackId,
+      allowDuplicate: true,
+    );
   }
+  toast.show(
+    result is PlaylistsSuccess<PlaylistItemAdded>
+        ? AppStrings.addedToPlaylist(playlist.name)
+        : AppStrings.addToPlaylistFailed,
+  );
+}
+
+/// «Already added»: `true` sólo si el usuario elige «Add anyway».
+Future<bool> _confirmAddDuplicate(
+  BuildContext context,
+  PlaylistSummary playlist,
+) async {
+  final bool? addAnyway = await showMeloraSheet<bool>(
+    context: context,
+    title: AppStrings.addToPlaylistDuplicateTitle,
+    subtitle: AppStrings.addToPlaylistDuplicateBody(playlist.name),
+    children: <Widget>[
+      SheetRow(
+        title: AppStrings.addToPlaylistAddAnyway,
+        onTap: () => Navigator.of(context, rootNavigator: true).pop(true),
+      ),
+      SheetRow(
+        title: AppStrings.addToPlaylistDontAdd,
+        onTap: () => Navigator.of(context, rootNavigator: true).pop(false),
+      ),
+    ],
+  );
+  return addAnyway ?? false;
 }
 
 /// Si "Download all" tiene algo que hacer en [list]: alguna pista que no está

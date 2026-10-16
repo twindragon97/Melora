@@ -1251,6 +1251,16 @@ abstract final class AppStrings {
       'Your playlists are private. Nobody else on the server sees them.';
   static String addToPlaylistRowSubtitle(int count) => '$count · private';
   static String addedToPlaylist(String name) => 'Added to $name';
+  static const String addToPlaylistFailed =
+      "Couldn't add the track to the playlist. Try again";
+
+  /// Diálogo de duplicado (D-175). Textos de foros de Spotify, revisables
+  /// (`playlists-research.md` §1).
+  static const String addToPlaylistDuplicateTitle = 'Already added';
+  static String addToPlaylistDuplicateBody(String name) =>
+      'This track is already in “$name”.';
+  static const String addToPlaylistAddAnyway = 'Add anyway';
+  static const String addToPlaylistDontAdd = "Don't add";
 
   // Confirmaciones y avisos del flujo de descarga.
   static const String downloadConfirmTitle = 'Download this track?';
