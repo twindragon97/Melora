@@ -1,0 +1,199 @@
+/// Acumulador de escuchas (M8 C3, `m8-library.md` §2.3.1, ADR-0022).
+///
+/// Mide cuánto suena de verdad cada reproducción y, en el instante en que
+/// alcanza el criterio de D-167, entrega **una** [CompletedListen] al
+/// sumidero [listenSinkProvider]. No sabe nada de red ni de disco: la cola
+/// de envío (C4) se engancha cambiando el sumidero.
+///
+/// Reglas:
+/// - Solo cuentan las pistas reales (`track.assetId != null`); el mock de M0
+///   no tiene `track_id` del servidor y nunca emite.
+/// - Se suma el avance de posición entre dos estados consecutivos de la misma
+///   reproducción, ambos en `playing`, solo si está entre 0 (excluido) y
+///   2 x [playbackTickInterval]. Un salto mayor o negativo (seek) no suma; la
+///   pausa tampoco, porque no hay avance.
+/// - Si la sesión privada estuvo activa en cualquier momento de la
+///   reproducción, queda marcada y nunca emite (D-170); la marca no se quita
+///   al desactivarla.
+///
+/// Duración: [AudioEngine] no expone la duración del audio, así que se usa la
+/// de `PlaybackSessionState.duration` (la del catálogo, `Track.duration`).
+library;
+
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../domain/playback_context.dart';
+import '../domain/track.dart';
+import 'playback_controller.dart';
+import 'private_session_controller.dart';
+
+/// Una escucha cerrada: ya cumplió D-167 y no era privada.
+class CompletedListen {
+  const CompletedListen({
+    required this.clientListenId,
+    required this.trackId,
+    required this.startedAt,
+    required this.playedMs,
+    required this.durationMs,
+    required this.context,
+  });
+
+  final String clientListenId;
+  final String trackId;
+
+  /// Hora UTC del dispositivo al empezar la reproducción.
+  final DateTime startedAt;
+  final int playedMs;
+  final int durationMs;
+  final PlaybackContext context;
+}
+
+/// Pista más larga que esto para poder contar (D-167).
+const int listenMinimumTrackDurationMs = 30000;
+
+/// Tope del tiempo exigido, aunque la pista sea larga (D-167).
+const int listenMaximumRequiredPlayedMs = 240000;
+
+typedef ListenSink = void Function(CompletedListen listen);
+
+/// Sumidero por defecto: descarta. C4 lo sustituye por la cola de envío.
+final Provider<ListenSink> listenSinkProvider = Provider<ListenSink>(
+  (Ref ref) => (CompletedListen listen) {},
+);
+
+final Provider<DateTime Function()> listenClockProvider =
+    Provider<DateTime Function()>(
+      (Ref ref) =>
+          () => DateTime.now().toUtc(),
+    );
+
+final Provider<String Function()> listenIdGeneratorProvider =
+    Provider<String Function()>((Ref ref) => generateUuidV4);
+
+/// UUIDv4 con `Random.secure()` (sin el paquete `uuid`).
+String generateUuidV4() {
+  final Random random = Random.secure();
+  final List<int> bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final String hex = bytes
+      .map((int byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+class _ListenInProgress {
+  _ListenInProgress({
+    required this.playbackId,
+    required this.clientListenId,
+    required this.trackId,
+    required this.startedAt,
+    required this.context,
+    required this.isPrivate,
+  });
+
+  final int playbackId;
+  final String clientListenId;
+  final String trackId;
+  final DateTime startedAt;
+  final PlaybackContext context;
+  bool isPrivate;
+  bool isClosed = false;
+  Duration played = Duration.zero;
+}
+
+class ListenAccumulator extends Notifier<void> {
+  _ListenInProgress? _current;
+
+  @override
+  void build() {
+    ref.listen(playbackControllerProvider, _onPlaybackChanged);
+    ref.listen(privateSessionControllerProvider, (_, _) {
+      _markPrivateIfActive();
+    });
+  }
+
+  void _markPrivateIfActive() {
+    final _ListenInProgress? current = _current;
+    if (current != null &&
+        ref.read(privateSessionControllerProvider.notifier).isActive) {
+      current.isPrivate = true;
+    }
+  }
+
+  void _onPlaybackChanged(
+    PlaybackSessionState? previous,
+    PlaybackSessionState next,
+  ) {
+    if (next.currentTrackId == null) {
+      _current = null;
+      return;
+    }
+    if (_current?.playbackId != next.playbackId) {
+      _startTracking(next);
+      return;
+    }
+    final _ListenInProgress current = _current!;
+    _markPrivateIfActive();
+    if (current.isClosed) {
+      return;
+    }
+    if (previous != null &&
+        previous.playbackId == next.playbackId &&
+        previous.playbackState == PlaybackState.playing &&
+        next.playbackState == PlaybackState.playing) {
+      final Duration advance = next.position - previous.position;
+      if (advance > Duration.zero && advance <= playbackTickInterval * 2) {
+        current.played += advance;
+      }
+    }
+    _closeIfQualified(current, next);
+  }
+
+  void _startTracking(PlaybackSessionState next) {
+    _current = null;
+    if (next.track?.assetId == null) {
+      return;
+    }
+    _current = _ListenInProgress(
+      playbackId: next.playbackId,
+      clientListenId: ref.read(listenIdGeneratorProvider)(),
+      trackId: next.currentTrackId!,
+      startedAt: ref.read(listenClockProvider)(),
+      context: next.playbackContext,
+      isPrivate: ref.read(privateSessionControllerProvider.notifier).isActive,
+    );
+  }
+
+  void _closeIfQualified(_ListenInProgress current, PlaybackSessionState next) {
+    final int durationMs = next.duration.inMilliseconds;
+    final int playedMs = current.played.inMilliseconds;
+    final bool qualifies =
+        durationMs > listenMinimumTrackDurationMs &&
+        (playedMs * 2 >= durationMs ||
+            playedMs >= listenMaximumRequiredPlayedMs);
+    if (!qualifies) {
+      return;
+    }
+    current.isClosed = true;
+    if (current.isPrivate) {
+      return;
+    }
+    ref.read(listenSinkProvider)(
+      CompletedListen(
+        clientListenId: current.clientListenId,
+        trackId: current.trackId,
+        startedAt: current.startedAt,
+        playedMs: playedMs,
+        durationMs: durationMs,
+        context: current.context,
+      ),
+    );
+  }
+}
+
+final NotifierProvider<ListenAccumulator, void> listenAccumulatorProvider =
+    NotifierProvider<ListenAccumulator, void>(ListenAccumulator.new);

@@ -113,6 +113,7 @@ class PlaybackSessionState {
     this.playingFromLabel,
     this.playingFromRouteTarget,
     this.playbackContext = PlaybackContext.other,
+    this.playbackId = 0,
   });
 
   /// Estado inicial: nada reproduciéndose.
@@ -128,7 +129,8 @@ class PlaybackSessionState {
       muted = false,
       playingFromLabel = null,
       playingFromRouteTarget = null,
-      playbackContext = PlaybackContext.other;
+      playbackContext = PlaybackContext.other,
+      playbackId = 0;
 
   final String? currentTrackId;
 
@@ -159,6 +161,11 @@ class PlaybackSessionState {
   /// solo el avance de cola y el reintento lo repiten a propósito.
   final PlaybackContext playbackContext;
 
+  /// Identifica cada reproduccion (M8 C3, `m8-library.md` 2.3.1): cambia en
+  /// `playTrack` (tambien avance, retroceso, encadenado y reintento) y en cada
+  /// vuelta de repetir-una; no cambia con pausa, reanudar ni `seek`.
+  final int playbackId;
+
   /// Copia con reemplazo parcial de los campos que cambian en su sitio
   /// (posición, estado, shuffle, repeat, volumen, mute). `currentTrackId`,
   /// `track`, `playingFromLabel` y `playingFromRouteTarget` solo cambian
@@ -173,6 +180,7 @@ class PlaybackSessionState {
     RepeatMode? repeat,
     double? volume,
     bool? muted,
+    int? playbackId,
   }) {
     return PlaybackSessionState(
       currentTrackId: currentTrackId,
@@ -187,6 +195,7 @@ class PlaybackSessionState {
       playingFromLabel: playingFromLabel,
       playingFromRouteTarget: playingFromRouteTarget,
       playbackContext: playbackContext,
+      playbackId: playbackId ?? this.playbackId,
     );
   }
 
@@ -207,7 +216,8 @@ class PlaybackSessionState {
         other.muted == muted &&
         other.playingFromLabel == playingFromLabel &&
         other.playingFromRouteTarget == playingFromRouteTarget &&
-        other.playbackContext == playbackContext;
+        other.playbackContext == playbackContext &&
+        other.playbackId == playbackId;
   }
 
   @override
@@ -224,6 +234,7 @@ class PlaybackSessionState {
     playingFromLabel,
     playingFromRouteTarget,
     playbackContext,
+    playbackId,
   );
 
   @override
@@ -350,6 +361,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       playingFromLabel: fromLabel ?? state.playingFromLabel,
       playingFromRouteTarget: fromRouteTarget ?? state.playingFromRouteTarget,
       playbackContext: context,
+      playbackId: state.playbackId + 1,
     );
 
     final String? newAssetId = track?.assetId;
@@ -758,6 +770,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       playingFromLabel: state.playingFromLabel,
       playingFromRouteTarget: state.playingFromRouteTarget,
       playbackContext: state.playbackContext,
+      playbackId: state.playbackId,
     );
   }
 
@@ -994,7 +1007,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     // real, el tick del reloj simulado de M0 para una pista mock).
     _consecutiveRealPlaybackFailures = 0;
     if (state.repeat == RepeatMode.one) {
-      state = state.copyWith(position: Duration.zero);
+      // Cada vuelta de repetir-una es una reproduccion nueva (M8 C3).
+      state = state.copyWith(
+        position: Duration.zero,
+        playbackId: state.playbackId + 1,
+      );
       if (_engineHasRealAudioLoaded) {
         // Con pista real el motor ya terminó de sonar (D-126): poner la
         // posición a cero no basta, hay que pedirle que vuelva a empezar.
