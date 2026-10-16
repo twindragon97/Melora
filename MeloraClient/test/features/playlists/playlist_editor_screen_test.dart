@@ -23,6 +23,7 @@ import 'package:melora_client/features/playlists/playlist_editor_screen.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/melora_sheet.dart';
@@ -91,6 +92,7 @@ class _RecordingRepository extends FakePlaylistsRepository {
 
   final List<PlaylistEntry> entries;
   int revision = 3;
+  String serverName = 'Gym mix';
   bool failUpdate = false;
   bool failGet = false;
   bool failList = false;
@@ -98,12 +100,13 @@ class _RecordingRepository extends FakePlaylistsRepository {
   String? createdInitialTrackId;
   int? updateIfMatch;
   String? updatedName;
+  int updateCalls = 0;
   final List<String> removedItemIds = <String>[];
   final List<String> deletedIds = <String>[];
 
   PlaylistSummary _summary() => PlaylistSummary(
     id: _playlistId,
-    name: 'Gym mix',
+    name: serverName,
     description: null,
     trackCount: entries.length,
     createdAt: DateTime.utc(2026, 10, 1),
@@ -156,11 +159,18 @@ class _RecordingRepository extends FakePlaylistsRepository {
   }) async {
     updateIfMatch = ifMatchRevision;
     updatedName = name;
+    updateCalls++;
     if (failUpdate) {
       return const PlaylistsFailure<PlaylistSummary>(
         PlaylistsErrorCode.network,
       );
     }
+    if (ifMatchRevision != revision) {
+      return const PlaylistsFailure<PlaylistSummary>(
+        PlaylistsErrorCode.revisionConflict,
+      );
+    }
+    serverName = name ?? serverName;
     revision++;
     return PlaylistsSuccess<PlaylistSummary>(_summary(), revision: revision);
   }
@@ -334,6 +344,70 @@ void main() {
 
     expect(repository.updateIfMatch, 3);
     expect(repository.updatedName, 'Otro nombre');
+  });
+
+  testWidgets('tras un 409 el editor enseña la version del servidor', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+    // Otro dispositivo guarda mientras este editor está abierto.
+    repository
+      ..serverName = 'B'
+      ..revision = 4;
+
+    await tester.enterText(find.byType(EditableText).first, 'C');
+    await tester.pump();
+    await tester.tap(find.text(AppStrings.save));
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 1);
+    expect(container.read(playlistsControllerProvider).conflictCount, 1);
+    expect(find.text('C'), findsNothing);
+    expect(find.text('B'), findsOneWidget);
+
+    // El segundo Save no pisa el cambio del otro dispositivo: manda la
+    // revisión nueva y el nombre que el servidor ya tiene.
+    await tester.tap(find.text(AppStrings.save));
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 2);
+    expect(repository.updateIfMatch, 4);
+    expect(repository.updatedName, 'B');
+    expect(repository.serverName, 'B');
+  });
+
+  testWidgets('una recarga sin conflicto no pisa lo que se escribe', (
+    WidgetTester tester,
+  ) async {
+    await pumpAt(
+      tester,
+      location: '/playlist/$_playlistId/edit',
+      entries: <PlaylistEntry>[_entry('i1', 't1', 'Canción Uno')],
+    );
+
+    await tester.enterText(find.byType(EditableText).first, 'Escribiendo');
+    await tester.pump();
+    repository
+      ..serverName = 'B'
+      ..revision = 4;
+    await container
+        .read(playlistsControllerProvider.notifier)
+        .openDetail(_playlistId);
+    await tester.pumpAndSettle();
+
+    expect(
+      container
+          .read(playlistsControllerProvider)
+          .details[_playlistId]!
+          .revision,
+      4,
+    );
+    expect(find.text('Escribiendo'), findsOneWidget);
+    expect(find.text('B'), findsNothing);
   });
 
   testWidgets('un fallo de guardado se ve', (WidgetTester tester) async {

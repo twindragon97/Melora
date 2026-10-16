@@ -236,6 +236,15 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   String? _nameError;
   String? _descriptionError;
 
+  /// Hubo un 409 y todavía no ha llegado el detalle recargado: los campos se
+  /// rellenan con él, no con el aviso (la recarga espera a que se vacíe la fila
+  /// de escrituras).
+  bool _awaitingServerVersion = false;
+
+  /// Ya se vio empezar la recarga posterior al 409. Sin esto, cualquier cambio
+  /// optimista de la lista (quitar, mover) se tomaría por el detalle recargado.
+  bool _serverVersionRequested = false;
+
   @override
   void initState() {
     super.initState();
@@ -259,6 +268,50 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
       _description.dispose();
     }
     super.dispose();
+  }
+
+  /// Tras un 409 el usuario ya fue avisado de que la playlist cambió en otro
+  /// sitio: lo no guardado se descarta y los campos pasan a la versión del
+  /// servidor. Si no, el siguiente Save la pisaría sin que se entere. Una
+  /// recarga normal no entra aquí: pisaría lo que está escribiendo.
+  void _followServerAfterConflict(
+    PlaylistsState? previous,
+    PlaylistsState next,
+  ) {
+    if (previous != null && next.conflictCount > previous.conflictCount) {
+      _awaitingServerVersion = true;
+      _serverVersionRequested = false;
+    }
+    if (!_awaitingServerVersion || !_initialised) {
+      return;
+    }
+    final PlaylistDetailState? current = next.details[widget.playlistId];
+    if (current == null) {
+      return;
+    }
+    if (current.isLoading) {
+      _serverVersionRequested = true;
+      return;
+    }
+    final PlaylistDetail? reloaded = current.detail;
+    final PlaylistDetail? earlier =
+        previous?.details[widget.playlistId]?.detail;
+    if (reloaded == null || identical(reloaded, earlier)) {
+      // La recarga se descartó o falló: el reintento volverá a pasar por aquí.
+      _serverVersionRequested = false;
+      return;
+    }
+    if (!_serverVersionRequested) {
+      return;
+    }
+    _awaitingServerVersion = false;
+    _serverVersionRequested = false;
+    _name.text = reloaded.summary.name;
+    _description.text = reloaded.summary.description ?? '';
+    setState(() {
+      _nameError = null;
+      _descriptionError = null;
+    });
   }
 
   Future<void> _save(PlaylistSummary playlist) async {
@@ -332,6 +385,10 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   @override
   Widget build(BuildContext context) {
     final PlaylistsState state = ref.watch(playlistsControllerProvider);
+    ref.listen<PlaylistsState>(
+      playlistsControllerProvider,
+      _followServerAfterConflict,
+    );
     final PlaylistDetailState? loaded = state.details[widget.playlistId];
     final PlaylistSummary? playlist =
         loaded?.detail?.summary ??
