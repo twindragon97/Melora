@@ -959,6 +959,13 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
     revisado. Arreglo sin ciclo de providers: una «época» en `ToastController`
     que `_clearUserScopedState` suba y que cada llamador capture antes de su
     `await` (re-auditoría M9).
+13. **El sondeo de la playlist adopta la revisión bajo el editor.** En móvil
+    el editor va encima de `PlaylistScreen`, que sigue sondeando si hay
+    descargas vivas; un GET aplicado tras el Save de otro dispositivo adopta
+    la revisión nueva, el Save del editor sale con ella y sobrescribe sin 409
+    ni aviso. Arreglo: que el editor fije la revisión que vio al abrirse (o al
+    último rellenado) como `If-Match` de su Save, en vez de la vigente del
+    controlador; o pausar el sondeo con el editor encima.
 11. `alreadyInPool` deja la fila `available` sin `asset_id` y sin sondeo, así
     que no suena hasta reabrir (álbum y playlist por igual).
 9. Los `assert` de las respuestas de escritura de `routes/playlists.py`

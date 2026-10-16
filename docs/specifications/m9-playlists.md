@@ -354,7 +354,18 @@ POST   /api/v1/me/playlists/{playlist_id}/items/{item_id}/move     If-Match obli
   un conflicto falso dentro de su propia sesión.
 - **El cliente ante un 409 de revisión**: aviso «This playlist changed on
   another device» (texto propio, revisable) y **recarga** el detalle; no
-  reintenta solo. Es D-182.
+  reintenta solo. Es D-182. Tras la prueba del owner (2026-10-17): el aviso
+  se ve sobre cualquier pantalla en móvil (`MobileToastHost` en la raíz), y
+  el editor, cuando llega el detalle recargado tras un conflicto **de su
+  playlist**, rellena nombre y descripción con la versión del servidor (lo no
+  guardado se descarta; si el usuario escribe tras el aviso, se respeta).
+- **Descarga en vivo dentro de una playlist** (D-161 extendido, prueba del
+  owner): Download actualiza al momento todas las entradas de la pista, y la
+  playlist abierta se sondea con el contrato del álbum (rampa 2/4/8 s y luego
+  10 s, backoff, sin filas vivas no hay temporizador, pausa con el ciclo de
+  vida, GET que no pisa escrituras pendientes, 404 lo corta, reinicio al
+  cerrar sesión). Hueco conocido: ese sondeo puede adoptar la revisión con el
+  editor encima (`docs/improvements.md` §25.13).
 - **Recarga al abrir** (D-182, precedente M8 `4ab9c6a`): índice, hoja, detalle
   y editor piden al servidor cada vez que se abren. Tiempo real: M19 (SSE).
 - **Sin edición sin conexión** en M9: una escritura sin red falla con el error

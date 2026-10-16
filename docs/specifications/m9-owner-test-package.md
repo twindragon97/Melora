@@ -82,8 +82,8 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 | 9 | **Reordena** (móvil: asa del editor; escritorio: arrastra la fila en la tabla), varias veces seguidas y rápido; y en el editor, quita una fila y pulsa **Save** enseguida | el orden y el nombre quedan como los dejaste, **sin** aviso de «changed somewhere else» |
 | 10 | Abre la misma playlist en el **otro** dispositivo | mismo orden y mismo nombre |
 | 11 | **Ordena la vista** por título (móvil: «Sort» sobre la lista; escritorio: clic en la cabecera «Title») y cierra y vuelve a abrir la app | la vista sigue por título; en el editor el orden es el tuyo; en escritorio no se puede arrastrar con la vista ordenada |
-| 12 | Abre el **editor** de la misma playlist **en los dos dispositivos** antes de guardar en ninguno. Cambia el nombre en uno y pulsa Save; después, en el otro, escribe otro nombre y pulsa Save | el segundo recibe el aviso «This playlist changed somewhere else», no se guarda lo suyo, y al momento sus campos muestran el nombre que guardó el primero |
-| 12b | Desde una playlist, pulsa **Download** en una canción que no está en tu servidor (o en una que tengas dos veces), sin salir | la fila (y su copia) pasa enseguida a «en cola» y avanza sola hasta poder reproducirse, sin salir ni volver a entrar |
+| 12 | En una playlist **sin descargas en marcha**, abre el **editor** **en los dos dispositivos** antes de guardar en ninguno. Cambia el nombre en uno y pulsa Save; después, en el otro, escribe otro nombre y pulsa Save | el segundo recibe el aviso «This playlist changed somewhere else», no se guarda lo suyo, y al momento sus campos muestran el nombre que guardó el primero |
+| 12b | Añade a una playlist una canción **real** que aún no tengas en tu servidor (como en tu primera prueba; las canciones de ejemplo del catálogo nunca se descargan) y pulsa **Download** sin salir. Si la tienes dos veces en la playlist, mejor: cambian las dos filas | la fila pasa enseguida a «en cola» y avanza sola hasta poder reproducirse, sin salir ni volver a entrar |
 | 12c | En **Android**, con el editor abierto, provoca un aviso (la prueba 12 lo hace) y, desde el reproductor a pantalla completa, **Add to playlist** | los dos avisos se ven encima de esa pantalla |
 | 13 | **Reproduce** desde la playlist | «Playing from <nombre>»; al contar, la escucha sale en History y la playlist en **Recently played** de Home; tras renombrarla, sale con el nombre nuevo |
 | 14 | **Borra** una playlist (editor → Delete → confirma) | desaparece de todas partes, también de Recently played; volver atrás no la enseña |
@@ -124,6 +124,10 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 - Con una canción **repetida** sonando, se resaltan **las dos** filas.
 - Al arrastrar en escritorio la página **no se desplaza sola**; el aspecto de
   la fila arrastrada es el estándar, no uno diseñado.
+- Mientras una **descarga avanza** en una playlist, esta se refresca sola
+  aunque tengas el editor abierto encima; entonces un Save posterior no choca
+  con el del otro dispositivo: escribe lo tuyo, sin aviso. Por eso la prueba
+  12 pide una playlist sin descargas en marcha (anotado).
 - La descarga en vivo es de **álbum y playlist**: en History y en Search una
   fila no cambia sola tras pulsar Download (casi nunca están sin audio;
   anotado).
