@@ -3587,3 +3587,55 @@ especificación (`m8-library.md` §2.3.1). Consecuencia aceptada: si la sesión
 privada se activa cuando la canción **ya contó**, esa escucha queda en el
 historial; una reproducción que estuvo en privado **antes** de cualificar sigue sin
 registrarse (D-170).
+
+### D-175 · Una canción puede estar repetida en una playlist, con aviso (2026-10-17, decidida)
+
+**Decisión del owner** (Q1 de `docs/discovery/m9-playlists-discovery.md`), como
+Spotify y Apple Music (`docs/discovery/playlists-research.md`): se permite repetir;
+al añadir una sola canción que ya está, la app avisa y el usuario elige añadirla
+igualmente o no. Coincide con el contrato de M6 (`item_id` es una posición); exige
+enmendar ADR-0001, que daba por hecha la unicidad.
+
+### D-176 · Lo nuevo va al final; orden manual compartido y orden de vista local (2026-10-17, decidida)
+
+**Decisión del owner** (Q3): se añade al final; el orden fijado arrastrando es el de
+la playlist en todos los dispositivos; ordenar por título, álbum, fecha o duración
+sólo cambia la vista (preferencia), sin tocar el orden guardado. Se guarda la fecha
+en que se añadió cada canción (Q5).
+
+### D-177 · Se puede añadir una canción del servidor sin audio (2026-10-17, decidida)
+
+**Decisión del owner** (Q4), coherente con D-38: sale en la playlist con su estado.
+
+### D-178 · Los resultados externos no se añaden a playlists en M9 (2026-10-17, decidida)
+
+**Decisión del owner** (Q2): sólo canciones que ya están en el catálogo del servidor;
+para un resultado de YouTube Music, primero Download.
+
+### D-179 · Crear y editar como Spotify (2026-10-17, decidida)
+
+**Decisión del owner** (Q6, Q7, Q8): se pide nombre al crear; una playlist puede
+quedar vacía; «New playlist» desde «Add to playlist» mete la canción en la nueva;
+nombre y descripción se editan con Save; quitar y reordenar se aplican al momento;
+nombres repetidos permitidos; los límites de longitud los fija Melora (propios).
+
+### D-180 · Borrar pide confirmación y la playlist se puede recuperar 90 días (2026-10-17, decidida)
+
+**Decisión del owner**, como Spotify: borrado blando con 90 días. La pantalla para
+recuperarla puede llegar después de M9; en M9 el dato no se pierde.
+
+### D-181 · Las playlists cuentan en el historial y en «Recently played» (2026-10-17, decidida)
+
+**Decisión del owner** (Q9), como Spotify: el contexto `playlist` se añade al
+historial; la playlist sale en «Recently played» con su nombre actual (renombrar se
+ve con el nombre nuevo) y, si se borra, sale de ahí (decisión propia en ese
+detalle; Spotify no lo documenta).
+
+### D-182 · Los cambios de una playlist llegan al otro dispositivo al abrirla (2026-10-17, decidida)
+
+**Decisión del owner** (Q13): la playlist vive en el servidor y se vuelve a leer al
+abrirla; una edición concurrente recibe aviso de que cambió y se recarga. El tiempo
+real queda para M19 (SSE). Propuestas propias no contestadas (Q10-Q12, a enseñar en
+el paquete): playlists ordenadas por recientes con «Recently added» y alfabético
+como vistas, orden personalizado más adelante; la nota «Drag to reprioritise» se
+oculta hasta M14; el mosaico de portada llega con las carátulas.
