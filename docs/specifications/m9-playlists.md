@@ -480,8 +480,10 @@ pinta «This playlist no longer exists» (§2.4). Si la purga futura borra la fi
 - **Orden de vista dentro de una playlist (D-176)**: por título, álbum, fecha
   de añadido o duración, invertible, sin tocar el orden guardado. Escritorio:
   clic en la cabecera de la tabla; móvil: selector en la cabecera de la
-  playlist. Preferencia **en memoria** durante la sesión (sin dependencia
-  nueva; desviación a enseñar, Spotify la guarda entre sesiones). Con una vista
+  playlist. Preferencia **recordada en el dispositivo** por usuario y playlist
+  (D-184, pieza C12: `PlaylistViewSortStore` propio junto a
+  `ListenOutboxStore`, sin dependencia nueva ni claves libres en el almacén de
+  credenciales; tope de 500 playlists). Con una vista
   que no sea la personalizada, el editor sigue mostrando y moviendo el orden
   guardado.
 - **Reproducción**: `PlaybackContextKind.playlist` con `id`; la pantalla de
