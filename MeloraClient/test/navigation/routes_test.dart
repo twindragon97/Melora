@@ -33,6 +33,7 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/fake_record_store.dart';
 
 /// Devuelve un artista de prueba con el mismo id que se pidió: así cualquier
 /// ruta `/catalog/artist/:id` de la lista de abajo se resuelve sin tener que
@@ -137,6 +138,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // `testWidgets` sin mock no falla rápido y deja el spinner de sesión
       // girando para siempre.
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
       // M6: las tres rutas de catálogo piden datos al montar. Sin este
       // doble, `/catalog/...` dispararía una petición HTTP real contra
       // `https://melora.test`, que ni existe.

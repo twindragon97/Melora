@@ -34,6 +34,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/fake_record_store.dart';
 
 Future<void> _loadFonts() async {
   final FontLoader jakarta = FontLoader('PlusJakartaSans');
@@ -96,6 +97,7 @@ void main() {
           alwaysSucceedingAuthRepository(),
         ),
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+        secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
       ],
     );
     addTearDown(container.dispose);

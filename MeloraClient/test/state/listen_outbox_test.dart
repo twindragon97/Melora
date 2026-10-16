@@ -1,14 +1,17 @@
 // M8 C4: la cola de envío de escuchas guarda por usuario, envía en lotes y
 // solo suelta lo que el servidor contestó (m8-library.md §2.3.3).
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/history_repository.dart';
 import 'package:melora_client/data/api/listens_repository.dart';
 import 'package:melora_client/data/api/recently_played_repository.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/playback_context.dart';
 import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/domain/session.dart';
@@ -115,6 +118,44 @@ User _user(String id) => User(
   memberSince: DateTime.utc(2026),
   trackCount: 0,
 );
+
+/// Almacén seguro que no contesta nunca (libsecret con un diálogo sin atender).
+class _HangingSecureStoragePlatform extends FlutterSecureStoragePlatform {
+  Future<T> _never<T>() => Completer<T>().future;
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) => _never<void>();
+
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) => _never<String?>();
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    required Map<String, String> options,
+  }) => _never<bool>();
+
+  @override
+  Future<void> delete({
+    required String key,
+    required Map<String, String> options,
+  }) => _never<void>();
+
+  @override
+  Future<Map<String, String>> readAll({required Map<String, String> options}) =>
+      _never<Map<String, String>>();
+
+  @override
+  Future<void> deleteAll({required Map<String, String> options}) =>
+      _never<void>();
+}
 
 void main() {
   final DateTime now = DateTime.utc(2026, 10, 16, 12);
@@ -394,4 +435,48 @@ void main() {
     expect(historyRepo.fetches, historyBefore);
     expect(recentRepo.fetches, recentBefore);
   });
+
+  test(
+    'un almacén que no contesta no bloquea los siguientes enqueue',
+    () async {
+      FlutterSecureStoragePlatform.instance = _HangingSecureStoragePlatform();
+      addTearDown(
+        () => FlutterSecureStorage.setMockInitialValues(<String, String>{}),
+      );
+      final ProviderContainer hanging = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(_FakeSession.new),
+          listensRepositoryProvider.overrideWithValue(repo),
+          historyRepositoryProvider.overrideWithValue(historyRepo),
+          recentlyPlayedRepositoryProvider.overrideWithValue(recentRepo),
+          listenClockProvider.overrideWithValue(() => now),
+          listenRetryDelayProvider.overrideWithValue(
+            (_) => const Duration(days: 1),
+          ),
+          secureRecordStoreProvider.overrideWithValue(
+            SecureRecordStore(
+              const FlutterSecureStorage(),
+              const Duration(milliseconds: 20),
+            ),
+          ),
+        ],
+      );
+      addTearDown(hanging.dispose);
+      hanging.listen(historyControllerProvider, (_, _) {});
+      hanging.listen(recentlyPlayedControllerProvider, (_, _) {});
+      final ListenOutbox queue = hanging.read(listenOutboxProvider.notifier);
+
+      queue.enqueue(listen(1));
+      queue.enqueue(listen(2));
+      queue.enqueue(listen(3));
+      // Tiempo real: cada operación agota su plazo de 20 ms.
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+
+      expect(
+        repo.calls.expand((List<String> ids) => ids).toSet(),
+        containsAll(<String>['listen-1', 'listen-2', 'listen-3']),
+        reason: 'las tres escuchas llegan al servidor aunque el almacén calle',
+      );
+    },
+  );
 }

@@ -29,6 +29,7 @@ import 'package:melora_client/state/toast_controller.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
+import '../support/fake_record_store.dart';
 
 /// Una pista que nunca está en el catálogo simulado de M0 -- igual que
 /// cualquier pista que de verdad viene del servidor.
@@ -74,6 +75,7 @@ Future<ProviderContainer> _signedIn() async {
         alwaysSucceedingAuthRepository(),
       ),
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
+      secureRecordStoreProvider.overrideWithValue(FakeRecordStore()),
     ],
   );
   await container

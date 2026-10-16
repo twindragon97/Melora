@@ -263,7 +263,7 @@ class SecureTokenStore implements TokenStore {
 
   Future<String?> _readKey(String key) async {
     try {
-      return await _storage.read(key: key);
+      return await _storage.read(key: key).timeout(_operationTimeout);
     } catch (_) {
       return null;
     }
@@ -271,7 +271,9 @@ class SecureTokenStore implements TokenStore {
 
   Future<TokenStoreWriteResult> _writeKey(String key, String value) async {
     try {
-      await _storage.write(key: key, value: value);
+      await _storage
+          .write(key: key, value: value)
+          .timeout(_operationTimeout);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       return TokenStoreWriteResult.unavailable;
@@ -312,24 +314,27 @@ final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>((
 /// Vive aquí y no en quien lo usa porque `secure_storage_confinement_test`
 /// permite importar `flutter_secure_storage` **solo** a este fichero. Misma
 /// regla que [SecureTokenStore] para fallos: quien llama decide qué hacer con
-/// el error. A diferencia de [SecureTokenStore], no pone plazo a cada
-/// operación: nadie espera a este almacén en la interfaz (la cola de
-/// escuchas va en segundo plano), y un `Timer` por operación rompe las
-/// pruebas de widgets que montan el shell con una plataforma sin simular.
+/// el error. Cada operación tiene el mismo plazo que [SecureTokenStore]: la cola
+/// de escuchas encadena sus operaciones en serie, así que un almacén que no
+/// contesta la bloquearía para siempre. Agotarlo lanza un `TimeoutException`,
+/// que la cola trata como fallo de almacenamiento.
 class SecureRecordStore {
-  SecureRecordStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? const FlutterSecureStorage();
+  SecureRecordStore([FlutterSecureStorage? storage, Duration? operationTimeout])
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _operationTimeout =
+          operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
 
   final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
 
   Future<String?> read(String key) =>
-      _storage.read(key: key);
+      _storage.read(key: key).timeout(_operationTimeout);
 
   Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value);
+      _storage.write(key: key, value: value).timeout(_operationTimeout);
 
   Future<void> delete(String key) =>
-      _storage.delete(key: key);
+      _storage.delete(key: key).timeout(_operationTimeout);
 }
 
 final Provider<SecureRecordStore> secureRecordStoreProvider =

@@ -259,6 +259,26 @@ void main() {
         );
       });
 
+      test('el identificador del aparato y la última dirección se rinden', () async {
+        final SecureTokenStore store = SecureTokenStore(
+          const FlutterSecureStorage(),
+          plazo,
+        );
+
+        // Sin plazo, `connect()` espera `writeLastServerUrl` y el arranque
+        // espera estas lecturas: la app se congela por un dato del aparato.
+        expect(await store.readDeviceId(), isNull);
+        expect(await store.readLastServerUrl(), isNull);
+        expect(
+          await store.writeDeviceId('device-1'),
+          TokenStoreWriteResult.unavailable,
+        );
+        expect(
+          await store.writeLastServerUrl('http://localhost:8000'),
+          TokenStoreWriteResult.unavailable,
+        );
+      });
+
       test('leer la información de reanudación se rinde y devuelve null', () async {
         final SecureTokenStore store = SecureTokenStore(
           const FlutterSecureStorage(),
