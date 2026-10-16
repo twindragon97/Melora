@@ -12,10 +12,14 @@ import os
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy.engine import URL
 
 from melora.platform.errors import ConfigurationError
+
+if TYPE_CHECKING:
+    from melora.playback.rules import ListenWindow
 
 _ENV_FILE_NAME = ".env"
 _ENV_PREFIX = "MELORA_"
@@ -1285,4 +1289,56 @@ def load_max_request_body_bytes() -> int:
         MAX_REQUEST_BODY_BYTES_ENV,
         _optional(MAX_REQUEST_BODY_BYTES_ENV, str(DEFAULT_MAX_REQUEST_BODY_BYTES)),
         minimum=1,
+    )
+
+
+# --- Ingesta de escuchas (M8 S3, m8-library §2.3.2) ---------------------------
+LISTEN_FUTURE_MARGIN_SECONDS_ENV = f"{_ENV_PREFIX}LISTEN_FUTURE_MARGIN_SECONDS"
+LISTEN_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}LISTEN_MAX_AGE_DAYS"
+LISTEN_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}LISTEN_RATE_LIMIT_PER_MINUTE"
+
+_LISTEN_FUTURE_MARGIN_SECONDS_BOUNDS = (0, 3600)
+# El mínimo de 14 días es `scrobble_enqueue_window_days` (ADR-0012 §4): por debajo,
+# la regla 2 de ese ADR dejaría de valer.
+_LISTEN_MAX_AGE_DAYS_BOUNDS = (14, 365)
+_LISTEN_RATE_LIMIT_PER_MINUTE_BOUNDS = (1, 600)
+
+
+def _bounded_int_env(name: str, default: int, bounds: tuple[int, int]) -> int:
+    minimum, maximum = bounds
+    value = parse_int_env(name, _optional(name, str(default)), minimum=minimum)
+    if value > maximum:
+        raise ConfigurationError(f"{name}={value} supera el máximo permitido ({maximum}).")
+    return value
+
+
+def load_listen_window() -> ListenWindow:
+    """Márgenes de hora de una escucha: 5 min hacia el futuro y 30 días atrás."""
+    from datetime import timedelta
+
+    from melora.playback.rules import ListenWindow
+
+    load_dotenv_into_environ()
+    window = ListenWindow()
+    return ListenWindow(
+        future_margin=timedelta(
+            seconds=_bounded_int_env(
+                LISTEN_FUTURE_MARGIN_SECONDS_ENV,
+                int(window.future_margin.total_seconds()),
+                _LISTEN_FUTURE_MARGIN_SECONDS_BOUNDS,
+            )
+        ),
+        max_age=timedelta(
+            days=_bounded_int_env(
+                LISTEN_MAX_AGE_DAYS_ENV, window.max_age.days, _LISTEN_MAX_AGE_DAYS_BOUNDS
+            )
+        ),
+    )
+
+
+def load_listen_rate_limit_per_minute() -> int:
+    """Peticiones por minuto y usuario a `POST /me/listens` (defecto 30)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(
+        LISTEN_RATE_LIMIT_PER_MINUTE_ENV, 30, _LISTEN_RATE_LIMIT_PER_MINUTE_BOUNDS
     )

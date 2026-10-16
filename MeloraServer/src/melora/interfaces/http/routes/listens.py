@@ -1,0 +1,141 @@
+"""`POST /api/v1/me/listens` (M8 S3, `m8-library.md` §2.3.2).
+
+Solo sesión de usuario: el `user_id` sale de la sesión, nunca del cuerpo. Cada
+ítem pasa por `validate_listen` (puro) y, si pasa, por `record_listen`; todo el
+lote va en **una** transacción. La ruta no tiene SQL.
+
+**Privacidad.** Una escucha es `UserPrivateState`: ningún registro lleva ids de
+pista ni de escucha, y no hay `audit_event` (ADR-0006).
+
+**Cuerpo.** El tope de 64 KiB es el global de `RequestBodyLimitMiddleware`,
+que corta con 413 antes de que esta ruta lea nada; 50 ítems caben de sobra.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_session_only
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.platform.errors import DatabaseUnavailableError
+from melora.playback.listen_store import record_listen
+from melora.playback.models import IncomingListen, ListenOutcome, ListenStatus
+from melora.playback.rules import ListenWindow, validate_listen
+
+logger = logging.getLogger(__name__)
+
+_PATH = "/api/v1/me/listens"
+MAX_ITEMS = 50
+# Los enteros de la columna son `integer`: más grande sería un 500, no un 422.
+_MAX_INT32 = 2_147_483_647
+_MAX_CONTEXT_REF_LENGTH = 64
+
+
+class ListenContextBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    # `str` y no enum: un `kind` desconocido es `invalid_context` por ítem (200),
+    # no un 422 del lote entero.
+    kind: str = Field(max_length=32)
+    id: str | None = Field(default=None, max_length=_MAX_CONTEXT_REF_LENGTH)
+
+
+class ListenItemBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    client_listen_id: UUID
+    track_id: UUID
+    started_at: datetime
+    played_ms: int = Field(ge=0, le=_MAX_INT32)
+    duration_ms: int = Field(ge=0, le=_MAX_INT32)
+    context: ListenContextBody | None = None
+
+
+class RecordListensBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    items: list[ListenItemBody] = Field(min_length=1, max_length=MAX_ITEMS)
+
+
+def _incoming(item: ListenItemBody) -> IncomingListen:
+    context = item.context or ListenContextBody(kind="other")
+    return IncomingListen(
+        client_listen_id=item.client_listen_id,
+        track_id=item.track_id,
+        started_at=item.started_at,
+        played_ms=item.played_ms,
+        duration_ms=item.duration_ms,
+        context_kind=context.kind,
+        context_ref=context.id,
+    )
+
+
+def _result_of(outcome: ListenOutcome) -> dict[str, str]:
+    result = {"client_listen_id": str(outcome.client_listen_id), "status": outcome.status.value}
+    if outcome.status is ListenStatus.REJECTED and outcome.reason is not None:
+        result["reason"] = outcome.reason.value
+    return result
+
+
+def build_listens_router(
+    engine: AsyncEngine, rate_limiter: RefreshSessionRateLimiter, window: ListenWindow
+) -> APIRouter:
+    router = APIRouter()
+
+    @router.post(_PATH, include_in_schema=False, **requires_session_only())
+    async def post_listens(
+        request: Request,
+        body: RecordListensBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            response = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Demasiadas peticiones de escuchas. Inténtalo de nuevo en un momento.",
+                request_id=request_id,
+                retry_after_s=retry_after_s,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+            return response
+
+        now = datetime.now(timezone.utc)
+        results: list[dict[str, str]] = []
+        try:
+            async with engine.begin() as connection:
+                for item in body.items:
+                    listen = _incoming(item)
+                    verdict = validate_listen(listen, now, window)
+                    if verdict.status is not None:
+                        outcome = ListenOutcome(
+                            listen.client_listen_id, verdict.status, verdict.reason
+                        )
+                    else:
+                        assert verdict.context is not None
+                        outcome = await record_listen(
+                            connection, session.user_id, listen, verdict.context
+                        )
+                    results.append(_result_of(outcome))
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            # `str(SQLAlchemyError)` incluye los parámetros, o sea las escuchas.
+            logger.error("me/listens: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content={"results": results})
+
+    return router

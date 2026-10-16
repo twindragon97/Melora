@@ -158,6 +158,11 @@ services:
       MELORA_SEARCH_RESULT_DAILY_CAP: ${MELORA_SEARCH_RESULT_DAILY_CAP:-}
       # Tope del cuerpo de las peticiones en bytes (M7 H3). Vacío = 65536.
       MELORA_MAX_REQUEST_BODY_BYTES: ${MELORA_MAX_REQUEST_BODY_BYTES:-}
+      # Ingesta de escuchas (M8 S3). Vacío = defecto: 300 s (0-3600), 30 días
+      # (14-365) y 30 peticiones/min por usuario (1-600).
+      MELORA_LISTEN_FUTURE_MARGIN_SECONDS: ${MELORA_LISTEN_FUTURE_MARGIN_SECONDS:-}
+      MELORA_LISTEN_MAX_AGE_DAYS: ${MELORA_LISTEN_MAX_AGE_DAYS:-}
+      MELORA_LISTEN_RATE_LIMIT_PER_MINUTE: ${MELORA_LISTEN_RATE_LIMIT_PER_MINUTE:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

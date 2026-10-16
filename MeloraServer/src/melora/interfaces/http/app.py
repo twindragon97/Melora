@@ -68,6 +68,7 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
@@ -93,6 +94,8 @@ from melora.platform.config import (
     load_acquisition_settings,
     load_external_search_settings,
     load_matching_settings,
+    load_listen_rate_limit_per_minute,
+    load_listen_window,
     load_max_request_body_bytes,
     load_search_result_daily_cap,
 )
@@ -442,6 +445,14 @@ def create_app(
         build_search_router(app_engine, permission_store, external_search_service)
     )
     app.include_router(build_recent_searches_router(app_engine))
+    # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
+    app.include_router(
+        build_listens_router(
+            app_engine,
+            RefreshSessionRateLimiter(limit_per_minute=load_listen_rate_limit_per_minute()),
+            load_listen_window(),
+        )
+    )
     # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
     app.include_router(
         build_external_pages_router(app_engine, permission_store, external_search_service)
