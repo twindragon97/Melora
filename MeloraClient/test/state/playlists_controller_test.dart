@@ -67,6 +67,9 @@ class _FakeServer implements PlaylistsRepository {
   final List<int?> ifMatchSeen = <int?>[];
   int detailReads = 0;
 
+  /// Si se pone, el siguiente GET de detalle falla con este código.
+  PlaylistsErrorCode? failNextGet;
+
   int get revision => revisions[_id]!;
   set revision(int value) => revisions[_id] = value;
   List<String> get itemIds => items[_id]!;
@@ -138,6 +141,11 @@ class _FakeServer implements PlaylistsRepository {
     if (held != null) {
       holdGet = null;
       await held.future;
+    }
+    final PlaylistsErrorCode? getFailure = failNextGet;
+    if (getFailure != null) {
+      failNextGet = null;
+      return PlaylistsFailure<PlaylistDetail>(getFailure);
     }
     return snapshot;
   }
@@ -479,6 +487,97 @@ void main() {
     expect(await controller().moveItem(_id, 'a', 1), isNotNull);
 
     expect(toast().message, AppStrings.playlistChangedElsewhere);
+  });
+
+  test('una escritura encolada durante la recuperación no se pierde', () async {
+    server.failNextWrite = PlaylistsErrorCode.network;
+    final Completer<void> recoveryGet = server.holdGet = Completer<void>();
+    final int readsBefore = server.detailReads;
+    final Future<PlaylistsErrorCode?> removeA = controller().removeItem(
+      _id,
+      'a',
+    );
+    while (server.detailReads == readsBefore) {
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    // El GET de la recuperación está en vuelo: el usuario quita B.
+    final Future<PlaylistsErrorCode?> removeB = controller().removeItem(
+      _id,
+      'b',
+    );
+    recoveryGet.complete();
+
+    expect(await removeA, PlaylistsErrorCode.network);
+    expect(await removeB, isNull);
+    expect(server.itemIds, <String>['a', 'c']);
+    expect(shownIds(), server.itemIds);
+  });
+
+  test('un move encolado tras un 409 no llega al servidor', () async {
+    server
+      ..revision = 12
+      ..itemIds = <String>['x', 'y', 'z'];
+    final int readsBefore = server.detailReads;
+
+    final Future<PlaylistsErrorCode?> first = controller().moveItem(
+      _id,
+      'a',
+      1,
+    );
+    final Future<PlaylistsErrorCode?> second = controller().moveItem(
+      _id,
+      'b',
+      0,
+    );
+
+    expect(await first, PlaylistsErrorCode.revisionConflict);
+    expect(await second, PlaylistsErrorCode.revisionConflict);
+    expect(server.ifMatchSeen, <int?>[7]);
+    expect(state().conflictCount, 1);
+    expect(server.detailReads, readsBefore + 1);
+    expect(shownIds(), <String>['x', 'y', 'z']);
+    expect(state().details[_id]!.revision, 12);
+  });
+
+  test('un GET descartado sin detalle previo se vuelve a pedir', () async {
+    server.revisions['pl-2'] = 3;
+    server.items['pl-2'] = <String>['x', 'y'];
+    await controller().reload();
+    final Completer<void> staleGet = server.holdGet = Completer<void>();
+    final Future<void> opening = controller().openDetail('pl-2');
+    expect(await controller().moveItem('pl-2', 'y', 0), isNull);
+
+    staleGet.complete();
+    await opening;
+
+    final PlaylistDetailState detail = state().details['pl-2']!;
+    expect(detail.detail, isNotNull);
+    expect(detail.isLoading, isFalse);
+    expect(
+      <String>[
+        for (final PlaylistEntry entry in detail.detail!.items) entry.itemId,
+      ],
+      <String>['y', 'x'],
+    );
+  });
+
+  test('quitar A falla, B sale bien y el GET falla: B no reaparece', () async {
+    server.failNextWrite = PlaylistsErrorCode.network;
+    server.failNextGet = PlaylistsErrorCode.network;
+    final Future<PlaylistsErrorCode?> removeA = controller().removeItem(
+      _id,
+      'a',
+    );
+    final Future<PlaylistsErrorCode?> removeB = controller().removeItem(
+      _id,
+      'b',
+    );
+
+    expect(await removeA, PlaylistsErrorCode.network);
+    expect(await removeB, isNull);
+
+    expect(shownIds(), isNot(contains('b')));
   });
 
   test('borrar quita también el detalle cargado', () async {
