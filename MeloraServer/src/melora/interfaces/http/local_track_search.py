@@ -67,6 +67,8 @@ MAX_LOCAL_TRACK_LIMIT = 20
 # D-150 en un solo sitio: lo reutiliza el filtro de resultados externos (S13)
 # para decidir qué pista del catálogo se pinta como local. Espera el alias `t`
 # para `track` y el parámetro `:user_id`.
+NOT_MERGED_CONDITION_SQL = "t.merged_into_id IS NULL"
+
 ON_YOUR_SERVER_CONDITION_SQL = (
     "("
     "  EXISTS ("
@@ -106,7 +108,7 @@ _LOCAL_TRACK_SEARCH_SQL = text(
     ") "
     "SELECT t.id AS track_id, best.score AS similarity "
     "FROM best JOIN track t ON t.id = best.track_id "
-    f"WHERE t.merged_into_id IS NULL AND {ON_YOUR_SERVER_CONDITION_SQL} "
+    f"WHERE {NOT_MERGED_CONDITION_SQL} AND {ON_YOUR_SERVER_CONDITION_SQL} "
     "ORDER BY best.score DESC, t.id ASC "
     "LIMIT :limit"
 )

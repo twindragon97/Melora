@@ -19,11 +19,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.artist_visibility import artist_visible_sql
-from melora.interfaces.http.local_track_search import ON_YOUR_SERVER_CONDITION_SQL
+from melora.interfaces.http.local_track_search import (
+    NOT_MERGED_CONDITION_SQL,
+    ON_YOUR_SERVER_CONDITION_SQL,
+)
 from melora.playback.models import ListenContext, ListenContextKind
 
+# Las mismas dos condiciones que la búsqueda local: una pista fusionada no se
+# muestra, así que tampoco se acepta su escucha aunque conserve un asset.
 TRACK_VISIBLE_TO_USER_SQL = text(
-    f"SELECT 1 FROM track t WHERE t.id = :track_id AND {ON_YOUR_SERVER_CONDITION_SQL}"
+    "SELECT 1 FROM track t WHERE t.id = :track_id "
+    f"AND {NOT_MERGED_CONDITION_SQL} AND {ON_YOUR_SERVER_CONDITION_SQL}"
 )
 ARTIST_VISIBLE_SQL = text(f"SELECT 1 FROM artist a WHERE a.id = :id AND {artist_visible_sql('a')}")
 

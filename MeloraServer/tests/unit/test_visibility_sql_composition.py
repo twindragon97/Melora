@@ -12,6 +12,10 @@ def test_visibilidad_de_pista_de_la_escucha_es_la_condicion_d150() -> None:
     assert ON_YOUR_SERVER_CONDITION_SQL in str(listen_visibility.TRACK_VISIBLE_TO_USER_SQL)
 
 
+def test_visibilidad_de_pista_de_la_escucha_excluye_las_fusionadas() -> None:
+    assert "t.merged_into_id IS NULL" in str(listen_visibility.TRACK_VISIBLE_TO_USER_SQL)
+
+
 def test_visibilidad_de_artista_de_la_escucha_es_la_regla_unica() -> None:
     assert artist_visible_sql("a") in str(listen_visibility.ARTIST_VISIBLE_SQL)
 
