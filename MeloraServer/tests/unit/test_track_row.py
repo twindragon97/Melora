@@ -9,6 +9,8 @@ tabla de `available_actions[]` recortada por lo servible y por permisos, y
 
 from __future__ import annotations
 
+import pytest
+
 from melora.catalog.availability import TrackAvailability
 from melora.identity.permissions import Permission
 from melora.interfaces.http import track_row
@@ -159,7 +161,7 @@ def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
     anunciaba nada y el cliente ofrecía Cancel por su cuenta (D-35): un
     parpadeo entre "aparece" y "desaparece sin que nada cambiara" en el
     estado más frecuente del flujo. El resto de la tabla de `matching` sigue
-    vacío a propósito.
+    vacío a propósito, salvo `add_to_playlist` (M9 S6: no depende del audio).
     """
     todas_las_acciones = frozenset(
         {
@@ -179,7 +181,7 @@ def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
         permissions=frozenset(Permission),
         served_actions=todas_las_acciones,
     )
-    assert resultado == ("cancel_own_request",)
+    assert resultado == ("cancel_own_request", "add_to_playlist")
 
 
 def test_matching_exige_downloads_manage_own_para_cancelar() -> None:
@@ -353,10 +355,9 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
         permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
     ) == ("cancel_own_request",)
 
-    assert (
-        available_actions(RowAvailability.FAILED, permissions=frozenset(Permission))
-        == ()
-    )
+    assert available_actions(
+        RowAvailability.FAILED, permissions=frozenset(Permission)
+    ) == ("add_to_playlist",)
 
 
 def test_el_permiso_de_cada_accion_esta_fijado_uno_a_uno() -> None:
@@ -427,3 +428,37 @@ def test_las_cinco_acciones_que_fallaban_abiertas_ahora_exigen_su_permiso() -> N
     assert set(con_reproduccion) == {"play", "add_to_queue"}, (
         "con playback.use salen las dos de reproducción y ninguna de biblioteca"
     )
+
+
+@pytest.mark.parametrize("availability", list(RowAvailability))
+def test_add_to_playlist_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
+    """M9 S6 (§2.2.4): pertenecer a una playlist no depende del audio."""
+    con_permiso = available_actions(
+        availability, permissions=frozenset({Permission.PLAYLISTS_MANAGE_OWN})
+    )
+    assert "add_to_playlist" in con_permiso
+
+
+@pytest.mark.parametrize("availability", list(RowAvailability))
+def test_add_to_playlist_no_se_anuncia_sin_el_permiso(availability) -> None:
+    sin_permiso = available_actions(
+        availability, permissions=frozenset(Permission) - {Permission.PLAYLISTS_MANAGE_OWN}
+    )
+    assert "add_to_playlist" not in sin_permiso
+
+
+def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
+    """D-178: el cuerpo externo no pasa por `available_actions` ni lleva la clave."""
+    from melora.interfaces.http.routes.external_pages import _external_track_body
+
+    class _Externa:
+        video_id = "abc"
+        title = "t"
+        artists = ("a",)
+        album_title = None
+        duration_ms = 1
+        explicit = False
+
+    cuerpo = _external_track_body(_Externa())  # type: ignore[arg-type]
+    assert "available_actions" not in cuerpo
+    assert "add_to_playlist" not in str(cuerpo)

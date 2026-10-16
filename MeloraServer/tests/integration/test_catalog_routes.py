@@ -457,7 +457,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     # `_ACTIONS_BY_AVAILABILITY` ofrece ahí es `download`. Antes de M13 esto
     # afirmaba `== []` porque `SERVED_ACTIONS` estaba vacío; con el segundo
     # candado también abierto, el resultado correcto es que aparezca.
-    assert item["available_actions"] == ["download"]
+    assert item["available_actions"] == ["download", "add_to_playlist"]
     assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
     assert item["track"]["availability"] == "metadata_only"
     assert item["track"]["artwork"] is None
@@ -507,7 +507,7 @@ async def test_sin_downloads_request_no_aparece_download_en_la_fila(
     item = respuesta.json()["items"][0]
     assert item["availability"] == "not_available"
     assert "download" not in item["available_actions"]
-    assert item["available_actions"] == []
+    assert item["available_actions"] == ["add_to_playlist"]  # M9 S6: no depende de downloads.request
 
 
 async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
