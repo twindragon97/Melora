@@ -364,3 +364,63 @@ async def test_borrar_el_usuario_se_lleva_sus_playlists_e_items(test_db_env: Set
         await engine.dispose()
     assert ids[beto] in lists and ids[ana] not in lists
     assert ids[beto] in items and ids[ana] not in items
+
+
+async def test_alta_con_el_bloqueo_de_altas_tomado_falla_por_timeout_y_no_cuelga(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Clave 7: con el lock del usuario en manos de otra transacción, la alta
+    sale por `lock_timeout` como `DatabaseUnavailableError` (503 en la ruta)."""
+    from melora.data.advisory_lock import PLAYLIST_CREATE_LOCK_CLASSID
+    from melora.platform.errors import DatabaseUnavailableError
+
+    monkeypatch.setattr(store, "_CREATE_LOCK_TIMEOUT_MS", 300)
+    user = await _user(test_db_env)
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as holder:
+            async with holder.begin():
+                await holder.execute(
+                    text("SELECT pg_advisory_xact_lock(:classid, :objid)"),
+                    {
+                        "classid": PLAYLIST_CREATE_LOCK_CLASSID,
+                        "objid": store._create_lock_objid(user),
+                    },
+                )
+                with pytest.raises(DatabaseUnavailableError):
+                    await asyncio.wait_for(_create(test_db_env, user), timeout=10)
+    finally:
+        await engine.dispose()
+    assert (await _create(test_db_env, user)).status is WriteStatus.OK
+
+
+async def test_leer_el_detalle_espera_a_un_escritor_en_curso(test_db_env: Settings) -> None:
+    """`FOR SHARE`: la lectura no se cuela entre la revisión y los ítems de un
+    escritor que aún no ha confirmado; espera (aquí, hasta `lock_timeout`)."""
+    from sqlalchemy.exc import DBAPIError
+
+    user, playlist, _ = await _filled(test_db_env, 1)
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as writer:
+            async with writer.begin():
+                assert await store._lock(writer, user, playlist) is not None
+                with pytest.raises(DBAPIError):
+                    await asyncio.wait_for(
+                        _app(
+                            test_db_env,
+                            _read_with_short_lock_timeout(user, playlist),
+                        ),
+                        timeout=10,
+                    )
+    finally:
+        await engine.dispose()
+    assert (await _get(test_db_env, user, playlist)) is not None
+
+
+def _read_with_short_lock_timeout(user, playlist):
+    async def action(connection):
+        await connection.execute(text("SET LOCAL lock_timeout = '300ms'"))
+        return await store.get_playlist(connection, user, playlist)
+
+    return action

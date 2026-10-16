@@ -102,6 +102,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_listen_rate_limit_per_minute,
+    load_max_items_per_playlist,
     load_max_playlists_per_user,
     load_playlist_write_rate_limit_per_minute,
     load_listen_window,
@@ -465,6 +466,7 @@ def create_app(
             permission_store,
             RefreshSessionRateLimiter(limit_per_minute=load_playlist_write_rate_limit_per_minute()),
             max_playlists=load_max_playlists_per_user(),
+            max_items=load_max_items_per_playlist(),
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.

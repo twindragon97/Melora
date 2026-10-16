@@ -16,10 +16,12 @@ solo se comprueba que exista.
 from __future__ import annotations
 
 import uuid
+import zlib
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.data.advisory_lock import acquire_playlist_create_lock
 from melora.library.models import (
     PlaylistChanges,
     PlaylistDetail,
@@ -42,9 +44,17 @@ _LOCK_PLAYLIST = text(
     "FOR UPDATE"
 )
 
-# Serializa las altas de un mismo usuario para que el tope de playlists no se
-# salte con dos peticiones a la vez, sin bloquear la fila de `app_user`.
-_LOCK_USER_CREATES = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+# Serializa las altas de un mismo usuario (clave 7 del registro de advisory
+# locks) para que el tope de playlists no se salte con dos peticiones a la vez,
+# sin bloquear la fila de `app_user`.
+_CREATE_LOCK_TIMEOUT_MS = 5000
+
+
+def _create_lock_objid(user_id: uuid.UUID) -> int:
+    """CRC32 del `user_id` como `int4` con signo; ver `advisory-lock-keys.md`."""
+    unsigned = zlib.crc32(user_id.bytes)
+    return unsigned - 2**32 if unsigned >= 2**31 else unsigned
+
 
 _COUNT_LIVE_PLAYLISTS = text(
     "SELECT count(*) FROM playlist WHERE user_id = :user_id AND deleted_at IS NULL"
@@ -66,6 +76,14 @@ _LIST = text(
 _GET = text(
     f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
     "WHERE p.id = :playlist_id AND p.user_id = :user_id AND p.deleted_at IS NULL"
+)
+
+# Lectura del detalle: FOR SHARE impide que un escritor confirme entre esta
+# sentencia y la de los ítems, así que `revision` e ítems son del mismo estado.
+_GET_STABLE = text(
+    f"SELECT {_SUMMARY_COLUMNS} FROM playlist p "
+    "WHERE p.id = :playlist_id AND p.user_id = :user_id AND p.deleted_at IS NULL "
+    "FOR SHARE OF p"
 )
 
 _ITEMS = text(
@@ -199,7 +217,11 @@ async def create_playlist(
     `name` y `description` llegan ya limpios (`rules`). Si la pista no existe o
     se llegó al tope, no se escribe nada: la comprobación va antes del INSERT.
     """
-    await connection.execute(_LOCK_USER_CREATES, {"key": f"playlist-create:{user_id}"})
+    await acquire_playlist_create_lock(
+        connection,
+        objid=_create_lock_objid(user_id),
+        lock_timeout_ms=_CREATE_LOCK_TIMEOUT_MS,
+    )
     live_count = (
         await connection.execute(_COUNT_LIVE_PLAYLISTS, {"user_id": user_id})
     ).scalar_one()
@@ -237,7 +259,7 @@ async def get_playlist(
 ) -> PlaylistDetail | None:
     """La playlist con sus ítems en orden, o None si no es una viva del usuario."""
     row = (
-        await connection.execute(_GET, {"playlist_id": playlist_id, "user_id": user_id})
+        await connection.execute(_GET_STABLE, {"playlist_id": playlist_id, "user_id": user_id})
     ).first()
     if row is None:
         return None

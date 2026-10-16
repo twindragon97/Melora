@@ -70,6 +70,7 @@ from melora.library.playlist_store import (
     update_playlist,
 )
 from melora.library.rules import (
+    MAX_ITEMS_PER_PLAYLIST,
     MAX_PLAYLISTS_PER_USER,
     CleanedText,
     clean_description,
@@ -342,6 +343,7 @@ def build_playlists_router(
     write_rate_limiter: RefreshSessionRateLimiter,
     *,
     max_playlists: int = MAX_PLAYLISTS_PER_USER,
+    max_items: int = MAX_ITEMS_PER_PLAYLIST,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -531,6 +533,7 @@ def build_playlists_router(
                     body.track_id,
                     allow_duplicate=body.allow_duplicate,
                     expected_revision=expected_revision,
+                    max_items=max_items,
                 )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)

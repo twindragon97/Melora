@@ -2,7 +2,7 @@
 
 Ver `docs/specifications/advisory-lock-keys.md`: forma de dos enteros
 (`pg_advisory_xact_lock(classid, objid)`), siempre transaccional,
-`lock_timeout` obligatorio. Tres claves viven aquí, cada una con su
+`lock_timeout` obligatorio. Cuatro claves viven aquí (más la 7, por usuario, abajo), cada una con su
 envoltorio público con nombre -- la mecánica (`_acquire_advisory_xact_lock`)
 es privada a propósito, para que tomar un advisory lock con una clave que no
 esté en el registro central sea imposible sin añadir primero una función
@@ -22,6 +22,8 @@ aquí:
   `acquisition/store.py`, que deriva el `objid` a partir del `user_id` --
   ver su docstring -- porque esta clave serializa *por usuario*, no para
   toda la instancia como las claves 1 y 2.
+- **Clave 7** (altas de playlist por usuario, tope de playlists, M9):
+  `library/playlist_store.py`, mismo `objid` derivado que la clave 5.
 """
 
 from __future__ import annotations
@@ -51,6 +53,8 @@ ACTIVE_REQUEST_QUOTA_LOCK_CLASSID = 5
 
 YTDLP_UPDATER_LOCK_CLASSID = 6
 YTDLP_UPDATER_LOCK_OBJID = 0
+
+PLAYLIST_CREATE_LOCK_CLASSID = 7
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +174,28 @@ async def acquire_active_request_quota_lock(
         timeout_message=(
             "No se pudo obtener el advisory lock de cuota de solicitudes "
             f"activas (classid=5) dentro de {lock_timeout_ms} ms."
+        ),
+    )
+
+
+async def acquire_playlist_create_lock(
+    connection: AsyncConnection, *, objid: int, lock_timeout_ms: int
+) -> None:
+    """Toma el advisory lock de altas de playlist (clave 7), por usuario.
+
+    `objid` lo deriva `library/playlist_store.py` del `user_id` (CRC32, misma
+    derivación que la clave 5). Si vence `lock_timeout`, sale
+    `DatabaseUnavailableError`, que las rutas de playlists ya traducen a 503.
+    """
+    await _acquire_advisory_xact_lock(
+        connection,
+        classid=PLAYLIST_CREATE_LOCK_CLASSID,
+        objid=objid,
+        lock_timeout_ms=lock_timeout_ms,
+        timeout_error_type=DatabaseUnavailableError,
+        timeout_message=(
+            "No se pudo obtener el advisory lock de altas de playlist "
+            f"(classid=7) dentro de {lock_timeout_ms} ms."
         ),
     )
 

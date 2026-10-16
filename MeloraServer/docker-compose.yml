@@ -165,6 +165,7 @@ services:
       MELORA_LISTEN_RATE_LIMIT_PER_MINUTE: ${MELORA_LISTEN_RATE_LIMIT_PER_MINUTE:-}
       MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE: ${MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE:-}
       MELORA_PLAYLISTS_PER_USER_MAX: ${MELORA_PLAYLISTS_PER_USER_MAX:-}
+      MELORA_PLAYLIST_ITEMS_MAX: ${MELORA_PLAYLIST_ITEMS_MAX:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).

@@ -29,6 +29,7 @@ Este registro es la **única fuente de verdad** del espacio de claves. Nadie deb
 | 4 | Scheduler de adquisición | 0 (global) | ADR-0005 §5.9 | Serializa la decisión de a quién se sirve y el movimiento de relojes virtuales |
 | 5 | Estado por usuario: cuota y rangos | `user_id` (ver §«Cómo se deriva») | ADR-0005 §5.10, §16.6 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82) |
 | 6 | Instalador de yt-dlp | 0 (global) | ADR-0010 §4.2 punto 3 | Que solo una réplica del worker instale la versión nueva. **Lock de sesión** (excepción justificada a la regla 2): la pasada dura minutos y no puede sostener una transacción; `pg_try_advisory_lock`, no bloqueante, y PostgreSQL lo libera si la conexión muere |
+| 7 | Altas de playlist por usuario | `user_id`, derivado igual que la clave 5 | m9-playlists §2.1 | Serializa *contar-comparar-insertar* del tope de playlists vivas de un usuario. `lock_timeout` 5000 ms; al vencer, `DatabaseUnavailableError` (503 en la ruta) |
 
 ## Cómo se deriva el `objid` de la clave 5 (M13, 2026-10-10)
 
