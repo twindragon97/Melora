@@ -15,6 +15,7 @@ from melora.interfaces.http.routes.playlists import (
     _not_found_response,
     clean_changes,
     parse_if_match,
+    revision_response,
     write_failure_response,
     playlist_detail_body,
     playlist_list_body,
@@ -26,6 +27,7 @@ from melora.library.models import (
     PlaylistDetail,
     PlaylistItemRecord,
     PlaylistSummary,
+    WriteOutcome,
     WriteStatus,
 )
 
@@ -145,3 +147,37 @@ def test_patch_without_any_field_is_rejected() -> None:
 
 def test_patch_rejects_a_description_with_a_control_character() -> None:
     assert clean_changes({"description"}, None, "a\nb") == "description"
+
+
+@pytest.mark.parametrize(
+    ("status", "http_status", "code"),
+    [
+        (WriteStatus.ALREADY_PRESENT, 409, "playlist.track_already_present"),
+        (WriteStatus.ITEM_NOT_FOUND, 404, "playlist.item_not_found"),
+        (WriteStatus.INDEX_OUT_OF_RANGE, 422, "playlist.index_out_of_range"),
+    ],
+)
+def test_item_write_failures_map_to_the_documented_http_error(status, http_status, code) -> None:
+    response = write_failure_response(status, "req-1")
+    assert response.status_code == http_status
+    assert json.loads(response.body)["code"] == code
+
+
+def test_revision_response_carries_body_revision_and_etag() -> None:
+    outcome = WriteOutcome(WriteStatus.OK, revision=8, item_id=UUID(int=5), position=23)
+    response = revision_response(201, outcome, "req-1", {"item_id": str(UUID(int=5)), "position": 23})
+    assert response.status_code == 201
+    assert response.headers["etag"] == '"8"'
+    assert json.loads(response.body) == {
+        "item_id": str(UUID(int=5)),
+        "position": 23,
+        "revision": 8,
+    }
+
+
+def test_revision_response_turns_a_failed_outcome_into_its_error() -> None:
+    response = revision_response(
+        200, WriteOutcome(WriteStatus.REVISION_CONFLICT, revision=9), "req-1", {}
+    )
+    assert response.status_code == 409
+    assert "etag" not in response.headers

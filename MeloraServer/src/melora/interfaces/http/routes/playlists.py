@@ -60,10 +60,13 @@ from melora.library.models import (
     WriteStatus,
 )
 from melora.library.playlist_store import (
+    add_item,
     create_playlist,
     delete_playlist,
     get_playlist,
     list_playlists,
+    move_item,
+    remove_item,
     update_playlist,
 )
 from melora.library.rules import (
@@ -100,6 +103,32 @@ class UpdatePlaylistBody(BaseModel):
     description: str | None = None
 
 
+class AddItemBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    track_id: UUID
+    allow_duplicate: bool = False
+
+
+class MoveItemBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    to_index: int
+
+
+def revision_response(
+    status_code: int, outcome: WriteOutcome, request_id: str | None, content: dict[str, object]
+) -> JSONResponse:
+    """Respuesta de escritura de ítems: cuerpo con `revision` y `ETag`."""
+    if outcome.status is not WriteStatus.OK or outcome.revision is None:
+        return write_failure_response(outcome.status, request_id)
+    return JSONResponse(
+        status_code=status_code,
+        content={**content, "revision": outcome.revision},
+        headers={"ETag": f'"{outcome.revision}"'},
+    )
+
+
 def parse_if_match(header: str | None) -> int | None:
     """Revisión de un `If-Match: "<n>"`, o None si falta o no es una usable."""
     if header is None:
@@ -126,7 +155,25 @@ _FAILURE_RESPONSES: dict[WriteStatus, tuple[int, str, str, str]] = {
         409,
         "Conflicto",
         "playlist.limit_reached",
-        "Se alcanzó el máximo de playlists.",
+        "Se alcanzó el máximo permitido.",
+    ),
+    WriteStatus.ALREADY_PRESENT: (
+        409,
+        "Conflicto",
+        "playlist.track_already_present",
+        "La pista ya está en la playlist.",
+    ),
+    WriteStatus.ITEM_NOT_FOUND: (
+        404,
+        "No encontrada",
+        "playlist.item_not_found",
+        "El ítem no está en la playlist.",
+    ),
+    WriteStatus.INDEX_OUT_OF_RANGE: (
+        422,
+        "Solicitud no válida",
+        "playlist.index_out_of_range",
+        "La posición está fuera de rango.",
     ),
 }
 
@@ -448,5 +495,120 @@ def build_playlists_router(
         if outcome.status is not WriteStatus.OK:
             return write_failure_response(outcome.status, request_id)
         return Response(status_code=204)
+
+    def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        return None if allowed else _rate_limited_response(request_id, retry_after_s)
+
+    @router.post(
+        _PATH + "/{playlist_id}/items",
+        include_in_schema=False,
+        **requires_permission(Permission.PLAYLISTS_MANAGE_OWN),
+    )
+    async def post_item(
+        request: Request,
+        playlist_id: UUID,
+        body: AddItemBody,
+        if_match: str | None = Header(default=None),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        expected_revision = parse_if_match(if_match)
+        if if_match is not None and expected_revision is None:
+            return _if_match_required_response(request_id)
+
+        try:
+            async with engine.begin() as connection:
+                # D-150: inexistente y no visible dan lo mismo.
+                if not await is_track_visible_to_user(connection, session.user_id, body.track_id):
+                    return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
+                outcome = await add_item(
+                    connection,
+                    session.user_id,
+                    playlist_id,
+                    body.track_id,
+                    allow_duplicate=body.allow_duplicate,
+                    expected_revision=expected_revision,
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if outcome.item_id is None:
+            return write_failure_response(outcome.status, request_id)
+        return revision_response(
+            201, outcome, request_id, {"item_id": str(outcome.item_id), "position": outcome.position}
+        )
+
+    @router.delete(
+        _PATH + "/{playlist_id}/items/{item_id}",
+        include_in_schema=False,
+        **requires_permission(Permission.PLAYLISTS_MANAGE_OWN),
+    )
+    async def delete_item(
+        request: Request,
+        playlist_id: UUID,
+        item_id: UUID,
+        if_match: str | None = Header(default=None),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        expected_revision = parse_if_match(if_match)
+        if if_match is not None and expected_revision is None:
+            return _if_match_required_response(request_id)
+
+        try:
+            async with engine.begin() as connection:
+                outcome = await remove_item(
+                    connection,
+                    session.user_id,
+                    playlist_id,
+                    item_id,
+                    expected_revision=expected_revision,
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if outcome.status is not WriteStatus.OK or outcome.revision is None:
+            return write_failure_response(outcome.status, request_id)
+        return Response(status_code=204, headers={"ETag": f'"{outcome.revision}"'})
+
+    @router.post(
+        _PATH + "/{playlist_id}/items/{item_id}/move",
+        include_in_schema=False,
+        **requires_permission(Permission.PLAYLISTS_MANAGE_OWN),
+    )
+    async def move_playlist_item(
+        request: Request,
+        playlist_id: UUID,
+        item_id: UUID,
+        body: MoveItemBody,
+        if_match: str | None = Header(default=None),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        expected_revision = parse_if_match(if_match)
+        if expected_revision is None:
+            return _if_match_required_response(request_id)
+
+        try:
+            async with engine.begin() as connection:
+                outcome = await move_item(
+                    connection,
+                    session.user_id,
+                    playlist_id,
+                    item_id,
+                    body.to_index,
+                    expected_revision=expected_revision,
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return revision_response(200, outcome, request_id, {})
 
     return router
