@@ -89,12 +89,12 @@ Future<void> _pump(
             : const Scaffold(body: DesktopHomeScreen()),
       ),
       GoRoute(
-        path: '/artist/:id',
+        path: '/catalog/artist/:id',
         builder: (_, GoRouterState s) =>
             Text('ARTIST PAGE ${s.pathParameters['id']}'),
       ),
       GoRoute(
-        path: '/album/:id',
+        path: '/catalog/album/:id',
         builder: (_, GoRouterState s) =>
             Text('ALBUM PAGE ${s.pathParameters['id']}'),
       ),

@@ -691,12 +691,16 @@ void playList(
         .show(AppStrings.nothingToPlayYet);
     return;
   }
+  final String routeTarget = _routeTargetFor(
+    ref.read(catalogControllerProvider.notifier),
+    list,
+  );
   ref
       .read(queueControllerProvider.notifier)
       .setQueue(
         playableIds,
         fromLabel: list.title,
-        fromRouteTarget: _routeTargetFor(list),
+        fromRouteTarget: routeTarget,
         // Alimenta `QueueController.trackForTrackId` para que `next()`/
         // `previous()` puedan arrancar audio real al avanzar dentro de esta
         // cola -- sin esto no hay forma de resolver el `assetId` de una
@@ -728,7 +732,7 @@ void playList(
     nowPlayingTrackId,
     track: nowPlayingTrack,
     fromLabel: list.title,
-    fromRouteTarget: _routeTargetFor(list),
+    fromRouteTarget: routeTarget,
     context: playbackContext,
   );
   // El Play grande cambiaba de pista sin pedir nunca audio real: el panel
@@ -812,10 +816,20 @@ void handleTrackAction(
       toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:
       if (item.track.albumId case final String albumId) {
-        openScreen(context, ref, Routes.album(albumId));
+        openScreen(
+          context,
+          ref,
+          ref.read(catalogControllerProvider.notifier).albumRoute(albumId),
+        );
       }
     case TrackAction.goToArtist:
-      openScreen(context, ref, Routes.artist(item.track.artistId));
+      openScreen(
+        context,
+        ref,
+        ref
+            .read(catalogControllerProvider.notifier)
+            .artistRoute(item.track.artistId),
+      );
     case TrackAction.download:
       // El botón "Download" explícito ya es la confirmación del usuario
       // (a diferencia de tocar play sobre una pista ausente, `D-09`): va
@@ -1154,9 +1168,10 @@ String trackActionLabel(TrackAction action) => switch (action) {
   TrackAction.reprioritise => AppStrings.actionReprioritise,
 };
 
-String _routeTargetFor(TrackList list) => switch (list.kind) {
-  TrackListKind.album => Routes.album(list.id),
-  TrackListKind.artist => Routes.artist(list.id),
+String _routeTargetFor(CatalogController catalog, TrackList list) =>
+    switch (list.kind) {
+  TrackListKind.album => catalog.albumRoute(list.id),
+  TrackListKind.artist => catalog.artistRoute(list.id),
   TrackListKind.mix => Routes.mix(list.id),
   TrackListKind.playlist => Routes.playlist(list.id),
   TrackListKind.liked => Routes.libraryLiked,

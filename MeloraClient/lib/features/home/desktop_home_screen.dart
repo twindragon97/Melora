@@ -571,8 +571,8 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                 isArtist: item.kind == RecentContextKind.artist,
                 onTap: () => context.go(
                   item.kind == RecentContextKind.artist
-                      ? Routes.artist(item.id)
-                      : Routes.album(item.id),
+                      ? Routes.catalogArtist(item.id)
+                      : Routes.catalogAlbum(item.id),
                 ),
               ),
           ],

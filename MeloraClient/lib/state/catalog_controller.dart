@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/routing/routes.dart';
 import '../domain/album.dart';
 import '../domain/artist.dart';
 import '../domain/artwork.dart';
@@ -258,6 +259,16 @@ class CatalogController extends Notifier<CatalogState> {
   Album? albumById(String id) => _albumsById[id];
 
   Artist? artistById(String id) => _artistsById[id];
+
+  /// Ruta de la página de un artista. Este catálogo es el simulado de M0 y
+  /// nunca conoce un id del servidor (misma convención que `trackById`), así
+  /// que un id que no está aquí es del servidor y va a la página real.
+  String artistRoute(String id) =>
+      artistById(id) == null ? Routes.catalogArtist(id) : Routes.artist(id);
+
+  /// Ídem para un álbum; ver [artistRoute].
+  String albumRoute(String id) =>
+      albumById(id) == null ? Routes.catalogAlbum(id) : Routes.album(id);
 
   /// Artwork de un álbum, artista o pista, con el degradado y las iniciales
   /// con que se dibuja la portada. `null` si no hay artwork para ese id, y
