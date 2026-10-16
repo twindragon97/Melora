@@ -3639,3 +3639,12 @@ real queda para M19 (SSE). Propuestas propias no contestadas (Q10-Q12, a enseña
 el paquete): playlists ordenadas por recientes con «Recently added» y alfabético
 como vistas, orden personalizado más adelante; la nota «Drag to reprioritise» se
 oculta hasta M14; el mosaico de portada llega con las carátulas.
+
+### D-183 · En escritorio se reordena arrastrando en la propia playlist (2026-10-17, decidida)
+
+**Decisión del owner** (Q1 de `docs/specifications/m9-playlists.md` §6.1), como
+Spotify. En móvil, desde el editor.
+
+### D-184 · El orden de vista de una playlist se recuerda entre sesiones (2026-10-17, decidida)
+
+**Decisión del owner** (Q2), como Spotify: la elección se guarda en el dispositivo.

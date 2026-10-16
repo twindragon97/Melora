@@ -670,3 +670,16 @@ con el `TRUNCATE` del bootstrap.
    «This playlist changed on another device», «This playlist no longer exists».
 9. Sin edición sin conexión.
 10. Orden de vista en memoria (Q2).
+
+### 6.3 Respuestas del owner (2026-10-17)
+
+- **Q1 ⇒ D-183**: en escritorio se arrastra en la tabla de la playlist (el `move`
+  del servidor ya existe). Pieza **C11**: arrastrar en la tabla de escritorio, con
+  `If-Match` y la misma recarga ante 409 que el editor; prueba de widget vista en
+  rojo.
+- **Q2 ⇒ D-184**: el orden de vista se guarda en el dispositivo. Pieza **C12**:
+  persistir la preferencia (por playlist o global, lo más simple que encaje con
+  el patrón de preferencias del cliente). **Restricción:** no ampliar el almacén
+  de credenciales con claves libres (auditoría de M8, ADR-0017): o un almacén
+  específico como `ListenOutboxStore`, o una dependencia de preferencias no
+  cifradas, que exige anotarla (no es dato sensible). La pieza propone y lo dice.
