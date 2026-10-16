@@ -146,7 +146,6 @@ void main() {
       expect(controller().savedAlbumCount, 0);
       expect(controller().followedArtistCount, 0);
       final LibraryState state = container.read(libraryControllerProvider);
-      expect(state.history, isEmpty);
       expect(state.recentlyAdded, isEmpty);
     });
   });

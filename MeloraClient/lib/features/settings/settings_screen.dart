@@ -27,8 +27,8 @@ import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
 import '../../state/lastfm_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/preferences_controller.dart';
+import '../../state/private_session_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
@@ -252,7 +252,8 @@ class _AccountViewState extends ConsumerState<_AccountView> {
     // dispositivo no aparecía aquí nunca. `microtask` porque `initState` no
     // puede esperar y no debe tocar providers durante la construcción.
     Future<void>.microtask(
-      () => ref.read(sessionControllerProvider.notifier).refreshActiveSessions(),
+      () =>
+          ref.read(sessionControllerProvider.notifier).refreshActiveSessions(),
     );
   }
 
@@ -443,6 +444,12 @@ class _PrivacyView extends ConsumerWidget {
     final PreferencesController preferences = ref.read(
       preferencesControllerProvider.notifier,
     );
+    // Se observa el estado para repintar; `isActive` compara con el reloj.
+    final DateTime? endsAt = ref.watch(privateSessionControllerProvider).endsAt;
+    final PrivateSessionController privateSession = ref.read(
+      privateSessionControllerProvider.notifier,
+    );
+    final bool isPrivateSessionActive = privateSession.isActive;
 
     return SubPage(
       title: AppStrings.profilePrivacy,
@@ -452,10 +459,14 @@ class _PrivacyView extends ConsumerWidget {
           shell: MeloraShell.mobile,
           rows: <SettingsRow>[
             SettingsRow.toggle(
-              label: AppStrings.privacyKeepHistory,
-              toggleValue: prefs[Preference.keepListeningHistory]!,
-              onToggleChanged: (_) =>
-                  preferences.toggle(Preference.keepListeningHistory),
+              label: AppStrings.privacyPrivateSession,
+              subtitle: isPrivateSessionActive
+                  ? AppStrings.privacyPrivateSessionOnSub(_clockTime(endsAt!))
+                  : AppStrings.privacyPrivateSessionOffSub,
+              toggleValue: isPrivateSessionActive,
+              onToggleChanged: (bool enabled) => enabled
+                  ? privateSession.activate()
+                  : privateSession.deactivate(),
             ),
             SettingsRow.toggle(
               label: AppStrings.privacyUseHistory,
@@ -469,18 +480,15 @@ class _PrivacyView extends ConsumerWidget {
             ),
           ],
         ),
-        SubPageAction(
-          label: AppStrings.privacyClearHistory,
-          style: SubPageActionStyle.destructive,
-          onPressed: () {
-            ref.read(libraryControllerProvider.notifier).clearHistory();
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(AppStrings.privacyHistoryCleared);
-          },
-        ),
       ],
     );
+  }
+
+  String _clockTime(DateTime instant) {
+    final DateTime local = instant.toLocal();
+    final String hours = local.hour.toString().padLeft(2, '0');
+    final String minutes = local.minute.toString().padLeft(2, '0');
+    return '$hours:$minutes';
   }
 }
 

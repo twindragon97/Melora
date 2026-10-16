@@ -110,7 +110,7 @@ void main() {
     ),
     'Privacy': (
       const SettingsSectionScreen(section: 'privacy'),
-      AppStrings.privacyClearHistory,
+      AppStrings.privacyPrivateSession,
     ),
     'Help': (
       const SettingsSectionScreen(section: 'help'),

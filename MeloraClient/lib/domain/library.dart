@@ -58,27 +58,6 @@ class BrowseTile {
   String toString() => 'BrowseTile($id)';
 }
 
-/// Una escucha del historial privado del usuario.
-class HistoryEntry {
-  const HistoryEntry({required this.trackId, required this.playedAt});
-
-  final String trackId;
-  final DateTime playedAt;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is HistoryEntry &&
-          other.trackId == trackId &&
-          other.playedAt == playedAt;
-
-  @override
-  int get hashCode => Object.hash(trackId, playedAt);
-
-  @override
-  String toString() => 'HistoryEntry($trackId @ $playedAt)';
-}
-
 /// Un elemento añadido hace poco a la biblioteca **privada** del usuario.
 ///
 /// `D-47`: `addedAt` es cuándo lo añadió **ese usuario a su biblioteca**, no

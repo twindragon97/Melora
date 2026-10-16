@@ -976,10 +976,11 @@ abstract final class AppStrings {
       'Server offline or disk full';
   static const String privacyLead =
       'What Melora keeps about your listening on this server.';
-  static const String privacyKeepHistory = 'Keep listening history';
+  static const String privacyPrivateSession = 'Private session';
+  static const String privacyPrivateSessionOffSub =
+      'Hide what you play on this device for 6 hours';
+  static String privacyPrivateSessionOnSub(String time) => 'Ends at $time';
   static const String privacyUseHistory = 'Use my history for recommendations';
-  static const String privacyClearHistory = 'Clear my history';
-  static const String privacyHistoryCleared = 'Listening history cleared';
   static const String privacyAdminNotice =
       'Server administrators can see who requested each download.';
   static const String helpLead = 'Version, guides and diagnostics.';

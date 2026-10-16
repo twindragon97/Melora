@@ -21,7 +21,6 @@ class LibraryState {
     required this.playlists,
     required this.savedAlbumIds,
     required this.followedArtistIds,
-    required this.history,
     required this.recentlyAdded,
   });
 
@@ -29,7 +28,6 @@ class LibraryState {
   final List<Playlist> playlists;
   final Set<String> savedAlbumIds;
   final Set<String> followedArtistIds;
-  final List<HistoryEntry> history;
   final List<RecentlyAddedEntry> recentlyAdded;
 
   LibraryState copyWith({
@@ -37,7 +35,6 @@ class LibraryState {
     List<Playlist>? playlists,
     Set<String>? savedAlbumIds,
     Set<String>? followedArtistIds,
-    List<HistoryEntry>? history,
     List<RecentlyAddedEntry>? recentlyAdded,
   }) {
     return LibraryState(
@@ -45,7 +42,6 @@ class LibraryState {
       playlists: playlists ?? this.playlists,
       savedAlbumIds: savedAlbumIds ?? this.savedAlbumIds,
       followedArtistIds: followedArtistIds ?? this.followedArtistIds,
-      history: history ?? this.history,
       recentlyAdded: recentlyAdded ?? this.recentlyAdded,
     );
   }
@@ -60,7 +56,6 @@ class LibraryState {
         _listEquals(other.playlists, playlists) &&
         _setEquals(other.savedAlbumIds, savedAlbumIds) &&
         _setEquals(other.followedArtistIds, followedArtistIds) &&
-        _listEquals(other.history, history) &&
         _listEquals(other.recentlyAdded, recentlyAdded);
   }
 
@@ -70,7 +65,6 @@ class LibraryState {
     Object.hashAll(playlists),
     Object.hashAllUnordered(savedAlbumIds),
     Object.hashAllUnordered(followedArtistIds),
-    Object.hashAll(history),
     Object.hashAll(recentlyAdded),
   );
 
@@ -95,7 +89,6 @@ class LibraryController extends Notifier<LibraryState> {
       playlists: <Playlist>[],
       savedAlbumIds: <String>{},
       followedArtistIds: <String>{},
-      history: <HistoryEntry>[],
       recentlyAdded: <RecentlyAddedEntry>[],
     );
   }
@@ -220,10 +213,6 @@ class LibraryController extends Notifier<LibraryState> {
       updated.add(artistId);
     }
     state = state.copyWith(followedArtistIds: updated);
-  }
-
-  void clearHistory() {
-    state = state.copyWith(history: const <HistoryEntry>[]);
   }
 
   /// Guarda [mix] como una playlist propia y editable (`D-13`): un mix
