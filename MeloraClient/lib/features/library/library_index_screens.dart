@@ -491,7 +491,7 @@ class HistoryScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    _historyGroupLabel(group).toUpperCase(),
+                    historyGroupLabel(group).toUpperCase(),
                     style: AppTypography.stateOverline,
                   ),
                   const SizedBox(height: 6),
@@ -524,7 +524,8 @@ class HistoryScreen extends ConsumerWidget {
   }
 }
 
-String _historyGroupLabel(HistoryGroup group) => switch (group.kind) {
+/// Cabecera de un grupo del historial; la comparten móvil y escritorio.
+String historyGroupLabel(HistoryGroup group) => switch (group.kind) {
   HistoryGroupKind.today => AppStrings.historyToday,
   HistoryGroupKind.yesterday => AppStrings.historyYesterday,
   HistoryGroupKind.earlierThisWeek => AppStrings.historyEarlier,

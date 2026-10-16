@@ -23,17 +23,24 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
-import '../../domain/library.dart';
+import '../../domain/history_entry.dart'
+    show HistoryGroup, groupHistoryByLocalDay;
+import '../../domain/playback_context.dart';
 import '../../domain/playlist.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
+import '../../state/history_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
+import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
+import '../../ui/ghost_button.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/loading_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
@@ -41,7 +48,7 @@ import '../common/desktop_tiles.dart';
 import '../common/track_items.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
-import 'library_index_screens.dart' show LibrarySort, historyBucketLabel;
+import 'library_index_screens.dart' show LibrarySort, historyGroupLabel;
 
 enum DesktopLibraryTab { playlists, albums, artists, liked, history }
 
@@ -385,9 +392,13 @@ class _Artists extends ConsumerWidget {
 
 /// Filas de canción (D:L580-600): la tabla de escritorio sin columna `#`.
 class _TrackRows extends ConsumerWidget {
-  const _TrackRows({required this.items});
+  const _TrackRows({
+    required this.items,
+    this.playbackContext = PlaybackContext.other,
+  });
 
   final List<TrackListItem> items;
+  final PlaybackContext playbackContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -404,10 +415,20 @@ class _TrackRows extends ConsumerWidget {
               item: item,
               isNowPlaying: item.track.id == playback.currentTrackId,
               isPlaying: playback.isPlayingTrackId(item.track.id),
-              onTap: () =>
-                  handleTrackAction(context, ref, item, TrackAction.play),
-              onAction: (TrackAction action) =>
-                  handleTrackAction(context, ref, item, action),
+              onTap: () => handleTrackAction(
+                context,
+                ref,
+                item,
+                TrackAction.play,
+                playbackContext: playbackContext,
+              ),
+              onAction: (TrackAction action) => handleTrackAction(
+                context,
+                ref,
+                item,
+                action,
+                playbackContext: playbackContext,
+              ),
               onContextMenu: (Offset position) =>
                   showDesktopTrackMenu(context, ref, item, position),
             ),
@@ -439,25 +460,33 @@ class _Liked extends ConsumerWidget {
   }
 }
 
-/// History, agrupado en Today, Yesterday y Earlier (D:L576-579).
+/// History, agrupado en Today, Yesterday y Earlier (D:L576-579), sobre el
+/// historial real del servidor (M8 C7).
 class _History extends ConsumerWidget {
   const _History();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(libraryControllerProvider);
-    final List<HistoryDayGroup> groups = ref
-        .read(libraryControllerProvider.notifier)
-        .historyGroupedByDay();
-    final Map<String, List<String>> buckets = <String, List<String>>{};
-    for (final HistoryDayGroup group in groups) {
-      buckets
-          .putIfAbsent(historyBucketLabel(group.day), () => <String>[])
-          .addAll(<String>[
-            for (final HistoryEntry entry in group.entries) entry.trackId,
-          ]);
+    final HistoryState history = ref.watch(historyControllerProvider);
+    if (history.entries.isEmpty && history.error != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 30),
+        child: ErrorState(
+          icon: Icons.cloud_off,
+          title: AppStrings.historyLoadError,
+          shell: MeloraShell.desktop,
+          onRetry: () => ref.read(historyControllerProvider.notifier).reload(),
+        ),
+      );
     }
-    if (buckets.isEmpty) {
+    if (history.entries.isEmpty && !history.hasLoaded) {
+      return const LoadingState(lineCount: 7);
+    }
+    final List<HistoryGroup> groups = groupHistoryByLocalDay(
+      history.entries,
+      now: DateTime.now(),
+    );
+    if (groups.isEmpty) {
       return const _Empty(
         icon: Icons.history_rounded,
         title: AppStrings.historyEmpty,
@@ -466,22 +495,43 @@ class _History extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final MapEntry<String, List<String>> bucket in buckets.entries)
+        for (final HistoryGroup group in groups)
           Padding(
             padding: const EdgeInsets.only(bottom: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Text(
-                  bucket.key.toUpperCase(),
+                  historyGroupLabel(group).toUpperCase(),
                   style: AppTypography.fieldLabel.copyWith(
                     letterSpacing: 1.2,
                     color: AppColors.textFaint,
                   ),
                 ),
                 const SizedBox(height: 8),
-                _TrackRows(items: watchTrackItems(ref, bucket.value)),
+                _TrackRows(
+                  items: <TrackListItem>[
+                    for (final entry in group.entries) entry.item,
+                  ],
+                  playbackContext: PlaybackContext.other,
+                ),
               ],
+            ),
+          ),
+        if (history.hasMore)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GhostButton(
+              // Si la última página falló, el mismo botón es el reintento.
+              label: history.error == null
+                  ? AppStrings.historyLoadMore
+                  : AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.desktop,
+              onPressed: history.isLoading
+                  ? null
+                  : () =>
+                        ref.read(historyControllerProvider.notifier).loadMore(),
             ),
           ),
       ],
