@@ -49,6 +49,7 @@ import '../../ui/loading_state.dart';
 import '../../ui/mix_card.dart';
 import '../../ui/playlist_card.dart';
 import '../../ui/primary_button.dart';
+import '../../ui/private_session_lock.dart';
 import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
@@ -197,19 +198,22 @@ class _Greeting extends ConsumerWidget {
           const SizedBox(width: 12),
           GestureDetector(
             onTap: () => context.go(Routes.profile),
-            child: Container(
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: AppGradients.avatarHome,
-              ),
-              child: Text(
-                name.isEmpty ? '' : name.substring(0, 1).toUpperCase(),
-                style: AppTypography.button.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+            child: PrivateSessionLock(
+              size: 16,
+              child: Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppGradients.avatarHome,
+                ),
+                child: Text(
+                  name.isEmpty ? '' : name.substring(0, 1).toUpperCase(),
+                  style: AppTypography.button.copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),

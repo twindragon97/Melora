@@ -14,6 +14,7 @@ import '../../state/recent_searches_controller.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/private_session_lock.dart';
 import '../../ui/accessible_label.dart';
 import '../../ui/strings/app_strings.dart';
 import 'desktop_shell.dart'
@@ -92,17 +93,22 @@ class DesktopTitleBar extends ConsumerWidget {
               onTap: () => context.go(Routes.settings),
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: AppGradients.avatarProfile,
-                  ),
-                  child: Text(
-                    name.isEmpty ? '' : name[0].toUpperCase(),
-                    style: AppTypography.coverInitials.copyWith(fontSize: 12.5),
+                child: PrivateSessionLock(
+                  size: 14,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: AppGradients.avatarProfile,
+                    ),
+                    child: Text(
+                      name.isEmpty ? '' : name[0].toUpperCase(),
+                      style: AppTypography.coverInitials.copyWith(
+                        fontSize: 12.5,
+                      ),
+                    ),
                   ),
                 ),
               ),
