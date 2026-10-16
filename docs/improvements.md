@@ -952,6 +952,13 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
     lo hacen. Las de Search casi nunca están sin audio (son
     `ON_YOUR_SERVER`), las de History raras veces. Mismo arreglo que la
     playlist cuando haga falta.
+12. **Avisos tardíos de otra sesión.** `dismiss()` cierra el toast visible al
+    salir de la sesión, pero una operación asíncrona de la sesión anterior
+    puede emitir uno nuevo después. Playlists y descargas lo cortan por
+    generación o por usuario; biblioteca, cola, importación… no se han
+    revisado. Arreglo sin ciclo de providers: una «época» en `ToastController`
+    que `_clearUserScopedState` suba y que cada llamador capture antes de su
+    `await` (re-auditoría M9).
 11. `alreadyInPool` deja la fila `available` sin `asset_id` y sin sondeo, así
     que no suena hasta reabrir (álbum y playlist por igual).
 9. Los `assert` de las respuestas de escritura de `routes/playlists.py`
