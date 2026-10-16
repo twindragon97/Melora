@@ -896,6 +896,11 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
    nombre de un artista principal oculto (igual que `GET /albums/{id}`).
 10. Comentario de `local_track_search.py` ~L67-70 encima de la constante
     equivocada.
+11. La primera vez que se abre History en una sesión de la app salen dos GET
+    (el del controlador recién creado y el de la pantalla); la generación
+    descarta el primero.
+12. El microtask de refresco de Recently played en Home móvil usa `ref` sin
+    comprobar `mounted` (ventana estrecha si Home se destruye en ese frame).
 
 ## Dudosos, que el owner decida si son mejoras
 

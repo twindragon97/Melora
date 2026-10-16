@@ -407,9 +407,9 @@ ADR-0022 decisión 4). Como Spotify, que la describe por aplicación y la termin
   pulsar). No necesita red.
 - **Escucha que empezó antes de activarla**: queda **fuera** del historial,
   igual que una que empezó en privado y cualifica tras desactivarla («privada
-  en algún momento», §2.3.1). **Propuesta propia** (el owner no respondió Q5;
-  Spotify no documenta el caso): quien activa la sesión a mitad de canción
-  quiere esa canción fuera. Se enseña en el paquete de prueba.
+  en algún momento» **antes de cualificar**, §2.3.1). Si la canción **ya
+  contó** cuando se activa, la escucha se queda (D-174: se encola en cuanto
+  cuenta, como Spotify). Se enseña en el paquete de prueba.
 - Lo que ya estaba en la cola **se envía** (§2.3.3).
 
 **Dónde va el interruptor** (D-171, aprobado por el owner como desviación del
@@ -556,7 +556,8 @@ borrado al cerrar sesión).
    envía con el token de otro; vive en almacenamiento cifrado.
 10. **Cliente, sesión privada** (D-172, D-173): solo en memoria, nunca en disco
     ni en red; caducidad comprobada en cada lectura; una reproducción marcada
-    privada **en algún momento** no entra en la cola ni en ninguna petición.
+    privada **en algún momento antes de cualificar** no entra en la cola ni
+    en ninguna petición (D-174).
 11. **El CHECK de D-167** en la tabla coincide con la función de S2 y con la
     del cliente (C3): tres sitios, una regla.
 12. `ON DELETE RESTRICT` de `listen.track_id`: anotado para M24.
@@ -584,7 +585,8 @@ borrado al cerrar sesión).
   ingesta `private` y las piezas de servidor e integración que los cubrían.
 - **Q3 → D-171**: aprobado tal como se propuso.
 - **Q4 y Q5: sin respuesta.** Quedan las propuestas, dichas como **propias**
-  (§2.4.1 grupos por fecha; §2.5 activar a mitad de canción la deja fuera) y
+  (§2.4.1 grupos por fecha; §2.5 activar a mitad de canción **antes de que
+  cuente** la deja fuera, matizado por D-174) y
   se enseñan en el paquete de prueba.
 - **Q6 (orquestador)**: confirmado: en M8 no hay endpoint de contadores ni
   composición nueva de `user_state` (§2.1).
@@ -601,4 +603,4 @@ borrado al cerrar sesión).
 | re-revisión / re-auditoría | `e9b716c..4ff48f9` | revisión FAIL, auditoría PASS | **H1 (alta)**: `f1448f5` emitía al final y perdía la escucha al cerrar la app, contra §2.3.1 ⇒ **el owner decide D-174** (en cuanto cuenta) (`a29dcb2`); **H2-H4**: la regla de la cola manual dejaba el contexto en `other` y marcas viejas ⇒ **retirada** (una pista añadida hereda el contexto). L1 `startedAt`, L2 usuario por id, F1 lectura fallida de la cola, HIP-2 pistas fusionadas ⇒ **hechos** (`a29dcb2`, `8531f58`, `6c099a3`). |
 | re-cierre final | `4ff48f9..8531f58` | PASS las dos | Restos bajos anotados en `docs/improvements.md` §24. |
 
-**Estado del gate (2026-10-17):** el árbol que se entrega es `8531f58` más documentación, revisado y auditado entero. Medido: servidor 1680 (unitarias y arquitectura), cliente 1261; migración `0023_listen` aplicada en la base de desarrollo; prueba rápida contra la api viva (escucha que no cuenta ⇒ `not_counted` sin escribir; hora sin zona ⇒ 422; historial y recently-played 200 vacíos).
+**Estado del gate (2026-10-17):** el árbol que se entrega es `4ab9c6a` más documentación, revisado y auditado entero (el último commit, recarga de History y Home al abrirse, con su revisión). Medido: servidor 1680 (unitarias y arquitectura) e integración 825 sobre el código final, cliente 1264; migración `0023_listen` aplicada en la base de desarrollo; prueba rápida contra la api viva (escucha que no cuenta ⇒ `not_counted` sin escribir; hora sin zona ⇒ 422; historial y recently-played 200 vacíos).

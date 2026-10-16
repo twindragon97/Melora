@@ -14,14 +14,16 @@ recientes. Hay sesión privada para escuchar sin dejar rastro.
 | qué | resultado |
 |---|---|
 | servidor (unitarias y arquitectura) | 1680 verdes |
-| integración del servidor | 825 verdes (repetida sobre el commit final: ver §6) |
-| cliente | 1261 verdes |
+| integración del servidor | 825 verdes sobre el código final del servidor |
+| cliente | 1264 verdes |
 | tu base | migración `0023_listen` aplicada; la tabla del historial existe y está vacía |
 | api viva | una escucha que no cuenta responde `not_counted` sin guardar nada; una hora sin zona, 422; History y Recently played, 200 vacíos |
 | builds | Windows abierta; APK instalado limpio en el emulador, en la pantalla de inicio |
 
-No he escrito ninguna escucha en tu base: tu historial empieza vacío y lo
-llenas tú al probar.
+No he escrito ninguna escucha en tu base: tu historial empieza vacío. **La
+primera escucha real contra tu servidor la haces tú (prueba 1)**: el camino
+completo (guardar ⇒ History ⇒ Recently played) está probado contra la base de
+pruebas, no contra la tuya.
 
 ## 3. Qué cuenta como escucha (tus decisiones)
 
@@ -79,6 +81,8 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 - History muestra 30 días; el servidor guarda todo (D-168) y no se puede borrar
   (D-169).
 - Sin carátulas todavía (iniciales).
+- La página de un artista del catálogo todavía no lista sus canciones
+  (anterior a M8).
 
 ## 7. Cómo lanzarlo
 

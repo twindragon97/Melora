@@ -58,8 +58,8 @@ Y. Servidor, por usuario, con ventana `[started_at, ends_at)` válida en todos
 4. **Opción X** para la sesión privada (D-173, D-172). Estado **solo en memoria
    del cliente**, por dispositivo: se apaga a las 6 h (comprobado en cada
    lectura), al desactivarla, al cerrar la app (no se persiste) y al cerrar
-   sesión. Una reproducción que haya estado en privado **en algún momento** no
-   se encola nunca. **El servidor no tiene tabla, endpoint ni estado de
+   sesión. Una reproducción que haya estado en privado **en algún momento antes
+   de cualificar** no se encola nunca; una que ya contó se queda (D-174). **El servidor no tiene tabla, endpoint ni estado de
    ingesta** para la sesión privada.
 5. **Composición**: el historial vive en `melora/playback/` (módulo 9); las
    rutas componen las filas con `track_row.py` del catálogo. Ningún módulo
