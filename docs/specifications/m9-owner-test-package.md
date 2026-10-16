@@ -17,9 +17,9 @@ reordenas, las editas en un dispositivo y las ves en el otro.
 |---|---|
 | servidor (unitarias, arquitectura e integración, juntas) | 2643 verdes sobre el código final del servidor |
 | cliente | 1385 verdes; `flutter analyze` limpio |
-| revisión y auditoría | cliente y servidor, primera pasada y re-cierres de cada ronda de arreglos: PASS |
+| revisión y auditoría | primera pasada: la revisión del cliente salió **FAIL** (dos cambios seguidos en una playlist daban un falso «changed somewhere else») y la del servidor encontró que las canciones sin audio ofrecían «Add to playlist» pero el servidor lo rechazaba; más hallazgos medios y bajos. Todo arreglado y cada ronda de arreglos re-revisada y re-auditada: **PASS** en cliente y servidor |
 | tu base | migraciones `0024`, `0025` y `0026` aplicadas; tablas de playlists vacías; los CHECK de texto y los índices existen |
-| api viva | con tu sesión: lista vacía 200; playlist inexistente 404; editar sin versión 428; nombre vacío y canción inexistente 422; Recently played 200 — **sin escribir nada** |
+| api viva | con tu sesión: lista vacía 200; playlist inexistente 404; editar sin versión 428; nombre vacío y canción inexistente 422; Recently played 200; las filas de tu historial y de un álbum traen «Add to playlist» — **sin crear ninguna playlist** |
 | builds | Windows abierta; APK instalado en el emulador, en Home con tu sesión |
 
 No he creado ninguna playlist en tu base: **la primera la creas tú (prueba 1)**.
@@ -51,7 +51,7 @@ En **Windows** y **Android**, con canciones reales de tu servidor
 | 6 | En **Search**, un resultado de YouTube Music (sección «Not on your server yet») | **no** ofrece «Add to playlist» |
 | 7 | **Edita**: cambia nombre y descripción y pulsa **Save** | se ve el nombre nuevo en todas partes |
 | 8 | En el editor, **quita** una de las dos copias de la canción repetida | la otra se queda |
-| 9 | **Reordena** (móvil: asa del editor; escritorio: arrastra la fila en la tabla), varias veces seguidas y rápido | el orden queda como lo dejaste, **sin** aviso de «changed somewhere else» |
+| 9 | **Reordena** (móvil: asa del editor; escritorio: arrastra la fila en la tabla), varias veces seguidas y rápido; y en el editor, quita una fila y pulsa **Save** enseguida | el orden y el nombre quedan como los dejaste, **sin** aviso de «changed somewhere else» |
 | 10 | Abre la misma playlist en el **otro** dispositivo | mismo orden y mismo nombre |
 | 11 | **Ordena la vista** por título (móvil: «Sort» sobre la lista; escritorio: clic en la cabecera «Title») y cierra y vuelve a abrir la app | la vista sigue por título; en el editor el orden es el tuyo; en escritorio no se puede arrastrar con la vista ordenada |
 | 12 | Edita la misma playlist **en los dos dispositivos**: guarda en uno y después en el otro **sin reabrirla** | el segundo recibe el aviso «This playlist changed somewhere else» y ve la versión nueva |
