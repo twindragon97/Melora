@@ -263,7 +263,7 @@ class SecureTokenStore implements TokenStore {
 
   Future<String?> _readKey(String key) async {
     try {
-      return await _storage.read(key: key).timeout(_operationTimeout);
+      return await _storage.read(key: key);
     } catch (_) {
       return null;
     }
@@ -271,7 +271,7 @@ class SecureTokenStore implements TokenStore {
 
   Future<TokenStoreWriteResult> _writeKey(String key, String value) async {
     try {
-      await _storage.write(key: key, value: value).timeout(_operationTimeout);
+      await _storage.write(key: key, value: value);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       return TokenStoreWriteResult.unavailable;
@@ -305,3 +305,32 @@ final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>((
 ) {
   return SecureTokenStore();
 });
+
+/// Almacén cifrado de registros privados del usuario (M8 C4: la cola de
+/// escuchas), por clave.
+///
+/// Vive aquí y no en quien lo usa porque `secure_storage_confinement_test`
+/// permite importar `flutter_secure_storage` **solo** a este fichero. Misma
+/// regla que [SecureTokenStore] para fallos: quien llama decide qué hacer con
+/// el error. A diferencia de [SecureTokenStore], no pone plazo a cada
+/// operación: nadie espera a este almacén en la interfaz (la cola de
+/// escuchas va en segundo plano), y un `Timer` por operación rompe las
+/// pruebas de widgets que montan el shell con una plataforma sin simular.
+class SecureRecordStore {
+  SecureRecordStore([FlutterSecureStorage? storage])
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
+
+  Future<String?> read(String key) =>
+      _storage.read(key: key);
+
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  Future<void> delete(String key) =>
+      _storage.delete(key: key);
+}
+
+final Provider<SecureRecordStore> secureRecordStoreProvider =
+    Provider<SecureRecordStore>((Ref ref) => SecureRecordStore());

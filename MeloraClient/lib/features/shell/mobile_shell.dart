@@ -23,6 +23,7 @@ import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
+import '../../state/listen_outbox.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
@@ -78,6 +79,7 @@ class MobileShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     ref.watch(listenAccumulatorProvider);
+    ref.watch(listenOutboxProvider);
     final ToastState toast = ref.watch(toastControllerProvider);
     final int downloadsBadge = _activeDownloadsCount(ref);
     final double bottomInset = MediaQuery.paddingOf(context).bottom;

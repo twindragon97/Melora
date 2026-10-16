@@ -43,6 +43,7 @@ import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
+import '../../state/listen_outbox.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/toast_controller.dart';
 import 'desktop_playback_bar.dart';
@@ -172,6 +173,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final DesktopDensity density = LayoutResolver.densityOf(context);
     final DesktopHistoryState history = ref.watch(desktopHistoryProvider);
     ref.watch(listenAccumulatorProvider);
+    ref.watch(listenOutboxProvider);
     final ToastState toast = ref.watch(toastControllerProvider);
     final bool overlayRightPanel = density != DesktopDensity.full;
     final bool compactSidebar = density == DesktopDensity.compact;

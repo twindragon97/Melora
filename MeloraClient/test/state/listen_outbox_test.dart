@@ -1,0 +1,330 @@
+// M8 C4: la cola de envío de escuchas guarda por usuario, envía en lotes y
+// solo suelta lo que el servidor contestó (m8-library.md §2.3.3).
+
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/listens_repository.dart';
+import 'package:melora_client/domain/playback_context.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/state/listen_accumulator.dart';
+import 'package:melora_client/state/listen_outbox.dart';
+import 'package:melora_client/state/session_controller.dart';
+
+class _FakeListensRepository implements ListensRepository {
+  /// Cómo contesta cada llamada; si se acaba, `recorded` para todo.
+  final List<ListensSendResult Function(List<String> ids)> script =
+      <ListensSendResult Function(List<String> ids)>[];
+  final List<List<String>> calls = <List<String>>[];
+
+  @override
+  Future<ListensSendResult> sendListens({
+    required String baseUrl,
+    required List<Map<String, Object?>> items,
+  }) async {
+    final List<String> ids = <String>[
+      for (final Map<String, Object?> item in items)
+        item['client_listen_id']! as String,
+    ];
+    calls.add(ids);
+    if (script.isNotEmpty) {
+      return script.removeAt(0)(ids);
+    }
+    return _all('recorded')(ids);
+  }
+}
+
+ListensSendResult Function(List<String>) _all(String status) =>
+    (List<String> ids) => ListensDelivered(<String, String>{
+      for (final String id in ids) id: status,
+    });
+
+ListensSendResult _retry(List<String> ids) => const ListensRetryLater();
+
+class _FakeSession extends SessionController {
+  static String? userId = 'user-a';
+
+  @override
+  SessionState build() => SessionState(
+    phase: userId == null
+        ? ConnectionPhase.authRequired
+        : ConnectionPhase.authenticated,
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+    user: userId == null ? null : _user(userId!),
+    permissions: const <Permission>{},
+    rememberDevice: false,
+    activeSessions: const <Session>[],
+  );
+
+  void signInAs(String? id) {
+    userId = id;
+    state = build();
+  }
+}
+
+User _user(String id) => User(
+  id: id,
+  username: id,
+  displayName: id,
+  email: '$id@melora.test',
+  role: Role.listener,
+  permissions: const <Permission>{},
+  avatarArtworkId: null,
+  memberSince: DateTime.utc(2026),
+  trackCount: 0,
+);
+
+void main() {
+  final DateTime now = DateTime.utc(2026, 10, 16, 12);
+  late _FakeListensRepository repo;
+  late ProviderContainer container;
+  late FlutterSecureStorage storage;
+
+  CompletedListen listen(int n, {DateTime? startedAt}) => CompletedListen(
+    clientListenId: 'listen-$n',
+    trackId: 'track-$n',
+    startedAt: startedAt ?? now.subtract(const Duration(minutes: 5)),
+    playedMs: 95000,
+    durationMs: 190000,
+    context: PlaybackContext.album('album-$n'),
+  );
+
+  Future<void> settle() async {
+    // Deja que corra la cadena de operaciones (encolar -> enviar -> guardar).
+    for (int i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  ListenOutbox outbox() => container.read(listenOutboxProvider.notifier);
+
+  Future<List<String>> stored(String userId) async {
+    final String? raw = await storage.read(key: listenOutboxKey(userId));
+    if (raw == null) {
+      return <String>[];
+    }
+    return <String>[
+      for (final Object? e in jsonDecode(raw) as List<dynamic>)
+        (e! as Map<String, dynamic>)['client_listen_id'] as String,
+    ];
+  }
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    storage = const FlutterSecureStorage();
+    _FakeSession.userId = 'user-a';
+    repo = _FakeListensRepository();
+    container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(_FakeSession.new),
+        listensRepositoryProvider.overrideWithValue(repo),
+        listenClockProvider.overrideWithValue(() => now),
+        // Un reintento que no llega a dispararse dentro de la prueba.
+        listenRetryDelayProvider.overrideWithValue(
+          (_) => const Duration(days: 1),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(listenOutboxProvider);
+  });
+
+  test(
+    'recorded, duplicate, not_counted y rejected salen de la cola',
+    () async {
+      repo.script.add(
+        (List<String> ids) => ListensDelivered(<String, String>{
+          ids[0]: 'recorded',
+          ids[1]: 'duplicate',
+          ids[2]: 'not_counted',
+          ids[3]: 'rejected',
+        }),
+      );
+      for (int n = 0; n < 4; n++) {
+        outbox().enqueue(listen(n));
+      }
+      await settle();
+
+      expect(repo.calls.length, 1, reason: 'nada vuelve a enviarse');
+      expect(repo.calls, isNotEmpty);
+      expect(outbox().pendingCount, 0);
+      expect(await stored('user-a'), isEmpty);
+    },
+  );
+
+  test(
+    'un 5xx o sin red deja la escucha en la cola, también en disco',
+    () async {
+      repo.script.add(_retry);
+      outbox().enqueue(listen(1));
+      await settle();
+
+      expect(repo.calls.length, 1);
+      expect(outbox().pendingCount, 1);
+      expect(await stored('user-a'), <String>['listen-1']);
+    },
+  );
+
+  test(
+    'un lote refusado entero se descarta para no reintentar en bucle',
+    () async {
+      repo.script.add((_) => const ListensBatchRefused());
+      outbox().enqueue(listen(1));
+      await settle();
+
+      expect(outbox().pendingCount, 0);
+    },
+  );
+
+  test('si el servidor omite una escucha del lote, esa se queda', () async {
+    await storage.write(
+      key: listenOutboxKey('user-a'),
+      value: jsonEncode(<Object?>[
+        PendingListen.fromCompleted(listen(1)).toJson(),
+        PendingListen.fromCompleted(listen(2)).toJson(),
+      ]),
+    );
+    repo.script.add(
+      (_) =>
+          const ListensDelivered(<String, String>{'listen-1': 'recorded'}),
+    );
+    container.invalidate(listenOutboxProvider);
+    container.read(listenOutboxProvider);
+    await settle();
+
+    expect(repo.calls.length, 1);
+    expect(await stored('user-a'), <String>['listen-2']);
+  });
+
+  test('cierra sesión: la cola se vacía en memoria y en disco', () async {
+    repo.script.add(_retry);
+    outbox().enqueue(listen(1));
+    await settle();
+    expect(await stored('user-a'), isNotEmpty);
+
+    (container.read(sessionControllerProvider.notifier) as _FakeSession)
+        .signInAs(null);
+    await settle();
+
+    expect(outbox().pendingCount, 0);
+    expect(await stored('user-a'), isEmpty);
+  });
+
+  test('tope de 500: descarta las más antiguas', () async {
+    final String key = listenOutboxKey('user-a');
+    final List<Map<String, Object?>> seeded = <Map<String, Object?>>[
+      for (int n = 0; n < maxPendingListens; n++)
+        PendingListen.fromCompleted(listen(n)).toJson(),
+    ];
+    await storage.write(key: key, value: jsonEncode(seeded));
+    // Dos fallos: el envío al cargar la cola sembrada y el que sigue al
+    // encolar. Así nada sale y se ve el tope.
+    repo.script
+      ..add(_retry)
+      ..add(_retry);
+    container.invalidate(listenOutboxProvider);
+    container.read(listenOutboxProvider);
+    await settle();
+
+    outbox().enqueue(listen(900));
+    await settle();
+
+    final List<String> pending = await stored('user-a');
+    expect(pending.length, maxPendingListens);
+    expect(pending.last, 'listen-900');
+    expect(pending, isNot(contains('listen-0')));
+  });
+
+  test('el lote es de 50 y se sigue con el resto', () async {
+    final List<Map<String, Object?>> seeded = <Map<String, Object?>>[
+      for (int n = 0; n < 120; n++)
+        PendingListen.fromCompleted(listen(n)).toJson(),
+    ];
+    await storage.write(
+      key: listenOutboxKey('user-a'),
+      value: jsonEncode(seeded),
+    );
+    container.invalidate(listenOutboxProvider);
+    container.read(listenOutboxProvider);
+    await settle();
+
+    expect(repo.calls.map((List<String> c) => c.length), <int>[50, 50, 20]);
+    expect(outbox().pendingCount, 0);
+  });
+
+  test('las de más de 30 días se descartan sin enviarse', () async {
+    await storage.write(
+      key: listenOutboxKey('user-a'),
+      value: jsonEncode(<Object?>[
+        PendingListen.fromCompleted(
+          listen(1, startedAt: now.subtract(const Duration(days: 31))),
+        ).toJson(),
+        PendingListen.fromCompleted(listen(2)).toJson(),
+      ]),
+    );
+    container.invalidate(listenOutboxProvider);
+    container.read(listenOutboxProvider);
+    await settle();
+
+    expect(repo.calls, <List<String>>[
+      <String>['listen-2'],
+    ]);
+  });
+
+  test('la cola de A no se envía con la sesión de B', () async {
+    repo.script.add(_retry);
+    outbox().enqueue(listen(1));
+    await settle();
+    repo.calls.clear();
+
+    (container.read(sessionControllerProvider.notifier) as _FakeSession)
+        .signInAs('user-b');
+    await settle();
+
+    expect(repo.calls, isEmpty);
+    expect(outbox().pendingCount, 0);
+    expect(await stored('user-a'), isEmpty);
+  });
+
+  test('una escucha emitida sin sesión no se guarda', () async {
+    (container.read(sessionControllerProvider.notifier) as _FakeSession)
+        .signInAs(null);
+    await settle();
+
+    outbox().enqueue(listen(1));
+    await settle();
+
+    expect(repo.calls, isEmpty);
+    expect(outbox().pendingCount, 0);
+  });
+
+  test('500 escuchas serializadas caben en una sola entrada', () {
+    final String json = jsonEncode(<Object?>[
+      for (int n = 0; n < maxPendingListens; n++)
+        PendingListen(
+          clientListenId: '123e4567-e89b-42d3-a456-426614174000',
+          trackId: '123e4567-e89b-42d3-a456-426614174001',
+          startedAt: now,
+          playedMs: 240000,
+          durationMs: 600000,
+          contextKind: 'album',
+          contextId: '123e4567-e89b-42d3-a456-426614174002',
+        ).toJson(),
+    ]);
+    // ignore: avoid_print
+    print('500 listens JSON bytes: ${utf8.encode(json).length}');
+    expect(utf8.encode(json).length, lessThan(200 * 1024));
+  });
+}

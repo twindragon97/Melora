@@ -1,0 +1,362 @@
+/// Cola de envío de escuchas (M8 C4, `m8-library.md` §2.3.3).
+///
+/// Recibe las [CompletedListen] del acumulador (C3), las guarda en
+/// `flutter_secure_storage` (vía `SecureRecordStore`) **por usuario** y las manda a `POST /me/listens`
+/// en lotes. Una escucha solo sale de la cola cuando el servidor contestó algo
+/// sobre ella (`recorded`, `duplicate`, `not_counted`, `rejected`...); un
+/// fallo de transporte, `429` o `5xx` la deja y se reintenta con espera
+/// creciente. Son datos privados: nada de la escucha va al log.
+///
+/// Todas las operaciones que tocan la cola o la red van en una cadena
+/// ([_serial]) para que dos envíos no manden el mismo lote y un encolado no
+/// pise una carga a medias.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/listens_repository.dart';
+import '../data/auth/token_store.dart';
+import '../domain/session.dart';
+import 'listen_accumulator.dart';
+import 'session_controller.dart';
+
+/// Tope de escuchas guardadas; al pasarlo se descarta la más antigua.
+const int maxPendingListens = 500;
+
+/// El servidor rechaza lo más viejo de esto (`too_old`), así que no se envía.
+const Duration maxPendingListenAge = Duration(days: 30);
+
+/// Espera antes del reintento número [attempt] (1, 2, 3...): 30 s, 1 min,
+/// 2 min... con tope de 15 min.
+Duration defaultListenRetryDelay(int attempt) {
+  const int baseSeconds = 30;
+  const int maxSeconds = 900;
+  final int exponent = (attempt - 1).clamp(0, 10);
+  final int seconds = baseSeconds * (1 << exponent);
+  return Duration(seconds: seconds > maxSeconds ? maxSeconds : seconds);
+}
+
+final Provider<Duration Function(int attempt)> listenRetryDelayProvider =
+    Provider<Duration Function(int attempt)>(
+      (Ref ref) => defaultListenRetryDelay,
+    );
+
+String listenOutboxKey(String userId) => 'melora.listen_outbox.$userId';
+
+/// Una escucha en la cola: tiene exactamente la forma del cuerpo de §2.3.2.
+class PendingListen {
+  const PendingListen({
+    required this.clientListenId,
+    required this.trackId,
+    required this.startedAt,
+    required this.playedMs,
+    required this.durationMs,
+    required this.contextKind,
+    this.contextId,
+  });
+
+  factory PendingListen.fromCompleted(CompletedListen listen) => PendingListen(
+    clientListenId: listen.clientListenId,
+    trackId: listen.trackId,
+    startedAt: listen.startedAt.toUtc(),
+    playedMs: listen.playedMs,
+    durationMs: listen.durationMs,
+    contextKind: listen.context.kind.name,
+    contextId: listen.context.id,
+  );
+
+  /// Lanza si falta algo o el tipo no encaja; quien carga descarta esa entrada.
+  factory PendingListen.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> context =
+        json['context'] as Map<String, dynamic>;
+    return PendingListen(
+      clientListenId: json['client_listen_id'] as String,
+      trackId: json['track_id'] as String,
+      startedAt: DateTime.parse(json['started_at'] as String).toUtc(),
+      playedMs: json['played_ms'] as int,
+      durationMs: json['duration_ms'] as int,
+      contextKind: context['kind'] as String,
+      contextId: context['id'] as String?,
+    );
+  }
+
+  final String clientListenId;
+  final String trackId;
+  final DateTime startedAt;
+  final int playedMs;
+  final int durationMs;
+  final String contextKind;
+  final String? contextId;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'client_listen_id': clientListenId,
+    'track_id': trackId,
+    'started_at': startedAt.toIso8601String(),
+    'played_ms': playedMs,
+    'duration_ms': durationMs,
+    'context': <String, Object?>{
+      'kind': contextKind,
+      if (contextId != null) 'id': contextId,
+    },
+  };
+}
+
+/// Identidad de quien está dentro; `null` si no hay sesión iniciada.
+String? _signedInUserId(SessionState session) =>
+    session.phase == ConnectionPhase.authenticated ? session.user?.id : null;
+
+class ListenOutbox extends Notifier<void> {
+  List<PendingListen> _items = <PendingListen>[];
+  String? _loadedUserId;
+
+  /// Cambia cada vez que la cola en memoria deja de ser de quien era. Una
+  /// operación que esperó red o disco compara y, si cambió, no escribe nada.
+  int _generation = 0;
+  int _failedAttempts = 0;
+  Timer? _retryTimer;
+  bool _isDisposed = false;
+  Future<void> _tail = Future<void>.value();
+
+  /// Cuántas escuchas hay pendientes de quien está cargado (para pruebas).
+  int get pendingCount => _items.length;
+
+  @override
+  void build() {
+    // Riverpod reutiliza esta instancia al reconstruir el proveedor.
+    _isDisposed = false;
+    ref.onDispose(() {
+      _isDisposed = true;
+      _retryTimer?.cancel();
+    });
+    ref.listen<String?>(sessionControllerProvider.select(_signedInUserId), (
+      String? previous,
+      String? next,
+    ) {
+      _resetMemory();
+      // Quien estaba dentro salió (cierre de sesión, sesión muerta o cambio de
+      // servidor) o lo sustituyó otro: su cola no puede sobrevivir en el
+      // dispositivo (§2.3.3, mismo motivo que `_clearUserScopedState`). Se
+      // detecta aquí y no con una llamada desde `SessionController`, porque
+      // esta cola ya depende de la sesión y la sesión no puede leerla.
+      if (previous != null && previous != next) {
+        unawaited(_deleteStored(previous));
+      }
+      if (next != null) {
+        unawaited(flush());
+      }
+    }, fireImmediately: true);
+  }
+
+  /// Punto de entrada del sumidero del acumulador.
+  void enqueue(CompletedListen listen) {
+    final String? userId = _signedInUserId(ref.read(sessionControllerProvider));
+    if (userId == null) {
+      return;
+    }
+    unawaited(
+      _serial(
+        () => _enqueueOperation(userId, PendingListen.fromCompleted(listen)),
+      ),
+    );
+  }
+
+  /// Intenta enviar todo lo pendiente del usuario de la sesión actual.
+  Future<void> flush() => _serial(_flushOperation);
+
+  void _resetMemory() {
+    _generation++;
+    _items = <PendingListen>[];
+    _loadedUserId = null;
+    _failedAttempts = 0;
+    _retryTimer?.cancel();
+  }
+
+  Future<void> _serial(Future<void> Function() operation) {
+    final Future<void> next = _tail.then((_) => operation()).catchError((
+      Object error,
+    ) {
+      // Solo el tipo: el mensaje podría arrastrar datos de la escucha.
+      debugPrint('listen outbox: operation failed (${error.runtimeType})');
+    });
+    _tail = next;
+    return next;
+  }
+
+  bool _isStale(int generation) => _isDisposed || generation != _generation;
+
+  Future<void> _enqueueOperation(String userId, PendingListen listen) async {
+    if (_isDisposed ||
+        _signedInUserId(ref.read(sessionControllerProvider)) != userId) {
+      return;
+    }
+    final int generation = _generation;
+    if (!await _ensureLoaded(userId, generation)) {
+      return;
+    }
+    _items.add(listen);
+    final int overflow = _items.length - maxPendingListens;
+    if (overflow > 0) {
+      _items.removeRange(0, overflow);
+      debugPrint('listen outbox: full, dropped $overflow oldest');
+    }
+    await _persist(userId, generation);
+    unawaited(flush());
+  }
+
+  Future<void> _flushOperation() async {
+    if (_isDisposed) {
+      return;
+    }
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? userId = _signedInUserId(session);
+    final String? baseUrl = session.server?.url;
+    if (userId == null || baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    if (!await _ensureLoaded(userId, generation)) {
+      return;
+    }
+    while (_items.isNotEmpty) {
+      if (_removeExpired()) {
+        await _persist(userId, generation);
+        continue;
+      }
+      final List<PendingListen> batch = _items
+          .take(maxListensPerRequest)
+          .toList();
+      final ListensSendResult result = await ref
+          .read(listensRepositoryProvider)
+          .sendListens(
+            baseUrl: baseUrl,
+            items: <Map<String, Object?>>[
+              for (final PendingListen listen in batch) listen.toJson(),
+            ],
+          );
+      if (_isStale(generation)) {
+        return;
+      }
+      switch (result) {
+        case ListensRetryLater():
+          _scheduleRetry();
+          return;
+        case ListensBatchRefused():
+          _items.removeWhere(batch.contains);
+        case ListensDelivered(:final Map<String, String> statusByListenId):
+          _items.removeWhere(
+            (PendingListen listen) =>
+                batch.contains(listen) &&
+                statusByListenId.containsKey(listen.clientListenId),
+          );
+      }
+      await _persist(userId, generation);
+      if (_isStale(generation)) {
+        return;
+      }
+      // El servidor contestó pero se dejó escuchas del lote sin estado: no
+      // se dan por entregadas, y reenviarlas ya mismo sería un bucle.
+      if (batch.any(_items.contains)) {
+        _scheduleRetry();
+        return;
+      }
+    }
+    _failedAttempts = 0;
+  }
+
+  bool _removeExpired() {
+    final DateTime oldestAllowed = ref
+        .read(listenClockProvider)()
+        .subtract(maxPendingListenAge);
+    final int before = _items.length;
+    _items.removeWhere(
+      (PendingListen listen) => listen.startedAt.isBefore(oldestAllowed),
+    );
+    final int removed = before - _items.length;
+    if (removed > 0) {
+      debugPrint('listen outbox: dropped $removed older than 30 days');
+    }
+    return removed > 0;
+  }
+
+  void _scheduleRetry() {
+    _failedAttempts++;
+    _retryTimer?.cancel();
+    final Duration delay = ref.read(listenRetryDelayProvider)(_failedAttempts);
+    _retryTimer = Timer(delay, () => unawaited(flush()));
+  }
+
+  /// Carga la cola de [userId] si la memoria no es suya. `false` si mientras
+  /// tanto la cola dejó de ser de quien la pidió.
+  Future<bool> _ensureLoaded(String userId, int generation) async {
+    if (_loadedUserId == userId) {
+      return true;
+    }
+    final List<PendingListen> stored = await _readStored(userId);
+    if (_isStale(generation)) {
+      return false;
+    }
+    _items = stored;
+    _loadedUserId = userId;
+    return true;
+  }
+
+  Future<List<PendingListen>> _readStored(String userId) async {
+    try {
+      final String? raw = await ref
+          .read(secureRecordStoreProvider)
+          .read(listenOutboxKey(userId));
+      if (raw == null) {
+        return <PendingListen>[];
+      }
+      final List<PendingListen> loaded = <PendingListen>[];
+      for (final Object? entry in jsonDecode(raw) as List<dynamic>) {
+        try {
+          loaded.add(PendingListen.fromJson(entry! as Map<String, dynamic>));
+        } on Object {
+          debugPrint('listen outbox: skipped an unreadable entry');
+        }
+      }
+      return loaded;
+    } catch (error) {
+      debugPrint('listen outbox: could not read store (${error.runtimeType})');
+      return <PendingListen>[];
+    }
+  }
+
+  Future<void> _persist(String userId, int generation) async {
+    if (_isStale(generation)) {
+      return;
+    }
+    try {
+      final SecureRecordStore store = ref.read(secureRecordStoreProvider);
+      if (_items.isEmpty) {
+        await store.delete(listenOutboxKey(userId));
+        return;
+      }
+      await store.write(
+        listenOutboxKey(userId),
+        jsonEncode(<Object?>[
+          for (final PendingListen listen in _items) listen.toJson(),
+        ]),
+      );
+    } catch (error) {
+      // La cola sigue en memoria; se reintentará al siguiente cambio.
+      debugPrint('listen outbox: could not write store (${error.runtimeType})');
+    }
+  }
+
+  Future<void> _deleteStored(String userId) async {
+    try {
+      await ref.read(secureRecordStoreProvider).delete(listenOutboxKey(userId));
+    } catch (error) {
+      debugPrint('listen outbox: could not clear store (${error.runtimeType})');
+    }
+  }
+}
+
+final NotifierProvider<ListenOutbox, void> listenOutboxProvider =
+    NotifierProvider<ListenOutbox, void>(ListenOutbox.new);

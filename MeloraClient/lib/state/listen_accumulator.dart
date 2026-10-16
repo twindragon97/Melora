@@ -2,8 +2,8 @@
 ///
 /// Mide cuánto suena de verdad cada reproducción y, en el instante en que
 /// alcanza el criterio de D-167, entrega **una** [CompletedListen] al
-/// sumidero [listenSinkProvider]. No sabe nada de red ni de disco: la cola
-/// de envío (C4) se engancha cambiando el sumidero.
+/// sumidero [listenSinkProvider]. No sabe nada de red ni de disco: de eso se
+/// encarga la cola de envío (`listen_outbox.dart`, C4).
 ///
 /// Reglas:
 /// - Solo cuentan las pistas reales (`track.assetId != null`); el mock de M0
@@ -26,6 +26,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/playback_context.dart';
 import '../domain/track.dart';
+import 'listen_outbox.dart';
 import 'playback_controller.dart';
 import 'private_session_controller.dart';
 
@@ -58,9 +59,9 @@ const int listenMaximumRequiredPlayedMs = 240000;
 
 typedef ListenSink = void Function(CompletedListen listen);
 
-/// Sumidero por defecto: descarta. C4 lo sustituye por la cola de envío.
+/// Sumidero por defecto: la cola de envío de C4.
 final Provider<ListenSink> listenSinkProvider = Provider<ListenSink>(
-  (Ref ref) => (CompletedListen listen) {},
+  (Ref ref) => ref.read(listenOutboxProvider.notifier).enqueue,
 );
 
 final Provider<DateTime Function()> listenClockProvider =
