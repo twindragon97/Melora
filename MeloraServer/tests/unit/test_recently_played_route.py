@@ -178,3 +178,29 @@ async def test_usa_el_usuario_la_ventana_y_el_recorrido_acotado(world: _World) -
         {"user_id": _USER_ID, "window": _NOW - timedelta(days=30), "limit": module.SCAN_LIMIT}
     ]
     assert module.SCAN_LIMIT == 500
+
+
+async def test_artista_que_dejo_de_ser_visible_no_sale_en_el_estante(
+    monkeypatch: pytest.MonkeyPatch, world: _World
+) -> None:
+    hidden = uuid.uuid4()
+
+    async def only_visible(connection, ids):  # type: ignore[no-untyped-def]
+        from melora.catalog.queries import ArtistSummary
+
+        return {i: ArtistSummary(id=i, name="Ar", disambiguation=None) for i in ids if i != hidden}
+
+    monkeypatch.undo()  # el fixture sustituía `load_artist_bodies`; aquí va el real
+    monkeypatch.setattr(module, "list_history", lambda *a, **k: _async(world.listens))
+    monkeypatch.setattr(module, "load_local_track_metadata", lambda *a, **k: _async({}))
+    monkeypatch.setattr(module, "load_visible_artist_summaries", only_visible)
+    world.listens = [
+        _listen(5, kind="artist", context_id=hidden),
+        _listen(9, kind="artist", context_id=_ARTIST),
+    ]
+    items = (await _get()).json()["items"]
+    assert [item["artist"]["id"] for item in items] == [str(_ARTIST)]
+
+
+async def _async(value):  # type: ignore[no-untyped-def]
+    return value

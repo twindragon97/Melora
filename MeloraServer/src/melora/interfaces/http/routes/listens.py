@@ -21,18 +21,28 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
+from melora.interfaces.http.listen_visibility import (
+    context_visible_to_user,
+    is_track_visible_to_user,
+)
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.listen_store import record_listen
-from melora.playback.models import IncomingListen, ListenOutcome, ListenStatus
+from melora.playback.models import (
+    IncomingListen,
+    ListenContext,
+    ListenOutcome,
+    ListenStatus,
+    RejectionReason,
+)
 from melora.playback.rules import ListenWindow, validate_listen
 
 logger = logging.getLogger(__name__)
@@ -92,6 +102,18 @@ def _result_of(outcome: ListenOutcome) -> dict[str, str]:
     return result
 
 
+async def _record_if_visible(
+    connection: AsyncConnection, user_id: UUID, listen: IncomingListen, context: ListenContext
+) -> ListenOutcome:
+    """Una pista oculta para este usuario (D-150) es `unknown_track`; un artista oculto, `other`."""
+    if not await is_track_visible_to_user(connection, user_id, listen.track_id):
+        return ListenOutcome(
+            listen.client_listen_id, ListenStatus.REJECTED, RejectionReason.UNKNOWN_TRACK
+        )
+    context = await context_visible_to_user(connection, context)
+    return await record_listen(connection, user_id, listen, context)
+
+
 def build_listens_router(
     engine: AsyncEngine, rate_limiter: RefreshSessionRateLimiter, window: ListenWindow
 ) -> APIRouter:
@@ -130,7 +152,7 @@ def build_listens_router(
                         )
                     else:
                         assert verdict.context is not None
-                        outcome = await record_listen(
+                        outcome = await _record_if_visible(
                             connection, session.user_id, listen, verdict.context
                         )
                     results.append(_result_of(outcome))

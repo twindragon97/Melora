@@ -24,14 +24,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.queries import load_albums_with_primary_artist, load_visible_artist_summaries
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
+from melora.interfaces.http.routes.catalog import album_summary_body, artist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.history_store import HistoryListen, list_history, window_start
@@ -44,58 +45,29 @@ MAX_LIMIT = 20
 #: Cota del recorrido (§2.4.2): últimas escuchas de la ventana que se examinan.
 SCAN_LIMIT = 500
 
-_ALBUMS_SQL = text(
-    "SELECT al.id, al.title, al.release_date, al.release_type, al.edition, "
-    "al.total_tracks, ar.id AS artist_id, ar.name AS artist_name "
-    "FROM album al JOIN artist ar ON ar.id = al.primary_artist_id "
-    "WHERE al.id IN :ids"
-).bindparams(bindparam("ids", expanding=True))
-
-_ARTISTS_SQL = text(
-    "SELECT id, name, disambiguation FROM artist WHERE id IN :ids"
-).bindparams(bindparam("ids", expanding=True))
-
 ContextKey = tuple[str, UUID]
 
 
 async def load_album_bodies(
     connection: AsyncConnection, album_ids: Sequence[UUID]
 ) -> dict[UUID, dict[str, object]]:
-    """Forma de lista de álbum (`_album_summary_body`) más `artist`, el subtítulo de la tarjeta."""
-    if not album_ids:
-        return {}
-    rows = (await connection.execute(_ALBUMS_SQL, {"ids": list(album_ids)})).mappings().all()
+    """Cuerpo de lista de álbum del catálogo más `artist`, el subtítulo de la tarjeta."""
+    cards = await load_albums_with_primary_artist(connection, album_ids)
     return {
-        row["id"]: {
-            "id": str(row["id"]),
-            "title": row["title"],
-            "release_date": row["release_date"].isoformat() if row["release_date"] else None,
-            "release_type": row["release_type"],
-            "edition": row["edition"],
-            "total_tracks": row["total_tracks"],
-            "artwork": None,
-            "artist": {"id": str(row["artist_id"]), "name": row["artist_name"]},
+        album_id: {
+            **album_summary_body(card.album),
+            "artist": {"id": str(card.artist_id), "name": card.artist_name},
         }
-        for row in rows
+        for album_id, card in cards.items()
     }
 
 
 async def load_artist_bodies(
     connection: AsyncConnection, artist_ids: Sequence[UUID]
 ) -> dict[UUID, dict[str, object]]:
-    """Forma de lista de artista (`_artist_summary_body`)."""
-    if not artist_ids:
-        return {}
-    rows = (await connection.execute(_ARTISTS_SQL, {"ids": list(artist_ids)})).mappings().all()
-    return {
-        row["id"]: {
-            "id": str(row["id"]),
-            "name": row["name"],
-            "disambiguation": row["disambiguation"],
-            "artwork": None,
-        }
-        for row in rows
-    }
+    """Cuerpo de lista de artista del catálogo; los no visibles no salen."""
+    artists = await load_visible_artist_summaries(connection, artist_ids)
+    return {artist_id: artist_summary_body(artist) for artist_id, artist in artists.items()}
 
 
 def _utc_now() -> datetime:

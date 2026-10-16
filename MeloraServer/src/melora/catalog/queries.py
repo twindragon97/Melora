@@ -13,13 +13,14 @@ from __future__ import annotations
 import base64
 import binascii
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_visibility import artist_visible_sql
 from melora.catalog.availability import (
@@ -266,6 +267,73 @@ _SELECT_TRACK_ARTISTS_SQL = text(
     "WHERE ta.track_id IN :track_ids "
     "ORDER BY ta.track_id ASC, ta.position ASC"
 ).bindparams(bindparam("track_ids", expanding=True))
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumWithPrimaryArtist:
+    """Un álbum con el nombre de su artista principal (subtítulo de una tarjeta)."""
+
+    album: AlbumSummary
+    artist_id: UUID
+    artist_name: str
+
+
+_SELECT_ALBUMS_WITH_ARTIST_SQL = text(
+    "SELECT al.id, al.title, al.release_date, al.release_type, al.edition, "
+    "al.total_tracks, ar.id AS artist_id, ar.name AS artist_name "
+    "FROM album al JOIN artist ar ON ar.id = al.primary_artist_id "
+    "WHERE al.id IN :ids"
+).bindparams(bindparam("ids", expanding=True))
+
+# Misma regla que `GET /artists/{id}`: un artista oculto no se distingue de uno
+# inexistente.
+_SELECT_VISIBLE_ARTISTS_SQL = text(
+    "SELECT id, name, disambiguation FROM artist a "
+    f"WHERE id IN :ids AND {artist_visible_sql('a')}"
+).bindparams(bindparam("ids", expanding=True))
+
+
+async def load_albums_with_primary_artist(
+    connection: AsyncConnection, album_ids: Sequence[UUID]
+) -> dict[UUID, AlbumWithPrimaryArtist]:
+    """Los álbumes que existen entre `album_ids`, por id."""
+    if not album_ids:
+        return {}
+    rows = (
+        await connection.execute(_SELECT_ALBUMS_WITH_ARTIST_SQL, {"ids": list(album_ids)})
+    ).mappings().all()
+    return {
+        row["id"]: AlbumWithPrimaryArtist(
+            album=AlbumSummary(
+                id=row["id"],
+                title=row["title"],
+                release_date=row["release_date"],
+                release_type=row["release_type"],
+                edition=row["edition"],
+                total_tracks=row["total_tracks"],
+            ),
+            artist_id=row["artist_id"],
+            artist_name=row["artist_name"],
+        )
+        for row in rows
+    }
+
+
+async def load_visible_artist_summaries(
+    connection: AsyncConnection, artist_ids: Sequence[UUID]
+) -> dict[UUID, ArtistSummary]:
+    """Solo los artistas de `artist_ids` que son visibles (`artist_visible_sql`)."""
+    if not artist_ids:
+        return {}
+    rows = (
+        await connection.execute(_SELECT_VISIBLE_ARTISTS_SQL, {"ids": list(artist_ids)})
+    ).mappings().all()
+    return {
+        row["id"]: ArtistSummary(
+            id=row["id"], name=row["name"], disambiguation=row["disambiguation"]
+        )
+        for row in rows
+    }
 
 
 class CatalogStore:

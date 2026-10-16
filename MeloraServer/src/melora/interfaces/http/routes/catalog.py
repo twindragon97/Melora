@@ -147,12 +147,12 @@ class ListArtistsQuery(BaseModel):
     cursor: str | None = None
 
 
-def _artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
+def artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
     return {
         "id": str(artist.id),
         "name": artist.name,
         "disambiguation": artist.disambiguation,
-        # Igual que `_album_summary_body` y `track.album.artwork`: sin tabla de
+        # Igual que `album_summary_body` y `track.album.artwork`: sin tabla de
         # carátulas en M6 (D-98) el campo viaja vacío, pero **existe**. Faltaba
         # solo aquí, y esa asimetría es la que hace que un cliente escriba dos
         # rutas de lectura distintas para el mismo concepto y que una de las
@@ -161,7 +161,7 @@ def _artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
     }
 
 
-def _album_summary_body(album: AlbumSummary) -> dict[str, object]:
+def album_summary_body(album: AlbumSummary) -> dict[str, object]:
     return {
         "id": str(album.id),
         "title": album.title,
@@ -180,7 +180,7 @@ def _artist_detail_body(detail: ArtistDetail) -> dict[str, object]:
         "id": str(detail.id),
         "name": detail.name,
         "disambiguation": detail.disambiguation,
-        "albums": [_album_summary_body(album) for album in detail.albums],
+        "albums": [album_summary_body(album) for album in detail.albums],
     }
 
 
@@ -356,7 +356,7 @@ def build_catalog_router(
         return JSONResponse(
             status_code=200,
             content={
-                "items": [_artist_summary_body(artist) for artist in page.items],
+                "items": [artist_summary_body(artist) for artist in page.items],
                 "next_cursor": page.next_cursor,
             },
         )

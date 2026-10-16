@@ -15,7 +15,13 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes import listens as module
-from melora.playback.models import ListenOutcome, ListenStatus, RejectionReason
+from melora.playback.models import (
+    ListenContext,
+    ListenContextKind,
+    ListenOutcome,
+    ListenStatus,
+    RejectionReason,
+)
 from melora.playback.rules import ListenWindow
 
 _USER_ID = uuid.uuid4()
@@ -24,6 +30,9 @@ _SESSION = AuthenticatedSession(
 )
 _PATH = "/api/v1/me/listens"
 _UNKNOWN_TRACK = uuid.uuid4()
+_HIDDEN_TRACKS: set[uuid.UUID] = set()
+_HIDDEN_ARTISTS: set[uuid.UUID] = set()
+contexts: list[ListenContext] = []
 
 
 class _Engine:
@@ -39,15 +48,27 @@ class _Engine:
 @pytest.fixture
 def recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     calls: list[tuple] = []
+    contexts.clear()
+
+    async def fake_visible(connection, user_id, track_id):  # type: ignore[no-untyped-def]
+        return track_id not in _HIDDEN_TRACKS
+
+    async def fake_context(connection, context):  # type: ignore[no-untyped-def]
+        if context.artist_id in _HIDDEN_ARTISTS:
+            return ListenContext(ListenContextKind.OTHER)
+        return context
 
     async def fake_record(connection, user_id, listen, context):  # type: ignore[no-untyped-def]
         calls.append((user_id, listen.client_listen_id))
+        contexts.append(context)
         if listen.track_id == _UNKNOWN_TRACK:
             return ListenOutcome(
                 listen.client_listen_id, ListenStatus.REJECTED, RejectionReason.UNKNOWN_TRACK
             )
         return ListenOutcome(listen.client_listen_id, ListenStatus.RECORDED)
 
+    monkeypatch.setattr(module, "is_track_visible_to_user", fake_visible)
+    monkeypatch.setattr(module, "context_visible_to_user", fake_context)
     monkeypatch.setattr(module, "record_listen", fake_record)
     return calls
 
@@ -197,3 +218,33 @@ async def test_la_peticion_31_en_un_minuto_es_429_con_retry_after(
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) >= 1
     assert len(recorded) == 30
+
+
+async def test_pista_oculta_es_unknown_track_y_no_se_guarda(recorded: list[tuple]) -> None:
+    hidden_track = uuid.uuid4()
+    _HIDDEN_TRACKS.add(hidden_track)
+    try:
+        async with _client() as client:
+            response = await client.post(_PATH, json={"items": [_item(track_id=hidden_track)]})
+    finally:
+        _HIDDEN_TRACKS.discard(hidden_track)
+    assert response.json()["results"][0]["status"] == "rejected"
+    assert response.json()["results"][0]["reason"] == "unknown_track"
+    assert recorded == []
+
+
+async def test_contexto_de_artista_oculto_pasa_a_other(recorded: list[tuple]) -> None:
+    hidden_artist, visible_artist = uuid.uuid4(), uuid.uuid4()
+    _HIDDEN_ARTISTS.add(hidden_artist)
+    try:
+        hidden = {**_item(), "context": {"kind": "artist", "id": str(hidden_artist)}}
+        visible = {**_item(), "context": {"kind": "artist", "id": str(visible_artist)}}
+        async with _client() as client:
+            response = await client.post(_PATH, json={"items": [hidden, visible]})
+    finally:
+        _HIDDEN_ARTISTS.discard(hidden_artist)
+    assert [r["status"] for r in response.json()["results"]] == ["recorded", "recorded"]
+    assert [(c.kind, c.artist_id) for c in contexts] == [
+        (ListenContextKind.OTHER, None),
+        (ListenContextKind.ARTIST, visible_artist),
+    ]
