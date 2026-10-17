@@ -3648,3 +3648,73 @@ Spotify. En móvil, desde el editor.
 ### D-184 · El orden de vista de una playlist se recuerda entre sesiones (2026-10-17, decidida)
 
 **Decisión del owner** (Q2), como Spotify: la elección se guarda en el dispositivo.
+
+## M10 — Likes, álbumes guardados y follows (2026-10-18)
+
+Preparadas con `docs/discovery/m10-saves-discovery.md` y
+`docs/discovery/library-saves-research.md` (Spotify, fuentes marcadas).
+
+### D-185 · Corazón, como el prototipo; «Add to playlist» sigue aparte (2026-10-18, decidida)
+
+**Decisión del owner** (bloque 1). Spotify fundió en 2023 el corazón y «Add to
+playlist» en un botón «+» [oficial]; Melora se queda con el corazón del
+prototipo: da o quita like, y «Add to playlist» sigue en el menú como en M9.
+**Desviación consciente de Spotify**, a favor del diseño.
+
+### D-186 · Se puede dar like a una canción del catálogo sin audio (2026-10-18, decidida)
+
+**Decisión del owner** (Q1), como D-38 y D-177: `like` en todas las
+disponibilidades de una pista del catálogo; Liked Songs la muestra con su estado y
+tocarla ofrece la descarga. Enmienda ADR-0011 L462 (sólo `available`).
+
+### D-187 · Liked Songs: lo último arriba, vistas locales, Play y Shuffle (2026-10-18, decidida)
+
+**Decisión del owner** (Q3), como Spotify: orden por fecha de like descendente, sin
+reordenar a mano [oficial por `timestamped_ids`; foros]; vistas locales (título,
+artista, álbum, fecha) recordadas en el dispositivo como D-184; Play y Shuffle como
+en las playlists (desviación del prototipo, que no los tiene).
+
+### D-188 · Sin like en resultados externos: primero Download (2026-10-18, decidida)
+
+**Decisión del owner** (Q4), igual que D-178 para playlists.
+
+### D-189 · «Catalogue» se retira en M10 (2026-10-18, decidida; cierra D-165)
+
+**Decisión del owner** (Q5), contra la recomendación de mantenerlo hasta M23: se
+retira en las dos shells; se explora por búsqueda y por las páginas de artista y
+álbum. Riesgo anotado: un usuario nuevo sin saber qué buscar no tiene catálogo
+navegable hasta el Home real.
+
+### D-190 · Home: accesos de escritorio con Liked y guardados; móvil sin cambios (2026-10-18, decidida)
+
+**Decisión del owner** (Q10): el acceso «Liked songs» y los álbumes guardados de los
+atajos de escritorio pasan a datos reales (desviación del prototipo que ya estaba;
+Spotify los pone arriba en Home); el Home móvil no gana secciones en M10.
+
+### D-191 · «Recently added» del hub móvil: álbumes, artistas y playlists (2026-10-18, decidida)
+
+**Decisión del owner** (Q9), como «Recently added» de Spotify: lo último guardado,
+seguido o creado, por fecha; sin canciones sueltas.
+
+### D-192 · Like en móvil desde el reproductor, el mini y el menú ⋯ (2026-10-18, decidida)
+
+**Decisión del owner** (Q12), fiel al prototipo: la fila móvil sólo muestra el punto
+de «en Liked»; el corazón del reproductor y del mini-reproductor escribe en el
+servidor y muestra el aviso; «Like» en el menú de la fila.
+
+### D-193 · Se sigue a artistas del catálogo, con o sin audio (2026-10-18, decidida)
+
+**Decisión del owner** (Q7): cualquier artista con página en el servidor; tarjeta con
+nombre y «N albums», sin oyentes mensuales (D-99). Un artista sólo de YouTube Music
+no se sigue (como D-178).
+
+### D-194 · Seguir o guardar no hace nada más en M10 (2026-10-18, decidida)
+
+**Decisión del owner** (Q14 y efectos), como Spotify [oficial]: guardar un álbum no
+da like a sus canciones, ni un like guarda el álbum (D-18); seguir no cambia Home.
+Las novedades de artistas seguidos llegan con las recomendaciones (M23).
+
+### D-195 · Likes, guardados y seguidos se sincronizan al abrir (2026-10-18, decidida)
+
+**Decisión del owner** (Q11), como D-182: el cambio es optimista y vuelve atrás con
+aviso si falla; cada pantalla se relee al abrirse. Tiempo real en M19.
