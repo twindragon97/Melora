@@ -1035,6 +1035,15 @@ bloquean y se dejan para el final:
 17. **Volver a pulsar una pista ya materializada** cuyo canal quedó sin referencia
     (colaboración rechazada por la salvaguarda) gasta una llamada al proveedor
     cada vez; acotado por el limitador del clic.
+18. **Huecos de AT-10**: no detecta comparaciones con la columna envuelta en una
+    función (`lower(name_normalized) = :n`), `BETWEEN`, `~`, `IS NOT DISTINCT FROM`,
+    `similarity(...)` ni f-strings. Nadie las escribe hoy.
+19. **Un 5xx ligado a un solo canal** se reintenta cada 60 s sin fin (UNAVAILABLE
+    no cuenta intentos, decisión deliberada). Tope de aplazamientos por fila si
+    aparece en los registros.
+20. **Si MusicBrainz rechazara todo con 401/403** (p. ej., bloqueando nuestro
+    User-Agent), cuentan como UNUSABLE y la cola entera acabaría en la caché
+    negativa de 30 días. Tratar 401/403/407 como UNAVAILABLE.
 
 ## Dudosos, que el owner decida si son mejoras
 

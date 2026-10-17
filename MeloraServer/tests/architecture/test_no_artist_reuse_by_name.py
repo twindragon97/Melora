@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 import re
 
+import pytest
+
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 _ALTA_MODULES = (
@@ -59,6 +61,22 @@ def test_find_reusable_artist_ya_no_existe() -> None:
         if "find_reusable_artist" in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ('X = "SELECT a.id FROM artist a JOIN t ON a.name_normalized = :n"', True),
+        ('X = "SELECT id FROM artist WHERE name_normalized IN (:a, :b)"', True),
+        ('X = "SELECT id FROM artist WHERE :n = artist.name_normalized"', True),
+        ('X = "SELECT id FROM artist WHERE " + "name_normalized = :n"', True),
+        ('X = "SELECT a.name_normalized FROM artist a WHERE a.id = :id"', False),
+    ],
+)
+def test_la_regla_detecta_comparaciones_y_deja_leer_la_columna(source: str, flagged: bool) -> None:
+    # Sin esto, una regex rota dejaría la prueba de arriba en verde sin mirar nada.
+    found = [sql for sql in _string_constants(source) if _filters_by_normalized_name(sql)]
+    assert bool(found) is flagged
 
 
 def test_el_camino_de_alta_no_consulta_artist_por_nombre_normalizado() -> None:
