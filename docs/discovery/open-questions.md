@@ -3769,8 +3769,28 @@ usuario encima. Las 13 reales (`m12-real-tracks`) y las descargadas se quedan.
 está en la cabecera de la página del artista o del álbum de YouTube Music; la fila
 de Search no cambia.
 
-### D-204 · Mismo artista en catálogo y en YouTube Music: identificarlo (2026-10-17, en investigación)
+### D-204 · Mismo artista en catálogo y en YouTube Music: identificarlo (2026-10-17, decidida)
 
 **Respuesta del owner** a P1: no aceptar el duplicado ni unir sólo por nombre;
 investigar una identidad fiable (nombre, género, año de formación…) que diga si
 son el mismo artista. Investigación en `docs/discovery/artist-identity-research.md`.
+
+**Resuelta tras investigar y medir** (`docs/discovery/artist-identity-research.md`
+§1.3b): identidad por **id exacto de YouTube Music** (`artists[].id`, igual al
+`browseId` que se sigue, 8/8 medido) **y MusicBrainz ya en M10** como segunda
+capa (MBID). Nunca se une por parecido: si nada lo confirma, se ven los dos.
+
+### D-205 · Un artista seguido de las dos formas: una tarjeta que abre la página viva (2026-10-17, decidida)
+
+**Decisión del owner**: si el artista del catálogo y el de YouTube Music son el
+mismo (D-204), Library → Artists muestra **una** tarjeta y abre la página viva de
+YouTube Music, para ver sus discos nuevos.
+
+### D-206 · Nunca unir artistas sólo por el nombre (2026-10-17, decidida)
+
+**Decisión del owner**, que cambia `find_reusable_artist` (hoy une por nombre
+normalizado): si la canción trae el id del artista, se usa el id. Sin id (p. ej.
+importación de Spotify, que sólo da nombres) se usan el nombre **junto con** año
+de formación, género y demás datos verificables (MusicBrainz); **nunca el nombre
+solo**, porque hay grupos distintos con el mismo nombre. Si no se puede
+confirmar, artista nuevo.
