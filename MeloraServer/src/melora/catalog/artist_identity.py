@@ -17,6 +17,7 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.catalog.normalization import normalize_name
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,12 @@ _SELECT_REF_SQL = text(
     "SELECT artist_id FROM artist_provider_ref "
     "WHERE provider = :provider AND external_id = :external_id"
 )
-_SELECT_PRIMARY_ARTIST_SQL = text("SELECT primary_artist_id FROM track WHERE id = :track_id")
+# Lee el nombre del artista de una pista por id; no busca artistas por nombre (D-206).
+_SELECT_PRIMARY_ARTIST_SQL = text(
+    "SELECT track.primary_artist_id AS artist_id, artist.name_normalized "
+    "FROM track JOIN artist ON artist.id = track.primary_artist_id "
+    "WHERE track.id = :track_id"
+)
 _SELECT_ARTIST_REF_SQL = text(
     "SELECT 1 FROM artist_provider_ref WHERE artist_id = :artist_id AND provider = :provider "
     "LIMIT 1"
@@ -114,7 +120,7 @@ class RefOutcome(enum.Enum):
 
 
 async def record_youtube_music_ref_if_absent(
-    connection: AsyncConnection, *, track_id: uuid.UUID, channel_id: str
+    connection: AsyncConnection, *, track_id: uuid.UUID, channel_id: str, credited_name: str
 ) -> bool:
     """Apunta el canal al artista principal de la pista, si éste no tiene ya uno (§7.12).
 
@@ -123,11 +129,21 @@ async def record_youtube_music_ref_if_absent(
     canal es de otro artista (no hay fusión de artistas hasta M24; se cuenta en
     el log sin ids). Corre en la transacción del llamador y encola la consulta
     de MusicBrainz sólo si insertó.
+
+    Salvaguarda tras decidir la coincidencia (no es identidad por nombre, D-206):
+    el crédito del canal debe normalizar igual que el nombre del artista
+    principal. Un artista anterior a S23 puede llevar un nombre unido
+    («A & B») y asignarle el canal de A sería permanente.
     """
-    artist_id = await connection.scalar(_SELECT_PRIMARY_ARTIST_SQL, {"track_id": track_id})
-    if artist_id is None:
+    row = (
+        await connection.execute(_SELECT_PRIMARY_ARTIST_SQL, {"track_id": track_id})
+    ).one_or_none()
+    if row is None:
         return False
-    outcome = await record_ref_for_artist(connection, artist_id=artist_id, channel_id=channel_id)
+    if normalize_name(credited_name) != row.name_normalized:
+        logger.info("artist_identity: el crédito del canal no coincide con el artista, no se escribe")
+        return False
+    outcome = await record_ref_for_artist(connection, artist_id=row.artist_id, channel_id=channel_id)
     return outcome is RefOutcome.INSERTED
 
 
@@ -210,7 +226,11 @@ _CHANNELS_OF_ARTIST_SQL = text(
     "SELECT lookup.channel_id FROM artist_provider_ref mb "
     "JOIN musicbrainz_lookup lookup "
     "  ON CAST(lookup.mbid AS text) = mb.external_id AND lookup.status = 'resolved' "
-    "WHERE mb.artist_id = :artist_id AND mb.provider = 'musicbrainz'"
+    "WHERE mb.artist_id = :artist_id AND mb.provider = 'musicbrainz' "
+    # `resolve_catalog_artists` prefiere la referencia de YTM: un canal con
+    # referencia propia no es de este artista aunque su MBID lo sea.
+    "AND NOT EXISTS (SELECT 1 FROM artist_provider_ref own "
+    "  WHERE own.provider = 'youtube_music' AND own.external_id = lookup.channel_id)"
 )
 
 

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.catalog.artist_backfill import BackfillSummary, backfill_provider_ids
+from melora.catalog.artist_identity import channels_of_artist, resolve_catalog_artists
 from melora.catalog.search_result_materialization import materialize_search_result
 from melora.data.migrate import apply_migrations
 from melora.interfaces.http.app import create_app
@@ -399,6 +400,34 @@ async def test_s28_canal_de_otro_artista_no_se_escribe_pero_la_coincidencia_se_r
     assert await _recordings(test_db_env, track_id) == [("ccccccccccc", "matched_auto")]
     assert await _refs(test_db_env) == [(other_artist, _channel("c"))]
     assert await _lookups(test_db_env) == []
+
+
+async def test_canal_con_ref_propia_a_a_y_mbid_de_b_es_de_a_y_no_de_b(
+    test_db_env: Settings, app_engine: AsyncEngine
+) -> None:
+    artist_a = await _seed_artist(test_db_env, channel=_channel("a"))
+    artist_b = await _seed_artist(test_db_env)
+    mbid = uuid.uuid4()
+    await _owner_run(
+        test_db_env,
+        "INSERT INTO artist_provider_ref (artist_id, provider, external_id, confidence) "
+        "VALUES (:b, 'musicbrainz', :m, 'provider_declared')",
+        {"b": artist_b, "m": str(mbid)},
+    )
+    await _owner_run(
+        test_db_env,
+        "INSERT INTO musicbrainz_lookup (channel_id, status, mbid) VALUES (:c, 'resolved', :m)",
+        {"c": _channel("a"), "m": mbid},
+    )
+
+    async with app_engine.connect() as connection:
+        resolved = await resolve_catalog_artists(connection, [_channel("a")])
+        channels_of_a = await channels_of_artist(connection, artist_a)
+        channels_of_b = await channels_of_artist(connection, artist_b)
+
+    assert resolved == {_channel("a"): artist_a}
+    assert channels_of_a == [_channel("a")]
+    assert channels_of_b == []
 
 
 # --- 3. Clic: el canal conocido reutiliza el artista --------------------------

@@ -211,6 +211,7 @@ async def test_proveedor_caido_o_nombre_roto_es_503_y_no_escribe(
         response = await client.put(_PATH, params={"browse_id": _BROWSE_ID})
     assert response.status_code == 503
     assert response.json()["code"] == "provider_unavailable"
+    assert response.json()["detail"] == "No se pudo leer el artista en el proveedor."
     assert store.followed == {}
 
 

@@ -79,33 +79,52 @@ def test_no_escribe_con_una_confianza_desconocida() -> None:
     assert _gate(_chosen(), confidence="provider_declared") is None
 
 
+class _Rows:
+    def __init__(self, row: Any) -> None:
+        self._row = row
+
+    def one_or_none(self) -> Any:
+        return self._row
+
+
 class _FakeConnection:
-    def __init__(self, scalars: list[Any]) -> None:
+    """`scalars` sirve las lecturas sueltas; `primary` es la fila (artista, nombre) de la pista."""
+
+    def __init__(self, scalars: list[Any], primary: Any = "default") -> None:
         self._scalars = list(scalars)
+        self._primary = (
+            SimpleNamespace(artist_id=_ARTIST, name_normalized="queen")
+            if primary == "default"
+            else primary
+        )
         self.executed: list[tuple[str, dict[str, Any]]] = []
 
     async def scalar(self, statement: Any, params: dict[str, Any]) -> Any:
         self.executed.append((str(statement), params))
         return self._scalars.pop(0)
 
-    async def execute(self, statement: Any, params: dict[str, Any]) -> None:
+    async def execute(self, statement: Any, params: dict[str, Any]) -> _Rows | None:
         self.executed.append((str(statement), params))
+        if str(statement).lstrip().startswith("SELECT track.primary_artist_id"):
+            return _Rows(self._primary)
+        return None
 
     def writes(self) -> list[str]:
         return [s for s, _ in self.executed if s.lstrip().startswith("INSERT")]
 
 
-async def _record(connection: _FakeConnection) -> bool:
+async def _record(connection: _FakeConnection, credited_name: str = "Queen") -> bool:
     return await record_youtube_music_ref_if_absent(
         connection,  # type: ignore[arg-type]
         track_id=_TRACK,
         channel_id=_CHANNEL,
+        credited_name=credited_name,
     )
 
 
 async def test_inserta_la_referencia_y_encola_la_consulta() -> None:
     # artista de la pista, sin referencia, canal libre, inserción efectiva.
-    connection = _FakeConnection([_ARTIST, None, None, _ARTIST])
+    connection = _FakeConnection([None, None, _ARTIST])
 
     assert await _record(connection) is True
 
@@ -123,7 +142,7 @@ async def test_inserta_la_referencia_y_encola_la_consulta() -> None:
 
 
 async def test_no_escribe_si_el_artista_ya_tiene_referencia() -> None:
-    connection = _FakeConnection([_ARTIST, 1])
+    connection = _FakeConnection([1])
 
     assert await _record(connection) is False
     assert connection.writes() == []
@@ -132,7 +151,7 @@ async def test_no_escribe_si_el_artista_ya_tiene_referencia() -> None:
 async def test_no_escribe_si_el_canal_es_de_otro_artista(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    connection = _FakeConnection([_ARTIST, None, uuid.uuid4()])
+    connection = _FakeConnection([None, uuid.uuid4()])
 
     with caplog.at_level("INFO"):
         assert await _record(connection) is False
@@ -143,14 +162,36 @@ async def test_no_escribe_si_el_canal_es_de_otro_artista(
 
 
 async def test_no_escribe_si_la_pista_no_existe() -> None:
-    connection = _FakeConnection([None])
+    connection = _FakeConnection([], primary=None)
 
     assert await _record(connection) is False
     assert connection.writes() == []
 
 
 async def test_no_encola_si_otra_peticion_gano_la_insercion() -> None:
-    connection = _FakeConnection([_ARTIST, None, None, None])
+    connection = _FakeConnection([None, None, None])
 
     assert await _record(connection) is False
     assert len(connection.writes()) == 1
+
+
+async def test_el_credito_con_el_mismo_nombre_normalizado_escribe() -> None:
+    connection = _FakeConnection([None, None, _ARTIST])
+
+    assert await _record(connection, "  QUEEN ") is True
+
+
+async def test_artista_con_nombre_unido_no_recibe_el_canal_de_uno_de_los_dos(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    connection = _FakeConnection(
+        [], primary=SimpleNamespace(artist_id=_ARTIST, name_normalized="lady gaga & bradley cooper")
+    )
+
+    with caplog.at_level("INFO"):
+        assert await _record(connection, "Lady Gaga") is False
+
+    assert connection.writes() == []
+    assert len(connection.executed) == 1  # sólo la lectura de la pista
+    assert _CHANNEL not in caplog.text
+    assert str(_ARTIST) not in caplog.text

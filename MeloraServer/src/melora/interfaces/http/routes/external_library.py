@@ -86,6 +86,8 @@ MAX_EXTERNAL_ARTIST_NAME_LENGTH = 500
 MAX_EXTERNAL_ALBUM_TEXT_LENGTH = 500
 #: `fetch_artist` no devuelve el tiempo de espera del cupo del proveedor.
 PROVIDER_RETRY_AFTER_S = 60
+_ARTIST_UNAVAILABLE_DETAIL = "No se pudo leer el artista en el proveedor."
+_ALBUM_UNAVAILABLE_DETAIL = "No se pudo leer el álbum en el proveedor."
 
 BrowseIdQuery = Annotated[str, Query(alias="browse_id")]
 
@@ -159,12 +161,12 @@ def _invalid_browse_id_response(request_id: str | None) -> JSONResponse:
     return _invalid_response(request_id, "El identificador del artista no tiene un formato válido.")
 
 
-def _provider_unavailable_response(request_id: str | None) -> JSONResponse:
+def _provider_unavailable_response(request_id: str | None, detail: str) -> JSONResponse:
     return problem_response(
         status_code=503,
         title="Proveedor no disponible",
         code="provider_unavailable",
-        detail="No se pudo leer el artista en el proveedor.",
+        detail=detail,
         request_id=request_id,
     )
 
@@ -267,7 +269,7 @@ def build_external_library_router(
             name = fetched.artist.name.strip() if fetched.artist is not None else ""
             # Un nombre vacío o fuera de la cota del `CHECK` es una respuesta rota.
             if not 1 <= len(name) <= MAX_EXTERNAL_ARTIST_NAME_LENGTH:
-                return _provider_unavailable_response(request_id)
+                return _provider_unavailable_response(request_id, _ARTIST_UNAVAILABLE_DETAIL)
             try:
                 async with engine.begin() as connection:
                     followed_at = await put_external_follow(
@@ -314,7 +316,7 @@ def build_external_library_router(
     ) -> JSONResponse | None:
         if not is_valid_browse_id:
             return _invalid_response(
-                request_id, "El identificador del album no tiene un formato valido."
+                request_id, "El identificador del álbum no tiene un formato válido."
             )
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
         if allowed:
@@ -322,7 +324,7 @@ def build_external_library_router(
         return _throttled_response(
             request_id,
             "rate_limited",
-            "Demasiados cambios en tu biblioteca. Intentalo de nuevo en un momento.",
+            "Demasiados cambios en tu biblioteca. Inténtalo de nuevo en un momento.",
             retry_after_s,
         )
 
@@ -342,7 +344,7 @@ def build_external_library_router(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
         except InvalidCursorError:
-            return _invalid_response(request_id, "El cursor de paginacion no es valido.")
+            return _invalid_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
@@ -380,14 +382,14 @@ def build_external_library_router(
                 return _throttled_response(
                     request_id,
                     "external.rate_limited",
-                    "El proveedor esta limitado. Intentalo de nuevo en un momento.",
+                    "El proveedor está limitado. Inténtalo de nuevo en un momento.",
                     PROVIDER_RETRY_AFTER_S,
                 )
             album = fetched.album
             title = album.title.strip() if album is not None else ""
             # Un titulo vacio o fuera de la cota del `CHECK` es una respuesta rota.
             if album is None or not 1 <= len(title) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH:
-                return _provider_unavailable_response(request_id)
+                return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
             try:
                 async with engine.begin() as connection:
                     saved_at = await put_external_save(

@@ -533,7 +533,10 @@ class ResolutionService:
         channel_id = channel_to_record(chosen, asserted=asserted, confidence=_AUTO_CONFIDENCE)
         if channel_id is not None:
             await record_youtube_music_ref_if_absent(
-                connection, track_id=track_id, channel_id=channel_id
+                connection,
+                track_id=track_id,
+                channel_id=channel_id,
+                credited_name=chosen.candidate.artists[0].name,
             )
         await connection.execute(
             _UPDATE_STATE_SQL,
