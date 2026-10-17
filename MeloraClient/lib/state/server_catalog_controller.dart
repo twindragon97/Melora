@@ -242,6 +242,8 @@ class ServerCatalogState {
     required this.albumDetailStatus,
     this.albumDetailAlbum,
     this.albumDetailTrackList,
+    this.albumDetailCanSave = false,
+    this.albumDetailIsSaved = false,
     required this.albumDetailError,
   });
 
@@ -259,6 +261,8 @@ class ServerCatalogState {
       albumDetailStatus = CatalogDetailStatus.idle,
       albumDetailAlbum = null,
       albumDetailTrackList = null,
+      albumDetailCanSave = false,
+      albumDetailIsSaved = false,
       albumDetailError = null;
 
   final CatalogListStatus artistListStatus;
@@ -285,6 +289,11 @@ class ServerCatalogState {
   final CatalogDetailStatus albumDetailStatus;
   final Album? albumDetailAlbum;
   final TrackList? albumDetailTrackList;
+
+  /// El servidor anunció `save_album` en la página (M10 C8) y lo que decía
+  /// `user_state.is_saved`. La verdad en pantalla es `override ?? isSaved`.
+  final bool albumDetailCanSave;
+  final bool albumDetailIsSaved;
   final CatalogErrorCode? albumDetailError;
 
   ServerCatalogState copyWith({
@@ -304,6 +313,8 @@ class ServerCatalogState {
     CatalogDetailStatus? albumDetailStatus,
     Album? albumDetailAlbum,
     TrackList? albumDetailTrackList,
+    bool? albumDetailCanSave,
+    bool? albumDetailIsSaved,
     CatalogErrorCode? albumDetailError,
     bool clearAlbumDetailError = false,
   }) {
@@ -327,6 +338,8 @@ class ServerCatalogState {
       albumDetailStatus: albumDetailStatus ?? this.albumDetailStatus,
       albumDetailAlbum: albumDetailAlbum ?? this.albumDetailAlbum,
       albumDetailTrackList: albumDetailTrackList ?? this.albumDetailTrackList,
+      albumDetailCanSave: albumDetailCanSave ?? this.albumDetailCanSave,
+      albumDetailIsSaved: albumDetailIsSaved ?? this.albumDetailIsSaved,
       albumDetailError: clearAlbumDetailError
           ? null
           : (albumDetailError ?? this.albumDetailError),
@@ -352,6 +365,8 @@ class ServerCatalogState {
         other.albumDetailStatus == albumDetailStatus &&
         other.albumDetailAlbum == albumDetailAlbum &&
         other.albumDetailTrackList == albumDetailTrackList &&
+        other.albumDetailCanSave == albumDetailCanSave &&
+        other.albumDetailIsSaved == albumDetailIsSaved &&
         other.albumDetailError == albumDetailError;
   }
 
@@ -370,6 +385,8 @@ class ServerCatalogState {
     albumDetailStatus,
     albumDetailAlbum,
     albumDetailTrackList,
+    albumDetailCanSave,
+    albumDetailIsSaved,
     albumDetailError,
   );
 
@@ -862,6 +879,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           albumDetailStatus: CatalogDetailStatus.loaded,
           albumDetailAlbum: _albumFromDetail(response),
           albumDetailTrackList: trackList,
+          albumDetailCanSave: response.canSaveAlbum,
+          albumDetailIsSaved: response.isSaved,
           clearAlbumDetailError: true,
         );
         _scheduleNextAlbumPollIfNeeded(albumId, trackList);

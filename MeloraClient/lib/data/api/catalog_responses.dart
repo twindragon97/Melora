@@ -607,6 +607,8 @@ class AlbumDetailResponse {
     required this.items,
     required this.trackList,
     required this.downloadSummary,
+    this.canSaveAlbum = false,
+    this.isSaved = false,
   });
 
   factory AlbumDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -615,6 +617,13 @@ class AlbumDetailResponse {
       'items',
       'AlbumDetailResponse',
     );
+    // M10 §2.2.5: aditivos y opcionales. Un servidor que aún no los emite (o
+    // un cuerpo con otra forma) deja el botón oculto, no rompe la página.
+    final Object? rawActions = json['available_actions'];
+    final Object? rawUserState = json['user_state'];
+    final Object? rawIsSaved = rawUserState is Map<String, dynamic>
+        ? rawUserState['is_saved']
+        : null;
     return AlbumDetailResponse(
       id: _requireString(json, 'id', 'AlbumDetailResponse'),
       title: _requireString(json, 'title', 'AlbumDetailResponse'),
@@ -646,12 +655,22 @@ class AlbumDetailResponse {
       downloadSummary: DownloadSummaryResponse.fromJson(
         _requireMap(json, 'download_summary', 'AlbumDetailResponse'),
       ),
+      canSaveAlbum:
+          rawActions is List<dynamic> && rawActions.contains('save_album'),
+      isSaved: rawIsSaved is bool && rawIsSaved,
     );
   }
 
   final String id;
   final String title;
   final String primaryArtistId;
+
+  /// El servidor anuncia `save_album`: el solicitante puede guardar y quitar
+  /// el álbum. Sin la acción, el botón no se pinta.
+  final bool canSaveAlbum;
+
+  /// `user_state.is_saved`: lo que el servidor sabía al servir la página.
+  final bool isSaved;
 
   /// Nombre del artista principal, servido en el cuerpo del álbum.
   ///

@@ -153,6 +153,40 @@ void main() {
     });
   });
 
+  group('AlbumDetailResponse.fromJson: save_album / user_state (M10 C8)', () {
+    test(
+      'sin los campos aditivos -> no se puede guardar y no está guardado',
+      () {
+        final AlbumDetailResponse response = AlbumDetailResponse.fromJson(
+          _fullAlbumDetailJson(),
+        );
+        expect(response.canSaveAlbum, isFalse);
+        expect(response.isSaved, isFalse);
+      },
+    );
+
+    test('con `save_album` y `is_saved: true` -> los dos verdaderos', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson()
+        ..['available_actions'] = <String>['save_album']
+        ..['user_state'] = <String, dynamic>{
+          'is_saved': true,
+          'saved_at': '2026-10-17T10:00:00Z',
+        };
+      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
+      expect(response.canSaveAlbum, isTrue);
+      expect(response.isSaved, isTrue);
+    });
+
+    test('acción desconocida o formas raras -> se ignoran sin lanzar', () {
+      final Map<String, dynamic> json = _fullAlbumDetailJson()
+        ..['available_actions'] = <String>['follow_artist']
+        ..['user_state'] = 'no soy un objeto';
+      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
+      expect(response.canSaveAlbum, isFalse);
+      expect(response.isSaved, isFalse);
+    });
+  });
+
   group('fallo claro en campos requeridos', () {
     test('falta un campo requerido en la raíz -> lanza', () {
       final Map<String, dynamic> json = _fullAlbumDetailJson()..remove('id');

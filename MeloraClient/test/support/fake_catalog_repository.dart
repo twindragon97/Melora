@@ -115,6 +115,8 @@ AlbumDetailResponse buildAlbumDetailResponse({
   Availability availability = Availability.notAvailable,
   String? assetId,
   int? measuredDurationMs,
+  bool canSaveAlbum = false,
+  bool isSaved = false,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -183,6 +185,8 @@ AlbumDetailResponse buildAlbumDetailResponse({
     // El contador que mueve `availability` sigue a la misma fila: una
     // prueba que pida `availability: Availability.queued` no debe acabar
     // con un resumen que diga "0 queued".
+    canSaveAlbum: canSaveAlbum,
+    isSaved: isSaved,
     downloadSummary: DownloadSummaryResponse(
       total: 1,
       available: availability == Availability.available ? 1 : 0,

@@ -380,6 +380,10 @@ abstract final class AppStrings {
   static const String albumShuffle = 'Shuffle';
   static const String albumDownloadAll = 'Download all';
   static const String albumSave = 'Save album';
+
+  /// M10 C8: etiqueta del botón del álbum del catálogo real (desviación,
+  /// `m10-saves.md` §6.2); "Saved" es [albumSavedState].
+  static const String albumSaveShort = 'Save';
   static const String albumSavedState = 'Saved';
   static const String albumNotFound = 'This album could not be found';
   static const String externalAlbumUnavailable =
@@ -520,8 +524,6 @@ abstract final class AppStrings {
   /// sobre un id real eso sería un id de verdad en un almacén de mentira.
   static const String catalogFollowDisabledHint =
       'Coming soon: follow artists from the real catalogue';
-  static const String catalogSaveAlbumDisabledHint =
-      'Coming soon: save albums from the real catalogue';
 
   /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
   /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este

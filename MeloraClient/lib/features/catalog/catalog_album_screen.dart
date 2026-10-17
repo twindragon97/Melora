@@ -3,6 +3,8 @@
 /// `ServerCatalogController` en vez del mock.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +13,7 @@ import '../../domain/album.dart';
 import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_meta.dart';
@@ -135,19 +138,38 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
       CatalogDetailStatus.loaded => _Loaded(
         album: state.albumDetailAlbum!,
         list: state.albumDetailTrackList!,
+        canSave: state.albumDetailCanSave,
+        rowSaysSaved: state.albumDetailIsSaved,
       ),
     };
   }
 }
 
-class _Loaded extends StatelessWidget {
-  const _Loaded({required this.album, required this.list});
+class _Loaded extends ConsumerWidget {
+  const _Loaded({
+    required this.album,
+    required this.list,
+    required this.canSave,
+    required this.rowSaysSaved,
+  });
 
   final Album album;
   final TrackList list;
 
+  /// El servidor anunció `save_album` (M10 §2.2.5): sin él no hay botón.
+  final bool canSave;
+
+  /// `user_state.is_saved` de la página; un override del controlador manda.
+  final bool rowSaysSaved;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isSaved = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) =>
+            saves.savedAlbumOverrides[album.id] ?? rowSaysSaved,
+      ),
+    );
     return DetailScaffold(
       list: list,
       kicker: albumKindKicker(album.kind),
@@ -160,12 +182,29 @@ class _Loaded extends StatelessWidget {
       playbackContext: PlaybackContext.album(album.id),
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[
-        const HeroSquareButton(
-          icon: Icons.library_add_outlined,
-          tooltip: AppStrings.albumSave,
-          onPressed: null,
-          disabledReason: AppStrings.catalogSaveAlbumDisabledHint,
-        ),
+        if (canSave)
+          HeroSquareButton(
+            icon: isSaved
+                ? Icons.library_add_check_rounded
+                : Icons.library_add_outlined,
+            // Dice el estado, no la acción: en escritorio es la etiqueta del
+            // botón y un botón resaltado que dijera "Remove" confundiría.
+            tooltip: isSaved
+                ? AppStrings.albumSavedState
+                : AppStrings.albumSaveShort,
+            active: isSaved,
+            // El controlador revierte y avisa si la escritura falla.
+            onPressed: () {
+              final LibrarySavesController saves = ref.read(
+                librarySavesControllerProvider.notifier,
+              );
+              unawaited(
+                isSaved
+                    ? saves.unsaveAlbum(album.id)
+                    : saves.saveAlbum(album.id),
+              );
+            },
+          ),
       ],
       emptyMessage: AppStrings.albumEmpty,
     );
