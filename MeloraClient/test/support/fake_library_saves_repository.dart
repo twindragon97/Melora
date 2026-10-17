@@ -177,10 +177,21 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   }) => throw UnimplementedError('followedExternalArtists');
 
   @override
-  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+  Future<LibrarySavesResult<DateTime>> saveExternalAlbum({
     required String baseUrl,
     required String browseId,
-  }) => throw UnimplementedError('importAndSaveExternalAlbum');
+  }) => throw UnimplementedError('saveExternalAlbum');
+
+  @override
+  Future<LibrarySavesResult<void>> unsaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
+  }) => throw UnimplementedError('unsaveExternalAlbum');
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
+  savedExternalAlbums({required String baseUrl, String? cursor, int? limit}) =>
+      throw UnimplementedError('savedExternalAlbums');
 
   @override
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({

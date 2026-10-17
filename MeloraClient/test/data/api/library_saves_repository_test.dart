@@ -661,35 +661,131 @@ void main() {
       );
     });
 
-    test('importAndSave: PUT /albums/external, browse_id y album_id', () async {
+    test('summary: saved_external_albums, 0 si no viene', () async {
+      final base = <String, dynamic>{
+        'liked_tracks': 1,
+        'playlists': 2,
+        'saved_albums': 3,
+        'followed_artists': 4,
+      };
+      final withField = await _repo(200, <String, dynamic>{
+        ...base,
+        'saved_external_albums': 6,
+      }).repository.summary(baseUrl: _base);
+      final without = await _repo(200, base).repository.summary(baseUrl: _base);
+
+      expect(
+        (withField as LibrarySavesSuccess<LibrarySummary>)
+            .value
+            .savedExternalAlbums,
+        6,
+      );
+      expect(
+        (without as LibrarySavesSuccess<LibrarySummary>)
+            .value
+            .savedExternalAlbums,
+        0,
+      );
+    });
+
+    test('saveExternalAlbum: PUT /external-albums con browse_id', () async {
       final r = _repo(200, <String, dynamic>{
-        'album_id': _id,
         'saved_at': '2026-10-02T10:00:00Z',
       });
 
-      final result = await r.repository.importAndSaveExternalAlbum(
+      final result = await r.repository.saveExternalAlbum(
         baseUrl: _base,
         browseId: _hostile,
       );
 
       expect(r.adapter.lastRequest!.method, 'PUT');
-      expect(r.adapter.lastRequest!.path, '$_root/albums/external');
+      expect(r.adapter.lastRequest!.path, '$_root/external-albums');
       expect(r.adapter.lastRequest!.queryParameters, <String, dynamic>{
         'browse_id': _hostile,
       });
-      final imported = (result as LibrarySavesSuccess<ImportedAlbum>).value;
-      expect(imported.albumId, _id);
-      expect(imported.savedAt, DateTime.utc(2026, 10, 2, 10));
+      expect(
+        (result as LibrarySavesSuccess<DateTime>).value,
+        DateTime.utc(2026, 10, 2, 10),
+      );
     });
 
-    test('importAndSave: sin album_id es invalidResponse', () async {
-      final result =
-          await _repo(200, <String, dynamic>{
+    test('unsaveExternalAlbum: DELETE con browse_id, 204 es exito', () async {
+      final r = _repo(204, null);
+
+      final result = await r.repository.unsaveExternalAlbum(
+        baseUrl: _base,
+        browseId: browseId,
+      );
+
+      expect(r.adapter.lastRequest!.method, 'DELETE');
+      expect(r.adapter.lastRequest!.path, '$_root/external-albums');
+      expect(r.adapter.lastRequest!.queryParameters, <String, dynamic>{
+        'browse_id': browseId,
+      });
+      expect(result, isA<LibrarySavesSuccess<void>>());
+    });
+
+    test('savedExternalAlbums: filas, artist_name nulo y cursor', () async {
+      final r = _repo(200, <String, dynamic>{
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
             'saved_at': '2026-10-02T10:00:00Z',
-          }).repository.importAndSaveExternalAlbum(
-            baseUrl: _base,
-            browseId: browseId,
-          );
+            'album': <String, dynamic>{
+              'provider': 'youtube_music',
+              'browse_id': 'MPREb_1',
+              'title': 'The Razors Edge',
+              'artist_name': 'AC/DC',
+            },
+          },
+          <String, dynamic>{
+            'saved_at': '2026-10-01T10:00:00Z',
+            'album': <String, dynamic>{
+              'provider': 'youtube_music',
+              'browse_id': 'MPREb_2',
+              'title': 'Sin artista',
+              'artist_name': null,
+            },
+          },
+        ],
+        'next_cursor': 'opaco/+=',
+      });
+
+      final result = await r.repository.savedExternalAlbums(
+        baseUrl: _base,
+        cursor: 'c0',
+        limit: 25,
+      );
+
+      expect(r.adapter.lastRequest!.method, 'GET');
+      expect(r.adapter.lastRequest!.path, '$_root/external-albums');
+      expect(r.adapter.lastRequest!.queryParameters, <String, dynamic>{
+        'cursor': 'c0',
+        'limit': 25,
+      });
+      final page =
+          (result as LibrarySavesSuccess<LibraryPage<ExternalSavedAlbumEntry>>)
+              .value;
+      expect(page.nextCursor, 'opaco/+=');
+      expect(page.items.first.savedAt, DateTime.utc(2026, 10, 2, 10));
+      expect(page.items.first.album.provider, 'youtube_music');
+      expect(page.items.first.album.browseId, 'MPREb_1');
+      expect(page.items.first.album.title, 'The Razors Edge');
+      expect(page.items.first.album.artistName, 'AC/DC');
+      expect(page.items.last.album.artistName, isNull);
+    });
+
+    test('savedExternalAlbums: fila sin titulo es invalidResponse', () async {
+      final result = await _repo(200, <String, dynamic>{
+        'items': <dynamic>[
+          <String, dynamic>{
+            'saved_at': '2026-10-02T10:00:00Z',
+            'album': <String, dynamic>{
+              'provider': 'youtube_music',
+              'browse_id': 'MPREb_1',
+            },
+          },
+        ],
+      }).repository.savedExternalAlbums(baseUrl: _base);
 
       expect(
         (result as LibrarySavesFailure<Object?>).code,
@@ -697,11 +793,11 @@ void main() {
       );
     });
 
-    test('errores tipados del seguimiento y de la importacion', () async {
-      Future<LibrarySavesErrorCode> importError(int status, String code) async {
-        final result = await _repo(status, <String, dynamic>{'code': code})
-            .repository
-            .importAndSaveExternalAlbum(baseUrl: _base, browseId: browseId);
+    test('errores tipados del seguimiento y del guardado', () async {
+      Future<LibrarySavesErrorCode> saveError(int status, String code) async {
+        final result = await _repo(status, <String, dynamic>{
+          'code': code,
+        }).repository.saveExternalAlbum(baseUrl: _base, browseId: browseId);
         return (result as LibrarySavesFailure<Object?>).code;
       }
 
@@ -730,22 +826,26 @@ void main() {
         await followError(429, 'rate_limited'),
         LibrarySavesErrorCode.rateLimited,
       );
+      expect(await saveError(404, 'x'), LibrarySavesErrorCode.notFound);
       expect(
-        await importError(429, 'catalog.album_import_daily_cap'),
-        LibrarySavesErrorCode.importCapReached,
+        await saveError(429, 'external.rate_limited'),
+        LibrarySavesErrorCode.providerRateLimited,
       );
       expect(
-        await importError(422, 'library.album_not_importable'),
-        LibrarySavesErrorCode.notImportable,
+        await saveError(503, 'provider_unavailable'),
+        LibrarySavesErrorCode.providerUnavailable,
       );
-      // 422 de validacion (browse_id mal formado): no es "no importable".
       expect(
-        await importError(422, 'validation'),
+        await saveError(403, 'forbidden'),
+        LibrarySavesErrorCode.forbidden,
+      );
+      expect(
+        await saveError(422, 'validation'),
         LibrarySavesErrorCode.validation,
       );
       // 503 de la base de datos, no del proveedor.
       expect(
-        await importError(503, 'unavailable'),
+        await saveError(503, 'unavailable'),
         LibrarySavesErrorCode.unexpected,
       );
     });
@@ -762,7 +862,7 @@ void main() {
 
       final offline = await DioLibrarySavesRepository(
         Dio()..httpClientAdapter = _ThrowingAdapter(),
-      ).importAndSaveExternalAlbum(baseUrl: _base, browseId: browseId);
+      ).saveExternalAlbum(baseUrl: _base, browseId: browseId);
       expect(
         (offline as LibrarySavesFailure<Object?>).code,
         LibrarySavesErrorCode.network,

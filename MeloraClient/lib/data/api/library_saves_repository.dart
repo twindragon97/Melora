@@ -25,6 +25,7 @@ class LibrarySummary {
     required this.savedAlbums,
     required this.followedArtists,
     this.followedExternalArtists = 0,
+    this.savedExternalAlbums = 0,
   });
 
   factory LibrarySummary.fromJson(Map<String, dynamic> json) {
@@ -36,6 +37,7 @@ class LibrarySummary {
       // Un servidor anterior a M10 no lo manda: 0, no una respuesta inválida.
       followedExternalArtists:
           _optionalInt(json, 'followed_external_artists') ?? 0,
+      savedExternalAlbums: _optionalInt(json, 'saved_external_albums') ?? 0,
     );
   }
 
@@ -48,6 +50,9 @@ class LibrarySummary {
   /// catálogo (`m10-external-library.md` §7.3b): se suma a [followedArtists]
   /// sin doble cuenta.
   final int followedExternalArtists;
+
+  /// Álbumes externos guardados (§7.13); el cliente los suma a [savedAlbums].
+  final int savedExternalAlbums;
 }
 
 /// Un artista externo seguido (§7.3). [catalogArtistId] es la identidad
@@ -76,12 +81,27 @@ class ExternalFollowedArtistEntry {
   final ExternalFollowedArtist artist;
 }
 
-/// Respuesta de importar y guardar un álbum externo (§7.4).
-class ImportedAlbum {
-  const ImportedAlbum({required this.albumId, required this.savedAt});
+/// Un álbum externo guardado (§7.13): atajo privado, sin catálogo detrás.
+/// [artistName] es `null` si el proveedor no lo dio.
+class ExternalSavedAlbum {
+  const ExternalSavedAlbum({
+    required this.provider,
+    required this.browseId,
+    required this.title,
+    required this.artistName,
+  });
 
-  final String albumId;
+  final String provider;
+  final String browseId;
+  final String title;
+  final String? artistName;
+}
+
+class ExternalSavedAlbumEntry {
+  const ExternalSavedAlbumEntry({required this.savedAt, required this.album});
+
   final DateTime savedAt;
+  final ExternalSavedAlbum album;
 }
 
 /// Una pista de Liked: `added_at` es la fecha del like y `row` la fila común,
@@ -225,21 +245,13 @@ enum LibrarySavesErrorCode {
   /// 503 `provider_unavailable`: el proveedor no contesta o no tiene la
   /// entidad. Nada se escribió.
   providerUnavailable,
-
-  /// 429 `catalog.album_import_daily_cap`: tope diario de importaciones.
-  importCapReached,
-
-  /// 422 `library.album_not_importable`: el álbum no tiene pistas importables.
-  notImportable,
 }
 
-/// Códigos estables del cuerpo de error (`{"code": …}`), §7.3 y §7.4.
+/// Códigos estables del cuerpo de error (`{"code": …}`), §7.3 y §7.13.
 const Map<String, LibrarySavesErrorCode> _errorCodeByWire =
     <String, LibrarySavesErrorCode>{
       'external.rate_limited': LibrarySavesErrorCode.providerRateLimited,
       'provider_unavailable': LibrarySavesErrorCode.providerUnavailable,
-      'catalog.album_import_daily_cap': LibrarySavesErrorCode.importCapReached,
-      'library.album_not_importable': LibrarySavesErrorCode.notImportable,
     };
 
 sealed class LibrarySavesResult<T> {
@@ -330,12 +342,21 @@ abstract class LibrarySavesRepository {
     int? limit,
   });
 
-  /// Importa el álbum externo al catálogo (si no estaba) y lo guarda. No es
-  /// una escritura barata: llama al proveedor.
-  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+  /// Idempotente. Guardar un álbum externo no toca el catálogo (§7.13); un
+  /// guardado nuevo puede fallar con `providerRateLimited`,
+  /// `providerUnavailable` o `notFound`.
+  Future<LibrarySavesResult<DateTime>> saveExternalAlbum({
     required String baseUrl,
     required String browseId,
   });
+
+  Future<LibrarySavesResult<void>> unsaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
+  });
+
+  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
+  savedExternalAlbums({required String baseUrl, String? cursor, int? limit});
 
   /// Para cada id de [trackIds] (1 a [maxContainsIds]), si el solicitante le
   /// dio like. Un id desconocido responde `false`.
@@ -519,19 +540,49 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
   }
 
   @override
-  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+  Future<LibrarySavesResult<DateTime>> saveExternalAlbum({
     required String baseUrl,
     required String browseId,
   }) {
-    return _read<ImportedAlbum>(
-      () => _dio.put<dynamic>(
-        '${_root(baseUrl)}/albums/external',
-        queryParameters: <String, dynamic>{'browse_id': browseId},
-      ),
-      (Map<String, dynamic> body) => ImportedAlbum(
-        albumId: _string(body, 'album_id'),
-        savedAt: _date(body, 'saved_at'),
-      ),
+    return _put(
+      '${_root(baseUrl)}/external-albums',
+      browseId,
+      'saved_at',
+      idParameter: 'browse_id',
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<void>> unsaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    return _delete(
+      '${_root(baseUrl)}/external-albums',
+      browseId,
+      idParameter: 'browse_id',
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
+  savedExternalAlbums({required String baseUrl, String? cursor, int? limit}) {
+    return _page<ExternalSavedAlbumEntry>(
+      '${_root(baseUrl)}/external-albums',
+      cursor,
+      limit,
+      (Map<String, dynamic> raw) {
+        final Map<String, dynamic> album = _map(raw['album'], 'album');
+        return ExternalSavedAlbumEntry(
+          savedAt: _date(raw, 'saved_at'),
+          album: ExternalSavedAlbum(
+            provider: _string(album, 'provider'),
+            browseId: _string(album, 'browse_id'),
+            title: _string(album, 'title'),
+            artistName: _optionalString(album, 'artist_name'),
+          ),
+        );
+      },
     );
   }
 
