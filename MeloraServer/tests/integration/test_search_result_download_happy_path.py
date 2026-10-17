@@ -34,7 +34,7 @@ _TITLE = "Cancion Externa"
 _ARTIST = "Grupo Externo"
 
 _TRUNCATE = (
-    "TRUNCATE playlist_item, playlist, listen, job_event, job_attempt, job_requester, acquisition_job, "
+    "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, listen, job_event, job_attempt, job_requester, acquisition_job, "
     "match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, "
     "track_artist, album_track, track, album, artist"

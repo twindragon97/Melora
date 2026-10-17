@@ -886,3 +886,156 @@ async def test_0026_indices_y_check_de_texto_de_playlist_y_downgrade(
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
     finally:
         await engine.dispose()
+
+
+_SAVE_TABLES_0027 = {
+    # tabla: (columna de la entidad, tabla de la entidad, columna de fecha, indice de listado, indice de entidad)
+    "track_like": ("track_id", "track", "liked_at", "ix_track_like_user_liked", "ix_track_like_track"),
+    "saved_album": ("album_id", "album", "saved_at", "ix_saved_album_user_saved", "ix_saved_album_album"),
+    "followed_artist": (
+        "artist_id",
+        "artist",
+        "followed_at",
+        "ix_followed_artist_user_followed",
+        "ix_followed_artist_artist",
+    ),
+}
+
+
+async def _foreign_key_actions(engine, table: str) -> dict[str, str]:
+    """Columna -> `confdeltype` (`c` CASCADE, `r` RESTRICT) de las FK de `table`."""
+    async with engine.begin() as connection:
+        rows = await connection.execute(
+            text(
+                "SELECT a.attname, c.confdeltype::text AS confdeltype FROM pg_constraint c "
+                "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+                "WHERE c.contype = 'f' AND c.conrelid = to_regclass(:t)"
+            ),
+            {"t": f"public.{table}"},
+        )
+        return {row.attname: row.confdeltype for row in rows}
+
+
+async def _seed_user_artist_track_album(connection, tag: str) -> tuple[uuid.UUID, ...]:
+    user_id, artist_id, album_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+            "created_at, updated_at) "
+            "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+        ),
+        {"id": user_id, "n": f"u0027{user_id.hex[:8]}"},
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+            "VALUES (:a, :n, :n, 1, now())"
+        ),
+        {"a": artist_id, "n": tag},
+    )
+    track_id = await _seed_track_with_recording(
+        connection, artist_id, title=tag, video_id=f"v0027{user_id.hex[:6]}"
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+            "release_date, release_type, edition, total_tracks, normalizer_version, created_at) "
+            "VALUES (:id, :n, :n, :a, NULL, 'album', 'standard', NULL, 1, now())"
+        ),
+        {"id": album_id, "a": artist_id, "n": tag},
+    )
+    return user_id, artist_id, track_id, album_id
+
+
+async def test_0027_tablas_de_guardados_pk_fk_indices_grant_sin_update_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0026_playlist_idx_and_checks")
+    for table in _SAVE_TABLES_0027:
+        assert not await _table_exists(test_db_env, table)
+    await apply_migrations()  # ejecuta el upgrade de 0027
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0027"
+            )
+        entity_ids = {"track_id": track_id, "album_id": album_id, "artist_id": artist_id}
+        try:
+            async with engine.begin() as connection:
+                indexes = {
+                    row.indexname: row.indexdef
+                    for row in await connection.execute(
+                        text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = ANY(:t)"),
+                        {"t": list(_SAVE_TABLES_0027)},
+                    )
+                }
+            for table, (entity_column, entity_table, date_column, list_index, entity_index) in (
+                _SAVE_TABLES_0027.items()
+            ):
+                # FK: usuario CASCADE, entidad RESTRICT.
+                assert await _foreign_key_actions(engine, table) == {"user_id": "c", entity_column: "r"}
+                # Indices: el keyset del listado y el de la entidad (lo necesita el RESTRICT).
+                assert f"(user_id, {date_column} DESC, {entity_column} DESC)" in indexes[list_index]
+                assert f"({entity_column})" in indexes[entity_index]
+                assert f"pk_{table}" in indexes
+
+                # La unicidad es la clave primaria; la fecha la pone el servidor.
+                insert = f"INSERT INTO {table} (user_id, {entity_column}) VALUES (:u, :e)"
+                params = {"u": user_id, "e": entity_ids[entity_column]}
+                async with engine.begin() as connection:
+                    await connection.execute(text(insert), params)
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(text(insert), params)
+                assert f"pk_{table}" in str(raised.value)
+                async with engine.begin() as connection:
+                    await connection.execute(text(insert + " ON CONFLICT DO NOTHING"), params)
+                    assert (
+                        await connection.scalar(
+                            text(f"SELECT {date_column} IS NOT NULL FROM {table}")
+                        )
+                        is True
+                    )
+
+                # La entidad no se puede borrar mientras alguien la guarde.
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(
+                            text(f"DELETE FROM {entity_table} WHERE id = :e"), {"e": params["e"]}
+                        )
+                assert "violates foreign key constraint" in str(raised.value)
+
+                # Privilegios de la aplicacion: SELECT, INSERT y DELETE; nada de UPDATE.
+                await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
+                await _assert_permission_denied(
+                    test_db_env,
+                    f"UPDATE {table} SET {date_column} = now() WHERE user_id = :u",
+                    {"u": user_id},
+                )
+                await _as_app(test_db_env, f"DELETE FROM {table} WHERE user_id = :u", {"u": user_id})
+                await _as_app(test_db_env, insert, params)
+
+            # Borrar al usuario arrastra sus guardados (D-24).
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                for table in _SAVE_TABLES_0027:
+                    assert await connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+
+            await downgrade_to("0026_playlist_idx_and_checks")
+            for table in _SAVE_TABLES_0027:
+                assert not await _table_exists(test_db_env, table)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()
