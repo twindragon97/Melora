@@ -26,6 +26,7 @@ _SESSION = AuthenticatedSession(
 _PATH = "/api/v1/me/library/tracks"
 _TRACK_ID = uuid.uuid4()
 _LIKED_AT = datetime(2026, 10, 16, 12, 0, 0, tzinfo=UTC)
+_LIKED_AT_TEXT = "2026-10-16T12:00:00.000000Z"
 
 
 class _Engine:
@@ -87,6 +88,7 @@ def _client(
         module.build_library_router(
             engine or _Engine(),  # type: ignore[arg-type]
             RefreshSessionRateLimiter(limit_per_minute=limit_per_minute),
+            _PermissionStore(permissions),  # type: ignore[arg-type]
         )
     )
     app.state.permission_store = _PermissionStore(permissions)
@@ -107,7 +109,7 @@ async def test_put_da_like_y_devuelve_la_fecha(likes: _Likes) -> None:
     async with _client(engine) as client:
         response = await client.put(_PATH, params={"id": str(_TRACK_ID)})
     assert response.status_code == 200
-    assert response.json() == {"liked_at": _LIKED_AT.isoformat()}
+    assert response.json() == {"liked_at": _LIKED_AT_TEXT}
     assert likes.liked == {(_USER_ID, _TRACK_ID): _LIKED_AT}
     assert engine.transactions == 1
 
@@ -118,7 +120,7 @@ async def test_put_repetido_devuelve_la_misma_fecha_original(likes: _Likes) -> N
         likes.clock = datetime(2027, 1, 1, tzinfo=UTC)
         second = await client.put(_PATH, params={"id": str(_TRACK_ID)})
     assert second.status_code == 200
-    assert second.json() == first.json() == {"liked_at": _LIKED_AT.isoformat()}
+    assert second.json() == first.json() == {"liked_at": _LIKED_AT_TEXT}
 
 
 async def test_el_id_y_el_usuario_salen_de_la_query_y_la_sesion(likes: _Likes) -> None:
@@ -174,7 +176,7 @@ async def test_put_de_un_like_existente_que_dejo_de_verse_sigue_siendo_200(likes
     async with _client() as client:
         response = await client.put(_PATH, params={"id": str(hidden)})
     assert response.status_code == 200
-    assert response.json() == {"liked_at": _LIKED_AT.isoformat()}
+    assert response.json() == {"liked_at": _LIKED_AT_TEXT}
 
 
 async def test_delete_quita_el_like_y_es_204(likes: _Likes) -> None:

@@ -482,6 +482,7 @@ def create_app(
         build_library_router(
             app_engine,
             RefreshSessionRateLimiter(limit_per_minute=load_library_write_rate_limit_per_minute()),
+            permission_store,
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
