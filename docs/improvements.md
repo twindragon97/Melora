@@ -972,6 +972,16 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
     los tres controladores de vista y las tres clases `*ViewStore` de
     `token_store.dart` son iguales salvo el prefijo. Un almacén parametrizado
     por prefijo y un cargador de páginas genérico.
+16. **Lectura `contains` vieja que crea un override** (re-revisión final M10,
+    baja): el orden de lectura sólo se anota en claves con override, así que
+    una relectura de página sin override no lo anota y un `refreshLiked`
+    (`createMissing`) más viejo que llegue después puede crear un override
+    desfasado hasta la siguiente lectura. Ventana estrecha. Arreglo: un
+    `lastAdoptedOrder` por relación para `createMissing`.
+17. `import_controller.dart` y `playback_controller.dart` tienen `_generation`
+    sin `ref.onDispose`; con la invalidación de Riverpod 3 (no crea Notifier
+    nuevo) conviene comprobar que un tick pendiente de A no toca el estado
+    reconstruido para B (re-revisión final M10).
 15. Desviación anotada: el vacío de Liked de escritorio lleva «Discover
     music» a Search; el de móvil, a Home (prototipo M L444). Revisable.
 11. `alreadyInPool` deja la fila `available` sin `asset_id` y sin sondeo, así
