@@ -11,6 +11,20 @@ En la página de un álbum de YouTube Music guardado faltan **Play**, **Download
 all** y **Shuffle**: los mismos controles que cualquier playlist, más los propios
 de un álbum guardado (Save/Saved).
 
+**Aclaración del owner (2026-10-18), el modelo mental a respetar:** un álbum de
+YouTube Music guardado es **como una playlist a la que le has añadido canciones
+que aún no están descargadas** — un «hijo» de la playlist. En base es lo mismo:
+tiene **todo el comportamiento de una playlist** (Play, Shuffle, Download all,
+cómo se comporta con canciones sin audio, etc.), y **además** sus
+comportamientos propios por ser un álbum (Save/Saved, orden fijo de pistas, no
+se editan sus canciones, artista y año…). Se parece pero no es lo mismo: lo
+común se hereda de la playlist, lo de álbum se añade encima.
+
+Consecuencia para el diseño: reutilizar lo que ya hacen las playlists con
+canciones externas (M9: filas sin audio, Download por fila, reproducción) en vez
+de inventar un comportamiento nuevo para el álbum, y listar explícitamente qué
+cosas de playlist **no** aplican a un álbum (renombrar, añadir/quitar, reordenar).
+
 Notas para empezar:
 - Página: `MeloraClient/lib/features/search/external_album_screen.dart` (C20 sólo
   añadió Save en la cabecera).
