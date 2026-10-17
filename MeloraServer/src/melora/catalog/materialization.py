@@ -2,8 +2,7 @@
 
 `plan_materialization` es **pura**: valida D-153, la duración y los topes de
 texto y produce todo lo que la transacción de alta necesita. No toca la base de
-datos. Lo único que consulta este módulo es la reutilización de artista
-(`find_reusable_artist`), y solo lee.
+datos. La identidad del artista se resuelve aparte (`artist_identity`).
 
 Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
 (ADR-0001: duración desconocida no es cero; `duration_ms_canonical` es NOT NULL).
@@ -12,10 +11,6 @@ Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
-
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
 from melora.catalog.variant import VariantDescriptor, variant_key
@@ -111,6 +106,8 @@ class MaterializationPlan:
     artist_name: str
     artist_name_normalized: str
     normalizer_version: int
+    #: Canal de YouTube Music del artista, solo si es de fiar (ver `plan_materialization`).
+    youtube_music_artist_id: str | None = None
 
 
 def plan_materialization(details: SongDetails) -> MaterializationPlan:
@@ -145,6 +142,11 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         artist_name=artist_name,
         artist_name_normalized=normalize_name(artist_name),
         normalizer_version=NORMALIZER_VERSION,
+        # Solo en ATV el `channelId` del vídeo es el artista (medido 8/8; en OMV 0/3,
+        # ADR-0025 §2): en cualquier otro tipo es otro canal y no se usa.
+        youtube_music_artist_id=(
+            details.channel_id if details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE else None
+        ),
     )
 
 
@@ -154,25 +156,3 @@ def _capped(value: str | None) -> str | None:
         return None
     stripped = value.strip()[:MAX_TEXT_LENGTH].strip()
     return stripped or None
-
-
-_FIND_REUSABLE_ARTIST_SQL = text(
-    "SELECT id FROM artist "
-    "WHERE name_normalized = :name_normalized AND normalizer_version = :normalizer_version "
-    "ORDER BY id LIMIT 1"
-)
-
-
-async def find_reusable_artist(
-    connection: AsyncConnection, name_normalized: str, normalizer_version: int
-) -> UUID | None:
-    """El artista existente con ese nombre normalizado; con varios, el de `id` menor.
-
-    Determinista a propósito: dos homónimos acaban en el mismo artista (aceptado
-    en v1, ADR-0020 §1.1).
-    """
-    result = await connection.execute(
-        _FIND_REUSABLE_ARTIST_SQL,
-        {"name_normalized": name_normalized, "normalizer_version": normalizer_version},
-    )
-    return result.scalar_one_or_none()

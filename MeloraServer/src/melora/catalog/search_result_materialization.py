@@ -27,11 +27,8 @@ from melora.audit.search_result_audit import (
     record_search_result_confirmed,
     record_search_result_reused,
 )
-from melora.catalog.materialization import (
-    MaterializationPlan,
-    find_reusable_artist,
-    plan_materialization,
-)
+from melora.catalog.artist_identity import resolve_artist_for_insert
+from melora.catalog.materialization import MaterializationPlan, plan_materialization
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import SongDetails
 
@@ -43,10 +40,6 @@ _PRIMARY_POSITION = 1
 # tiene que medir con el mismo reloj que las escribe.
 _DATABASE_NOW_SQL = text("SELECT now()")
 _SELECT_RECORDING_SQL = text("SELECT track_id FROM track_recording WHERE video_id = :video_id")
-_INSERT_ARTIST_SQL = text(
-    "INSERT INTO artist (id, name, name_normalized, disambiguation, normalizer_version, "
-    "created_at) VALUES (:id, :name, :name_normalized, NULL, :normalizer_version, now())"
-)
 _INSERT_TRACK_SQL = text(
     "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
     "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
@@ -121,20 +114,13 @@ async def _materialize(
             connection, existing, plan.video_id, user_id=user_id, session_id=session_id
         )
 
-    artist_id = await find_reusable_artist(
-        connection, plan.artist_name_normalized, plan.normalizer_version
+    artist_id = await resolve_artist_for_insert(
+        connection,
+        youtube_music_id=plan.youtube_music_artist_id,
+        artist_name=plan.artist_name,
+        artist_name_normalized=plan.artist_name_normalized,
+        normalizer_version=plan.normalizer_version,
     )
-    if artist_id is None:
-        artist_id = uuid.uuid4()
-        await connection.execute(
-            _INSERT_ARTIST_SQL,
-            {
-                "id": artist_id,
-                "name": plan.artist_name,
-                "name_normalized": plan.artist_name_normalized,
-                "normalizer_version": plan.normalizer_version,
-            },
-        )
 
     track_id = uuid.uuid4()
     descriptor = plan.descriptor

@@ -207,7 +207,7 @@ async def test_rs_crea_artista_pista_track_artist_mapeo_y_auditoria_de_alta(
     assert event["resource_id"] == str(result.track_id)
 
 
-async def test_rs_reutiliza_el_artista_homonimo_de_id_menor(
+async def test_rs_sin_canal_no_reutiliza_el_homonimo_y_crea_un_artista_nuevo(
     test_db_env: Settings, app_engine: AsyncEngine
 ) -> None:
     user = await _make_user(test_db_env)
@@ -223,8 +223,11 @@ async def test_rs_reutiliza_el_artista_homonimo_de_id_menor(
 
     tracks = await _owner_run(test_db_env, "SELECT * FROM track")
     assert [t["id"] for t in tracks] == [result.track_id]
-    assert tracks[0]["primary_artist_id"] == _LOW_ARTIST_ID
-    assert await _count(test_db_env, "artist") == 2
+    # D-206: nunca se reutiliza por nombre; los homónimos sembrados quedan como estaban.
+    assert tracks[0]["primary_artist_id"] not in (_HIGH_ARTIST_ID, _LOW_ARTIST_ID)
+    assert await _count(test_db_env, "artist") == 3
+    assert await _count(test_db_env, "artist_provider_ref") == 0
+    assert await _count(test_db_env, "musicbrainz_lookup") == 0
 
 
 async def test_r0_devuelve_la_pista_existente_sin_tocar_su_mapeo(
@@ -312,16 +315,16 @@ def _inject_foreign_recording_before_step_5(
 ) -> dict[str, uuid.UUID]:
     """Entre R0 y el paso 5 aparece el mapeo de otra petición (el espía va en el paso 3)."""
     winner: dict[str, uuid.UUID] = {}
-    original = materialization.find_reusable_artist
+    original = materialization.resolve_artist_for_insert
 
-    async def spy(connection: Any, name_normalized: str, normalizer_version: int):
+    async def spy(*args: Any, **kwargs: Any):
         if "track_id" not in winner:
             winner["track_id"] = await _seed_foreign_recording(settings)
             if also_seed_event_for is not None:
                 await _seed_audit_event(settings, also_seed_event_for, _REUSED)
-        return await original(connection, name_normalized, normalizer_version)
+        return await original(*args, **kwargs)
 
-    monkeypatch.setattr(materialization, "find_reusable_artist", spy)
+    monkeypatch.setattr(materialization, "resolve_artist_for_insert", spy)
     return winner
 
 

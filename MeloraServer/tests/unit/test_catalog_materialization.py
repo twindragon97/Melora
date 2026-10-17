@@ -139,3 +139,15 @@ def test_is_official_audio_does_not_change_variant_key() -> None:
     assert descriptor.is_official_audio is True
     not_official = replace(descriptor, is_official_audio=False)
     assert variant_key(not_official) == variant_key(descriptor)
+
+
+_CHANNEL = "UC" + "a" * 22
+
+
+def test_atv_con_canal_planifica_el_id_de_artista_de_youtube_music() -> None:
+    plan = plan_materialization(_details(channel_id=_CHANNEL))
+    assert plan.youtube_music_artist_id == _CHANNEL
+
+
+def test_sin_canal_el_plan_no_trae_id_de_artista() -> None:
+    assert plan_materialization(_details()).youtube_music_artist_id is None

@@ -54,7 +54,7 @@ class _Gate:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, parties: int) -> None:
         self.lost_races = 0
         self.barrier = asyncio.Barrier(parties)
-        original_find = materialization.find_reusable_artist
+        original_find = materialization.resolve_artist_for_insert
         original_reuse = materialization._reuse_winner
 
         async def find_then_wait(*args: Any, **kwargs: Any):
@@ -66,7 +66,7 @@ class _Gate:
             self.lost_races += 1
             return await original_reuse(*args, **kwargs)
 
-        monkeypatch.setattr(materialization, "find_reusable_artist", find_then_wait)
+        monkeypatch.setattr(materialization, "resolve_artist_for_insert", find_then_wait)
         monkeypatch.setattr(materialization, "_reuse_winner", counted_reuse)
 
 
@@ -196,8 +196,8 @@ async def test_sin_el_indice_unico_la_prueba_de_carrera_se_pone_roja(
     assert violations != []
 
 
-async def test_homonimos_ya_sembrados_los_clics_concurrentes_eligen_todos_el_de_id_menor(
-    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+async def test_clics_concurrentes_con_el_mismo_canal_comparten_un_artista_nuevo_y_no_el_homonimo(
+    test_db_env: Settings, app_engine: AsyncEngine
 ) -> None:
     user = await _make_user(test_db_env)
     for artist_id in (_HIGH_ARTIST_ID, _LOW_ARTIST_ID):
@@ -208,19 +208,28 @@ async def test_homonimos_ya_sembrados_los_clics_concurrentes_eligen_todos_el_de_
             {"id": artist_id},
         )
     clicks = 8
-    _Gate(monkeypatch, parties=clicks)
+    channel_id = "UC" + "h" * 22
 
+    # Sin barrera: quien inserta la referencia retiene la fila hasta confirmar y los demás
+    # esperan en el `ON CONFLICT`; retener a todos en un punto común los bloquearía.
     outcomes = await _gather(
         app_engine,
-        [(user, _details(video_id=_video_id("homo", n))) for n in range(clicks)],
+        [
+            (user, _details(video_id=_video_id("homo", n), channel_id=channel_id))
+            for n in range(clicks)
+        ],
         _BIG_CAP,
     )
 
     assert not [o for o in outcomes if isinstance(o, BaseException)], outcomes
     primary = await _owner_run(test_db_env, "SELECT primary_artist_id FROM track")
     assert len(primary) == clicks
-    assert {row["primary_artist_id"] for row in primary} == {_LOW_ARTIST_ID}
-    assert await _count(test_db_env, "artist") == 2
+    # D-206: los homónimos sembrados no se reutilizan; todos comparten el artista del canal.
+    assert len({row["primary_artist_id"] for row in primary}) == 1
+    assert primary[0]["primary_artist_id"] not in (_HIGH_ARTIST_ID, _LOW_ARTIST_ID)
+    assert await _count(test_db_env, "artist") == 3
+    assert await _count(test_db_env, "artist_provider_ref") == 1
+    assert await _count(test_db_env, "musicbrainz_lookup") == 1
 
 
 async def test_altas_concurrentes_de_un_artista_nuevo_pueden_crear_homonimos_sin_huerfanos(
