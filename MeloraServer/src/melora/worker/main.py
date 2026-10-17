@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 import signal
 import time
@@ -154,11 +155,28 @@ async def run_idle_loop(
             pass
 
 
+_FALLBACK_VERSION = "0"
+
+
+def _package_version() -> str:
+    """Version para el `User-Agent`; un entorno sin el paquete instalado no tumba el worker."""
+    try:
+        return installed_version("melora-server")
+    except PackageNotFoundError:
+        return _FALLBACK_VERSION
+
+
 async def run(settings: Settings) -> None:
     """Comprueba el esquema y corre los dos bucles (latido/purga y
     adquisición) hasta el apagado.
     """
     await check_schema_or_raise(settings)
+
+    # Todos los ajustes se leen antes de crear el motor: un contacto invalido falla
+    # aqui, con el error de configuracion, y no tras "Worker listo".
+    musicbrainz_contact = load_musicbrainz_contact()
+    acquisition_settings = load_acquisition_settings()
+    worker_settings = load_worker_settings()
 
     stop_event = asyncio.Event()
     _register_shutdown_handlers(asyncio.get_running_loop(), stop_event)
@@ -167,22 +185,21 @@ async def run(settings: Settings) -> None:
     acquisition_worker = AcquisitionWorker(
         engine=engine,
         audio_source=YouTubeMusicAudioSource(
-            preferred_source_format=load_acquisition_settings().preferred_source_format
+            preferred_source_format=acquisition_settings.preferred_source_format
         ),
         # `load_worker_settings()` lee `heartbeat_interval_seconds` de
         # `WorkerSettings` (ADR-0005 §9: renovación del *lease* de un job).
         # No confundir con `settings.worker_heartbeat_interval_seconds` de
         # abajo (M1: el latido de *log* de `run_idle_loop`) -- nombres
         # parecidos, ajustes y propósitos distintos.
-        settings=load_worker_settings(),
+        settings=worker_settings,
     )
     logger.info("Worker listo: late, purga la auditoría y procesa la cola de adquisición")
-    musicbrainz_contact = load_musicbrainz_contact()
     musicbrainz_client = httpx.AsyncClient()
     musicbrainz = MusicBrainzAdapter(
         client=musicbrainz_client,
         contact=musicbrainz_contact,
-        version=installed_version("melora-server"),
+        version=_package_version() if musicbrainz_contact is not None else _FALLBACK_VERSION,
     )
     try:
         await asyncio.gather(

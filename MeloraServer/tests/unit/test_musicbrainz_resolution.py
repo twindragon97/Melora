@@ -43,17 +43,19 @@ def test_not_found_y_ambiguo_son_cache_negativa_de_30_dias(status: MbidStatus) -
     assert update.next_attempt_at == NOW + timedelta(days=30)
 
 
-def test_unavailable_reintenta_con_backoff_exponencial() -> None:
-    first = plan_update(MbidResult(MbidStatus.UNAVAILABLE), 0, NOW)
-    third = plan_update(MbidResult(MbidStatus.UNAVAILABLE), 2, NOW)
+def test_un_mbid_mal_formado_reintenta_con_backoff_exponencial() -> None:
+    bad = MbidResult(MbidStatus.RESOLVED, mbid="no-es-uuid")
+    first = plan_update(bad, 0, NOW)
+    third = plan_update(bad, 2, NOW)
     assert (first.status, first.attempts) == ("failed", 1)
     assert first.next_attempt_at == NOW + timedelta(seconds=60)
     assert third.next_attempt_at == NOW + timedelta(seconds=240)
 
 
-def test_rate_limited_respeta_retry_after_cuando_supera_al_backoff() -> None:
-    update = plan_update(MbidResult(MbidStatus.RATE_LIMITED, retry_after_seconds=900.0), 0, NOW)
-    assert update.next_attempt_at == NOW + timedelta(seconds=900)
+def test_deferred_until_respeta_retry_after_cuando_supera_al_minimo() -> None:
+    limited = MbidResult(MbidStatus.RATE_LIMITED, retry_after_seconds=900.0)
+    assert mr.deferred_until(limited, NOW) == NOW + timedelta(seconds=900)
+    assert mr.deferred_until(MbidResult(MbidStatus.UNAVAILABLE), NOW) == NOW + timedelta(seconds=60)
 
 
 def test_backoff_tiene_tope() -> None:
@@ -61,7 +63,9 @@ def test_backoff_tiene_tope() -> None:
 
 
 def test_tope_de_intentos_pasa_a_none() -> None:
-    update = plan_update(MbidResult(MbidStatus.UNAVAILABLE), mr.MAX_ATTEMPTS - 1, NOW)
+    update = plan_update(
+        MbidResult(MbidStatus.RESOLVED, mbid="no-es-uuid"), mr.MAX_ATTEMPTS - 1, NOW
+    )
     assert (update.status, update.attempts) == ("none", 0)
     assert update.next_attempt_at == NOW + timedelta(days=30)
 
@@ -149,9 +153,15 @@ class _FakeProvider:
         return self._result
 
 
+async def _no_pace(seconds: float) -> None:
+    return None
+
+
 async def _turn(connection: _FakeConnection, result: MbidResult) -> tuple[TurnResult, _FakeProvider]:
     provider = _FakeProvider(result)
-    turn = await resolve_next_lookup(_FakeEngine(connection), provider, now=lambda: NOW)
+    turn = await resolve_next_lookup(
+        _FakeEngine(connection), provider, now=lambda: NOW, pace=_no_pace
+    )
     return turn, provider
 
 
@@ -220,11 +230,76 @@ async def test_not_found_guarda_negativo_y_no_enlaza() -> None:
     assert connection.sql_starting_with("INSERT") == []
 
 
-async def test_unavailable_incrementa_intentos() -> None:
-    connection = _FakeConnection(due=("UCchan", 2))
+async def test_unavailable_no_gasta_intentos_y_solo_retrasa_la_fila() -> None:
+    connection = _FakeConnection(due=("UCchan", 7))
     await _turn(connection, MbidResult(MbidStatus.UNAVAILABLE))
-    _, params = connection.sql_starting_with("UPDATE")[0]
-    assert (params["status"], params["attempts"]) == ("failed", 3)
+    updates = connection.sql_starting_with("UPDATE")
+    assert len(updates) == 1
+    sql, params = updates[0]
+    assert "attempts" not in sql and "status" not in sql
+    assert params == {"until": NOW + timedelta(seconds=60), "channel_id": "UCchan"}
+
+
+async def test_rate_limited_no_gasta_intentos_y_retrasa_toda_la_cola_vencida() -> None:
+    connection = _FakeConnection(due=("UCchan", 7))
+    await _turn(connection, MbidResult(MbidStatus.RATE_LIMITED, retry_after_seconds=900.0))
+    updates = connection.sql_starting_with("UPDATE")
+    assert all("attempts" not in sql for sql, _ in updates)
+    until = NOW + timedelta(seconds=900)
+    assert updates[0][1] == {"until": until, "channel_id": "UCchan"}
+    backlog_sql, backlog_params = updates[1]
+    assert "WHERE status IN" in backlog_sql and backlog_params == {"until": until}
+
+
+async def test_un_turno_que_lanza_aparta_la_fila_en_otra_transaccion() -> None:
+    connection = _FakeConnection(due=("UCchan", 0))
+
+    class _Boom:
+        async def artist_for_channel(self, channel_id: str) -> MbidResult:
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        await resolve_next_lookup(_FakeEngine(connection), _Boom(), now=lambda: NOW, pace=_no_pace)
+    updates = connection.sql_starting_with("UPDATE")
+    assert len(updates) == 1
+    assert updates[0][1] == {"until": NOW + timedelta(seconds=60), "channel_id": "UCchan"}
+
+
+async def test_un_fallo_antes_de_elegir_fila_no_aparta_nada() -> None:
+    connection = _FakeConnection(due=None)
+
+    class _EngineBoom(_FakeEngine):
+        @asynccontextmanager
+        async def begin(self):
+            yield self._connection
+            raise RuntimeError("commit")
+
+    with pytest.raises(RuntimeError):
+        await resolve_next_lookup(
+            _EngineBoom(connection), _FakeProvider(MbidResult(MbidStatus.NOT_FOUND)),
+            now=lambda: NOW, pace=_no_pace,
+        )
+    assert connection.sql_starting_with("UPDATE") == []
+
+
+async def test_el_separo_se_espera_antes_del_commit_con_el_lock_tomado() -> None:
+    events: list[str] = []
+    connection = _FakeConnection()
+
+    class _Engine(_FakeEngine):
+        @asynccontextmanager
+        async def begin(self):
+            yield self._connection
+            events.append("commit")
+
+    async def pace(seconds: float) -> None:
+        events.append(f"pace={seconds}")
+
+    await resolve_next_lookup(
+        _Engine(connection), _FakeProvider(MbidResult(MbidStatus.NOT_FOUND)),
+        now=lambda: NOW, pace=pace,
+    )
+    assert events == ["pace=1.0", "commit"]
 
 
 async def test_disabled_no_escribe_nada() -> None:
@@ -268,10 +343,42 @@ async def test_un_turno_que_falla_no_mata_el_bucle() -> None:
     assert len(calls) == 2
 
 
-def test_tras_rate_limited_se_espera_el_retry_after_y_si_no_hay_el_minimo() -> None:
+def test_tras_rate_limited_se_espera_el_retry_after_y_si_no_hay_backoff_exponencial() -> None:
     limited = TurnResult(TurnKind.PROCESSED, MbidStatus.RATE_LIMITED, retry_after_seconds=42.0)
+    bare = TurnResult(TurnKind.PROCESSED, MbidStatus.RATE_LIMITED)
+    unavailable = TurnResult(TurnKind.PROCESSED, MbidStatus.UNAVAILABLE)
     plain = TurnResult(TurnKind.PROCESSED, MbidStatus.RESOLVED)
-    assert mr._seconds_before_next_turn(limited) == 42.0
-    assert mr._seconds_before_next_turn(plain) == mr.MIN_SECONDS_BETWEEN_REQUESTS
+    assert mr._seconds_before_next_turn(limited, 1) == 42.0
+    assert [mr._seconds_before_next_turn(bare, n) for n in (1, 2, 3)] == [60.0, 120.0, 240.0]
+    assert mr._seconds_before_next_turn(unavailable, 2) == 120.0
+    assert mr._seconds_before_next_turn(plain) == 0.0
     assert mr._seconds_before_next_turn(TurnResult(TurnKind.IDLE)) == mr.IDLE_SECONDS
     assert mr.MIN_SECONDS_BETWEEN_REQUESTS >= 1.0
+
+
+async def test_el_contador_de_backoff_crece_con_los_fallos_seguidos_y_se_reinicia_con_un_exito(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+    real = mr._seconds_before_next_turn
+
+    def spy(turn: TurnResult, consecutive: int = 0) -> float:
+        seen.append(consecutive)
+        return real(turn, consecutive)
+
+    monkeypatch.setattr(mr, "_seconds_before_next_turn", spy)
+    statuses = iter(
+        [MbidStatus.RATE_LIMITED, MbidStatus.UNAVAILABLE, MbidStatus.RESOLVED, MbidStatus.RATE_LIMITED]
+    )
+    stop = asyncio.Event()
+
+    async def run_turn() -> TurnResult:
+        status = next(statuses)
+        if status is MbidStatus.RATE_LIMITED and len(seen) == 3:
+            stop.set()
+        return TurnResult(TurnKind.PROCESSED, status)
+
+    await asyncio.wait_for(
+        run_musicbrainz_loop(stop, is_enabled=True, run_turn=run_turn, sleep_scale=0.0), timeout=5
+    )
+    assert seen == [1, 2, 0, 1]

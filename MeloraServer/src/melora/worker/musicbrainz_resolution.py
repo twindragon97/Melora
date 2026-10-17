@@ -1,10 +1,17 @@
 """Trabajo del worker que vacia la cola `musicbrainz_lookup` (M10 S27, ADR-0025 §4).
 
 Un turno = una transaccion: toma el lock consultivo (clave 8), elige **una** fila
-vencida, pregunta a MusicBrainz, y escribe el resultado y, si procede, la
-referencia `musicbrainz` del artista, todo bajo el mismo lock. El bucle espera
->= 1 s entre turnos (limite de MusicBrainz, por IP) y, tras un 503/429, lo que
-diga `Retry-After`.
+vencida, pregunta a MusicBrainz, escribe el resultado y, si procede, la
+referencia `musicbrainz` del artista, y **espera el separo minimo de 1 s antes de
+hacer commit**: el lock sigue tomado durante la espera, asi que otra replica no
+puede lanzar su peticion en ese hueco (limite de MusicBrainz, por IP).
+
+Un 429/503 o una red caida no gastan intentos de la fila: no dicen nada del canal.
+Un 429/503 retrasa ademas toda la cola vencida hasta `Retry-After`, que es el unico
+estado compartido entre replicas sin migracion; el bucle de esta replica anade un
+backoff exponencial global. Solo cuentan para el tope de intentos las respuestas
+sobre el canal que no se pueden usar (MBID mal formado): el adaptador no distingue
+una respuesta 200 rota de una red caida, asi que ninguna `UNAVAILABLE` cuenta.
 
 Nunca fusiona artistas (no hay merge hasta M24): si el MBID ya es de otro
 artista, o el artista ya tiene otro MBID, solo se cuenta. Los logs llevan
@@ -77,30 +84,46 @@ class TurnResult:
     link: LinkOutcome | None = None
 
 
+#: Estados que hablan de la red o del limite de ritmo, no del canal consultado.
+_TRANSIENT_STATUSES = frozenset({MbidStatus.RATE_LIMITED, MbidStatus.UNAVAILABLE})
+
+
 def backoff_seconds(attempts: int) -> float:
     """Espera exponencial tras el intento numero `attempts` (1, 2, ...), con tope."""
     return min(BACKOFF_BASE_SECONDS * 2 ** (attempts - 1), BACKOFF_CAP_SECONDS)
 
 
 def plan_update(result: MbidResult, previous_attempts: int, now: datetime) -> LookupUpdate:
-    """Que escribir en la fila segun lo que dijo MusicBrainz. `DISABLED` no llega aqui."""
+    """Que escribir en la fila segun lo que dijo MusicBrainz.
+
+    `DISABLED`, `RATE_LIMITED` y `UNAVAILABLE` no llegan aqui (ver `deferred_until`).
+    """
     if result.status is MbidStatus.RESOLVED and result.mbid is not None:
         try:
             canonical = str(uuid.UUID(result.mbid))
         except ValueError:
-            return _failure(previous_attempts, now, retry_after=None)
+            return _failure(previous_attempts, now)
         return LookupUpdate("resolved", canonical, 0, now + _RESOLVED_NEXT_ATTEMPT)
     if result.status in (MbidStatus.NOT_FOUND, MbidStatus.AMBIGUOUS):
         return LookupUpdate("none", None, 0, now + NEGATIVE_CACHE_TTL)
-    return _failure(previous_attempts, now, retry_after=result.retry_after_seconds)
+    return _failure(previous_attempts, now)
 
 
-def _failure(previous_attempts: int, now: datetime, *, retry_after: float | None) -> LookupUpdate:
+def deferred_until(result: MbidResult, now: datetime) -> datetime:
+    """Cuando volver a pedir una fila cuya consulta fue `RATE_LIMITED` o `UNAVAILABLE`.
+
+    Se retrasa la fila (no se toca `attempts`) para que una fila que siempre falle no
+    bloquee la cabeza de la cola.
+    """
+    wait = max(BACKOFF_BASE_SECONDS, result.retry_after_seconds or 0.0)
+    return now + timedelta(seconds=wait)
+
+
+def _failure(previous_attempts: int, now: datetime) -> LookupUpdate:
     attempts = previous_attempts + 1
     if attempts >= MAX_ATTEMPTS:
         return LookupUpdate("none", None, 0, now + NEGATIVE_CACHE_TTL)
-    wait = max(backoff_seconds(attempts), retry_after or 0.0)
-    return LookupUpdate("failed", None, attempts, now + timedelta(seconds=wait))
+    return LookupUpdate("failed", None, attempts, now + timedelta(seconds=backoff_seconds(attempts)))
 
 
 async def resolve_next_lookup(
@@ -108,47 +131,102 @@ async def resolve_next_lookup(
     provider: MusicBrainzProvider,
     *,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> TurnResult:
-    async with engine.begin() as connection:
-        if not await try_acquire_musicbrainz_consumer_lock(connection):
-            return TurnResult(TurnKind.SKIPPED)
-        current = now()
-        row = (
-            await connection.execute(
-                text(
-                    "SELECT channel_id, attempts FROM musicbrainz_lookup "
-                    "WHERE status IN ('pending', 'failed', 'none') AND next_attempt_at <= :now "
-                    "ORDER BY next_attempt_at LIMIT 1"
-                ),
-                {"now": current},
-            )
-        ).first()
-        if row is None:
-            return TurnResult(TurnKind.IDLE)
-        channel_id, attempts = row.channel_id, row.attempts
-        result = await provider.artist_for_channel(channel_id)
-        if result.status is MbidStatus.DISABLED:
-            return TurnResult(TurnKind.IDLE)
-        update = plan_update(result, attempts, current)
+    """`pace` solo existe para que las pruebas no esperen el segundo real."""
+    claimed_channel: str | None = None
+    try:
+        async with engine.begin() as connection:
+            if not await try_acquire_musicbrainz_consumer_lock(connection):
+                return TurnResult(TurnKind.SKIPPED)
+            current = now()
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT channel_id, attempts FROM musicbrainz_lookup "
+                        "WHERE status IN ('pending', 'failed', 'none') AND next_attempt_at <= :now "
+                        "ORDER BY next_attempt_at LIMIT 1"
+                    ),
+                    {"now": current},
+                )
+            ).first()
+            if row is None:
+                return TurnResult(TurnKind.IDLE)
+            channel_id, attempts = row.channel_id, row.attempts
+            claimed_channel = channel_id
+            result = await provider.artist_for_channel(channel_id)
+            if result.status is MbidStatus.DISABLED:
+                return TurnResult(TurnKind.IDLE)
+            link = None
+            if result.status in _TRANSIENT_STATUSES:
+                await _defer_lookup(connection, channel_id, result, current)
+            else:
+                update = plan_update(result, attempts, current)
+                await _write_update(connection, channel_id, update, current)
+                if update.mbid is not None:
+                    link = await _link_mbid_to_catalog_artist(connection, channel_id, update.mbid)
+            await pace(MIN_SECONDS_BETWEEN_REQUESTS)
+            return TurnResult(TurnKind.PROCESSED, result.status, result.retry_after_seconds, link)
+    except Exception:
+        if claimed_channel is not None:
+            await _defer_after_failed_turn(engine, claimed_channel, now())
+        raise
+
+
+async def _write_update(
+    connection: AsyncConnection, channel_id: str, update: LookupUpdate, current: datetime
+) -> None:
+    await connection.execute(
+        text(
+            "UPDATE musicbrainz_lookup SET status = :status, mbid = CAST(:mbid AS uuid), "
+            "attempts = :attempts, next_attempt_at = :next_attempt_at, checked_at = :now "
+            "WHERE channel_id = :channel_id"
+        ),
+        {
+            "status": update.status,
+            "mbid": update.mbid,
+            "attempts": update.attempts,
+            "next_attempt_at": update.next_attempt_at,
+            "now": current,
+            "channel_id": channel_id,
+        },
+    )
+
+
+async def _defer_lookup(
+    connection: AsyncConnection, channel_id: str, result: MbidResult, current: datetime
+) -> None:
+    """Retrasa la fila sin gastar intentos; un 429/503 retrasa tambien toda la cola vencida."""
+    until = deferred_until(result, current)
+    await connection.execute(
+        text(
+            "UPDATE musicbrainz_lookup SET next_attempt_at = :until WHERE channel_id = :channel_id"
+        ),
+        {"until": until, "channel_id": channel_id},
+    )
+    if result.status is MbidStatus.RATE_LIMITED:
         await connection.execute(
             text(
-                "UPDATE musicbrainz_lookup SET status = :status, mbid = CAST(:mbid AS uuid), "
-                "attempts = :attempts, next_attempt_at = :next_attempt_at, checked_at = :now "
-                "WHERE channel_id = :channel_id"
+                "UPDATE musicbrainz_lookup SET next_attempt_at = :until "
+                "WHERE status IN ('pending', 'failed', 'none') AND next_attempt_at < :until"
             ),
-            {
-                "status": update.status,
-                "mbid": update.mbid,
-                "attempts": update.attempts,
-                "next_attempt_at": update.next_attempt_at,
-                "now": current,
-                "channel_id": channel_id,
-            },
+            {"until": until},
         )
-        link = None
-        if update.mbid is not None:
-            link = await _link_mbid_to_catalog_artist(connection, channel_id, update.mbid)
-        return TurnResult(TurnKind.PROCESSED, result.status, result.retry_after_seconds, link)
+
+
+async def _defer_after_failed_turn(engine: AsyncEngine, channel_id: str, current: datetime) -> None:
+    """Tras un turno que lanza, aparta la fila en otra transaccion para no repetirla cada 15 s."""
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "UPDATE musicbrainz_lookup SET next_attempt_at = :until "
+                    "WHERE channel_id = :channel_id"
+                ),
+                {"until": current + timedelta(seconds=BACKOFF_BASE_SECONDS), "channel_id": channel_id},
+            )
+    except Exception:
+        logger.exception("musicbrainz: no se pudo apartar la fila de un turno fallido")
 
 
 async def _link_mbid_to_catalog_artist(
@@ -195,12 +273,15 @@ async def _link_mbid_to_catalog_artist(
 TurnRunner = Callable[[], Awaitable[TurnResult]]
 
 
-def _seconds_before_next_turn(turn: TurnResult) -> float:
+def _seconds_before_next_turn(turn: TurnResult, consecutive_transient: int = 0) -> float:
+    """Espera tras un turno. El separo de 1 s ya se cumplio dentro del turno, bajo el lock."""
     if turn.kind is not TurnKind.PROCESSED:
         return IDLE_SECONDS
-    if turn.lookup_status is MbidStatus.RATE_LIMITED:
-        return max(MIN_SECONDS_BETWEEN_REQUESTS, turn.retry_after_seconds or BACKOFF_BASE_SECONDS)
-    return MIN_SECONDS_BETWEEN_REQUESTS
+    if turn.lookup_status is MbidStatus.RATE_LIMITED and turn.retry_after_seconds:
+        return max(MIN_SECONDS_BETWEEN_REQUESTS, turn.retry_after_seconds)
+    if turn.lookup_status in _TRANSIENT_STATUSES:
+        return backoff_seconds(max(consecutive_transient, 1))
+    return 0.0
 
 
 async def run_musicbrainz_loop(
@@ -217,7 +298,7 @@ async def run_musicbrainz_loop(
     if not is_enabled:
         logger.warning("musicbrainz: capa apagada (MELORA_MUSICBRAINZ_CONTACT sin definir)")
         return
-    processed = linked = conflicts = 0
+    processed = linked = conflicts = consecutive_transient = 0
     while not stop_event.is_set():
         try:
             turn = await run_turn()
@@ -225,7 +306,12 @@ async def run_musicbrainz_loop(
             logger.exception("musicbrainz: el turno ha fallado; se reintenta tras la espera")
             delay = IDLE_SECONDS
         else:
-            delay = _seconds_before_next_turn(turn)
+            if turn.kind is TurnKind.PROCESSED:
+                if turn.lookup_status in _TRANSIENT_STATUSES:
+                    consecutive_transient += 1
+                else:
+                    consecutive_transient = 0
+            delay = _seconds_before_next_turn(turn, consecutive_transient)
             if turn.kind is TurnKind.PROCESSED:
                 processed += 1
                 linked += turn.link is LinkOutcome.LINKED

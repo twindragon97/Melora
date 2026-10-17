@@ -243,7 +243,12 @@ async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> 
     MusicBrainz limita a ~1 peticion/s **por IP**, y todas las replicas del worker
     comparten IP: dos consumidores a la vez ya incumplen el limite. Quien no la
     obtiene se salta el turno. Se libera al terminar la transaccion, de modo que
-    la consulta y la escritura de su resultado ocurren bajo el mismo lock.
+    la consulta, la escritura de su resultado **y la espera de 1 s de separo**
+    ocurren bajo el mismo lock: el consumidor hace la espera antes del commit.
+    Garantia real: entre dos peticiones de cualquier replica pasa >= 1 s. Un
+    `Retry-After` no se espera con el lock tomado (podria ser una hora): se
+    comparte retrasando en la base de datos la cola ya vencida; una fila
+    encolada despues puede ser pedida por otra replica antes de ese plazo.
     """
     row = await connection.execute(
         text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"),

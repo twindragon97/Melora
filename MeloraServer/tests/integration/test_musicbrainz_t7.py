@@ -232,21 +232,23 @@ async def test_no_encontrado_o_ambiguo_es_none_con_cache_de_30_dias(
 
 
 @pytest.mark.parametrize("status", [MbidStatus.UNAVAILABLE, MbidStatus.RATE_LIMITED])
-async def test_fallo_transitorio_es_failed_con_un_intento_mas_y_espera(
+async def test_fallo_transitorio_no_gasta_intentos_y_solo_retrasa_la_fila(
     test_db_env: Settings, engine, status: MbidStatus
 ) -> None:
     await _lookup(test_db_env, _channel("c"), attempts=2)
 
     await resolve_next_lookup(engine, _FakeMusicBrainz(MbidResult(status)))
 
-    state, mbid, attempts, next_attempt, _ = await _row(test_db_env, _channel("c"))
-    assert (state, mbid, attempts) == ("failed", None, 3)
-    # Intento 3: 60 * 2**2 = 240 s.
+    state, mbid, attempts, next_attempt, checked_at = await _row(test_db_env, _channel("c"))
+    assert (state, mbid, attempts) == ("pending", None, 2)
+    assert checked_at is None
     delta = next_attempt - datetime.now(UTC)
-    assert timedelta(seconds=230) < delta < timedelta(seconds=250)
+    assert timedelta(seconds=50) < delta < timedelta(seconds=70)
 
 
-async def test_retry_after_mayor_que_el_backoff_manda(test_db_env: Settings, engine) -> None:
+async def test_retry_after_mayor_que_el_minimo_manda_y_no_gasta_intentos(
+    test_db_env: Settings, engine
+) -> None:
     await _lookup(test_db_env, _channel("c"))
 
     turn = await resolve_next_lookup(
@@ -255,24 +257,61 @@ async def test_retry_after_mayor_que_el_backoff_manda(test_db_env: Settings, eng
 
     assert turn.retry_after_seconds == 1200.0
     _, _, attempts, next_attempt, _ = await _row(test_db_env, _channel("c"))
-    assert attempts == 1
+    assert attempts == 0
     assert next_attempt - datetime.now(UTC) > timedelta(seconds=1190)
 
 
-async def test_el_octavo_fallo_seguido_da_el_canal_por_none(test_db_env: Settings, engine) -> None:
+async def test_rate_limited_retrasa_toda_la_cola_vencida_y_unavailable_solo_la_fila(
+    test_db_env: Settings, engine
+) -> None:
+    await _lookup(test_db_env, _channel("a"))
+    await _lookup(test_db_env, _channel("b"))
+    await _lookup(test_db_env, _channel("later"), due=False)
+
+    await resolve_next_lookup(engine, _FakeMusicBrainz(MbidResult(MbidStatus.UNAVAILABLE)))
+    untouched = [c for c in ("a", "b") if (await _row(test_db_env, _channel(c)))[3] < datetime.now(UTC)]
+    assert len(untouched) == 1
+
+    await resolve_next_lookup(
+        engine, _FakeMusicBrainz(MbidResult(MbidStatus.RATE_LIMITED, retry_after_seconds=600.0))
+    )
+    for name in ("a", "b"):
+        next_attempt = (await _row(test_db_env, _channel(name)))[3]
+        assert next_attempt - datetime.now(UTC) > timedelta(seconds=50)
+    pending = await _owner(
+        test_db_env,
+        "SELECT count(*) FROM musicbrainz_lookup WHERE next_attempt_at <= now()",
+    )
+    assert pending[0][0] == 0
+    # La fila ya futura (un dia) no se acerca.
+    assert (await _row(test_db_env, _channel("later")))[3] - datetime.now(UTC) > timedelta(hours=23)
+
+
+async def test_un_fallo_transitorio_nunca_da_el_canal_por_none(test_db_env: Settings, engine) -> None:
     await _lookup(test_db_env, _channel("c"), status="failed", attempts=7)
 
     await resolve_next_lookup(engine, _FakeMusicBrainz(MbidResult(MbidStatus.UNAVAILABLE)))
+
+    state, _, attempts, *_ = await _row(test_db_env, _channel("c"))
+    assert (state, attempts) == ("failed", 7)
+
+
+async def test_el_octavo_mbid_mal_formado_seguido_da_el_canal_por_none(
+    test_db_env: Settings, engine
+) -> None:
+    await _lookup(test_db_env, _channel("c"), status="failed", attempts=7)
+
+    await resolve_next_lookup(engine, _resolved("no-es-un-uuid"))
 
     state, _, attempts, next_attempt, _ = await _row(test_db_env, _channel("c"))
     assert (state, attempts) == ("none", 0)
     assert next_attempt - datetime.now(UTC) > timedelta(days=29)
 
 
-async def test_el_septimo_fallo_todavia_es_failed(test_db_env: Settings, engine) -> None:
+async def test_el_septimo_mbid_mal_formado_todavia_es_failed(test_db_env: Settings, engine) -> None:
     await _lookup(test_db_env, _channel("c"), status="failed", attempts=6)
 
-    await resolve_next_lookup(engine, _FakeMusicBrainz(MbidResult(MbidStatus.UNAVAILABLE)))
+    await resolve_next_lookup(engine, _resolved("no-es-un-uuid"))
 
     state, _, attempts, *_ = await _row(test_db_env, _channel("c"))
     assert (state, attempts) == ("failed", 7)
