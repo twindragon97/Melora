@@ -3762,3 +3762,15 @@ auditoría y pruebas nuevas.
 contenido. Se retiró solo el lote de ejemplo `m6-demo-catalog-v1` (4 artistas, 7
 álbumes, 45 pistas) con `melora seed --reset-demo-catalog`; no tenía estado de
 usuario encima. Las 13 reales (`m12-real-tracks`) y las descargadas se quedan.
+
+### D-203 · Follow/Save de lo externo sólo en su página (2026-10-17, decidida)
+
+**Decisión del owner** (P2 de `m10-external-library.md`), como Spotify: el botón
+está en la cabecera de la página del artista o del álbum de YouTube Music; la fila
+de Search no cambia.
+
+### D-204 · Mismo artista en catálogo y en YouTube Music: identificarlo (2026-10-17, en investigación)
+
+**Respuesta del owner** a P1: no aceptar el duplicado ni unir sólo por nombre;
+investigar una identidad fiable (nombre, género, año de formación…) que diga si
+son el mismo artista. Investigación en `docs/discovery/artist-identity-research.md`.

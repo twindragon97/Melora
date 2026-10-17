@@ -782,3 +782,12 @@ comprobar que la tarjeta de Recently played abre la página real
    escritorio no tiene).
 10. Volver a dar like no sube la canción en Liked (idempotencia; Spotify lo
     hace igual con `added_at`).
+
+## 7. Externos en biblioteca (D-199, D-200)
+
+Añadido al probar M10 (D-201). Diseño completo en
+[`m10-external-library.md`](m10-external-library.md): seguir a un artista de
+YouTube Music como acceso directo vivo y guardar un álbum de YouTube Music
+importándolo al catálogo. Follow/Save sólo en la cabecera de la página (D-203).
+La identidad de artista para no duplicarlo en Artists está en investigación
+(`docs/discovery/artist-identity-research.md`).
