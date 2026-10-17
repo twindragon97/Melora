@@ -117,6 +117,7 @@ def test_cada_fila_del_album_lleva_el_estado_de_su_pista() -> None:
             liked.id: TrackUserState(is_liked=True, added_at=_LIKED_AT, in_library=True),
             bare.id: EMPTY_USER_STATE,
         },
+        saved_at=None,
     )
 
     first, second = body["items"]  # type: ignore[misc]
@@ -146,4 +147,5 @@ def test_una_pista_sin_estado_cargado_hace_fallar_el_album() -> None:
                 active_job_states={}, previously_failed_track_ids=frozenset()
             ),
             user_states={},
+            saved_at=None,
         )

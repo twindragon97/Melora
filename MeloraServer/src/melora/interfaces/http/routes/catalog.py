@@ -30,7 +30,7 @@ de disponibilidad ni de acciones vive aquí -- ambas ya llegan resueltas de
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated, NamedTuple
 from uuid import UUID
 
@@ -53,7 +53,11 @@ from melora.catalog.queries import (
     UnknownAlbumError,
     UnknownArtistError,
 )
-from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permission_store import (
+    EffectivePermissions,
+    PermissionStore,
+    UnknownUserError,
+)
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -70,8 +74,10 @@ from melora.interfaces.http.track_row import (
     track_list_item_body,
     track_object_body,
 )
+from melora.library.followed_artist_store import followed_at_of_artist
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
+from melora.library.saved_album_store import saved_at_of_album
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -179,12 +185,31 @@ def album_summary_body(album: AlbumSummary) -> dict[str, object]:
     }
 
 
-def _artist_detail_body(detail: ArtistDetail) -> dict[str, object]:
+def _timestamp(value: datetime) -> str:
+    # El mismo formato que `routes/library.py`, `history` y `playlists`.
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _artist_detail_body(
+    detail: ArtistDetail,
+    *,
+    permissions: frozenset[Permission],
+    followed_at: datetime | None,
+) -> dict[str, object]:
     return {
         "id": str(detail.id),
         "name": detail.name,
         "disambiguation": detail.disambiguation,
         "albums": [album_summary_body(album) for album in detail.albums],
+        # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
+        # decide `user_state.is_followed`.
+        "user_state": {
+            "is_followed": followed_at is not None,
+            "followed_at": _timestamp(followed_at) if followed_at is not None else None,
+        },
+        "available_actions": (
+            ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
+        ),
     }
 
 
@@ -298,6 +323,7 @@ def _album_detail_body(
     permissions: frozenset[Permission],
     own_acquisition_states: OwnTrackAcquisitionStates,
     user_states: dict[UUID, TrackUserState],
+    saved_at: datetime | None,
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -322,6 +348,15 @@ def _album_detail_body(
         "edition": detail.edition,
         "total_tracks": detail.total_tracks,
         "artwork": None,
+        # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
+        # decide `user_state.is_saved`.
+        "user_state": {
+            "is_saved": saved_at is not None,
+            "saved_at": _timestamp(saved_at) if saved_at is not None else None,
+        },
+        "available_actions": (
+            ["save_album"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
+        ),
         "items": [row.body for row in rows],
         "track_list": {
             "kind": "album",
@@ -332,6 +367,44 @@ def _album_detail_body(
         },
         "download_summary": download_summary([row.availability for row in rows]),
     }
+
+
+async def _load_effective_permissions(
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    request_id: str | None,
+    *,
+    operation: str,
+) -> EffectivePermissions | JSONResponse:
+    """Permisos del solicitante, o la respuesta de error que corresponde."""
+    try:
+        return await permission_store.load(session.user_id, Role(session.role))
+    except UnknownUserError:
+        # La cuenta desapareció entre validar la sesión y leer sus permisos --
+        # la misma ventana de carrera que documenta `routes/me.py`. El recurso
+        # es catálogo compartido, así que cabría servir la página con permisos
+        # vacíos; se descarta: la sesión ya pasó `require_session`, y lo que
+        # falló es resolver *quién* la tiene detrás, un problema de identidad
+        # y no de este recurso. Tratarla como válida dejaría a un cliente
+        # viendo 200 en el catálogo y 401 en `/me/bootstrap` para la misma
+        # sesión muerta. Mismo código que `me.py`.
+        logger.warning(
+            "%s: la cuenta ya no existe (request_id=%s)", operation, request_id
+        )
+        return problem_response(
+            status_code=401,
+            title="No autenticado",
+            code="auth.session_revoked",
+            detail="La sesión ha terminado.",
+            request_id=request_id,
+        )
+    except DatabaseUnavailableError:
+        logger.error(
+            "%s: base de datos no disponible al leer permisos (request_id=%s)",
+            operation,
+            request_id,
+        )
+        return _database_unavailable_response(request_id)
 
 
 def build_catalog_router(
@@ -396,7 +469,31 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
-        return JSONResponse(status_code=200, content=_artist_detail_body(detail))
+        effective = await _load_effective_permissions(
+            permission_store, session, request_id, operation="catalog.artist.get"
+        )
+        if isinstance(effective, JSONResponse):
+            return effective
+
+        try:
+            async with engine.connect() as connection:
+                followed_at = await followed_at_of_artist(
+                    connection, session.user_id, artist_id
+                )
+        except (OSError, SQLAlchemyError):
+            logger.error(
+                "catalog.artist.get: base de datos no disponible al leer "
+                "si lo sigue (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
+        return JSONResponse(
+            status_code=200,
+            content=_artist_detail_body(
+                detail, permissions=effective.permissions, followed_at=followed_at
+            ),
+        )
 
     @router.get(
         "/api/v1/albums/{album_id}",
@@ -427,44 +524,11 @@ def build_catalog_router(
         # de construir ninguna fila: `_track_list_item_body` recibe el
         # resultado ya resuelto y no vuelve a preguntar, aunque el álbum
         # tenga N pistas.
-        try:
-            effective = await permission_store.load(
-                session.user_id, Role(session.role)
-            )
-        except UnknownUserError:
-            # La cuenta desapareció entre validar la sesión y leer sus
-            # permisos -- la misma ventana de carrera que documenta
-            # `routes/me.py`. La diferencia es que aquí el recurso es
-            # catálogo compartido, no el perfil del solicitante, así que cabría
-            # pensar en servir la página igualmente (con permisos vacíos, sin
-            # acciones) ya que los datos no son suyos. Se descarta: la sesión
-            # ya pasó `require_session`, así que lo único que falló es
-            # resolver *quién* la tiene detrás, y eso es un problema de
-            # identidad, no de este recurso -- una sesión que ya no
-            # corresponde a ninguna cuenta no es válida para pedir nada,
-            # catálogo incluido. Tratarla aquí como válida (aunque fuese con
-            # cero permisos) dejaría a un cliente viendo 200 en `/albums/*` y
-            # 401 en `/me/bootstrap` para la misma sesión muerta, una
-            # inconsistencia que solo retrasa que el cliente reaccione y
-            # vuelva a autenticarse. Mismo código que `me.py`.
-            logger.warning(
-                "catalog.album.get: la cuenta ya no existe (request_id=%s)",
-                request_id,
-            )
-            return problem_response(
-                status_code=401,
-                title="No autenticado",
-                code="auth.session_revoked",
-                detail="La sesión ha terminado.",
-                request_id=request_id,
-            )
-        except DatabaseUnavailableError:
-            logger.error(
-                "catalog.album.get: base de datos no disponible al leer "
-                "permisos (request_id=%s)",
-                request_id,
-            )
-            return _database_unavailable_response(request_id)
+        effective = await _load_effective_permissions(
+            permission_store, session, request_id, operation="catalog.album.get"
+        )
+        if isinstance(effective, JSONResponse):
+            return effective
 
         # Misma regla que los permisos, justo arriba: una sola consulta por
         # lote (pasos 3 y 4 de ADR-0011 §10.2) con los `track_id` de **todas**
@@ -489,12 +553,14 @@ def build_catalog_router(
             return _database_unavailable_response(request_id)
 
         # El estado del solicitante (like, en biblioteca) de todas las pistas del
-        # álbum, en una sola consulta por página y no una por fila.
+        # álbum, en una sola consulta por página y no una por fila; y si el álbum
+        # mismo está guardado, en la misma conexión.
         try:
             async with engine.connect() as connection:
                 user_states = await load_user_states(
                     connection, session.user_id, [track.id for track in detail.tracks]
                 )
+                saved_at = await saved_at_of_album(connection, session.user_id, album_id)
         except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.album.get: base de datos no disponible al leer "
@@ -510,6 +576,7 @@ def build_catalog_router(
                 permissions=effective.permissions,
                 own_acquisition_states=own_acquisition_states,
                 user_states=user_states,
+                saved_at=saved_at,
             ),
         )
 

@@ -640,6 +640,123 @@ async def test_album_carga_el_estado_del_solicitante_una_sola_vez_por_pagina(
     assert calls == [[first, second]]
 
 
+# --- Cabecera de álbum y artista: guardado/seguido y acción (M10 §2.2.5) -----
+
+
+async def _ejecutar(settings: Settings, sql: str, params: dict[str, object]) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(sql), params)
+    finally:
+        await engine.dispose()
+
+
+async def _guardar_album(settings: Settings, user_id: uuid.UUID, album_id: uuid.UUID) -> None:
+    await _ejecutar(
+        settings,
+        "INSERT INTO saved_album (user_id, album_id) VALUES (:u, :a)",
+        {"u": user_id, "a": album_id},
+    )
+
+
+async def _seguir_artista(settings: Settings, user_id: uuid.UUID, artist_id: uuid.UUID) -> None:
+    await _ejecutar(
+        settings,
+        "INSERT INTO followed_artist (user_id, artist_id) VALUES (:u, :a)",
+        {"u": user_id, "a": artist_id},
+    )
+
+
+async def _quitar_gestion_de_biblioteca(settings: Settings, user_id: uuid.UUID) -> None:
+    await _ejecutar(
+        settings,
+        "INSERT INTO user_permission_grant (user_id, permission, granted, created_at) "
+        "VALUES (:u, 'library.manage.own', false, now())",
+        {"u": user_id},
+    )
+
+
+async def test_album_guardado_sale_is_saved_solo_para_quien_lo_guardo(
+    test_db_env: Settings,
+) -> None:
+    _artist_id, album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    owner_account, owner_id = await _cuenta_con_id(test_db_env)
+    stranger_account, _ = await _cuenta_con_id(test_db_env)
+    await _guardar_album(test_db_env, owner_id, album_id)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        owner_token = await _entrar(client, owner_account)
+        stranger_token = await _entrar(client, stranger_account)
+        mine = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(owner_token))
+        theirs = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(stranger_token))
+
+    assert mine.status_code == theirs.status_code == 200
+    assert mine.json()["user_state"]["is_saved"] is True
+    assert mine.json()["user_state"]["saved_at"].endswith("Z")
+    assert theirs.json()["user_state"] == {"is_saved": False, "saved_at": None}
+    assert mine.json()["available_actions"] == ["save_album"]
+    assert theirs.json()["available_actions"] == ["save_album"]
+
+
+async def test_album_sin_library_manage_own_no_anuncia_save_album(
+    test_db_env: Settings,
+) -> None:
+    _artist_id, album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    account, user_id = await _cuenta_con_id(test_db_env)
+    await _quitar_gestion_de_biblioteca(test_db_env, user_id)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, account)
+        respuesta = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["available_actions"] == []
+    assert respuesta.json()["user_state"] == {"is_saved": False, "saved_at": None}
+
+
+async def test_artista_seguido_sale_is_followed_solo_para_quien_lo_sigue(
+    test_db_env: Settings,
+) -> None:
+    artist_id, _album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    owner_account, owner_id = await _cuenta_con_id(test_db_env)
+    stranger_account, _ = await _cuenta_con_id(test_db_env)
+    await _seguir_artista(test_db_env, owner_id, artist_id)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        owner_token = await _entrar(client, owner_account)
+        stranger_token = await _entrar(client, stranger_account)
+        mine = await client.get(f"/api/v1/artists/{artist_id}", headers=_cabecera(owner_token))
+        theirs = await client.get(f"/api/v1/artists/{artist_id}", headers=_cabecera(stranger_token))
+
+    assert mine.status_code == theirs.status_code == 200
+    assert mine.json()["user_state"]["is_followed"] is True
+    assert mine.json()["user_state"]["followed_at"].endswith("Z")
+    assert theirs.json()["user_state"] == {"is_followed": False, "followed_at": None}
+    assert mine.json()["available_actions"] == ["follow_artist"]
+    assert theirs.json()["available_actions"] == ["follow_artist"]
+
+
+async def test_artista_sin_library_manage_own_no_anuncia_follow_artist(
+    test_db_env: Settings,
+) -> None:
+    artist_id, _album_id, _track_id = await _seed_album_con_una_pista(test_db_env)
+    account, user_id = await _cuenta_con_id(test_db_env)
+    await _quitar_gestion_de_biblioteca(test_db_env, user_id)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, account)
+        respuesta = await client.get(f"/api/v1/artists/{artist_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["available_actions"] == []
+    assert respuesta.json()["user_state"] == {"is_followed": False, "followed_at": None}
+
+
 # --- Artista y álbum desconocidos --------------------------------------------
 
 
