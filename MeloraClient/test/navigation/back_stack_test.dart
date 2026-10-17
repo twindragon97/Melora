@@ -33,6 +33,7 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
 import '../support/fake_liked_view_sort_store.dart';
+import '../support/fake_followed_artists_view_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_record_store.dart';
@@ -79,6 +80,9 @@ void main() {
         likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
         savedAlbumsViewStoreProvider.overrideWithValue(
           FakeSavedAlbumsViewStore(),
+        ),
+        followedArtistsViewStoreProvider.overrideWithValue(
+          FakeFollowedArtistsViewStore(),
         ),
         playlistsRepositoryProvider.overrideWithValue(
           FakePlaylistsRepository(),

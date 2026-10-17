@@ -12,11 +12,15 @@ class ArtistCard extends StatelessWidget {
     required this.name,
     this.artwork,
     this.diameter = 96,
+    this.subtitle,
     this.onTap,
     super.key,
   });
 
   final String name;
+
+  /// Segunda línea bajo el nombre (en los artistas seguidos, «N albums»).
+  final String? subtitle;
   final Artwork? artwork;
 
   /// Diámetro del círculo. `null` ocupa el ancho disponible.
@@ -56,6 +60,16 @@ class ArtistCard extends StatelessWidget {
                 color: AppColors.textSecondary,
               ),
             ),
+            if (subtitle != null) ...<Widget>[
+              const SizedBox(height: 2),
+              Text(
+                subtitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AppTypography.caption,
+              ),
+            ],
           ],
         ),
       ),

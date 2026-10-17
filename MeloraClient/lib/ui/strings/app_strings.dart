@@ -552,6 +552,7 @@ abstract final class AppStrings {
   static const String albumsEmpty = 'You have no saved albums yet';
   static const String albumsLoadFailed = "Couldn't load your saved albums";
   static const String artistsEmpty = 'You have no followed artists yet';
+  static const String artistsLoadFailed = "Couldn't load your followed artists";
 
   // ---------------------------------------------------------------------
   // 13. Liked songs.

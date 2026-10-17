@@ -17,9 +17,9 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../../data/api/library_saves_repository.dart'
+    show FollowedArtistEntry, SavedAlbumEntry;
 import '../../domain/artwork.dart';
-import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
@@ -28,12 +28,12 @@ import '../../state/playlists_controller.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/followed_artists_controller.dart';
+import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_controller.dart';
 import '../../state/saved_albums_view.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
@@ -408,56 +408,114 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
   }
 }
 
-class LibraryArtistsScreen extends ConsumerWidget {
+/// Etiquetas de la vista local de Artists, en el orden de [FollowedArtistsView].
+const List<String> followedArtistsViewLabels = <String>[
+  AppStrings.sortRecent,
+  AppStrings.sortAlphabetical,
+];
+
+/// Artistas seguidos del usuario (M10 C11): todas las páginas de
+/// `GET /me/library/artists`, releídas al abrir (D-195). Cada tarjeta lleva el
+/// nombre y «N albums» (D-193, sin oyentes mensuales). Con la vista local
+/// recordada en el dispositivo.
+class LibraryArtistsScreen extends ConsumerStatefulWidget {
   const LibraryArtistsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final Set<String> followedIds = ref
-        .watch(libraryControllerProvider)
-        .followedArtistIds;
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
+  ConsumerState<LibraryArtistsScreen> createState() =>
+      _LibraryArtistsScreenState();
+}
 
-    return _SortedIndex(
+class _LibraryArtistsScreenState extends ConsumerState<LibraryArtistsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(_reload);
+  }
+
+  void _reload() {
+    if (mounted) {
+      unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final FollowedArtistsState state = ref.watch(
+      followedArtistsControllerProvider,
+    );
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final FollowedArtistsView view = ref.watch(followedArtistsViewProvider);
+
+    // Dejar de seguir desde la página del artista lo saca al volver (y lo
+    // devuelve si la escritura falla): se lee el override vivo.
+    final List<FollowedArtistEntry> visible =
+        sortedFollowedArtists(<FollowedArtistEntry>[
+          for (final FollowedArtistEntry entry in state.entries)
+            if (saves.followedArtistOverrides[entry.artist.id] ?? true) entry,
+        ], view);
+
+    return _ListPage(
       title: AppStrings.libraryArtists,
-      builder: (LibrarySort sort) {
-        final List<Artist> artists = <Artist>[
-          for (final String id in followedIds)
-            if (catalog.artistById(id) != null) catalog.artistById(id)!,
-        ];
-        if (artists.isEmpty) {
-          return const <Widget>[
-            _IndexEmpty(
-              icon: Icons.person_outline,
-              title: AppStrings.artistsEmpty,
-            ),
-          ];
-        }
-        if (sort == LibrarySort.alphabetical) {
-          artists.sort((Artist a, Artist b) => a.name.compareTo(b.name));
-        }
-        return <Widget>[
+      children: <Widget>[
+        FilterChips(
+          labels: followedArtistsViewLabels,
+          selectedIndex: view.index,
+          shell: MeloraShell.mobile,
+          onSelected: (int index) => ref
+              .read(followedArtistsViewProvider.notifier)
+              .select(FollowedArtistsView.values[index]),
+        ),
+        const SizedBox(height: 18),
+        if (!state.hasLoaded)
+          if (state.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 36),
+              child: ErrorState(
+                icon: Icons.person_outline,
+                title: AppStrings.artistsLoadFailed,
+                shell: MeloraShell.mobile,
+                onRetry: _reload,
+              ),
+            )
+          else
+            const LoadingState()
+        else if (visible.isEmpty)
+          const _IndexEmpty(
+            icon: Icons.person_outline,
+            title: AppStrings.artistsEmpty,
+          )
+        else
           GridView.count(
             crossAxisCount: 3,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 16,
             crossAxisSpacing: 14,
-            childAspectRatio: 0.74,
+            childAspectRatio: 0.66,
             children: <Widget>[
-              for (final Artist artist in artists)
+              for (final FollowedArtistEntry entry in visible)
                 ArtistCard(
-                  name: artist.name,
-                  artwork: catalog.artworkOf(artist.artworkId),
+                  name: entry.artist.name,
+                  subtitle: AppStrings.artistAlbumCount(entry.albumCount),
+                  artwork: Artwork(id: entry.artist.id),
                   diameter: null,
-                  onTap: () => context.push(Routes.artist(artist.id)),
+                  onTap: () =>
+                      context.push(Routes.catalogArtist(entry.artist.id)),
                 ),
             ],
           ),
-        ];
-      },
+        if (state.hasLoaded && state.error != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GhostButton(
+              label: AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.mobile,
+              onPressed: _reload,
+            ),
+          ),
+      ],
     );
   }
 }

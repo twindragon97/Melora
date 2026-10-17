@@ -23,9 +23,9 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../../data/api/library_saves_repository.dart'
+    show FollowedArtistEntry, SavedAlbumEntry;
 import '../../domain/artwork.dart';
-import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
@@ -33,10 +33,10 @@ import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import '../../state/playlists_controller.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/followed_artists_controller.dart';
+import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_controller.dart';
 import '../../state/saved_albums_view.dart';
 import '../../state/playback_controller.dart';
@@ -55,7 +55,12 @@ import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
 import 'liked_songs_view.dart';
 import 'library_index_screens.dart'
-    show LibrarySort, historyGroupLabel, savedAlbumsViewLabels, sortedPlaylists;
+    show
+        LibrarySort,
+        followedArtistsViewLabels,
+        historyGroupLabel,
+        savedAlbumsViewLabels,
+        sortedPlaylists;
 
 enum DesktopLibraryTab { playlists, albums, artists, liked, history }
 
@@ -83,9 +88,7 @@ class DesktopLibraryScreen extends StatefulWidget {
 class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
   LibrarySort _sort = LibrarySort.recent;
 
-  bool get _sortable =>
-      widget.tab == DesktopLibraryTab.playlists ||
-      widget.tab == DesktopLibraryTab.artists;
+  bool get _sortable => widget.tab == DesktopLibraryTab.playlists;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +136,8 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
             ),
             if (widget.tab == DesktopLibraryTab.albums)
               const _AlbumsViewChips()
+            else if (widget.tab == DesktopLibraryTab.artists)
+              const _ArtistsViewChips()
             else if (_sortable)
               SizedBox(
                 width: 142,
@@ -152,7 +157,7 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
         switch (widget.tab) {
           DesktopLibraryTab.playlists => _Playlists(sort: _sort),
           DesktopLibraryTab.albums => const _Albums(),
-          DesktopLibraryTab.artists => _Artists(sort: _sort),
+          DesktopLibraryTab.artists => const _Artists(),
           DesktopLibraryTab.liked => const _Liked(),
           DesktopLibraryTab.history => const _History(),
         },
@@ -198,8 +203,8 @@ class _GridTile extends StatelessWidget {
   final String title;
   final VoidCallback onTap;
 
-  /// Segunda línea bajo el título. Los artistas no la llevan: su portada
-  /// redonda ya dice lo que son (D:L533-535).
+  /// Segunda línea bajo el título. Los artistas del prototipo no la llevan (su portada
+  /// redonda ya dice lo que son, D:L533-535); los seguidos llevan «N albums» (D-193).
   final String? subtitle;
 
   /// Nombre centrado bajo una portada redonda, como los artistas del
@@ -450,46 +455,115 @@ class _AlbumsState extends ConsumerState<_Albums> {
   }
 }
 
-class _Artists extends ConsumerWidget {
-  const _Artists({required this.sort});
-
-  final LibrarySort sort;
+/// Vista local de Artists (M10 C11): chips Recent / A–Z que escriben en el
+/// controlador de la vista recordada, no en el estado local de la pantalla.
+class _ArtistsViewChips extends ConsumerWidget {
+  const _ArtistsViewChips();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
+    return SizedBox(
+      width: 142,
+      child: FilterChips(
+        labels: followedArtistsViewLabels,
+        selectedIndex: ref.watch(followedArtistsViewProvider).index,
+        shell: MeloraShell.desktop,
+        onSelected: (int index) => ref
+            .read(followedArtistsViewProvider.notifier)
+            .select(FollowedArtistsView.values[index]),
+      ),
     );
-    final List<Artist> artists = <Artist>[
-      for (final String id
-          in ref.watch(libraryControllerProvider).followedArtistIds)
-        if (catalog.artistById(id) case final Artist artist) artist,
-    ];
-    if (sort == LibrarySort.alphabetical) {
-      artists.sort((Artist a, Artist b) => a.name.compareTo(b.name));
+  }
+}
+
+class _Artists extends ConsumerStatefulWidget {
+  const _Artists();
+
+  @override
+  ConsumerState<_Artists> createState() => _ArtistsState();
+}
+
+class _ArtistsState extends ConsumerState<_Artists> {
+  @override
+  void initState() {
+    super.initState();
+    // Relee al abrir la pestaña (D-195); si falla, lo cargado se queda.
+    Future<void>.microtask(_reload);
+  }
+
+  void _reload() {
+    if (mounted) {
+      unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
     }
-    if (artists.isEmpty) {
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final FollowedArtistsState state = ref.watch(
+      followedArtistsControllerProvider,
+    );
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final FollowedArtistsView view = ref.watch(followedArtistsViewProvider);
+
+    // Dejar de seguir desde la página del artista lo saca al volver (y lo
+    // devuelve si la escritura falla): se lee el override vivo.
+    final List<FollowedArtistEntry> visible =
+        sortedFollowedArtists(<FollowedArtistEntry>[
+          for (final FollowedArtistEntry entry in state.entries)
+            if (saves.followedArtistOverrides[entry.artist.id] ?? true) entry,
+        ], view);
+
+    if (!state.hasLoaded) {
+      return state.error != null
+          ? Padding(
+              padding: const EdgeInsets.only(top: 30),
+              child: ErrorState(
+                icon: Icons.person_outline,
+                title: AppStrings.artistsLoadFailed,
+                shell: MeloraShell.desktop,
+                onRetry: _reload,
+              ),
+            )
+          : const LoadingState(lineCount: 7);
+    }
+    if (visible.isEmpty) {
       return const _Empty(
         icon: Icons.person_outline,
         title: AppStrings.artistsEmpty,
       );
     }
-    return DesktopGrid(
-      minTileWidth: 168,
-      gap: 18,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final Artist artist in artists)
-          _GridTile(
-            cover: (double size) => ArtworkImage(
-              artwork: catalog.artworkOf(artist.artworkId),
-              fallbackText: artist.name,
-              size: size,
-              circle: true,
-              initialsFontSize: 30,
+        DesktopGrid(
+          minTileWidth: 168,
+          gap: 18,
+          children: <Widget>[
+            for (final FollowedArtistEntry entry in visible)
+              _GridTile(
+                cover: (double size) => ArtworkImage(
+                  artwork: Artwork(id: entry.artist.id),
+                  fallbackText: entry.artist.name,
+                  size: size,
+                  circle: true,
+                  initialsFontSize: 30,
+                ),
+                title: entry.artist.name,
+                subtitle: AppStrings.artistAlbumCount(entry.albumCount),
+                centered: true,
+                onTap: () => context.go(Routes.catalogArtist(entry.artist.id)),
+              ),
+          ],
+        ),
+        if (state.error != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GhostButton(
+              label: AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.desktop,
+              onPressed: _reload,
             ),
-            title: artist.name,
-            centered: true,
-            onTap: () => context.go(Routes.artist(artist.id)),
           ),
       ],
     );

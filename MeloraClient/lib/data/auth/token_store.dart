@@ -466,3 +466,38 @@ class SavedAlbumsViewStore {
 
 final Provider<SavedAlbumsViewStore> savedAlbumsViewStoreProvider =
     Provider<SavedAlbumsViewStore>((Ref ref) => SavedAlbumsViewStore());
+
+/// Clave de la vista local de los artistas seguidos de un usuario (M10 C11).
+/// Misma validación que [likedViewSortStoreKey].
+String followedArtistsViewStoreKey(String userId) {
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.followed_artists_view.$userId';
+}
+
+/// Almacén de la vista local del índice Artists: una clave por usuario con el
+/// criterio serializado, como [SavedAlbumsViewStore] (ADR-0017: sin claves
+/// libres).
+class FollowedArtistsViewStore {
+  FollowedArtistsViewStore([
+    FlutterSecureStorage? storage,
+    Duration? operationTimeout,
+  ]) : _storage = storage ?? const FlutterSecureStorage(),
+       _operationTimeout =
+           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+
+  final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
+
+  Future<String?> read(String userId) => _storage
+      .read(key: followedArtistsViewStoreKey(userId))
+      .timeout(_operationTimeout);
+
+  Future<void> write(String userId, String json) => _storage
+      .write(key: followedArtistsViewStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+}
+
+final Provider<FollowedArtistsViewStore> followedArtistsViewStoreProvider =
+    Provider<FollowedArtistsViewStore>((Ref ref) => FollowedArtistsViewStore());
