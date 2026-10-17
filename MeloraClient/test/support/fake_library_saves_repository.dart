@@ -41,6 +41,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// tocar el estado.
   LibrarySavesErrorCode? failWith;
 
+  /// Fallan solo las lecturas de listas del catálogo / solo las externas.
+  bool failCatalogLists = false;
+  bool failExternalLists = false;
+
   /// Si no es `null`, las escrituras esperan a que se complete antes de
   /// aplicarse: sirve para probar "escritura en vuelo".
   Future<void>? writeGate;
@@ -116,7 +120,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     int? limit,
   }) async {
     calls.add('savedAlbums');
-    return _failureOr(() => _slice(albumEntries, cursor, limit));
+    return _listFailureOr(
+      failCatalogLists,
+      () => _slice(albumEntries, cursor, limit),
+    );
   }
 
   @override
@@ -126,7 +133,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     int? limit,
   }) async {
     calls.add('followedArtists');
-    return _failureOr(() => _slice(artistEntries, cursor, limit));
+    return _listFailureOr(
+      failCatalogLists,
+      () => _slice(artistEntries, cursor, limit),
+    );
   }
 
   @override
@@ -185,7 +195,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     int? limit,
   }) async {
     calls.add('followedExternalArtists');
-    return _failureOr(() => _slice(externalArtistEntries, cursor, limit));
+    return _listFailureOr(
+      failExternalLists,
+      () => _slice(externalArtistEntries, cursor, limit),
+    );
   }
 
   @override
@@ -208,7 +221,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     int? limit,
   }) async {
     calls.add('savedExternalAlbums');
-    return _failureOr(() => _slice(externalAlbumEntries, cursor, limit));
+    return _listFailureOr(
+      failExternalLists,
+      () => _slice(externalAlbumEntries, cursor, limit),
+    );
   }
 
   @override
@@ -264,6 +280,13 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     }
     return _failureOr(success);
   }
+
+  LibrarySavesResult<T> _listFailureOr<T>(
+    bool shouldFail,
+    T Function() success,
+  ) => shouldFail
+      ? LibrarySavesFailure<T>(LibrarySavesErrorCode.network)
+      : _failureOr(success);
 
   LibrarySavesResult<T> _failureOr<T>(T Function() success) {
     final LibrarySavesErrorCode? code = failWith;

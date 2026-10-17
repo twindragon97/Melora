@@ -425,13 +425,28 @@ final Provider<List<LibraryAlbumItem>> libraryAlbumsProvider =
       ),
     );
 
-/// Si una lista fusionada ya se puede pintar: las dos mitades leídas. El error
-/// de cualquiera de las dos sale a la vista, para reintentar las dos.
+/// Si una lista fusionada ya se puede pintar. Una mitad que falló cuenta como
+/// resuelta: si la otra se leyó, se pinta su lista y el error sale como aviso
+/// con reintento (que relee las dos). Solo si fallan las dos (o una falla y la
+/// otra aún no ha vuelto) queda `hasLoaded == false` con el error a la vista.
 class LibraryListStatus {
   const LibraryListStatus({required this.hasLoaded, required this.error});
 
   final bool hasLoaded;
   final LibrarySavesErrorCode? error;
+}
+
+bool _canPaintMergedList({
+  required bool catalogLoaded,
+  required LibrarySavesErrorCode? catalogError,
+  required bool externalLoaded,
+  required LibrarySavesErrorCode? externalError,
+}) {
+  final bool isCatalogSettled = catalogLoaded || catalogError != null;
+  final bool isExternalSettled = externalLoaded || externalError != null;
+  return isCatalogSettled &&
+      isExternalSettled &&
+      (catalogLoaded || externalLoaded);
 }
 
 final Provider<LibraryListStatus> libraryArtistsStatusProvider =
@@ -443,7 +458,12 @@ final Provider<LibraryListStatus> libraryArtistsStatusProvider =
         followedExternalArtistsControllerProvider,
       );
       return LibraryListStatus(
-        hasLoaded: catalog.hasLoaded && external.hasLoaded,
+        hasLoaded: _canPaintMergedList(
+          catalogLoaded: catalog.hasLoaded,
+          catalogError: catalog.error,
+          externalLoaded: external.hasLoaded,
+          externalError: external.error,
+        ),
         error: catalog.error ?? external.error,
       );
     });
@@ -455,7 +475,12 @@ final Provider<LibraryListStatus> libraryAlbumsStatusProvider =
         savedExternalAlbumsControllerProvider,
       );
       return LibraryListStatus(
-        hasLoaded: catalog.hasLoaded && external.hasLoaded,
+        hasLoaded: _canPaintMergedList(
+          catalogLoaded: catalog.hasLoaded,
+          catalogError: catalog.error,
+          externalLoaded: external.hasLoaded,
+          externalError: external.error,
+        ),
         error: catalog.error ?? external.error,
       );
     });

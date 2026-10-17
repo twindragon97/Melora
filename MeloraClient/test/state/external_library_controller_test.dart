@@ -413,6 +413,64 @@ void main() {
     });
   });
 
+  group('estado de las listas mezcladas', () {
+    Future<void> reloadAll() async {
+      await container.read(followedArtistsControllerProvider.notifier).reload();
+      await container
+          .read(followedExternalArtistsControllerProvider.notifier)
+          .reload();
+      await container.read(savedAlbumsControllerProvider.notifier).reload();
+      await container
+          .read(savedExternalAlbumsControllerProvider.notifier)
+          .reload();
+    }
+
+    test('si fallan las externas se pinta el catálogo con el error '
+        'a la vista', () async {
+      await start();
+      server.failExternalLists = true;
+      await reloadAll();
+
+      for (final LibraryListStatus status in <LibraryListStatus>[
+        container.read(libraryArtistsStatusProvider),
+        container.read(libraryAlbumsStatusProvider),
+      ]) {
+        expect(status.hasLoaded, isTrue);
+        expect(status.error, LibrarySavesErrorCode.network);
+      }
+    });
+
+    test('si falla el catálogo se pintan las externas con el error '
+        'a la vista', () async {
+      await start();
+      server.failCatalogLists = true;
+      await reloadAll();
+
+      for (final LibraryListStatus status in <LibraryListStatus>[
+        container.read(libraryArtistsStatusProvider),
+        container.read(libraryAlbumsStatusProvider),
+      ]) {
+        expect(status.hasLoaded, isTrue);
+        expect(status.error, LibrarySavesErrorCode.network);
+      }
+    });
+
+    test('si fallan las dos no hay nada que pintar: error completo', () async {
+      await start();
+      server.failCatalogLists = true;
+      server.failExternalLists = true;
+      await reloadAll();
+
+      for (final LibraryListStatus status in <LibraryListStatus>[
+        container.read(libraryArtistsStatusProvider),
+        container.read(libraryAlbumsStatusProvider),
+      ]) {
+        expect(status.hasLoaded, isFalse);
+        expect(status.error, LibrarySavesErrorCode.network);
+      }
+    });
+  });
+
   group('listas externas', () {
     test('recorre todas las páginas y relee al volver', () async {
       await start();
