@@ -488,12 +488,20 @@ class ExternalAlbumPage {
     required this.album,
     required this.tracks,
     required this.externalStatus,
+    this.canSaveAlbum = false,
+    this.isSaved = false,
   });
 
   factory ExternalAlbumPage.fromJson(Map<String, dynamic> json) {
     final ExternalStatus status = ExternalStatus.fromWire(
       _requireMap(json, 'external', 'ExternalAlbumPage')['status'],
     );
+    // M10 §7.13: aditivos y opcionales; sin ellos no hay botón.
+    final Object? rawActions = json['available_actions'];
+    final Object? rawUserState = json['user_state'];
+    final Object? rawIsSaved = rawUserState is Map<String, dynamic>
+        ? rawUserState['is_saved']
+        : null;
     final Object? albumJson = json['album'];
     if (albumJson is! Map<String, dynamic> && status == ExternalStatus.ok) {
       throw const FormatException('ExternalAlbumPage: falta album');
@@ -504,8 +512,17 @@ class ExternalAlbumPage {
           : null,
       tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
       externalStatus: status,
+      canSaveAlbum:
+          rawActions is List<dynamic> && rawActions.contains('save_album'),
+      isSaved: rawIsSaved is bool && rawIsSaved,
     );
   }
+
+  /// El servidor anuncia `save_album`: sin la acción, el botón no se pinta.
+  final bool canSaveAlbum;
+
+  /// `user_state.is_saved` al servir la página.
+  final bool isSaved;
 
   final ExternalAlbumHeader? album;
   final List<ExternalPageTrack> tracks;

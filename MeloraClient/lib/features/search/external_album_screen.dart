@@ -8,6 +8,8 @@
 /// propio Download.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +20,7 @@ import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/track_list.dart';
 import '../../state/external_page_providers.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
@@ -81,7 +84,7 @@ class ExternalAlbumScreen extends ConsumerWidget {
         ),
       );
     }
-    return _Loaded(header: header, tracks: page.tracks);
+    return _Loaded(header: header, page: page);
   }
 
   Widget _fromError(ExternalPageError error, VoidCallback retry) {
@@ -125,14 +128,21 @@ class ExternalPageStateView extends ConsumerWidget {
   }
 }
 
-class _Loaded extends StatelessWidget {
-  const _Loaded({required this.header, required this.tracks});
+class _Loaded extends ConsumerWidget {
+  const _Loaded({required this.header, required this.page});
 
   final ExternalAlbumHeader header;
-  final List<ExternalPageTrack> tracks;
+  final ExternalAlbumPage page;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final List<ExternalPageTrack> tracks = page.tracks;
+    final bool isSaved = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) =>
+            saves.isSavedExternal(header.browseId, rowSaysSaved: page.isSaved),
+      ),
+    );
     final List<TrackListItem> items = <TrackListItem>[
       for (final ExternalPageTrack track in tracks)
         switch (track) {
@@ -178,6 +188,30 @@ class _Loaded extends StatelessWidget {
       ),
       showPlaybackButtons: false,
       inertTrackIds: externalIds,
+      extraButtons: <Widget>[
+        if (page.canSaveAlbum)
+          HeroSquareButton(
+            icon: isSaved
+                ? Icons.library_add_check_rounded
+                : Icons.library_add_outlined,
+            // Dice el estado, no la acción (como el álbum del catálogo).
+            tooltip: isSaved
+                ? AppStrings.albumSavedState
+                : AppStrings.albumSaveShort,
+            active: isSaved,
+            // El controlador revierte y avisa si la escritura falla.
+            onPressed: () {
+              final LibrarySavesController saves = ref.read(
+                librarySavesControllerProvider.notifier,
+              );
+              unawaited(
+                isSaved
+                    ? saves.unsaveExternalAlbum(header.browseId)
+                    : saves.saveExternalAlbum(header.browseId),
+              );
+            },
+          ),
+      ],
       emptyMessage: AppStrings.albumEmpty,
     );
   }
