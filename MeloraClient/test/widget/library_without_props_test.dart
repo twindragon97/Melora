@@ -1,6 +1,6 @@
 // M8 C8: la biblioteca sin atrezo (D-165, D-166). Contadores en 0 y vacíos del
 // diseño porque `LibraryState` ya no tiene semilla; History lleva a su
-// pantalla real (C6 móvil, C7 escritorio) y Catalogue se queda.
+// pantalla real (C6 móvil, C7 escritorio) y Catalogue se retira (C13, D-189).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +26,7 @@ class _LoadedEmptyPlaylists extends PlaylistsController {
 }
 
 void main() {
-  testWidgets('hub móvil: contadores pendientes, vacío del diseño y Catalogue', (
+  testWidgets('hub móvil: contadores pendientes, vacío del diseño', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(412, 2000);
@@ -49,7 +49,6 @@ void main() {
     expect(find.text(AppStrings.libraryCountPending), findsNWidgets(4));
     expect(find.text(AppStrings.libraryHistorySub), findsOneWidget);
     expect(find.text(AppStrings.libraryEmptyTitle), findsOneWidget);
-    expect(find.text(AppStrings.libraryCatalog), findsOneWidget);
   });
 
   testWidgets('la fila History del hub lleva a la pantalla de historial', (

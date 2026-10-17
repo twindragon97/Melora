@@ -15,7 +15,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/admin/admin_screen.dart';
 import '../../features/catalog/catalog_album_screen.dart';
-import '../../features/catalog/catalog_artist_list_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
 import '../../features/detail/artist_screen.dart';
@@ -166,9 +165,6 @@ GoRouter buildDesktopRouter() {
             Routes.libraryHistory,
             (_) => const DesktopLibraryScreen(tab: DesktopLibraryTab.history),
           ),
-          // M6 §6.1 (D-100): entrada temporal en Biblioteca, fuera de las
-          // pestañas privadas de `DesktopLibraryTab`.
-          _instantRoute(Routes.catalog, (_) => const CatalogArtistListScreen()),
           _instantRoute(
             Routes.catalogArtistPattern,
             (GoRouterState state) =>

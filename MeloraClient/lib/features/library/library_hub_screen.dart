@@ -217,17 +217,6 @@ class _HubContentState extends ConsumerState<_HubContent> {
           ),
           route: Routes.libraryArtists,
         ),
-        // M6 §6.1: desviación autorizada del diseño de M0
-        // (`implementation-plan.md` §8.3, D-100). Biblioteca es privada
-        // (D-03); el catálogo del servidor no lo es. D-165: la fila se queda
-        // y se retira en M10.
-        const _LibraryRow(
-          icon: Icons.travel_explore_rounded,
-          gradientKey: 'queen',
-          label: AppStrings.libraryCatalog,
-          sub: AppStrings.libraryCatalogSub,
-          route: Routes.catalog,
-        ),
         const SizedBox(height: 22),
         if (recentlyAdded.isNotEmpty)
           _RecentlyAddedGrid(entries: recentlyAdded)

@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/desktop_router.dart';
@@ -83,7 +85,6 @@ const List<String> _sharedRoutes = <String>[
   Routes.playlistNew,
   '/album/album-acdc-back-in-black',
   '/artist/artist-acdc',
-  Routes.catalog,
   '/catalog/artist/artist-acdc',
   '/catalog/album/album-acdc-back-in-black',
   '/playlist/playlist-custom-1',
@@ -267,4 +268,38 @@ void main() {
     // go_router enseña su pantalla de error, no una pantalla de perfil.
     expect(find.textContaining('no route', findRichText: true), findsWidgets);
   });
+
+  // D-189: el índice «Catalogue» se retira en M10, pero las páginas reales de
+  // artista y álbum del catálogo siguen siendo ruta.
+  for (final MeloraShell shell in MeloraShell.values) {
+    group('${shell.name}: Catalogue retirado (D-189)', () {
+      testWidgets('/catalog ya no es una ruta', (WidgetTester tester) async {
+        final GoRouter router = await _pumpRoute(tester, shell, '/catalog');
+        // go_router enseña su pantalla de error, no un índice de catálogo.
+        expect(router.routerDelegate.currentConfiguration.isError, isTrue);
+        expect(
+          find.textContaining('no route', findRichText: true),
+          findsWidgets,
+        );
+      });
+
+      testWidgets('/catalog/artist/:id abre la página real del artista', (
+        WidgetTester tester,
+      ) async {
+        await _pumpRoute(tester, shell, Routes.catalogArtist('artist-acdc'));
+        expect(find.byType(CatalogArtistScreen), findsOneWidget);
+      });
+
+      testWidgets('/catalog/album/:id abre la página real del álbum', (
+        WidgetTester tester,
+      ) async {
+        await _pumpRoute(
+          tester,
+          shell,
+          Routes.catalogAlbum('album-acdc-back-in-black'),
+        );
+        expect(find.byType(CatalogAlbumScreen), findsOneWidget);
+      });
+    });
+  }
 }

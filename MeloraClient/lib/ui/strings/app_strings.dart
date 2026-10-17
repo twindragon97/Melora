@@ -493,32 +493,15 @@ abstract final class AppStrings {
   static const String libraryRecentlyAdded = 'Recently added';
   static const String libraryCountPending = '—';
 
-  /// M6 §6.1: entrada temporal y autorizada (D-100) mientras no existe la
-  /// búsqueda real (M7).
-  static const String libraryCatalog = 'Catalogue';
-  static const String libraryCatalogSub = 'Browse everything on this server';
-
   // ---------------------------------------------------------------------
   // 9b. Catálogo del servidor (M6, `docs/specifications/m6-catalog.md` §6).
   // ---------------------------------------------------------------------
-
-  static const String catalogTitle = 'Catalogue';
-  static const String catalogArtistsEmptyTitle = 'No artists yet';
-  static const String catalogArtistsEmptySub =
-      'This server has not been seeded with any catalogue data yet.';
-  static const String catalogLoadError = 'The catalogue could not be loaded';
 
   /// `503 unavailable` (M6 §4): la base de datos del servidor no responde.
   /// Distinta a propósito de "no encontrado" -- una es transitoria y se
   /// puede reintentar, la otra no.
   static const String catalogServerUnavailable =
       'The server is unavailable right now. Try again later';
-  static const String catalogLoadMore = 'Load more';
-
-  /// Mientras se recomprueba el catálogo con artistas ya en pantalla
-  /// (M6, hallazgo del owner del 2026-09-30): conservar lo anterior evita
-  /// el parpadeo, pero sin decirlo lo presenta como confirmado.
-  static const String catalogRefreshing = 'Checking...';
 
   /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
   /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este

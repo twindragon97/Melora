@@ -11,7 +11,6 @@ import 'package:go_router/go_router.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/catalog/catalog_album_screen.dart';
-import '../../features/catalog/catalog_artist_list_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
 import '../../features/detail/artist_screen.dart';
@@ -81,14 +80,10 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
   ),
 ];
 
-/// Catálogo → artista → álbum (M6 §6.1, D-100): solo alcanzable desde
-/// Biblioteca, así que vive únicamente en esa rama y no en `_detailRoutes()`
+/// Páginas reales de artista y álbum del catálogo (M6 §6.1, D-100; sin índice,
+/// D-189). Viven solo en la rama de Biblioteca y no en `_detailRoutes()`
 /// (que las cuatro ramas duplican).
 List<RouteBase> _catalogRoutes() => <RouteBase>[
-  GoRoute(
-    path: Routes.catalog,
-    builder: (_, _) => const CatalogArtistListScreen(),
-  ),
   GoRoute(
     path: Routes.catalogArtistPattern,
     builder: (_, GoRouterState state) =>
