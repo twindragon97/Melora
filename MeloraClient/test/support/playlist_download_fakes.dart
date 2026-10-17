@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
 
 import 'fake_playlists_repository.dart';
 import 'playlist_rows.dart';
@@ -25,6 +26,9 @@ class PlaylistWithDuplicateServer extends FakePlaylistsRepository {
     ('i3', 't1'),
   ];
   int detailReads = 0;
+
+  /// Lo que el servidor anuncia en `available_actions` de cada fila.
+  List<TrackAction> rowActions = const <TrackAction>[];
 
   /// El siguiente GET toma su foto al enviarse y responde cuando se completa.
   Completer<void>? holdGet;
@@ -55,6 +59,7 @@ class PlaylistWithDuplicateServer extends FakePlaylistsRepository {
                   itemId,
                   trackId,
                   availability: availabilityOf[trackId]!,
+                  availableActions: rowActions,
                 ),
             ],
           ),

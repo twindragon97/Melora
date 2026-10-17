@@ -117,6 +117,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   int? measuredDurationMs,
   bool canSaveAlbum = false,
   bool isSaved = false,
+  List<TrackAction> availableActions = const <TrackAction>[],
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -171,7 +172,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
         downloadProgress: null,
         pickRef: null,
         failure: null,
-        availableActions: const <TrackAction>[],
+        availableActions: availableActions,
         assetId: assetId,
         measuredDurationMs: measuredDurationMs,
       ),

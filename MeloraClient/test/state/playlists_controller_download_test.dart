@@ -110,6 +110,29 @@ void main() {
     expect(first.row.downloadProgress, isNull);
   });
 
+  test('(a) la fila conserva el like que el servidor anunció tras '
+      'Download', () async {
+    server.rowActions = <TrackAction>[TrackAction.like];
+    await controller.openDetail(_id);
+
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+
+    final PlaylistEntry first = container
+        .read(playlistsControllerProvider)
+        .details[_id]!
+        .detail!
+        .items
+        .first;
+    expect(first.row.availableActions, <TrackAction>[
+      TrackAction.like,
+      TrackAction.cancelDownload,
+    ]);
+  });
+
   test('(b) un GET enviado antes del Download y respondido después no revierte '
       'la fila', () async {
     final Completer<void> gate = Completer<void>();

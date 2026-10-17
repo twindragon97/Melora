@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -79,6 +80,38 @@ void main() {
     queuedDownloadResponse,
     sessionGeneration: controller.sessionGeneration,
   );
+
+  test('Download conserva el like que el servidor anunció y no se lo da a '
+      'una fila que no lo traía', () async {
+    server.likedEntries = <LikedTrackEntry>[
+      for (final (String trackId, List<TrackAction> actions)
+          in <(String, List<TrackAction>)>[
+            ('with-like', <TrackAction>[TrackAction.like]),
+            ('without-like', <TrackAction>[]),
+          ])
+        LikedTrackEntry(
+          addedAt: DateTime.utc(2026, 10, 18),
+          row: buildPlaylistEntry(
+            'liked-$trackId',
+            trackId,
+            availableActions: actions,
+          ).row,
+        ),
+    ];
+    await controller.reload();
+
+    download('with-like');
+    download('without-like');
+
+    List<TrackAction> actionsOf(String trackId) => container
+        .read(likedSongsControllerProvider)
+        .entries
+        .singleWhere((LikedTrackEntry e) => e.row.track.id == trackId)
+        .row
+        .availableActions;
+    expect(actionsOf('with-like'), contains(TrackAction.like));
+    expect(actionsOf('without-like'), isNot(contains(TrackAction.like)));
+  });
 
   test('Download cambia la fila al momento y no toca las demás', () {
     download('track-55');

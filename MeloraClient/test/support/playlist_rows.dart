@@ -10,6 +10,7 @@ PlaylistEntry buildPlaylistEntry(
   String itemId,
   String trackId, {
   Availability availability = Availability.notAvailable,
+  List<TrackAction> availableActions = const <TrackAction>[],
 }) {
   return PlaylistEntry(
     itemId: itemId,
@@ -52,7 +53,7 @@ PlaylistEntry buildPlaylistEntry(
       downloadProgress: null,
       pickRef: null,
       failure: null,
-      availableActions: const <TrackAction>[],
+      availableActions: availableActions,
       assetId: null,
       measuredDurationMs: null,
     ),

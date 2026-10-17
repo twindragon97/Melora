@@ -393,7 +393,18 @@ const Set<TrackAction> _servedTrackActions = <TrackAction>{
   TrackAction.cancelDownload,
 };
 
-/// Recorta lo que devuelve [trackActionsFor] a [_servedTrackActions]: esa
+/// Acciones de la fila que una escritura optimista no recalcula: si el
+/// servidor las anunció (con el permiso que corresponda), se conservan tal
+/// cual. `trackActionsFor` emite `like`/`unlike` sin mirar permisos ni si la
+/// pista es externa, así que no sirve para decidir si la fila las tiene; lo
+/// que sirve es lo que el servidor ya dijo en `available_actions`.
+const Set<TrackAction> _preservedTrackActions = <TrackAction>{
+  TrackAction.like,
+  TrackAction.unlike,
+};
+
+/// Recorta lo que devuelve [trackActionsFor] a [_servedTrackActions] (más las
+/// de [_preservedTrackActions] que `item.availableActions` ya traía): esa
 /// función ya decide qué acciones *significan* algo para la fila según su
 /// disponibilidad y permisos, pero no distingue una escritura real de una
 /// simulada. Ese tercer filtro -- "¿existe de verdad el endpoint?" -- es
@@ -405,10 +416,15 @@ List<TrackAction> servedActionsFor(
   TrackListItem item,
   Set<Permission> permissions,
 ) {
-  return trackActionsFor(
-    item,
-    permissions,
-  ).where(_servedTrackActions.contains).toList(growable: false);
+  final Set<TrackAction> announced = item.availableActions.toSet();
+  return trackActionsFor(item, permissions)
+      .where(
+        (TrackAction action) =>
+            _servedTrackActions.contains(action) ||
+            (_preservedTrackActions.contains(action) &&
+                announced.contains(action)),
+      )
+      .toList(growable: false);
 }
 
 /// La fila tal como la deja el POST: la foto del instante en que se pidió, no

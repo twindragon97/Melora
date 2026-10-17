@@ -403,12 +403,12 @@ void main() {
       expect(
         row.availableActions,
         isNot(contains(TrackAction.like)),
-        reason: 'like/unlike no tiene endpoint real todavía',
+        reason: 'la fila no traía like/unlike: no se los inventa',
       );
       expect(
         row.availableActions,
         isNot(contains(TrackAction.unlike)),
-        reason: 'like/unlike no tiene endpoint real todavía',
+        reason: 'la fila no traía like/unlike: no se los inventa',
       );
       expect(
         row.availableActions,
@@ -421,6 +421,58 @@ void main() {
         reason: 'addToPlaylist no tiene endpoint real todavía (M8)',
       );
     }
+
+    test('Download y Cancelar conservan el like que el servidor anunció; una '
+        'fila sin like no lo gana', () async {
+      Future<ProviderContainer> albumWith(List<TrackAction> actions) async {
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availableActions: actions),
+              ),
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+        await container
+            .read(serverCatalogControllerProvider.notifier)
+            .loadAlbum('album-1');
+        return container;
+      }
+
+      const RequestDownloadResponse queued = RequestDownloadResponse(
+        result: DownloadResult.created,
+        download: DownloadInfoResponse(
+          jobId: 'job-1',
+          trackId: 'track-1',
+          state: 'queued',
+          bytesDone: null,
+          bytesTotal: null,
+          percent: null,
+          speedBps: null,
+          etaS: null,
+        ),
+      );
+
+      final ProviderContainer withLike = await albumWith(<TrackAction>[
+        TrackAction.like,
+      ]);
+      final ServerCatalogController liked = withLike.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      liked.applyDownloadResult('track-1', queued);
+      expect(rowOf(withLike).availableActions, contains(TrackAction.like));
+      liked.applyCancelResult('track-1');
+      expect(rowOf(withLike).availableActions, contains(TrackAction.like));
+
+      final ProviderContainer withoutLike = await albumWith(<TrackAction>[]);
+      withoutLike
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult('track-1', queued);
+      expect(
+        rowOf(withoutLike).availableActions,
+        isNot(contains(TrackAction.like)),
+      );
+    });
 
     test('el álbum arranca con la fila en notAvailable (control)', () async {
       final ProviderContainer container = await loadedAlbum();
