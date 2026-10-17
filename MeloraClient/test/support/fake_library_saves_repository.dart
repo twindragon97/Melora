@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Doble en memoria de `LibrarySavesRepository` para las pruebas de los
 // controladores y pantallas de M10 (C2 y siguientes).
 
@@ -35,6 +37,16 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// aplicarse: sirve para probar "escritura en vuelo".
   Future<void>? writeGate;
 
+  /// Si no es `null`, la siguiente lectura (resumen o `contains`) toma su foto
+  /// al enviarse y responde cuando se completa: una respuesta vieja que llega
+  /// tarde. Se consume al usarse.
+  Completer<void>? holdNextRead;
+
+  /// Resultado de las siguientes escrituras, una por escritura y en orden
+  /// (`null` = bien). Mientras queden, mandan sobre [failWith].
+  final List<LibrarySavesErrorCode?> scriptedWriteOutcomes =
+      <LibrarySavesErrorCode?>[];
+
   /// Cada petición como `"<operación>:<id>"`, en orden, para comprobar qué se
   /// pidió y cuántas veces.
   final List<String> calls = <String>[];
@@ -46,7 +58,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required String baseUrl,
   }) async {
     calls.add('summary');
-    return _failureOr<LibrarySummary>(
+    final snapshot = _failureOr<LibrarySummary>(
       () => LibrarySummary(
         likedTracks: likedTrackIds.length,
         playlists: playlistCount,
@@ -54,6 +66,8 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
         followedArtists: followedArtistIds.length,
       ),
     );
+    await _takeReadHold();
+    return snapshot;
   }
 
   @override
@@ -128,11 +142,13 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required List<String> trackIds,
   }) async {
     calls.add('likedContains:${trackIds.join(',')}');
-    return _failureOr(
+    final snapshot = _failureOr(
       () => <String, bool>{
         for (final String id in trackIds) id: likedTrackIds.contains(id),
       },
     );
+    await _takeReadHold();
+    return snapshot;
   }
 
   Future<LibrarySavesResult<DateTime>> _add(
@@ -142,7 +158,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   ) async {
     calls.add('$operation:$id');
     await writeGate;
-    return _failureOr(() {
+    return _writeOr(() {
       target.add(id);
       return DateTime.utc(2026, 10, 1);
     });
@@ -155,7 +171,23 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   ) async {
     calls.add('$operation:$id');
     await writeGate;
-    return _failureOr<void>(() => target.remove(id));
+    return _writeOr<void>(() => target.remove(id));
+  }
+
+  Future<void> _takeReadHold() async {
+    final Completer<void>? hold = holdNextRead;
+    holdNextRead = null;
+    await hold?.future;
+  }
+
+  LibrarySavesResult<T> _writeOr<T>(T Function() success) {
+    if (scriptedWriteOutcomes.isNotEmpty) {
+      final LibrarySavesErrorCode? scripted = scriptedWriteOutcomes.removeAt(0);
+      return scripted == null
+          ? LibrarySavesSuccess<T>(success())
+          : LibrarySavesFailure<T>(scripted);
+    }
+    return _failureOr(success);
   }
 
   LibrarySavesResult<T> _failureOr<T>(T Function() success) {

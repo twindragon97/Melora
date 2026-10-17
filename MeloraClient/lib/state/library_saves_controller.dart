@@ -1,0 +1,451 @@
+/// Controlador de las relaciones del usuario con el catálogo (M10 C2,
+/// `m10-saves.md` §2.5): pistas likeadas, álbumes guardados y artistas
+/// seguidos, respaldado por [LibrarySavesRepository].
+///
+/// - **Superposición optimista por entidad**: `Map<id, bool>` por relación. La
+///   verdad de una fila es `override ?? row.userState`; las pantallas leen el
+///   override de aquí y el servidor sólo decide lo que el override no cubre.
+/// - **Vuelta atrás sólo del cambio fallido**: si una escritura falla, vuelve
+///   la entidad al último valor que el servidor confirmó (o desaparece el
+///   override) y se avisa. Las otras entidades no se tocan. Si hay otra
+///   escritura de la misma entidad detrás en la cola, no se revierte ni se avisa:
+///   la decide esa última, que es lo que el usuario quiso al final.
+/// - **Escrituras de una misma entidad en fila**: dos toques rápidos
+///   like/unlike salen en orden y acaban en el estado del último toque; sin
+///   fila, el `DELETE` podía adelantar al `PUT` y dejar el estado cruzado.
+/// - **Una escritura en vuelo gana a una relectura** (lección de M9): una
+///   respuesta de resumen o de `contains` enviada antes de la escritura, o
+///   recibida mientras hay una pendiente, se descarta. Al vaciarse la cola se
+///   vuelve a pedir el resumen.
+/// - **Resumen con ajuste optimista**: cada toque suma o resta uno al contador;
+///   la relectura lo corrige.
+/// - Sin sesión no hay estado: se vacía al cerrarla y ninguna respuesta de la
+///   sesión anterior se aplica ni avisa (generación, como `PlaylistsController`).
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/library_saves_repository.dart';
+import '../domain/session.dart';
+import '../ui/strings/app_strings.dart';
+import 'session_controller.dart';
+import 'toast_controller.dart';
+
+class LibrarySavesState {
+  const LibrarySavesState({
+    this.summary,
+    this.summaryError,
+    this.likedOverrides = const <String, bool>{},
+    this.savedAlbumOverrides = const <String, bool>{},
+    this.followedArtistOverrides = const <String, bool>{},
+  });
+
+  /// `null` hasta que llega el primer resumen: distingue «sin cargar» de «0».
+  final LibrarySummary? summary;
+  final LibrarySavesErrorCode? summaryError;
+
+  /// `true` = el usuario la tiene, `false` = ya no; ausente = el controlador no
+  /// sabe y manda lo que diga la fila.
+  final Map<String, bool> likedOverrides;
+  final Map<String, bool> savedAlbumOverrides;
+  final Map<String, bool> followedArtistOverrides;
+
+  LibrarySavesState copyWith({
+    LibrarySummary? summary,
+    LibrarySavesErrorCode? summaryError,
+    bool clearSummaryError = false,
+    Map<String, bool>? likedOverrides,
+    Map<String, bool>? savedAlbumOverrides,
+    Map<String, bool>? followedArtistOverrides,
+  }) {
+    return LibrarySavesState(
+      summary: summary ?? this.summary,
+      summaryError: clearSummaryError
+          ? null
+          : (summaryError ?? this.summaryError),
+      likedOverrides: likedOverrides ?? this.likedOverrides,
+      savedAlbumOverrides: savedAlbumOverrides ?? this.savedAlbumOverrides,
+      followedArtistOverrides:
+          followedArtistOverrides ?? this.followedArtistOverrides,
+    );
+  }
+}
+
+enum _Relation {
+  likedTrack('track'),
+  savedAlbum('album'),
+  followedArtist('artist');
+
+  const _Relation(this.keyPrefix);
+
+  final String keyPrefix;
+}
+
+class LibrarySavesController extends Notifier<LibrarySavesState> {
+  /// Sube al cerrar sesión: una respuesta de otro usuario nunca entra.
+  int _generation = 0;
+
+  /// Cola de escrituras por entidad (`<relación>:<id>`).
+  final Map<String, Future<void>> _writeChains = <String, Future<void>>{};
+
+  /// Sube cuando una escritura de la entidad se encola y cuando termina. Una
+  /// lectura enviada antes de un cambio así trae un estado viejo.
+  final Map<String, int> _writeEpochs = <String, int>{};
+  final Map<String, int> _pendingWrites = <String, int>{};
+  int _pendingTotal = 0;
+
+  /// Lo mismo para el resumen, que cualquier escritura toca.
+  int _summaryEpoch = 0;
+
+  /// Último valor que el servidor confirmó para la entidad: a él vuelve un
+  /// fallo. Ausente = no se ha confirmado nada y se retira el override.
+  final Map<String, bool> _confirmed = <String, bool>{};
+
+  /// Suma de lo que se ha ajustado al contador por escrituras de la entidad
+  /// que aún no han salido bien: es lo que hay que deshacer si falla la última.
+  final Map<String, int> _outstandingDelta = <String, int>{};
+
+  @override
+  LibrarySavesState build() {
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      final bool wasAuthenticated =
+          previous?.phase == ConnectionPhase.authenticated;
+      final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
+      if (wasAuthenticated && !isAuthenticated) {
+        _clearForSessionEnd();
+      } else if (!wasAuthenticated && isAuthenticated) {
+        unawaited(reloadSummary());
+      }
+    });
+    if (ref.read(sessionControllerProvider).phase ==
+        ConnectionPhase.authenticated) {
+      // No se puede cambiar el estado durante build.
+      Future<void>.microtask(reloadSummary);
+    }
+    return const LibrarySavesState();
+  }
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+  LibrarySavesRepository get _repository =>
+      ref.read(librarySavesRepositoryProvider);
+
+  /// Generación de la sesión: quien espera al servidor la captura antes.
+  int get sessionGeneration => _generation;
+
+  /// Vuelve a pedir el resumen. Si falla, lo cargado se queda. Se descarta
+  /// (sin error) si una escritura lo ha tocado o sigue en vuelo: al vaciarse la
+  /// cola se pide otra vez.
+  Future<void> reloadSummary() async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final int epochWhenSent = _summaryEpoch;
+    final LibrarySavesResult<LibrarySummary> result = await _repository.summary(
+      baseUrl: baseUrl,
+    );
+    if (!_isCurrent(generation) ||
+        epochWhenSent != _summaryEpoch ||
+        _pendingTotal > 0) {
+      return;
+    }
+    switch (result) {
+      case LibrarySavesSuccess(:final value):
+        state = state.copyWith(summary: value, clearSummaryError: true);
+      case LibrarySavesFailure(:final code):
+        state = state.copyWith(summaryError: code);
+    }
+  }
+
+  /// Pregunta al servidor cuáles de [trackIds] (hasta [maxContainsIds]) están
+  /// likeadas y lo adopta como override. Es lo que usa el reproductor, cuya
+  /// pista no trae `userState`. Una pista con escritura pendiente o tocada desde
+  /// que salió la petición no se adopta. Si falla no se avisa: el corazón queda
+  /// como estaba y no es una acción del usuario.
+  Future<void> refreshLiked(List<String> trackIds) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final Map<String, int> epochsWhenSent = <String, int>{
+      for (final String id in trackIds)
+        id: _writeEpochs[_key(_Relation.likedTrack, id)] ?? 0,
+    };
+    final LibrarySavesResult<Map<String, bool>> result = await _repository
+        .likedContains(baseUrl: baseUrl, trackIds: trackIds);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case LibrarySavesFailure():
+        return;
+      case LibrarySavesSuccess(:final value):
+        final Map<String, bool> overrides = <String, bool>{
+          ...state.likedOverrides,
+        };
+        for (final MapEntry<String, bool> entry in value.entries) {
+          final int? epochWhenSent = epochsWhenSent[entry.key];
+          final String key = _key(_Relation.likedTrack, entry.key);
+          final bool written =
+              (_writeEpochs[key] ?? 0) != epochWhenSent ||
+              (_pendingWrites[key] ?? 0) > 0;
+          // Un id que no se pidió no se adopta, aunque el servidor lo mande.
+          if (epochWhenSent == null || written) {
+            continue;
+          }
+          overrides[entry.key] = entry.value;
+          _confirmed[key] = entry.value;
+        }
+        state = state.copyWith(likedOverrides: overrides);
+    }
+  }
+
+  /// Las seis escrituras devuelven `null` si salieron bien (o si ya no
+  /// importan porque la sesión cambió) y el código del fallo si no. El aviso lo
+  /// da el propio controlador, una vez por cambio fallido.
+  Future<LibrarySavesErrorCode?> like(String trackId) =>
+      _write(_Relation.likedTrack, trackId, wanted: true);
+
+  Future<LibrarySavesErrorCode?> unlike(String trackId) =>
+      _write(_Relation.likedTrack, trackId, wanted: false);
+
+  Future<LibrarySavesErrorCode?> saveAlbum(String albumId) =>
+      _write(_Relation.savedAlbum, albumId, wanted: true);
+
+  Future<LibrarySavesErrorCode?> unsaveAlbum(String albumId) =>
+      _write(_Relation.savedAlbum, albumId, wanted: false);
+
+  Future<LibrarySavesErrorCode?> followArtist(String artistId) =>
+      _write(_Relation.followedArtist, artistId, wanted: true);
+
+  Future<LibrarySavesErrorCode?> unfollowArtist(String artistId) =>
+      _write(_Relation.followedArtist, artistId, wanted: false);
+
+  Future<LibrarySavesErrorCode?> _write(
+    _Relation relation,
+    String id, {
+    required bool wanted,
+  }) {
+    final String key = _key(relation, id);
+    final int generation = _generation;
+
+    // Optimista: el override y el contador cambian al momento. Sin override
+    // previo se supone que la fila decía lo contrario: la interfaz sólo ofrece
+    // dar like a lo que no lo tiene, y la relectura corrige si no fue así.
+    final bool? before = _overridesOf(relation)[id];
+    final int delta = before == wanted ? 0 : (wanted ? 1 : -1);
+    _setOverride(relation, id, wanted);
+    _adjustSummary(relation, delta);
+    _outstandingDelta[key] = (_outstandingDelta[key] ?? 0) + delta;
+    _noteWrite(key);
+    _pendingWrites[key] = (_pendingWrites[key] ?? 0) + 1;
+    _pendingTotal++;
+
+    final Future<void> previous = _writeChains[key] ?? Future<void>.value();
+    final Completer<LibrarySavesErrorCode?> outcome =
+        Completer<LibrarySavesErrorCode?>();
+    _writeChains[key] = previous.then((_) async {
+      // La sesión cambió mientras esperaba turno: no se manda con la del nuevo
+      // usuario ni se toca su estado.
+      if (!_isCurrent(generation)) {
+        outcome.complete(null);
+        return;
+      }
+      final LibrarySavesErrorCode? failure = await _send(relation, id, wanted);
+      if (!_isCurrent(generation)) {
+        outcome.complete(null);
+        return;
+      }
+      _finishWrite(
+        relation,
+        id,
+        wanted: wanted,
+        delta: delta,
+        failure: failure,
+      );
+      outcome.complete(failure);
+    });
+    return outcome.future;
+  }
+
+  Future<LibrarySavesErrorCode?> _send(
+    _Relation relation,
+    String id,
+    bool wanted,
+  ) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return LibrarySavesErrorCode.unexpected;
+    }
+    try {
+      final LibrarySavesResult<Object?> result = switch ((relation, wanted)) {
+        (_Relation.likedTrack, true) => await _repository.likeTrack(
+          baseUrl: baseUrl,
+          trackId: id,
+        ),
+        (_Relation.likedTrack, false) => await _repository.unlikeTrack(
+          baseUrl: baseUrl,
+          trackId: id,
+        ),
+        (_Relation.savedAlbum, true) => await _repository.saveAlbum(
+          baseUrl: baseUrl,
+          albumId: id,
+        ),
+        (_Relation.savedAlbum, false) => await _repository.unsaveAlbum(
+          baseUrl: baseUrl,
+          albumId: id,
+        ),
+        (_Relation.followedArtist, true) => await _repository.followArtist(
+          baseUrl: baseUrl,
+          artistId: id,
+        ),
+        (_Relation.followedArtist, false) => await _repository.unfollowArtist(
+          baseUrl: baseUrl,
+          artistId: id,
+        ),
+      };
+      return switch (result) {
+        LibrarySavesSuccess() => null,
+        LibrarySavesFailure(:final code) => code,
+      };
+    } catch (error) {
+      // Sin datos del error: puede traer rutas o ids del servidor. Si se
+      // propagara, la cola de la entidad se quedaría colgada para siempre.
+      debugPrint('library_saves: escritura fallida (${error.runtimeType})');
+      return LibrarySavesErrorCode.unexpected;
+    }
+  }
+
+  void _finishWrite(
+    _Relation relation,
+    String id, {
+    required bool wanted,
+    required int delta,
+    required LibrarySavesErrorCode? failure,
+  }) {
+    final String key = _key(relation, id);
+    _pendingWrites[key] = _pendingWrites[key]! - 1;
+    _pendingTotal--;
+    _noteWrite(key);
+    if (failure == null) {
+      _confirmed[key] = wanted;
+      _outstandingDelta[key] = (_outstandingDelta[key] ?? 0) - delta;
+    }
+    if (_pendingWrites[key] == 0) {
+      if (failure != null) {
+        _revert(relation, id);
+      }
+      _outstandingDelta[key] = 0;
+    }
+    if (_pendingTotal == 0) {
+      unawaited(reloadSummary());
+    }
+  }
+
+  /// Devuelve la entidad a lo último que el servidor confirmó, deshace lo que
+  /// el contador había ajustado por escrituras que no salieron, y avisa.
+  void _revert(_Relation relation, String id) {
+    final String key = _key(relation, id);
+    final bool? confirmed = _confirmed[key];
+    if (confirmed == null) {
+      _removeOverride(relation, id);
+    } else {
+      _setOverride(relation, id, confirmed);
+    }
+    _adjustSummary(relation, -(_outstandingDelta[key] ?? 0));
+    ref.read(toastControllerProvider.notifier).show(switch (relation) {
+      _Relation.likedTrack => AppStrings.likeFailed,
+      _Relation.savedAlbum => AppStrings.saveAlbumFailed,
+      _Relation.followedArtist => AppStrings.followArtistFailed,
+    });
+  }
+
+  void _clearForSessionEnd() {
+    _generation++;
+    _writeChains.clear();
+    _writeEpochs.clear();
+    _pendingWrites.clear();
+    _pendingTotal = 0;
+    _summaryEpoch++;
+    _confirmed.clear();
+    _outstandingDelta.clear();
+    state = const LibrarySavesState();
+  }
+
+  Map<String, bool> _overridesOf(_Relation relation) => switch (relation) {
+    _Relation.likedTrack => state.likedOverrides,
+    _Relation.savedAlbum => state.savedAlbumOverrides,
+    _Relation.followedArtist => state.followedArtistOverrides,
+  };
+
+  void _setOverride(_Relation relation, String id, bool value) {
+    _replaceOverrides(relation, <String, bool>{
+      ..._overridesOf(relation),
+      id: value,
+    });
+  }
+
+  void _removeOverride(_Relation relation, String id) {
+    _replaceOverrides(
+      relation,
+      <String, bool>{..._overridesOf(relation)}..remove(id),
+    );
+  }
+
+  void _replaceOverrides(_Relation relation, Map<String, bool> overrides) {
+    state = switch (relation) {
+      _Relation.likedTrack => state.copyWith(likedOverrides: overrides),
+      _Relation.savedAlbum => state.copyWith(savedAlbumOverrides: overrides),
+      _Relation.followedArtist => state.copyWith(
+        followedArtistOverrides: overrides,
+      ),
+    };
+  }
+
+  /// Sin resumen cargado no hay nada que ajustar: llegará ya correcto.
+  void _adjustSummary(_Relation relation, int delta) {
+    final LibrarySummary? summary = state.summary;
+    _summaryEpoch++;
+    if (summary == null || delta == 0) {
+      return;
+    }
+    int adjusted(int count) => count + delta < 0 ? 0 : count + delta;
+    state = state.copyWith(
+      summary: LibrarySummary(
+        likedTracks: relation == _Relation.likedTrack
+            ? adjusted(summary.likedTracks)
+            : summary.likedTracks,
+        playlists: summary.playlists,
+        savedAlbums: relation == _Relation.savedAlbum
+            ? adjusted(summary.savedAlbums)
+            : summary.savedAlbums,
+        followedArtists: relation == _Relation.followedArtist
+            ? adjusted(summary.followedArtists)
+            : summary.followedArtists,
+      ),
+    );
+  }
+
+  void _noteWrite(String key) {
+    _writeEpochs[key] = (_writeEpochs[key] ?? 0) + 1;
+    _summaryEpoch++;
+  }
+
+  String _key(_Relation relation, String id) => '${relation.keyPrefix}:$id';
+
+  bool _isCurrent(int generation) => ref.mounted && generation == _generation;
+}
+
+final NotifierProvider<LibrarySavesController, LibrarySavesState>
+librarySavesControllerProvider =
+    NotifierProvider<LibrarySavesController, LibrarySavesState>(
+      LibrarySavesController.new,
+    );
