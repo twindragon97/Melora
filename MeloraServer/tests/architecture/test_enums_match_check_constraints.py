@@ -90,7 +90,7 @@ _PINNED = (
     (RequesterOrigin, "_REQUESTER_ORIGINS"),
     (RequesterState, "_REQUESTER_STATES"),
     (FailureClass, "_FAILURE_CLASSES"),
-    # M8 S2. Los cinco contextos de una escucha (`0023`).
+    # M8 S2. Los contextos de una escucha (`0023`, `0025`, `0028`).
     (ListenContextKind, "_LISTEN_CONTEXT_KINDS"),
 )
 
@@ -170,8 +170,9 @@ def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
     assert "video_search" in _literal_tuple("_STAGES")
 
 
-def test_listen_context_kinds_es_tupla_literal_con_los_seis_contextos() -> None:
-    """M9 S7: `0025` redefine el CHECK de `listen.context_kind` con `playlist`.
+def test_listen_context_kinds_es_tupla_literal_con_los_siete_contextos() -> None:
+    """M10 S12: `0028` redefine el CHECK de `listen.context_kind` con `liked_songs`
+    (m10-saves §2.3); `0025` había añadido `playlist`.
 
     `_literal_tuple` lee la última migración que define el nombre; el enum del
     dominio se ata a ella con `_PINNED`. Esta prueba fija además el valor exacto
@@ -183,5 +184,6 @@ def test_listen_context_kinds_es_tupla_literal_con_los_seis_contextos() -> None:
         "search",
         "genre",
         "playlist",
+        "liked_songs",
         "other",
     )

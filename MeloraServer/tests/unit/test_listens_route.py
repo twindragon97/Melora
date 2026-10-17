@@ -248,3 +248,24 @@ async def test_contexto_de_artista_oculto_pasa_a_other(recorded: list[tuple]) ->
         (ListenContextKind.OTHER, None),
         (ListenContextKind.ARTIST, visible_artist),
     ]
+
+
+async def test_contexto_liked_songs_sin_id_se_guarda_y_con_id_es_invalid_context_por_item(
+    recorded: list[tuple],
+) -> None:
+    liked, liked_with_id = _item(), _item()
+    liked["context"] = {"kind": "liked_songs"}
+    liked_with_id["context"] = {"kind": "liked_songs", "id": str(uuid.uuid4())}
+    async with _client() as client:
+        response = await client.post(_PATH, json={"items": [liked, liked_with_id, _item()]})
+    # Un 200 con resultado por ítem: el ítem malo no tira el lote (D-196, S12).
+    assert response.status_code == 200
+    assert [(r["status"], r.get("reason")) for r in response.json()["results"]] == [
+        ("recorded", None),
+        ("rejected", "invalid_context"),
+        ("recorded", None),
+    ]
+    assert [context.kind for context in contexts] == [
+        ListenContextKind.LIKED_SONGS,
+        ListenContextKind.SEARCH,
+    ]

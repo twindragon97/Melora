@@ -228,3 +228,14 @@ async def test_misma_pista_escuchada_dos_veces_sale_dos_veces(store: _Store) -> 
 
 def test_ventana_es_exactamente_30_dias() -> None:
     assert history_store.window_start(_NOW) == _NOW - timedelta(days=30)
+
+
+def test_context_id_de_liked_songs_es_none() -> None:
+    from types import SimpleNamespace
+
+    from melora.playback.history_store import _context_id
+
+    row = SimpleNamespace(
+        context_playlist_id=None, context_album_id=None, context_artist_id=None, context_genre=None
+    )
+    assert _context_id(row) is None  # type: ignore[arg-type]

@@ -1039,3 +1039,87 @@ async def test_0027_tablas_de_guardados_pk_fk_indices_grant_sin_update_y_downgra
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+async def test_0028_liked_songs_coherencia_y_downgrade_falla_con_escuchas_liked_songs(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0027_library_saves")
+    await apply_migrations()  # ejecuta el upgrade de 0028
+    assert await _alembic_version(test_db_env) == code_head_revision()
+    user_id, artist_id, album_id, playlist_id = (uuid.uuid4() for _ in range(4))
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    insert_listen = (
+        "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
+        "played_ms, duration_ms, context_kind, context_album_id, context_artist_id, "
+        "context_genre, context_playlist_id) "
+        "VALUES (:id, :u, :c, :t, now(), 200000, 200000, :k, :al, :ar, :g, :p)"
+    )
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0028"
+            )
+            await connection.execute(
+                text("INSERT INTO playlist (id, user_id, name) VALUES (:p, :u, 'p')"),
+                {"p": playlist_id, "u": user_id},
+            )
+
+        async def insert(kind: str, **context: object) -> None:
+            params = {"al": None, "ar": None, "g": None, "p": None} | {
+                key: value for key, value in context.items()
+            }
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(insert_listen),
+                    {
+                        "id": uuid.uuid4(),
+                        "u": user_id,
+                        "c": uuid.uuid4(),
+                        "t": track_id,
+                        "k": kind,
+                        **params,
+                    },
+                )
+
+        try:
+            await insert("liked_songs")
+            for context in (
+                {"al": album_id},
+                {"ar": artist_id},
+                {"g": "rock"},
+                {"p": playlist_id},
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    await insert("liked_songs", **context)
+                assert "ck_listen_context_coherence" in str(raised.value)
+            # Los otros contextos siguen como estaban.
+            await insert("playlist", p=playlist_id)
+            with pytest.raises(IntegrityError) as raised:
+                await insert("podcast")
+            assert "ck_listen_context_" in str(raised.value)
+
+            # El downgrade falla mientras haya escuchas `liked_songs` (docstring de 0028).
+            with pytest.raises(Exception):
+                await downgrade_to("0027_library_saves")
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM listen WHERE context_kind = 'liked_songs' AND user_id = :u"),
+                    {"u": user_id},
+                )
+            await downgrade_to("0027_library_saves")
+            with pytest.raises(IntegrityError) as raised:
+                await insert("liked_songs")
+            assert "ck_listen_context_" in str(raised.value)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

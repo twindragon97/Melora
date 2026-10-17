@@ -78,6 +78,9 @@ def parse_context(kind: str, ref: str | None) -> ListenContext | None:
         if ref not in LISTEN_GENRES:
             return None
         return ListenContext(context_kind, genre=ref)
+    if context_kind is ListenContextKind.LIKED_SONGS and ref is not None:
+        # Hay una Liked por usuario: un `id` no apunta a nada y es un contexto mal formado.
+        return None
     return ListenContext(context_kind)
 
 

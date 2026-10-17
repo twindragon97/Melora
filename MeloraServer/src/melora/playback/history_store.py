@@ -92,7 +92,7 @@ def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
 
 
 def _context_id(row: Row[Any]) -> str | None:
-    """`search`/`other` no tienen id; un álbum o artista borrado deja `None` (SET NULL).
+    """`search`/`liked_songs`/`other` no tienen id; un álbum o artista borrado deja `None` (SET NULL).
 
     Una playlist borrada (blando) conserva su id: el cliente recibe 404 al abrirla.
     """

@@ -146,3 +146,22 @@ def test_playlist_context_carries_only_the_playlist_id() -> None:
         None,
         None,
     )
+
+
+def test_liked_songs_context_has_no_id() -> None:
+    verdict = validate_listen(make(context_kind="liked_songs", context_ref=None), NOW, WINDOW)
+    assert verdict.status is None
+    assert verdict.context.kind is ListenContextKind.LIKED_SONGS
+    assert (
+        verdict.context.album_id,
+        verdict.context.artist_id,
+        verdict.context.genre,
+        verdict.context.playlist_id,
+    ) == (None, None, None, None)
+
+
+@pytest.mark.parametrize("ref", [str(uuid.uuid4()), "rock", ""])
+def test_liked_songs_context_with_an_id_is_invalid(ref: str) -> None:
+    verdict = validate_listen(make(context_kind="liked_songs", context_ref=ref), NOW, WINDOW)
+    assert verdict.status is ListenStatus.REJECTED
+    assert verdict.reason is RejectionReason.INVALID_CONTEXT
