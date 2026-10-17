@@ -93,7 +93,7 @@ def _song(video_type: str | None = _ATV, channel_id: str | None = _CHANNEL) -> S
     return SongDetails(video_id="v" * 11, video_type=video_type, channel_id=channel_id)
 
 
-_ONE_ARTIST = [(uuid.uuid4(), "artist", "v" * 11)]
+_ONE_ARTIST = [(uuid.uuid4(), "artist", ["v" * 11])]
 
 
 async def _run(
@@ -177,7 +177,7 @@ async def test_dry_run_cuenta_el_conflicto_sin_escribir() -> None:
 
 
 async def test_un_error_del_proveedor_se_cuenta_y_no_aborta() -> None:
-    rows = [(uuid.uuid4(), "artist", "a" * 11), (uuid.uuid4(), "artist", "b" * 11)]
+    rows = [(uuid.uuid4(), "artist", ["a" * 11]), (uuid.uuid4(), "artist", ["b" * 11])]
     engine = _FakeEngine(rows, [0])
 
     summary = await _run(engine, _FakeProvider(UpstreamUnavailable("caído")))
@@ -189,7 +189,7 @@ async def test_un_error_del_proveedor_se_cuenta_y_no_aborta() -> None:
 async def test_credito_con_otro_nombre_no_escribe_y_se_cuenta() -> None:
     # El artista se llama como el `author` junto («lady gaga bradley cooper»);
     # el canal es el de Lady Gaga: no se le asocia.
-    rows = [(uuid.uuid4(), "lady gaga bradley cooper", "v" * 11)]
+    rows = [(uuid.uuid4(), "lady gaga bradley cooper", ["v" * 11])]
     engine = _FakeEngine(rows, [0])
     provider = _FakeProvider(_song(), credit=ArtistRef("Lady Gaga", _CHANNEL))
 
@@ -235,3 +235,64 @@ async def test_artista_que_ya_tiene_referencia_se_cuenta_como_carrera_perdida() 
 
     assert (summary.lost_race, summary.filled) == (1, 0)
     assert engine.connection.writes == []
+
+
+class _ScriptedProvider(_FakeProvider):
+    """Una respuesta por llamada a `get_song_details`, en orden."""
+
+    def __init__(self, outcomes: list[SongDetails | Exception]) -> None:
+        super().__init__(_song())
+        self._script = list(outcomes)
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        self.calls.append(video_id)
+        outcome = self._script.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+_THREE_RECORDINGS = [(uuid.uuid4(), "artist", ["a" * 11, "b" * 11, "c" * 11])]
+
+
+async def test_primero_un_videoclip_y_despues_un_atv_rellena() -> None:
+    engine = _FakeEngine(_THREE_RECORDINGS, [0, None, None, "inserted"])
+    provider = _ScriptedProvider([_song(video_type=_OMV), _song()])
+
+    summary = await _run(engine, provider)
+
+    assert (summary.filled, summary.not_official_audio) == (1, 0)
+    assert provider.calls == ["a" * 11, "b" * 11]
+    assert provider.credit_calls == ["b" * 11]
+
+
+async def test_tres_videoclips_se_cuentan_y_hacen_exactamente_tres_llamadas() -> None:
+    engine = _FakeEngine(_THREE_RECORDINGS, [0])
+    provider = _ScriptedProvider([_song(video_type=_OMV)] * 3)
+
+    summary = await _run(engine, provider)
+
+    assert (summary.not_official_audio, summary.filled) == (1, 0)
+    assert len(provider.calls) == 3
+    assert engine.connection.writes == []
+
+
+async def test_un_error_en_una_grabacion_pasa_a_la_siguiente() -> None:
+    engine = _FakeEngine(_THREE_RECORDINGS, [0, None, None, "inserted"])
+    provider = _ScriptedProvider([UpstreamUnavailable("caído"), _song()])
+
+    summary = await _run(engine, provider)
+
+    assert (summary.provider_errors, summary.filled) == (1, 1)
+    assert provider.calls == ["a" * 11, "b" * 11]
+
+
+async def test_si_alguna_fallo_y_ninguna_es_atv_no_se_da_por_sin_audio_oficial() -> None:
+    engine = _FakeEngine(_THREE_RECORDINGS, [0])
+    provider = _ScriptedProvider(
+        [UpstreamUnavailable("caído"), _song(video_type=_OMV), _song(video_type=_OMV)]
+    )
+
+    summary = await _run(engine, provider)
+
+    assert (summary.provider_errors, summary.not_official_audio) == (1, 0)

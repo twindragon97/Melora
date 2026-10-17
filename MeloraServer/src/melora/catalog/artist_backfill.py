@@ -1,8 +1,8 @@
 """Relleno de `artist_provider_ref` para artistas que ya existían (M10 S24; ADR-0025).
 
 `melora artists backfill-provider-ids [--limit N] [--dry-run]`. Para cada artista
-sin referencia de YouTube Music y con alguna grabación, una llamada `get_song`
-sobre una de sus grabaciones. Sólo se fía el canal de un ATV (audio oficial): en
+sin referencia de YouTube Music y con alguna grabación, `get_song` sobre
+sus grabaciones (como mucho `_MAX_RECORDINGS_PER_ARTIST`, por `video_id`) hasta dar con un ATV. Sólo se fía el canal de un ATV (audio oficial): en
 un videoclip `channelId` es el de quien lo subió (m10 §1.3b). Sin ATV no se
 escribe nada y se cuenta; `get_watch_playlist` no se construye hoy (D-162).
 
@@ -30,10 +30,16 @@ from melora.catalog.normalization import normalize_name
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, MusicCatalogProvider
 from melora.providers.errors import ProviderError
 
+#: Un artista con muchas grabaciones puede tener un videoclip como la de menor
+#: `video_id` (AC/DC en desarrollo: 1 OMV y 5 ATV); con una sola llamada se
+#: saltaba. Tres acotan las llamadas al proveedor por artista.
+_MAX_RECORDINGS_PER_ARTIST = 3
+
 _CANDIDATES_SQL = (
-    "SELECT a.id, a.name_normalized, (SELECT tr.video_id FROM track t JOIN track_recording tr "
-    "              ON tr.track_id = t.id WHERE t.primary_artist_id = a.id "
-    "              ORDER BY tr.video_id LIMIT 1) AS video_id "
+    "SELECT a.id, a.name_normalized, ARRAY(SELECT tr.video_id FROM track t "
+    "              JOIN track_recording tr ON tr.track_id = t.id "
+    "              WHERE t.primary_artist_id = a.id "
+    f"              ORDER BY tr.video_id LIMIT {_MAX_RECORDINGS_PER_ARTIST}) AS video_ids "
     "FROM artist a "
     "WHERE NOT EXISTS (SELECT 1 FROM artist_provider_ref r "
     "                  WHERE r.artist_id = a.id AND r.provider = 'youtube_music') "
@@ -76,12 +82,36 @@ async def backfill_provider_ids(
         rows = (await connection.execute(text(sql))).all()
         summary.without_recording = int(await connection.scalar(_WITHOUT_RECORDING_SQL) or 0)
 
-    for artist_id, name_normalized, video_id in rows:
+    for artist_id, name_normalized, video_ids in rows:
         summary.examined += 1
         await _backfill_one(
-            engine, provider, artist_id, name_normalized, video_id, summary, dry_run=dry_run
+            engine, provider, artist_id, name_normalized, video_ids, summary, dry_run=dry_run
         )
     return summary
+
+
+async def _first_official_audio(
+    provider: MusicCatalogProvider, video_ids: list[str], summary: BackfillSummary
+) -> tuple[str, str] | None:
+    """La primera grabación ATV con canal válido, o `None` (ya contado en `summary`).
+
+    Un error del proveedor en una grabación se cuenta y se pasa a la siguiente.
+    Si ninguna da un error y ninguna es ATV, `not_official_audio`; si alguna
+    falló, el artista no se da por no-ATV porque no se pudo comprobar entera.
+    """
+    had_error = False
+    for video_id in video_ids[:_MAX_RECORDINGS_PER_ARTIST]:
+        try:
+            details = await provider.get_song_details(video_id)
+        except ProviderError:
+            summary.provider_errors += 1
+            had_error = True
+            continue
+        if details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE and details.channel_id is not None:
+            return video_id, details.channel_id
+    if not had_error:
+        summary.not_official_audio += 1
+    return None
 
 
 async def _backfill_one(
@@ -89,21 +119,15 @@ async def _backfill_one(
     provider: MusicCatalogProvider,
     artist_id: uuid.UUID,
     name_normalized: str,
-    video_id: str,
+    video_ids: list[str],
     summary: BackfillSummary,
     *,
     dry_run: bool,
 ) -> None:
-    try:
-        details = await provider.get_song_details(video_id)
-    except ProviderError:
-        summary.provider_errors += 1
+    official = await _first_official_audio(provider, video_ids, summary)
+    if official is None:
         return
-
-    channel_id = details.channel_id
-    if details.video_type != OFFICIAL_AUDIO_VIDEO_TYPE or channel_id is None:
-        summary.not_official_audio += 1
-        return
+    video_id, channel_id = official
 
     # `author` junta a los colaboradores pero el canal es solo el del primero: el
     # canal se escribe únicamente si el primer crédito es ese canal y ese artista.
