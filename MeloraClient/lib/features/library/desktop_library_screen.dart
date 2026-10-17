@@ -23,7 +23,8 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
+import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../../domain/artwork.dart';
 import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, groupHistoryByLocalDay;
@@ -35,6 +36,9 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
 import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
+import '../../state/saved_albums_controller.dart';
+import '../../state/saved_albums_view.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/button_size.dart';
@@ -47,12 +51,11 @@ import '../../ui/loading_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
-import '../common/desktop_tiles.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
 import 'liked_songs_view.dart';
 import 'library_index_screens.dart'
-    show LibrarySort, historyGroupLabel, sortedPlaylists;
+    show LibrarySort, historyGroupLabel, savedAlbumsViewLabels, sortedPlaylists;
 
 enum DesktopLibraryTab { playlists, albums, artists, liked, history }
 
@@ -82,7 +85,6 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
 
   bool get _sortable =>
       widget.tab == DesktopLibraryTab.playlists ||
-      widget.tab == DesktopLibraryTab.albums ||
       widget.tab == DesktopLibraryTab.artists;
 
   @override
@@ -129,7 +131,9 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
                 onSelected: (int index) => context.go(_tabs[tabs[index]]!.$2),
               ),
             ),
-            if (_sortable)
+            if (widget.tab == DesktopLibraryTab.albums)
+              const _AlbumsViewChips()
+            else if (_sortable)
               SizedBox(
                 width: 142,
                 child: FilterChips(
@@ -147,7 +151,7 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
         ),
         switch (widget.tab) {
           DesktopLibraryTab.playlists => _Playlists(sort: _sort),
-          DesktopLibraryTab.albums => _Albums(sort: _sort),
+          DesktopLibraryTab.albums => const _Albums(),
           DesktopLibraryTab.artists => _Artists(sort: _sort),
           DesktopLibraryTab.liked => const _Liked(),
           DesktopLibraryTab.history => const _History(),
@@ -335,40 +339,111 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
   }
 }
 
-class _Albums extends ConsumerWidget {
-  const _Albums({required this.sort});
-
-  final LibrarySort sort;
+/// Vista local de Albums (M10 C10): tres chips que escriben en el controlador
+/// de la vista recordada, no en el estado local de la pantalla.
+class _AlbumsViewChips extends ConsumerWidget {
+  const _AlbumsViewChips();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
+    return SizedBox(
+      width: 300,
+      child: FilterChips(
+        labels: savedAlbumsViewLabels,
+        selectedIndex: ref.watch(savedAlbumsViewProvider).index,
+        shell: MeloraShell.desktop,
+        onSelected: (int index) => ref
+            .read(savedAlbumsViewProvider.notifier)
+            .select(SavedAlbumsView.values[index]),
+      ),
     );
-    final List<Album> albums =
-        <Album>[
-          for (final String id
-              in ref.watch(libraryControllerProvider).savedAlbumIds)
-            if (catalog.albumById(id) case final Album album) album,
-        ]..sort(
-          (Album a, Album b) => sort == LibrarySort.alphabetical
-              ? a.title.compareTo(b.title)
-              : compareAlbumsByYearDesc(a, b),
-        );
-    if (albums.isEmpty) {
+  }
+}
+
+class _Albums extends ConsumerStatefulWidget {
+  const _Albums();
+
+  @override
+  ConsumerState<_Albums> createState() => _AlbumsState();
+}
+
+class _AlbumsState extends ConsumerState<_Albums> {
+  @override
+  void initState() {
+    super.initState();
+    // Relee al abrir la pestaña (D-195); si falla, lo cargado se queda.
+    Future<void>.microtask(_reload);
+  }
+
+  void _reload() {
+    if (mounted) {
+      unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final SavedAlbumsState state = ref.watch(savedAlbumsControllerProvider);
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final SavedAlbumsView view = ref.watch(savedAlbumsViewProvider);
+
+    // Quitar «Saved» desde la página del álbum lo saca al volver (y lo
+    // devuelve si la escritura falla): se lee el override vivo.
+    final List<SavedAlbumEntry> visible = sortedSavedAlbums(<SavedAlbumEntry>[
+      for (final SavedAlbumEntry entry in state.entries)
+        if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
+    ], view);
+
+    if (!state.hasLoaded) {
+      return state.error != null
+          ? Padding(
+              padding: const EdgeInsets.only(top: 30),
+              child: ErrorState(
+                icon: Icons.album_outlined,
+                title: AppStrings.albumsLoadFailed,
+                shell: MeloraShell.desktop,
+                onRetry: _reload,
+              ),
+            )
+          : const LoadingState(lineCount: 7);
+    }
+    if (visible.isEmpty) {
       return const _Empty(
         icon: Icons.album_outlined,
         title: AppStrings.albumsEmpty,
       );
     }
-    return DesktopGrid(
-      minTileWidth: 168,
-      gap: 18,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final Album album in albums)
-          DesktopAlbumTile(
-            album: album,
-            onTap: () => context.go(Routes.album(album.id)),
+        DesktopGrid(
+          minTileWidth: 168,
+          gap: 18,
+          children: <Widget>[
+            for (final SavedAlbumEntry entry in visible)
+              _GridTile(
+                cover: (double size) => ArtworkImage(
+                  artwork: Artwork(id: entry.album.id),
+                  fallbackText: entry.album.title,
+                  size: size,
+                  radius: BorderRadius.circular(13),
+                  initialsFontSize: 30,
+                ),
+                title: entry.album.title,
+                subtitle: entry.album.primaryArtist.name,
+                onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),
+              ),
+          ],
+        ),
+        if (state.error != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GhostButton(
+              label: AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.desktop,
+              onPressed: _reload,
+            ),
           ),
       ],
     );

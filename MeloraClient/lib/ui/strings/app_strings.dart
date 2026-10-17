@@ -533,6 +533,7 @@ abstract final class AppStrings {
 
   static const String sortRecent = 'Recent';
   static const String sortAlphabetical = 'A–Z';
+  static const String sortByArtist = 'By artist';
   static const String sortRecentlyAdded = 'Recently added';
   static const String playlistSortLabel = 'Sort';
   static const String playlistSortTitle = 'Sort this playlist';
@@ -549,6 +550,7 @@ abstract final class AppStrings {
   static const String playlistCreate = 'New playlist';
   static const String playlistsEmpty = 'You have no playlists yet';
   static const String albumsEmpty = 'You have no saved albums yet';
+  static const String albumsLoadFailed = "Couldn't load your saved albums";
   static const String artistsEmpty = 'You have no followed artists yet';
 
   // ---------------------------------------------------------------------

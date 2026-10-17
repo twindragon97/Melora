@@ -432,3 +432,37 @@ class LikedViewSortStore {
 
 final Provider<LikedViewSortStore> likedViewSortStoreProvider =
     Provider<LikedViewSortStore>((Ref ref) => LikedViewSortStore());
+
+/// Clave de la vista local de los álbumes guardados de un usuario (M10 C10).
+/// Misma validación que [likedViewSortStoreKey].
+String savedAlbumsViewStoreKey(String userId) {
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.saved_albums_view.$userId';
+}
+
+/// Almacén de la vista local del índice Albums: una clave por usuario con el
+/// criterio serializado, como [LikedViewSortStore] (ADR-0017: sin claves libres).
+class SavedAlbumsViewStore {
+  SavedAlbumsViewStore([
+    FlutterSecureStorage? storage,
+    Duration? operationTimeout,
+  ]) : _storage = storage ?? const FlutterSecureStorage(),
+       _operationTimeout =
+           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+
+  final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
+
+  Future<String?> read(String userId) => _storage
+      .read(key: savedAlbumsViewStoreKey(userId))
+      .timeout(_operationTimeout);
+
+  Future<void> write(String userId, String json) => _storage
+      .write(key: savedAlbumsViewStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+}
+
+final Provider<SavedAlbumsViewStore> savedAlbumsViewStoreProvider =
+    Provider<SavedAlbumsViewStore>((Ref ref) => SavedAlbumsViewStore());

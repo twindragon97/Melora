@@ -17,7 +17,8 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
+import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../../domain/artwork.dart';
 import '../../domain/artist.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
@@ -29,6 +30,9 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
+import '../../state/library_saves_controller.dart';
+import '../../state/saved_albums_controller.dart';
+import '../../state/saved_albums_view.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/album_card.dart';
@@ -293,39 +297,81 @@ class _LibraryPlaylistsScreenState
   }
 }
 
-class LibraryAlbumsScreen extends ConsumerWidget {
+/// Etiquetas de la vista local de Albums, en el orden de [SavedAlbumsView].
+const List<String> savedAlbumsViewLabels = <String>[
+  AppStrings.sortRecent,
+  AppStrings.sortAlphabetical,
+  AppStrings.sortByArtist,
+];
+
+/// Álbumes guardados del usuario (M10 C10): todas las páginas de
+/// `GET /me/library/albums`, releídas al abrir (D-195). Con la vista local
+/// recordada en el dispositivo.
+class LibraryAlbumsScreen extends ConsumerStatefulWidget {
   const LibraryAlbumsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final Set<String> savedIds = ref
-        .watch(libraryControllerProvider)
-        .savedAlbumIds;
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
+  ConsumerState<LibraryAlbumsScreen> createState() =>
+      _LibraryAlbumsScreenState();
+}
 
-    return _SortedIndex(
+class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(_reload);
+  }
+
+  void _reload() {
+    if (mounted) {
+      unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final SavedAlbumsState state = ref.watch(savedAlbumsControllerProvider);
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final SavedAlbumsView view = ref.watch(savedAlbumsViewProvider);
+
+    // Quitar «Saved» desde la página del álbum lo saca al volver (y lo
+    // devuelve si la escritura falla): se lee el override vivo.
+    final List<SavedAlbumEntry> visible = sortedSavedAlbums(<SavedAlbumEntry>[
+      for (final SavedAlbumEntry entry in state.entries)
+        if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
+    ], view);
+
+    return _ListPage(
       title: AppStrings.libraryAlbums,
-      builder: (LibrarySort sort) {
-        final List<Album> albums = <Album>[
-          for (final String id in savedIds)
-            if (catalog.albumById(id) != null) catalog.albumById(id)!,
-        ];
-        if (albums.isEmpty) {
-          return const <Widget>[
-            _IndexEmpty(
-              icon: Icons.album_outlined,
-              title: AppStrings.albumsEmpty,
-            ),
-          ];
-        }
-        albums.sort(
-          (Album a, Album b) => sort == LibrarySort.alphabetical
-              ? a.title.compareTo(b.title)
-              : compareAlbumsByYearDesc(a, b),
-        );
-        return <Widget>[
+      children: <Widget>[
+        FilterChips(
+          labels: savedAlbumsViewLabels,
+          selectedIndex: view.index,
+          shell: MeloraShell.mobile,
+          onSelected: (int index) => ref
+              .read(savedAlbumsViewProvider.notifier)
+              .select(SavedAlbumsView.values[index]),
+        ),
+        const SizedBox(height: 18),
+        if (!state.hasLoaded)
+          if (state.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 36),
+              child: ErrorState(
+                icon: Icons.album_outlined,
+                title: AppStrings.albumsLoadFailed,
+                shell: MeloraShell.mobile,
+                onRetry: _reload,
+              ),
+            )
+          else
+            const LoadingState()
+        else if (visible.isEmpty)
+          const _IndexEmpty(
+            icon: Icons.album_outlined,
+            title: AppStrings.albumsEmpty,
+          )
+        else
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
@@ -334,20 +380,30 @@ class LibraryAlbumsScreen extends ConsumerWidget {
             crossAxisSpacing: 12,
             childAspectRatio: 0.78,
             children: <Widget>[
-              for (final Album album in albums)
+              for (final SavedAlbumEntry entry in visible)
                 AlbumCard(
-                  title: album.title,
-                  subtitle: album.artistName,
-                  artwork: catalog.artworkOf(album.artworkId),
+                  title: entry.album.title,
+                  subtitle: entry.album.primaryArtist.name,
+                  artwork: Artwork(id: entry.album.id),
                   size: null,
                   initialsFontSize: 28,
                   compactText: true,
-                  onTap: () => context.push(Routes.album(album.id)),
+                  onTap: () =>
+                      context.push(Routes.catalogAlbum(entry.album.id)),
                 ),
             ],
           ),
-        ];
-      },
+        if (state.hasLoaded && state.error != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GhostButton(
+              label: AppStrings.retry,
+              size: ButtonSize.medium,
+              shell: MeloraShell.mobile,
+              onPressed: _reload,
+            ),
+          ),
+      ],
     );
   }
 }

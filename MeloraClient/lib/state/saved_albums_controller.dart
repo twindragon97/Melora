@@ -1,0 +1,113 @@
+/// Lista de álbumes guardados (M10 C10, `m10-saves.md` §2.5): todas las
+/// páginas de `GET /me/library/albums`, en el orden que manda el servidor (lo
+/// último guardado, arriba).
+///
+/// Vive aparte de `LibrarySavesController` por la misma razón que
+/// `LikedSongsController`: aquél guarda el estado de cada álbum (override y
+/// vuelta atrás); esto guarda una lista que se relee al abrir el índice
+/// (D-195). Quitar «Saved» **no** muta esta lista: la pantalla filtra por el
+/// override vivo, así el álbum sale al momento y, si la escritura falla,
+/// vuelve solo. Sin sondeo: un álbum no tiene estados de descarga propios.
+///
+/// Sin sesión no hay lista: se vacía al cambiar de usuario y ninguna respuesta
+/// de la sesión anterior se aplica.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/library_saves_repository.dart';
+import 'session_controller.dart';
+
+class SavedAlbumsState {
+  const SavedAlbumsState({
+    this.entries = const <SavedAlbumEntry>[],
+    this.hasLoaded = false,
+    this.isLoading = false,
+    this.error,
+  });
+
+  /// En el orden recibido; nunca se reordena aquí.
+  final List<SavedAlbumEntry> entries;
+
+  /// Ya llegó la primera página (o no hay sesión que pedirla).
+  final bool hasLoaded;
+
+  /// Quedan páginas por pedir.
+  final bool isLoading;
+  final LibrarySavesErrorCode? error;
+}
+
+class SavedAlbumsController extends Notifier<SavedAlbumsState> {
+  /// Sube al cambiar de usuario y con cada relectura: lo que llega de una
+  /// carga anterior no se aplica.
+  int _generation = 0;
+
+  @override
+  SavedAlbumsState build() {
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (previous?.user?.id != next.user?.id) {
+        _generation++;
+        state = const SavedAlbumsState();
+      }
+    });
+    return const SavedAlbumsState();
+  }
+
+  /// Pide todas las páginas. La primera sustituye a lo que hubiera y se pinta
+  /// al llegar; las demás se añaden. Si una falla, se queda lo ya cargado y
+  /// [SavedAlbumsState.error] lo dice.
+  Future<void> reload() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    final int generation = ++_generation;
+    if (baseUrl == null) {
+      state = const SavedAlbumsState(hasLoaded: true);
+      return;
+    }
+    final LibrarySavesRepository repository = ref.read(
+      librarySavesRepositoryProvider,
+    );
+    state = SavedAlbumsState(
+      entries: state.entries,
+      hasLoaded: state.hasLoaded,
+      isLoading: true,
+    );
+    String? cursor;
+    bool isFirstPage = true;
+    do {
+      final LibrarySavesResult<LibraryPage<SavedAlbumEntry>> result =
+          await repository.savedAlbums(baseUrl: baseUrl, cursor: cursor);
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      switch (result) {
+        case LibrarySavesFailure(:final code):
+          state = SavedAlbumsState(
+            entries: state.entries,
+            hasLoaded: state.hasLoaded,
+            error: code,
+          );
+          return;
+        case LibrarySavesSuccess(:final value):
+          cursor = value.nextCursor;
+          state = SavedAlbumsState(
+            entries: <SavedAlbumEntry>[
+              if (!isFirstPage) ...state.entries,
+              ...value.items,
+            ],
+            hasLoaded: true,
+            isLoading: cursor != null,
+          );
+          isFirstPage = false;
+      }
+    } while (cursor != null);
+  }
+}
+
+final NotifierProvider<SavedAlbumsController, SavedAlbumsState>
+savedAlbumsControllerProvider =
+    NotifierProvider<SavedAlbumsController, SavedAlbumsState>(
+      SavedAlbumsController.new,
+    );
