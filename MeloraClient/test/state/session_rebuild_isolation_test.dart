@@ -24,10 +24,14 @@ import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/state/followed_artists_controller.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/liked_view_sort.dart';
+import 'package:melora_client/state/followed_artists_view.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/playlist_view_sort.dart';
 import 'package:melora_client/state/playlists_controller.dart';
+import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
+import 'package:melora_client/state/saved_albums_view.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -36,6 +40,7 @@ import '../support/fake_auth_repository.dart';
 import '../support/fake_followed_artists_view_store.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_library_saves_repository.dart';
+import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_playlists_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
@@ -100,6 +105,9 @@ List<LikedTrackEntry> _likedEntries(int count, {Set<int> queued = const {}}) =>
 void main() {
   late _GatedRepository server;
   late FakeLikedViewSortStore likedViewStore;
+  late FakeSavedAlbumsViewStore savedAlbumsViewStore;
+  late FakeFollowedArtistsViewStore followedArtistsViewStore;
+  late FakePlaylistViewSortStore playlistViewStore;
   late ProviderContainer container;
   late String currentUserId;
 
@@ -115,6 +123,9 @@ void main() {
     currentUserId = 'user-a';
     server = _GatedRepository(likedEntries: _likedEntries(60, queued: {55}));
     likedViewStore = FakeLikedViewSortStore();
+    savedAlbumsViewStore = FakeSavedAlbumsViewStore();
+    followedArtistsViewStore = FakeFollowedArtistsViewStore();
+    playlistViewStore = FakePlaylistViewSortStore();
     container = ProviderContainer(
       overrides: [
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
@@ -148,12 +159,11 @@ void main() {
           FakePlaylistsRepository(),
         ),
         likedViewSortStoreProvider.overrideWithValue(likedViewStore),
-        savedAlbumsViewStoreProvider.overrideWithValue(
-          FakeSavedAlbumsViewStore(),
-        ),
+        savedAlbumsViewStoreProvider.overrideWithValue(savedAlbumsViewStore),
         followedArtistsViewStoreProvider.overrideWithValue(
-          FakeFollowedArtistsViewStore(),
+          followedArtistsViewStore,
         ),
+        playlistViewSortStoreProvider.overrideWithValue(playlistViewStore),
       ],
     );
     addTearDown(container.dispose);
@@ -309,6 +319,116 @@ void main() {
     expect(likedViewStore.records['user-a'], recordOfA);
     expect(likedViewStore.records['user-b'], isNotNull);
   });
+
+  test('la elección de orden de B en playlists no se escribe en la clave de '
+      'A', () async {
+    keepAlive(playlistViewSortProvider);
+    container.read(playlistViewSortProvider);
+    await pumpEventQueue();
+    container
+        .read(playlistViewSortProvider.notifier)
+        .select('playlist-1', PlaylistViewSortKey.title);
+    await pumpEventQueue();
+    final String? recordOfA = playlistViewStore.records['user-a'];
+    expect(recordOfA, isNotNull);
+
+    await signOutThenSignInAsB();
+    // B elige antes de que termine de cargarse lo suyo.
+    container
+        .read(playlistViewSortProvider.notifier)
+        .select('playlist-1', PlaylistViewSortKey.duration);
+    await pumpEventQueue();
+
+    expect(playlistViewStore.records['user-a'], recordOfA);
+    expect(playlistViewStore.records['user-b'], isNotNull);
+  });
+
+  test('la elección de vista de álbumes de B no se escribe en la clave de '
+      'A', () async {
+    keepAlive(savedAlbumsViewProvider);
+    container.read(savedAlbumsViewProvider);
+    await pumpEventQueue();
+    container
+        .read(savedAlbumsViewProvider.notifier)
+        .select(SavedAlbumsView.title);
+    await pumpEventQueue();
+    final String? recordOfA = savedAlbumsViewStore.records['user-a'];
+    expect(recordOfA, isNotNull);
+
+    await signOutThenSignInAsB();
+    container
+        .read(savedAlbumsViewProvider.notifier)
+        .select(SavedAlbumsView.artist);
+    await pumpEventQueue();
+
+    expect(savedAlbumsViewStore.records['user-a'], recordOfA);
+    expect(savedAlbumsViewStore.records['user-b'], isNotNull);
+  });
+
+  test('la elección de vista de artistas de B no se escribe en la clave de '
+      'A', () async {
+    keepAlive(followedArtistsViewProvider);
+    container.read(followedArtistsViewProvider);
+    await pumpEventQueue();
+    container
+        .read(followedArtistsViewProvider.notifier)
+        .select(FollowedArtistsView.name);
+    await pumpEventQueue();
+    final String? recordOfA = followedArtistsViewStore.records['user-a'];
+    expect(recordOfA, isNotNull);
+
+    await signOutThenSignInAsB();
+    container
+        .read(followedArtistsViewProvider.notifier)
+        .select(FollowedArtistsView.recents);
+    await pumpEventQueue();
+
+    expect(followedArtistsViewStore.records['user-a'], recordOfA);
+    expect(followedArtistsViewStore.records['user-b'], isNotNull);
+  });
+
+  test('la cola de B no hereda el aleatorio ni las pistas de A', () async {
+    keepAlive(queueControllerProvider);
+    final QueueController queue = container.read(
+      queueControllerProvider.notifier,
+    );
+    queue.setQueue(
+      <String>['a1', 'a2', 'a3', 'a4', 'a5'],
+      tracksByTrackId: <String, Track>{
+        'a1': const Track(
+          id: 'a1',
+          title: 'Song of A',
+          artistId: 'artist-a',
+          artistName: 'Artist A',
+          albumId: null,
+          albumName: null,
+          duration: Duration(minutes: 3),
+          artworkId: 'a1',
+          trackNumber: 1,
+          isExplicit: false,
+          variantKey: 'lossless',
+        ),
+      },
+    );
+    queue.setShuffle(true);
+    expect(queue.isShuffled, isTrue);
+    expect(queue.trackForTrackId('a1'), isNotNull);
+
+    await signOutThenSignInAsB();
+    await pumpEventQueue();
+    queue.setQueue(<String>['b1', 'b2', 'b3', 'b4', 'b5']);
+
+    expect(queue.isShuffled, isFalse);
+    expect(container.read(queueControllerProvider).trackIds, <String>[
+      'b1',
+      'b2',
+      'b3',
+      'b4',
+      'b5',
+    ]);
+    expect(queue.trackForTrackId('a1'), isNull);
+  });
+
   test(
     'las playlists de A no conservan la generación al cerrar sesión',
     () async {

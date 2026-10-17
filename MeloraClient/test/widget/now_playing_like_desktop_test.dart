@@ -222,6 +222,61 @@ void main() {
     expect(hearts(Icons.favorite_rounded), findsNothing);
   });
 
+  group('hueco entre el título y el corazón del panel', () {
+    // Ancho de la columna del título: el panel mide 320 y su relleno
+    // horizontal suma 28.
+    Future<double> titleColumnWidth(WidgetTester tester, Track track) async {
+      tester.view.physicalSize = const Size(_desktopTestWidth, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: MeloraTheme.desktop(),
+            home: const Scaffold(
+              body: SizedBox(width: 320, child: DesktopNowPlayingPanel()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester
+          .getSize(
+            find
+                .ancestor(
+                  of: find.text(track.title),
+                  matching: find.byType(Expanded),
+                )
+                .first,
+          )
+          .width;
+    }
+
+    testWidgets('con corazón: 12 de hueco y 36 de botón', (
+      WidgetTester tester,
+    ) async {
+      play(_realTrack);
+      expect(await titleColumnWidth(tester, _realTrack), 320 - 28 - 12 - 36);
+    });
+
+    testWidgets('sin permiso no queda hueco muerto', (
+      WidgetTester tester,
+    ) async {
+      container = containerWith(FakeSignedInSession.new);
+      addTearDown(container.dispose);
+      play(_realTrack);
+      expect(await titleColumnWidth(tester, _realTrack), 320 - 28);
+    });
+
+    testWidgets('con una pista externa no queda hueco muerto', (
+      WidgetTester tester,
+    ) async {
+      play(_externalTrack);
+      expect(await titleColumnWidth(tester, _externalTrack), 320 - 28);
+    });
+  });
+
   test('con el controlador ya vivo, una pista externa no pide contains pero '
       'una real sí', () async {
     container.listen(librarySavesControllerProvider, (_, _) {});

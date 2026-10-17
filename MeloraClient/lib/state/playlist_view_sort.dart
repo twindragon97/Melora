@@ -109,6 +109,15 @@ class PlaylistViewSortController
 
   @override
   Map<String, PlaylistViewSort> build() {
+    // Invalidar no crea un `Notifier` nuevo y el listener de abajo no ve el
+    // cambio (la sesión invalida antes de cambiar): sin esto `_loadedUserId`
+    // seguiría siendo el de A y la elección de B se escribiría en su clave.
+    ref.onDispose(() {
+      _generation++;
+      _loadedUserId = null;
+      _stateUserId = null;
+      _hasUnsavedChanges = false;
+    });
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,

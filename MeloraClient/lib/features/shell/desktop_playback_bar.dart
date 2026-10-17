@@ -436,11 +436,16 @@ class DesktopLikeButton extends ConsumerWidget {
     required this.track,
     required this.size,
     this.filled = true,
+    this.leadingGap = 0,
     super.key,
   });
 
   final Track track;
   final double size;
+
+  /// Hueco a la izquierda que solo existe si el corazón se pinta: quien lo
+  /// pone fuera deja un hueco muerto cuando no hay permiso o la pista es externa.
+  final double leadingGap;
 
   /// Con fondo translúcido (panel) o transparente (barra de reproducción).
   final bool filled;
@@ -468,37 +473,40 @@ class DesktopLikeButton extends ConsumerWidget {
     if (track.isExternal || !canManageLibrary) {
       return const SizedBox.shrink();
     }
-    return AccessibleLabel(
-      label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
-      child: Hoverable(
-        onTap: () {
-          final LibrarySavesController saves = ref.read(
-            librarySavesControllerProvider.notifier,
-          );
-          unawaited(isLiked ? saves.unlike(track.id) : saves.like(track.id));
-          ref
-              .read(toastControllerProvider.notifier)
-              .show(
-                isLiked
-                    ? AppStrings.favRemovedDesktop
-                    : AppStrings.favAddedDesktop,
-              );
-        },
-        builder: (bool hovered) => Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: hovered
-                ? AppColors.ghostFillStrong
-                : filled
-                ? AppColors.ghostFill
-                : null,
-          ),
-          child: Icon(
-            isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            size: size * 0.47,
-            color: isLiked ? AppColors.pink : AppColors.textSecondary,
+    return Padding(
+      padding: EdgeInsets.only(left: leadingGap),
+      child: AccessibleLabel(
+        label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
+        child: Hoverable(
+          onTap: () {
+            final LibrarySavesController saves = ref.read(
+              librarySavesControllerProvider.notifier,
+            );
+            unawaited(isLiked ? saves.unlike(track.id) : saves.like(track.id));
+            ref
+                .read(toastControllerProvider.notifier)
+                .show(
+                  isLiked
+                      ? AppStrings.favRemovedDesktop
+                      : AppStrings.favAddedDesktop,
+                );
+          },
+          builder: (bool hovered) => Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: hovered
+                  ? AppColors.ghostFillStrong
+                  : filled
+                  ? AppColors.ghostFill
+                  : null,
+            ),
+            child: Icon(
+              isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: size * 0.47,
+              color: isLiked ? AppColors.pink : AppColors.textSecondary,
+            ),
           ),
         ),
       ),

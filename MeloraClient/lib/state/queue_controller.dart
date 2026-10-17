@@ -81,7 +81,16 @@ class QueueState {
 
 class QueueController extends Notifier<QueueState> {
   @override
-  QueueState build() => const QueueState.initial();
+  QueueState build() {
+    // Invalidar no crea un `Notifier` nuevo: sin esto el aleatorio y las pistas
+    // de quien cerró sesión pasarían a la primera cola del siguiente usuario.
+    ref.onDispose(() {
+      _shuffleEnabled = false;
+      _orderBeforeShuffle = null;
+      _tracksById.clear();
+    });
+    return const QueueState.initial();
+  }
 
   /// `Track` conocida de cada id, más allá del orden que guarda `state`.
   ///
@@ -102,7 +111,8 @@ class QueueController extends Notifier<QueueState> {
   /// devuelve `null`: el mismo `null` que `PlaybackController.playTrack` ya
   /// tolera sin romperse.
   ///
-  /// Nunca se limpia por completo entre colas: el `assetId` de una pista es
+  /// Solo se vacía al invalidarse el controlador (cerrar sesión). Nunca se
+  /// limpia por completo entre colas: el `assetId` de una pista es
   /// un hecho fijo suyo, no algo que dependa de en qué cola esté ahora, así
   /// que una entrada vieja no puede volverse incorrecta por sí sola.
   final Map<String, Track> _tracksById = <String, Track>{};
