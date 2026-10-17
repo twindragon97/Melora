@@ -30,7 +30,7 @@ de disponibilidad ni de acciones vive aquí -- ambas ya llegan resueltas de
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Annotated, NamedTuple
 from uuid import UUID
 
@@ -79,6 +79,7 @@ from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.library.saved_album_store import saved_at_of_album
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.timestamps import format_contract_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -185,11 +186,6 @@ def album_summary_body(album: AlbumSummary) -> dict[str, object]:
     }
 
 
-def _timestamp(value: datetime) -> str:
-    # El mismo formato que `routes/library.py`, `history` y `playlists`.
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def _artist_detail_body(
     detail: ArtistDetail,
     *,
@@ -205,7 +201,9 @@ def _artist_detail_body(
         # decide `user_state.is_followed`.
         "user_state": {
             "is_followed": followed_at is not None,
-            "followed_at": _timestamp(followed_at) if followed_at is not None else None,
+            "followed_at": (
+                format_contract_timestamp(followed_at) if followed_at is not None else None
+            ),
         },
         "available_actions": (
             ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
@@ -352,7 +350,7 @@ def _album_detail_body(
         # decide `user_state.is_saved`.
         "user_state": {
             "is_saved": saved_at is not None,
-            "saved_at": _timestamp(saved_at) if saved_at is not None else None,
+            "saved_at": format_contract_timestamp(saved_at) if saved_at is not None else None,
         },
         "available_actions": (
             ["save_album"] if Permission.LIBRARY_MANAGE_OWN in permissions else []

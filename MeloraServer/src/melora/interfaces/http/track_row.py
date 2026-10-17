@@ -20,13 +20,13 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import StrEnum
 
 from melora.acquisition.models import JobState
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 from melora.library.models import TrackUserState
+from melora.platform.timestamps import format_contract_timestamp
 
 
 class RowAvailability(StrEnum):
@@ -360,21 +360,13 @@ def track_object_body(
     }
 
 
-# Estado neutro para las pruebas. Desde S4b ninguna ruta lo usa: todas cargan el
-# estado real con `load_user_states`.
-EMPTY_USER_STATE = TrackUserState(is_liked=False, added_at=None, in_library=False)
-
-
-def _timestamp(value: datetime) -> str:
-    # Mismo formato que `played_at` del historial y `added_at` de las playlists.
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def user_state_body(state: TrackUserState) -> dict[str, object]:
     return {
         "is_liked": state.is_liked,
         "in_library": state.in_library,
-        "added_at": _timestamp(state.added_at) if state.added_at is not None else None,
+        "added_at": (
+            format_contract_timestamp(state.added_at) if state.added_at is not None else None
+        ),
     }
 
 

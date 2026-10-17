@@ -41,6 +41,7 @@ from melora.interfaces.http.routes.search import database_unavailable_response, 
 from melora.library.like_store import count_liked_tracks
 from melora.library.playlist_store import list_playlists_by_ids
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.timestamps import format_contract_timestamp
 from melora.playback.history_store import HistoryListen, list_history, window_start
 
 logger = logging.getLogger(__name__)
@@ -185,9 +186,7 @@ def build_recently_played_router(
                 {
                     "kind": kind,
                     kind: body,
-                    "last_played_at": last_played_at.astimezone(UTC).strftime(
-                        "%Y-%m-%dT%H:%M:%S.%fZ"
-                    ),
+                    "last_played_at": format_contract_timestamp(last_played_at),
                 }
             )
             if len(items) == limit:

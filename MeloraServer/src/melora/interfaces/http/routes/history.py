@@ -47,6 +47,7 @@ from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
+from melora.platform.timestamps import format_contract_timestamp
 from melora.playback.history_store import (
     DEFAULT_HISTORY_LIMIT,
     MAX_HISTORY_LIMIT,
@@ -150,7 +151,7 @@ def _items(
         items.append(
             {
                 "listen_id": str(listen.listen_id),
-                "played_at": listen.started_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                "played_at": format_contract_timestamp(listen.started_at),
                 "context": {"kind": listen.context_kind, "id": listen.context_id},
                 "row": local_track_row(
                     track,

@@ -13,12 +13,12 @@ from melora.catalog.queries import AlbumDetail, AlbumTrack, VariantFields
 from melora.identity.permissions import Permission
 from melora.interfaces.http.routes.catalog import _album_detail_body
 from melora.interfaces.http.track_row import (
-    EMPTY_USER_STATE,
     RowAvailability,
     track_list_item_body,
     user_state_body,
 )
 from melora.library.models import TrackUserState
+from tests.unit.user_state_helpers import EMPTY_USER_STATE
 
 _LIKED_AT = datetime(2026, 10, 17, 9, 30, 15, 250000, tzinfo=UTC)
 

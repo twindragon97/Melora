@@ -23,7 +23,6 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
@@ -79,6 +78,7 @@ from melora.library.rules import (
     clean_name,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.timestamps import format_contract_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -269,10 +269,6 @@ def clean_changes(fields_set: set[str], name: str | None, description: str | Non
     )
 
 
-def _timestamp(value: datetime) -> str:
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def playlist_summary_body(summary: PlaylistSummary) -> dict[str, object]:
     """Resumen de §2.2.1. `artwork` es `null` en M9."""
     return {
@@ -280,8 +276,8 @@ def playlist_summary_body(summary: PlaylistSummary) -> dict[str, object]:
         "name": summary.name,
         "description": summary.description,
         "track_count": summary.track_count,
-        "created_at": _timestamp(summary.created_at),
-        "updated_at": _timestamp(summary.updated_at),
+        "created_at": format_contract_timestamp(summary.created_at),
+        "updated_at": format_contract_timestamp(summary.updated_at),
         "revision": summary.revision,
         "artwork": None,
     }
@@ -334,7 +330,7 @@ def _item_body(
 ) -> dict[str, object]:
     return {
         "item_id": str(record.item_id),
-        "added_at": _timestamp(record.added_at),
+        "added_at": format_contract_timestamp(record.added_at),
         "row": local_track_row(
             track,
             availability=projection.availability,

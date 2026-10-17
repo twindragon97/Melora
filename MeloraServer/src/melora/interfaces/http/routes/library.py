@@ -11,7 +11,10 @@ la página (§2.2.2). `contains` solo mira `track_like` del solicitante.
 Escrituras (S5): `PUT` y `DELETE /api/v1/me/library/tracks?id=<uuid>`. El `user_id` sale de la
 sesión; el id de la pista va en la **query** y no en la ruta, porque la ruta sale
 en los logs junto a la petición y la query se tapa entera (M8 §1.1). Sin cuerpo:
-`RequestBodyLimitMiddleware` rechaza con 413 uno no vacío antes de leerlo.
+`RequestBodyLimitMiddleware` rechaza con 413 un `PUT` con cuerpo no vacío
+(`LIBRARY_WRITE_BODY_LIMIT_BYTES = 0`) antes de leerlo. `DELETE` está en
+`_BODYLESS_METHODS`, que sólo le aplica el tope global: un `DELETE` con cuerpo
+pequeño no recibe 413 y el handler lo ignora (igual que los de playlists).
 
 Idempotentes: dar like dos veces responde 200 con la fecha **original** y quitar
 uno ausente responde 204. Quién puede recibir like lo decide
@@ -34,7 +37,6 @@ el id de la pista junto al usuario.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -103,6 +105,7 @@ from melora.library.saved_album_store import (
 )
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
+from melora.platform.timestamps import format_contract_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -122,11 +125,6 @@ LIKED_ITEM_ID_PREFIX = "liked-"
 
 # Ausente o mal formado: el 422 `validation_error` común.
 EntityIdQuery = Annotated[UUID, Query(alias="id")]
-
-
-def _timestamp(value: datetime) -> str:
-    # El mismo formato que `history` y `playlists`.
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _invalid_query_response(request_id: str | None, detail: str) -> JSONResponse:
@@ -168,7 +166,7 @@ def liked_tracks_body(
         projection = projections[liked.track_id]
         items.append(
             {
-                "added_at": _timestamp(liked.liked_at),
+                "added_at": format_contract_timestamp(liked.liked_at),
                 "row": local_track_row(
                     track,
                     availability=projection.availability,
@@ -208,7 +206,7 @@ def saved_albums_body(
         release_date = card.album.release_date
         items.append(
             {
-                "saved_at": _timestamp(saved.saved_at),
+                "saved_at": format_contract_timestamp(saved.saved_at),
                 "album": {
                     "id": str(card.album.id),
                     "title": card.album.title,
@@ -237,7 +235,7 @@ def followed_artists_body(
             continue
         items.append(
             {
-                "followed_at": _timestamp(followed.followed_at),
+                "followed_at": format_contract_timestamp(followed.followed_at),
                 "artist": {"id": str(artist.id), "name": artist.name, "artwork": None},
                 "album_count": followed.album_count,
             }
@@ -408,7 +406,9 @@ def build_library_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        return JSONResponse(status_code=200, content={"liked_at": _timestamp(liked_at)})
+        return JSONResponse(
+            status_code=200, content={"liked_at": format_contract_timestamp(liked_at)}
+        )
 
     @router.delete(
         _TRACKS_PATH,
@@ -518,7 +518,9 @@ def build_library_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        return JSONResponse(status_code=200, content={"saved_at": _timestamp(saved_at)})
+        return JSONResponse(
+            status_code=200, content={"saved_at": format_contract_timestamp(saved_at)}
+        )
 
     @router.delete(
         _ALBUMS_PATH,
@@ -571,7 +573,9 @@ def build_library_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        return JSONResponse(status_code=200, content={"followed_at": _timestamp(followed_at)})
+        return JSONResponse(
+            status_code=200, content={"followed_at": format_contract_timestamp(followed_at)}
+        )
 
     @router.delete(
         _ARTISTS_PATH,
