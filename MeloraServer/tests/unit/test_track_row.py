@@ -161,7 +161,7 @@ def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
     anunciaba nada y el cliente ofrecía Cancel por su cuenta (D-35): un
     parpadeo entre "aparece" y "desaparece sin que nada cambiara" en el
     estado más frecuente del flujo. El resto de la tabla de `matching` sigue
-    vacío a propósito, salvo `add_to_playlist` (M9 S6: no depende del audio).
+    vacío a propósito, salvo `add_to_playlist` (M9 S6) y `like` (M10 S7): no dependen del audio.
     """
     todas_las_acciones = frozenset(
         {
@@ -181,7 +181,7 @@ def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
         permissions=frozenset(Permission),
         served_actions=todas_las_acciones,
     )
-    assert resultado == ("cancel_own_request", "add_to_playlist")
+    assert resultado == ("cancel_own_request", "like", "add_to_playlist")
 
 
 def test_matching_exige_downloads_manage_own_para_cancelar() -> None:
@@ -357,7 +357,7 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
 
     assert available_actions(
         RowAvailability.FAILED, permissions=frozenset(Permission)
-    ) == ("add_to_playlist",)
+    ) == ("like", "add_to_playlist")
 
 
 def test_el_permiso_de_cada_accion_esta_fijado_uno_a_uno() -> None:
@@ -462,3 +462,45 @@ def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
     cuerpo = _external_track_body(_Externa())  # type: ignore[arg-type]
     assert "available_actions" not in cuerpo
     assert "add_to_playlist" not in str(cuerpo)
+
+
+@pytest.mark.parametrize("availability", list(RowAvailability))
+def test_like_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
+    """M10 S7 (§2.2.5): dar like no depende del audio; una sola acción para los dos sentidos."""
+    con_permiso = available_actions(
+        availability, permissions=frozenset({Permission.LIBRARY_MANAGE_OWN})
+    )
+    assert "like" in con_permiso
+    assert "unlike" not in con_permiso
+
+
+@pytest.mark.parametrize("availability", list(RowAvailability))
+def test_like_no_se_anuncia_sin_el_permiso(availability) -> None:
+    sin_permiso = available_actions(
+        availability, permissions=frozenset(Permission) - {Permission.LIBRARY_MANAGE_OWN}
+    )
+    assert "like" not in sin_permiso
+
+
+def test_like_esta_en_los_siete_estados_de_la_tabla_y_en_lo_servido() -> None:
+    assert "like" in track_row.SERVED_ACTIONS
+    assert len(RowAvailability) == 7
+    for availability in RowAvailability:
+        assert "like" in track_row._ACTIONS_BY_AVAILABILITY[availability]
+
+
+def test_una_fila_externa_nunca_anuncia_like() -> None:
+    """D-178: el cuerpo externo no pasa por `available_actions` ni lleva la clave."""
+    from melora.interfaces.http.routes.external_pages import _external_track_body
+
+    class _Externa:
+        video_id = "abc"
+        title = "t"
+        artists = ("a",)
+        album_title = None
+        duration_ms = 1
+        explicit = False
+
+    cuerpo = _external_track_body(_Externa())  # type: ignore[arg-type]
+    assert "available_actions" not in cuerpo
+    assert "like" not in str(cuerpo)

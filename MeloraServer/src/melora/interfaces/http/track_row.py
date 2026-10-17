@@ -160,7 +160,9 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #: `"play"`: `GET /api/v1/media/audio/{asset_id}` (`routes/media_audio.py`) y la
 #: emisión de tickets (`routes/media_tickets.py`) ya existen. M9 S6 añade
 #: `"add_to_playlist"` (`POST /me/playlists/{id}/items`, `routes/playlists.py`).
-#: No se añade
+#: M10 S7 añade `"like"` (`PUT`/`DELETE /me/library/tracks`,
+#: `routes/library.py`): una sola acción para los dos sentidos, el
+#: cliente elige Like/Unlike con `user_state.is_liked`. No se añade
 #: `"reprioritize_own"` -- no tiene endpoint, es de M14 (bulk) -- ni
 #: `"try_again"`: se pide con el campo `on_failed` del propio `POST
 #: /me/downloads` (ver el docstring de ese módulo, punto 2), un mecanismo que
@@ -170,7 +172,7 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #: y en la práctica no hace lo que promete si el cliente no manda
 #: `on_failed=retry`. M14 añade las acciones de bulk.
 SERVED_ACTIONS: frozenset[str] = frozenset(
-    {"download", "cancel_own_request", "play", "add_to_playlist"}
+    {"download", "cancel_own_request", "play", "add_to_playlist", "like"}
 )
 
 # La tabla íntegra de ADR-0011 §10.6, con una excepción decidida hoy por el
@@ -183,12 +185,12 @@ SERVED_ACTIONS: frozenset[str] = frozenset(
 # sondeo sin que nada hubiera cambiado. Server es quien debe anunciar lo que
 # de verdad puede servir, no el cliente quien deba ocultarlo.
 _ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
-    RowAvailability.NOT_AVAILABLE: ("download", "add_to_playlist"),
-    RowAvailability.MATCHING: ("cancel_own_request", "add_to_playlist"),
-    RowAvailability.NEEDS_PICK: ("choose_version", "add_to_playlist"),
-    RowAvailability.QUEUED: ("cancel_own_request", "reprioritize_own", "add_to_playlist"),
-    RowAvailability.DOWNLOADING: ("cancel_own_request", "add_to_playlist"),
-    RowAvailability.FAILED: ("try_again", "add_to_playlist"),
+    RowAvailability.NOT_AVAILABLE: ("download", "like", "add_to_playlist"),
+    RowAvailability.MATCHING: ("cancel_own_request", "like", "add_to_playlist"),
+    RowAvailability.NEEDS_PICK: ("choose_version", "like", "add_to_playlist"),
+    RowAvailability.QUEUED: ("cancel_own_request", "reprioritize_own", "like", "add_to_playlist"),
+    RowAvailability.DOWNLOADING: ("cancel_own_request", "like", "add_to_playlist"),
+    RowAvailability.FAILED: ("try_again", "like", "add_to_playlist"),
     RowAvailability.AVAILABLE: ("play", "add_to_queue", "like", "add_to_playlist"),
 }
 
