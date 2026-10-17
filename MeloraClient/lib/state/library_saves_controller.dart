@@ -31,6 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/library_saves_repository.dart';
 import '../domain/session.dart';
 import '../ui/strings/app_strings.dart';
+import 'playback_controller.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
@@ -123,12 +124,38 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
         unawaited(reloadSummary());
       }
     });
+    // El `Track` del reproductor no trae `userState`: al cambiar de pista se
+    // pregunta aquí, en un único sitio, y no en cada corazón (la barra y el
+    // panel de escritorio, o el mini y el reproductor, pedirían dos veces).
+    ref.listen<String?>(
+      playbackControllerProvider.select(
+        (PlaybackSessionState playback) => playback.currentTrackId,
+      ),
+      (String? previous, String? next) => _refreshLikedOfPlaying(),
+    );
     if (ref.read(sessionControllerProvider).phase ==
         ConnectionPhase.authenticated) {
       // No se puede cambiar el estado durante build.
       Future<void>.microtask(reloadSummary);
     }
+    // Si ya suena algo cuando se construye (el primer corazón que lo lee),
+    // el cambio de pista ya pasó.
+    Future<void>.microtask(_refreshLikedOfPlaying);
     return const LibrarySavesState();
+  }
+
+  /// Pide `contains` de la pista que suena, salvo que sea externa (sin id de
+  /// catálogo, D-188) o no suene nada.
+  Future<void> _refreshLikedOfPlaying() async {
+    if (!ref.mounted) {
+      return;
+    }
+    final PlaybackSessionState playback = ref.read(playbackControllerProvider);
+    final String? trackId = playback.currentTrackId;
+    if (trackId == null || (playback.track?.isExternal ?? false)) {
+      return;
+    }
+    await refreshLiked(<String>[trackId]);
   }
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;

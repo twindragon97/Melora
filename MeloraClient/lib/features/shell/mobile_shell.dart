@@ -9,6 +9,7 @@
 /// mini-player: cuando `/player` está abierto cubre esta pantalla entera.
 library;
 
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -26,8 +27,9 @@ import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/nav_icon.dart';
 import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
@@ -282,10 +284,14 @@ class _MiniPlayer extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final Artwork? artwork = catalog.artworkOf(track.artworkId);
-    final bool isLiked = ref
-        .watch(libraryControllerProvider)
-        .likedTrackIds
-        .contains(trackId);
+    // Hasta que llega `contains` (o si es externa) el corazón está vacío.
+    final bool isLiked =
+        !track.isExternal &&
+        ref.watch(
+          librarySavesControllerProvider.select(
+            (LibrarySavesState saves) => saves.likedOverrides[trackId] ?? false,
+          ),
+        );
     final bool isPlaying = playback.playbackState == PlaybackState.playing;
     final double progress = playback.duration.inMilliseconds == 0
         ? 0
@@ -345,9 +351,24 @@ class _MiniPlayer extends ConsumerWidget {
                     ),
                   ),
                   _RoundButton(
-                    onTap: () => ref
-                        .read(libraryControllerProvider.notifier)
-                        .toggleLike(trackId),
+                    onTap: () {
+                      if (track.isExternal) {
+                        return;
+                      }
+                      final LibrarySavesController saves = ref.read(
+                        librarySavesControllerProvider.notifier,
+                      );
+                      unawaited(
+                        isLiked ? saves.unlike(trackId) : saves.like(trackId),
+                      );
+                      ref
+                          .read(toastControllerProvider.notifier)
+                          .show(
+                            isLiked
+                                ? AppStrings.favRemoved
+                                : AppStrings.favAdded,
+                          );
+                    },
                     semanticLabel: isLiked
                         ? AppStrings.actionUnlike
                         : AppStrings.actionLike,

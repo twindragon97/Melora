@@ -230,6 +230,13 @@ class Track {
   /// real lo manda `null` para cualquier pista que no esté `available`.
   final String? assetId;
 
+  /// `true` para una pista del proveedor externo, que no tiene id de catálogo
+  /// (su [id] es el `video_id`). Se reconoce por [variantKey] vacío: el
+  /// servidor exige `variant_key` en toda `TrackResponse` y el catálogo
+  /// simulado lo rellena, mientras que `externalTrackListItem` lo deja `''`.
+  /// Sin id de catálogo no hay a qué dar like (D-188).
+  bool get isExternal => variantKey.isEmpty;
+
   /// "Artista · Álbum", o solo el artista si la pista no tiene álbum.
   String get artistAndAlbumLabel =>
       albumName == null ? artistName : '$artistName · $albumName';

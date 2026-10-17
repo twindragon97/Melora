@@ -13,6 +13,8 @@
 /// ficha técnica está en el panel del escritorio.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,7 +27,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart' as playback_state;
 import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
@@ -84,10 +86,15 @@ class PlayerScreen extends ConsumerWidget {
 
     final Artwork? artwork = catalog.artworkOf(track.artworkId);
     final Color tint = AppGradients.coverTint(artwork?.placeholderGradient);
-    final bool isLiked = ref
-        .watch(libraryControllerProvider)
-        .likedTrackIds
-        .contains(track.id);
+    // Hasta que llega `contains` (o si es externa) el corazón está vacío.
+    final bool isLiked =
+        !track.isExternal &&
+        ref.watch(
+          librarySavesControllerProvider.select(
+            (LibrarySavesState saves) =>
+                saves.likedOverrides[track.id] ?? false,
+          ),
+        );
 
     return Scaffold(
       backgroundColor: AppColors.app,
@@ -208,9 +215,17 @@ class PlayerScreen extends ConsumerWidget {
                                 ? AppColors.pink
                                 : AppColors.textSecondary,
                             onTap: () {
-                              ref
-                                  .read(libraryControllerProvider.notifier)
-                                  .toggleLike(track.id);
+                              if (track.isExternal) {
+                                return;
+                              }
+                              final LibrarySavesController saves = ref.read(
+                                librarySavesControllerProvider.notifier,
+                              );
+                              unawaited(
+                                isLiked
+                                    ? saves.unlike(track.id)
+                                    : saves.like(track.id),
+                              );
                               ref
                                   .read(toastControllerProvider.notifier)
                                   .show(

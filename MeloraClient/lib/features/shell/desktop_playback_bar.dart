@@ -5,6 +5,8 @@
 /// para el corazón de la ficha de "Now playing".
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,7 +16,7 @@ import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -51,9 +53,6 @@ class DesktopPlaybackBar extends ConsumerWidget {
             ? null
             : catalog.trackById(playback.currentTrackId!));
     final bool isPlaying = playback.playbackState == PlaybackState.playing;
-    final bool isLiked =
-        track != null &&
-        ref.watch(libraryControllerProvider).likedTrackIds.contains(track.id);
 
     return Container(
       height: AppSpacing.playbackBarHeight,
@@ -105,8 +104,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
                           ),
                         ),
                         DesktopLikeButton(
-                          trackId: track.id,
-                          isLiked: isLiked,
+                          track: track,
                           size: 34,
                           filled: false,
                         ),
@@ -433,15 +431,13 @@ class _Track extends StatelessWidget {
 /// de "Now playing" del panel derecho (`desktop_right_panel.dart`).
 class DesktopLikeButton extends ConsumerWidget {
   const DesktopLikeButton({
-    required this.trackId,
-    required this.isLiked,
+    required this.track,
     required this.size,
     this.filled = true,
     super.key,
   });
 
-  final String trackId;
-  final bool isLiked;
+  final Track track;
   final double size;
 
   /// Con fondo translúcido (panel) o transparente (barra de reproducción).
@@ -449,15 +445,36 @@ class DesktopLikeButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Hasta que llega `contains` (o si es externa) el corazón está vacío.
+    final bool isLiked =
+        !track.isExternal &&
+        ref.watch(
+          librarySavesControllerProvider.select(
+            (LibrarySavesState saves) =>
+                saves.likedOverrides[track.id] ?? false,
+          ),
+        );
     return AccessibleLabel(
       label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       child: Hoverable(
-        onTap: () {
-          ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
-          ref
-              .read(toastControllerProvider.notifier)
-              .show(isLiked ? AppStrings.favRemoved : AppStrings.favAdded);
-        },
+        // Una pista externa no tiene id de catálogo: sin acción (D-188).
+        onTap: track.isExternal
+            ? null
+            : () {
+                final LibrarySavesController saves = ref.read(
+                  librarySavesControllerProvider.notifier,
+                );
+                unawaited(
+                  isLiked ? saves.unlike(track.id) : saves.like(track.id),
+                );
+                ref
+                    .read(toastControllerProvider.notifier)
+                    .show(
+                      isLiked
+                          ? AppStrings.favRemovedDesktop
+                          : AppStrings.favAddedDesktop,
+                    );
+              },
         builder: (bool hovered) => Container(
           width: size,
           height: size,

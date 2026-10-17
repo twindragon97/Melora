@@ -1385,6 +1385,10 @@ abstract final class AppStrings {
   static const String favAdded = 'Added to your Liked Songs';
   static const String favRemoved = 'Removed from Liked Songs';
 
+  /// Los mismos toasts en el prototipo de escritorio (D:L882), en minúsculas.
+  static const String favAddedDesktop = 'Added to your liked songs';
+  static const String favRemovedDesktop = 'Removed from liked songs';
+
   /// Nota de la tarjeta de estado de una lista (M:L931, `D-82` §8).
   static const String detailPriorityNote =
       'Tracks download in the order you see them. Drag to reprioritise.';

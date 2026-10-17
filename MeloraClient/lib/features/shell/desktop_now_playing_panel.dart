@@ -11,7 +11,6 @@ import '../../app/theme/app_typography.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
@@ -41,10 +40,6 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
       return const _PanelEmpty(message: AppStrings.playerNothingPlaying);
     }
     final Artwork? artwork = catalog.artworkOf(track.artworkId);
-    final bool isLiked = ref
-        .watch(libraryControllerProvider)
-        .likedTrackIds
-        .contains(track.id);
     final AudioFormatInfo? format = track.format;
 
     return ListView(
@@ -97,7 +92,7 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
-            DesktopLikeButton(trackId: track.id, isLiked: isLiked, size: 36),
+            DesktopLikeButton(track: track, size: 36),
           ],
         ),
         const SizedBox(height: 16),

@@ -19,6 +19,7 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/state/downloads_controller.dart';
@@ -28,6 +29,7 @@ import 'package:melora_client/state/toast_controller.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_library_saves_repository.dart';
 import '../support/fake_token_store.dart';
 import '../support/fake_record_store.dart';
 
@@ -67,6 +69,10 @@ Future<ProviderContainer> _signedIn() async {
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
+      // El corazón del reproductor pide `contains` al cambiar de pista (M10 C3).
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
