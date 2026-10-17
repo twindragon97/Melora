@@ -1,0 +1,438 @@
+// M10 C18: estado cliente de la biblioteca externa (`m10-external-library.md`
+// §7.5, §7.13, D-205): escritura optimista por `browse_id`, vuelta atrás con
+// el aviso de siempre, fusión en una sola tarjeta y sesión.
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/state/external_library_controller.dart';
+import 'package:melora_client/state/followed_artists_controller.dart';
+import 'package:melora_client/state/library_saves_controller.dart';
+import 'package:melora_client/state/saved_albums_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_library_saves_repository.dart';
+import '../support/fake_signed_in_session.dart';
+
+ExternalFollowedArtistEntry _externalArtist(
+  String browseId,
+  String name, {
+  String? catalogArtistId,
+  DateTime? at,
+}) => ExternalFollowedArtistEntry(
+  followedAt: at ?? DateTime.utc(2026, 10, 1),
+  artist: ExternalFollowedArtist(
+    provider: 'youtube_music',
+    browseId: browseId,
+    name: name,
+    catalogArtistId: catalogArtistId,
+  ),
+);
+
+FollowedArtistEntry _catalogArtist(String id, String name, {DateTime? at}) =>
+    FollowedArtistEntry(
+      followedAt: at ?? DateTime.utc(2026, 9, 1),
+      artist: FollowedArtist(id: id, name: name, artwork: null),
+      albumCount: 1,
+    );
+
+ExternalSavedAlbumEntry _externalAlbum(String browseId, {DateTime? at}) =>
+    ExternalSavedAlbumEntry(
+      savedAt: at ?? DateTime.utc(2026, 10, 2),
+      album: ExternalSavedAlbum(
+        provider: 'youtube_music',
+        browseId: browseId,
+        title: 'Disco $browseId',
+        artistName: null,
+      ),
+    );
+
+void main() {
+  late FakeLibrarySavesRepository server;
+  late ProviderContainer container;
+
+  LibrarySavesController controller() =>
+      container.read(librarySavesControllerProvider.notifier);
+  LibrarySavesState state() => container.read(librarySavesControllerProvider);
+  String? toast() => container.read(toastControllerProvider).message;
+  FakeSignedInSession session() =>
+      container.read(sessionControllerProvider.notifier) as FakeSignedInSession;
+
+  Future<void> start() async {
+    FakeSignedInSession.userId = 'user-a';
+    server = FakeLibrarySavesRepository();
+    container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        librarySavesRepositoryProvider.overrideWithValue(server),
+        toastSchedulerProvider.overrideWithValue((_, _) {}),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(librarySavesControllerProvider, (_, _) {});
+    await pumpEventQueue();
+    server.calls.clear();
+  }
+
+  group('escritura optimista externa', () {
+    test('seguir un artista externo cambia override y contador al momento '
+        'y sale bien', () async {
+      await start();
+      final Completer<void> gate = Completer<void>();
+      server.writeGate = gate.future;
+
+      final Future<LibrarySavesErrorCode?> write = controller()
+          .followExternalArtist('UC1');
+
+      expect(state().followedExternalArtistOverrides['UC1'], isTrue);
+      expect(
+        state().isFollowingExternal('UC1', rowSaysFollowed: false),
+        isTrue,
+      );
+      expect(state().summary!.followedExternalArtists, 1);
+      expect(state().followedArtistsTotal, 1);
+
+      gate.complete();
+      expect(await write, isNull);
+      await pumpEventQueue();
+      expect(server.calls, contains('followExternalArtist:UC1'));
+      expect(toast(), isNull);
+      expect(state().followedArtistsTotal, 1);
+    });
+
+    test('dejar de seguir lo quita al momento', () async {
+      await start();
+      server.followedExternalBrowseIds.add('UC1');
+      await controller().reloadSummary();
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().unfollowExternalArtist('UC1'));
+
+      expect(
+        state().isFollowingExternal('UC1', rowSaysFollowed: true),
+        isFalse,
+      );
+      expect(state().summary!.followedExternalArtists, 0);
+    });
+
+    test('guardar un álbum externo es optimista y suma al total', () async {
+      await start();
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().saveExternalAlbum('MPRE1'));
+
+      expect(state().isSavedExternal('MPRE1', rowSaysSaved: false), isTrue);
+      expect(state().summary!.savedExternalAlbums, 1);
+      expect(state().savedAlbumsTotal, 1);
+    });
+
+    test('un fallo revierte sólo ese cambio y avisa con el texto de '
+        'siempre', () async {
+      await start();
+      await controller().followExternalArtist('UC-ok');
+      await pumpEventQueue();
+      server.failWith = LibrarySavesErrorCode.providerRateLimited;
+
+      final LibrarySavesErrorCode? failure = await controller()
+          .followExternalArtist('UC-bad');
+      await pumpEventQueue();
+
+      expect(failure, LibrarySavesErrorCode.providerRateLimited);
+      expect(state().followedExternalArtistOverrides['UC-ok'], isTrue);
+      expect(
+        state().followedExternalArtistOverrides.containsKey('UC-bad'),
+        isFalse,
+      );
+      expect(toast(), AppStrings.libraryUpdateFailed);
+      expect(
+        AppStrings.libraryUpdateFailed,
+        "Couldn't update your library. "
+        'Try again.',
+      );
+    });
+
+    test('un fallo al guardar un álbum lo revierte y avisa', () async {
+      await start();
+      server.failWith = LibrarySavesErrorCode.providerUnavailable;
+
+      await controller().saveExternalAlbum('MPRE1');
+      await pumpEventQueue();
+
+      expect(state().savedExternalAlbumOverrides, isEmpty);
+      expect(toast(), AppStrings.libraryUpdateFailed);
+    });
+
+    test('un externo y un id de catálogo con el mismo texto no se '
+        'pisan', () async {
+      await start();
+
+      await controller().followArtist('X');
+      await controller().followExternalArtist('X');
+      await pumpEventQueue();
+
+      expect(state().followedArtistOverrides['X'], isTrue);
+      expect(state().followedExternalArtistOverrides['X'], isTrue);
+    });
+  });
+
+  group('fusión de artistas (D-205)', () {
+    test('un externo con pareja seguida en el catálogo es una sola tarjeta '
+        'que abre la página viva', () async {
+      await start();
+      final List<LibraryArtistItem> items = mergeLibraryArtists(
+        catalog: <FollowedArtistEntry>[
+          _catalogArtist('a-1', 'Nombre del catálogo'),
+        ],
+        external: <ExternalFollowedArtistEntry>[
+          _externalArtist(
+            'UC1',
+            'Nombre externo',
+            catalogArtistId: 'a-1',
+            at: DateTime.utc(2026, 10, 5),
+          ),
+        ],
+        saves: state(),
+      );
+
+      expect(items, hasLength(1));
+      expect(items.single.name, 'Nombre del catálogo');
+      expect(items.single.opensLivePage, isTrue);
+      expect(items.single.browseId, 'UC1');
+      expect(items.single.followedAt, DateTime.utc(2026, 10, 5));
+    });
+
+    test('externa sin pareja y catálogo sin pareja salen cada una por su '
+        'lado', () async {
+      await start();
+      final List<LibraryArtistItem> items = mergeLibraryArtists(
+        catalog: <FollowedArtistEntry>[_catalogArtist('a-2', 'Solo catálogo')],
+        external: <ExternalFollowedArtistEntry>[
+          _externalArtist('UC9', 'Solo externa'),
+          // Pareja resuelta, pero el catálogo ya no la sigue: sale la externa.
+          _externalArtist('UC3', 'Resuelta', catalogArtistId: 'a-3'),
+        ],
+        saves: state(),
+      );
+
+      expect(items.map((LibraryArtistItem i) => i.name), <String>[
+        'Solo externa',
+        'Resuelta',
+        'Solo catálogo',
+      ]);
+      expect(items.last.opensLivePage, isFalse);
+    });
+
+    test('dejar de seguir la tarjeta fusionada quita las dos '
+        'relaciones', () async {
+      await start();
+      final List<FollowedArtistEntry> catalog = <FollowedArtistEntry>[
+        _catalogArtist('a-1', 'Artista'),
+      ];
+      final List<ExternalFollowedArtistEntry> external =
+          <ExternalFollowedArtistEntry>[
+            _externalArtist('UC1', 'Artista', catalogArtistId: 'a-1'),
+          ];
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().unfollowExternalArtist('UC1'));
+
+      expect(
+        mergeLibraryArtists(
+          catalog: catalog,
+          external: external,
+          saves: state(),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('dejar de seguir desde la página del catálogo también quita la '
+        'tarjeta fusionada', () async {
+      await start();
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().unfollowArtist('a-1'));
+
+      expect(
+        mergeLibraryArtists(
+          catalog: <FollowedArtistEntry>[_catalogArtist('a-1', 'Artista')],
+          external: <ExternalFollowedArtistEntry>[
+            _externalArtist('UC1', 'Artista', catalogArtistId: 'a-1'),
+          ],
+          saves: state(),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('si falla dejar de seguir, la tarjeta vuelve', () async {
+      await start();
+      server.failWith = LibrarySavesErrorCode.network;
+
+      await controller().unfollowExternalArtist('UC1');
+      await pumpEventQueue();
+
+      expect(
+        mergeLibraryArtists(
+          catalog: <FollowedArtistEntry>[_catalogArtist('a-1', 'Artista')],
+          external: <ExternalFollowedArtistEntry>[
+            _externalArtist('UC1', 'Artista', catalogArtistId: 'a-1'),
+          ],
+          saves: state(),
+        ),
+        hasLength(1),
+      );
+    });
+  });
+
+  group('álbumes mezclados', () {
+    test('catálogo y externos juntos, sin deduplicar, más reciente '
+        'primero', () async {
+      await start();
+      final List<LibraryAlbumItem> items = mergeLibraryAlbums(
+        catalog: <SavedAlbumEntry>[
+          SavedAlbumEntry(
+            savedAt: DateTime.utc(2026, 10, 1),
+            album: const SavedAlbum(
+              id: 'al-1',
+              title: 'Disco',
+              releaseDate: null,
+              releaseType: 'album',
+              totalTracks: null,
+              artwork: null,
+              primaryArtist: LibraryArtistRef(id: 'a', name: 'A'),
+            ),
+          ),
+        ],
+        external: <ExternalSavedAlbumEntry>[_externalAlbum('MPRE1')],
+        saves: state(),
+      );
+
+      expect(items, hasLength(2));
+      expect(items.first, isA<ExternalLibraryAlbum>());
+      expect(items.last, isA<CatalogLibraryAlbum>());
+    });
+
+    test('quitar un álbum externo lo saca de la lista al momento', () async {
+      await start();
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().unsaveExternalAlbum('MPRE1'));
+
+      expect(
+        mergeLibraryAlbums(
+          catalog: const <SavedAlbumEntry>[],
+          external: <ExternalSavedAlbumEntry>[_externalAlbum('MPRE1')],
+          saves: state(),
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('listas externas', () {
+    test('recorre todas las páginas y relee al volver', () async {
+      await start();
+      server.externalArtistEntries = <ExternalFollowedArtistEntry>[
+        for (int i = 0; i < 60; i++) _externalArtist('UC$i', 'N$i'),
+      ];
+      server.externalAlbumEntries = <ExternalSavedAlbumEntry>[
+        _externalAlbum('MPRE1'),
+      ];
+
+      await container
+          .read(followedExternalArtistsControllerProvider.notifier)
+          .reload();
+      await container
+          .read(savedExternalAlbumsControllerProvider.notifier)
+          .reload();
+
+      expect(
+        container.read(followedExternalArtistsControllerProvider).entries,
+        hasLength(60),
+      );
+      expect(
+        container.read(savedExternalAlbumsControllerProvider).entries,
+        hasLength(1),
+      );
+      expect(container.read(libraryArtistsProvider), hasLength(60));
+      expect(container.read(libraryAlbumsProvider), hasLength(1));
+      // Los tres providers de catálogo existen y siguen vacíos.
+      expect(
+        container.read(followedArtistsControllerProvider).entries,
+        isEmpty,
+      );
+      expect(container.read(savedAlbumsControllerProvider).entries, isEmpty);
+    });
+  });
+
+  group('sesión', () {
+    test('al cerrar sesión se vacían los overrides externos y las '
+        'listas', () async {
+      await start();
+      server.externalArtistEntries = <ExternalFollowedArtistEntry>[
+        _externalArtist('UC1', 'N'),
+      ];
+      await container
+          .read(followedExternalArtistsControllerProvider.notifier)
+          .reload();
+      await controller().followExternalArtist('UC1');
+      await controller().saveExternalAlbum('MPRE1');
+      await pumpEventQueue();
+
+      session().signInAs(null);
+      await pumpEventQueue();
+
+      expect(state().followedExternalArtistOverrides, isEmpty);
+      expect(state().savedExternalAlbumOverrides, isEmpty);
+      expect(
+        container.read(followedExternalArtistsControllerProvider).entries,
+        isEmpty,
+      );
+    });
+
+    test('una respuesta tardía de la sesión anterior no se aplica ni '
+        'avisa', () async {
+      await start();
+      server.failWith = LibrarySavesErrorCode.network;
+      final Completer<void> gate = Completer<void>();
+      server.writeGate = gate.future;
+      final Future<LibrarySavesErrorCode?> write = controller()
+          .followExternalArtist('UC1');
+
+      session().signInAs(null);
+      await pumpEventQueue();
+      gate.complete();
+      await write;
+      await pumpEventQueue();
+
+      expect(state().followedExternalArtistOverrides, isEmpty);
+      expect(toast(), isNull);
+    });
+
+    test(
+      'invalidar el provider olvida la cola de escrituras externas',
+      () async {
+        await start();
+        final Completer<void> gate = Completer<void>();
+        server.writeGate = gate.future;
+        final Future<LibrarySavesErrorCode?> write = controller()
+            .saveExternalAlbum('MPRE1');
+        await pumpEventQueue();
+
+        container.invalidate(librarySavesControllerProvider);
+        server.failWith = LibrarySavesErrorCode.network;
+        gate.complete();
+        await write;
+        await pumpEventQueue();
+
+        expect(state().savedExternalAlbumOverrides, isEmpty);
+        expect(toast(), isNull);
+      },
+    );
+  });
+}

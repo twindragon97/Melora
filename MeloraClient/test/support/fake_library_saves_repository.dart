@@ -21,6 +21,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   final Set<String> likedTrackIds;
   final Set<String> savedAlbumIds;
   final Set<String> followedArtistIds;
+
+  /// `browse_id` de los externos seguidos / guardados (M10 C18).
+  final Set<String> followedExternalBrowseIds = <String>{};
+  final Set<String> savedExternalBrowseIds = <String>{};
   int playlistCount;
 
   /// Lo que devuelven los listados, tal cual y en este orden. Las escrituras
@@ -28,6 +32,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   List<LikedTrackEntry> likedEntries;
   List<SavedAlbumEntry> albumEntries;
   List<FollowedArtistEntry> artistEntries;
+  List<ExternalFollowedArtistEntry> externalArtistEntries =
+      <ExternalFollowedArtistEntry>[];
+  List<ExternalSavedAlbumEntry> externalAlbumEntries =
+      <ExternalSavedAlbumEntry>[];
 
   /// Si no es `null`, toda lectura y escritura falla con este código sin
   /// tocar el estado.
@@ -74,6 +82,8 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
         playlists: playlistCount,
         savedAlbums: savedAlbumIds.length,
         followedArtists: followedArtistIds.length,
+        followedExternalArtists: followedExternalBrowseIds.length,
+        savedExternalAlbums: savedExternalBrowseIds.length,
       ),
     );
     await _takeReadHold();
@@ -155,18 +165,17 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required String artistId,
   }) => _remove('unfollowArtist', followedArtistIds, artistId);
 
-  // C17: sólo satisface la interfaz; el controlador (C18) le dará comportamiento.
   @override
   Future<LibrarySavesResult<DateTime>> followExternalArtist({
     required String baseUrl,
     required String browseId,
-  }) => throw UnimplementedError('followExternalArtist');
+  }) => _add('followExternalArtist', followedExternalBrowseIds, browseId);
 
   @override
   Future<LibrarySavesResult<void>> unfollowExternalArtist({
     required String baseUrl,
     required String browseId,
-  }) => throw UnimplementedError('unfollowExternalArtist');
+  }) => _remove('unfollowExternalArtist', followedExternalBrowseIds, browseId);
 
   @override
   Future<LibrarySavesResult<LibraryPage<ExternalFollowedArtistEntry>>>
@@ -174,24 +183,33 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required String baseUrl,
     String? cursor,
     int? limit,
-  }) => throw UnimplementedError('followedExternalArtists');
+  }) async {
+    calls.add('followedExternalArtists');
+    return _failureOr(() => _slice(externalArtistEntries, cursor, limit));
+  }
 
   @override
   Future<LibrarySavesResult<DateTime>> saveExternalAlbum({
     required String baseUrl,
     required String browseId,
-  }) => throw UnimplementedError('saveExternalAlbum');
+  }) => _add('saveExternalAlbum', savedExternalBrowseIds, browseId);
 
   @override
   Future<LibrarySavesResult<void>> unsaveExternalAlbum({
     required String baseUrl,
     required String browseId,
-  }) => throw UnimplementedError('unsaveExternalAlbum');
+  }) => _remove('unsaveExternalAlbum', savedExternalBrowseIds, browseId);
 
   @override
   Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
-  savedExternalAlbums({required String baseUrl, String? cursor, int? limit}) =>
-      throw UnimplementedError('savedExternalAlbums');
+  savedExternalAlbums({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) async {
+    calls.add('savedExternalAlbums');
+    return _failureOr(() => _slice(externalAlbumEntries, cursor, limit));
+  }
 
   @override
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({

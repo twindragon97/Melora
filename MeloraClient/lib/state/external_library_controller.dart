@@ -1,0 +1,385 @@
+/// Listas externas de la biblioteca (M10 C18, `m10-external-library.md` §7.5,
+/// §7.13) y su fusión con las del catálogo.
+///
+/// Mismo patrón que `FollowedArtistsController` y `SavedAlbumsController`:
+/// todas las páginas, relectura al abrir el índice, y la pantalla filtra por el
+/// override vivo de `LibrarySavesController`, de modo que dejar de seguir saca
+/// la tarjeta al momento y, si la escritura falla, vuelve sola.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/library_saves_repository.dart';
+import 'followed_artists_controller.dart';
+import 'library_saves_controller.dart';
+import 'saved_albums_controller.dart';
+import 'session_controller.dart';
+
+class FollowedExternalArtistsState {
+  const FollowedExternalArtistsState({
+    this.entries = const <ExternalFollowedArtistEntry>[],
+    this.hasLoaded = false,
+    this.isLoading = false,
+    this.error,
+  });
+
+  final List<ExternalFollowedArtistEntry> entries;
+  final bool hasLoaded;
+  final bool isLoading;
+  final LibrarySavesErrorCode? error;
+}
+
+class SavedExternalAlbumsState {
+  const SavedExternalAlbumsState({
+    this.entries = const <ExternalSavedAlbumEntry>[],
+    this.hasLoaded = false,
+    this.isLoading = false,
+    this.error,
+  });
+
+  final List<ExternalSavedAlbumEntry> entries;
+  final bool hasLoaded;
+  final bool isLoading;
+  final LibrarySavesErrorCode? error;
+}
+
+class FollowedExternalArtistsController
+    extends Notifier<FollowedExternalArtistsState> {
+  /// Sube al cambiar de usuario y con cada relectura.
+  int _generation = 0;
+
+  @override
+  FollowedExternalArtistsState build() {
+    // Invalidar no crea un `Notifier` nuevo: ver `FollowedArtistsController`.
+    ref.onDispose(() => _generation++);
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (previous?.user?.id != next.user?.id) {
+        _generation++;
+        state = const FollowedExternalArtistsState();
+      }
+    });
+    return const FollowedExternalArtistsState();
+  }
+
+  Future<void> reload() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    final int generation = ++_generation;
+    if (baseUrl == null) {
+      state = const FollowedExternalArtistsState(hasLoaded: true);
+      return;
+    }
+    final LibrarySavesRepository repository = ref.read(
+      librarySavesRepositoryProvider,
+    );
+    state = FollowedExternalArtistsState(
+      entries: state.entries,
+      hasLoaded: state.hasLoaded,
+      isLoading: true,
+    );
+    String? cursor;
+    bool isFirstPage = true;
+    final PageCursorGuard cursorGuard = PageCursorGuard();
+    do {
+      final ServerReadTicket ticket = ref
+          .read(librarySavesControllerProvider.notifier)
+          .beginServerRead();
+      final LibrarySavesResult<LibraryPage<ExternalFollowedArtistEntry>>
+      result = await repository.followedExternalArtists(
+        baseUrl: baseUrl,
+        cursor: cursor,
+      );
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      switch (result) {
+        case LibrarySavesFailure(:final code):
+          state = FollowedExternalArtistsState(
+            entries: state.entries,
+            hasLoaded: state.hasLoaded,
+            error: code,
+          );
+          return;
+        case LibrarySavesSuccess(:final value):
+          ref
+              .read(librarySavesControllerProvider.notifier)
+              .adoptServerFollowedExternalArtists(<String, bool>{
+                for (final ExternalFollowedArtistEntry entry in value.items)
+                  entry.artist.browseId: true,
+              }, ticket);
+          final String? nextCursor = value.nextCursor;
+          final bool isStuck =
+              nextCursor != null && !cursorGuard.admits(nextCursor);
+          cursor = isStuck ? null : nextCursor;
+          state = FollowedExternalArtistsState(
+            entries: <ExternalFollowedArtistEntry>[
+              if (!isFirstPage) ...state.entries,
+              ...value.items,
+            ],
+            hasLoaded: true,
+            isLoading: cursor != null,
+            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
+          );
+          isFirstPage = false;
+      }
+    } while (cursor != null);
+  }
+}
+
+class SavedExternalAlbumsController extends Notifier<SavedExternalAlbumsState> {
+  int _generation = 0;
+
+  @override
+  SavedExternalAlbumsState build() {
+    ref.onDispose(() => _generation++);
+    ref.listen<SessionState>(sessionControllerProvider, (
+      SessionState? previous,
+      SessionState next,
+    ) {
+      if (previous?.user?.id != next.user?.id) {
+        _generation++;
+        state = const SavedExternalAlbumsState();
+      }
+    });
+    return const SavedExternalAlbumsState();
+  }
+
+  Future<void> reload() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    final int generation = ++_generation;
+    if (baseUrl == null) {
+      state = const SavedExternalAlbumsState(hasLoaded: true);
+      return;
+    }
+    final LibrarySavesRepository repository = ref.read(
+      librarySavesRepositoryProvider,
+    );
+    state = SavedExternalAlbumsState(
+      entries: state.entries,
+      hasLoaded: state.hasLoaded,
+      isLoading: true,
+    );
+    String? cursor;
+    bool isFirstPage = true;
+    final PageCursorGuard cursorGuard = PageCursorGuard();
+    do {
+      final ServerReadTicket ticket = ref
+          .read(librarySavesControllerProvider.notifier)
+          .beginServerRead();
+      final LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>> result =
+          await repository.savedExternalAlbums(
+            baseUrl: baseUrl,
+            cursor: cursor,
+          );
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      switch (result) {
+        case LibrarySavesFailure(:final code):
+          state = SavedExternalAlbumsState(
+            entries: state.entries,
+            hasLoaded: state.hasLoaded,
+            error: code,
+          );
+          return;
+        case LibrarySavesSuccess(:final value):
+          ref
+              .read(librarySavesControllerProvider.notifier)
+              .adoptServerSavedExternalAlbums(<String, bool>{
+                for (final ExternalSavedAlbumEntry entry in value.items)
+                  entry.album.browseId: true,
+              }, ticket);
+          final String? nextCursor = value.nextCursor;
+          final bool isStuck =
+              nextCursor != null && !cursorGuard.admits(nextCursor);
+          cursor = isStuck ? null : nextCursor;
+          state = SavedExternalAlbumsState(
+            entries: <ExternalSavedAlbumEntry>[
+              if (!isFirstPage) ...state.entries,
+              ...value.items,
+            ],
+            hasLoaded: true,
+            isLoading: cursor != null,
+            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
+          );
+          isFirstPage = false;
+      }
+    } while (cursor != null);
+  }
+}
+
+final NotifierProvider<
+  FollowedExternalArtistsController,
+  FollowedExternalArtistsState
+>
+followedExternalArtistsControllerProvider =
+    NotifierProvider<
+      FollowedExternalArtistsController,
+      FollowedExternalArtistsState
+    >(FollowedExternalArtistsController.new);
+
+final NotifierProvider<SavedExternalAlbumsController, SavedExternalAlbumsState>
+savedExternalAlbumsControllerProvider =
+    NotifierProvider<SavedExternalAlbumsController, SavedExternalAlbumsState>(
+      SavedExternalAlbumsController.new,
+    );
+
+/// Una tarjeta de Library → Artists (D-205). [browseId] != null ⇒ abre la
+/// página viva de YouTube Music; si no, la del catálogo ([catalogArtistId]).
+/// Una pareja (catálogo + externo) trae los dos ids y abre la página viva.
+class LibraryArtistItem {
+  const LibraryArtistItem({
+    required this.name,
+    required this.followedAt,
+    this.catalogArtistId,
+    this.browseId,
+    this.catalogEntry,
+  });
+
+  final String name;
+
+  /// Para «Recientes»: la más reciente de las dos en una pareja.
+  final DateTime followedAt;
+  final String? catalogArtistId;
+  final String? browseId;
+
+  /// La fila del catálogo (imagen, nº de álbumes), si hay.
+  final FollowedArtistEntry? catalogEntry;
+
+  bool get opensLivePage => browseId != null;
+}
+
+/// Una tarjeta de Library → Albums: del catálogo o externa (§7.13, sin
+/// deduplicar entre ambas).
+sealed class LibraryAlbumItem {
+  const LibraryAlbumItem(this.savedAt);
+
+  final DateTime savedAt;
+}
+
+class CatalogLibraryAlbum extends LibraryAlbumItem {
+  CatalogLibraryAlbum(this.entry) : super(entry.savedAt);
+
+  final SavedAlbumEntry entry;
+}
+
+class ExternalLibraryAlbum extends LibraryAlbumItem {
+  ExternalLibraryAlbum(this.entry) : super(entry.savedAt);
+
+  final ExternalSavedAlbumEntry entry;
+}
+
+/// Fusiona los artistas seguidos (D-205), más reciente primero. Un externo
+/// cuyo `catalogArtistId` está en la lista del catálogo se funde con él en una
+/// tarjeta: nombre del catálogo, abre la página viva. Los overrides mandan: si
+/// cualquiera de los dos lados se ha dejado de seguir, la identidad entera
+/// desaparece (el servidor borra las dos relaciones a la vez).
+List<LibraryArtistItem> mergeLibraryArtists({
+  required List<FollowedArtistEntry> catalog,
+  required List<ExternalFollowedArtistEntry> external,
+  required LibrarySavesState saves,
+}) {
+  final Map<String, bool> catalogOverrides = saves.followedArtistOverrides;
+  final Map<String, bool> externalOverrides =
+      saves.followedExternalArtistOverrides;
+
+  final Set<String> unfollowedCatalogIds = <String>{
+    for (final FollowedArtistEntry entry in catalog)
+      if (catalogOverrides[entry.artist.id] == false) entry.artist.id,
+    for (final ExternalFollowedArtistEntry entry in external)
+      if (externalOverrides[entry.artist.browseId] == false &&
+          entry.artist.catalogArtistId != null)
+        entry.artist.catalogArtistId!,
+  };
+  final Map<String, ExternalFollowedArtistEntry> externalByCatalogId =
+      <String, ExternalFollowedArtistEntry>{};
+  final List<LibraryArtistItem> items = <LibraryArtistItem>[];
+
+  for (final ExternalFollowedArtistEntry entry in external) {
+    final String? catalogId = entry.artist.catalogArtistId;
+    final bool isUnfollowed =
+        externalOverrides[entry.artist.browseId] == false ||
+        (catalogId != null && unfollowedCatalogIds.contains(catalogId));
+    if (isUnfollowed) {
+      continue;
+    }
+    final bool hasCatalogPair =
+        catalogId != null &&
+        catalog.any((FollowedArtistEntry row) => row.artist.id == catalogId);
+    if (hasCatalogPair) {
+      externalByCatalogId[catalogId] = entry;
+    } else {
+      items.add(
+        LibraryArtistItem(
+          name: entry.artist.name,
+          followedAt: entry.followedAt,
+          catalogArtistId: catalogId,
+          browseId: entry.artist.browseId,
+        ),
+      );
+    }
+  }
+  for (final FollowedArtistEntry entry in catalog) {
+    if (unfollowedCatalogIds.contains(entry.artist.id)) {
+      continue;
+    }
+    final ExternalFollowedArtistEntry? pair =
+        externalByCatalogId[entry.artist.id];
+    items.add(
+      LibraryArtistItem(
+        name: entry.artist.name,
+        followedAt: pair != null && pair.followedAt.isAfter(entry.followedAt)
+            ? pair.followedAt
+            : entry.followedAt,
+        catalogArtistId: entry.artist.id,
+        browseId: pair?.artist.browseId,
+        catalogEntry: entry,
+      ),
+    );
+  }
+  items.sort(
+    (LibraryArtistItem a, LibraryArtistItem b) =>
+        b.followedAt.compareTo(a.followedAt),
+  );
+  return items;
+}
+
+/// Álbumes del catálogo y externos juntos, el guardado más reciente primero.
+List<LibraryAlbumItem> mergeLibraryAlbums({
+  required List<SavedAlbumEntry> catalog,
+  required List<ExternalSavedAlbumEntry> external,
+  required LibrarySavesState saves,
+}) {
+  final List<LibraryAlbumItem> items = <LibraryAlbumItem>[
+    for (final SavedAlbumEntry entry in catalog)
+      if (saves.savedAlbumOverrides[entry.album.id] != false)
+        CatalogLibraryAlbum(entry),
+    for (final ExternalSavedAlbumEntry entry in external)
+      if (saves.savedExternalAlbumOverrides[entry.album.browseId] != false)
+        ExternalLibraryAlbum(entry),
+  ];
+  items.sort(
+    (LibraryAlbumItem a, LibraryAlbumItem b) => b.savedAt.compareTo(a.savedAt),
+  );
+  return items;
+}
+
+final Provider<List<LibraryArtistItem>> libraryArtistsProvider =
+    Provider<List<LibraryArtistItem>>(
+      (Ref ref) => mergeLibraryArtists(
+        catalog: ref.watch(followedArtistsControllerProvider).entries,
+        external: ref.watch(followedExternalArtistsControllerProvider).entries,
+        saves: ref.watch(librarySavesControllerProvider),
+      ),
+    );
+
+final Provider<List<LibraryAlbumItem>> libraryAlbumsProvider =
+    Provider<List<LibraryAlbumItem>>(
+      (Ref ref) => mergeLibraryAlbums(
+        catalog: ref.watch(savedAlbumsControllerProvider).entries,
+        external: ref.watch(savedExternalAlbumsControllerProvider).entries,
+        saves: ref.watch(librarySavesControllerProvider),
+      ),
+    );

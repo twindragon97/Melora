@@ -45,6 +45,8 @@ class LibrarySavesState {
     this.likedOverrides = const <String, bool>{},
     this.savedAlbumOverrides = const <String, bool>{},
     this.followedArtistOverrides = const <String, bool>{},
+    this.followedExternalArtistOverrides = const <String, bool>{},
+    this.savedExternalAlbumOverrides = const <String, bool>{},
   });
 
   /// `null` hasta que llega el primer resumen: distingue «sin cargar» de «0».
@@ -56,6 +58,39 @@ class LibrarySavesState {
   final Map<String, bool> likedOverrides;
   final Map<String, bool> savedAlbumOverrides;
   final Map<String, bool> followedArtistOverrides;
+
+  /// Externos (M10 §7.3, §7.13), por `browse_id` del proveedor. Mapas aparte de
+  /// los del catálogo: un `browse_id` y un id de catálogo no comparten espacio.
+  final Map<String, bool> followedExternalArtistOverrides;
+  final Map<String, bool> savedExternalAlbumOverrides;
+
+  /// Artistas seguidos para el contador de Library: catálogo más externos sin
+  /// pareja. El servidor ya excluye de `followed_external_artists` los que son
+  /// un artista seguido del catálogo (§7.3b), así que sumar no cuenta doble.
+  /// `null` hasta que llega el resumen.
+  int? get followedArtistsTotal {
+    final LibrarySummary? current = summary;
+    return current == null
+        ? null
+        : current.followedArtists + current.followedExternalArtists;
+  }
+
+  /// Álbumes guardados para el contador de Library: catálogo más externos.
+  int? get savedAlbumsTotal {
+    final LibrarySummary? current = summary;
+    return current == null
+        ? null
+        : current.savedAlbums + current.savedExternalAlbums;
+  }
+
+  /// Si el usuario sigue al artista externo [browseId]: el override manda sobre
+  /// lo que decía la fila ([rowSaysFollowed], su `user_state`).
+  bool isFollowingExternal(String browseId, {required bool rowSaysFollowed}) =>
+      followedExternalArtistOverrides[browseId] ?? rowSaysFollowed;
+
+  /// Lo mismo para guardar el álbum externo [browseId].
+  bool isSavedExternal(String browseId, {required bool rowSaysSaved}) =>
+      savedExternalAlbumOverrides[browseId] ?? rowSaysSaved;
 
   /// Si le gusta la pista: lo que el usuario acaba de hacer manda sobre lo que
   /// decía la fila cuando se cargó ([rowSaysLiked], su `user_state`).
@@ -69,6 +104,8 @@ class LibrarySavesState {
     Map<String, bool>? likedOverrides,
     Map<String, bool>? savedAlbumOverrides,
     Map<String, bool>? followedArtistOverrides,
+    Map<String, bool>? followedExternalArtistOverrides,
+    Map<String, bool>? savedExternalAlbumOverrides,
   }) {
     return LibrarySavesState(
       summary: summary ?? this.summary,
@@ -79,6 +116,11 @@ class LibrarySavesState {
       savedAlbumOverrides: savedAlbumOverrides ?? this.savedAlbumOverrides,
       followedArtistOverrides:
           followedArtistOverrides ?? this.followedArtistOverrides,
+      followedExternalArtistOverrides:
+          followedExternalArtistOverrides ??
+          this.followedExternalArtistOverrides,
+      savedExternalAlbumOverrides:
+          savedExternalAlbumOverrides ?? this.savedExternalAlbumOverrides,
     );
   }
 }
@@ -92,7 +134,9 @@ typedef ServerReadTicket = ({int clock, int generation, int order});
 enum _Relation {
   likedTrack('track'),
   savedAlbum('album'),
-  followedArtist('artist');
+  followedArtist('artist'),
+  followedExternalArtist('ytm-artist'),
+  savedExternalAlbum('ytm-album');
 
   const _Relation(this.keyPrefix);
 
@@ -275,6 +319,16 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     ServerReadTicket ticket,
   ) => _adoptServerState(_Relation.followedArtist, values, ticket);
 
+  void adoptServerFollowedExternalArtists(
+    Map<String, bool> values,
+    ServerReadTicket ticket,
+  ) => _adoptServerState(_Relation.followedExternalArtist, values, ticket);
+
+  void adoptServerSavedExternalAlbums(
+    Map<String, bool> values,
+    ServerReadTicket ticket,
+  ) => _adoptServerState(_Relation.savedExternalAlbum, values, ticket);
+
   /// No se retira el override: se iguala al valor del servidor. Así las filas
   /// que otras pantallas cargaron antes (con su `user_state` viejo) coinciden
   /// con la lectura. Sólo se toca lo que ya tenía override y difiere: leer una
@@ -338,6 +392,22 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
 
   Future<LibrarySavesErrorCode?> unfollowArtist(String artistId) =>
       _write(_Relation.followedArtist, artistId, wanted: false);
+
+  /// Externos: la clave es el `browse_id`. Dejar de seguir a un externo que es
+  /// pareja de un artista seguido del catálogo borra las dos relaciones en el
+  /// servidor (§7.3b); las listas fusionadas lo reflejan al momento sin otra
+  /// escritura (`mergeLibraryArtists`).
+  Future<LibrarySavesErrorCode?> followExternalArtist(String browseId) =>
+      _write(_Relation.followedExternalArtist, browseId, wanted: true);
+
+  Future<LibrarySavesErrorCode?> unfollowExternalArtist(String browseId) =>
+      _write(_Relation.followedExternalArtist, browseId, wanted: false);
+
+  Future<LibrarySavesErrorCode?> saveExternalAlbum(String browseId) =>
+      _write(_Relation.savedExternalAlbum, browseId, wanted: true);
+
+  Future<LibrarySavesErrorCode?> unsaveExternalAlbum(String browseId) =>
+      _write(_Relation.savedExternalAlbum, browseId, wanted: false);
 
   Future<LibrarySavesErrorCode?> _write(
     _Relation relation,
@@ -421,6 +491,23 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
           baseUrl: baseUrl,
           artistId: id,
         ),
+        (_Relation.followedExternalArtist, true) =>
+          await _repository.followExternalArtist(
+            baseUrl: baseUrl,
+            browseId: id,
+          ),
+        (_Relation.followedExternalArtist, false) =>
+          await _repository.unfollowExternalArtist(
+            baseUrl: baseUrl,
+            browseId: id,
+          ),
+        (_Relation.savedExternalAlbum, true) =>
+          await _repository.saveExternalAlbum(baseUrl: baseUrl, browseId: id),
+        (_Relation.savedExternalAlbum, false) =>
+          await _repository.unsaveExternalAlbum(
+            baseUrl: baseUrl,
+            browseId: id,
+          ),
       };
       return switch (result) {
         LibrarySavesSuccess() => null,
@@ -503,6 +590,8 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     _Relation.likedTrack => state.likedOverrides,
     _Relation.savedAlbum => state.savedAlbumOverrides,
     _Relation.followedArtist => state.followedArtistOverrides,
+    _Relation.followedExternalArtist => state.followedExternalArtistOverrides,
+    _Relation.savedExternalAlbum => state.savedExternalAlbumOverrides,
   };
 
   void _setOverride(_Relation relation, String id, bool value) {
@@ -525,6 +614,12 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
       _Relation.savedAlbum => state.copyWith(savedAlbumOverrides: overrides),
       _Relation.followedArtist => state.copyWith(
         followedArtistOverrides: overrides,
+      ),
+      _Relation.followedExternalArtist => state.copyWith(
+        followedExternalArtistOverrides: overrides,
+      ),
+      _Relation.savedExternalAlbum => state.copyWith(
+        savedExternalAlbumOverrides: overrides,
       ),
     };
   }
@@ -549,6 +644,12 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
         followedArtists: relation == _Relation.followedArtist
             ? adjusted(summary.followedArtists)
             : summary.followedArtists,
+        followedExternalArtists: relation == _Relation.followedExternalArtist
+            ? adjusted(summary.followedExternalArtists)
+            : summary.followedExternalArtists,
+        savedExternalAlbums: relation == _Relation.savedExternalAlbum
+            ? adjusted(summary.savedExternalAlbums)
+            : summary.savedExternalAlbums,
       ),
     );
   }
