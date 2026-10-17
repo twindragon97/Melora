@@ -53,3 +53,12 @@ User _user(String id) => User(
   memberSince: DateTime.utc(2026),
   trackCount: 0,
 );
+
+/// Sesión iniciada con `library.manage.own`: lo que hace falta para dar like
+/// (el permiso del Listener; sin él el servidor rechaza la escritura).
+class FakeLibraryOwnerSession extends FakeSignedInSession {
+  @override
+  SessionState build() => super.build().copyWith(
+    permissions: const <Permission>{Permission.libraryManageOwn},
+  );
+}

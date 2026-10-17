@@ -855,7 +855,16 @@ void handleTrackAction(
         librarySavesControllerProvider.notifier,
       );
       unawaited(wasLiked ? saves.unlike(trackId) : saves.like(trackId));
-      toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
+      // Cada shell tiene sus textos (barra y panel de escritorio usan los suyos).
+      final bool isDesktop =
+          ref.read(meloraShellProvider) == MeloraShell.desktop;
+      toast.show(
+        wasLiked
+            ? (isDesktop
+                  ? AppStrings.favRemovedDesktop
+                  : AppStrings.favRemoved)
+            : (isDesktop ? AppStrings.favAddedDesktop : AppStrings.favAdded),
+      );
     case TrackAction.goToAlbum:
       if (item.track.albumId case final String albumId) {
         openScreen(

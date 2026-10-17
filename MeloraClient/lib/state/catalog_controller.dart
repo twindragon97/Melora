@@ -208,7 +208,18 @@ class CatalogController extends Notifier<CatalogState> {
 
       items.add(
         provisional.copyWith(
-          availableActions: trackActionsFor(provisional, viewerPermissions),
+          availableActions: <TrackAction>[
+            for (final TrackAction action in trackActionsFor(
+              provisional,
+              viewerPermissions,
+            ))
+              // Estas filas son del catálogo simulado de M0: su id no existe en
+              // el servidor y un `PUT` de like acabaría en 404. El like sólo lo
+              // ofrecen las filas reales (las del servidor, o las de la cola,
+              // que lo derivan en `QueueScreen`).
+              if (action != TrackAction.like && action != TrackAction.unlike)
+                action,
+          ],
         ),
       );
     }

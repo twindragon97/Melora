@@ -23,12 +23,14 @@ import '../../app/theme/app_typography.dart';
 import '../../domain/artwork.dart';
 import '../../domain/download.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/nav_icon.dart';
 import '../../ui/progress_strip.dart';
@@ -292,6 +294,14 @@ class _MiniPlayer extends ConsumerWidget {
             (LibrarySavesState saves) => saves.likedOverrides[trackId] ?? false,
           ),
         );
+    // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
+    // se queda como indicador, sin acción.
+    final bool canManageLibrary = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState session) =>
+            session.permissions.contains(Permission.libraryManageOwn),
+      ),
+    );
     final bool isPlaying = playback.playbackState == PlaybackState.playing;
     final double progress = playback.duration.inMilliseconds == 0
         ? 0
@@ -351,24 +361,25 @@ class _MiniPlayer extends ConsumerWidget {
                     ),
                   ),
                   _RoundButton(
-                    onTap: () {
-                      if (track.isExternal) {
-                        return;
-                      }
-                      final LibrarySavesController saves = ref.read(
-                        librarySavesControllerProvider.notifier,
-                      );
-                      unawaited(
-                        isLiked ? saves.unlike(trackId) : saves.like(trackId),
-                      );
-                      ref
-                          .read(toastControllerProvider.notifier)
-                          .show(
-                            isLiked
-                                ? AppStrings.favRemoved
-                                : AppStrings.favAdded,
-                          );
-                    },
+                    onTap: track.isExternal || !canManageLibrary
+                        ? null
+                        : () {
+                            final LibrarySavesController saves = ref.read(
+                              librarySavesControllerProvider.notifier,
+                            );
+                            unawaited(
+                              isLiked
+                                  ? saves.unlike(trackId)
+                                  : saves.like(trackId),
+                            );
+                            ref
+                                .read(toastControllerProvider.notifier)
+                                .show(
+                                  isLiked
+                                      ? AppStrings.favRemoved
+                                      : AppStrings.favAdded,
+                                );
+                          },
                     semanticLabel: isLiked
                         ? AppStrings.actionUnlike
                         : AppStrings.actionLike,
@@ -418,7 +429,7 @@ class _RoundButton extends StatelessWidget {
     this.gradient,
   });
 
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Widget child;
   final String semanticLabel;
   final Gradient? gradient;

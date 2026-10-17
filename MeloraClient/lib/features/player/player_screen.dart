@@ -26,10 +26,12 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart' as playback_state;
 import '../../state/playback_controller.dart';
+import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
@@ -95,6 +97,15 @@ class PlayerScreen extends ConsumerWidget {
                 saves.likedOverrides[track.id] ?? false,
           ),
         );
+
+    // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
+    // se queda como indicador, sin acción.
+    final bool canManageLibrary = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState session) =>
+            session.permissions.contains(Permission.libraryManageOwn),
+      ),
+    );
 
     return Scaffold(
       backgroundColor: AppColors.app,
@@ -214,10 +225,8 @@ class PlayerScreen extends ConsumerWidget {
                             iconColor: isLiked
                                 ? AppColors.pink
                                 : AppColors.textSecondary,
+                            isInert: track.isExternal || !canManageLibrary,
                             onTap: () {
-                              if (track.isExternal) {
-                                return;
-                              }
                               final LibrarySavesController saves = ref.read(
                                 librarySavesControllerProvider.notifier,
                               );
@@ -284,6 +293,7 @@ class _CircleButton extends StatelessWidget {
   const _CircleButton({
     required this.icon,
     this.onTap,
+    this.isInert = false,
     this.size = 44,
     this.iconColor = AppColors.textPrimary,
   });
@@ -292,19 +302,23 @@ class _CircleButton extends StatelessWidget {
 
   /// Por defecto cierra el reproductor.
   final VoidCallback? onTap;
+
+  /// Sin acción ninguna, ni siquiera la de cerrar.
+  final bool isInert;
   final double size;
   final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap:
-          onTap ??
-          () {
-            if (context.canPop()) {
-              context.pop();
-            }
-          },
+      onTap: isInert
+          ? null
+          : onTap ??
+                () {
+                  if (context.canPop()) {
+                    context.pop();
+                  }
+                },
       child: Container(
         width: size,
         height: size,

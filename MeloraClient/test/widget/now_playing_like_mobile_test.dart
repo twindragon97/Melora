@@ -85,12 +85,19 @@ Future<void> _loadFonts() async {
   await jakarta.load();
 }
 
-ProviderContainer _container(FakeLibrarySavesRepository server) {
+ProviderContainer _container(
+  FakeLibrarySavesRepository server, {
+  bool canManageLibrary = true,
+}) {
   FakeSignedInSession.userId = 'user-a';
   return ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
-      sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+      sessionControllerProvider.overrideWith(
+        canManageLibrary
+            ? FakeLibraryOwnerSession.new
+            : FakeSignedInSession.new,
+      ),
       librarySavesRepositoryProvider.overrideWithValue(server),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
@@ -183,6 +190,28 @@ void main() {
       expect(find.bySemanticsLabel(AppStrings.actionUnlike), findsWidgets);
     });
 
+    testWidgets('sin library.manage.own el corazón no escribe ni avisa', (
+      WidgetTester tester,
+    ) async {
+      container = _container(server, canManageLibrary: false);
+      addTearDown(container.dispose);
+      await _pumpHome(tester, container);
+      play(_realTrack);
+      await tester.pump();
+      await tester.pump();
+      server.calls.clear();
+
+      await tester.tap(likeHeart().last);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        server.calls.where((String c) => c.startsWith('likeTrack:')),
+        isEmpty,
+      );
+      expect(toastMessage(), isNull);
+    });
+
     testWidgets('al cambiar de pista pide contains una sola vez por pista', (
       WidgetTester tester,
     ) async {
@@ -243,6 +272,26 @@ void main() {
 
       expect(server.calls, contains('likeTrack:${_realTrack.id}'));
       expect(toastMessage(), AppStrings.favAdded);
+    });
+
+    testWidgets('sin library.manage.own el corazón no escribe ni avisa', (
+      WidgetTester tester,
+    ) async {
+      container = _container(server, canManageLibrary: false);
+      addTearDown(container.dispose);
+      play(_realTrack);
+      await _pumpPlayer(tester, container);
+      await tester.pump();
+
+      await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        server.calls.where((String c) => c.startsWith('likeTrack:')),
+        isEmpty,
+      );
+      expect(toastMessage(), isNull);
     });
 
     testWidgets('la pista que ya estaba likeada se pinta rellena', (

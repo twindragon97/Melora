@@ -70,17 +70,20 @@ void main() {
   late FakeLibrarySavesRepository server;
   late ProviderContainer container;
 
+  ProviderContainer containerWith(SessionController Function() session) =>
+      ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(session),
+          librarySavesRepositoryProvider.overrideWithValue(server),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          toastSchedulerProvider.overrideWithValue((_, _) {}),
+        ],
+      );
+
   setUp(() {
     FakeSignedInSession.userId = 'user-a';
     server = FakeLibrarySavesRepository();
-    container = ProviderContainer(
-      overrides: [
-        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
-        librarySavesRepositoryProvider.overrideWithValue(server),
-        playbackSchedulerProvider.overrideWithValue((_, _) {}),
-        toastSchedulerProvider.overrideWithValue((_, _) {}),
-      ],
-    );
+    container = containerWith(FakeLibraryOwnerSession.new);
     addTearDown(container.dispose);
   });
 
@@ -142,6 +145,24 @@ void main() {
 
     expect(server.calls, contains('likeTrack:${_realTrack.id}'));
     expect(toastMessage(), AppStrings.favAddedDesktop);
+  });
+
+  testWidgets('sin library.manage.own los corazones no escriben ni avisan', (
+    WidgetTester tester,
+  ) async {
+    container = containerWith(FakeSignedInSession.new);
+    addTearDown(container.dispose);
+    play(_realTrack);
+    await pumpBarAndPanel(tester);
+    await tester.pump();
+
+    await tester.tap(hearts(Icons.favorite_border_rounded).first);
+    await tester.tap(hearts(Icons.favorite_border_rounded).last);
+    await tester.pump();
+    await tester.pump();
+
+    expect(callsStartingWith('likeTrack:'), isEmpty);
+    expect(toastMessage(), isNull);
   });
 
   testWidgets('el corazón del panel llama al repositorio', (

@@ -15,9 +15,11 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
@@ -454,11 +456,19 @@ class DesktopLikeButton extends ConsumerWidget {
                 saves.likedOverrides[track.id] ?? false,
           ),
         );
+    // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
+    // se queda como indicador, sin acción.
+    final bool canManageLibrary = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState session) =>
+            session.permissions.contains(Permission.libraryManageOwn),
+      ),
+    );
     return AccessibleLabel(
       label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       child: Hoverable(
         // Una pista externa no tiene id de catálogo: sin acción (D-188).
-        onTap: track.isExternal
+        onTap: track.isExternal || !canManageLibrary
             ? null
             : () {
                 final LibrarySavesController saves = ref.read(

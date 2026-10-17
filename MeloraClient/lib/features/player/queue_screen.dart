@@ -11,6 +11,9 @@
 /// cosas distintas y mezclarlas sorprendería al usuario.
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,11 +22,14 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/library_saves_repository.dart' show maxContainsIds;
 import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../domain/user.dart';
 import '../../domain/user_state.dart';
 import '../../state/catalog_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
 import '../../state/session_controller.dart';
@@ -33,11 +39,58 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../detail/detail_scaffold.dart';
 
-class QueueScreen extends ConsumerWidget {
+class QueueScreen extends ConsumerStatefulWidget {
   const QueueScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QueueScreen> createState() => _QueueScreenState();
+}
+
+class _QueueScreenState extends ConsumerState<QueueScreen> {
+  /// Los ids de la última consulta de «me gusta»: no se repite si la cola
+  /// cambia sin que cambien las pistas de «Next up».
+  List<String> _lastRefreshedIds = const <String>[];
+
+  @override
+  void initState() {
+    super.initState();
+    // No se puede tocar el estado durante `initState`.
+    Future<void>.microtask(_refreshLikedOfUpNext);
+  }
+
+  /// Las filas de la cola no traen `user_state`: se pregunta al servidor qué
+  /// pistas reales de «Next up» están likeadas (como hace el reproductor con la
+  /// que suena). Las del catálogo simulado y las externas no tienen id de
+  /// catálogo real y no se preguntan.
+  void _refreshLikedOfUpNext() {
+    if (!mounted) {
+      return;
+    }
+    final CatalogController catalog = ref.read(
+      catalogControllerProvider.notifier,
+    );
+    final QueueController queue = ref.read(queueControllerProvider.notifier);
+    final List<String> ids = <String>[
+      for (final String id in queue.upNextTrackIds)
+        if (catalog.trackById(id) == null &&
+            !(queue.trackForTrackId(id)?.isExternal ?? true))
+          id,
+    ].take(maxContainsIds).toList(growable: false);
+    if (ids.isEmpty || listEquals(ids, _lastRefreshedIds)) {
+      return;
+    }
+    _lastRefreshedIds = ids;
+    unawaited(
+      ref.read(librarySavesControllerProvider.notifier).refreshLiked(ids),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<QueueState>(
+      queueControllerProvider,
+      (QueueState? previous, QueueState next) => _refreshLikedOfUpNext(),
+    );
     final QueueState queue = ref.watch(queueControllerProvider);
     final QueueController controller = ref.read(
       queueControllerProvider.notifier,
@@ -246,6 +299,14 @@ class QueueScreen extends ConsumerWidget {
       catalogControllerProvider.notifier,
     );
     final QueueController queue = ref.read(queueControllerProvider.notifier);
+    final Map<String, bool> likedOverrides = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.likedOverrides,
+      ),
+    );
+    final bool canManageLibrary = session.permissions.contains(
+      Permission.libraryManageOwn,
+    );
 
     final List<String> knownToCatalog = <String>[
       for (final String id in trackIds)
@@ -269,6 +330,8 @@ class QueueScreen extends ConsumerWidget {
               trackId: id,
               track: queue.trackForTrackId(id),
               playback: playback,
+              isLiked: likedOverrides[id] ?? false,
+              canLike: canManageLibrary,
             ),
     ].whereType<TrackListItem>().toList(growable: false);
   }
@@ -286,6 +349,8 @@ class QueueScreen extends ConsumerWidget {
     required String trackId,
     required Track? track,
     required PlaybackSessionState playback,
+    required bool isLiked,
+    required bool canLike,
   }) {
     if (track == null) {
       return null;
@@ -298,8 +363,13 @@ class QueueScreen extends ConsumerWidget {
           ? playback.playbackState
           : PlaybackState.idle,
       duration: track.duration,
-      availableActions: const <TrackAction>[],
-      userState: const TrackUserState(),
+      availableActions: <TrackAction>[
+        // La pista es real (no del catálogo simulado): se puede likear si el
+        // usuario gestiona su biblioteca y no es una externa sin id de catálogo.
+        if (canLike && !track.isExternal)
+          isLiked ? TrackAction.unlike : TrackAction.like,
+      ],
+      userState: TrackUserState(isLiked: isLiked),
     );
   }
 }
