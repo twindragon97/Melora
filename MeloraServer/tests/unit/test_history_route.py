@@ -21,7 +21,8 @@ from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes import history as module
 from melora.interfaces.http.track_row import RowAvailability
 from melora.playback import history_store
-from melora.playback.history_store import HistoryListen, decode_cursor
+from melora.platform.pagination import decode_cursor
+from melora.playback.history_store import HistoryListen
 
 _USER_ID = uuid.uuid4()
 _SESSION = AuthenticatedSession(

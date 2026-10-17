@@ -44,12 +44,11 @@ from melora.interfaces.http.routes.search import (
     request_id_of,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.playback.history_store import (
     DEFAULT_HISTORY_LIMIT,
     MAX_HISTORY_LIMIT,
     HistoryListen,
-    InvalidHistoryCursorError,
-    encode_cursor,
     list_history,
     window_start,
 )
@@ -99,7 +98,7 @@ def build_history_router(
                 permissions = (
                     await permission_store.load(session.user_id, Role(session.role))
                 ).permissions
-        except InvalidHistoryCursorError:
+        except InvalidCursorError:
             return problem_response(
                 status_code=422,
                 title="Solicitud no válida",

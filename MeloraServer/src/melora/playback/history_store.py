@@ -11,28 +11,20 @@ nueva (más reciente que el cursor) no se cuela en páginas siguientes.
 
 from __future__ import annotations
 
-import base64
-import binascii
-import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from typing import Any
 
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.platform.errors import MeloraError
+from melora.platform.pagination import InvalidCursorError, decode_cursor
 
 HISTORY_WINDOW = timedelta(days=30)
 DEFAULT_HISTORY_LIMIT = 50
 MAX_HISTORY_LIMIT = 100
-
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_ONE_MICROSECOND = timedelta(microseconds=1)
-_CURSOR_MAX_LENGTH = 128
-_CURSOR_PATTERN = re.compile(r"(?P<microseconds>[0-9]{1,20})\|(?P<id>[0-9a-f-]{36})")
 
 _SELECT_FIRST_PAGE = text(
     "SELECT id, track_id, started_at, context_kind, context_album_id, "
@@ -50,10 +42,6 @@ _SELECT_AFTER_CURSOR = text(
 )
 
 
-class InvalidHistoryCursorError(MeloraError):
-    """El cursor no es el que produjo `encode_cursor`. Entrada del cliente: 422."""
-
-
 @dataclass(frozen=True, slots=True)
 class HistoryListen:
     listen_id: uuid.UUID
@@ -66,29 +54,6 @@ class HistoryListen:
 def window_start(now: datetime) -> datetime:
     """Ventana móvil de 30 × 24 h, independiente de la zona horaria (D-168)."""
     return now - HISTORY_WINDOW
-
-
-def encode_cursor(started_at: datetime, listen_id: uuid.UUID) -> str:
-    microseconds = (started_at - _EPOCH) // _ONE_MICROSECOND
-    return base64.urlsafe_b64encode(f"{microseconds}|{listen_id}".encode("ascii")).decode("ascii")
-
-
-def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
-    if len(cursor) > _CURSOR_MAX_LENGTH:
-        raise InvalidHistoryCursorError("El cursor de paginación es demasiado largo.")
-    try:
-        payload = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("ascii")
-    except (binascii.Error, UnicodeError, ValueError) as exc:
-        raise InvalidHistoryCursorError("El cursor de paginación no es válido.") from exc
-    match = _CURSOR_PATTERN.fullmatch(payload)
-    if match is None:
-        raise InvalidHistoryCursorError("El cursor de paginación no es válido.")
-    try:
-        started_at = _EPOCH + timedelta(microseconds=int(match["microseconds"]))
-        listen_id = uuid.UUID(match["id"])
-    except (ValueError, OverflowError) as exc:
-        raise InvalidHistoryCursorError("El cursor de paginación no es válido.") from exc
-    return started_at, listen_id
 
 
 def _context_id(row: Row[Any]) -> str | None:
@@ -116,7 +81,7 @@ async def list_history(
     """Hasta `limit` escuchas del usuario dentro de la ventana, tras `cursor`.
 
     El llamador pide `limit + 1` para saber si hay otra página. Lanza
-    `InvalidHistoryCursorError` antes de tocar la base si el cursor es ilegible.
+    `InvalidCursorError` antes de tocar la base si el cursor es ilegible.
     """
     if cursor is None:
         result = await connection.execute(
