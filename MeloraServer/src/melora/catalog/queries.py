@@ -240,6 +240,10 @@ _SELECT_ALBUMS_BY_ARTIST_SQL = text(
     "ORDER BY release_date ASC NULLS LAST, title_normalized ASC, id ASC"
 )
 
+# Guardar un álbum (`PUT /me/library/albums`) reutiliza esta misma condición de
+# existencia vía `load_albums_with_primary_artist` (M10 Q4): si este `SELECT`
+# gana un filtro, ese también.
+#
 # Se une con `artist` para traer el **nombre** del artista principal, no solo
 # su id. La cabecera del álbum lo muestra ("AC/DC · 1980 · 10 songs"), y sin
 # este join el cliente tendría que deducirlo rebuscando en los artistas de las
@@ -293,10 +297,22 @@ _SELECT_VISIBLE_ARTISTS_SQL = text(
 ).bindparams(bindparam("ids", expanding=True))
 
 
+_SELECT_ARTISTS_SQL = text(
+    "SELECT id, name, disambiguation FROM artist WHERE id IN :ids"
+).bindparams(bindparam("ids", expanding=True))
+
+
 async def load_albums_with_primary_artist(
     connection: AsyncConnection, album_ids: Sequence[UUID]
 ) -> dict[UUID, AlbumWithPrimaryArtist]:
-    """Los álbumes que existen entre `album_ids`, por id."""
+    """Los álbumes que existen entre `album_ids`, por id.
+
+    Es también la comprobación de existencia de `PUT /me/library/albums`
+    (M10 §2.2.3, Q4): guardar un álbum exige exactamente lo que exige abrir su
+    página (`_SELECT_ALBUM_SQL`), que hoy es solo que exista. Si
+    `GET /albums/{id}` gana un filtro de visibilidad, este cambio debe llegar
+    aquí también, o se podrá guardar lo que ya no se puede ver.
+    """
     if not album_ids:
         return {}
     rows = (
@@ -314,6 +330,26 @@ async def load_albums_with_primary_artist(
             ),
             artist_id=row["artist_id"],
             artist_name=row["artist_name"],
+        )
+        for row in rows
+    }
+
+
+async def load_artist_summaries(
+    connection: AsyncConnection, artist_ids: Sequence[UUID]
+) -> dict[UUID, ArtistSummary]:
+    """Los artistas de `artist_ids` que existen, **sin** filtro de visibilidad.
+
+    Para lo que ya es del usuario: un artista seguido sigue en su lista aunque
+    haya dejado de verse (M10 §2.2.2). Para decidir si algo se puede *mostrar*
+    o *seguir* se usa `load_visible_artist_summaries`.
+    """
+    if not artist_ids:
+        return {}
+    rows = (await connection.execute(_SELECT_ARTISTS_SQL, {"ids": list(artist_ids)})).mappings().all()
+    return {
+        row["id"]: ArtistSummary(
+            id=row["id"], name=row["name"], disambiguation=row["disambiguation"]
         )
         for row in rows
     }

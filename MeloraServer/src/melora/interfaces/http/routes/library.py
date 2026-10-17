@@ -20,6 +20,13 @@ incluye «ya likeada por ti»; así un `PUT` sobre un like que ya existe no se
 rechaza porque la pista haya dejado de verse. Inexistente y no añadible dan el
 mismo 404, sin oráculo. `DELETE` nunca comprueba visibilidad.
 
+Álbumes guardados y artistas seguidos (S9): `GET`/`PUT`/`DELETE` en
+`…/albums` y `…/artists`, con la misma forma (id en la query, sin cuerpo,
+idempotentes, límite de escritura propio). Guardar exige que el álbum exista (Q4);
+seguir exige que el artista sea visible (`artist_visible_sql`, D-193), y oculto e
+inexistente dan el mismo 404. Los listados no filtran por visibilidad: lo ya
+guardado o seguido sigue en la lista.
+
 Privacidad: un like es dato privado (sin `audit_event`), y ningún registro lleva
 el id de la pista junto al usuario.
 """
@@ -36,6 +43,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.queries import (
+    AlbumWithPrimaryArtist,
+    ArtistSummary,
+    load_albums_with_primary_artist,
+    load_artist_summaries,
+    load_visible_artist_summaries,
+)
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -55,6 +69,14 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.library.followed_artist_store import (
+    DEFAULT_FOLLOWED_ARTISTS_LIMIT,
+    MAX_FOLLOWED_ARTISTS_LIMIT,
+    FollowedArtist,
+    delete_follow,
+    list_followed_artists,
+    put_follow,
+)
 from melora.library.like_store import (
     DEFAULT_LIKED_LIMIT,
     MAX_LIKED_LIMIT,
@@ -66,6 +88,14 @@ from melora.library.like_store import (
     put_like,
 )
 from melora.library.models import TrackUserState
+from melora.library.saved_album_store import (
+    DEFAULT_SAVED_ALBUMS_LIMIT,
+    MAX_SAVED_ALBUMS_LIMIT,
+    SavedAlbum,
+    delete_saved_album,
+    list_saved_albums,
+    put_saved_album,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 
@@ -75,6 +105,8 @@ LIBRARY_PATH = "/api/v1/me/library"
 #: Las escrituras de la biblioteca no llevan cuerpo: cualquier byte es un 413.
 LIBRARY_WRITE_BODY_LIMIT_BYTES = 0
 _TRACKS_PATH = LIBRARY_PATH + "/tracks"
+_ALBUMS_PATH = LIBRARY_PATH + "/albums"
+_ARTISTS_PATH = LIBRARY_PATH + "/artists"
 _CONTAINS_PATH = _TRACKS_PATH + "/contains"
 #: `contains` pregunta por los corazones de una pantalla, no por la biblioteca.
 MAX_CONTAINS_IDS = 50
@@ -83,7 +115,7 @@ MAX_CONTAINS_IDS = 50
 LIKED_ITEM_ID_PREFIX = "liked-"
 
 # Ausente o mal formado: el 422 `validation_error` común.
-TrackIdQuery = Annotated[UUID, Query(alias="id")]
+EntityIdQuery = Annotated[UUID, Query(alias="id")]
 
 
 def _timestamp(value: datetime) -> str:
@@ -156,14 +188,77 @@ def liked_tracks_body(
     }
 
 
-def _track_not_found_response(request_id: str | None) -> JSONResponse:
+def saved_albums_body(
+    page: list[SavedAlbum],
+    next_cursor: str | None,
+    cards: dict[UUID, AlbumWithPrimaryArtist],
+) -> dict[str, object]:
+    """Sobre de álbumes guardados (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
+    items: list[dict[str, object]] = []
+    for saved in page:
+        card = cards.get(saved.album_id)
+        if card is None:
+            continue
+        release_date = card.album.release_date
+        items.append(
+            {
+                "saved_at": _timestamp(saved.saved_at),
+                "album": {
+                    "id": str(card.album.id),
+                    "title": card.album.title,
+                    "release_date": release_date.isoformat() if release_date else None,
+                    "release_type": card.album.release_type,
+                    "total_tracks": card.album.total_tracks,
+                    # Sin tabla de carátulas (D-98): el campo existe y viaja vacío.
+                    "artwork": None,
+                    "primary_artist": {"id": str(card.artist_id), "name": card.artist_name},
+                },
+            }
+        )
+    return {"items": items, "next_cursor": next_cursor}
+
+
+def followed_artists_body(
+    page: list[FollowedArtist],
+    next_cursor: str | None,
+    artists: dict[UUID, ArtistSummary],
+) -> dict[str, object]:
+    """Sobre de artistas seguidos (§2.2.2). Sin metadatos (FK `RESTRICT`) se omite."""
+    items: list[dict[str, object]] = []
+    for followed in page:
+        artist = artists.get(followed.artist_id)
+        if artist is None:
+            continue
+        items.append(
+            {
+                "followed_at": _timestamp(followed.followed_at),
+                "artist": {"id": str(artist.id), "name": artist.name, "artwork": None},
+                "album_count": followed.album_count,
+            }
+        )
+    return {"items": items, "next_cursor": next_cursor}
+
+
+def _not_found_response(request_id: str | None, code: str, detail: str) -> JSONResponse:
     return problem_response(
         status_code=404,
         title="No encontrada",
-        code="library.track_not_found",
-        detail="La pista no existe.",
+        code=code,
+        detail=detail,
         request_id=request_id,
     )
+
+
+def _track_not_found_response(request_id: str | None) -> JSONResponse:
+    return _not_found_response(request_id, "library.track_not_found", "La pista no existe.")
+
+
+def _album_not_found_response(request_id: str | None) -> JSONResponse:
+    return _not_found_response(request_id, "library.album_not_found", "El álbum no existe.")
+
+
+def _artist_not_found_response(request_id: str | None) -> JSONResponse:
+    return _not_found_response(request_id, "library.artist_not_found", "El artista no existe.")
 
 
 def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
@@ -269,7 +364,7 @@ def build_library_router(
     )
     async def put_track_like(
         request: Request,
-        track_id: TrackIdQuery,
+        track_id: EntityIdQuery,
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
@@ -295,7 +390,7 @@ def build_library_router(
     )
     async def delete_track_like(
         request: Request,
-        track_id: TrackIdQuery,
+        track_id: EntityIdQuery,
         session: AuthenticatedSession = Depends(require_session),
     ) -> Response:
         request_id = request_id_of(request)
@@ -304,6 +399,162 @@ def build_library_router(
         try:
             async with engine.begin() as connection:
                 await delete_like(connection, session.user_id, track_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return Response(status_code=204)
+
+    @router.get(_ALBUMS_PATH, include_in_schema=False, **requires_session_only())
+    async def get_saved_albums(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=MAX_SAVED_ALBUMS_LIMIT)] = DEFAULT_SAVED_ALBUMS_LIMIT,
+        cursor: str | None = None,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            async with engine.connect() as connection:
+                fetched = await list_saved_albums(
+                    connection, session.user_id, cursor=cursor, limit=limit + 1
+                )
+                page = fetched[:limit]
+                # Sin filtro de visibilidad: un álbum guardado sigue en la lista (§2.2.2).
+                cards = await load_albums_with_primary_artist(
+                    connection, [saved.album_id for saved in page]
+                )
+        except InvalidCursorError:
+            return _invalid_query_response(request_id, "El cursor de paginación no es válido.")
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        next_cursor = (
+            encode_cursor(page[-1].saved_at, page[-1].album_id) if len(fetched) > limit else None
+        )
+        return JSONResponse(status_code=200, content=saved_albums_body(page, next_cursor, cards))
+
+    @router.get(_ARTISTS_PATH, include_in_schema=False, **requires_session_only())
+    async def get_followed_artists(
+        request: Request,
+        limit: Annotated[
+            int, Query(ge=1, le=MAX_FOLLOWED_ARTISTS_LIMIT)
+        ] = DEFAULT_FOLLOWED_ARTISTS_LIMIT,
+        cursor: str | None = None,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            async with engine.connect() as connection:
+                fetched = await list_followed_artists(
+                    connection, session.user_id, cursor=cursor, limit=limit + 1
+                )
+                page = fetched[:limit]
+                # Sin filtro de visibilidad: un artista seguido sigue en la lista (§2.2.2).
+                artists = await load_artist_summaries(
+                    connection, [followed.artist_id for followed in page]
+                )
+        except InvalidCursorError:
+            return _invalid_query_response(request_id, "El cursor de paginación no es válido.")
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        next_cursor = (
+            encode_cursor(page[-1].followed_at, page[-1].artist_id)
+            if len(fetched) > limit
+            else None
+        )
+        return JSONResponse(
+            status_code=200, content=followed_artists_body(page, next_cursor, artists)
+        )
+
+    @router.put(
+        _ALBUMS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def put_album(
+        request: Request,
+        album_id: EntityIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        try:
+            async with engine.begin() as connection:
+                # Guardar exige lo mismo que abrir la página del álbum: que exista (Q4).
+                # `load_albums_with_primary_artist` comparte condición con
+                # `_SELECT_ALBUM_SQL` (`GET /albums/{id}`); si esa gana un filtro, este
+                # `PUT` debe ganarlo también.
+                if album_id not in await load_albums_with_primary_artist(connection, [album_id]):
+                    return _album_not_found_response(request_id)
+                saved_at = await put_saved_album(connection, session.user_id, album_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content={"saved_at": _timestamp(saved_at)})
+
+    @router.delete(
+        _ALBUMS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def delete_album(
+        request: Request,
+        album_id: EntityIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        try:
+            async with engine.begin() as connection:
+                await delete_saved_album(connection, session.user_id, album_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return Response(status_code=204)
+
+    @router.put(
+        _ARTISTS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def put_artist_follow(
+        request: Request,
+        artist_id: EntityIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        try:
+            async with engine.begin() as connection:
+                # Seguir exige lo que tiene página para este usuario (D-193): un artista
+                # oculto responde igual que uno inexistente, como `GET /artists/{id}`.
+                if artist_id not in await load_visible_artist_summaries(connection, [artist_id]):
+                    return _artist_not_found_response(request_id)
+                followed_at = await put_follow(connection, session.user_id, artist_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content={"followed_at": _timestamp(followed_at)})
+
+    @router.delete(
+        _ARTISTS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def delete_artist_follow(
+        request: Request,
+        artist_id: EntityIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        if (throttled := _throttled(session, request_id)) is not None:
+            return throttled
+        try:
+            async with engine.begin() as connection:
+                await delete_follow(connection, session.user_id, artist_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
