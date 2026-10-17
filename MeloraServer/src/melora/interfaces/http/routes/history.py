@@ -43,6 +43,7 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.interfaces.http.track_row import EMPTY_USER_STATE
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.playback.history_store import (
@@ -155,6 +156,7 @@ def _items(
                     # ADR-0011 §10.1 / spec: `item_id` de la fila = `listen_id`.
                     item_id=str(listen.listen_id),
                     position=len(items) + 1,
+                    user_state=EMPTY_USER_STATE,  # S4b
                 ),
             }
         )

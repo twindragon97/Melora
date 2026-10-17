@@ -37,6 +37,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
 from melora.catalog.queries import (
@@ -68,6 +70,8 @@ from melora.interfaces.http.track_row import (
     track_list_item_body,
     track_object_body,
 )
+from melora.library.like_store import load_user_states
+from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -242,6 +246,7 @@ def _track_list_item_body(
     position: int,
     permissions: frozenset[Permission],
     own_acquisition_states: OwnTrackAcquisitionStates,
+    user_state: TrackUserState,
 ) -> _BuiltRow:
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
@@ -282,6 +287,7 @@ def _track_list_item_body(
         row_availability=row_availability,
         playable_asset=track.playable_asset,
         actions=actions,
+        user_state=user_state,
     )
     return _BuiltRow(body=body, availability=row_availability)
 
@@ -291,6 +297,7 @@ def _album_detail_body(
     *,
     permissions: frozenset[Permission],
     own_acquisition_states: OwnTrackAcquisitionStates,
+    user_states: dict[UUID, TrackUserState],
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -299,6 +306,9 @@ def _album_detail_body(
             position=position,
             permissions=permissions,
             own_acquisition_states=own_acquisition_states,
+            # Indexado, no `.get`: `load_user_states` devuelve toda pista pedida,
+            # y una que falte es un fallo que debe verse, no un `false` mudo.
+            user_state=user_states[track.id],
         )
         for position, track in enumerate(detail.tracks, start=1)
     ]
@@ -328,6 +338,7 @@ def build_catalog_router(
     catalog_store: CatalogStore,
     permission_store: PermissionStore,
     acquisition_service: AcquisitionService,
+    engine: AsyncEngine,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -477,12 +488,28 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
+        # El estado del solicitante (like, en biblioteca) de todas las pistas del
+        # álbum, en una sola consulta por página y no una por fila.
+        try:
+            async with engine.connect() as connection:
+                user_states = await load_user_states(
+                    connection, session.user_id, [track.id for track in detail.tracks]
+                )
+        except (OSError, SQLAlchemyError):
+            logger.error(
+                "catalog.album.get: base de datos no disponible al leer "
+                "el estado de biblioteca (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+
         return JSONResponse(
             status_code=200,
             content=_album_detail_body(
                 detail,
                 permissions=effective.permissions,
                 own_acquisition_states=own_acquisition_states,
+                user_states=user_states,
             ),
         )
 

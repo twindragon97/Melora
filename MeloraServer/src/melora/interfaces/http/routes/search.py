@@ -63,11 +63,13 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
+    EMPTY_USER_STATE,
     RowAvailability,
     available_actions,
     track_list_item_body,
     track_object_body,
 )
+from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.search.query_text import is_acceptable_search_text
 
@@ -145,6 +147,7 @@ def local_track_row(
     permissions: frozenset[Permission],
     item_id: str,
     position: int,
+    user_state: TrackUserState,
 ) -> dict[str, object]:
     """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
     row = track_list_item_body(
@@ -167,6 +170,7 @@ def local_track_row(
         actions=available_actions(
             availability, permissions=permissions, served_actions=SERVED_ACTIONS
         ),
+        user_state=user_state,
     )
     # §3.1: «con `track_id`».
     row["track_id"] = str(track.track_id)
@@ -192,6 +196,7 @@ def _local_track_rows(
                 permissions=permissions,
                 item_id=f"search-{position}",
                 position=position,
+                user_state=EMPTY_USER_STATE,  # S4b
             )
         )
     return rows

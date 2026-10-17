@@ -20,11 +20,13 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from melora.acquisition.models import JobState
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
+from melora.library.models import TrackUserState
 
 
 class RowAvailability(StrEnum):
@@ -356,6 +358,25 @@ def track_object_body(
     }
 
 
+# S4b: estado vacío provisional de las listas que todavía no cargan el estado
+# del solicitante (búsqueda, playlist, historial, página externa). Cada una lo
+# sustituye por `load_user_states` en S4b; el grep de este nombre las encuentra.
+EMPTY_USER_STATE = TrackUserState(is_liked=False, added_at=None, in_library=False)
+
+
+def _timestamp(value: datetime) -> str:
+    # Mismo formato que `played_at` del historial y `added_at` de las playlists.
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def user_state_body(state: TrackUserState) -> dict[str, object]:
+    return {
+        "is_liked": state.is_liked,
+        "in_library": state.in_library,
+        "added_at": _timestamp(state.added_at) if state.added_at is not None else None,
+    }
+
+
 def track_list_item_body(
     *,
     item_id: str,
@@ -364,17 +385,18 @@ def track_list_item_body(
     row_availability: RowAvailability,
     playable_asset: PlayableAsset | None,
     actions: Sequence[str],
+    user_state: TrackUserState,
 ) -> dict[str, object]:
-    """La fila `TrackListItem` (ADR-0011 §10.1), común a álbum y búsqueda."""
+    """La fila `TrackListItem` (ADR-0011 §10.1), común a todas las listas.
+
+    `user_state` es obligatorio a propósito (m10-saves §2.2.4): una lista nueva
+    que se olvide de componerlo falla al construirse en vez de emitir `false`.
+    """
     return {
         "item_id": item_id,
         "position": position,
         "track": track,
-        # Valor real, no atrezo: ningún usuario puede tener likes ni guardados
-        # porque esas funciones no existen todavía (D-166). Se compone por
-        # usuario cuando nazcan los likes (M10) y las playlists (M9); hasta
-        # entonces `m8-library.md` §2.1 lo deja fijo.
-        "user_state": {"is_liked": False, "in_library": False, "added_at": None},
+        "user_state": user_state_body(user_state),
         "availability": row_availability.value,
         "audio": audio_reference(playable_asset),
         "playback_state": "idle",

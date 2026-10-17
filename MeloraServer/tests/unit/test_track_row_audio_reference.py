@@ -9,7 +9,7 @@ from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.catalog.queries import AlbumDetail, AlbumTrack, VariantFields
 from melora.identity.permissions import Permission
 from melora.interfaces.http.routes.catalog import _track_list_item_body
-from melora.interfaces.http.track_row import audio_reference
+from melora.interfaces.http.track_row import EMPTY_USER_STATE, audio_reference
 
 _ASSET_ID = uuid.uuid4()
 _DURATION_MS_MEASURED = 208_409
@@ -64,6 +64,7 @@ def _row(track: AlbumTrack) -> dict[str, object]:
         own_acquisition_states=OwnTrackAcquisitionStates(
             active_job_states={}, previously_failed_track_ids=frozenset()
         ),
+        user_state=EMPTY_USER_STATE,
     )
     return built.body
 

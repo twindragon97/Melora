@@ -18,6 +18,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.library.models import TrackUserState
 from melora.platform.pagination import decode_cursor
 
 DEFAULT_LIKED_LIMIT = 50
@@ -65,15 +66,6 @@ _SELECT_USER_STATE = text(
 class LikedTrack:
     track_id: uuid.UUID
     liked_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class TrackUserState:
-    """Estado de la pista para el solicitante (§2.2.4): del par, no de la lista."""
-
-    is_liked: bool
-    added_at: datetime | None
-    in_library: bool
 
 
 async def count_liked_tracks(connection: AsyncConnection, user_id: uuid.UUID) -> int:

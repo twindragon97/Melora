@@ -537,6 +537,109 @@ async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
     assert item["audio"]["duration_ms"] != item["track"]["duration_ms"]
 
 
+# --- `user_state` del álbum: del solicitante, una consulta por página ---------
+
+
+async def _seed_album_con_dos_pistas(
+    test_db_env: Settings,
+) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                artist_id = await _insert_artist(connection, "Artista de Prueba")
+                album_id = await _insert_album(connection, artist_id, title="Álbum de Prueba")
+                first = await _insert_track(connection, artist_id, title="Primera")
+                second = await _insert_track(connection, artist_id, title="Segunda")
+                await _link_album_track(connection, album_id, first)
+                await connection.execute(
+                    text(
+                        "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                        "VALUES (:album_id, :track_id, 1, 2)"
+                    ),
+                    {"album_id": album_id, "track_id": second},
+                )
+                await _link_track_artist(connection, first, artist_id)
+                await _link_track_artist(connection, second, artist_id)
+    finally:
+        await engine.dispose()
+    return album_id, first, second
+
+
+async def _cuenta_con_id(settings: Settings) -> tuple[NewUser, uuid.UUID]:
+    nombre = f"user-{uuid.uuid4().hex[:12]}"
+    nueva = NewUser(
+        username=nombre,
+        email=f"{nombre}@example.test",
+        password=_PASSWORD,
+        role=Role.LISTENER,
+    )
+    return nueva, await create_user(settings, nueva)
+
+
+async def _dar_like(settings: Settings, user_id: uuid.UUID, track_id: uuid.UUID) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO track_like (user_id, track_id) VALUES (:u, :t)"),
+                {"u": user_id, "t": track_id},
+            )
+    finally:
+        await engine.dispose()
+
+
+async def test_album_la_pista_likeada_sale_is_liked_solo_para_quien_la_likeo(
+    test_db_env: Settings,
+) -> None:
+    album_id, liked, _other_track = await _seed_album_con_dos_pistas(test_db_env)
+    owner_account, owner_id = await _cuenta_con_id(test_db_env)
+    stranger_account, _ = await _cuenta_con_id(test_db_env)
+    await _dar_like(test_db_env, owner_id, liked)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        owner_token = await _entrar(client, owner_account)
+        stranger_token = await _entrar(client, stranger_account)
+        mine = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(owner_token))
+        theirs = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(stranger_token))
+
+    assert mine.status_code == theirs.status_code == 200
+    my_first, my_second = mine.json()["items"]
+    assert my_first["user_state"]["is_liked"] is True
+    assert my_first["user_state"]["in_library"] is True
+    assert my_first["user_state"]["added_at"].endswith("Z")
+    assert my_second["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+    for item in theirs.json()["items"]:
+        assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+
+
+async def test_album_carga_el_estado_del_solicitante_una_sola_vez_por_pagina(
+    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.interfaces.http.routes import catalog as catalog_routes
+
+    album_id, first, second = await _seed_album_con_dos_pistas(test_db_env)
+    account, user_id = await _cuenta_con_id(test_db_env)
+    calls: list[list[uuid.UUID]] = []
+    original = catalog_routes.load_user_states
+
+    async def counting(connection, requested_user_id, track_ids):  # type: ignore[no-untyped-def]
+        assert requested_user_id == user_id
+        calls.append(list(track_ids))
+        return await original(connection, requested_user_id, track_ids)
+
+    monkeypatch.setattr(catalog_routes, "load_user_states", counting)
+
+    app = create_app(settings=test_db_env)
+    async with _client(app) as client:
+        token = await _entrar(client, account)
+        respuesta = await client.get(f"/api/v1/albums/{album_id}", headers=_cabecera(token))
+
+    assert respuesta.status_code == 200
+    assert calls == [[first, second]]
+
+
 # --- Artista y álbum desconocidos --------------------------------------------
 
 

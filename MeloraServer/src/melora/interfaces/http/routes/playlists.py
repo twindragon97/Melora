@@ -51,6 +51,7 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.interfaces.http.track_row import EMPTY_USER_STATE
 from melora.library.models import (
     PlaylistChanges,
     PlaylistDetail,
@@ -331,6 +332,7 @@ def _item_body(
             item_id=str(record.item_id),
             # La fila común es un ordinal 1-based (catálogo, búsqueda, historial); el índice 0-based es solo de `to_index`.
             position=record.position + 1,
+            user_state=EMPTY_USER_STATE,  # S4b
         ),
     }
 

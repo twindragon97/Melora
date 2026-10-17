@@ -8,6 +8,15 @@ from datetime import datetime
 from enum import Enum
 
 
+@dataclass(frozen=True, slots=True)
+class TrackUserState:
+    """Estado de la pista para el solicitante (M10 §2.2.4): del par, no de la lista."""
+
+    is_liked: bool
+    added_at: datetime | None
+    in_library: bool
+
+
 class WriteStatus(Enum):
     OK = "ok"
     # Inexistente, ajena o borrada: indistinguibles a propósito (§2.2).

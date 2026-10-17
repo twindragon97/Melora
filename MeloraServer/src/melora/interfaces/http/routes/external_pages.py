@@ -64,6 +64,7 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.interfaces.http.track_row import EMPTY_USER_STATE
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
 from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
@@ -157,6 +158,7 @@ async def _compose_tracks(
                     permissions=permissions,
                     item_id=f"{item_id_prefix}-{position}",
                     position=position,
+                    user_state=EMPTY_USER_STATE,  # S4b
                 )
             )
         elif video_id in external_by_video_id:
