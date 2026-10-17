@@ -29,6 +29,7 @@ class PlaylistWithDuplicateServer extends FakePlaylistsRepository {
 
   /// Lo que el servidor anuncia en `available_actions` de cada fila.
   List<TrackAction> rowActions = const <TrackAction>[];
+  bool rowsAreLiked = false;
 
   /// El siguiente GET toma su foto al enviarse y responde cuando se completa.
   Completer<void>? holdGet;
@@ -60,6 +61,7 @@ class PlaylistWithDuplicateServer extends FakePlaylistsRepository {
                   trackId,
                   availability: availabilityOf[trackId]!,
                   availableActions: rowActions,
+                  isLiked: rowsAreLiked,
                 ),
             ],
           ),

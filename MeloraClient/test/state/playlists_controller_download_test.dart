@@ -133,6 +133,30 @@ void main() {
     ]);
   });
 
+  test('(a) una fila ya likeada conserva unlike tras Download (el servidor '
+      'anuncia un único like para los dos sentidos)', () async {
+    server.rowActions = <TrackAction>[TrackAction.like];
+    server.rowsAreLiked = true;
+    await controller.openDetail(_id);
+
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+
+    final PlaylistEntry first = container
+        .read(playlistsControllerProvider)
+        .details[_id]!
+        .detail!
+        .items
+        .first;
+    expect(first.row.availableActions, <TrackAction>[
+      TrackAction.unlike,
+      TrackAction.cancelDownload,
+    ]);
+  });
+
   test('(b) un GET enviado antes del Download y respondido después no revierte '
       'la fila', () async {
     final Completer<void> gate = Completer<void>();

@@ -84,10 +84,12 @@ void main() {
   test('Download conserva el like que el servidor anunció y no se lo da a '
       'una fila que no lo traía', () async {
     server.likedEntries = <LikedTrackEntry>[
-      for (final (String trackId, List<TrackAction> actions)
-          in <(String, List<TrackAction>)>[
-            ('with-like', <TrackAction>[TrackAction.like]),
-            ('without-like', <TrackAction>[]),
+      for (final (String trackId, List<TrackAction> actions, bool isLiked)
+          in <(String, List<TrackAction>, bool)>[
+            ('with-like', <TrackAction>[TrackAction.like], false),
+            ('without-like', <TrackAction>[], false),
+            ('liked-announced', <TrackAction>[TrackAction.like], true),
+            ('liked-unannounced', <TrackAction>[], true),
           ])
         LikedTrackEntry(
           addedAt: DateTime.utc(2026, 10, 18),
@@ -95,6 +97,7 @@ void main() {
             'liked-$trackId',
             trackId,
             availableActions: actions,
+            isLiked: isLiked,
           ).row,
         ),
     ];
@@ -102,6 +105,8 @@ void main() {
 
     download('with-like');
     download('without-like');
+    download('liked-announced');
+    download('liked-unannounced');
 
     List<TrackAction> actionsOf(String trackId) => container
         .read(likedSongsControllerProvider)
@@ -111,6 +116,13 @@ void main() {
         .availableActions;
     expect(actionsOf('with-like'), contains(TrackAction.like));
     expect(actionsOf('without-like'), isNot(contains(TrackAction.like)));
+    // El servidor anuncia un único `like` para los dos sentidos: en una fila
+    // ya likeada lo que debe seguir ofreciéndose es `unlike`.
+    expect(actionsOf('liked-announced'), contains(TrackAction.unlike));
+    expect(
+      actionsOf('liked-unannounced'),
+      isNot(contains(TrackAction.unlike)),
+    );
   });
 
   test('Download cambia la fila al momento y no toca las demás', () {

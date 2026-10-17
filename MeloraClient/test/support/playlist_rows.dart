@@ -11,6 +11,7 @@ PlaylistEntry buildPlaylistEntry(
   String trackId, {
   Availability availability = Availability.notAvailable,
   List<TrackAction> availableActions = const <TrackAction>[],
+  bool isLiked = false,
 }) {
   return PlaylistEntry(
     itemId: itemId,
@@ -43,8 +44,8 @@ PlaylistEntry buildPlaylistEntry(
         availability: SharedTrackAvailability.metadataOnly,
         artwork: null,
       ),
-      userState: const UserStateResponse(
-        isLiked: false,
+      userState: UserStateResponse(
+        isLiked: isLiked,
         inLibrary: false,
         addedAt: null,
       ),

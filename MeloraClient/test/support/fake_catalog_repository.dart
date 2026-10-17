@@ -118,6 +118,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   bool canSaveAlbum = false,
   bool isSaved = false,
   List<TrackAction> availableActions = const <TrackAction>[],
+  bool isLiked = false,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -162,8 +163,8 @@ AlbumDetailResponse buildAlbumDetailResponse({
           availability: SharedTrackAvailability.metadataOnly,
           artwork: null,
         ),
-        userState: const UserStateResponse(
-          isLiked: false,
+        userState: UserStateResponse(
+          isLiked: isLiked,
           inLibrary: false,
           addedAt: null,
         ),

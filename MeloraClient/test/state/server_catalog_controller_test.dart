@@ -424,11 +424,17 @@ void main() {
 
     test('Download y Cancelar conservan el like que el servidor anunció; una '
         'fila sin like no lo gana', () async {
-      Future<ProviderContainer> albumWith(List<TrackAction> actions) async {
+      Future<ProviderContainer> albumWith(
+        List<TrackAction> actions, {
+        bool isLiked = false,
+      }) async {
         final ProviderContainer container = _containerWith(
           getAlbumHandler: ({required baseUrl, required albumId}) async =>
               AlbumDetailSuccess(
-                buildAlbumDetailResponse(availableActions: actions),
+                buildAlbumDetailResponse(
+                  availableActions: actions,
+                  isLiked: isLiked,
+                ),
               ),
         );
         addTearDown(container.dispose);
@@ -463,6 +469,19 @@ void main() {
       expect(rowOf(withLike).availableActions, contains(TrackAction.like));
       liked.applyCancelResult('track-1');
       expect(rowOf(withLike).availableActions, contains(TrackAction.like));
+
+      // El servidor anuncia un único `like` para los dos sentidos: en una
+      // fila ya likeada lo que debe seguir ofreciéndose es `unlike`.
+      final ProviderContainer alreadyLiked = await albumWith(<TrackAction>[
+        TrackAction.like,
+      ], isLiked: true);
+      final ServerCatalogController likedController = alreadyLiked.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      likedController.applyDownloadResult('track-1', queued);
+      expect(rowOf(alreadyLiked).availableActions, contains(TrackAction.unlike));
+      likedController.applyCancelResult('track-1');
+      expect(rowOf(alreadyLiked).availableActions, contains(TrackAction.unlike));
 
       final ProviderContainer withoutLike = await albumWith(<TrackAction>[]);
       withoutLike
