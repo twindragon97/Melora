@@ -104,24 +104,35 @@ class LikedSongsController extends Notifier<LikedSongsState> {
 
   @override
   LikedSongsState build() {
+    ref.onDispose(_forgetSession);
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,
     ) {
       if (previous?.user?.id != next.user?.id) {
-        _generation++;
-        _sessionGeneration++;
-        _pollGeneration++;
-        _pollingPaused = false;
-        _consecutivePollErrors = 0;
-        _pollRampUpIndex = 0;
-        _pages = <_LoadedPage>[];
-        _appliedDownloads.clear();
-        _vanishedItemIds.clear();
+        _forgetSession();
         state = const LikedSongsState();
       }
     });
     return const LikedSongsState();
+  }
+
+  /// Olvida lo que era del usuario que se va. Corre también al invalidarse el
+  /// provider (`ref.onDispose`): invalidar no crea un `Notifier` nuevo, y la
+  /// invalidación de [SessionController] va antes del cambio de estado, así que
+  /// el listener de arriba no lo ve. Sin esto, las páginas de A quedaban contra
+  /// una lista vacía y `attachPolling` hacía `sublist` fuera de rango. Las
+  /// generaciones sólo suben. `_watchers` no se toca: es de las pantallas.
+  void _forgetSession() {
+    _generation++;
+    _sessionGeneration++;
+    _pollGeneration++;
+    _pollingPaused = false;
+    _consecutivePollErrors = 0;
+    _pollRampUpIndex = 0;
+    _pages = <_LoadedPage>[];
+    _appliedDownloads.clear();
+    _vanishedItemIds.clear();
   }
 
   /// Generación de sesión: quien va a esperar una respuesta del servidor la

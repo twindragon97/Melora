@@ -125,6 +125,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
 
   @override
   LibrarySavesState build() {
+    ref.onDispose(_forgetSession);
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,
@@ -453,6 +454,17 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   }
 
   void _clearForSessionEnd() {
+    _forgetSession();
+    state = const LibrarySavesState();
+  }
+
+  /// Olvida todo lo que era del usuario que se va. Corre también al invalidarse
+  /// el provider (`ref.onDispose`): invalidar no crea un `Notifier` nuevo, así
+  /// que sin esto los campos, y la cola de escrituras de A, pasarían a B, y el
+  /// aviso de sesión cerrada nunca llega porque la invalidación va antes del
+  /// cambio de estado. La generación sólo sube: los tickets de
+  /// [beginServerRead] y [_isCurrent] dependen de ello.
+  void _forgetSession() {
     _generation++;
     _writeChains.clear();
     _writeEpochs.clear();
@@ -461,7 +473,6 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     _summaryEpoch++;
     _confirmed.clear();
     _outstandingDelta.clear();
-    state = const LibrarySavesState();
   }
 
   Map<String, bool> _overridesOf(_Relation relation) => switch (relation) {

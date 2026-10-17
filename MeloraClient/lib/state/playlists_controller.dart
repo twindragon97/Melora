@@ -190,6 +190,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
 
   @override
   PlaylistsState build() {
+    ref.onDispose(_forgetSession);
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,
@@ -198,18 +199,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           previous?.phase == ConnectionPhase.authenticated;
       final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
       if (wasAuthenticated && !isAuthenticated) {
-        _generation++;
-        _pollGeneration++;
-        // El objetivo y la pausa eran de la sesión que se va: si sobrevivieran,
-        // al volver a primer plano `resumePolling` pediría la playlist del
-        // usuario anterior con la sesión del nuevo.
-        _polledPlaylistId = null;
-        _pollingPaused = false;
-        _consecutivePollErrors = 0;
-        _pollRampUpIndex = 0;
-        _failures.clear();
-        _unresolvedConflicts.clear();
-        _refetchOnDrain.clear();
+        _forgetSession();
         state = const PlaylistsState();
       } else if (!wasAuthenticated && isAuthenticated) {
         unawaited(reload());
@@ -221,6 +211,28 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       Future<void>.microtask(reload);
     }
     return const PlaylistsState();
+  }
+
+  /// Olvida lo que era del usuario que se va. Corre también al invalidarse el
+  /// provider (`ref.onDispose`): invalidar no crea un `Notifier` nuevo, y la
+  /// invalidación de [SessionController] va antes del cambio de estado, así que
+  /// el listener no lo ve. La generación sólo sube. Las colas de escritura
+  /// (`_writeChains`, `_pendingWrites`, `_writeEpochs`) no se vacían: las
+  /// escrituras en vuelo restan de `_pendingWrites` al terminar y la
+  /// generación ya las deja sin efecto.
+  void _forgetSession() {
+    _generation++;
+    _pollGeneration++;
+    // El objetivo y la pausa eran de la sesión que se va: si sobrevivieran,
+    // al volver a primer plano `resumePolling` pediría la playlist del
+    // usuario anterior con la sesión del nuevo.
+    _polledPlaylistId = null;
+    _pollingPaused = false;
+    _consecutivePollErrors = 0;
+    _pollRampUpIndex = 0;
+    _failures.clear();
+    _unresolvedConflicts.clear();
+    _refetchOnDrain.clear();
   }
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;

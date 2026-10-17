@@ -45,6 +45,10 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
 
   @override
   SavedAlbumsState build() {
+    // Invalidar no crea un `Notifier` nuevo y el listener de abajo no ve el
+    // cambio (la sesión invalida antes de cambiar): sin esto, la relectura de A
+    // en vuelo se aplicaría al estado reconstruido.
+    ref.onDispose(() => _generation++);
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
       SessionState next,
