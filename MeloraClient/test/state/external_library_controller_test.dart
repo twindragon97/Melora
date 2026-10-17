@@ -287,6 +287,85 @@ void main() {
         hasLength(1),
       );
     });
+
+    test('dejar de seguir desde la página del catálogo quita la tarjeta '
+        'externa aunque el catálogo no siguiera a ese artista', () async {
+      await start();
+      server.writeGate = Completer<void>().future;
+
+      unawaited(controller().unfollowArtist('a-1'));
+
+      expect(
+        mergeLibraryArtists(
+          catalog: const <FollowedArtistEntry>[],
+          external: <ExternalFollowedArtistEntry>[
+            _externalArtist('UC1', 'Canal', catalogArtistId: 'a-1'),
+          ],
+          saves: state(),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('canales externos de la misma identidad sin seguir en el catálogo '
+        'son una tarjeta, la del seguido más reciente', () async {
+      await start();
+      final List<LibraryArtistItem> items = mergeLibraryArtists(
+        catalog: const <FollowedArtistEntry>[],
+        external: <ExternalFollowedArtistEntry>[
+          _externalArtist(
+            'UC1',
+            'Antiguo',
+            catalogArtistId: 'a-1',
+            at: DateTime.utc(2026, 10, 1),
+          ),
+          _externalArtist(
+            'UC2',
+            'Reciente',
+            catalogArtistId: 'a-1',
+            at: DateTime.utc(2026, 10, 3),
+          ),
+          _externalArtist('UC3', 'Sin pareja A', at: DateTime.utc(2026, 9, 1)),
+          _externalArtist('UC4', 'Sin pareja B', at: DateTime.utc(2026, 9, 1)),
+        ],
+        saves: state(),
+      );
+
+      expect(items.map((LibraryArtistItem i) => i.name), <String>[
+        'Reciente',
+        'Sin pareja A',
+        'Sin pareja B',
+      ]);
+      expect(items.first.browseId, 'UC2');
+      expect(items.first.followedAt, DateTime.utc(2026, 10, 3));
+      expect(items.first.catalogArtistId, 'a-1');
+    });
+
+    test('con fechas iguales conserva el orden recibido', () async {
+      await start();
+      final DateTime same = DateTime.utc(2026, 10, 1);
+      final List<LibraryArtistItem> artists = mergeLibraryArtists(
+        catalog: <FollowedArtistEntry>[
+          for (int i = 0; i < 100; i++) _catalogArtist('a-$i', 'N$i', at: same),
+        ],
+        external: const <ExternalFollowedArtistEntry>[],
+        saves: state(),
+      );
+      expect(artists.map((LibraryArtistItem i) => i.name).toList(), <String>[
+        for (int i = 0; i < 100; i++) 'N$i',
+      ]);
+
+      final List<LibraryAlbumItem> albums = mergeLibraryAlbums(
+        catalog: const <SavedAlbumEntry>[],
+        external: <ExternalSavedAlbumEntry>[
+          for (int i = 0; i < 100; i++) _externalAlbum('M$i', at: same),
+        ],
+        saves: state(),
+      );
+      expect(albums.map((LibraryAlbumItem i) => i.title).toList(), <String>[
+        for (int i = 0; i < 100; i++) 'Disco M$i',
+      ]);
+    });
   });
 
   group('álbumes mezclados', () {

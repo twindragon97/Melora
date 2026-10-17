@@ -288,62 +288,82 @@ class ExternalLibraryAlbum extends LibraryAlbumItem {
   String? get artistName => entry.album.artistName;
 }
 
-/// Fusiona los artistas seguidos (D-205), más reciente primero. Un externo
-/// cuyo `catalogArtistId` está en la lista del catálogo se funde con él en una
-/// tarjeta: nombre del catálogo, abre la página viva. Los overrides mandan: si
-/// cualquiera de los dos lados se ha dejado de seguir, la identidad entera
-/// desaparece (el servidor borra las dos relaciones a la vez).
+/// Fusiona los artistas seguidos (D-205), más reciente primero. Los externos
+/// que resuelven al mismo `catalogArtistId` son una sola identidad (como cuenta
+/// el resumen del servidor) y, si el catálogo también la sigue, se funden con
+/// ella en una tarjeta: nombre del catálogo, abre la página viva del canal
+/// seguido más recientemente. Sin pareja en el catálogo, el nombre es el de ese
+/// canal. Los overrides mandan: si cualquiera de los dos lados se ha dejado de
+/// seguir, la identidad entera desaparece (el servidor borra las dos
+/// relaciones a la vez).
 List<LibraryArtistItem> mergeLibraryArtists({
   required List<FollowedArtistEntry> catalog,
   required List<ExternalFollowedArtistEntry> external,
   required LibrarySavesState saves,
 }) {
-  final Map<String, bool> catalogOverrides = saves.followedArtistOverrides;
   final Map<String, bool> externalOverrides =
       saves.followedExternalArtistOverrides;
 
+  // Los overrides del catálogo se leen del mapa, no de la lista: la identidad
+  // puede dejar de seguirse desde la página de un artista que la lista del
+  // catálogo no contiene (solo la seguía el canal externo).
   final Set<String> unfollowedCatalogIds = <String>{
-    for (final FollowedArtistEntry entry in catalog)
-      if (catalogOverrides[entry.artist.id] == false) entry.artist.id,
+    for (final MapEntry<String, bool> override
+        in saves.followedArtistOverrides.entries)
+      if (!override.value) override.key,
     for (final ExternalFollowedArtistEntry entry in external)
       if (externalOverrides[entry.artist.browseId] == false &&
           entry.artist.catalogArtistId != null)
         entry.artist.catalogArtistId!,
   };
-  final Map<String, ExternalFollowedArtistEntry> externalByCatalogId =
-      <String, ExternalFollowedArtistEntry>{};
-  final List<LibraryArtistItem> items = <LibraryArtistItem>[];
+  final Set<String> catalogIds = <String>{
+    for (final FollowedArtistEntry row in catalog) row.artist.id,
+  };
 
-  for (final ExternalFollowedArtistEntry entry in external) {
+  final List<ExternalFollowedArtistEntry> activeExternal =
+      <ExternalFollowedArtistEntry>[
+        for (final ExternalFollowedArtistEntry entry in external)
+          if (externalOverrides[entry.artist.browseId] != false &&
+              !unfollowedCatalogIds.contains(entry.artist.catalogArtistId))
+            entry,
+      ];
+  final Map<String, ExternalFollowedArtistEntry> latestByCatalogId =
+      <String, ExternalFollowedArtistEntry>{};
+  for (final ExternalFollowedArtistEntry entry in activeExternal) {
     final String? catalogId = entry.artist.catalogArtistId;
-    final bool isUnfollowed =
-        externalOverrides[entry.artist.browseId] == false ||
-        (catalogId != null && unfollowedCatalogIds.contains(catalogId));
-    if (isUnfollowed) {
+    if (catalogId == null) {
       continue;
     }
-    final bool hasCatalogPair =
-        catalogId != null &&
-        catalog.any((FollowedArtistEntry row) => row.artist.id == catalogId);
-    if (hasCatalogPair) {
-      externalByCatalogId[catalogId] = entry;
-    } else {
-      items.add(
-        LibraryArtistItem(
-          name: entry.artist.name,
-          followedAt: entry.followedAt,
-          catalogArtistId: catalogId,
-          browseId: entry.artist.browseId,
-        ),
-      );
+    final ExternalFollowedArtistEntry? current = latestByCatalogId[catalogId];
+    if (current == null || entry.followedAt.isAfter(current.followedAt)) {
+      latestByCatalogId[catalogId] = entry;
     }
+  }
+
+  final List<LibraryArtistItem> items = <LibraryArtistItem>[];
+  for (final ExternalFollowedArtistEntry entry in activeExternal) {
+    final String? catalogId = entry.artist.catalogArtistId;
+    final bool isRepresentative =
+        catalogId == null || identical(latestByCatalogId[catalogId], entry);
+    if (!isRepresentative ||
+        (catalogId != null && catalogIds.contains(catalogId))) {
+      continue;
+    }
+    items.add(
+      LibraryArtistItem(
+        name: entry.artist.name,
+        followedAt: entry.followedAt,
+        catalogArtistId: catalogId,
+        browseId: entry.artist.browseId,
+      ),
+    );
   }
   for (final FollowedArtistEntry entry in catalog) {
     if (unfollowedCatalogIds.contains(entry.artist.id)) {
       continue;
     }
     final ExternalFollowedArtistEntry? pair =
-        externalByCatalogId[entry.artist.id];
+        latestByCatalogId[entry.artist.id];
     items.add(
       LibraryArtistItem(
         name: entry.artist.name,
@@ -356,11 +376,7 @@ List<LibraryArtistItem> mergeLibraryArtists({
       ),
     );
   }
-  items.sort(
-    (LibraryArtistItem a, LibraryArtistItem b) =>
-        b.followedAt.compareTo(a.followedAt),
-  );
-  return items;
+  return _newestFirst(items, (LibraryArtistItem item) => item.followedAt);
 }
 
 /// Álbumes del catálogo y externos juntos, el guardado más reciente primero.
@@ -377,10 +393,18 @@ List<LibraryAlbumItem> mergeLibraryAlbums({
       if (saves.savedExternalAlbumOverrides[entry.album.browseId] != false)
         ExternalLibraryAlbum(entry),
   ];
-  items.sort(
-    (LibraryAlbumItem a, LibraryAlbumItem b) => b.savedAt.compareTo(a.savedAt),
-  );
-  return items;
+  return _newestFirst(items, (LibraryAlbumItem item) => item.savedAt);
+}
+
+/// `List.sort` no es estable: con fechas iguales el empate se resuelve por el
+/// orden recibido, para que las tarjetas no bailen entre reconstrucciones.
+List<T> _newestFirst<T>(List<T> items, DateTime Function(T item) dateOf) {
+  final List<(int, T)> indexed = items.indexed.toList();
+  indexed.sort(((int, T) a, (int, T) b) {
+    final int byDate = dateOf(b.$2).compareTo(dateOf(a.$2));
+    return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
+  });
+  return <T>[for (final (int, T) pair in indexed) pair.$2];
 }
 
 final Provider<List<LibraryArtistItem>> libraryArtistsProvider =
