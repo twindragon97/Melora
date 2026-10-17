@@ -1,6 +1,6 @@
 # M10 — Paquete de prueba del owner
 
-> Preparado el 2026-10-18. El árbol que pruebas está revisado y auditado
+> Preparado el 2026-10-17. El árbol que pruebas está revisado y auditado
 > entero, incluidos todos los arreglos posteriores a la primera revisión
 > (`docs/specifications/m10-saves.md` §4; restos en `docs/improvements.md` §25).
 
@@ -40,10 +40,12 @@ No he dado ningún like ni guardado nada en tu base: **el primero lo haces tú
 - Liked Songs sale en **Recently played** (D-196); el perfil cuenta tus likes
   (D-197).
 
-**Cómo llegar a un álbum** ahora que no hay Catalogue: desde **Recently played**
-de Home (*Back in Black*, *Highway to Hell*), desde **History**, desde «Go to
-album» de una canción, o **buscando**. Esos álbumes tienen canciones que aún no
-están en tu servidor: sirven para la prueba 3.
+**Cómo llegar a un álbum real** ahora que no hay Catalogue: **buscando**
+(«AC/DC», «Avantasia», «Led Zeppelin», «Queen»), desde **History** o desde «Go
+to album» de una canción. Para las pruebas 3 y 4 usa una de esas **13 reales**
+que aún muestre **Download**: las de ejemplo (Iron Larkspur, Nebula Choir…) no
+existen en YouTube Music y su descarga acaba siempre en «couldn't find», que es
+lo correcto. Ojo: algunas tarjetas de Home móvil siguen siendo de ejemplo.
 
 ## 4. Qué probar
 
@@ -53,10 +55,10 @@ En **Windows** y **Android**.
 |---|---|---|
 | 1 | Con una canción sonando, pulsa el **corazón** (reproductor, mini o barra de escritorio) | se rellena, sale «Added to your Liked Songs» y la canción está en **Liked Songs**; el contador de la biblioteca sube |
 | 2 | Vuelve a pulsarlo | se vacía, sale de Liked Songs |
-| 3 | En la página de un álbum (ver §3), dale like a una canción **sin audio** desde su menú ⋯ (móvil) o el corazón de la fila (escritorio) | entra en Liked Songs con su estado; tocarla ofrece la descarga |
-| 4 | En **Liked Songs**, pulsa **Download** en una canción real sin audio | la fila pasa a «en cola» y avanza sola hasta poder reproducirse, **sin perder el corazón** |
-| 5 | En Liked Songs: **Play**, **Shuffle**, y cambia la vista (título, artista, álbum, fecha); cierra y abre la app | suena «Playing from Liked Songs»; la vista elegida se recuerda |
-| 6 | Escucha algo **desde Liked Songs** más de la mitad | aparece la tarjeta **Liked Songs** en Recently played de Home y abre Liked Songs |
+| 3 | En la página de un álbum (ver §3), dale like a una canción real **sin audio** desde el menú ⋯ de la fila | entra en Liked Songs con su estado; tocarla ofrece la descarga |
+| 4 | En **Liked Songs**, pulsa **Download** en esa canción | la fila pasa a «en cola» y avanza sola hasta poder reproducirse, **sin perder el corazón** |
+| 5 | En Liked Songs: **Play**, **Shuffle**, y cambia la vista (fecha, título, artista, álbum); cierra y abre la app | la cola dice «Playing from» **Liked Songs**; la vista elegida se recuerda |
+| 6 | Escucha algo **desde Liked Songs** la mitad o 4 minutos | aparece la tarjeta **Liked Songs** en Recently played de Home y abre Liked Songs |
 | 7 | En la página de un álbum, **Save album**; en la de un artista, **Follow** | pasan a «Saved» y «Following»; salen en **Albums** y **Artists** de la biblioteca (artista con «N albums») y en «Recently added» del hub móvil |
 | 8 | Quita el guardado y el seguimiento | salen de Albums, Artists y «Recently added» |
 | 9 | En Albums, cambia a «By artist»; cierra y abre la app | ordenado por artista y recordado |
@@ -77,7 +79,8 @@ En **Windows** y **Android**.
 6. «Recently added» con artistas y playlists, **4 tarjetas**.
 7. Catalogue retirado **sin sustituto** hasta el Home de recomendaciones: un
    usuario nuevo explora buscando.
-8. La tarjeta Liked Songs sale en Recently played **aunque tengas 0 likes**.
+8. Una vez escuchaste desde Liked Songs, su tarjeta **se queda** en Recently
+   played aunque luego quites todos tus likes.
 9. El vacío de Liked Songs del móvil también en escritorio; en escritorio su
    botón «Discover music» lleva a Search (en móvil, a Home).
 10. Volver a dar like a algo que ya estaba **no lo sube** en Liked Songs.
