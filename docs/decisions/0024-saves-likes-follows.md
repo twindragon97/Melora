@@ -1,8 +1,8 @@
 # ADR-0024 — Likes, álbumes guardados y artistas seguidos
 
-- Estado: **propuesto** (2026-10-17, M10). Las enmiendas de §3, §4 y §5 están
-  escritas como texto a insertar y **no** se han aplicado todavía a ADR-0011 ni
-  a ADR-0001; se insertan al aceptarse este ADR, como hizo ADR-0023.
+- Estado: **aceptado** (2026-10-18, M10), con las enmiendas de §3, §4 y §5 ya
+  insertadas en ADR-0011 y ADR-0001 (por anclas de texto). Lo aprobó el
+  orquestador con la especificación `docs/specifications/m10-saves.md`.
 - Especificación: `docs/specifications/m10-saves.md`.
 - Decisiones del owner que lo motivan: D-185, D-186, D-187, D-188, D-189,
   D-190, D-191, D-192, D-193, D-194, D-195, D-196, D-197, D-198 (y D-03,
@@ -88,7 +88,9 @@ la pide para creaciones con efectos no repetibles, que esto no es).
 - **El id va en la query**, no en la ruta: la especificación de M9 prohíbe
   `track_id` en la ruta porque la ruta se registra junto a la petición y la
   query se tapa entera (M8 §1.1). Spotify usa la misma forma desde 2026
-  (`?uris=`).
+  (`?uris=`). Medido por el orquestador el 2026-10-18 en el registro del api
+  de desarrollo: las líneas de acceso salen como `GET /api/v1/search?<redactado>`
+  (`entrypoints/api_entrypoint.py`, configuración del registro de acceso).
 - **Permiso: `library.manage.own`** para las tres relaciones, el que ya exige
   `like` (`track_row.py` L227). El catálogo de permisos está congelado
   (ADR-0006 §1): seguir y guardar son la misma capacidad («gestionar mi

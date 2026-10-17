@@ -631,14 +631,32 @@ la verificación extremo a extremo es de R. Ninguna pieza espera a nada de §6.
 | **C16** | Retirar el atrezo (§2.5): mutadores, sets y contadores de `LibraryState` y sus lectores restantes (cola, descargas, Home móvil, `track_items`, ajustes de escritorio, pantallas simuladas según su regla) | C | C15 | `grep` de `toggleLike|likedTrackIds|savedAlbumIds|followedArtistIds` en `lib/` vacío; batería entera verde |
 | **R** | Revisión + auditoría sobre el diff (§4.1), reconstruir `api` y `worker` en Docker, verificación extremo a extremo y paquete de prueba con las desviaciones de §6.2 | — | todo | `milestone-gates.md` |
 
-**Orden.** Servidor: S1 → S2 → S3 → S4 → S5 → S6 → S7 → **T1** → S8 → S9 →
-S10 → S11 → **T2** → S12 → S13 → **T3**. Cliente: C1 → C2 → **C3** → C4 → C5 →
-C6 → C7 → C8 → C9 → C10 → C11 → C12 → C13 → C14 → C15 → C16. Los dos carriles
-van **a la vez**; las T son pausas en los dos. C3 va pronto porque T1 es el
-defecto que el owner ya puede ver hoy. C5 no depende de S12 para escribirse,
-pero una escucha `liked_songs` sólo la acepta un servidor con S12: se
-verifican juntas en R. C8/C9 esperan a S10, y C15 a S13, sólo para la
-verificación de R, no para escribirse.
+**Orden** (ajustado por el orquestador, 2026-10-18). Servidor: S1 → **S12 →
+S13** → S2 → S3 → **S4a → S4b** → S5 → S6 → S7 → **T1** → S8 → S9 → S10 → S11
+→ **T2** → **T3**. Cliente: C1 → C2 → **C3** → C4 → C5 → C6 → C7 → C8 → C9 →
+C10 → C11 → C12 → C13 → C14 → C15 → C16. Los dos carriles van **a la vez**;
+las T son pausas en los dos. C3 va pronto porque T1 es el defecto que el owner
+ya puede ver hoy. **S12 y S13 van justo después de S1** (la `0028` sólo
+depende de la `0027`, y `track_count` se cuenta directamente sobre la tabla
+de likes): así C5 y C6 no esperan al final del carril del servidor. **C5 no se
+comita antes que S12**: S12 mide qué responde hoy `POST /me/listens` a un
+`kind` desconocido (por ítem `rejected` o 422 del lote entero); si fuera 422
+del lote, un cliente con C5 contra un servidor sin S12 dejaría el outbox
+reintentando para siempre y bloquearía todas las escuchas detrás. C8/C9
+esperan a S10, y C15 a S13, sólo para la verificación de R.
+
+**S4 partida en dos** (presupuesto de turnos, `agent-boundaries.md`): **S4a**
+= cargador de `user_state` (una consulta por página con `ANY(:ids)`), firma de
+la fila con `user_state` obligatorio y la ruta de catálogo (álbum) con su tabla
+unitaria; **S4b** = las otras cuatro rutas (búsqueda, playlist, historial,
+recently-played). Prueba de cada una: la fila de una pista likeada por el
+solicitante sale `is_liked: true` y la de otro usuario `false`.
+
+**S6, hecho ya medido:** el cargador de metadatos de la playlist de M9
+**descarta en silencio** una pista que dejó de ser visible; en Liked eso
+haría desaparecer un like. El encargo de S6 debe decidir y probar qué muestra
+la fila de una pista likeada que dejó de verse (la spec dice que **sigue** en
+la página).
 
 **Las delicadas:** S4 (el argumento obligatorio y una consulta por página: un
 `user_state` olvidado o un N+1 son silenciosos), S5 (idempotencia sin oráculo
@@ -738,6 +756,14 @@ los fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
   navegación de un usuario; guardar comprueba lo mismo que la página (§2.2.3).
 
 No quedan preguntas abiertas para el owner.
+
+**Nota para el paquete (orquestador):** sin «Catalogue» (D-189), el camino a
+un álbum del catálogo con canciones sin audio —necesario para probar D-186 y
+Save album— es la página del álbum de una canción escuchada (Recently played,
+History o «Go to album»), o la búsqueda. Un álbum sembrado sin ninguna
+descarga sólo se alcanza buscando. El paquete debe guiar al owner por ahí y
+comprobar que la tarjeta de Recently played abre la página real
+(`CatalogController.albumRoute`, lección de M8).
 
 ### 6.2 Desviaciones y propuestas propias a enseñar en el paquete
 

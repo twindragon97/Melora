@@ -324,6 +324,13 @@ de T2 y además está desactivado por defecto (ADR-0008 §4.3).
 
 Así el estado D-38 —"metadatos sí, artwork sí, audio no, liked true"— se expresa exactamente como `availability: "metadata_only"` + `artwork` presente + `user_state.is_liked: true`, que es lo que la pantalla "Liked Songs" necesita para marcar la pista como pendiente de descargar. La composición la hace la capa de API llamando al API del módulo Library (ADR-0003 frontera 2), **no** con un join entre esquemas de módulos.
 
+> **Significado de los tres campos (M10, 2026-10-18, ADR-0024 §4).**
+> `user_state` es del par `(solicitante, pista)` y vale lo mismo en cualquier
+> lista. `is_liked`: hay like. `added_at`: la fecha del like, o `null`; la
+> fecha de alta en una playlist va en el sobre del ítem, no aquí.
+> `in_library`: `is_liked` o la pista está en alguna playlist **viva** del
+> solicitante. Se compone con una consulta por página.
+
 **Matching (D-33).** Donde haya candidatos, el contrato devuelve `match: { band: "high"|"medium"|"low", reasons: [...] }`. **El score numérico no se expone nunca**, ni como porcentaje ni como decimal.
 
 **Atribución (D-45): separación por tipo, no por filtrado.**
@@ -459,7 +466,7 @@ Toda lista compatible devuelve, junto a `items[]`, un resumen **derivado de los 
 | `downloading` | `cancel_own_request` (progreso en `download_progress`) |
 | `needs_pick` | `choose_version` |
 | `failed` | `try_again` |
-| `available` | `play`, `add_to_queue`, y las de biblioteca (`like`, `add_to_playlist`…) según `user_state` |
+| `available` | `play`, `add_to_queue`, y las de biblioteca (`like`, `add_to_playlist`…) según `user_state` | (`like`, en todos los estados desde M10: ver la nota de abajo.)
 
 > **`add_to_playlist` en todos los estados de catálogo (M9, 2026-10-17,
 > D-177, D-178, ADR-0023 §5).** Las filas `not_available`, `matching`,
@@ -467,6 +474,15 @@ Toda lista compatible devuelve, junto a `items[]`, un resumen **derivado de los 
 > `add_to_playlist`: pertenecer a una playlist no depende del audio (L425).
 > Una fila externa (sin `track` del catálogo, o pista ajena sin audio que la
 > búsqueda presenta como externa, D-150) **nunca** la anuncia.
+>
+> **`like` en todos los estados de catálogo (M10, 2026-10-18, D-186, D-188,
+> ADR-0024 §3).** Las filas `not_available`, `matching`, `needs_pick`,
+> `queued`, `downloading` y `failed` también anuncian `like`: un like no
+> depende del audio (D-38, L425). Es **una** acción para los dos sentidos; el
+> cliente elige «Like» o «Unlike» con `user_state.is_liked`. Exige
+> `library.manage.own`. Una fila externa **nunca** la anuncia. Las páginas de
+> álbum y de artista anuncian `save_album` y `follow_artist` con el mismo
+> permiso.
 
 > **`matching` no tenía fila, y M13 (2026-10-11) le dio una.** La revisión de
 > código de M13 encontró que era el único estado donde el cliente y el servidor
