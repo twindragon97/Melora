@@ -3,7 +3,7 @@
 /// historial por pista es [HistoryEntry].
 library;
 
-enum RecentContextKind { album, artist, playlist }
+enum RecentContextKind { album, artist, playlist, likedSongs }
 
 class RecentContext {
   const RecentContext({
@@ -13,6 +13,14 @@ class RecentContext {
     required this.lastPlayedAt,
     this.artistName,
   });
+
+  /// La tarjeta de Liked Songs (M10 D-196): no tiene id ni título propios,
+  /// la interfaz pone el texto. `id` queda vacío.
+  const RecentContext.likedSongs({required this.lastPlayedAt})
+    : kind = RecentContextKind.likedSongs,
+      id = '',
+      title = '',
+      artistName = null;
 
   final RecentContextKind kind;
   final String id;

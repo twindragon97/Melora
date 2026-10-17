@@ -10,4 +10,6 @@ String recentContextRoute(RecentContext context) => switch (context.kind) {
   RecentContextKind.album => Routes.catalogAlbum(context.id),
   RecentContextKind.artist => Routes.catalogArtist(context.id),
   RecentContextKind.playlist => Routes.playlist(context.id),
+  // Provisional hasta C15 (M10): el índice de Liked existente, no la Liked real.
+  RecentContextKind.likedSongs => Routes.libraryLiked,
 };

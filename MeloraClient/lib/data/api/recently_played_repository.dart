@@ -68,6 +68,12 @@ RecentContext _parseItem(Object? raw) {
         title: _requireString(playlist, 'name'),
         lastPlayedAt: playedAt,
       );
+    case 'liked_songs':
+      // Un `id` en esta entrada no se lee: Liked no tiene id, se ignora.
+      if (raw['liked_songs'] is! Map<String, dynamic>) {
+        throw const FormatException('RecentlyPlayed: falta liked_songs');
+      }
+      return RecentContext.likedSongs(lastPlayedAt: playedAt);
     default:
       throw FormatException('RecentlyPlayed: kind desconocido "$kind"');
   }

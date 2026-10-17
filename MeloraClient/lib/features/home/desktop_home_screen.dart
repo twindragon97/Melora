@@ -571,6 +571,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                   RecentContextKind.artist => AppStrings.detailKindArtist,
                   RecentContextKind.playlist => AppStrings.detailKindPlaylist,
                   RecentContextKind.album => item.artistName ?? '',
+                  RecentContextKind.likedSongs => '',
                 },
                 isArtist: item.kind == RecentContextKind.artist,
                 gradientKey: item.kind == RecentContextKind.playlist

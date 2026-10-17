@@ -402,6 +402,9 @@ abstract final class AppStrings {
   /// `playlistOf`).
   static const String detailKindArtist = 'Artist';
   static const String detailKindPlaylist = 'Playlist';
+
+  /// "Playing from" de una cola con contexto Liked Songs (M10 D-196).
+  static const String playingFromLikedSongs = 'Liked Songs';
   static const String detailKindImportedPlaylist = 'Imported playlist';
   static String detailMinutes(int minutes) => '$minutes min';
   static String artistAlbumCount(int count) =>
@@ -560,6 +563,12 @@ abstract final class AppStrings {
   static const String likedSongsEmpty = 'No liked songs yet';
   static const String likedSongsEmptySub =
       'Tap the heart on any track and it lands here.';
+  static const String likedSongsLoadError = "Couldn't load your liked songs";
+  static const String likedSortTitle = 'Sort Liked Songs';
+  static const String likedSortByDateLiked = 'Date liked';
+  static const String likedSortByTitle = 'Title';
+  static const String likedSortByArtist = 'Artist';
+  static const String likedSortByAlbum = 'Album';
 
   // ---------------------------------------------------------------------
   // 14. History.

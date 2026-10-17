@@ -31,7 +31,6 @@ import '../../state/catalog_controller.dart';
 import '../../state/history_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
-import '../../state/session_controller.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
 import '../../ui/button_size.dart';
@@ -46,6 +45,7 @@ import '../../ui/track_row.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
+import 'liked_songs_view.dart';
 
 /// Criterios de orden de los índices (`D-18`: recientes y alfabético como
 /// mínimo).
@@ -410,24 +410,6 @@ class LibraryArtistsScreen extends ConsumerWidget {
 // Liked songs e History (plantilla `isList` del prototipo).
 // ---------------------------------------------------------------------------
 
-/// Filas de pista con el contexto del usuario ya aplicado.
-List<TrackListItem> _items(WidgetRef ref, List<String> trackIds) {
-  final SessionState session = ref.watch(sessionControllerProvider);
-  final LibraryState library = ref.watch(libraryControllerProvider);
-  final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-  ref.watch(catalogControllerProvider);
-  return ref
-      .read(catalogControllerProvider.notifier)
-      .buildTrackListItems(
-        trackIds: trackIds,
-        viewerUserId: session.user?.id ?? '',
-        viewerPermissions: session.permissions,
-        likedTrackIds: library.likedTrackIds,
-        nowPlayingTrackId: playback.currentTrackId,
-        nowPlayingState: playback.playbackState,
-      );
-}
-
 /// Fila de una lista: segunda línea "artista · álbum", como en el prototipo
 /// (`showAlbum: true`, M:L1130).
 Widget _row(
@@ -478,11 +460,6 @@ class LikedSongsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<TrackListItem> items = _items(
-      ref,
-      ref.watch(libraryControllerProvider).likedTrackIds.toList(),
-    );
-
     return _ListPage(
       title: AppStrings.libraryLikedSongs,
       children: <Widget>[
@@ -494,20 +471,28 @@ class LikedSongsScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 20),
-        if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 36),
-            child: EmptyState(
-              icon: Icons.favorite_border_rounded,
-              title: AppStrings.likedSongsEmpty,
-              message: AppStrings.likedSongsEmptySub,
-              shell: MeloraShell.mobile,
-              actionLabel: AppStrings.libraryDiscover,
-              onActionTap: () => context.go(Routes.home),
-            ),
-          )
-        else
-          for (final TrackListItem item in items) _row(context, ref, item),
+        LikedSongsView(
+          shell: MeloraShell.mobile,
+          empty: EmptyState(
+            icon: Icons.favorite_border_rounded,
+            title: AppStrings.likedSongsEmpty,
+            message: AppStrings.likedSongsEmptySub,
+            shell: MeloraShell.mobile,
+            actionLabel: AppStrings.libraryDiscover,
+            onActionTap: () => context.go(Routes.home),
+          ),
+          rowsBuilder: (List<TrackListItem> items) => Column(
+            children: <Widget>[
+              for (final TrackListItem item in items)
+                _row(
+                  context,
+                  ref,
+                  item,
+                  playbackContext: likedSongsPlaybackContext,
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

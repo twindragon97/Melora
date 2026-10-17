@@ -48,9 +48,9 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
 import '../common/desktop_tiles.dart';
-import '../common/track_items.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
+import 'liked_songs_view.dart';
 import 'library_index_screens.dart'
     show LibrarySort, historyGroupLabel, sortedPlaylists;
 
@@ -476,18 +476,16 @@ class _Liked extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<TrackListItem> items = watchTrackItems(
-      ref,
-      ref.watch(libraryControllerProvider).likedTrackIds.toList(),
-    );
-    if (items.isEmpty) {
-      return const _Empty(
+    return LikedSongsView(
+      shell: MeloraShell.desktop,
+      empty: const _Empty(
         icon: Icons.favorite_border_rounded,
         title: AppStrings.likedSongsEmpty,
         message: AppStrings.likedSongsEmptySub,
-      );
-    }
-    return _TrackRows(items: items);
+      ),
+      rowsBuilder: (List<TrackListItem> items) =>
+          _TrackRows(items: items, playbackContext: likedSongsPlaybackContext),
+    );
   }
 }
 

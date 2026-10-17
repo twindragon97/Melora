@@ -397,3 +397,38 @@ class PlaylistViewSortStore {
 
 final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
     Provider<PlaylistViewSortStore>((Ref ref) => PlaylistViewSortStore());
+
+/// Clave de la vista de Liked Songs de un usuario (M10 C6). Misma validación
+/// que [playlistViewSortStoreKey].
+String likedViewSortStoreKey(String userId) {
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.liked_view_sort.$userId';
+}
+
+/// Almacén de la vista local de Liked Songs (D-187, D-184): una clave por
+/// usuario con el criterio serializado. Vive aquí por el mismo motivo que
+/// [PlaylistViewSortStore] (ADR-0017): sin claves libres.
+class LikedViewSortStore {
+  LikedViewSortStore([
+    FlutterSecureStorage? storage,
+    Duration? operationTimeout,
+  ]) : _storage = storage ?? const FlutterSecureStorage(),
+       _operationTimeout =
+           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+
+  final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
+
+  Future<String?> read(String userId) => _storage
+      .read(key: likedViewSortStoreKey(userId))
+      .timeout(_operationTimeout);
+
+  Future<void> write(String userId, String json) => _storage
+      .write(key: likedViewSortStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+}
+
+final Provider<LikedViewSortStore> likedViewSortStoreProvider =
+    Provider<LikedViewSortStore>((Ref ref) => LikedViewSortStore());

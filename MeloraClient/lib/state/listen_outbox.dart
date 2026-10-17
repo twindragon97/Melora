@@ -66,7 +66,7 @@ class PendingListen {
     startedAt: listen.startedAt.toUtc(),
     playedMs: listen.playedMs,
     durationMs: listen.durationMs,
-    contextKind: listen.context.kind.name,
+    contextKind: listen.context.kind.wireName,
     contextId: listen.context.id,
   );
 
