@@ -1050,6 +1050,10 @@ bloquean y se dejan para el final:
     ejecución desde `uv.lock` y usar `importlib.metadata.packages_distributions()`.
 22. **«errores del proveedor» del relleno cuenta llamadas, no artistas** (hasta 3
     por artista desde 858a936); separar o documentarlo en el texto de la orden.
+23. **Las colaboraciones sólo acreditan al artista principal**: desde 03ffd05 el
+    artista nuevo se nombra con el primer crédito del canal, y los demás
+    (`artists[1..]` de `get_watch_playlist`) no se guardan en `track_artist`.
+    Acreditarlos pide su propia pieza (identidad de cada coartista incluida).
 
 ## Dudosos, que el owner decida si son mejoras
 

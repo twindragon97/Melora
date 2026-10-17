@@ -26,7 +26,7 @@ día—, y Liked Songs, Albums y Artists dejan de ser atrezo.
 | identidad de artistas | **AC/DC**, **Avantasia** y **Led Zeppelin** identificados por su canal de YouTube Music (los mismos que medí). Queen aún no: no tiene nada descargado |
 | api viva | resumen con 6 contadores (`liked 3 · playlists 2`, el resto 0); listas de YouTube Music vacías; identificador mal formado 422; la página de **AC/DC** en YouTube Music ofrece **Follow** y la de un álbum suyo **Save** — **sin escribir nada** |
 | MusicBrainz | **apagado**: falta tu correo en el `.env` (§7) |
-| builds | APK instalado en el emulador. Windows: pendiente de que cierres la app abierta (§7) |
+| builds | APK nuevo instalado en el emulador (hay que volver a abrir la app). Windows: la abierta es la anterior; pendiente de que la cierres (§7) |
 
 ### 2.1 Batería de integración final
 
@@ -144,6 +144,10 @@ Ampliación:
     aunque se llame igual que otro (D-206).
 20. Si eliges la versión **a mano** («Needs your pick»), no se guarda el
     identificador del artista (sólo en la coincidencia automática).
+21. Una canción en **colaboración** muestra sólo al **artista principal** (en
+    «Shallow», Lady Gaga); los demás créditos no se guardan. Antes salía un
+    artista inventado «Lady Gaga & Bradley Cooper». Acreditar a todos queda en
+    `docs/improvements.md` §26.23.
 
 ## 6. Límites conocidos, no los reportes
 
@@ -161,11 +165,12 @@ Ampliación:
 
 ## 7. Antes de probar
 
-**MusicBrainz (opcional, pero para la prueba 21 completa).** Añade tu correo al
-`.env` del servidor y reinicia el worker:
+**MusicBrainz (opcional).** Abre el `.env` del servidor en el Bloc de notas,
+añade al final, **en una línea nueva**, `MELORA_MUSICBRAINZ_CONTACT=tu@correo`,
+guarda y reinicia el worker:
 
 ```powershell
-Add-Content -Path "C:\Users\Joel\Documents\Melora\MeloraServer\.env" -Value "MELORA_MUSICBRAINZ_CONTACT=tu@correo"
+notepad "C:\Users\Joel\Documents\Melora\MeloraServer\.env"
 ```
 
 ```powershell
@@ -175,8 +180,16 @@ cd C:\Users\Joel\Documents\Melora\MeloraServer; docker compose -f docker-compose
 Sólo letras ASCII normales: con tildes o caracteres raros el worker no arranca, a
 propósito.
 
-**Windows.** Cierra la app de Windows que tienes abierta y avísame: la compilo y
-te la abro. Android ya está instalado en el emulador.
+**Windows.** La app que tienes abierta es la **versión anterior**: sirve para
+las pruebas 1-15, no para 16-27. Ciérrala y avísame y la compilo y te la abro; o
+compílala tú:
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraClient; $env:VCToolsVersion = "14.44.35207"; flutter build windows --release
+```
+
+**Android.** El APK nuevo está instalado en el emulador; al reinstalar se cerró
+la app, así que **vuelve a abrirla**.
 
 ## 8. Lo que cierra M10
 
