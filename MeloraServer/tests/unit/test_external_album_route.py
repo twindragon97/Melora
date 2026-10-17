@@ -72,8 +72,10 @@ class _CountingEngine:
 
 
 class _PermissionStore:
+    permissions = frozenset({Permission.DOWNLOADS_REQUEST, Permission.LIBRARY_MANAGE_OWN})
+
     async def load(self, user_id: UUID, role: object) -> EffectivePermissions:
-        return EffectivePermissions(permissions=frozenset({Permission.DOWNLOADS_REQUEST}), version=1)
+        return EffectivePermissions(permissions=self.permissions, version=1)
 
 
 class _Provider:
@@ -178,7 +180,11 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _State
 
 
 def _client(
-    engine: _CountingEngine, provider: _Provider, *, rate_limit: int = 60
+    engine: _CountingEngine,
+    provider: _Provider,
+    *,
+    rate_limit: int = 60,
+    permission_store: _PermissionStore = _PermissionStore(),
 ) -> httpx.AsyncClient:
     service = ExternalSearchService(
         provider,  # type: ignore[arg-type]
@@ -186,7 +192,7 @@ def _client(
     )
     app = FastAPI()
     app.include_router(
-        build_external_pages_router(engine, _PermissionStore(), service)  # type: ignore[arg-type]
+        build_external_pages_router(engine, permission_store, service)  # type: ignore[arg-type]
     )
     app.dependency_overrides[require_session] = lambda: _SESSION
     install_error_handlers(app)
@@ -426,15 +432,18 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
     kinds = [("track_id" in row, row.get("video_id")) for row in body["top_tracks"]]
     assert kinds == [(False, "bbbbbbbbbbb"), (True, None)]
     assert provider.open_during_calls == [0]
-    assert engine.opened == 1
+    # Una para las pistas y otra para el estado del usuario, las dos tras el proveedor.
+    assert engine.opened == 2
 
 
-async def test_artista_sin_top_tracks_no_abre_conexion(engine: _CountingEngine) -> None:
+async def test_artista_sin_top_tracks_solo_abre_la_conexion_del_estado(
+    engine: _CountingEngine,
+) -> None:
     async with _client(engine, _ArtistProvider(engine, _page())) as client:
         response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
 
     assert response.json()["top_tracks"] == []
-    assert engine.opened == 0
+    assert engine.opened == 1
 
 
 @pytest.mark.parametrize(
@@ -474,3 +483,92 @@ async def test_artista_comparte_cupo_con_el_album(engine: _CountingEngine) -> No
     assert second.status_code == 200
     assert second.json() == {**_EMPTY_ARTIST, "external": {"status": "rate_limited"}}
     assert provider.calls == [_BROWSE_ID]
+
+
+# --- S17: estado del usuario en la página externa de artista -------------------
+
+_CATALOG_ARTIST = uuid.uuid4()
+_EXTERNAL_AT = datetime(2026, 5, 1, tzinfo=UTC)
+_CATALOG_AT = datetime(2026, 2, 1, tzinfo=UTC)
+
+
+class _FollowWorld:
+    def __init__(self) -> None:
+        self.external_at: datetime | None = None
+        self.identity: UUID | None = None
+        self.catalog_at: datetime | None = None
+
+
+@pytest.fixture(autouse=True)
+def follows(monkeypatch: pytest.MonkeyPatch) -> _FollowWorld:
+    world = _FollowWorld()
+
+    async def external(connection, user_id, browse_id):  # type: ignore[no-untyped-def]
+        return world.external_at
+
+    async def resolve(connection, browse_ids):  # type: ignore[no-untyped-def]
+        return {b: world.identity for b in browse_ids if world.identity is not None}
+
+    async def identity_at(connection, user_id, artist_id):  # type: ignore[no-untyped-def]
+        assert artist_id == world.identity
+        return world.catalog_at
+
+    monkeypatch.setattr(pages_module, "followed_at_of_external_artist", external)
+    monkeypatch.setattr(pages_module, "resolve_catalog_artists", resolve)
+    monkeypatch.setattr(pages_module, "followed_at_of_identity", identity_at)
+    return world
+
+
+async def _artist_body(engine: _CountingEngine, **client_args: object) -> dict[str, object]:
+    async with _client(engine, _ArtistProvider(engine, _page()), **client_args) as client:  # type: ignore[arg-type]
+        return (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()
+
+
+async def test_artista_no_seguido_con_permiso_ofrece_seguir(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    body = await _artist_body(engine)
+    assert body["user_state"] == {"is_followed": False, "followed_at": None}
+    assert body["available_actions"] == ["follow_artist"]
+
+
+async def test_artista_seguido_como_externo(engine: _CountingEngine, follows: _FollowWorld) -> None:
+    follows.external_at = _EXTERNAL_AT
+    body = await _artist_body(engine)
+    assert body["user_state"] == {
+        "is_followed": True,
+        "followed_at": "2026-05-01T00:00:00.000000Z",
+    }
+
+
+async def test_artista_seguido_solo_en_el_catalogo_cuenta_y_toma_la_fecha_mas_antigua(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    follows.identity = _CATALOG_ARTIST
+    follows.catalog_at = _CATALOG_AT
+    assert (await _artist_body(engine))["user_state"] == {
+        "is_followed": True,
+        "followed_at": "2026-02-01T00:00:00.000000Z",
+    }
+    follows.external_at = _EXTERNAL_AT
+    assert (await _artist_body(engine))["user_state"]["followed_at"] == "2026-02-01T00:00:00.000000Z"  # type: ignore[index]
+
+
+async def test_artista_sin_permiso_no_ofrece_seguir(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    store = _PermissionStore()
+    store.permissions = frozenset({Permission.DOWNLOADS_REQUEST})
+    body = await _artist_body(engine, permission_store=store)
+    assert body["available_actions"] == []
+    assert "user_state" in body
+
+
+async def test_artista_el_estado_se_lee_despues_del_proveedor(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    provider = _ArtistProvider(engine, _page())
+    async with _client(engine, provider) as client:
+        await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+    assert provider.open_during_calls == [0]
+    assert engine.opened == 1

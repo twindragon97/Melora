@@ -25,6 +25,12 @@ proveedor y cada `video_id` una sola vez (`_compose_tracks`).
 **Conexiones (§4.3 punto 8).** Primero el proveedor, sin conexión; después, solo
 si hay pistas que cruzar, una conexión corta.
 
+**Estado del usuario (S17, D-205).** La página de artista lleva `user_state`
+(`is_followed`, `followed_at`) y `available_actions` (`follow_artist` con
+`library.manage.own`). Seguir es por identidad: cuenta seguir este canal o el
+artista del catálogo al que corresponde (`follow_identity`). Una conexión corta
+**después** del proveedor, como las pistas; la página degradada no lo lleva.
+
 **Género (S15).** `GET /api/v1/genres/{genre}` (§3.1.3) vive aquí porque es el
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
@@ -43,6 +49,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -56,6 +63,7 @@ from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
     split_external_tracks,
 )
+from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.local_track_search import load_track_projections
 from melora.interfaces.http.problem_json import problem_response
@@ -64,8 +72,10 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.library.followed_external_artist_store import followed_at_of_external_artist
 from melora.library.like_store import load_user_states
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
 from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
 
@@ -202,6 +212,55 @@ async def _compose_or_problem(
         return database_unavailable_response(request_id)
 
 
+async def _artist_user_state(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    browse_id: str,
+) -> tuple[dict[str, object], list[str]]:
+    """`user_state` y `available_actions` de la página externa del artista (D-205)."""
+    async with engine.connect() as connection:
+        external_at = await followed_at_of_external_artist(connection, session.user_id, browse_id)
+        catalog_artist_id = (await resolve_catalog_artists(connection, [browse_id])).get(browse_id)
+        catalog_at = (
+            await followed_at_of_identity(connection, session.user_id, catalog_artist_id)
+            if catalog_artist_id is not None
+            else None
+        )
+    followed_dates = [date for date in (external_at, catalog_at) if date is not None]
+    followed_at = min(followed_dates) if followed_dates else None
+    permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
+    user_state: dict[str, object] = {
+        "is_followed": followed_at is not None,
+        "followed_at": format_contract_timestamp(followed_at) if followed_at is not None else None,
+    }
+    actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
+    return user_state, actions
+
+
+async def _artist_user_state_or_problem(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    browse_id: str,
+    request_id: str | None,
+) -> tuple[dict[str, object], list[str]] | JSONResponse:
+    try:
+        return await _artist_user_state(engine, permission_store, session, browse_id)
+    except UnknownUserError:
+        logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
+        return problem_response(
+            status_code=401,
+            title="No autenticado",
+            code="auth.session_revoked",
+            detail="La sesión ha terminado.",
+            request_id=request_id,
+        )
+    except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        logger.error("external page: base de datos no disponible (request_id=%s)", request_id)
+        return database_unavailable_response(request_id)
+
+
 def _invalid_browse_id_response(request_id: str | None, what: str) -> JSONResponse:
     return problem_response(
         status_code=422,
@@ -292,9 +351,17 @@ def build_external_pages_router(
         )
         if isinstance(top_tracks, JSONResponse):
             return top_tracks
+        state = await _artist_user_state_or_problem(
+            engine, permission_store, session, browse_id, request_id
+        )
+        if isinstance(state, JSONResponse):
+            return state
+        user_state, actions = state
         return JSONResponse(
             status_code=200,
             content={
+                "user_state": user_state,
+                "available_actions": actions,
                 "artist": {
                     "browse_id": artist.browse_id,
                     "name": artist.name,
