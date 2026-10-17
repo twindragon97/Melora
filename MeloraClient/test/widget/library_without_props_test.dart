@@ -26,7 +26,7 @@ class _LoadedEmptyPlaylists extends PlaylistsController {
 }
 
 void main() {
-  testWidgets('hub móvil: contadores en 0, vacío del diseño y Catalogue', (
+  testWidgets('hub móvil: contadores pendientes, vacío del diseño y Catalogue', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(412, 2000);
@@ -45,10 +45,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(AppStrings.playlistTrackCountLabel(0)), findsOneWidget);
-    expect(find.text(AppStrings.libraryPlaylistCount(0)), findsOneWidget);
-    expect(find.text(AppStrings.artistAlbumCount(0)), findsOneWidget);
-    expect(find.text(AppStrings.libraryArtistCount(0)), findsOneWidget);
+    // Sin resumen (aun no ha llegado) no hay cifra: un guion, no un 0 falso.
+    expect(find.text(AppStrings.libraryCountPending), findsNWidgets(4));
     expect(find.text(AppStrings.libraryHistorySub), findsOneWidget);
     expect(find.text(AppStrings.libraryEmptyTitle), findsOneWidget);
     expect(find.text(AppStrings.libraryCatalog), findsOneWidget);

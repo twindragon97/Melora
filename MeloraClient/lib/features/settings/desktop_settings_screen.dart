@@ -28,7 +28,7 @@ import '../../mock/mock_clock.dart';
 import '../../state/admin_controller.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
@@ -177,10 +177,13 @@ class _ProfileCard extends ConsumerWidget {
     final SessionState session = ref.watch(sessionControllerProvider);
     final User? user = session.user;
     final String name = user?.displayName ?? '';
-    ref.watch(libraryControllerProvider);
-    final int liked = ref
-        .read(libraryControllerProvider.notifier)
-        .likedTrackCount;
+    // La cifra del resumen del servidor, no la del set local; null hasta que
+    // llega.
+    final int? liked = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.summary?.likedTracks,
+      ),
+    );
     final List<(String, String)> stats = session.server == null
         ? const <(String, String)>[]
         : serverStats(

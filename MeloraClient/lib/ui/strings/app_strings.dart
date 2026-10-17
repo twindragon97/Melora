@@ -491,6 +491,7 @@ abstract final class AppStrings {
   static const String libraryAlbums = 'Albums';
   static const String libraryArtists = 'Artists';
   static const String libraryRecentlyAdded = 'Recently added';
+  static const String libraryCountPending = '—';
 
   /// M6 §6.1: entrada temporal y autorizada (D-100) mientras no existe la
   /// búsqueda real (M7).
@@ -910,9 +911,10 @@ abstract final class AppStrings {
   /// "Member" no colisiona con ningún rol del catálogo y dice lo mismo que el
   /// diseño quería decir. Es una palabra, no un rediseño: la fila, su sitio y
   /// su forma no cambian.
-  static String profileMeta(int year, int likedCount) =>
-      'Member since $year · '
-      '${likedCount == 1 ? '1 liked song' : '$likedCount liked songs'}';
+  static String profileMeta(int year, int? likedCount) => likedCount == null
+      ? 'Member since $year'
+      : 'Member since $year · '
+            '${likedCount == 1 ? '1 liked song' : '$likedCount liked songs'}';
   static const String profileOnline = 'Online';
   static const String profileStatTracks = 'tracks';
   static const String profileStatAlbums = 'albums';

@@ -35,7 +35,7 @@ import '../../mock/mock_clock.dart';
 import '../../state/admin_controller.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
@@ -48,10 +48,13 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
-    final LibraryController library = ref.read(
-      libraryControllerProvider.notifier,
+    // La cifra del resumen del servidor, no la del set local; null hasta que
+    // llega.
+    final int? likedCount = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.summary?.likedTracks,
+      ),
     );
-    ref.watch(libraryControllerProvider);
     final bool isLastFmLinked =
         ref.watch(lastFmControllerProvider).linkState == LastFmLinkState.linked;
 
@@ -73,7 +76,7 @@ class ProfileScreen extends ConsumerWidget {
             pageBottomGap,
           ),
           children: <Widget>[
-            _ProfileHeader(user: user, likedCount: library.likedTrackCount),
+            _ProfileHeader(user: user, likedCount: likedCount),
             const SizedBox(height: 22),
             if (session.server != null) ...<Widget>[
               _ServerCard(
@@ -217,7 +220,7 @@ class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({required this.user, required this.likedCount});
 
   final User? user;
-  final int likedCount;
+  final int? likedCount;
 
   @override
   Widget build(BuildContext context) {

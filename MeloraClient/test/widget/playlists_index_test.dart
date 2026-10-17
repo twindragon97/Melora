@@ -137,12 +137,14 @@ void main() {
     expect(find.text(AppStrings.playlistsEmpty), findsOneWidget);
   });
 
-  testWidgets('hub: el contador de playlists es la longitud de la lista', (
+  testWidgets('hub: las playlists salen en «Recently added» y el contador no es la longitud', (
     WidgetTester tester,
   ) async {
     await pump(tester, const LibraryHubScreen(), _seed);
 
-    expect(find.text(AppStrings.libraryPlaylistCount(3)), findsOneWidget);
+    // El contador viene del resumen (C12), no de la lista cargada.
+    expect(find.text(AppStrings.libraryPlaylistCount(3)), findsNothing);
+    expect(find.text('cherry'), findsOneWidget);
   });
 
   testWidgets('Home sin playlists no pinta «Your playlists»', (

@@ -11,6 +11,8 @@
 ///   biblioteca, nunca lo último descargado en la instancia.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,15 +22,19 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/album.dart';
-import '../../domain/artist.dart';
-import '../../domain/library.dart';
-import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
+import '../../data/api/library_saves_repository.dart'
+    show FollowedArtistEntry, LibrarySummary, SavedAlbumEntry;
+import '../../domain/artwork.dart';
+import '../../mock/mock_catalog.dart' as mock_catalog;
+import '../../state/followed_artists_controller.dart';
+import '../../state/library_recently_added.dart';
+import '../../state/library_saves_controller.dart';
+import '../../state/saved_albums_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
+import '../../ui/playlist_card.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
@@ -72,7 +78,7 @@ class LibraryHubScreen extends ConsumerWidget {
   }
 }
 
-class _HubContent extends ConsumerWidget {
+class _HubContent extends ConsumerStatefulWidget {
   const _HubContent({required this.empty});
 
   /// Estado vacío forzado desde "M0 demo states": todos los contadores a cero
@@ -80,12 +86,66 @@ class _HubContent extends ConsumerWidget {
   final bool empty;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final LibraryController library = ref.watch(
-      libraryControllerProvider.notifier,
+  ConsumerState<_HubContent> createState() => _HubContentState();
+}
+
+class _HubContentState extends ConsumerState<_HubContent> {
+  @override
+  void initState() {
+    super.initState();
+    // Relee al abrir el hub (D-195): «Recently added» sale de estas tres
+    // listas; el resumen se mantiene solo.
+    Future<void>.microtask(_reload);
+  }
+
+  void _reload() {
+    if (!mounted) {
+      return;
+    }
+    unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+    unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
+    unawaited(ref.read(playlistsControllerProvider.notifier).reload());
+  }
+
+  /// Subtítulo de una fila con contador. Hasta que llega el resumen no hay
+  /// cifra que dar y se pinta un guion, no un 0 que sería falso.
+  String _countLabel(int? count, String Function(int) label) {
+    if (widget.empty) {
+      return label(0);
+    }
+    return count == null ? AppStrings.libraryCountPending : label(count);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final LibrarySummary? summary = saves.summary;
+    final SavedAlbumsState albums = ref.watch(savedAlbumsControllerProvider);
+    final FollowedArtistsState artists = ref.watch(
+      followedArtistsControllerProvider,
     );
-    final LibraryState state = ref.watch(libraryControllerProvider);
-    int count(int value) => empty ? 0 : value;
+    final PlaylistsState playlists = ref.watch(playlistsControllerProvider);
+
+    // Quitar desde la página de la entidad la saca al momento, como en los
+    // índices; guardar o seguir de nuevo se ve al reabrir.
+    final List<RecentlyAdded> recentlyAdded = widget.empty
+        ? const <RecentlyAdded>[]
+        : mixRecentlyAdded(
+            albums: <SavedAlbumEntry>[
+              for (final SavedAlbumEntry entry in albums.entries)
+                if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
+            ],
+            artists: <FollowedArtistEntry>[
+              for (final FollowedArtistEntry entry in artists.entries)
+                if (saves.followedArtistOverrides[entry.artist.id] ?? true)
+                  entry,
+            ],
+            playlists: playlists.playlists,
+          );
+    final bool isStillLoading =
+        (!albums.hasLoaded && albums.error == null) ||
+        (!artists.hasLoaded && artists.error == null) ||
+        playlists.isLoading;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -117,8 +177,9 @@ class _HubContent extends ConsumerWidget {
           icon: Icons.favorite_rounded,
           gradientKey: 'gnr',
           label: AppStrings.libraryLikedSongs,
-          sub: AppStrings.playlistTrackCountLabel(
-            count(library.likedTrackCount),
+          sub: _countLabel(
+            summary?.likedTracks,
+            AppStrings.playlistTrackCountLabel,
           ),
           route: Routes.libraryLiked,
         ),
@@ -133,22 +194,26 @@ class _HubContent extends ConsumerWidget {
           icon: Icons.queue_music_rounded,
           gradientKey: 'puppets',
           label: AppStrings.libraryPlaylists,
-          sub: AppStrings.libraryPlaylistCount(count(ref.watch(playlistsControllerProvider).playlists.length)),
+          sub: _countLabel(
+            summary?.playlists,
+            AppStrings.libraryPlaylistCount,
+          ),
           route: Routes.libraryPlaylists,
         ),
         _LibraryRow(
           icon: Icons.album_rounded,
           gradientKey: 'zep',
           label: AppStrings.libraryAlbums,
-          sub: AppStrings.artistAlbumCount(count(library.savedAlbumCount)),
+          sub: _countLabel(summary?.savedAlbums, AppStrings.artistAlbumCount),
           route: Routes.libraryAlbums,
         ),
         _LibraryRow(
           icon: Icons.person_rounded,
           gradientKey: 'night',
           label: AppStrings.libraryArtists,
-          sub: AppStrings.libraryArtistCount(
-            count(library.followedArtistCount),
+          sub: _countLabel(
+            summary?.followedArtists,
+            AppStrings.libraryArtistCount,
           ),
           route: Routes.libraryArtists,
         ),
@@ -164,15 +229,15 @@ class _HubContent extends ConsumerWidget {
           route: Routes.catalog,
         ),
         const SizedBox(height: 22),
-        if (empty || state.recentlyAdded.isEmpty)
+        if (recentlyAdded.isNotEmpty)
+          _RecentlyAddedGrid(entries: recentlyAdded)
+        else if (!isStillLoading)
           const EmptyState(
             icon: Icons.library_add_outlined,
             title: AppStrings.libraryEmptyTitle,
             message: AppStrings.libraryEmptySub,
             shell: MeloraShell.mobile,
-          )
-        else
-          _RecentlyAdded(entries: state.recentlyAdded),
+          ),
       ],
     );
   }
@@ -250,22 +315,16 @@ class _LibraryRow extends StatelessWidget {
   }
 }
 
-/// "Recently added" (M:L414-425): rejilla de dos columnas.
-class _RecentlyAdded extends ConsumerWidget {
-  const _RecentlyAdded({required this.entries});
+/// "Recently added" (M:L414-425): rejilla de dos columnas con álbumes
+/// guardados, artistas seguidos y playlists creadas, la más nueva primero
+/// (D-191). Cada tarjeta abre la página real de lo que es.
+class _RecentlyAddedGrid extends StatelessWidget {
+  const _RecentlyAddedGrid({required this.entries});
 
-  final List<RecentlyAddedEntry> entries;
+  final List<RecentlyAdded> entries;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
-    final List<Widget> cards = <Widget>[
-      for (final RecentlyAddedEntry entry in entries)
-        if (_card(context, catalog, entry) case final Widget card) card,
-    ];
-
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -281,51 +340,46 @@ class _RecentlyAdded extends ConsumerWidget {
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           childAspectRatio: 0.78,
-          children: cards,
+          children: <Widget>[
+            for (final RecentlyAdded entry in entries) _card(context, entry),
+          ],
         ),
       ],
     );
   }
 
-  Widget? _card(
-    BuildContext context,
-    CatalogController catalog,
-    RecentlyAddedEntry entry,
-  ) {
-    switch (entry.item.kind) {
-      case LibraryItemKind.album:
-      case LibraryItemKind.track:
-        final String? albumId = entry.item.kind == LibraryItemKind.album
-            ? entry.item.id
-            : catalog.trackById(entry.item.id)?.albumId;
-        final Album? album = albumId == null
-            ? null
-            : catalog.albumById(albumId);
-        if (album == null) {
-          return null;
-        }
+  Widget _card(BuildContext context, RecentlyAdded added) {
+    switch (added) {
+      case RecentlyAddedAlbum(:final entry):
         return AlbumCard(
-          title: album.title,
-          subtitle: album.artistName,
-          artwork: catalog.artworkOf(album.artworkId),
+          title: entry.album.title,
+          subtitle: entry.album.primaryArtist.name,
+          artwork: Artwork(id: entry.album.id),
           size: null,
           initialsFontSize: 28,
           compactText: true,
-          onTap: () => context.push(Routes.album(album.id)),
+          onTap: () => context.push(Routes.catalogAlbum(entry.album.id)),
         );
-      case LibraryItemKind.artist:
-        final Artist? artist = catalog.artistById(entry.item.id);
-        if (artist == null) {
-          return null;
-        }
+      case RecentlyAddedArtist(:final entry):
         return ArtistCard(
-          name: artist.name,
-          artwork: catalog.artworkOf(artist.artworkId),
+          name: entry.artist.name,
+          artwork: Artwork(id: entry.artist.id),
           diameter: null,
-          onTap: () => context.push(Routes.artist(artist.id)),
+          onTap: () => context.push(Routes.catalogArtist(entry.artist.id)),
         );
-      case LibraryItemKind.playlist:
-        return null;
+      case RecentlyAddedPlaylist(:final playlist):
+        return LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) =>
+              PlaylistCard(
+                title: playlist.name,
+                subtitle: AppStrings.playlistTrackCountLabel(
+                  playlist.trackCount,
+                ),
+                gradientKey: mock_catalog.coverGradientForList(playlist.id),
+                size: constraints.maxWidth,
+                onTap: () => context.push(Routes.playlist(playlist.id)),
+              ),
+        );
     }
   }
 }
