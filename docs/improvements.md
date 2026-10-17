@@ -966,6 +966,14 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
     ni aviso. Arreglo: que el editor fije la revisión que vio al abrirse (o al
     último rellenado) como `If-Match` de su Save, en vez de la vigente del
     controlador; o pausar el sondeo con el editor encima.
+14. **Duplicación en el cliente de M10** (revisión de datos, baja):
+    `SavedAlbumsController` y `FollowedArtistsController` son iguales salvo el
+    tipo (y el bucle de páginas se repite en `LikedSongsController.reload`);
+    los tres controladores de vista y las tres clases `*ViewStore` de
+    `token_store.dart` son iguales salvo el prefijo. Un almacén parametrizado
+    por prefijo y un cargador de páginas genérico.
+15. Desviación anotada: el vacío de Liked de escritorio lleva «Discover
+    music» a Search; el de móvil, a Home (prototipo M L444). Revisable.
 11. `alreadyInPool` deja la fila `available` sin `asset_id` y sin sondeo, así
     que no suena hasta reabrir (álbum y playlist por igual).
 9. Los `assert` de las respuestas de escritura de `routes/playlists.py`
