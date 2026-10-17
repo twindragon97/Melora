@@ -1,0 +1,178 @@
+// Doble en memoria de `LibrarySavesRepository` para las pruebas de los
+// controladores y pantallas de M10 (C2 y siguientes).
+
+import 'package:melora_client/data/api/library_saves_repository.dart';
+
+class FakeLibrarySavesRepository implements LibrarySavesRepository {
+  FakeLibrarySavesRepository({
+    Set<String> likedTrackIds = const <String>{},
+    Set<String> savedAlbumIds = const <String>{},
+    Set<String> followedArtistIds = const <String>{},
+    this.playlistCount = 0,
+    this.likedEntries = const <LikedTrackEntry>[],
+    this.albumEntries = const <SavedAlbumEntry>[],
+    this.artistEntries = const <FollowedArtistEntry>[],
+  }) : likedTrackIds = Set<String>.of(likedTrackIds),
+       savedAlbumIds = Set<String>.of(savedAlbumIds),
+       followedArtistIds = Set<String>.of(followedArtistIds);
+
+  final Set<String> likedTrackIds;
+  final Set<String> savedAlbumIds;
+  final Set<String> followedArtistIds;
+  int playlistCount;
+
+  /// Lo que devuelven los listados, tal cual y en este orden. Las escrituras
+  /// no los tocan: una prueba que quiera un listado distinto lo reasigna.
+  List<LikedTrackEntry> likedEntries;
+  List<SavedAlbumEntry> albumEntries;
+  List<FollowedArtistEntry> artistEntries;
+
+  /// Si no es `null`, toda lectura y escritura falla con este código sin
+  /// tocar el estado.
+  LibrarySavesErrorCode? failWith;
+
+  /// Si no es `null`, las escrituras esperan a que se complete antes de
+  /// aplicarse: sirve para probar "escritura en vuelo".
+  Future<void>? writeGate;
+
+  /// Cada petición como `"<operación>:<id>"`, en orden, para comprobar qué se
+  /// pidió y cuántas veces.
+  final List<String> calls = <String>[];
+
+  static const int _defaultPageSize = 50;
+
+  @override
+  Future<LibrarySavesResult<LibrarySummary>> summary({
+    required String baseUrl,
+  }) async {
+    calls.add('summary');
+    return _failureOr<LibrarySummary>(
+      () => LibrarySummary(
+        likedTracks: likedTrackIds.length,
+        playlists: playlistCount,
+        savedAlbums: savedAlbumIds.length,
+        followedArtists: followedArtistIds.length,
+      ),
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<LikedTrackEntry>>> likedTracks({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) async {
+    calls.add('likedTracks');
+    return _failureOr(() => _slice(likedEntries, cursor, limit));
+  }
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<SavedAlbumEntry>>> savedAlbums({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) async {
+    calls.add('savedAlbums');
+    return _failureOr(() => _slice(albumEntries, cursor, limit));
+  }
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<FollowedArtistEntry>>> followedArtists({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) async {
+    calls.add('followedArtists');
+    return _failureOr(() => _slice(artistEntries, cursor, limit));
+  }
+
+  @override
+  Future<LibrarySavesResult<DateTime>> likeTrack({
+    required String baseUrl,
+    required String trackId,
+  }) => _add('likeTrack', likedTrackIds, trackId);
+
+  @override
+  Future<LibrarySavesResult<void>> unlikeTrack({
+    required String baseUrl,
+    required String trackId,
+  }) => _remove('unlikeTrack', likedTrackIds, trackId);
+
+  @override
+  Future<LibrarySavesResult<DateTime>> saveAlbum({
+    required String baseUrl,
+    required String albumId,
+  }) => _add('saveAlbum', savedAlbumIds, albumId);
+
+  @override
+  Future<LibrarySavesResult<void>> unsaveAlbum({
+    required String baseUrl,
+    required String albumId,
+  }) => _remove('unsaveAlbum', savedAlbumIds, albumId);
+
+  @override
+  Future<LibrarySavesResult<DateTime>> followArtist({
+    required String baseUrl,
+    required String artistId,
+  }) => _add('followArtist', followedArtistIds, artistId);
+
+  @override
+  Future<LibrarySavesResult<void>> unfollowArtist({
+    required String baseUrl,
+    required String artistId,
+  }) => _remove('unfollowArtist', followedArtistIds, artistId);
+
+  @override
+  Future<LibrarySavesResult<Map<String, bool>>> likedContains({
+    required String baseUrl,
+    required List<String> trackIds,
+  }) async {
+    calls.add('likedContains:${trackIds.join(',')}');
+    return _failureOr(
+      () => <String, bool>{
+        for (final String id in trackIds) id: likedTrackIds.contains(id),
+      },
+    );
+  }
+
+  Future<LibrarySavesResult<DateTime>> _add(
+    String operation,
+    Set<String> target,
+    String id,
+  ) async {
+    calls.add('$operation:$id');
+    await writeGate;
+    return _failureOr(() {
+      target.add(id);
+      return DateTime.utc(2026, 10, 1);
+    });
+  }
+
+  Future<LibrarySavesResult<void>> _remove(
+    String operation,
+    Set<String> target,
+    String id,
+  ) async {
+    calls.add('$operation:$id');
+    await writeGate;
+    return _failureOr<void>(() => target.remove(id));
+  }
+
+  LibrarySavesResult<T> _failureOr<T>(T Function() success) {
+    final LibrarySavesErrorCode? code = failWith;
+    if (code != null) {
+      return LibrarySavesFailure<T>(code);
+    }
+    return LibrarySavesSuccess<T>(success());
+  }
+
+  /// Cursor del doble: el índice de la primera fila de la página, en texto.
+  LibraryPage<T> _slice<T>(List<T> all, String? cursor, int? limit) {
+    final int start = cursor == null ? 0 : int.parse(cursor);
+    final int end = (start + (limit ?? _defaultPageSize)).clamp(0, all.length);
+    return LibraryPage<T>(
+      items: all.sublist(start, end),
+      nextCursor: end < all.length ? '$end' : null,
+    );
+  }
+}
