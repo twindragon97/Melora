@@ -3718,3 +3718,17 @@ Las novedades de artistas seguidos llegan con las recomendaciones (M23).
 
 **Decisión del owner** (Q11), como D-182: el cambio es optimista y vuelve atrás con
 aviso si falla; cada pantalla se relee al abrirse. Tiempo real en M19.
+
+### D-196 · Liked Songs sale en «Recently played» (2026-10-18, decidida)
+
+**Decisión del owner** (Q1 de `m10-saves.md` §6.1), como Spotify: escuchar desde
+Liked Songs la registra con su propio contexto y la muestra en «Recently played».
+
+### D-197 · La cifra del perfil es el número de likes reales (2026-10-18, decidida)
+
+**Decisión del owner** (Q2): sale del resumen de biblioteca.
+
+### D-198 · El vacío de Liked Songs de móvil también en escritorio (2026-10-18, decidida)
+
+**Decisión del owner** (Q3): desviación del prototipo de escritorio, que no tiene
+vacío.
