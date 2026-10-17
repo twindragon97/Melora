@@ -1044,6 +1044,12 @@ bloquean y se dejan para el final:
 20. **Si MusicBrainz rechazara todo con 401/403** (p. ej., bloqueando nuestro
     User-Agent), cuentan como UNUSABLE y la cola entera acabaría en la caché
     negativa de 30 días. Tratar 401/403/407 como UNAVAILABLE.
+21. **La AT de dependencias sólo compara entradas de primer nivel**: un paquete que
+    sólo llega por el grupo dev de forma transitiva (p. ej. `pluggy`) no se ve, y
+    el mapeo distribución→módulo está escrito a mano. Construir el cierre de
+    ejecución desde `uv.lock` y usar `importlib.metadata.packages_distributions()`.
+22. **«errores del proveedor» del relleno cuenta llamadas, no artistas** (hasta 3
+    por artista desde 858a936); separar o documentarlo en el texto de la orden.
 
 ## Dudosos, que el owner decida si son mejoras
 
