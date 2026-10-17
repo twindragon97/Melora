@@ -6,12 +6,12 @@ referencia `musicbrainz` del artista, y **espera el separo minimo de 1 s antes d
 hacer commit**: el lock sigue tomado durante la espera, asi que otra replica no
 puede lanzar su peticion en ese hueco (limite de MusicBrainz, por IP).
 
-Un 429/503 o una red caida no gastan intentos de la fila: no dicen nada del canal.
+Un 429/503 o una red caida (`UNAVAILABLE`) no gastan intentos de la fila: no dicen
+nada del canal. Una respuesta inutilizable (`UNUSABLE`: 4xx, cuerpo roto) si cuenta.
 Un 429/503 retrasa ademas toda la cola vencida hasta `Retry-After`, que es el unico
 estado compartido entre replicas sin migracion; el bucle de esta replica anade un
 backoff exponencial global. Solo cuentan para el tope de intentos las respuestas
-sobre el canal que no se pueden usar (MBID mal formado): el adaptador no distingue
-una respuesta 200 rota de una red caida, asi que ninguna `UNAVAILABLE` cuenta.
+que llegaron pero no se pueden usar (`UNUSABLE`, MBID mal formado).
 
 Nunca fusiona artistas (no hay merge hasta M24): si el MBID ya es de otro
 artista, o el artista ya tiene otro MBID, solo se cuenta. Los logs llevan
@@ -45,6 +45,8 @@ IDLE_SECONDS = 15.0
 MAX_ATTEMPTS = 8
 BACKOFF_BASE_SECONDS = 60.0
 BACKOFF_CAP_SECONDS = 6 * 60 * 60.0
+#: Tope de la espera global del bucle: las filas ya estan retrasadas en la base de datos.
+GLOBAL_BACKOFF_CAP_SECONDS = 15 * 60.0
 #: Caducidad del negativo (`none`): pasado este tiempo la fila vuelve a consultarse.
 NEGATIVE_CACHE_TTL = timedelta(days=30)
 #: Tras `resolved` no hay nueva consulta; la fila solo necesita un `next_attempt_at` que no vuelva a vencer.
@@ -226,7 +228,8 @@ async def _defer_after_failed_turn(engine: AsyncEngine, channel_id: str, current
                 {"until": current + timedelta(seconds=BACKOFF_BASE_SECONDS), "channel_id": channel_id},
             )
     except Exception:
-        logger.exception("musicbrainz: no se pudo apartar la fila de un turno fallido")
+        # Sin traza: el error original del turno se relanza y lo registra el bucle.
+        logger.warning("musicbrainz: no se pudo apartar la fila de un turno fallido")
 
 
 async def _link_mbid_to_catalog_artist(
@@ -280,7 +283,7 @@ def _seconds_before_next_turn(turn: TurnResult, consecutive_transient: int = 0) 
     if turn.lookup_status is MbidStatus.RATE_LIMITED and turn.retry_after_seconds:
         return max(MIN_SECONDS_BETWEEN_REQUESTS, turn.retry_after_seconds)
     if turn.lookup_status in _TRANSIENT_STATUSES:
-        return backoff_seconds(max(consecutive_transient, 1))
+        return min(backoff_seconds(max(consecutive_transient, 1)), GLOBAL_BACKOFF_CAP_SECONDS)
     return 0.0
 
 

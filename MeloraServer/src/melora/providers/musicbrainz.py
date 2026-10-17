@@ -6,8 +6,11 @@ Solo habla con MusicBrainz y no escribe nada: quien decide cuando consultar
 no reintenta: devuelve `RATE_LIMITED` con el `Retry-After` y deja la espera a
 quien lo llama.
 
-Ningun fallo se confunde con "no existe" (ADR-0002 §5): red, 5xx y respuestas
-rotas son `UNAVAILABLE`; `NOT_FOUND` es solo un 404 o una respuesta sin artistas.
+Ningun fallo se confunde con "no existe" (ADR-0002 §5). `UNAVAILABLE` es "no hay
+respuesta util sobre nadie" (red, timeout, plazo total, 5xx): no dice nada del canal.
+`UNUSABLE` es "respondio, pero no se puede usar" (4xx inesperado, cuerpo roto o
+demasiado grande): el worker lo cuenta contra el tope de intentos de esa fila.
+`NOT_FOUND` es solo un 404 o una respuesta sin artistas.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ class MbidStatus(StrEnum):
     AMBIGUOUS = "ambiguous"
     RATE_LIMITED = "rate_limited"
     UNAVAILABLE = "unavailable"
+    UNUSABLE = "unusable"
     DISABLED = "disabled"
 
 
@@ -109,7 +113,7 @@ class MusicBrainzAdapter:
             return MbidResult(MbidStatus.UNAVAILABLE)
         if body is None:
             logger.warning("musicbrainz: cuerpo por encima del tope de %d bytes", MAX_BODY_BYTES)
-            return MbidResult(MbidStatus.UNAVAILABLE)
+            return MbidResult(MbidStatus.UNUSABLE)
         return _interpret(status_code, retry_after, lambda: json.loads(body))
 
     async def _fetch(self, params: list[tuple[str, str]]) -> tuple[int, str | None, bytes | None]:
@@ -141,11 +145,13 @@ def _interpret(status_code: int, retry_after: str | None, load_json: Callable[[]
         return MbidResult(MbidStatus.NOT_FOUND)
     if status_code != 200:
         logger.warning("musicbrainz: status inesperado=%d", status_code)
-        return MbidResult(MbidStatus.UNAVAILABLE)
+        if status_code >= 500:
+            return MbidResult(MbidStatus.UNAVAILABLE)  # el servidor cae: no habla de este canal
+        return MbidResult(MbidStatus.UNUSABLE)
     mbids = _artist_mbids(load_json)
     if mbids is None:
         logger.warning("musicbrainz: respuesta con forma inesperada")
-        return MbidResult(MbidStatus.UNAVAILABLE)
+        return MbidResult(MbidStatus.UNUSABLE)
     if len(mbids) == 1:
         return MbidResult(MbidStatus.RESOLVED, mbid=next(iter(mbids)))
     if not mbids:

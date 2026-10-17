@@ -382,3 +382,62 @@ async def test_el_contador_de_backoff_crece_con_los_fallos_seguidos_y_se_reinici
         run_musicbrainz_loop(stop, is_enabled=True, run_turn=run_turn, sleep_scale=0.0), timeout=5
     )
     assert seen == [1, 2, 0, 1]
+
+
+def test_unusable_cuenta_un_intento_con_backoff_por_fila_y_no_es_transitorio() -> None:
+    first = plan_update(MbidResult(MbidStatus.UNUSABLE), 0, NOW)
+    third = plan_update(MbidResult(MbidStatus.UNUSABLE), 2, NOW)
+    assert (first.status, first.attempts) == ("failed", 1)
+    assert third.next_attempt_at == NOW + timedelta(seconds=240)
+    assert MbidStatus.UNUSABLE not in mr._TRANSIENT_STATUSES
+    turn = TurnResult(TurnKind.PROCESSED, MbidStatus.UNUSABLE)
+    assert mr._seconds_before_next_turn(turn, 5) == 0.0
+
+
+def test_la_espera_global_tiene_tope_de_15_minutos_pero_la_de_fila_no() -> None:
+    unavailable = TurnResult(TurnKind.PROCESSED, MbidStatus.UNAVAILABLE)
+    assert mr._seconds_before_next_turn(unavailable, 30) == 15 * 60.0
+    assert backoff_seconds(30) == mr.BACKOFF_CAP_SECONDS
+
+
+async def test_un_canal_que_siempre_es_unusable_acaba_none_tras_8_turnos() -> None:
+    attempts, status = 0, "pending"
+    for turn_number in range(1, mr.MAX_ATTEMPTS + 1):
+        connection = _FakeConnection(due=("UCchan", attempts))
+        await _turn(connection, MbidResult(MbidStatus.UNUSABLE))
+        params = connection.sql_starting_with("UPDATE")[0][1]
+        status, attempts = params["status"], params["attempts"]
+        assert status == ("none" if turn_number == mr.MAX_ATTEMPTS else "failed")
+    assert (status, attempts) == ("none", 0)
+
+
+async def test_un_canal_que_siempre_es_unavailable_nunca_llega_a_none() -> None:
+    for _ in range(mr.MAX_ATTEMPTS * 2):
+        connection = _FakeConnection(due=("UCchan", 7))
+        await _turn(connection, MbidResult(MbidStatus.UNAVAILABLE))
+        sql, _ = connection.sql_starting_with("UPDATE")[0]
+        assert "status" not in sql and "attempts" not in sql
+
+
+async def test_si_la_limpieza_tras_un_turno_fallido_falla_se_avisa_sin_traza(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Boom:
+        async def artist_for_channel(self, channel_id: str) -> MbidResult:
+            raise RuntimeError("boom")
+
+    class _CleanupFails(_FakeEngine):
+        calls = 0
+
+        @asynccontextmanager
+        async def begin(self):
+            type(self).calls += 1
+            if type(self).calls == 2:
+                raise OSError("db caida")
+            yield self._connection
+
+    with caplog.at_level("WARNING"), pytest.raises(RuntimeError, match="boom"):
+        await resolve_next_lookup(_CleanupFails(_FakeConnection()), _Boom(), now=lambda: NOW)
+    records = [r for r in caplog.records if "apartar la fila" in r.message]
+    assert len(records) == 1
+    assert records[0].levelname == "WARNING" and records[0].exc_info is None

@@ -100,11 +100,18 @@ async def test_red_y_timeout_son_unavailable_nunca_not_found(error: Exception) -
         httpx.Response(
             200, json={"urls": [{"relations": [{"target-type": "artist", "artist": {}}]}]}
         ),
-        httpx.Response(500),
+        httpx.Response(400),
+        httpx.Response(403),
     ],
 )
-async def test_respuesta_rota_o_5xx_es_unavailable(response: httpx.Response) -> None:
+async def test_respuesta_rota_o_4xx_es_unusable(response: httpx.Response) -> None:
     result = await _adapter(lambda r: response).artist_for_channel(CHANNEL)
+    assert result.status is MbidStatus.UNUSABLE
+
+
+@pytest.mark.parametrize("status", [500, 502, 504])
+async def test_5xx_es_unavailable_porque_no_habla_del_canal(status: int) -> None:
+    result = await _adapter(lambda r: httpx.Response(status)).artist_for_channel(CHANNEL)
     assert result.status is MbidStatus.UNAVAILABLE
 
 
@@ -179,18 +186,18 @@ def test_contacto_ascii_imprimible_se_acepta() -> None:
     )
 
 
-async def test_cuerpo_con_anidamiento_profundo_es_unavailable() -> None:
+async def test_cuerpo_con_anidamiento_profundo_es_unusable() -> None:
     depth = 200_000
     body = b"[" * depth + b"]" * depth
     result = await _adapter(lambda r: httpx.Response(200, content=body)).artist_for_channel(CHANNEL)
-    assert result.status is MbidStatus.UNAVAILABLE
+    assert result.status is MbidStatus.UNUSABLE
 
 
-async def test_cuerpo_por_encima_del_tope_es_unavailable_aunque_sea_json_valido() -> None:
+async def test_cuerpo_por_encima_del_tope_es_unusable_aunque_sea_json_valido() -> None:
     valid = b'{"relations": [{"target-type": "artist", "artist": {"id": "%s"}}]}' % MBID_A.encode()
     body = valid + b" " * (MAX_BODY_BYTES + 1)
     result = await _adapter(lambda r: httpx.Response(200, content=body)).artist_for_channel(CHANNEL)
-    assert result.status is MbidStatus.UNAVAILABLE
+    assert result.status is MbidStatus.UNUSABLE
 
 
 async def test_plazo_total_agotado_es_unavailable() -> None:
