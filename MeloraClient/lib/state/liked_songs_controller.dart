@@ -130,7 +130,10 @@ class LikedSongsController extends Notifier<LikedSongsState> {
 
   /// Pide todas las páginas. La primera sustituye a lo que hubiera y se pinta
   /// al llegar; las demás se añaden. Si una falla, se queda lo ya cargado y
-  /// [LikedSongsState.error] lo dice.
+  /// [LikedSongsState.error] lo dice. «Lo ya cargado» nunca es menos de lo que
+  /// había antes de releer: si la relectura se corta en una página a partir de
+  /// la segunda y llevaba menos filas que la lista anterior, vuelve la anterior
+  /// entera (con sus páginas, que son las que sabe sondear).
   Future<void> reload() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     final int generation = ++_generation;
@@ -143,6 +146,9 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       librarySavesRepositoryProvider,
     );
     _vanishedItemIds.clear();
+    final List<LikedTrackEntry> previousEntries = state.entries;
+    final List<_LoadedPage> previousPages = _pages;
+    final int epochAtStart = _downloadEpoch;
     state = LikedSongsState(
       entries: state.entries,
       hasLoaded: state.hasLoaded,
@@ -162,8 +168,17 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       }
       switch (result) {
         case LibrarySavesFailure(:final code):
+          final bool shouldRestorePrevious =
+              !isFirstPage && previousEntries.length > state.entries.length;
+          if (shouldRestorePrevious) {
+            _pages = previousPages;
+          }
           state = LikedSongsState(
-            entries: state.entries,
+            // Un Download aplicado durante la relectura no llegó a la lista
+            // anterior: se le reaplica.
+            entries: shouldRestorePrevious
+                ? _withDownloadsSince(epochAtStart, previousEntries)
+                : state.entries,
             hasLoaded: state.hasLoaded,
             error: code,
           );
@@ -390,9 +405,16 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// Vuelve a pedir, una a una, las páginas con filas vivas. Una respuesta de
   /// una relectura o sesión anterior no se aplica; la que salió antes de un
   /// Download se corrige con el resultado de éste.
+  ///
+  /// No sondea durante una relectura: `_pages` se rehace con la primera página
+  /// y un sondeo que hubiera salido con las páginas de la apertura anterior
+  /// volvería con rangos que ya no corresponden a la lista (`RangeError` o
+  /// filas marcadas como desaparecidas sin estarlo). La relectura rearma el
+  /// sondeo al terminar, y uno que ya estuviera en vuelo cuando empezó se
+  /// descarta por la generación.
   Future<void> _pollLivePages() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    if (baseUrl == null) {
+    if (baseUrl == null || state.isLoading) {
       return;
     }
     final LibrarySavesRepository repository = ref.read(

@@ -45,6 +45,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// Como [holdNextRead], para la siguiente lectura de `likedTracks`.
   Completer<void>? holdNextLikedRead;
 
+  /// Si no es `null`, la petición de `likedTracks` con este cursor falla (la
+  /// red) y las demás van bien: una relectura que se corta a mitad.
+  String? failLikedTracksAtCursor;
+
   /// El cursor de cada petición de `likedTracks`, en orden (`null` = primera).
   final List<String?> likedTracksCursors = <String?>[];
 
@@ -84,7 +88,11 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   }) async {
     calls.add('likedTracks');
     likedTracksCursors.add(cursor);
-    final snapshot = _failureOr(() => _slice(likedEntries, cursor, limit));
+    final snapshot = cursor != null && cursor == failLikedTracksAtCursor
+        ? const LibrarySavesFailure<LibraryPage<LikedTrackEntry>>(
+            LibrarySavesErrorCode.network,
+          )
+        : _failureOr(() => _slice(likedEntries, cursor, limit));
     final Completer<void>? hold = holdNextLikedRead;
     holdNextLikedRead = null;
     await hold?.future;

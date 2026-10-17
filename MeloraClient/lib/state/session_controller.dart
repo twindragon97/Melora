@@ -33,8 +33,13 @@ import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
 import 'downloads_controller.dart';
 import 'external_download_controller.dart';
+import 'followed_artists_controller.dart';
+import 'followed_artists_view.dart';
 import 'import_controller.dart';
 import 'lastfm_controller.dart';
+import 'library_saves_controller.dart';
+import 'liked_songs_controller.dart';
+import 'liked_view_sort.dart';
 import 'needs_pick_controller.dart';
 import 'playlists_controller.dart';
 import 'playlist_view_sort.dart';
@@ -43,6 +48,8 @@ import 'preferences_controller.dart';
 import 'private_session_controller.dart';
 import 'queue_controller.dart';
 import 'real_audio_playback_provider.dart';
+import 'saved_albums_controller.dart';
+import 'saved_albums_view.dart';
 import 'search_query_controller.dart';
 import 'toast_controller.dart';
 import 'ui_flags_controller.dart';
@@ -748,9 +755,24 @@ class SessionController extends Notifier<SessionState>
     // vista cuando entra otro. `dismiss` y no invalidar: así el cierre
     // programado de ese aviso no se confunde con el de uno posterior.
     ref.read(toastControllerProvider.notifier).dismiss();
-    ref
+    // `ref.container` y no `ref`: `Ref.invalidate` lanza `CircularDependencyError`
+    // en modo debug si el proveedor invalidado ya escucha la sesión (y casi
+    // todos lo hacen), aunque aquí no hay ciclo -- sólo se marcan para
+    // reconstruirse. Con `ref.invalidate`, cerrar sesión con uno de ellos vivo
+    // abortaba a medias en debug.
+    ref.container
       ..invalidate(playlistsControllerProvider)
       ..invalidate(playlistViewSortProvider)
+      // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
+      // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
+      // por «no autenticado». Aquí la invariante no depende de eso (§2.5).
+      ..invalidate(librarySavesControllerProvider)
+      ..invalidate(likedSongsControllerProvider)
+      ..invalidate(savedAlbumsControllerProvider)
+      ..invalidate(followedArtistsControllerProvider)
+      ..invalidate(likedViewSortProvider)
+      ..invalidate(savedAlbumsViewProvider)
+      ..invalidate(followedArtistsViewProvider)
       ..invalidate(downloadsControllerProvider)
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)
