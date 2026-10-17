@@ -561,3 +561,11 @@ Piezas que cambian: **S18'** store de álbumes externos guardados (+unitarias),
 la página externa de álbum; **T5** su integración. Cliente: **C17b** (cambiar
 `importAndSaveExternalAlbum` por guardar/quitar/listar álbumes externos y el
 campo del resumen), y C20 pasa a optimista.
+
+**Hueco conocido de S28 (2026-10-17):** sólo el camino automático
+(`_write_auto`, banda Alta) apunta la referencia. La elección manual («Needs your
+pick») no la apunta porque las filas de candidatos del expediente guardan sólo los
+nombres de los artistas, no su `provider_id`; cubrirla pide guardar ese id (una
+migración) o volver a preguntar al proveedor. La regla ya acepta `matched_manual`
+si algún día llega el dato. Lo ejecuta la API (`ResolutionService` en
+`interfaces/http/app.py`), con el rol que sí puede encolar en `musicbrainz_lookup`.

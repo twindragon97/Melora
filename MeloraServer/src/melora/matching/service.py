@@ -69,18 +69,22 @@ from melora.audit.entry import (
 )
 from melora.audit.store import record as record_audit
 from melora.matching import store
+from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
 from melora.matching.models import (
+    Band,
     DiscardReason,
     MatchTarget,
     RequestKind,
     Resolution,
     ResolutionState,
+    ScoredCandidate,
 )
 from melora.matching.resolver import Ranking, decide, rank_candidates
 from melora.matching.settings import MatchingSettings
 from melora.matching.target_source import MatchTargetSource
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
-from melora.providers.catalog import MusicCatalogProvider
+from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, MusicCatalogProvider
+from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +100,32 @@ _PENDING_INDEX = "uq_match_resolution_pending_per_track"
 
 #: ADR-0020 §4.1.3: como mucho dos intentos de confirmación automática.
 _MAX_AUTO_ATTEMPTS = 2
+
+#: Confianzas con las que una coincidencia confirmada identifica al artista (§7.12).
+_IDENTIFYING_CONFIDENCES = frozenset({"asserted", _MANUAL_CONFIDENCE, _AUTO_CONFIDENCE})
+
+
+def channel_to_record(
+    chosen: ScoredCandidate, *, asserted: bool, confidence: str
+) -> str | None:
+    """El canal de YouTube Music que una coincidencia confirmada permite apuntar (§7.12).
+
+    Sólo si la afirmación quedó en pie, la confianza es de las que identifican,
+    la banda es Alta y el candidato es audio oficial (`ATV`): en un videoclip el
+    id de artista no es fiable (§1.3b). El id de artista no decide la
+    coincidencia (ADR-0001): se mira después de decidida.
+    """
+    if not asserted or confidence not in _IDENTIFYING_CONFIDENCES:
+        return None
+    if chosen.band is not Band.HIGH:
+        return None
+    candidate = chosen.candidate
+    if candidate.video_type != OFFICIAL_AUDIO_VIDEO_TYPE or not candidate.artists:
+        return None
+    channel_id = candidate.artists[0].provider_id
+    if channel_id is None or not is_artist_browse_id(channel_id):
+        return None
+    return channel_id
 
 
 
@@ -500,6 +530,11 @@ class ResolutionService:
             confidence=_AUTO_CONFIDENCE,
             resolution_id=resolution_id,
         )
+        channel_id = channel_to_record(chosen, asserted=asserted, confidence=_AUTO_CONFIDENCE)
+        if channel_id is not None:
+            await record_youtube_music_ref_if_absent(
+                connection, track_id=track_id, channel_id=channel_id
+            )
         await connection.execute(
             _UPDATE_STATE_SQL,
             {

@@ -10,12 +10,15 @@ Todo ocurre en la transacción del llamador y sin E/S de red.
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
 
 YOUTUBE_MUSIC_PROVIDER = "youtube_music"
 _PROVIDER_DECLARED = "provider_declared"
@@ -24,6 +27,11 @@ _PENDING = "pending"
 _SELECT_REF_SQL = text(
     "SELECT artist_id FROM artist_provider_ref "
     "WHERE provider = :provider AND external_id = :external_id"
+)
+_SELECT_PRIMARY_ARTIST_SQL = text("SELECT primary_artist_id FROM track WHERE id = :track_id")
+_SELECT_ARTIST_REF_SQL = text(
+    "SELECT 1 FROM artist_provider_ref WHERE artist_id = :artist_id AND provider = :provider "
+    "LIMIT 1"
 )
 _INSERT_ARTIST_SQL = text(
     "INSERT INTO artist (id, name, name_normalized, disambiguation, normalizer_version, "
@@ -95,6 +103,43 @@ async def resolve_artist_for_insert(
         _ENQUEUE_LOOKUP_SQL, {"channel_id": youtube_music_id, "status": _PENDING}
     )
     return artist_id
+
+
+async def record_youtube_music_ref_if_absent(
+    connection: AsyncConnection, *, track_id: uuid.UUID, channel_id: str
+) -> bool:
+    """Apunta el canal al artista principal de la pista, si éste no tiene ya uno (§7.12).
+
+    Devuelve si se escribió. No escribe, y no es un error, cuando la pista no
+    existe, cuando su artista ya tiene referencia de YouTube Music, o cuando el
+    canal es de otro artista (no hay fusión de artistas hasta M24; se cuenta en
+    el log sin ids). Corre en la transacción del llamador y encola la consulta
+    de MusicBrainz sólo si insertó.
+    """
+    artist_id = await connection.scalar(_SELECT_PRIMARY_ARTIST_SQL, {"track_id": track_id})
+    if artist_id is None:
+        return False
+    has_reference = await connection.scalar(
+        _SELECT_ARTIST_REF_SQL, {"artist_id": artist_id, "provider": YOUTUBE_MUSIC_PROVIDER}
+    )
+    if has_reference is not None:
+        return False
+    if await _artist_of_channel(connection, channel_id) is not None:
+        logger.info("artist_identity: canal ya asignado a otro artista, no se escribe nada")
+        return False
+    inserted = await connection.scalar(
+        _INSERT_REF_SQL,
+        {
+            "artist_id": artist_id,
+            "provider": YOUTUBE_MUSIC_PROVIDER,
+            "external_id": channel_id,
+            "confidence": _PROVIDER_DECLARED,
+        },
+    )
+    if inserted is None:
+        return False
+    await connection.execute(_ENQUEUE_LOOKUP_SQL, {"channel_id": channel_id, "status": _PENDING})
+    return True
 
 
 async def _artist_of_channel(connection: AsyncConnection, channel_id: str) -> uuid.UUID | None:

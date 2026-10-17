@@ -1,0 +1,156 @@
+"""S28 (§7.12): una coincidencia confirmada apunta el canal al artista. Conexión simulada."""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
+from melora.matching.models import Band
+from melora.matching.service import channel_to_record
+from melora.providers.catalog import ArtistRef, CandidateTrack
+
+_CHANNEL = "UC" + "a" * 22
+_ARTIST = uuid.uuid4()
+_TRACK = uuid.uuid4()
+
+
+def _chosen(
+    *,
+    band: Band = Band.HIGH,
+    video_type: str | None = "MUSIC_VIDEO_TYPE_ATV",
+    provider_id: str | None = _CHANNEL,
+    artists: bool = True,
+) -> Any:
+    candidate = CandidateTrack(
+        video_id="v" * 11,
+        title="t",
+        artists=(ArtistRef(name="Queen", provider_id=provider_id),) if artists else (),
+        video_type=video_type,
+    )
+    return SimpleNamespace(candidate=candidate, band=band)
+
+
+def _gate(chosen: Any, *, asserted: bool = True, confidence: str = "matched_auto") -> str | None:
+    return channel_to_record(chosen, asserted=asserted, confidence=confidence)
+
+
+def test_camino_feliz_devuelve_el_canal() -> None:
+    assert _gate(_chosen()) == _CHANNEL
+
+
+@pytest.mark.parametrize("confidence", ["asserted", "matched_manual", "matched_auto"])
+def test_las_tres_confianzas_que_identifican_valen(confidence: str) -> None:
+    assert _gate(_chosen(), confidence=confidence) == _CHANNEL
+
+
+def test_no_escribe_si_la_afirmacion_no_quedo_en_pie() -> None:
+    assert _gate(_chosen(), asserted=False) is None
+
+
+def test_no_escribe_con_un_videoclip() -> None:
+    assert _gate(_chosen(video_type="MUSIC_VIDEO_TYPE_OMV")) is None
+
+
+def test_no_escribe_sin_tipo_de_video() -> None:
+    assert _gate(_chosen(video_type=None)) is None
+
+
+def test_no_escribe_sin_id_de_artista() -> None:
+    assert _gate(_chosen(provider_id=None)) is None
+
+
+def test_no_escribe_sin_artistas() -> None:
+    assert _gate(_chosen(artists=False)) is None
+
+
+def test_no_escribe_con_un_id_mal_formado() -> None:
+    assert _gate(_chosen(provider_id="MPREb_" + "a" * 11)) is None
+
+
+def test_no_escribe_en_banda_inferior() -> None:
+    assert _gate(_chosen(band=Band.MEDIUM)) is None
+
+
+def test_no_escribe_con_una_confianza_desconocida() -> None:
+    assert _gate(_chosen(), confidence="provider_declared") is None
+
+
+class _FakeConnection:
+    def __init__(self, scalars: list[Any]) -> None:
+        self._scalars = list(scalars)
+        self.executed: list[tuple[str, dict[str, Any]]] = []
+
+    async def scalar(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.executed.append((str(statement), params))
+        return self._scalars.pop(0)
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> None:
+        self.executed.append((str(statement), params))
+
+    def writes(self) -> list[str]:
+        return [s for s, _ in self.executed if s.lstrip().startswith("INSERT")]
+
+
+async def _record(connection: _FakeConnection) -> bool:
+    return await record_youtube_music_ref_if_absent(
+        connection,  # type: ignore[arg-type]
+        track_id=_TRACK,
+        channel_id=_CHANNEL,
+    )
+
+
+async def test_inserta_la_referencia_y_encola_la_consulta() -> None:
+    # artista de la pista, sin referencia, canal libre, inserción efectiva.
+    connection = _FakeConnection([_ARTIST, None, None, _ARTIST])
+
+    assert await _record(connection) is True
+
+    inserts = connection.writes()
+    assert "INSERT INTO artist_provider_ref" in inserts[0]
+    assert "ON CONFLICT (provider, external_id) DO NOTHING" in inserts[0]
+    assert "INSERT INTO musicbrainz_lookup" in inserts[1]
+    assert connection.executed[3][1] == {
+        "artist_id": _ARTIST,
+        "provider": "youtube_music",
+        "external_id": _CHANNEL,
+        "confidence": "provider_declared",
+    }
+    assert connection.executed[4][1] == {"channel_id": _CHANNEL, "status": "pending"}
+
+
+async def test_no_escribe_si_el_artista_ya_tiene_referencia() -> None:
+    connection = _FakeConnection([_ARTIST, 1])
+
+    assert await _record(connection) is False
+    assert connection.writes() == []
+
+
+async def test_no_escribe_si_el_canal_es_de_otro_artista(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    connection = _FakeConnection([_ARTIST, None, uuid.uuid4()])
+
+    with caplog.at_level("INFO"):
+        assert await _record(connection) is False
+
+    assert connection.writes() == []
+    assert _CHANNEL not in caplog.text
+    assert str(_ARTIST) not in caplog.text
+
+
+async def test_no_escribe_si_la_pista_no_existe() -> None:
+    connection = _FakeConnection([None])
+
+    assert await _record(connection) is False
+    assert connection.writes() == []
+
+
+async def test_no_encola_si_otra_peticion_gano_la_insercion() -> None:
+    connection = _FakeConnection([_ARTIST, None, None, None])
+
+    assert await _record(connection) is False
+    assert len(connection.writes()) == 1
