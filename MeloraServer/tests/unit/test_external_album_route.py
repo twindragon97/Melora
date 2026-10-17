@@ -334,7 +334,7 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 
     assert response.status_code == 200
     assert provider.open_during_calls == [0]
-    assert engine.opened == 1
+    assert engine.opened == 2  # pistas + estado del usuario, ambas tras el proveedor
     assert engine.open_now == 0
 
 
@@ -572,3 +572,56 @@ async def test_artista_el_estado_se_lee_despues_del_proveedor(
         await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
     assert provider.open_during_calls == [0]
     assert engine.opened == 1
+
+
+# --- S20': estado del usuario en la página externa de álbum --------------------
+
+_SAVED_AT = datetime(2026, 4, 1, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def saved(monkeypatch: pytest.MonkeyPatch) -> dict[str, datetime | None]:
+    world: dict[str, datetime | None] = {"saved_at": None}
+
+    async def saved_at(connection, user_id, browse_id):  # type: ignore[no-untyped-def]
+        return world["saved_at"]
+
+    monkeypatch.setattr(pages_module, "saved_at_of_external_album", saved_at)
+    return world
+
+
+async def _album_body(engine: _CountingEngine, **client_args: object) -> dict[str, object]:
+    provider = _Provider(engine, _album())
+    async with _client(engine, provider, **client_args) as client:  # type: ignore[arg-type]
+        return (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+
+
+async def test_album_no_guardado_con_permiso_ofrece_guardar(engine: _CountingEngine) -> None:
+    body = await _album_body(engine)
+    assert body["user_state"] == {"is_saved": False, "saved_at": None}
+    assert body["available_actions"] == ["save_album"]
+
+
+async def test_album_guardado_lleva_la_fecha(
+    engine: _CountingEngine, saved: dict[str, datetime | None]
+) -> None:
+    saved["saved_at"] = _SAVED_AT
+    body = await _album_body(engine)
+    assert body["user_state"] == {"is_saved": True, "saved_at": "2026-04-01T00:00:00.000000Z"}
+
+
+async def test_album_sin_permiso_no_ofrece_guardar(engine: _CountingEngine) -> None:
+    store = _PermissionStore()
+    store.permissions = frozenset({Permission.DOWNLOADS_REQUEST})
+    body = await _album_body(engine, permission_store=store)
+    assert body["available_actions"] == []
+    assert "user_state" in body
+
+
+async def test_album_degradado_no_lleva_estado(engine: _CountingEngine) -> None:
+    provider = _Provider(engine)
+    provider.error = UpstreamUnavailable("x")
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+    assert "user_state" not in body
+    assert "available_actions" not in body

@@ -31,6 +31,10 @@ si hay pistas que cruzar, una conexión corta.
 artista del catálogo al que corresponde (`follow_identity`). Una conexión corta
 **después** del proveedor, como las pistas; la página degradada no lo lleva.
 
+**Álbum (S20').** La página de álbum lleva `user_state {is_saved, saved_at}` y
+`available_actions` (`save_album` con `library.manage.own`), con la misma
+mecánica; sin identidad de álbum (D-207).
+
 **Género (S15).** `GET /api/v1/genres/{genre}` (§3.1.3) vive aquí porque es el
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
@@ -43,6 +47,7 @@ avisos del proveedor): son tres categorías públicas, no dato del usuario.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -74,6 +79,7 @@ from melora.interfaces.http.routes.search import (
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
 from melora.library.like_store import load_user_states
+from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
@@ -238,15 +244,33 @@ async def _artist_user_state(
     return user_state, actions
 
 
-async def _artist_user_state_or_problem(
+async def _album_user_state(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     browse_id: str,
+) -> tuple[dict[str, object], list[str]]:
+    """`user_state` y `available_actions` de la página externa del álbum (D-207).
+
+    Sin identidad de álbum: sólo importa si el usuario guardó este `browse_id`.
+    """
+    async with engine.connect() as connection:
+        saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
+    permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
+    user_state: dict[str, object] = {
+        "is_saved": saved_at is not None,
+        "saved_at": format_contract_timestamp(saved_at) if saved_at is not None else None,
+    }
+    actions = ["save_album"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
+    return user_state, actions
+
+
+async def _user_state_or_problem(
+    load_state: Callable[[], Awaitable[tuple[dict[str, object], list[str]]]],
     request_id: str | None,
 ) -> tuple[dict[str, object], list[str]] | JSONResponse:
     try:
-        return await _artist_user_state(engine, permission_store, session, browse_id)
+        return await load_state()
     except UnknownUserError:
         logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
         return problem_response(
@@ -308,9 +332,17 @@ def build_external_pages_router(
         )
         if isinstance(tracks, JSONResponse):
             return tracks
+        state = await _user_state_or_problem(
+            lambda: _album_user_state(engine, permission_store, session, browse_id), request_id
+        )
+        if isinstance(state, JSONResponse):
+            return state
+        user_state, actions = state
         return JSONResponse(
             status_code=200,
             content={
+                "user_state": user_state,
+                "available_actions": actions,
                 "album": {
                     "browse_id": album.browse_id,
                     "title": album.title,
@@ -351,8 +383,8 @@ def build_external_pages_router(
         )
         if isinstance(top_tracks, JSONResponse):
             return top_tracks
-        state = await _artist_user_state_or_problem(
-            engine, permission_store, session, browse_id, request_id
+        state = await _user_state_or_problem(
+            lambda: _artist_user_state(engine, permission_store, session, browse_id), request_id
         )
         if isinstance(state, JSONResponse):
             return state
