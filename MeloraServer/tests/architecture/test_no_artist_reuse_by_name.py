@@ -9,6 +9,7 @@ filtra por `name_normalized` con un `WHERE`.
 from __future__ import annotations
 
 import ast
+import re
 
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
@@ -36,12 +37,19 @@ def _string_constants(source: str) -> list[str]:
     return [value for value in folded if value is not None]
 
 
+# `name_normalized` como operando de una comparación, en un WHERE o en un
+# JOIN ... ON: `name_normalized = x`, `x = a.name_normalized`, `IN`, `LIKE`...
+_COMPARED_NAME = re.compile(
+    r"name_normalized\s*(=|<>|!=|\bin\b|\blike\b|\bilike\b|%)"
+    r"|(=|<>|!=|\bin\b|\blike\b|\bilike\b|%)\s*(\w+\.)?name_normalized"
+)
+
+
 def _filters_by_normalized_name(sql: str) -> bool:
-    # Leer `name_normalized` en el SELECT está permitido (la salvaguarda de
-    # §7.12 lo compara tras decidir por id); filtrar por él después del WHERE no.
-    lowered = sql.lower()
-    where = lowered.find("where")
-    return where != -1 and "name_normalized" in lowered[where:]
+    # Leerlo en la lista del SELECT está permitido (la salvaguarda de §7.12 lo
+    # compara en Python tras decidir por id); compararlo en SQL, en cualquier
+    # sitio, es buscar un artista por nombre.
+    return _COMPARED_NAME.search(sql.lower()) is not None
 
 
 def test_find_reusable_artist_ya_no_existe() -> None:

@@ -1030,6 +1030,11 @@ bloquean y se dejan para el final:
     el catálogo deja la tarjeta del catálogo hasta la próxima relectura.
 15. **Apagado ruidoso del worker** si otro bucle del `gather` falla; un
     `TaskGroup` lo ordenaría.
+16. **El tope de 1 MiB se mira tras descomprimir** cada trozo; pedir
+    `Accept-Encoding: identity` o medir sobre `aiter_raw`.
+17. **Volver a pulsar una pista ya materializada** cuyo canal quedó sin referencia
+    (colaboración rechazada por la salvaguarda) gasta una llamada al proveedor
+    cada vez; acotado por el limitador del clic.
 
 ## Dudosos, que el owner decida si son mejoras
 
