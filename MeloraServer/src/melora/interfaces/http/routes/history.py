@@ -43,7 +43,8 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
-from melora.interfaces.http.track_row import EMPTY_USER_STATE
+from melora.library.like_store import load_user_states
+from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.playback.history_store import (
@@ -94,6 +95,8 @@ def build_history_router(
                 projections = await load_track_projections(
                     connection, user_id=session.user_id, track_ids=track_ids
                 )
+                # Una consulta por página: una pista escuchada varias veces cuenta una vez.
+                user_states = await load_user_states(connection, session.user_id, track_ids)
             permissions: frozenset[Permission] = frozenset()
             if metadata:
                 permissions = (
@@ -120,7 +123,7 @@ def build_history_router(
             logger.error("history: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
-        items = _items(page, metadata, projections, permissions)
+        items = _items(page, metadata, projections, permissions, user_states)
         next_cursor = (
             encode_cursor(page[-1].started_at, page[-1].listen_id)
             if len(fetched) > limit
@@ -136,6 +139,7 @@ def _items(
     metadata: dict[UUID, LocalTrackMetadata],
     projections: dict[UUID, TrackProjection],
     permissions: frozenset[Permission],
+    user_states: dict[UUID, TrackUserState],
 ) -> list[dict[str, object]]:
     items: list[dict[str, object]] = []
     for listen in page:
@@ -156,7 +160,8 @@ def _items(
                     # ADR-0011 §10.1 / spec: `item_id` de la fila = `listen_id`.
                     item_id=str(listen.listen_id),
                     position=len(items) + 1,
-                    user_state=EMPTY_USER_STATE,  # S4b
+                    # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
+                    user_state=user_states[listen.track_id],
                 ),
             }
         )

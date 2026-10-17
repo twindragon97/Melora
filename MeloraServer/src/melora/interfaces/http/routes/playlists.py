@@ -51,12 +51,13 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
-from melora.interfaces.http.track_row import EMPTY_USER_STATE
+from melora.library.like_store import load_user_states
 from melora.library.models import (
     PlaylistChanges,
     PlaylistDetail,
     PlaylistItemRecord,
     PlaylistSummary,
+    TrackUserState,
     WriteOutcome,
     WriteStatus,
 )
@@ -291,6 +292,7 @@ def playlist_detail_body(
     metadata: dict[UUID, LocalTrackMetadata],
     projections: dict[UUID, TrackProjection],
     permissions: frozenset[Permission],
+    user_states: dict[UUID, TrackUserState],
 ) -> dict[str, object]:
     """Detalle de §2.2.2. Un ítem cuya pista no tiene metadatos se omite (FK
     `RESTRICT` lo hace imposible salvo carrera), mejor que un 500."""
@@ -301,7 +303,15 @@ def playlist_detail_body(
         if track is None:
             continue
         total_duration_ms += track.duration_ms
-        items.append(_item_body(record, track, projections[record.track_id], permissions))
+        items.append(
+            _item_body(
+                record,
+                track,
+                projections[record.track_id],
+                permissions,
+                user_states[record.track_id],
+            )
+        )
     summary = detail.summary
     return {
         "playlist": {**playlist_summary_body(summary), "total_duration_ms": total_duration_ms},
@@ -320,6 +330,7 @@ def _item_body(
     track: LocalTrackMetadata,
     projection: TrackProjection,
     permissions: frozenset[Permission],
+    user_state: TrackUserState,
 ) -> dict[str, object]:
     return {
         "item_id": str(record.item_id),
@@ -332,7 +343,7 @@ def _item_body(
             item_id=str(record.item_id),
             # La fila común es un ordinal 1-based (catálogo, búsqueda, historial); el índice 0-based es solo de `to_index`.
             position=record.position + 1,
-            user_state=EMPTY_USER_STATE,  # S4b
+            user_state=user_state,
         ),
     }
 
@@ -394,6 +405,8 @@ def build_playlists_router(
                 projections = await load_track_projections(
                     connection, user_id=session.user_id, track_ids=track_ids
                 )
+                # Una consulta por página; una pista repetida en la playlist cuenta una vez.
+                user_states = await load_user_states(connection, session.user_id, track_ids)
             permissions: frozenset[Permission] = frozenset()
             if metadata:
                 permissions = (
@@ -412,7 +425,7 @@ def build_playlists_router(
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
-        body = playlist_detail_body(detail, metadata, projections, permissions)
+        body = playlist_detail_body(detail, metadata, projections, permissions, user_states)
         return JSONResponse(
             status_code=200,
             content=body,

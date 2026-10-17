@@ -358,9 +358,8 @@ def track_object_body(
     }
 
 
-# S4b: estado vacío provisional de las listas que todavía no cargan el estado
-# del solicitante (búsqueda, playlist, historial, página externa). Cada una lo
-# sustituye por `load_user_states` en S4b; el grep de este nombre las encuentra.
+# Estado neutro para las pruebas. Desde S4b ninguna ruta lo usa: todas cargan el
+# estado real con `load_user_states`.
 EMPTY_USER_STATE = TrackUserState(is_liked=False, added_at=None, in_library=False)
 
 

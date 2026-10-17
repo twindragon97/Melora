@@ -13,7 +13,7 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 import httpx
@@ -41,6 +41,7 @@ from melora.interfaces.http.local_track_search import LocalTrackHit, TrackProjec
 from melora.interfaces.http.routes import search as search_module
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.track_row import RowAvailability
+from melora.library.models import TrackUserState
 from melora.providers.catalog import AlbumRef, CandidateTrack, ExternalArtistRef
 
 _USER_ID = uuid.uuid4()
@@ -96,6 +97,9 @@ class _Calls:
     tracks: list[str] = field(default_factory=list)
     artists: list[str] = field(default_factory=list)
     albums: list[str] = field(default_factory=list)
+    # Quién tiene likeada `_TRACK_ID` y las llamadas al cargador de `user_state`.
+    likers: set[UUID] = field(default_factory=set)
+    states: list[tuple[UUID, list[UUID]]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -157,6 +161,18 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
             )
         }
 
+    async def fake_user_states(connection: object, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        recorded.states.append((user_id, list(track_ids)))
+        liked = user_id in recorded.likers
+        return {
+            track_id: TrackUserState(
+                is_liked=liked, added_at=datetime(2026, 10, 3, tzinfo=UTC) if liked else None,
+                in_library=liked,
+            )
+            for track_id in track_ids
+        }
+
+    monkeypatch.setattr(search_module, "load_user_states", fake_user_states)
     monkeypatch.setattr(search_module, "search_local_tracks", fake_tracks)
     monkeypatch.setattr(search_module, "search_local_artists", fake_artists)
     monkeypatch.setattr(search_module, "search_local_albums", fake_albums)
@@ -204,6 +220,47 @@ async def test_q_de_exactamente_200_tras_recortar_es_valida(calls: _Calls) -> No
     assert response.status_code == 200
     assert response.json()["query"] == "a" * 200
     assert calls.tracks == ["a" * 200]
+
+
+async def test_la_fila_local_lleva_el_estado_del_solicitante_y_no_el_de_otro(
+    calls: _Calls,
+) -> None:
+    calls.likers = {_USER_ID}
+    async with _client(_FakeExternalSearch()) as client:
+        mine = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+    calls.likers = {uuid.uuid4()}
+    async with _client(_FakeExternalSearch()) as client:
+        theirs = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    mine_state = mine.json()["tracks"]["on_your_server"][0]["user_state"]
+    assert mine_state["is_liked"] is True
+    assert mine_state["in_library"] is True
+    assert mine_state["added_at"].endswith("Z")
+    assert theirs.json()["tracks"]["on_your_server"][0]["user_state"] == {
+        "is_liked": False,
+        "in_library": False,
+        "added_at": None,
+    }
+
+
+async def test_el_estado_se_carga_una_vez_por_pagina_con_todas_las_pistas(
+    calls: _Calls,
+) -> None:
+    async with _client(_FakeExternalSearch()) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    assert response.status_code == 200
+    assert calls.states == [(_USER_ID, [_TRACK_ID])]
+
+
+async def test_sin_cruce_externo_el_estado_tambien_se_carga_una_vez(calls: _Calls) -> None:
+    calls.likers = {_USER_ID}
+    async with _client(_FakeExternalSearch(candidates=())) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    row = response.json()["tracks"]["on_your_server"][0]
+    assert row["user_state"]["is_liked"] is True
+    assert calls.states == [(_USER_ID, [_TRACK_ID])]
 
 
 async def test_type_all_por_defecto_forma_del_cuerpo_y_top_result_null(calls: _Calls) -> None:

@@ -723,3 +723,42 @@ async def test_q_con_control_o_clave_que_crece_con_nfkc_da_422_y_no_llega_a_la_b
 
     assert response.status_code == 422
     assert provider.calls == []
+
+
+# --- user_state: del solicitante, no de otro ---------------------------------
+
+
+async def test_la_fila_local_trae_el_like_del_solicitante_y_no_el_de_otro(
+    test_db_env: Settings,
+) -> None:
+    ids: dict[str, uuid.UUID] = {}
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _artist(connection, "Grupo Prueba")
+        ids["track"] = await _track(connection, artista, "Cancion Zafiro")
+
+    await _seed(test_db_env, fill)
+    app = create_app(catalog_provider_factory=lambda: _FakeProvider())
+    liker_id, liker_headers = await _session(test_db_env, app)
+    _, stranger_headers = await _session(test_db_env, app)
+
+    async def like(connection: AsyncConnection) -> None:
+        await connection.execute(
+            text("INSERT INTO track_like (user_id, track_id) VALUES (:u, :t)"),
+            {"u": liker_id, "t": ids["track"]},
+        )
+
+    await _seed(test_db_env, like)
+
+    mine = (await _search(app, liker_headers, "zafiro")).json()
+    theirs = (await _search(app, stranger_headers, "zafiro")).json()
+
+    my_state = mine["tracks"]["on_your_server"][0]["user_state"]
+    assert my_state["is_liked"] is True
+    assert my_state["in_library"] is True
+    assert my_state["added_at"].endswith("Z")
+    assert theirs["tracks"]["on_your_server"][0]["user_state"] == {
+        "is_liked": False,
+        "in_library": False,
+        "added_at": None,
+    }

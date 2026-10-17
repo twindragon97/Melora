@@ -27,6 +27,7 @@ from melora.library.models import (
     PlaylistDetail,
     PlaylistItemRecord,
     PlaylistSummary,
+    TrackUserState,
     WriteOutcome,
     WriteStatus,
 )
@@ -62,7 +63,7 @@ def test_list_keeps_the_order_it_receives() -> None:
 
 
 def test_empty_detail_has_envelope_and_zero_duration() -> None:
-    body = playlist_detail_body(PlaylistDetail(_SUMMARY, []), {}, {}, frozenset())
+    body = playlist_detail_body(PlaylistDetail(_SUMMARY, []), {}, {}, frozenset(), {})
     assert body["items"] == []
     assert body["playlist"]["total_duration_ms"] == 0
     assert body["track_list"] == {
@@ -98,13 +99,55 @@ def test_first_row_has_position_one_while_store_index_is_zero() -> None:
     record = PlaylistItemRecord(
         item_id=item_id, track_id=track_id, position=0, added_at=_SUMMARY.created_at
     )
+    liked_at = datetime(2026, 10, 3, 10, 0, tzinfo=UTC)
+    state = TrackUserState(is_liked=True, added_at=liked_at, in_library=True)
     body = playlist_detail_body(
-        PlaylistDetail(_SUMMARY, [record]), {track_id: track}, {track_id: projection}, frozenset()
+        PlaylistDetail(_SUMMARY, [record]),
+        {track_id: track},
+        {track_id: projection},
+        frozenset(),
+        {track_id: state},
     )
     row = body["items"][0]["row"]
     assert row["position"] == 1
     assert row["item_id"] == str(item_id)
     assert body["playlist"]["total_duration_ms"] == 200_000
+    # El `user_state` de la fila es el que llega del cargador, no un literal.
+    assert row["user_state"] == {
+        "is_liked": True,
+        "in_library": True,
+        "added_at": "2026-10-03T10:00:00.000000Z",
+    }
+
+
+def test_pista_sin_estado_cargado_falla_en_vez_de_emitir_false() -> None:
+    track_id = UUID("00000000-0000-4000-8000-0000000000aa")
+    track = LocalTrackMetadata(
+        track_id=track_id,
+        title="Pista",
+        duration_ms=200_000,
+        variant={},
+        variant_key="v",
+        album_id=None,
+        album_title=None,
+        artists=(),
+        shared_availability=TrackAvailability.METADATA_ONLY,
+    )
+    projection = TrackProjection(availability=RowAvailability.NOT_AVAILABLE, audio=None)
+    record = PlaylistItemRecord(
+        item_id=UUID("00000000-0000-4000-8000-0000000000bb"),
+        track_id=track_id,
+        position=0,
+        added_at=_SUMMARY.created_at,
+    )
+    with pytest.raises(KeyError):
+        playlist_detail_body(
+            PlaylistDetail(_SUMMARY, [record]),
+            {track_id: track},
+            {track_id: projection},
+            frozenset(),
+            {},
+        )
 
 
 @pytest.mark.parametrize(

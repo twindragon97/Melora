@@ -63,12 +63,12 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
-    EMPTY_USER_STATE,
     RowAvailability,
     available_actions,
     track_list_item_body,
     track_object_body,
 )
+from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.search.query_text import is_acceptable_search_text
@@ -181,6 +181,7 @@ def _local_track_rows(
     hits: list[LocalTrackHit],
     metadata: dict[UUID, LocalTrackMetadata],
     permissions: frozenset[Permission],
+    user_states: dict[UUID, TrackUserState],
 ) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     for hit in hits:
@@ -196,7 +197,8 @@ def _local_track_rows(
                 permissions=permissions,
                 item_id=f"search-{position}",
                 position=position,
-                user_state=EMPTY_USER_STATE,  # S4b
+                # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
+                user_state=user_states[hit.track_id],
             )
         )
     return rows
@@ -324,10 +326,21 @@ def build_search_router(
                             **track_metadata,
                             **await load_local_track_metadata(connection, missing_ids),
                         }
+                    # El estado del solicitante de todas las filas locales, en una
+                    # sola consulta por página y en la conexión corta que ya hay.
+                    user_states = await load_user_states(
+                        connection, session.user_id, [hit.track_id for hit in track_hits]
+                    )
             else:
                 external = ExternalSearchResult(
                     status=fetched.status, artists=fetched.artists, albums=fetched.albums
                 )
+                user_states = {}
+                if track_hits:
+                    async with engine.connect() as connection:
+                        user_states = await load_user_states(
+                            connection, session.user_id, [hit.track_id for hit in track_hits]
+                        )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             # Nunca registrar la excepción aquí: `str(SQLAlchemyError)` incluye los
             # parámetros, o sea la consulta del usuario.
@@ -364,7 +377,9 @@ def build_search_router(
                 # D-159: el prototipo no tiene destacado; el campo se conserva.
                 "top_result": None,
                 "tracks": {
-                    "on_your_server": _local_track_rows(track_hits, track_metadata, permissions),
+                    "on_your_server": _local_track_rows(
+                        track_hits, track_metadata, permissions, user_states
+                    ),
                     "not_on_your_server_yet": external_bodies["tracks"],
                 },
                 "artists": {

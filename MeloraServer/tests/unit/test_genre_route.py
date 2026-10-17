@@ -35,6 +35,7 @@ from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
+from melora.library.models import TrackUserState
 from melora.providers.catalog import AlbumDetail, CandidateTrack, GenreKey
 from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
 
@@ -129,12 +130,17 @@ def crossing(monkeypatch: pytest.MonkeyPatch) -> None:
             for track_id in track_ids
         }
 
+    async def fake_user_states(connection: object, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        empty = TrackUserState(is_liked=False, added_at=None, in_library=False)
+        return {t: empty for t in track_ids}
+
     async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
     monkeypatch.setattr(pages_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(pages_module, "load_track_projections", fake_projections)
+    monkeypatch.setattr(pages_module, "load_user_states", fake_user_states)
 
 
 def _client(

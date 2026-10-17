@@ -566,3 +566,25 @@ async def test_valores_convertidos_de_allow_duplicate_y_to_index_dan_422(world: 
             headers={**h, **_etag(added.json()["revision"])},
         )
         assert move.status_code == 422
+
+
+async def test_el_detalle_trae_el_like_del_solicitante_y_no_el_de_otro(world: World) -> None:
+    liked = await _visible_track(world)
+    other = await _visible_track(world)
+    async with _client() as client:
+        a_id, a = await _login(world, client)
+        _b_id, b = await _login(world, client)
+        await world.like(a_id, liked)
+        details = {}
+        for name, headers in (("a", a), ("b", b)):
+            playlist = await _create(client, headers)
+            added = await _add(client, headers, playlist["id"], liked, revision=playlist["revision"])
+            await _add(client, headers, playlist["id"], other, revision=added.json()["revision"])
+            details[name] = await _detail(client, headers, playlist["id"])
+    rows_a = {i["row"]["track"]["id"]: i["row"]["user_state"] for i in details["a"]["items"]}
+    rows_b = {i["row"]["track"]["id"]: i["row"]["user_state"] for i in details["b"]["items"]}
+    assert rows_a[str(liked)]["is_liked"] is True
+    assert rows_a[str(liked)]["added_at"].endswith("Z")
+    assert rows_a[str(other)]["is_liked"] is False
+    assert rows_a[str(other)]["in_library"] is True  # está en su playlist viva
+    assert all(state["is_liked"] is False for state in rows_b.values())

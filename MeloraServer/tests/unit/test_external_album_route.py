@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
@@ -36,6 +37,7 @@ from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
+from melora.library.models import TrackUserState
 from melora.providers.catalog import (
     AlbumDetail,
     AlbumRef,
@@ -109,9 +111,32 @@ def engine() -> _CountingEngine:
     return _CountingEngine()
 
 
+class _StateProbe:
+    """Doble de `load_user_states`: quién tiene likeada la pista y cuántas veces se llamó."""
+
+    def __init__(self) -> None:
+        self.likers: set[UUID] = set()
+        self.calls: list[tuple[UUID, list[UUID]]] = []
+
+    async def load(
+        self, connection: object, user_id: UUID, track_ids: list[UUID]
+    ) -> dict[UUID, TrackUserState]:
+        self.calls.append((user_id, list(track_ids)))
+        liked = user_id in self.likers
+        return {
+            track_id: TrackUserState(
+                is_liked=liked,
+                added_at=datetime(2026, 10, 3, tzinfo=UTC) if liked else None,
+                in_library=liked,
+            )
+            for track_id in track_ids
+        }
+
+
 @pytest.fixture(autouse=True)
-def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> None:
+def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _StateProbe:
     """`aaaaaaaaaaa` es del catálogo; el resto, externo. Respeta la lista de permitidos."""
+    probe = _StateProbe()
 
     async def fake_split(connection: object, *, user_id: UUID, candidates: object):  # type: ignore[no-untyped-def]
         from melora.interfaces.http.external_track_filter import _external_row
@@ -148,6 +173,8 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> None:
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
     monkeypatch.setattr(pages_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(pages_module, "load_track_projections", fake_projections)
+    monkeypatch.setattr(pages_module, "load_user_states", probe.load)
+    return probe
 
 
 def _client(
@@ -212,6 +239,37 @@ async def test_album_con_pistas_mezcladas_conserva_el_orden_del_proveedor(
     kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
     assert kinds == [(False, "bbbbbbbbbbb"), (True, None), (False, "ccccccccccc")]
     assert body["tracks"][1]["track_id"] == str(_CATALOG_TRACK_ID)
+
+
+async def test_la_fila_local_lleva_el_estado_del_solicitante_y_las_externas_no(
+    engine: _CountingEngine, crossing: _StateProbe
+) -> None:
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa")))
+    crossing.likers = {_SESSION.user_id}
+    async with _client(engine, provider) as client:
+        mine = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()["tracks"]
+    crossing.likers = {uuid.uuid4()}
+    async with _client(engine, provider) as client:
+        theirs = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()["tracks"]
+
+    assert mine[1]["user_state"]["is_liked"] is True
+    assert mine[1]["user_state"]["added_at"].endswith("Z")
+    assert theirs[1]["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+    assert "user_state" not in mine[0]
+
+
+async def test_el_estado_se_carga_una_vez_por_pagina_solo_con_pistas_del_catalogo(
+    engine: _CountingEngine, crossing: _StateProbe
+) -> None:
+    provider = _Provider(
+        engine,
+        _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa"), _track("ccccccccccc")),
+    )
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert crossing.calls == [(_SESSION.user_id, [_CATALOG_TRACK_ID])]
 
 
 @pytest.mark.parametrize(

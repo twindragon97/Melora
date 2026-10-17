@@ -64,7 +64,7 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
-from melora.interfaces.http.track_row import EMPTY_USER_STATE
+from melora.library.like_store import load_user_states
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
 from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
@@ -130,6 +130,9 @@ async def _compose_tracks(
         projections = await load_track_projections(
             connection, user_id=session.user_id, track_ids=catalog_track_ids
         )
+        # Una consulta por página, sólo con las pistas del catálogo: las externas no
+        # tienen `user_state`.
+        user_states = await load_user_states(connection, session.user_id, catalog_track_ids)
 
     permissions: frozenset[Permission] = frozenset()
     if metadata:
@@ -158,7 +161,8 @@ async def _compose_tracks(
                     permissions=permissions,
                     item_id=f"{item_id_prefix}-{position}",
                     position=position,
-                    user_state=EMPTY_USER_STATE,  # S4b
+                    # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
+                    user_state=user_states[track_id],
                 )
             )
         elif video_id in external_by_video_id:

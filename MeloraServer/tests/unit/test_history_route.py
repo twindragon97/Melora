@@ -20,6 +20,7 @@ from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.routes import history as module
 from melora.interfaces.http.track_row import RowAvailability
+from melora.library.models import TrackUserState
 from melora.playback import history_store
 from melora.platform.pagination import decode_cursor
 from melora.playback.history_store import HistoryListen
@@ -61,6 +62,9 @@ class _Store:
         self.listens = listens
         self.user_ids: list[uuid.UUID] = []
         self.windows: list[datetime] = []
+        # Quién tiene likeada `_TRACK_ID`, y las llamadas al cargador de estado.
+        self.likers: set[uuid.UUID] = set()
+        self.state_calls: list[tuple[uuid.UUID, list[uuid.UUID]]] = []
 
     async def list_history(self, connection, user_id, *, window_start_at, cursor, limit):  # type: ignore[no-untyped-def]
         self.user_ids.append(user_id)
@@ -100,6 +104,17 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
             for track_id in track_ids
         }
 
+    async def fake_user_states(connection, user_id, track_ids):  # type: ignore[no-untyped-def]
+        fake.state_calls.append((user_id, list(track_ids)))
+        liked = user_id in fake.likers
+        return {
+            track_id: TrackUserState(
+                is_liked=liked, added_at=_NOW if liked else None, in_library=liked
+            )
+            for track_id in track_ids
+        }
+
+    monkeypatch.setattr(module, "load_user_states", fake_user_states)
     monkeypatch.setattr(module, "list_history", fake.list_history)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(module, "load_track_projections", fake_projections)
@@ -225,6 +240,37 @@ async def test_misma_pista_escuchada_dos_veces_sale_dos_veces(store: _Store) -> 
         items = (await client.get(_PATH)).json()["items"]
     assert [i["row"]["position"] for i in items] == [1, 2]
     assert items[0]["row"]["track"]["id"] == items[1]["row"]["track"]["id"]
+
+
+async def test_la_fila_lleva_el_estado_del_solicitante_y_no_el_de_otro(store: _Store) -> None:
+    store.listens = [_listen(5)]
+    store.likers = {_USER_ID}
+    async with _client() as client:
+        mine = (await client.get(_PATH)).json()["items"][0]["row"]["user_state"]
+    store.likers = {uuid.uuid4()}
+    async with _client() as client:
+        theirs = (await client.get(_PATH)).json()["items"][0]["row"]["user_state"]
+    assert mine["is_liked"] is True
+    assert mine["in_library"] is True
+    assert mine["added_at"].endswith("Z")
+    assert theirs == {"is_liked": False, "in_library": False, "added_at": None}
+
+
+async def test_el_estado_se_carga_una_vez_por_pagina_con_las_pistas_sin_repetir(
+    store: _Store,
+) -> None:
+    store.listens = [_listen(5), _listen(10), _listen(15)]
+    async with _client() as client:
+        response = await client.get(_PATH)
+    assert len(response.json()["items"]) == 3
+    assert store.state_calls == [(_USER_ID, [_TRACK_ID])]
+
+
+async def test_pagina_vacia_no_pide_estado_de_filas_inexistentes(store: _Store) -> None:
+    async with _client() as client:
+        response = await client.get(_PATH)
+    assert response.json()["items"] == []
+    assert all(track_ids == [] for _, track_ids in store.state_calls)
 
 
 def test_ventana_es_exactamente_30_dias() -> None:

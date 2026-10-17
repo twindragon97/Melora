@@ -145,6 +145,13 @@ class World:
                 {"id": uuid.uuid4(), "j": job_id, "u": user_id},
             )
 
+    async def like(self, user_id: uuid.UUID, track_id: uuid.UUID) -> None:
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO track_like (user_id, track_id) VALUES (:u, :t)"),
+                {"u": user_id, "t": track_id},
+            )
+
     async def delete_album(self, album_id: uuid.UUID) -> None:
         async with self.engine.begin() as connection:
             await connection.execute(text("DELETE FROM album_track WHERE album_id = :a"), {"a": album_id})
@@ -166,6 +173,7 @@ async def _purge(connection: AsyncConnection, world: World) -> None:
     ]
     statements = [
         "DELETE FROM listen WHERE user_id = ANY(:u) OR track_id = ANY(:t)",
+        "DELETE FROM track_like WHERE track_id = ANY(:t)",
         "DELETE FROM job_requester WHERE job_id IN "
         "(SELECT id FROM acquisition_job WHERE track_id = ANY(:t))",
         "DELETE FROM acquisition_job WHERE track_id = ANY(:t)",
@@ -304,6 +312,27 @@ async def test_la_fila_trae_la_disponibilidad_del_propio_usuario(world: World) -
         row_b = (await client.get(_HISTORY, headers=b)).json()["items"][0]["row"]
     assert row_b["availability"] == "downloading"
     assert row_a["availability"] == "not_available"
+
+
+async def test_la_fila_trae_el_like_del_solicitante_y_no_el_de_otro(world: World) -> None:
+    liked = await world.track()
+    other = await world.track()
+    async with _client() as client:
+        a_id, a = await _login(world, client)
+        b_id, b = await _login(world, client)
+        await world.like(a_id, liked)
+        for user_id in (a_id, b_id):
+            await world.listen(user_id, liked, _ago(minutes=3))
+            await world.listen(user_id, other, _ago(minutes=4))
+        rows_a = [i["row"] for i in (await client.get(_HISTORY, headers=a)).json()["items"]]
+        rows_b = [i["row"] for i in (await client.get(_HISTORY, headers=b)).json()["items"]]
+    states_a = {r["track"]["id"]: r["user_state"] for r in rows_a}
+    states_b = {r["track"]["id"]: r["user_state"] for r in rows_b}
+    assert states_a[str(liked)]["is_liked"] is True
+    assert states_a[str(liked)]["in_library"] is True
+    assert states_a[str(liked)]["added_at"].endswith("Z")
+    assert states_a[str(other)] == {"is_liked": False, "in_library": False, "added_at": None}
+    assert all(state["is_liked"] is False for state in states_b.values())
 
 
 async def test_recently_played_search_cae_al_album_y_dedupe(world: World) -> None:

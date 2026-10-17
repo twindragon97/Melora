@@ -631,3 +631,37 @@ async def test_sin_sesion_da_401_sin_llamar_al_proveedor(test_db_env: Settings) 
 
     assert (album.status_code, artist.status_code) == (401, 401)
     assert provider.calls == []
+
+
+# --- user_state: del solicitante, no de otro; las externas no lo llevan -----
+
+
+async def test_la_fila_local_trae_el_like_del_solicitante_y_la_externa_no_trae_estado(
+    test_db_env: Settings,
+) -> None:
+    ids: dict[str, uuid.UUID] = {}
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _insert_artist(connection, "Grupo Prueba")
+        ids["local"] = await _insert_track(
+            connection, artista, "Cancion Zafiro", video_id="vid-local"
+        )
+
+    await _seed(test_db_env, fill)
+    tracks = (_candidate("vid-ext-1"), _candidate("vid-local", "Cancion Zafiro"))
+    provider = _FakeProvider(album=_album(*tracks), artist=_artist_page(*tracks))
+    app = create_app(catalog_provider_factory=lambda: provider)
+    liker_id, liker_headers = await _session(test_db_env, app)
+    _, stranger_headers = await _session(test_db_env, app)
+    await _owner_execute(
+        test_db_env,
+        f"INSERT INTO track_like (user_id, track_id) VALUES ('{liker_id}', '{ids['local']}')",
+    )
+
+    for path, key in ((_album_path(), "tracks"), (_artist_path(), "top_tracks")):
+        mine = (await _get(app, liker_headers, path)).json()[key]
+        theirs = (await _get(app, stranger_headers, path)).json()[key]
+        assert mine[1]["user_state"]["is_liked"] is True
+        assert mine[1]["user_state"]["added_at"].endswith("Z")
+        assert theirs[1]["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+        assert "user_state" not in mine[0]
