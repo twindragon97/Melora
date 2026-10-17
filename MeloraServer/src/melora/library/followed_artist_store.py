@@ -91,7 +91,12 @@ async def put_follow(
     # Lo seguía al insertar y otra petición lo borró antes de leerlo: el
     # `DO NOTHING` no devolvió fila y ya no hay fecha. Un segundo intento
     # inserta limpio; que vuelva a fallar sería otro borrado concurrente.
-    return (await connection.execute(_INSERT_FOLLOW, params)).scalar_one()
+    retried = (await connection.execute(_INSERT_FOLLOW, params)).scalar_one_or_none()
+    if retried is not None:
+        return retried
+    # Otra petición volvió a seguirlo entre medias (DELETE y PUT concurrentes): el
+    # reintento hizo `DO NOTHING`, pero la fila existe y se lee.
+    return (await connection.execute(_SELECT_FOLLOW_DATE, params)).scalar_one()
 
 
 async def delete_follow(

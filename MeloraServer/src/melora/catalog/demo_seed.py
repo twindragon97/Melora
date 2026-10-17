@@ -456,11 +456,15 @@ _BATCH_ALREADY_PRESENT_SQL = text(
 
 # ¿Se llevaría el borrado alguna fila que no pertenece al lote?
 #
-# Tres casos, uno por cada cascada que sale de `track`/`album` (migración
+# Las tres primeras ramas son las cascadas que salen de `track`/`album` (migración
 # `0006_catalog`). Cada rama busca una relación que **cruza** la frontera del
 # lote: un lado marcado como demo y el otro no. `track_asset` no necesita
 # comparar nada: ningún asset es demo (la semilla no inserta ninguno), así que
 # cualquier binding sobre una pista del lote es ajeno por definición.
+# Las cinco últimas ramas son estado de usuario (like, guardado, seguimiento,
+# escucha, ítem de playlist) con `RESTRICT` hacia el catálogo: ninguna fila de
+# usuario es demo, así que cualquiera apuntando al lote es ajena. Sin ellas el
+# reset fallaba con un `IntegrityError` genérico en vez de esta negativa.
 _RESET_WOULD_TOUCH_FOREIGN_ROWS_SQL = text(
     "SELECT 'album_track' AS relacion FROM album_track at "
     "WHERE (at.album_id IN (SELECT entity_id FROM demo_catalog_row "
@@ -481,6 +485,26 @@ _RESET_WOULD_TOUCH_FOREIGN_ROWS_SQL = text(
     "SELECT 'track_asset' FROM track_asset tas "
     "WHERE tas.track_id IN (SELECT entity_id FROM demo_catalog_row "
     "                       WHERE entity_type = 'track' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'track_like' FROM track_like tl "
+    "WHERE tl.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'track' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'saved_album' FROM saved_album sa "
+    "WHERE sa.album_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'album' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'followed_artist' FROM followed_artist fa "
+    "WHERE fa.artist_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                       WHERE entity_type = 'artist' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'listen' FROM listen li "
+    "WHERE li.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'track' AND batch_id = :batch_id) "
+    "UNION ALL "
+    "SELECT 'playlist_item' FROM playlist_item pi "
+    "WHERE pi.track_id IN (SELECT entity_id FROM demo_catalog_row "
+    "                      WHERE entity_type = 'track' AND batch_id = :batch_id) "
     "LIMIT 1"
 )
 

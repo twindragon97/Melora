@@ -8,6 +8,7 @@ milestone es T2.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 
 import httpx
 import pytest
@@ -42,7 +43,7 @@ async def _login(settings: Settings, client: httpx.AsyncClient):
         json={"username": nombre, "password": _PASSWORD, "remember_device": False},
     )
     assert response.status_code == 200
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}, nombre
 
 
 def _without_request_id(body: dict[str, object]) -> dict[str, object]:
@@ -68,7 +69,7 @@ async def test_seguir_un_artista_oculto_da_el_mismo_404_que_uno_inexistente(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as client:
-            headers = await _login(test_db_env, client)
+            headers, _ = await _login(test_db_env, client)
             hidden = await client.put(_ARTISTS, params={"id": str(artist_id)}, headers=headers)
             missing = await client.put(_ARTISTS, params={"id": str(uuid.uuid4())}, headers=headers)
             listed = await client.get(_ARTISTS, headers=headers)
@@ -77,6 +78,53 @@ async def test_seguir_un_artista_oculto_da_el_mismo_404_que_uno_inexistente(
         assert hidden.json()["code"] == "library.artist_not_found"
         assert _without_request_id(hidden.json()) == _without_request_id(missing.json())
         assert listed.json()["items"] == []
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM followed_artist WHERE artist_id = :a"), {"a": artist_id}
+            )
+            await connection.execute(text("DELETE FROM track WHERE id = :t"), {"t": track_id})
+            await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+        await engine.dispose()
+
+
+async def test_volver_a_seguir_a_un_artista_que_ya_sigues_y_dejo_de_verse_da_200_con_la_fecha_original(
+    test_db_env: Settings,
+) -> None:
+    engine = motor_propietario(test_db_env)
+    app = create_app(catalog_provider_factory=lambda: None)
+    track_id: uuid.UUID | None = None
+    artist_id: uuid.UUID | None = None
+    try:
+        async with engine.begin() as connection:
+            # Mismo artista oculto de arriba (pista sin audio y sin álbum).
+            track_id = await insertar_pista(connection)
+            artist_id = (
+                await connection.execute(
+                    text("SELECT primary_artist_id FROM track WHERE id = :t"), {"t": track_id}
+                )
+            ).scalar_one()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            headers, username = await _login(test_db_env, client)
+            async with engine.begin() as connection:
+                # Lo siguió cuando aún se veía; hoy está oculto. Sólo el dueño de la base
+                # puede dejar el estado así: la API ya no lo permitiría.
+                original = (
+                    await connection.execute(
+                        text(
+                            "INSERT INTO followed_artist (user_id, artist_id, followed_at) "
+                            "SELECT id, :a, now() - interval '3 days' FROM app_user "
+                            "WHERE username = :u RETURNING followed_at"
+                        ),
+                        {"a": artist_id, "u": username},
+                    )
+                ).scalar_one()
+            again = await client.put(_ARTISTS, params={"id": str(artist_id)}, headers=headers)
+
+        assert again.status_code == 200
+        assert again.json()["followed_at"].startswith(original.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"))
     finally:
         async with engine.begin() as connection:
             await connection.execute(

@@ -73,6 +73,17 @@ async def test_put_con_borrado_concurrente_entre_conflicto_y_lectura_reintenta()
     assert len(connection.executed) == 3
 
 
+async def test_put_con_carrera_triple_relee_la_fecha_en_vez_de_fallar() -> None:
+    # DELETE y otro PUT concurrentes: el reintento tambien hace DO NOTHING, pero la
+    # fila existe (la inserto el otro PUT) y se lee su fecha.
+    connection = _Connection(
+        _Result(scalar=None), _Result(scalar=None), _Result(scalar=None), _Result(scalar=_DATE)
+    )
+
+    assert await like_store.put_like(connection, _USER, _TRACK) == _DATE  # type: ignore[arg-type]
+    assert "SELECT liked_at" in connection.executed[3][0]
+
+
 async def test_cursor_ilegible_se_rechaza_antes_de_tocar_la_base() -> None:
     connection = _Connection()
 

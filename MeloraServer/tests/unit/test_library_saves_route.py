@@ -108,6 +108,9 @@ class _Saves:
     async def put_follow(self, connection, user_id, artist_id):  # type: ignore[no-untyped-def]
         return self.followed.setdefault((user_id, artist_id), self.clock)
 
+    async def followed_at(self, connection, user_id, artist_id):  # type: ignore[no-untyped-def]
+        return self.followed.get((user_id, artist_id))
+
     async def delete_follow(self, connection, user_id, artist_id):  # type: ignore[no-untyped-def]
         self.followed.pop((user_id, artist_id), None)
 
@@ -145,6 +148,7 @@ def saves(monkeypatch: pytest.MonkeyPatch) -> _Saves:
     monkeypatch.setattr(module, "delete_saved_album", fake.delete_album)
     monkeypatch.setattr(module, "put_follow", fake.put_follow)
     monkeypatch.setattr(module, "delete_follow", fake.delete_follow)
+    monkeypatch.setattr(module, "followed_at_of_artist", fake.followed_at)
     monkeypatch.setattr(module, "list_saved_albums", fake.list_albums)
     monkeypatch.setattr(module, "list_followed_artists", fake.list_artists)
     return fake
@@ -221,6 +225,18 @@ async def test_album_inexistente_da_404_y_no_escribe(saves: _Saves) -> None:
     assert first.json()["code"] == "library.album_not_found"
     assert first.json() == second.json()
     assert saves.saved == {}
+
+
+async def test_volver_a_seguir_a_un_artista_que_dejo_de_verse_da_200_con_la_fecha_original(
+    saves: _Saves,
+) -> None:
+    async with _client() as client:
+        first = await client.put(_ARTISTS, params={"id": str(_ARTIST_ID)})
+        saves.visible_artists.clear()
+        saves.clock = datetime(2027, 1, 1, tzinfo=UTC)
+        second = await client.put(_ARTISTS, params={"id": str(_ARTIST_ID)})
+    assert second.status_code == 200
+    assert second.json() == first.json() == {"followed_at": _NOW_TEXT}
 
 
 async def test_artista_oculto_e_inexistente_dan_el_mismo_404(saves: _Saves) -> None:

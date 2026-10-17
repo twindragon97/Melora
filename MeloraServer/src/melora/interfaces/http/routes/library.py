@@ -75,6 +75,7 @@ from melora.library.followed_artist_store import (
     FollowedArtist,
     count_followed_artists,
     delete_follow,
+    followed_at_of_artist,
     list_followed_artists,
     put_follow,
 )
@@ -555,11 +556,18 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # Seguir exige lo que tiene página para este usuario (D-193): un artista
-                # oculto responde igual que uno inexistente, como `GET /artists/{id}`.
-                if artist_id not in await load_visible_artist_summaries(connection, [artist_id]):
-                    return _artist_not_found_response(request_id)
-                followed_at = await put_follow(connection, session.user_id, artist_id)
+                # Un PUT sobre una relación que ya existe responde 200 con su fecha sin
+                # volver a mirar la visibilidad (`m10-saves.md` §2.2, ADR-0024 §2): el
+                # artista pudo dejar de verse después de seguirlo.
+                followed_at = await followed_at_of_artist(connection, session.user_id, artist_id)
+                if followed_at is None:
+                    # Seguir exige lo que tiene página para este usuario (D-193): un artista
+                    # oculto responde igual que uno inexistente, como `GET /artists/{id}`.
+                    if artist_id not in await load_visible_artist_summaries(
+                        connection, [artist_id]
+                    ):
+                        return _artist_not_found_response(request_id)
+                    followed_at = await put_follow(connection, session.user_id, artist_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

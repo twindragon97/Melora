@@ -78,6 +78,15 @@ async def test_guardar_con_borrado_concurrente_reintenta_el_insert() -> None:
     assert len(connection.executed) == 3
 
 
+async def test_guardar_con_carrera_triple_relee_la_fecha_en_vez_de_fallar() -> None:
+    connection = _Connection(
+        _Result(scalar=None), _Result(scalar=None), _Result(scalar=None), _Result(scalar=_DATE)
+    )
+
+    assert await albums.put_saved_album(connection, _USER, _ENTITY) == _DATE  # type: ignore[arg-type]
+    assert "SELECT saved_at" in connection.executed[3][0]
+
+
 async def test_quitar_un_album_filtra_por_usuario_y_album() -> None:
     connection = _Connection(_Result())
 
@@ -162,6 +171,15 @@ async def test_seguir_con_borrado_concurrente_reintenta_el_insert() -> None:
 
     assert await follows.put_follow(connection, _USER, _ENTITY) == _OTHER_DATE  # type: ignore[arg-type]
     assert len(connection.executed) == 3
+
+
+async def test_seguir_con_carrera_triple_relee_la_fecha_en_vez_de_fallar() -> None:
+    connection = _Connection(
+        _Result(scalar=None), _Result(scalar=None), _Result(scalar=None), _Result(scalar=_DATE)
+    )
+
+    assert await follows.put_follow(connection, _USER, _ENTITY) == _DATE  # type: ignore[arg-type]
+    assert "SELECT followed_at" in connection.executed[3][0]
 
 
 async def test_dejar_de_seguir_filtra_por_usuario_y_artista() -> None:

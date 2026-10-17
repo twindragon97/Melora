@@ -538,3 +538,49 @@ async def test_el_reset_se_niega_si_la_cascada_tocaria_filas_ajenas(
     counts = await _catalog_row_counts(test_db_env)
     assert counts["track"] > 1
     assert counts["demo_catalog_row"] > 0
+
+
+@pytest.mark.parametrize(
+    ("tabla", "columna", "entidad"),
+    [
+        ("track_like", "track_id", TRACK_HALCYON_DRIFT),
+        ("saved_album", "album_id", ALBUM_GLASS_ORBIT),
+        ("followed_artist", "artist_id", ARTIST_MIDNIGHT_FERRIS),
+    ],
+)
+async def test_el_reset_se_niega_si_un_usuario_dio_like_guardo_o_siguio_algo_de_la_demo(
+    test_db_env: Settings, dev_env: Settings, tabla: str, columna: str, entidad: uuid.UUID
+) -> None:
+    """Auditoría H3 de M10: esas tablas referencian el catálogo con `RESTRICT`.
+
+    Sin ellas en la guarda, el borrado saltaba con un `IntegrityError` genérico
+    en mitad de la transacción en vez de con la negativa explicada.
+    """
+    await seed_demo_catalog(dev_env)
+    nombre = f"user-{uuid.uuid4().hex[:12]}"
+    await create_user(
+        test_db_env,
+        NewUser(
+            username=nombre, email=f"{nombre}@example.test", password=_PASSWORD, role=Role.LISTENER
+        ),
+    )
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    f"INSERT INTO {tabla} (user_id, {columna}) "
+                    "SELECT id, :entidad FROM app_user WHERE username = :nombre"
+                ),
+                {"entidad": entidad, "nombre": nombre},
+            )
+
+        with pytest.raises(DemoSeedResetWouldTouchForeignRowsError) as negativa:
+            await reset_demo_catalog(test_db_env)
+
+        assert tabla in str(negativa.value)
+        assert (await _catalog_row_counts(test_db_env))["demo_catalog_row"] > 0
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"DELETE FROM {tabla} WHERE {columna} = :entidad"), {"entidad": entidad})
+        await engine.dispose()

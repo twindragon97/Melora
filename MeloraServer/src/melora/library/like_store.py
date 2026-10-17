@@ -93,7 +93,12 @@ async def put_like(
     # El like existía al insertar y otra petición lo borró antes de leerlo:
     # el `DO NOTHING` no devolvió fila y ya no hay fecha que leer. Un segundo
     # intento inserta limpio; que vuelva a fallar sería otro borrado concurrente.
-    return (await connection.execute(_INSERT_LIKE, params)).scalar_one()
+    retried = (await connection.execute(_INSERT_LIKE, params)).scalar_one_or_none()
+    if retried is not None:
+        return retried
+    # Otra petición volvió a darlo entre medias (DELETE y PUT concurrentes): el
+    # reintento hizo `DO NOTHING`, pero la fila existe y se lee.
+    return (await connection.execute(_SELECT_LIKE_DATE, params)).scalar_one()
 
 
 async def delete_like(
