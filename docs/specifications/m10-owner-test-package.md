@@ -30,7 +30,9 @@ día—, y Liked Songs, Albums y Artists dejan de ser atrezo.
 
 ### 2.1 Batería de integración final
 
-Se rellena al terminar la pasada sobre el árbol final.
+**1007 verdes, 1 saltada** (la de mutación de esquema, que pide una variable
+aparte), salida 0, en 17 min 45 s, sobre `0d4ff12`: el código del servidor no ha
+cambiado desde `858a936`, lo posterior es sólo documentación.
 
 ## 3. Lo que decidiste (resumen)
 
