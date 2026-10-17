@@ -20,6 +20,16 @@ comportamientos propios por ser un álbum (Save/Saved, orden fijo de pistas, no
 se editan sus canciones, artista y año…). Se parece pero no es lo mismo: lo
 común se hereda de la playlist, lo de álbum se añade encima.
 
+**Lo heredado incluye el recuadro de estado** (aclaración del owner, mismo día):
+el recuadro informativo de la cabecera que dice cuántas canciones están **sin
+descargar**, cuántas **descargándose** (y en cola) y cuántas **en el servidor**, y
+que **desaparece** cuando todas están descargadas. En el código es `_StatusCard`
+(`MeloraClient/lib/features/detail/detail_scaffold.dart` ~577 en móvil y
+`detail_desktop.dart` ~487 en escritorio), que se pinta sólo si
+`list.summary.available < list.summary.total` (D-82 §5: la cabecera enseña el
+resumen agregado y cada fila su propio estado). El álbum externo guardado tiene
+que mostrarlo igual, con el mismo resumen.
+
 Consecuencia para el diseño: reutilizar lo que ya hacen las playlists con
 canciones externas (M9: filas sin audio, Download por fila, reproducción) en vez
 de inventar un comportamiento nuevo para el álbum, y listar explícitamente qué
