@@ -157,3 +157,52 @@ async def list_followed_external_artists(
         )
         for row in result
     ]
+
+
+_SELECT_ALL_BROWSE_IDS = text(
+    "SELECT browse_id FROM followed_external_artist WHERE user_id = :user_id"
+)
+
+_DELETE_MANY_FOLLOWS = text(
+    "DELETE FROM followed_external_artist "
+    "WHERE user_id = :user_id AND provider = :provider "
+    "AND browse_id = ANY(CAST(:browse_ids AS text[]))"
+)
+
+_SELECT_EARLIEST_AMONG = text(
+    "SELECT min(followed_at) FROM followed_external_artist "
+    "WHERE user_id = :user_id AND provider = :provider "
+    "AND browse_id = ANY(CAST(:browse_ids AS text[]))"
+)
+
+
+async def list_followed_external_browse_ids(
+    connection: AsyncConnection, user_id: uuid.UUID
+) -> list[str]:
+    result = await connection.execute(_SELECT_ALL_BROWSE_IDS, {"user_id": user_id})
+    return [row.browse_id for row in result]
+
+
+async def delete_external_follows(
+    connection: AsyncConnection, user_id: uuid.UUID, browse_ids: list[str]
+) -> None:
+    """Deja de seguir todos los canales dados; los que no seguía se ignoran."""
+    if not browse_ids:
+        return
+    await connection.execute(
+        _DELETE_MANY_FOLLOWS,
+        {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_ids": list(browse_ids)},
+    )
+
+
+async def earliest_followed_at_among(
+    connection: AsyncConnection, user_id: uuid.UUID, browse_ids: list[str]
+) -> datetime | None:
+    """La fecha más antigua de seguimiento entre esos canales, o `None` si no sigue ninguno."""
+    if not browse_ids:
+        return None
+    result = await connection.execute(
+        _SELECT_EARLIEST_AMONG,
+        {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_ids": list(browse_ids)},
+    )
+    return result.scalar_one_or_none()

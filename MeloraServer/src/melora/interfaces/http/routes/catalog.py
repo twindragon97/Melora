@@ -60,6 +60,7 @@ from melora.identity.permission_store import (
 )
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
@@ -74,7 +75,6 @@ from melora.interfaces.http.track_row import (
     track_list_item_body,
     track_object_body,
 )
-from melora.library.followed_artist_store import followed_at_of_artist
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.library.saved_album_store import saved_at_of_album
@@ -475,7 +475,7 @@ def build_catalog_router(
 
         try:
             async with engine.connect() as connection:
-                followed_at = await followed_at_of_artist(
+                followed_at = await followed_at_of_identity(
                     connection, session.user_id, artist_id
                 )
         except (OSError, SQLAlchemyError):

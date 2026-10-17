@@ -26,13 +26,15 @@ rota (503); el artista ausente, vacio o de mas de 500 queda como `NULL`, porque
 es un dato accesorio y no debe impedir guardar. `fetch_album` no distingue un
 album inexistente de un proveedor caido: ambos son 503, no el 404 de §7.13.
 
-Las filas llevan `catalog_artist_id: null` hasta la identidad de artista (S25):
-la forma de §7.3 exige la clave.
+Las filas llevan `catalog_artist_id` si el canal es un artista del catalogo
+(identidad, S25; una consulta por pagina) y `null` si no; dejar de seguir borra
+tambien la relacion del catalogo (`follow_identity`).
 """
 
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -40,11 +42,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
+from melora.interfaces.http.follow_identity import unfollow_external_identity
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -53,7 +57,6 @@ from melora.library.followed_external_artist_store import (
     DEFAULT_FOLLOWED_EXTERNAL_ARTISTS_LIMIT,
     MAX_FOLLOWED_EXTERNAL_ARTISTS_LIMIT,
     FollowedExternalArtist,
-    delete_external_follow,
     followed_at_of_external_artist,
     list_followed_external_artists,
     put_external_follow,
@@ -88,8 +91,11 @@ BrowseIdQuery = Annotated[str, Query(alias="browse_id")]
 
 
 def followed_external_artists_body(
-    page: list[FollowedExternalArtist], next_cursor: str | None
+    page: list[FollowedExternalArtist],
+    next_cursor: str | None,
+    catalog_artist_ids: dict[str, uuid.UUID] | None = None,
 ) -> dict[str, object]:
+    resolved = catalog_artist_ids or {}
     return {
         "items": [
             {
@@ -98,8 +104,11 @@ def followed_external_artists_body(
                     "provider": followed.provider,
                     "browse_id": followed.browse_id,
                     "name": followed.name,
-                    # Lo rellena la identidad de artista (S25).
-                    "catalog_artist_id": None,
+                    "catalog_artist_id": (
+                        str(resolved[followed.browse_id])
+                        if followed.browse_id in resolved
+                        else None
+                    ),
                 },
             }
             for followed in page
@@ -198,17 +207,20 @@ def build_external_library_router(
                 fetched = await list_followed_external_artists(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
+                page = fetched[:limit]
+                resolved = await resolve_catalog_artists(
+                    connection, [followed.browse_id for followed in page]
+                )
         except InvalidCursorError:
             return _invalid_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        page = fetched[:limit]
         next_cursor = (
             encode_cursor(page[-1].followed_at, page[-1].id) if len(fetched) > limit else None
         )
         return JSONResponse(
-            status_code=200, content=followed_external_artists_body(page, next_cursor)
+            status_code=200, content=followed_external_artists_body(page, next_cursor, resolved)
         )
 
     @router.put(
@@ -291,7 +303,7 @@ def build_external_library_router(
             )
         try:
             async with engine.begin() as connection:
-                await delete_external_follow(connection, session.user_id, browse_id)
+                await unfollow_external_identity(connection, session.user_id, browse_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

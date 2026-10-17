@@ -152,3 +152,21 @@ async def list_followed_artists(
         )
         for row in result
     ]
+
+
+_SELECT_FOLLOWED_AMONG = text(
+    "SELECT artist_id FROM followed_artist "
+    "WHERE user_id = :user_id AND artist_id = ANY(CAST(:artist_ids AS uuid[]))"
+)
+
+
+async def followed_artist_ids_among(
+    connection: AsyncConnection, user_id: uuid.UUID, artist_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Cuáles de esos artistas sigue el usuario en el catálogo."""
+    if not artist_ids:
+        return set()
+    result = await connection.execute(
+        _SELECT_FOLLOWED_AMONG, {"user_id": user_id, "artist_ids": list(artist_ids)}
+    )
+    return {row.artist_id for row in result}

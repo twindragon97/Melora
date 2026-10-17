@@ -74,6 +74,10 @@ class _Store:
     def __init__(self) -> None:
         self.followed: dict[tuple[uuid.UUID, str], tuple[str, datetime]] = {}
         self.clock = _NOW
+        self.identities: dict[str, uuid.UUID] = {}
+
+    async def resolve(self, connection, browse_ids):  # type: ignore[no-untyped-def]
+        return {b: self.identities[b] for b in browse_ids if b in self.identities}
 
     async def followed_at(self, connection, user_id, browse_id):  # type: ignore[no-untyped-def]
         row = self.followed.get((user_id, browse_id))
@@ -109,7 +113,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     fake = _Store()
     monkeypatch.setattr(module, "followed_at_of_external_artist", fake.followed_at)
     monkeypatch.setattr(module, "put_external_follow", fake.put)
-    monkeypatch.setattr(module, "delete_external_follow", fake.delete)
+    monkeypatch.setattr(module, "unfollow_external_identity", fake.delete)
+    monkeypatch.setattr(module, "resolve_catalog_artists", fake.resolve)
     monkeypatch.setattr(module, "list_followed_external_artists", fake.list)
     return fake
 
@@ -272,3 +277,20 @@ async def test_listado_con_cursor_ilegible_es_422(store: _Store, provider: _Prov
     async with _client(provider) as client:
         response = await client.get(_PATH, params={"cursor": "no-es-un-cursor!!"})
     assert response.status_code == 422
+
+
+async def test_listado_trae_catalog_artist_id_solo_de_los_canales_con_identidad(
+    store: _Store, provider: _Provider
+) -> None:
+    other = "UC" + "b" * 22
+    artist_id = uuid.uuid4()
+    store.followed[(_USER_ID, _BROWSE_ID)] = ("A", _NOW)
+    store.followed[(_USER_ID, other)] = ("B", datetime(2026, 10, 15, tzinfo=UTC))
+    store.identities[_BROWSE_ID] = artist_id
+    async with _client(provider) as client:
+        response = await client.get(_PATH)
+    ids = {
+        item["artist"]["browse_id"]: item["artist"]["catalog_artist_id"]
+        for item in response.json()["items"]
+    }
+    assert ids == {_BROWSE_ID: str(artist_id), other: None}

@@ -57,6 +57,10 @@ from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
+from melora.interfaces.http.follow_identity import (
+    count_external_follow_identities,
+    unfollow_catalog_identity,
+)
 from melora.interfaces.http.listen_visibility import is_track_addable_by_user
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
@@ -76,12 +80,10 @@ from melora.library.followed_artist_store import (
     MAX_FOLLOWED_ARTISTS_LIMIT,
     FollowedArtist,
     count_followed_artists,
-    delete_follow,
     followed_at_of_artist,
     list_followed_artists,
     put_follow,
 )
-from melora.library.followed_external_artist_store import count_followed_external_artists
 from melora.library.like_store import (
     DEFAULT_LIKED_LIMIT,
     MAX_LIKED_LIMIT,
@@ -306,7 +308,7 @@ def build_library_router(
                     "playlists": await count_live_playlists(connection, session.user_id),
                     "saved_albums": await count_saved_albums(connection, session.user_id),
                     "followed_artists": await count_followed_artists(connection, session.user_id),
-                    "followed_external_artists": await count_followed_external_artists(
+                    "followed_external_artists": await count_external_follow_identities(
                         connection, session.user_id
                     ),
                     "saved_external_albums": await count_saved_external_albums(
@@ -600,7 +602,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                await delete_follow(connection, session.user_id, artist_id)
+                await unfollow_catalog_identity(connection, session.user_id, artist_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

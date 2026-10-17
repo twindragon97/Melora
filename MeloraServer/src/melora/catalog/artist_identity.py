@@ -186,3 +186,45 @@ async def _insert_artist(
         },
     )
     return artist_id
+
+
+# D-205 (ADR-0025 §5): un canal externo ES el artista A si su id de YTM está
+# mapeado a A, o si su búsqueda en MusicBrainz resuelta da un MBID mapeado a A.
+# `external_id` de un MBID se guarda como el texto canónico del uuid.
+_RESOLVE_CHANNELS_SQL = text(
+    "SELECT ids.browse_id, COALESCE(yt.artist_id, mb.artist_id) AS artist_id "
+    "FROM unnest(CAST(:browse_ids AS text[])) AS ids(browse_id) "
+    "LEFT JOIN artist_provider_ref yt "
+    "  ON yt.provider = 'youtube_music' AND yt.external_id = ids.browse_id "
+    "LEFT JOIN musicbrainz_lookup lookup "
+    "  ON lookup.channel_id = ids.browse_id AND lookup.status = 'resolved' "
+    "     AND lookup.mbid IS NOT NULL "
+    "LEFT JOIN artist_provider_ref mb "
+    "  ON mb.provider = 'musicbrainz' AND mb.external_id = CAST(lookup.mbid AS text) "
+    "WHERE COALESCE(yt.artist_id, mb.artist_id) IS NOT NULL"
+)
+_CHANNELS_OF_ARTIST_SQL = text(
+    "SELECT external_id AS browse_id FROM artist_provider_ref "
+    "WHERE artist_id = :artist_id AND provider = 'youtube_music' "
+    "UNION "
+    "SELECT lookup.channel_id FROM artist_provider_ref mb "
+    "JOIN musicbrainz_lookup lookup "
+    "  ON CAST(lookup.mbid AS text) = mb.external_id AND lookup.status = 'resolved' "
+    "WHERE mb.artist_id = :artist_id AND mb.provider = 'musicbrainz'"
+)
+
+
+async def resolve_catalog_artists(
+    connection: AsyncConnection, browse_ids: list[str]
+) -> dict[str, uuid.UUID]:
+    """`{browse_id: artist_id}` de los canales con identidad confirmada; el resto no aparece."""
+    if not browse_ids:
+        return {}
+    result = await connection.execute(_RESOLVE_CHANNELS_SQL, {"browse_ids": list(browse_ids)})
+    return {row.browse_id: row.artist_id for row in result}
+
+
+async def channels_of_artist(connection: AsyncConnection, artist_id: uuid.UUID) -> list[str]:
+    """Canales de YTM que son este artista (la dirección inversa de `resolve_catalog_artists`)."""
+    result = await connection.execute(_CHANNELS_OF_ARTIST_SQL, {"artist_id": artist_id})
+    return [row.browse_id for row in result]

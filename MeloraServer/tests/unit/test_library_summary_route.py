@@ -53,7 +53,7 @@ def asked_for(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
     monkeypatch.setattr(module, "count_live_playlists", _counter(3, asked))
     monkeypatch.setattr(module, "count_saved_albums", _counter(5, asked))
     monkeypatch.setattr(module, "count_followed_artists", _counter(2, asked))
-    monkeypatch.setattr(module, "count_followed_external_artists", _counter(4, asked))
+    monkeypatch.setattr(module, "count_external_follow_identities", _counter(4, asked))
     monkeypatch.setattr(module, "count_saved_external_albums", _counter(6, asked))
     return asked
 
