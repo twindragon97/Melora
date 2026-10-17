@@ -519,12 +519,6 @@ abstract final class AppStrings {
   /// el parpadeo, pero sin decirlo lo presenta como confirmado.
   static const String catalogRefreshing = 'Checking...';
 
-  /// M6 §6.3: los dos botones de dato privado del hero, deshabilitados sobre
-  /// una entidad real hasta M10 -- escriben en la biblioteca simulada, y
-  /// sobre un id real eso sería un id de verdad en un almacén de mentira.
-  static const String catalogFollowDisabledHint =
-      'Coming soon: follow artists from the real catalogue';
-
   /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
   /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este
   /// servidor no sirve la acción todavía" (se enseña apagada).

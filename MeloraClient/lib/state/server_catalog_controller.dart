@@ -238,6 +238,8 @@ class ServerCatalogState {
     required this.artistDetailStatus,
     this.artistDetailArtist,
     this.artistDetailAlbums,
+    this.artistDetailCanFollow = false,
+    this.artistDetailIsFollowed = false,
     required this.artistDetailError,
     required this.albumDetailStatus,
     this.albumDetailAlbum,
@@ -257,6 +259,8 @@ class ServerCatalogState {
       artistDetailStatus = CatalogDetailStatus.idle,
       artistDetailArtist = null,
       artistDetailAlbums = null,
+      artistDetailCanFollow = false,
+      artistDetailIsFollowed = false,
       artistDetailError = null,
       albumDetailStatus = CatalogDetailStatus.idle,
       albumDetailAlbum = null,
@@ -284,6 +288,11 @@ class ServerCatalogState {
   final CatalogDetailStatus artistDetailStatus;
   final Artist? artistDetailArtist;
   final List<Album>? artistDetailAlbums;
+
+  /// El servidor anunció `follow_artist` (M10 C9) y lo que decía
+  /// `user_state.is_followed`. La verdad en pantalla es `override ?? isFollowed`.
+  final bool artistDetailCanFollow;
+  final bool artistDetailIsFollowed;
   final CatalogErrorCode? artistDetailError;
 
   final CatalogDetailStatus albumDetailStatus;
@@ -308,6 +317,8 @@ class ServerCatalogState {
     CatalogDetailStatus? artistDetailStatus,
     Artist? artistDetailArtist,
     List<Album>? artistDetailAlbums,
+    bool? artistDetailCanFollow,
+    bool? artistDetailIsFollowed,
     CatalogErrorCode? artistDetailError,
     bool clearArtistDetailError = false,
     CatalogDetailStatus? albumDetailStatus,
@@ -332,6 +343,10 @@ class ServerCatalogState {
       artistDetailStatus: artistDetailStatus ?? this.artistDetailStatus,
       artistDetailArtist: artistDetailArtist ?? this.artistDetailArtist,
       artistDetailAlbums: artistDetailAlbums ?? this.artistDetailAlbums,
+      artistDetailCanFollow:
+          artistDetailCanFollow ?? this.artistDetailCanFollow,
+      artistDetailIsFollowed:
+          artistDetailIsFollowed ?? this.artistDetailIsFollowed,
       artistDetailError: clearArtistDetailError
           ? null
           : (artistDetailError ?? this.artistDetailError),
@@ -361,6 +376,8 @@ class ServerCatalogState {
         other.artistDetailStatus == artistDetailStatus &&
         other.artistDetailArtist == artistDetailArtist &&
         _nullableListEquals(other.artistDetailAlbums, artistDetailAlbums) &&
+        other.artistDetailCanFollow == artistDetailCanFollow &&
+        other.artistDetailIsFollowed == artistDetailIsFollowed &&
         other.artistDetailError == artistDetailError &&
         other.albumDetailStatus == albumDetailStatus &&
         other.albumDetailAlbum == albumDetailAlbum &&
@@ -381,6 +398,8 @@ class ServerCatalogState {
     artistDetailStatus,
     artistDetailArtist,
     artistDetailAlbums == null ? null : Object.hashAll(artistDetailAlbums!),
+    artistDetailCanFollow,
+    artistDetailIsFollowed,
     artistDetailError,
     albumDetailStatus,
     albumDetailAlbum,
@@ -750,6 +769,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
         state = state.copyWith(
           artistDetailStatus: CatalogDetailStatus.loaded,
           artistDetailArtist: _artistFromDetail(response),
+          artistDetailCanFollow: response.canFollowArtist,
+          artistDetailIsFollowed: response.isFollowed,
           artistDetailAlbums: response.albums
               .map(
                 (AlbumSummaryResponse album) => _albumFromSummary(

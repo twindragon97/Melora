@@ -187,6 +187,56 @@ void main() {
     });
   });
 
+  group(
+    'ArtistDetailResponse.fromJson: follow_artist / user_state (M10 C9)',
+    () {
+      Map<String, dynamic> artistJson() => <String, dynamic>{
+        'id': 'artist-1',
+        'name': 'Test Artist',
+        'albums': <dynamic>[],
+      };
+
+      test(
+        'sin los campos aditivos -> no se puede seguir y no está seguido',
+        () {
+          final ArtistDetailResponse response = ArtistDetailResponse.fromJson(
+            artistJson(),
+          );
+          expect(response.canFollowArtist, isFalse);
+          expect(response.isFollowed, isFalse);
+        },
+      );
+
+      test(
+        'con `follow_artist` e `is_followed: true` -> los dos verdaderos',
+        () {
+          final Map<String, dynamic> json = artistJson()
+            ..['available_actions'] = <String>['follow_artist']
+            ..['user_state'] = <String, dynamic>{
+              'is_followed': true,
+              'followed_at': '2026-10-17T10:00:00Z',
+            };
+          final ArtistDetailResponse response = ArtistDetailResponse.fromJson(
+            json,
+          );
+          expect(response.canFollowArtist, isTrue);
+          expect(response.isFollowed, isTrue);
+        },
+      );
+
+      test('acción desconocida o formas raras -> se ignoran sin lanzar', () {
+        final Map<String, dynamic> json = artistJson()
+          ..['available_actions'] = <String>['save_album']
+          ..['user_state'] = 'no soy un objeto';
+        final ArtistDetailResponse response = ArtistDetailResponse.fromJson(
+          json,
+        );
+        expect(response.canFollowArtist, isFalse);
+        expect(response.isFollowed, isFalse);
+      });
+    },
+  );
+
   group('fallo claro en campos requeridos', () {
     test('falta un campo requerido en la raíz -> lanza', () {
       final Map<String, dynamic> json = _fullAlbumDetailJson()..remove('id');

@@ -9,6 +9,8 @@
 /// grid de Albums.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +21,7 @@ import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/artist_sections.dart';
@@ -71,19 +74,38 @@ class _CatalogArtistScreenState extends ConsumerState<CatalogArtistScreen> {
       CatalogDetailStatus.loaded => _Loaded(
         artist: state.artistDetailArtist!,
         albums: state.artistDetailAlbums ?? const <Album>[],
+        canFollow: state.artistDetailCanFollow,
+        rowSaysFollowed: state.artistDetailIsFollowed,
       ),
     };
   }
 }
 
-class _Loaded extends StatelessWidget {
-  const _Loaded({required this.artist, required this.albums});
+class _Loaded extends ConsumerWidget {
+  const _Loaded({
+    required this.artist,
+    required this.albums,
+    required this.canFollow,
+    required this.rowSaysFollowed,
+  });
 
   final Artist artist;
   final List<Album> albums;
 
+  /// El servidor anunció `follow_artist` (M10 §2.2.5): sin él no hay botón.
+  final bool canFollow;
+
+  /// `user_state.is_followed` de la página; un override del controlador manda.
+  final bool rowSaysFollowed;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isFollowed = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) =>
+            saves.followedArtistOverrides[artist.id] ?? rowSaysFollowed,
+      ),
+    );
     // Ningún endpoint de M6 da la lista de pistas de un artista (§4.1): la
     // sección de canciones sale vacía y `DetailScaffold` no dibuja nada en
     // su lugar (mismo comportamiento que el mock cuando `topTrackIds` está
@@ -116,12 +138,28 @@ class _Loaded extends StatelessWidget {
       rowSubtitle: (Track track) => track.albumName ?? track.artistName,
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[
-        const HeroSquareButton(
-          icon: Icons.person_add_alt_1_outlined,
-          tooltip: AppStrings.artistFollow,
-          onPressed: null,
-          disabledReason: AppStrings.catalogFollowDisabledHint,
-        ),
+        if (canFollow)
+          HeroSquareButton(
+            icon: isFollowed
+                ? Icons.how_to_reg_rounded
+                : Icons.person_add_alt_1_outlined,
+            // Dice el estado, no la acción (como el artista simulado).
+            tooltip: isFollowed
+                ? AppStrings.artistFollowingState
+                : AppStrings.artistFollow,
+            active: isFollowed,
+            // El controlador revierte y avisa si la escritura falla.
+            onPressed: () {
+              final LibrarySavesController saves = ref.read(
+                librarySavesControllerProvider.notifier,
+              );
+              unawaited(
+                isFollowed
+                    ? saves.unfollowArtist(artist.id)
+                    : saves.followArtist(artist.id),
+              );
+            },
+          ),
       ],
       extraSections: <Widget>[
         DiscographySection(

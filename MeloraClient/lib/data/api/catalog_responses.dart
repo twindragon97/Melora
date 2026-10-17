@@ -145,6 +145,8 @@ class ArtistDetailResponse {
     required this.name,
     this.disambiguation,
     required this.albums,
+    this.canFollowArtist = false,
+    this.isFollowed = false,
   });
 
   factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -153,6 +155,12 @@ class ArtistDetailResponse {
       'albums',
       'ArtistDetailResponse',
     );
+    // M10 §2.2.5: aditivos y opcionales, como en `AlbumDetailResponse`.
+    final Object? rawActions = json['available_actions'];
+    final Object? rawUserState = json['user_state'];
+    final Object? rawIsFollowed = rawUserState is Map<String, dynamic>
+        ? rawUserState['is_followed']
+        : null;
     return ArtistDetailResponse(
       id: _requireString(json, 'id', 'ArtistDetailResponse'),
       name: _requireString(json, 'name', 'ArtistDetailResponse'),
@@ -164,6 +172,9 @@ class ArtistDetailResponse {
             ),
           )
           .toList(growable: false),
+      canFollowArtist:
+          rawActions is List<dynamic> && rawActions.contains('follow_artist'),
+      isFollowed: rawIsFollowed is bool && rawIsFollowed,
     );
   }
 
@@ -171,6 +182,12 @@ class ArtistDetailResponse {
   final String name;
   final String? disambiguation;
   final List<AlbumSummaryResponse> albums;
+
+  /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
+  final bool canFollowArtist;
+
+  /// `user_state.is_followed` al servir la página.
+  final bool isFollowed;
 }
 
 class TrackArtistResponse {
