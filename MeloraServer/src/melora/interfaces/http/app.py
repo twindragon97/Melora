@@ -101,6 +101,7 @@ from melora.matching.target_source import MatchTargetSource
 from functools import cache
 
 from melora.interfaces.http.external_search import ExternalSearchService
+from melora.interfaces.http.routes.external_library import build_external_library_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
@@ -478,11 +479,16 @@ def create_app(
         )
     )
     # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.
+    library_write_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=load_library_write_rate_limit_per_minute()
+    )
     app.include_router(
-        build_library_router(
-            app_engine,
-            RefreshSessionRateLimiter(limit_per_minute=load_library_write_rate_limit_per_minute()),
-            permission_store,
+        build_library_router(app_engine, library_write_rate_limiter, permission_store)
+    )
+    # M10 S16. Mismo limitador de escritura que la biblioteca y mismo cupo del proveedor.
+    app.include_router(
+        build_external_library_router(
+            app_engine, library_write_rate_limiter, external_search_service
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.

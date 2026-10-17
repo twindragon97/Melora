@@ -81,6 +81,7 @@ from melora.library.followed_artist_store import (
     list_followed_artists,
     put_follow,
 )
+from melora.library.followed_external_artist_store import count_followed_external_artists
 from melora.library.like_store import (
     DEFAULT_LIKED_LIMIT,
     MAX_LIKED_LIMIT,
@@ -304,6 +305,9 @@ def build_library_router(
                     "playlists": await count_live_playlists(connection, session.user_id),
                     "saved_albums": await count_saved_albums(connection, session.user_id),
                     "followed_artists": await count_followed_artists(connection, session.user_id),
+                    "followed_external_artists": await count_followed_external_artists(
+                        connection, session.user_id
+                    ),
                 }
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)

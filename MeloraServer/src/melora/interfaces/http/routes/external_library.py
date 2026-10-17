@@ -1,0 +1,252 @@
+"""Artistas externos seguidos (M10 S16, `m10-external-library.md` §7.3 y §7.6).
+
+```
+PUT    /api/v1/me/library/external-artists?browse_id=<id>   -> 200 {"followed_at": "..."}
+DELETE /api/v1/me/library/external-artists?browse_id=<id>   -> 204
+GET    /api/v1/me/library/external-artists?limit=&cursor=
+```
+
+Mismas reglas que `routes/library.py`: lectura con sesión, escritura con
+`library.manage.own`, `user_id` del token, `browse_id` en la **query** (la línea
+de acceso la tapa), sin cuerpo (el `RequestBodyLimitMiddleware` ya cubre el
+prefijo `LIBRARY_PATH`) y el limitador de escritura de la biblioteca, que la
+aplicación pasa como **la misma instancia**.
+
+`PUT` nuevo: el nombre sale del proveedor (`fetch_artist`, mismo cupo que la
+página externa), nunca del cliente, y la llamada va **fuera de transacción**.
+Un `browse_id` ya seguido responde con su fecha original sin proveedor ni cupo.
+Limitado es 429 `external.rate_limited`; inexistente, caído o roto es 503
+`provider_unavailable` y no se escribe nada. El `browse_id` no va a ningún
+registro propio.
+
+Las filas llevan `catalog_artist_id: null` hasta la identidad de artista (S25):
+la forma de §7.3 exige la clave.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_permission, requires_session_only
+from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.library.followed_external_artist_store import (
+    DEFAULT_FOLLOWED_EXTERNAL_ARTISTS_LIMIT,
+    MAX_FOLLOWED_EXTERNAL_ARTISTS_LIMIT,
+    FollowedExternalArtist,
+    delete_external_follow,
+    followed_at_of_external_artist,
+    list_followed_external_artists,
+    put_external_follow,
+)
+from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.pagination import InvalidCursorError, encode_cursor
+from melora.platform.timestamps import format_contract_timestamp
+from melora.providers.youtube_music import is_artist_browse_id
+
+logger = logging.getLogger(__name__)
+
+EXTERNAL_ARTISTS_PATH = "/api/v1/me/library/external-artists"
+#: Misma cota que `CHECK (char_length(name) BETWEEN 1 AND 500)` de `0029`.
+MAX_EXTERNAL_ARTIST_NAME_LENGTH = 500
+#: `fetch_artist` no devuelve el tiempo de espera del cupo del proveedor.
+PROVIDER_RETRY_AFTER_S = 60
+
+BrowseIdQuery = Annotated[str, Query(alias="browse_id")]
+
+
+def followed_external_artists_body(
+    page: list[FollowedExternalArtist], next_cursor: str | None
+) -> dict[str, object]:
+    return {
+        "items": [
+            {
+                "followed_at": format_contract_timestamp(followed.followed_at),
+                "artist": {
+                    "provider": followed.provider,
+                    "browse_id": followed.browse_id,
+                    "name": followed.name,
+                    # Lo rellena la identidad de artista (S25).
+                    "catalog_artist_id": None,
+                },
+            }
+            for followed in page
+        ],
+        "next_cursor": next_cursor,
+    }
+
+
+def _invalid_response(request_id: str | None, detail: str) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Solicitud no válida",
+        code="validation_error",
+        detail=detail,
+        request_id=request_id,
+    )
+
+
+def _invalid_browse_id_response(request_id: str | None) -> JSONResponse:
+    return _invalid_response(request_id, "El identificador del artista no tiene un formato válido.")
+
+
+def _provider_unavailable_response(request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=503,
+        title="Proveedor no disponible",
+        code="provider_unavailable",
+        detail="No se pudo leer el artista en el proveedor.",
+        request_id=request_id,
+    )
+
+
+def _throttled_response(
+    request_id: str | None, code: str, detail: str, retry_after_s: int
+) -> JSONResponse:
+    response = problem_response(
+        status_code=429,
+        title="Demasiadas peticiones",
+        code=code,
+        detail=detail,
+        request_id=request_id,
+        retry_after_s=retry_after_s,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+    return response
+
+
+def build_external_library_router(
+    engine: AsyncEngine,
+    write_rate_limiter: RefreshSessionRateLimiter,
+    external_search: ExternalSearchService,
+) -> APIRouter:
+    """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda."""
+    router = APIRouter()
+
+    @router.get(EXTERNAL_ARTISTS_PATH, include_in_schema=False, **requires_session_only())
+    async def get_followed_external_artists(
+        request: Request,
+        limit: Annotated[
+            int, Query(ge=1, le=MAX_FOLLOWED_EXTERNAL_ARTISTS_LIMIT)
+        ] = DEFAULT_FOLLOWED_EXTERNAL_ARTISTS_LIMIT,
+        cursor: str | None = None,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            async with engine.connect() as connection:
+                fetched = await list_followed_external_artists(
+                    connection, session.user_id, cursor=cursor, limit=limit + 1
+                )
+        except InvalidCursorError:
+            return _invalid_response(request_id, "El cursor de paginación no es válido.")
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        page = fetched[:limit]
+        next_cursor = (
+            encode_cursor(page[-1].followed_at, page[-1].id) if len(fetched) > limit else None
+        )
+        return JSONResponse(
+            status_code=200, content=followed_external_artists_body(page, next_cursor)
+        )
+
+    @router.put(
+        EXTERNAL_ARTISTS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def put_external_artist_follow(
+        request: Request,
+        browse_id: BrowseIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        # Antes de cualquier consulta o llamada al proveedor (§7.6).
+        if not is_artist_browse_id(browse_id):
+            return _invalid_browse_id_response(request_id)
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _throttled_response(
+                request_id,
+                "rate_limited",
+                "Demasiados cambios en tu biblioteca. Inténtalo de nuevo en un momento.",
+                retry_after_s,
+            )
+        try:
+            async with engine.connect() as connection:
+                followed_at = await followed_at_of_external_artist(
+                    connection, session.user_id, browse_id
+                )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if followed_at is None:
+            fetched = await external_search.fetch_artist(
+                user_id=session.user_id, browse_id=browse_id
+            )
+            if fetched.status is ExternalStatus.RATE_LIMITED:
+                return _throttled_response(
+                    request_id,
+                    "external.rate_limited",
+                    "El proveedor está limitado. Inténtalo de nuevo en un momento.",
+                    PROVIDER_RETRY_AFTER_S,
+                )
+            name = fetched.artist.name.strip() if fetched.artist is not None else ""
+            # Un nombre vacío o fuera de la cota del `CHECK` es una respuesta rota.
+            if not 1 <= len(name) <= MAX_EXTERNAL_ARTIST_NAME_LENGTH:
+                return _provider_unavailable_response(request_id)
+            try:
+                async with engine.begin() as connection:
+                    followed_at = await put_external_follow(
+                        connection, session.user_id, browse_id, name
+                    )
+            except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+                logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+                return database_unavailable_response(request_id)
+        return JSONResponse(
+            status_code=200, content={"followed_at": format_contract_timestamp(followed_at)}
+        )
+
+    @router.delete(
+        EXTERNAL_ARTISTS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def delete_external_artist_follow(
+        request: Request,
+        browse_id: BrowseIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        if not is_artist_browse_id(browse_id):
+            return _invalid_browse_id_response(request_id)
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _throttled_response(
+                request_id,
+                "rate_limited",
+                "Demasiados cambios en tu biblioteca. Inténtalo de nuevo en un momento.",
+                retry_after_s,
+            )
+        try:
+            async with engine.begin() as connection:
+                await delete_external_follow(connection, session.user_id, browse_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return Response(status_code=204)
+
+    return router
