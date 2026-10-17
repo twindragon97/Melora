@@ -324,6 +324,9 @@ class YouTubeMusicCatalogProvider:
             # Datos de otro vídeo: sin título ni autor, para que el alta los
             # rechace como incompletos en vez de darlos de alta bajo el id pedido.
             is_other_video = answered_id is not None and answered_id != video_id
+            channel_id = _text(details.get("channelId"))
+            if is_other_video or channel_id is None or not is_artist_browse_id(channel_id):
+                channel_id = None
             return SongDetails(
                 video_id=video_id,
                 title=None if is_other_video else _text(details.get("title")),
@@ -331,6 +334,7 @@ class YouTubeMusicCatalogProvider:
                 duration_s=_duration_s({"duration_seconds": details.get("lengthSeconds")}),
                 video_type=_text(details.get("musicVideoType")),
                 playability_status=playability_status,
+                channel_id=channel_id,
             )
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:

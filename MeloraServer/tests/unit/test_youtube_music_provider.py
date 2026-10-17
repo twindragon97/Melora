@@ -1162,6 +1162,70 @@ async def test_get_song_details_lengthseconds_texto_a_entero(
     assert result.duration_s == expected
 
 
+_ARTIST_CHANNEL = "UC" + "a" * 22
+
+
+async def test_get_song_details_atv_traduce_channel_id() -> None:
+    client = _FakeClient(song_result=_song_payload(channelId=_ARTIST_CHANNEL))
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.channel_id == _ARTIST_CHANNEL
+    assert result.video_type == "MUSIC_VIDEO_TYPE_ATV"
+
+
+async def test_get_song_details_sin_channel_id_es_none() -> None:
+    client = _FakeClient(song_result=_song_payload())
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.channel_id is None
+
+
+@pytest.mark.parametrize(
+    "channel_id",
+    [
+        pytest.param("", id="vacio"),
+        pytest.param(42, id="no-texto"),
+        pytest.param("UC" + "a" * 21, id="corto"),
+        pytest.param("UC" + "a" * 23, id="largo"),
+        pytest.param("XX" + "a" * 22, id="prefijo"),
+        pytest.param("UC" + "a" * 21 + "/", id="caracter-invalido"),
+    ],
+)
+async def test_get_song_details_channel_id_mal_formado_es_none(channel_id: Any) -> None:
+    client = _FakeClient(song_result=_song_payload(channelId=channel_id))
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.channel_id is None
+
+
+async def test_get_song_details_omv_traduce_sin_filtrar_y_expone_el_tipo() -> None:
+    # En OMV el canal es otro (ADR-0025): el adaptador no juzga, expone
+    # `video_type` para que quien lo use aplique el filtro ATV.
+    client = _FakeClient(
+        song_result=_song_payload(
+            channelId=_ARTIST_CHANNEL, musicVideoType="MUSIC_VIDEO_TYPE_OMV"
+        )
+    )
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.video_type == "MUSIC_VIDEO_TYPE_OMV"
+    assert result.channel_id == _ARTIST_CHANNEL
+
+
+async def test_get_song_details_con_video_id_distinto_deja_channel_id_en_none() -> None:
+    client = _FakeClient(
+        song_result=_song_payload(videoId="bbbbbbbbbbb", channelId=_ARTIST_CHANNEL)
+    )
+
+    result = await YouTubeMusicCatalogProvider(client).get_song_details(_VIDEO)
+
+    assert result.channel_id is None
+
+
 async def test_get_song_details_campos_ausentes_son_none() -> None:
     client = _FakeClient(song_result={"videoDetails": {}})
 

@@ -174,7 +174,10 @@ class SongDetails:
     Es una traducción sin juicio: aquí no se decide si el vídeo se puede dar de
     alta (D-153), solo se dice qué es. Todo campo que el proveedor no da, o da
     con una forma que no se entiende, es `None`. `author` es una sola cadena,
-    como la entrega el proveedor, no una lista de artistas.
+    como la entrega el proveedor, no una lista de artistas. `channel_id` es el
+    `videoDetails.channelId` solo si tiene forma de id de artista; que sea el
+    artista seguido depende de `video_type` (solo ATV, ADR-0025) y lo juzga quien
+    lo usa, no esta traduccion.
     """
 
     video_id: str
@@ -183,6 +186,7 @@ class SongDetails:
     duration_s: int | None = None
     video_type: str | None = None
     playability_status: str | None = None
+    channel_id: str | None = None
 
 
 class MusicCatalogProvider(Protocol):
