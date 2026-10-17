@@ -171,6 +171,18 @@ void main() {
 
   Finder likeHeart() => find.bySemanticsLabel(AppStrings.actionLike);
 
+  // El corazón de la fila del mini-reproductor: el padre directo del botón de
+  // play. La Home también pinta corazones, así que no basta con el icono.
+  Finder miniHeart() => find.descendant(
+    of: find
+        .ancestor(
+          of: find.bySemanticsLabel(AppStrings.actionPlay).first,
+          matching: find.byType(Row),
+        )
+        .first,
+    matching: find.byIcon(Icons.favorite_border),
+  );
+
   group('mini-reproductor', () {
     testWidgets('el corazón con una pista real llama al repositorio y avisa', (
       WidgetTester tester,
@@ -181,6 +193,7 @@ void main() {
       await tester.pump();
       server.calls.clear();
 
+      expect(miniHeart(), findsOneWidget);
       await tester.tap(likeHeart().last);
       await tester.pump();
       await tester.pump();
@@ -190,7 +203,7 @@ void main() {
       expect(find.bySemanticsLabel(AppStrings.actionUnlike), findsWidgets);
     });
 
-    testWidgets('sin library.manage.own el corazón no escribe ni avisa', (
+    testWidgets('sin library.manage.own el mini no pinta corazón', (
       WidgetTester tester,
     ) async {
       container = _container(server, canManageLibrary: false);
@@ -199,17 +212,9 @@ void main() {
       play(_realTrack);
       await tester.pump();
       await tester.pump();
-      server.calls.clear();
 
-      await tester.tap(likeHeart().last);
-      await tester.pump();
-      await tester.pump();
-
-      expect(
-        server.calls.where((String c) => c.startsWith('likeTrack:')),
-        isEmpty,
-      );
-      expect(toastMessage(), isNull);
+      expect(find.bySemanticsLabel(AppStrings.actionPlay), findsWidgets);
+      expect(miniHeart(), findsNothing);
     });
 
     testWidgets('al cambiar de pista pide contains una sola vez por pista', (
@@ -234,27 +239,19 @@ void main() {
       expect(find.bySemanticsLabel(AppStrings.actionUnlike), findsWidgets);
     });
 
-    testWidgets('una pista externa no tiene corazón activo', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('una pista externa: el mini no pinta corazón y no pide '
+        'contains', (WidgetTester tester) async {
       await _pumpHome(tester, container);
       play(_externalTrack);
       await tester.pump();
       await tester.pump();
 
+      expect(find.bySemanticsLabel(AppStrings.actionPlay), findsWidgets);
+      expect(miniHeart(), findsNothing);
       expect(
         server.calls.where((String c) => c.startsWith('likedContains:')),
         isEmpty,
       );
-      await tester.tap(likeHeart().last);
-      await tester.pump();
-      await tester.pump();
-
-      expect(
-        server.calls.where((String c) => c.startsWith('likeTrack:')),
-        isEmpty,
-      );
-      expect(toastMessage(), isNull);
     });
   });
 
@@ -274,7 +271,7 @@ void main() {
       expect(toastMessage(), AppStrings.favAdded);
     });
 
-    testWidgets('sin library.manage.own el corazón no escribe ni avisa', (
+    testWidgets('sin library.manage.own el reproductor no pinta corazón', (
       WidgetTester tester,
     ) async {
       container = _container(server, canManageLibrary: false);
@@ -283,15 +280,8 @@ void main() {
       await _pumpPlayer(tester, container);
       await tester.pump();
 
-      await tester.tap(find.byIcon(Icons.favorite_border_rounded));
-      await tester.pump();
-      await tester.pump();
-
-      expect(
-        server.calls.where((String c) => c.startsWith('likeTrack:')),
-        isEmpty,
-      );
-      expect(toastMessage(), isNull);
+      expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
     });
 
     testWidgets('la pista que ya estaba likeada se pinta rellena', (
@@ -306,25 +296,17 @@ void main() {
       expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
     });
 
-    testWidgets('una pista externa no tiene corazón activo', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('una pista externa: el reproductor no pinta corazón y no '
+        'pide contains', (WidgetTester tester) async {
       play(_externalTrack);
       await _pumpPlayer(tester, container);
       await tester.pump();
 
-      await tester.tap(find.byIcon(Icons.favorite_border_rounded));
-      await tester.pump();
-      await tester.pump();
-
+      expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
       expect(
-        server.calls.where(
-          (String c) =>
-              c.startsWith('likeTrack:') || c.startsWith('likedContains:'),
-        ),
+        server.calls.where((String c) => c.startsWith('likedContains:')),
         isEmpty,
       );
-      expect(toastMessage(), isNull);
     });
   });
 }

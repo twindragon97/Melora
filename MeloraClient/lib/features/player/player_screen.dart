@@ -99,7 +99,7 @@ class PlayerScreen extends ConsumerWidget {
         );
 
     // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
-    // se queda como indicador, sin acción.
+    // no se pinta.
     final bool canManageLibrary = ref.watch(
       sessionControllerProvider.select(
         (SessionState session) =>
@@ -216,34 +216,38 @@ class PlayerScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 14),
-                          _CircleButton(
-                            size: 48,
-                            icon: isLiked
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            iconColor: isLiked
-                                ? AppColors.pink
-                                : AppColors.textSecondary,
-                            isInert: track.isExternal || !canManageLibrary,
-                            onTap: () {
-                              final LibrarySavesController saves = ref.read(
-                                librarySavesControllerProvider.notifier,
-                              );
-                              unawaited(
-                                isLiked
-                                    ? saves.unlike(track.id)
-                                    : saves.like(track.id),
-                              );
-                              ref
-                                  .read(toastControllerProvider.notifier)
-                                  .show(
-                                    isLiked
-                                        ? AppStrings.favRemoved
-                                        : AppStrings.favAdded,
-                                  );
-                            },
-                          ),
+                          // Pista externa (sin id de catálogo, D-188) o sin
+                          // permiso: no hay corazón, y el título ocupa el
+                          // ancho.
+                          if (!track.isExternal && canManageLibrary) ...<Widget>[
+                            const SizedBox(width: 14),
+                            _CircleButton(
+                              size: 48,
+                              icon: isLiked
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              iconColor: isLiked
+                                  ? AppColors.pink
+                                  : AppColors.textSecondary,
+                              onTap: () {
+                                final LibrarySavesController saves = ref.read(
+                                  librarySavesControllerProvider.notifier,
+                                );
+                                unawaited(
+                                  isLiked
+                                      ? saves.unlike(track.id)
+                                      : saves.like(track.id),
+                                );
+                                ref
+                                    .read(toastControllerProvider.notifier)
+                                    .show(
+                                      isLiked
+                                          ? AppStrings.favRemoved
+                                          : AppStrings.favAdded,
+                                    );
+                              },
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 22),
@@ -293,7 +297,6 @@ class _CircleButton extends StatelessWidget {
   const _CircleButton({
     required this.icon,
     this.onTap,
-    this.isInert = false,
     this.size = 44,
     this.iconColor = AppColors.textPrimary,
   });
@@ -302,23 +305,19 @@ class _CircleButton extends StatelessWidget {
 
   /// Por defecto cierra el reproductor.
   final VoidCallback? onTap;
-
-  /// Sin acción ninguna, ni siquiera la de cerrar.
-  final bool isInert;
   final double size;
   final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: isInert
-          ? null
-          : onTap ??
-                () {
-                  if (context.canPop()) {
-                    context.pop();
-                  }
-                },
+      onTap:
+          onTap ??
+          () {
+            if (context.canPop()) {
+              context.pop();
+            }
+          },
       child: Container(
         width: size,
         height: size,

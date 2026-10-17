@@ -186,4 +186,65 @@ void main() {
 
     expect(savesState().followedArtistOverrides['ar-1'], isTrue);
   });
+
+  group('orden de las lecturas', () {
+    test('una lectura más vieja que llega tarde no gana a la más nueva', () async {
+      await start();
+      await saves().like('x');
+      await pumpEventQueue();
+
+      // Dos lecturas salen sin escrituras entre medias: mismo reloj de
+      // escrituras, distinto orden de salida.
+      final ServerReadTicket older = saves().beginServerRead();
+      final ServerReadTicket newer = saves().beginServerRead();
+
+      saves().adoptServerLiked(<String, bool>{'x': false}, newer);
+      expect(savesState().likedOverrides['x'], isFalse);
+      saves().adoptServerLiked(<String, bool>{'x': true}, older);
+
+      expect(
+        savesState().likedOverrides['x'],
+        isFalse,
+        reason: 'la respuesta vieja no pisa a la nueva',
+      );
+    });
+
+    test('la lectura más nueva sí se adopta aunque llegue la última', () async {
+      await start();
+      await saves().like('x');
+      await pumpEventQueue();
+      final ServerReadTicket older = saves().beginServerRead();
+      final ServerReadTicket newer = saves().beginServerRead();
+
+      saves().adoptServerLiked(<String, bool>{'x': true}, older);
+      saves().adoptServerLiked(<String, bool>{'x': false}, newer);
+
+      expect(savesState().likedOverrides['x'], isFalse);
+    });
+  });
+
+  group('memoria de lo confirmado', () {
+    test('las filas leídas sin override no se anotan', () async {
+      await start();
+      server.likedEntries = <LikedTrackEntry>[
+        for (int i = 0; i < 20; i++) _liked('row-$i'),
+      ];
+
+      await container.read(likedSongsControllerProvider.notifier).reload();
+
+      expect(saves().confirmedEntryCount, 0);
+    });
+
+    test('una clave con override sí se anota, y la vuelta atrás la usa', () async {
+      await start();
+      await saves().like('x');
+      await pumpEventQueue();
+      expect(saves().confirmedEntryCount, 1);
+
+      server.scriptedWriteOutcomes.add(LibrarySavesErrorCode.network);
+      await saves().unlike('x');
+
+      expect(savesState().likedOverrides['x'], isTrue);
+    });
+  });
 }

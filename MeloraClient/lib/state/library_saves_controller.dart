@@ -83,9 +83,11 @@ class LibrarySavesState {
   }
 }
 
-/// Lo que hay que saber de cuándo salió una lectura: el reloj de escrituras y la
-/// sesión. Se toma con `beginServerRead` antes de enviar la petición.
-typedef ServerReadTicket = ({int clock, int generation});
+/// Lo que hay que saber de cuándo salió una lectura: el reloj de escrituras, la
+/// sesión y el orden de salida entre lecturas (`order`: el reloj de escrituras
+/// no distingue dos lecturas con ninguna escritura entre medias). Se toma con
+/// `beginServerRead` antes de enviar la petición.
+typedef ServerReadTicket = ({int clock, int generation, int order});
 
 enum _Relation {
   likedTrack('track'),
@@ -118,6 +120,13 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   /// Último valor que el servidor confirmó para la entidad: a él vuelve un
   /// fallo. Ausente = no se ha confirmado nada y se retira el override.
   final Map<String, bool> _confirmed = <String, bool>{};
+
+  /// Número de salida de la lectura más reciente adoptada por entidad: una
+  /// respuesta anterior que llega tarde no pisa a una posterior. Como
+  /// [_confirmed], sólo guarda entidades con override. [_readOrder] nunca baja,
+  /// ni al cambiar de sesión.
+  final Map<String, int> _lastAdoptedReadOrder = <String, int>{};
+  int _readOrder = 0;
 
   /// Suma de lo que se ha ajustado al contador por escrituras de la entidad
   /// que aún no han salido bien: es lo que hay que deshacer si falla la última.
@@ -176,6 +185,11 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
   LibrarySavesRepository get _repository =>
       ref.read(librarySavesRepositoryProvider);
+
+  /// Cuántas entidades tienen anotado su último valor confirmado: debe seguir
+  /// el número de overrides y escrituras, no el de filas leídas.
+  @visibleForTesting
+  int get confirmedEntryCount => _confirmed.length;
 
   /// Generación de la sesión: quien espera al servidor la captura antes.
   int get sessionGeneration => _generation;
@@ -246,7 +260,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   /// última escritura de esa entidad. Entonces manda el servidor, que puede
   /// haber cambiado desde otro dispositivo.
   ServerReadTicket beginServerRead() =>
-      (clock: _writeClock, generation: _generation);
+      (clock: _writeClock, generation: _generation, order: ++_readOrder);
 
   void adoptServerLiked(Map<String, bool> values, ServerReadTicket ticket) =>
       _adoptServerState(_Relation.likedTrack, values, ticket);
@@ -283,10 +297,19 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
       if (writtenSinceSent || (_pendingWrites[key] ?? 0) > 0) {
         continue;
       }
-      _confirmed[key] = entry.value;
       final Map<String, bool> current = adopted ?? _overridesOf(relation);
-      if (current[entry.key] != entry.value &&
-          (createMissing || current.containsKey(entry.key))) {
+      // Sin override no hay nada que igualar ni a lo que volver tras un fallo:
+      // anotar cada fila leída haría crecer los mapas con el tamaño de la
+      // biblioteca.
+      if (!createMissing && !current.containsKey(entry.key)) {
+        continue;
+      }
+      if ((_lastAdoptedReadOrder[key] ?? 0) > ticket.order) {
+        continue;
+      }
+      _lastAdoptedReadOrder[key] = ticket.order;
+      _confirmed[key] = entry.value;
+      if (current[entry.key] != entry.value) {
         adopted = <String, bool>{...current, entry.key: entry.value};
       }
     }
@@ -472,6 +495,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     _pendingTotal = 0;
     _summaryEpoch++;
     _confirmed.clear();
+    _lastAdoptedReadOrder.clear();
     _outstandingDelta.clear();
   }
 

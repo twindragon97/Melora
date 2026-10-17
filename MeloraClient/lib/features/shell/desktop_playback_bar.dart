@@ -457,34 +457,33 @@ class DesktopLikeButton extends ConsumerWidget {
           ),
         );
     // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
-    // se queda como indicador, sin acción.
+    // no se pinta.
     final bool canManageLibrary = ref.watch(
       sessionControllerProvider.select(
         (SessionState session) =>
             session.permissions.contains(Permission.libraryManageOwn),
       ),
     );
+    // Una pista externa no tiene id de catálogo (D-188): sin corazón.
+    if (track.isExternal || !canManageLibrary) {
+      return const SizedBox.shrink();
+    }
     return AccessibleLabel(
       label: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
       child: Hoverable(
-        // Una pista externa no tiene id de catálogo: sin acción (D-188).
-        onTap: track.isExternal || !canManageLibrary
-            ? null
-            : () {
-                final LibrarySavesController saves = ref.read(
-                  librarySavesControllerProvider.notifier,
-                );
-                unawaited(
-                  isLiked ? saves.unlike(track.id) : saves.like(track.id),
-                );
-                ref
-                    .read(toastControllerProvider.notifier)
-                    .show(
-                      isLiked
-                          ? AppStrings.favRemovedDesktop
-                          : AppStrings.favAddedDesktop,
-                    );
-              },
+        onTap: () {
+          final LibrarySavesController saves = ref.read(
+            librarySavesControllerProvider.notifier,
+          );
+          unawaited(isLiked ? saves.unlike(track.id) : saves.like(track.id));
+          ref
+              .read(toastControllerProvider.notifier)
+              .show(
+                isLiked
+                    ? AppStrings.favRemovedDesktop
+                    : AppStrings.favAddedDesktop,
+              );
+        },
         builder: (bool hovered) => Container(
           width: size,
           height: size,

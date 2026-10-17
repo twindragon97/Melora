@@ -147,22 +147,16 @@ void main() {
     expect(toastMessage(), AppStrings.favAddedDesktop);
   });
 
-  testWidgets('sin library.manage.own los corazones no escriben ni avisan', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('sin library.manage.own ni la barra ni el panel pintan '
+      'corazón', (WidgetTester tester) async {
     container = containerWith(FakeSignedInSession.new);
     addTearDown(container.dispose);
     play(_realTrack);
     await pumpBarAndPanel(tester);
     await tester.pump();
 
-    await tester.tap(hearts(Icons.favorite_border_rounded).first);
-    await tester.tap(hearts(Icons.favorite_border_rounded).last);
-    await tester.pump();
-    await tester.pump();
-
-    expect(callsStartingWith('likeTrack:'), isEmpty);
-    expect(toastMessage(), isNull);
+    expect(hearts(Icons.favorite_border_rounded), findsNothing);
+    expect(hearts(Icons.favorite_rounded), findsNothing);
   });
 
   testWidgets('el corazón del panel llama al repositorio', (
@@ -216,7 +210,7 @@ void main() {
     expect(hearts(Icons.favorite_rounded), findsNWidgets(2));
   });
 
-  testWidgets('una pista externa no tiene corazón activo', (
+  testWidgets('una pista externa: ni la barra ni el panel pintan corazón', (
     WidgetTester tester,
   ) async {
     play(_externalTrack);
@@ -224,13 +218,8 @@ void main() {
     await tester.pump();
 
     expect(callsStartingWith('likedContains:'), isEmpty);
-    await tester.tap(hearts(Icons.favorite_border_rounded).last);
-    await tester.tap(hearts(Icons.favorite_border_rounded).first);
-    await tester.pump();
-    await tester.pump();
-
-    expect(callsStartingWith('likeTrack:'), isEmpty);
-    expect(toastMessage(), isNull);
+    expect(hearts(Icons.favorite_border_rounded), findsNothing);
+    expect(hearts(Icons.favorite_rounded), findsNothing);
   });
 
   test('con el controlador ya vivo, una pista externa no pide contains pero '

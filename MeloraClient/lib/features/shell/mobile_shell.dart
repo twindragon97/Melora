@@ -295,7 +295,7 @@ class _MiniPlayer extends ConsumerWidget {
           ),
         );
     // Sin `library.manage.own` el servidor rechazaría la escritura: el corazón
-    // se queda como indicador, sin acción.
+    // no se pinta.
     final bool canManageLibrary = ref.watch(
       sessionControllerProvider.select(
         (SessionState session) =>
@@ -360,35 +360,38 @@ class _MiniPlayer extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  _RoundButton(
-                    onTap: track.isExternal || !canManageLibrary
-                        ? null
-                        : () {
-                            final LibrarySavesController saves = ref.read(
-                              librarySavesControllerProvider.notifier,
-                            );
-                            unawaited(
+                  // Sin `library.manage.own`, o con una pista externa (sin id de
+                  // catálogo, D-188), no hay nada que hacer: el corazón no se
+                  // pinta. Inerte, el toque caía en el mini y abría el
+                  // reproductor, y el lector de pantalla anunciaba un botón vacío.
+                  if (!track.isExternal && canManageLibrary)
+                    _RoundButton(
+                      onTap: () {
+                        final LibrarySavesController saves = ref.read(
+                          librarySavesControllerProvider.notifier,
+                        );
+                        unawaited(
+                          isLiked ? saves.unlike(trackId) : saves.like(trackId),
+                        );
+                        ref
+                            .read(toastControllerProvider.notifier)
+                            .show(
                               isLiked
-                                  ? saves.unlike(trackId)
-                                  : saves.like(trackId),
+                                  ? AppStrings.favRemoved
+                                  : AppStrings.favAdded,
                             );
-                            ref
-                                .read(toastControllerProvider.notifier)
-                                .show(
-                                  isLiked
-                                      ? AppStrings.favRemoved
-                                      : AppStrings.favAdded,
-                                );
-                          },
-                    semanticLabel: isLiked
-                        ? AppStrings.actionUnlike
-                        : AppStrings.actionLike,
-                    child: Icon(
-                      isLiked ? Icons.favorite : Icons.favorite_border,
-                      size: 20,
-                      color: isLiked ? AppColors.pink : AppColors.textSecondary,
+                      },
+                      semanticLabel: isLiked
+                          ? AppStrings.actionUnlike
+                          : AppStrings.actionLike,
+                      child: Icon(
+                        isLiked ? Icons.favorite : Icons.favorite_border,
+                        size: 20,
+                        color: isLiked
+                            ? AppColors.pink
+                            : AppColors.textSecondary,
+                      ),
                     ),
-                  ),
                   _RoundButton(
                     gradient: AppGradients.playSmall,
                     onTap: () => ref
@@ -429,7 +432,7 @@ class _RoundButton extends StatelessWidget {
     this.gradient,
   });
 
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
   final Widget child;
   final String semanticLabel;
   final Gradient? gradient;
