@@ -2,11 +2,13 @@
 /// artista de la búsqueda que el servidor aún no tiene, o desde "similares" de
 /// otra página externa.
 ///
-/// Misma plantilla que `external_album_screen.dart` (C10). Sin seguir (va
-/// ligado a `artist.id`, que un externo no tiene), sin reproducir todo ni
-/// aleatorio, y sin imagen (placeholder de D-143). Los `singles` van dentro de
+/// Misma plantilla que `external_album_screen.dart` (C10). Seguir sólo si el
+/// servidor anuncia `follow_artist` (M10 C19, D-203), por `browse_id`; sin
+/// reproducir todo ni aleatorio, y sin imagen (placeholder de D-143). Los `singles` van dentro de
 /// "Discography", después de los álbumes (D-158).
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,7 @@ import '../../domain/artist.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track_list.dart';
 import '../../state/external_page_providers.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
@@ -106,14 +109,22 @@ class ExternalArtistScreen extends ConsumerWidget {
   );
 }
 
-class _Loaded extends StatelessWidget {
+class _Loaded extends ConsumerWidget {
   const _Loaded({required this.header, required this.page});
 
   final ExternalArtistHeader header;
   final ExternalArtistPage page;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isFollowed = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.isFollowingExternal(
+          header.browseId,
+          rowSaysFollowed: page.isFollowed,
+        ),
+      ),
+    );
     final List<TrackListItem> items = <TrackListItem>[
       for (final ExternalPageTrack track in page.topTracks)
         switch (track) {
@@ -156,6 +167,30 @@ class _Loaded extends StatelessWidget {
       circleCover: true,
       showPlaybackButtons: false,
       inertTrackIds: externalIds,
+      extraButtons: <Widget>[
+        if (page.canFollowArtist)
+          HeroSquareButton(
+            icon: isFollowed
+                ? Icons.how_to_reg_rounded
+                : Icons.person_add_alt_1_outlined,
+            // Dice el estado, no la acción (como el artista del catálogo).
+            tooltip: isFollowed
+                ? AppStrings.artistFollowingState
+                : AppStrings.artistFollow,
+            active: isFollowed,
+            // El controlador revierte y avisa si la escritura falla.
+            onPressed: () {
+              final LibrarySavesController saves = ref.read(
+                librarySavesControllerProvider.notifier,
+              );
+              unawaited(
+                isFollowed
+                    ? saves.unfollowExternalArtist(header.browseId)
+                    : saves.followExternalArtist(header.browseId),
+              );
+            },
+          ),
+      ],
       extraSections: <Widget>[
         DiscographySection(
           albums: <Album>[

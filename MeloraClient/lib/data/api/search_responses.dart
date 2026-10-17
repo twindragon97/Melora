@@ -409,12 +409,20 @@ class ExternalArtistPage {
     required this.singles,
     required this.related,
     required this.externalStatus,
+    this.canFollowArtist = false,
+    this.isFollowed = false,
   });
 
   factory ExternalArtistPage.fromJson(Map<String, dynamic> json) {
     final ExternalStatus status = ExternalStatus.fromWire(
       _requireMap(json, 'external', 'ExternalArtistPage')['status'],
     );
+    // M10 §7.3: aditivos y opcionales; sin ellos no hay botón.
+    final Object? rawActions = json['available_actions'];
+    final Object? rawUserState = json['user_state'];
+    final Object? rawIsFollowed = rawUserState is Map<String, dynamic>
+        ? rawUserState['is_followed']
+        : null;
     final Object? artistJson = json['artist'];
     if (artistJson is! Map<String, dynamic> && status == ExternalStatus.ok) {
       throw const FormatException('ExternalArtistPage: falta artist');
@@ -428,8 +436,17 @@ class ExternalArtistPage {
       singles: _pageRows(json, 'singles', ExternalAlbumRow.fromJson),
       related: _pageRows(json, 'related', ExternalArtistRow.fromJson),
       externalStatus: status,
+      canFollowArtist:
+          rawActions is List<dynamic> && rawActions.contains('follow_artist'),
+      isFollowed: rawIsFollowed is bool && rawIsFollowed,
     );
   }
+
+  /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
+  final bool canFollowArtist;
+
+  /// `user_state.is_followed` al servir la página (por identidad, §7.3).
+  final bool isFollowed;
 
   final ExternalArtistHeader? artist;
   final List<ExternalPageTrack> topTracks;
