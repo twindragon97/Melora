@@ -5,7 +5,8 @@
   a ADR-0001; se insertan al aceptarse este ADR, como hizo ADR-0023.
 - Especificación: `docs/specifications/m10-saves.md`.
 - Decisiones del owner que lo motivan: D-185, D-186, D-187, D-188, D-189,
-  D-190, D-191, D-192, D-193, D-194, D-195 (y D-03, D-12, D-18, D-38, D-99).
+  D-190, D-191, D-192, D-193, D-194, D-195, D-196, D-197, D-198 (y D-03,
+  D-12, D-18, D-38, D-99).
 - Enmienda: **ADR-0011 §10.6** (`like` en todos los estados del catálogo),
   **ADR-0011 §8** (significado de `user_state`), **ADR-0001 §9** (merge con
   likes únicos).
@@ -100,10 +101,15 @@ la pide para creaciones con efectos no repetibles, que esto no es).
     que se siga cumpliendo su invariante («se puede actuar sobre lo que puede
     salir como fila para el usuario»), ahora que Liked es una de esas filas. La
     ingesta de `listen` sigue sin usarlo (H1 de M8).
-  - guardar álbum / seguir artista: el **mismo predicado que su página**
-    (D-193). Artista: `artist_visible_sql`. Álbum: hoy sólo existencia
-    (`_SELECT_ALBUM_SQL`), extraído a un único fragmento `album_visible_sql`
-    para que un filtro futuro se herede.
+  - seguir artista: `artist_visible_sql`, el predicado de su página (D-193).
+  - guardar álbum: la misma comprobación que su página, **existencia**. Se
+    midió que `melora_app` sólo tiene `SELECT` sobre `album` (`0006`; `0022`
+    concede `INSERT` sólo sobre `artist, track, track_artist`) y que el único
+    `INSERT INTO album` del servidor es la semilla de demo: ningún usuario crea
+    álbumes navegando, así que todo álbum es catálogo compartido y guardar no
+    expone más que verlo (coherente con `docs/improvements.md` §25 nota 6). No
+    se introduce un predicado `album_visible_sql` sin variación real; si la
+    página de álbum gana un filtro, guardar lo hereda en el mismo cambio.
   - Inexistente, no visible o fusionada ⇒ el mismo 404 con el mismo cuerpo.
     Una relación que ya existe no se vuelve a comprobar (es mía y ya la vi), y
     `DELETE` nunca comprueba visibilidad. Los listados y `contains` muestran lo
@@ -201,7 +207,7 @@ D-184); el cliente carga todas las páginas al abrir.
 
 `GET /me/library/summary` devuelve `liked_tracks` (incluidas las sin audio),
 `playlists` (vivas), `saved_albums` y `followed_artists` del solicitante: los
-contadores del hub, sidebar y perfil dejan de derivarse en el cliente.
+contadores del hub, sidebar y perfil (D-197) dejan de derivarse en el cliente.
 
 `GET /me/library/tracks/contains?ids=` (máx. 50) responde si cada pista está
 likeada; lo necesita el corazón del reproductor, que guarda un `Track` sin la
@@ -212,7 +218,23 @@ trivialmente no está. Sin oráculo: sólo revela los likes propios. Es una
 adición a las rutas que fijó el orquestador, con la forma de Spotify
 (`/me/library/contains`).
 
-### 7. Cliente: optimista con vuelta atrás (D-195)
+### 7. Liked Songs como contexto de escucha (D-196)
+
+`listen` gana el contexto **`liked_songs`** (migración
+`0028_listen_liked_songs_context`), **sin id**: hay una Liked por usuario y es
+la del `user_id` de la escucha, así que no hay nada que referenciar ni cuya
+propiedad comprobar. El CHECK de coherencia exige todas las columnas de
+contexto con id a `NULL`; `parse_context` rechaza un `id`. `GET
+/me/recently-played` gana `{"kind": "liked_songs", "liked_songs":
+{"track_count": n}}`, tratado explícitamente: la regla de M8 manda los
+contextos sin id al álbum de la pista, y Liked no es ese álbum. Es la misma
+forma que el contexto `playlist` de M9 (ADR-0023 no la fijó como ADR; la fija
+`m9-playlists.md` §2.3), más simple por no llevar id.
+
+Alternativa descartada: enviar la escucha como `other` y dejar Liked fuera de
+«Recently played»; el owner pidió lo que hace Spotify (D-196).
+
+### 8. Cliente: optimista con vuelta atrás (D-195)
 
 Un único controlador con superposición optimista por entidad sobre lo que dice
 el servidor; si una escritura falla se deshace **sólo** esa y se avisa; las
@@ -223,7 +245,7 @@ Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
 
 - Positivas: likes sin audio, idempotencia sin infraestructura nueva, un
   predicado de visibilidad por entidad, `user_state` veraz en toda fila sin
-  N+1, y el merge de M24 con una regla escrita.
+  N+1, Liked como contexto propio, y el merge de M24 con una regla escrita.
 - Negativas:
   - Cada página de cualquier lista paga una consulta más (likes + `EXISTS` de
     playlist).
@@ -233,8 +255,8 @@ Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
     timestamp») necesitará que el servicio de likes anote los cambios locales en
     la tabla de sincronización de Last.fm. M10 no la crea; M21 tiene que
     engancharse al `PUT`/`DELETE` del servicio, no a la tabla.
-  - Liked suena con contexto `other` hasta que el owner decida si sale en
-    «Recently played» (especificación §6.1 Q1).
+  - Guardar un álbum depende de que la página de álbum no tenga filtro; si lo
+    gana, los dos sitios cambian juntos (un comentario en cada uno lo recuerda).
 
 ## Revisar si
 
@@ -242,4 +264,5 @@ Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
   (servir vistas ordenadas desde el servidor).
 - Llega SSE (M19): `library.changed` con `scope` `likes|saved_albums|follows`.
 - M21 necesita el origen de un like en la propia fila.
-- Se añade un filtro de visibilidad a la página de álbum (`album_visible_sql`).
+- Algún camino de usuario empieza a crear álbumes, o la página de álbum gana un
+  filtro de visibilidad (entonces sí, un predicado único para página y guardar).

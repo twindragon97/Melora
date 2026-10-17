@@ -1,11 +1,12 @@
 # M10 — Likes, álbumes guardados y follows
 
 > Estado: **plan escrito para revisión del orquestador**, 2026-10-17. Sin código.
+> Actualizado con las respuestas del owner **D-196**, **D-197** y **D-198**
+> (§6.1) y con la conclusión de Q4 (§2.2.3).
 > Lo que **no** se comprobó al escribirlo (se dice donde se usa): T1 sigue
 > **inferido** (discovery §3.2; lo confirma la prueba roja de C3); no se leyeron
-> los menús `⋯` del prototipo (C22 del discovery); no se comprobó si un álbum
-> materializado por la navegación externa de otro usuario (`0022`) es alcanzable
-> por UUID (§2.2.3, §6.1 Q4).
+> los menús `⋯` del prototipo (C22 del discovery); no se midió qué responde hoy
+> `parse_context` a un `kind` desconocido (lo mide S12).
 >
 > Decisiones que lo fijan: **D-185** (corazón; «Add to playlist» aparte),
 > **D-186** (like sin audio), **D-187** (Liked: lo último arriba, vistas locales,
@@ -13,18 +14,20 @@
 > **D-190** (Home de escritorio), **D-191** («Recently added» del hub),
 > **D-192** (like en móvil: reproductor, mini, `⋯`), **D-193** (seguir artistas
 > del catálogo), **D-194** (seguir/guardar no hace nada más), **D-195**
-> (optimista con vuelta atrás; relectura al abrir); y las anteriores que cita
+> (optimista con vuelta atrás; relectura al abrir), **D-196** (Liked Songs en
+> «Recently played»), **D-197** (cifra del perfil = likes reales), **D-198**
+> (vacío del móvil también en escritorio); y las anteriores que cita
 > `docs/discovery/m10-saves-discovery.md` §1 y §3.4 (D-03, D-12, D-18, D-38,
 > D-99, D-165, D-166, ADR-0001 §9, ADR-0003 L73/L88, ADR-0004 L67, ADR-0011 §8,
 > §10.4, §10.6).
 > ADR: **ADR-0024** (`docs/decisions/0024-saves-likes-follows.md`, propuesto),
 > que enmienda ADR-0011 §10.6 (`like` en todos los estados), ADR-0011 §8
 > (significado de `user_state`) y ADR-0001 §9 (merge con likes únicos).
-> Depende de: M6 (catálogo y fila común), M8 (historial y cursor), M9
-> (playlists, `is_track_addable_by_user`, sondeo, `PlaylistViewSortStore`),
-> M17/M18 (reproducción).
+> Depende de: M6 (catálogo y fila común), M8 (historial, cursor y «Recently
+> played»), M9 (playlists, `is_track_addable_by_user`, sondeo,
+> `PlaylistViewSortStore`, contexto `playlist`), M17/M18 (reproducción).
 > Fuentes que **no se redescubren**: el discovery de M10,
-> `docs/discovery/library-saves-research.md` y D-185 a D-195.
+> `docs/discovery/library-saves-research.md` y D-185 a D-198.
 
 ## 1. Lo que se midió al escribir el plan
 
@@ -33,7 +36,8 @@ Hechos con cita, para que los encargos no los re-deriven.
 ### 1.1 Servidor
 
 - **Última migración: `0026_playlist_idx_and_checks`**
-  (`src/melora/migrations/versions/`). La de M10 es **`0027_library_saves`**.
+  (`src/melora/migrations/versions/`). Las de M10 son **`0027_library_saves`**
+  y **`0028_listen_liked_songs_context`**.
 - `interfaces/http/track_row.py`:
   - `SERVED_ACTIONS = {download, cancel_own_request, play, add_to_playlist}`
     (L170-172), **sin `like`**. Regla del comentario L149-153: no se anuncia
@@ -71,6 +75,12 @@ Hechos con cita, para que los encargos no los re-deriven.
   - álbumes de un artista: `_SELECT_ALBUMS_BY_ARTIST_SQL` (L237-241), por
     `primary_artist_id`. Es lo que pinta la página del artista, así que «N
     albums» de la tarjeta (D-193) se cuenta igual.
+- **Quién crea álbumes (Q4):** `melora_app` sólo tiene `SELECT` sobre `album`
+  (`0006_catalog.py` `_APP_READABLE_TABLES`, L137-138); `0022` concede `INSERT`
+  sólo sobre `artist, track, track_artist` (`0022_catalog_materialization_insert.py`
+  L25). El único `INSERT INTO album` de `src/` es `catalog/demo_seed.py` L508.
+  O sea: **ninguna navegación de un usuario crea álbumes**; la materialización
+  de la búsqueda crea pistas sin `album_track` (ADR-0020 §1.1).
 - Cursor de `/me/history`: `encode_cursor` vive en
   **`melora/playback/history_store.py`** (importado en `routes/history.py`
   L47-52; uso L124-125: `encode_cursor(started_at, listen_id)`; cursor
@@ -79,7 +89,15 @@ Hechos con cita, para que los encargos no los re-deriven.
 - ADR-0011 L42: evolución **sólo aditiva** dentro de `/api/v1` ⇒ retirar
   `user_state.in_library` sería un cambio incompatible.
 - `listen._LISTEN_CONTEXT_KINDS` (tras `0025`): `album, artist, search, genre,
-  playlist, other`. **No** hay `liked_songs`.
+  playlist, other`. **No** hay `liked_songs`. La AT
+  `tests/architecture/test_enums_match_check_constraints.py` lee la tupla
+  literal de la **última** migración que la define y M9 dejó una prueba que
+  afirma **exactamente** los seis (forma de M9 §1.1/§2.3).
+- `routes/recently_played.py`: `ContextKey = tuple[str, UUID]` (L51);
+  `_ID_CONTEXT_KINDS = ("album", "artist", "playlist")` (L53); `_context_key`
+  (L82-88) manda **todo** lo que no esté en esa tupla **al álbum de la
+  pista**. Un contexto `liked_songs` sin tratar caería ahí: saldría el álbum,
+  no Liked.
 - No existen: tablas de likes/guardados/seguidos, rutas `/me/library/*`,
   endpoint de resumen (M9 §5 lo deja a M10).
 - Regla de rutas de M9 §2.2: **nunca `track_id` en la ruta**; la query string
@@ -113,9 +131,11 @@ Lo inventaría el discovery §3.1; aquí sólo lo que cambia el encargo:
 - `ui/track_table_row.dart` L328-350: corazón de escritorio por
   `userState.isLiked`; `ui/track_row.dart` L211: punto rosa del móvil.
 - `state/playlists_controller.dart` L177-209, L340-450: sondeo de la playlist
-  abierta (rampa, pausa, generación) — patrón a copiar en Liked (C6).
+  abierta (rampa, pausa, generación) — patrón a copiar en Liked (C7).
 - `state/playlist_view_sort.dart` L91-95: `PlaylistViewSortController`, tope
   `maxRemembered = 500`, con `PlaylistViewSortStore` (D-184).
+- `PlaybackContextKind` y `RecentContextKind` ganaron `playlist` en M9 (C1 de
+  M9); `liked_songs` sigue la misma forma (C5).
 - **T1 (inferido, no ejecutado):** el corazón del reproductor escribe
   `toggleLike(track.id)` en el set local para una pista **real**
   (`mobile_shell.dart` L285-358, `player_screen.dart` L87-221,
@@ -149,7 +169,7 @@ existente (M9). No importa `playback` ni `catalog`; las rutas componen.
 - **Por qué `RESTRICT` hacia la entidad y no `CASCADE`:** perder un like en
   silencio al borrar o fusionar una pista no es aceptable, igual que con
   `listen` (`0023`) y `playlist_item` (M9 §2.1). M24 tiene que reescribir los
-  likes de A a B **explícitamente** con la regla del merge (§2.6); con
+  likes de A a B **explícitamente** con la regla del merge (§2.7); con
   `CASCADE`, un merge mal ordenado que borre A antes de reescribir se llevaría
   los likes sin error. `RESTRICT` convierte ese fallo en una excepción visible.
   Hoy ningún camino borra filas de `track`, `album` ni `artist` sin fallar ya
@@ -212,7 +232,7 @@ Reglas comunes (las de M9 §2.2 que aplican):
 - **Sin `audit_event`** (ADR-0006 L403: `UserPrivateState`) y ningún log propio
   con ids de pista, álbum o artista junto al usuario.
 
-#### 2.2.1 Resumen de biblioteca (D-03, Q6 del discovery)
+#### 2.2.1 Resumen de biblioteca (D-03, D-197)
 
 ```
 GET /api/v1/me/library/summary
@@ -222,7 +242,8 @@ GET /api/v1/me/library/summary
   (D-38/D-186) y las que hoy no serían visibles (son suyas). `playlists`
   cuenta **sólo las vivas** (`deleted_at IS NULL`, D-180). Sin historial.
 - Cuatro `count(*)` por `user_id` sobre índices; una petición.
-- El cliente deja de derivar contadores de sets locales (hub, sidebar, perfil).
+- El cliente deja de derivar contadores de sets locales (hub, sidebar y
+  **perfil**: «Listener since … · N» = `liked_tracks`, D-197).
 
 #### 2.2.2 Listados (keyset, D-187)
 
@@ -302,16 +323,22 @@ GET    /api/v1/me/library/tracks/contains?ids=<uuid>,<uuid>…   (máx. 50)
   de ser visible. Se conserva el nombre y el aviso del docstring: **la ingesta
   de `listen` no usa este predicado** (H1 de M8). Nunca externas: un resultado
   de YouTube Music no tiene `track` del catálogo.
-- **Quién se puede guardar o seguir (D-193):** lo que tiene página en el
-  servidor **para ese usuario**, con el mismo predicado que la página:
-  - artista: `artist_visible_sql` (oculto ⇒ 404 igual que inexistente);
-  - álbum: el predicado de `_SELECT_ALBUM_SQL`, hoy sólo existencia. Para que
-    un filtro futuro de álbum se herede sin tocar M10, se extrae a
-    `catalog/artist_visibility.py` como `album_visible_sql(alias)` (hoy
-    `"TRUE"`), lo usa `_SELECT_ALBUM_SQL` y lo importa la ruta de guardar. Es
-    el patrón de «único sitio de la regla» que ya tiene el artista. **No
-    comprobado**: si un álbum materializado por la navegación externa de otro
-    usuario (`0022`) es alcanzable por UUID (§6.1 Q4). No se resuelve aquí.
+- **Quién se puede seguir (D-193):** lo que tiene página en el servidor para
+  ese usuario: `artist_visible_sql` (oculto ⇒ 404 igual que inexistente).
+- **Quién se puede guardar — conclusión de Q4:** la misma comprobación que
+  `GET /albums/{id}`: **que el álbum exista**. Medido (§1.1): `melora_app` no
+  puede insertar en `album` y ningún camino de usuario crea álbumes (el único
+  `INSERT INTO album` es la semilla de demo), así que **no hay álbumes
+  «materializados por la navegación de otro usuario»**: todo álbum es catálogo
+  compartido, y `GET /albums/{id}` ya lo enseña a cualquiera que tenga su UUID.
+  Guardar no expone nada que ver no exponga. Es coherente con la nota 6 de
+  `docs/improvements.md` §25 (las páginas de álbum no aplican
+  `ON_YOUR_SERVER`, comportamiento de M7 que convive con D-150). Por eso
+  **no** se extrae un `album_visible_sql` (sería un predicado `TRUE` sin
+  variación real): la ruta de guardar reutiliza la consulta de existencia del
+  álbum de `catalog/queries.py`; si algún día la página de álbum gana filtro,
+  ese mismo cambio debe llegar a guardar, y lo dice un comentario en los dos
+  sitios.
 - **`contains`** es una **adición** a la lista de rutas del orquestador, no una
   decisión reabierta: el reproductor guarda un `Track` sin `userState` (§1.2),
   así que el corazón del reproductor, mini, barra y panel necesita preguntar
@@ -372,7 +399,61 @@ GET    /api/v1/me/library/tracks/contains?ids=<uuid>,<uuid>…   (máx. 50)
   cliente obedece la lista y deja de calcular el botón (D-99 se levanta).
 - Seguir o guardar **no** toca likes, Home ni descargas (D-194, D-18).
 
-### 2.3 Sincronización (D-195)
+### 2.3 Liked Songs como contexto de escucha y en «Recently played» (D-196)
+
+Como Spotify: «Playing from Liked Songs» y Liked Songs como tarjeta de
+recientes. Misma forma que el contexto `playlist` de M9 §2.3, más simple
+porque Liked **no tiene id** (hay una por usuario).
+
+**Migración `0028_listen_liked_songs_context`** (pieza S12):
+
+- `_LISTEN_CONTEXT_KINDS = ("album", "artist", "search", "genre", "playlist",
+  "liked_songs", "other")` redefinida como **tupla literal** con ese nombre
+  (la AT lee la última migración que la define).
+- **Sin columna nueva**: `liked_songs` no referencia nada (la Liked del oyente
+  es la del `user_id` de la propia escucha).
+- `DROP` + `CREATE` de `ck_listen_context_kind` y de
+  `ck_listen_context_coherence`: `liked_songs` ⇒ **todas** las columnas de
+  contexto con id (`context_album_id`, `context_artist_id`,
+  `context_playlist_id`, y las que haya) `IS NULL`.
+- `downgrade`: vuelve a los seis (falla si hay escuchas `liked_songs`; se dice
+  en el docstring).
+- **Orden dentro de la pieza:** migración primero, enum después
+  (`ListenContextKind.LIKED_SONGS`). La prueba AT que afirma los seis
+  contextos **se pone roja** y se actualiza a los siete: ésa es la prueba vista
+  en rojo, más la de coherencia.
+
+**Ingesta (`POST /me/listens`):** `parse_context` acepta
+`{"kind": "liked_songs"}` **sin `id`**; con `id` ⇒ el mismo tratamiento que
+un contexto mal formado hoy (S12 mide cuál es; nunca un oráculo). No hay
+comprobación de propiedad: no hay nada ajeno a lo que apuntar.
+
+**`GET /me/history`:** `context = {"kind": "liked_songs", "id": null}`.
+
+**`GET /me/recently-played`** (pieza S13) gana el `kind`:
+
+```json
+{"kind": "liked_songs", "liked_songs": {"track_count": 12}, "last_played_at": "…"}
+```
+- `_context_key` trata `liked_songs` **explícitamente**: hoy todo lo que no
+  está en `_ID_CONTEXT_KINDS` cae al álbum de la pista (§1.1, L82-88), y
+  `liked_songs` **no** debe caer ahí (sería un contexto que el usuario no
+  eligió, misma regla que M9 §2.3). Clave de unicidad propia (una sola tarjeta
+  Liked); `ContextKey` deja de poder asumir un `UUID` siempre, y la pieza
+  decide la forma mínima (p. ej. `UUID | None`).
+- `track_count` = `liked_tracks` del resumen (§2.2.1), leído con la misma
+  consulta. Con 0 likes la tarjeta **sale igual** (lo que se reprodujo fue
+  Liked); abrirla enseña el vacío.
+- Resto de reglas de M8 §2.4.2 y M9 §2.3 intactas.
+
+**Cliente:** `PlaybackContextKind.likedSongs` y `RecentContextKind.likedSongs`
+(dominio + outbox, pieza C5); Liked Songs reproduce con ese contexto y «Playing
+from Liked Songs» (C6); «Open» de la tarjeta de la cola y la tarjeta de
+«Recently played» de Home (las dos shells) abren **Liked Songs real** (C15).
+Hasta que S12 esté desplegado, una escucha `liked_songs` no se acepta:
+C5 y S12 se verifican juntas en R.
+
+### 2.4 Sincronización (D-195)
 
 - **Optimista con vuelta atrás y aviso:** el cliente aplica el cambio al
   momento; si la respuesta falla (red, 403, 404, 429, 5xx), deshace **sólo ese
@@ -387,7 +468,7 @@ GET    /api/v1/me/library/tracks/contains?ids=<uuid>,<uuid>…   (máx. 50)
   sondeo de M9: «GET que no pisa escrituras pendientes»).
 - Sin escrituras sin conexión: falla con el error de red habitual y se deshace.
 
-### 2.4 Cliente
+### 2.5 Cliente
 
 **Estado real, un controlador:** `LibrarySavesController` (nombre propuesto)
 en `lib/state/`, respaldado por `LibrarySavesRepository` (HTTP de §2.2):
@@ -423,14 +504,9 @@ en `lib/state/`, respaldado por `LibrarySavesRepository` (HTTP de §2.2):
   colisiona con un UUID) o uno propio igual; sin dependencia nueva ni claves
   libres en el almacén de credenciales (ADR-0017). Filas sin audio con su
   estado y «Download» (D-186). Play y Shuffle sobre lo reproducible,
-  `nothingToPlayYet` si nada lo es (D-187, como M9). Vacío del prototipo móvil
-  (M L439-446) en las dos shells (§6.2).
-- **Contexto de reproducción desde Liked:** el cliente pinta «Playing from
-  Liked Songs»; la escucha se envía con contexto **`other`** en M10 (no hay
-  `liked_songs` en `_LISTEN_CONTEXT_KINDS`; añadirlo es migración + enum + la
-  prueba AT, como M9 S7). Que Liked salga en «Recently played» (Spotify lo
-  hace) queda como pregunta al owner (§6.1 Q1); si dice sí, son piezas S + S +
-  C más con la forma de M9 S7/S8.
+  `nothingToPlayYet` si nada lo es (D-187, como M9), con contexto
+  `liked_songs` (§2.3). **Vacío del prototipo móvil** (M L439-446) en las dos
+  shells (D-198).
 - **Descarga en vivo en Liked:** Download actualiza al momento las entradas de
   la pista (D-161 extendido) y la lista abierta se sondea con el contrato de M9
   (rampa 2/4/8 s y luego 10 s, backoff, sin filas vivas no hay temporizador,
@@ -454,12 +530,15 @@ en `lib/state/`, respaldado por `LibrarySavesRepository` (HTTP de §2.2):
   sueltas; se compone en el cliente con la primera página de cada listado y la
   lista de playlists (sin endpoint nuevo). Vacío ⇒ la sección no se pinta.
 - **Home de escritorio (D-190):** accesos «Liked songs» (con el contador del
-  resumen) + playlists reales + álbumes guardados reales. Home móvil sin cambios.
+  resumen) + playlists reales + álbumes guardados reales. Home móvil sin
+  secciones nuevas (la tarjeta Liked de «Recently played» no es una sección:
+  es un `kind` más del estante que ya existe, D-196).
 - **«Catalogue» fuera (D-189)** en las dos shells: fila del hub, entrada de
   navegación de escritorio y su ruta; se explora por búsqueda y por las páginas
   de artista y álbum.
-- **Perfil:** «Listener since … · N» pasa a `liked_tracks` del resumen (hoy usa
-  `likedTrackCount` local); la cifra sigue siendo la de likes (§6.1 Q2).
+- **Perfil (D-197):** «Listener since … · N» = `liked_tracks` del resumen (hoy
+  usa `likedTrackCount` local), en el perfil móvil y en el de ajustes de
+  escritorio.
 - **Se retira el atrezo** (T9/T10): `toggleLike`, `toggleSavedAlbum`,
   `toggleFollowedArtist`, los tres sets y sus contadores de `LibraryState`, y
   sus 19 lectores (§1.2). Regla de M8 §2.1/M9 §2.4: `grep` antes; si las
@@ -467,7 +546,7 @@ en `lib/state/`, respaldado por `LibrarySavesRepository` (HTTP de §2.2):
   alcanzables tras retirar Catalogue, sus botones Save/Follow se ocultan (nada
   simulado); si no lo son, se borran.
 
-### 2.5 Privacidad y aislamiento
+### 2.6 Privacidad y aislamiento
 
 - Toda consulta filtra por el `user_id` del token; ningún endpoint acepta un
   `user_id`. 404 uniforme para inexistente/no visible/fusionada.
@@ -478,10 +557,12 @@ en `lib/state/`, respaldado por `LibrarySavesRepository` (HTTP de §2.2):
   solicitante; ninguna cifra global de likes/guardados/seguidores.
 - `contains` sólo lee los likes del solicitante: no revela nada de otros ni la
   existencia de una pista.
+- El contexto `liked_songs` de una escucha no lleva id: no puede apuntar a la
+  Liked de otro.
 - Borrado con la cuenta: `CASCADE` desde `app_user` y `_delete_private_state`
   por el registro (ADR-0006 L156).
 
-### 2.6 Merge de pistas (ADR-0001 §9, M24)
+### 2.7 Merge de pistas (ADR-0001 §9, M24)
 
 Si A y B tienen like del mismo usuario, **se conserva uno con la fecha más
 antigua**, en la misma transacción del merge:
@@ -512,7 +593,7 @@ Sin `git stash`. Informe como **primera** obligación.
 **a la vez**; dentro de cada carril, en secuencia; **nunca dos S a la vez**; las
 T no se solapan con ningún agente de código. Las C trabajan contra el contrato
 de §2 con un doble del repositorio mientras la S correspondiente no exista;
-la verificación extremo a extremo es de R. Ninguna pieza espera a §6.1.
+la verificación extremo a extremo es de R. Ninguna pieza espera a nada de §6.
 
 | # | Pieza | Lado | Depende de | Prueba vista en rojo (mínimo) |
 |---|---|---|---|---|
@@ -525,43 +606,51 @@ la verificación extremo a extremo es de R. Ninguna pieza espera a §6.1.
 | **S7** | `like` en `SERVED_ACTIONS` y en los siete estados de `_ACTIONS_BY_AVAILABILITY` (§2.2.5) | S | S6 | fila `not_available` anuncia `like`; **fila externa no**; sin `library.manage.own` no se anuncia |
 | **T1** | Integración S1-S7: aislamiento (B no ve ni borra nada de A); sin `library.manage.own` se lee pero no se escribe; **borrar un usuario con el rol `app` se lleva sus likes**; `RESTRICT` impide borrar una pista likeada; dos `PUT` concurrentes del mismo par ⇒ una fila y la misma fecha; paginación estable con un like nuevo entre páginas (sin duplicar ni saltar); `user_state` en álbum, búsqueda, historial y playlist con **una** consulta (contador de sentencias); pista likeada que deja de ser visible sigue en Liked y se puede quitar; «Add to playlist» desde Liked de esa pista no da 422 | T | S7 | las indicadas |
 | **S8** | Store de álbumes guardados y artistas seguidos (misma forma que S3, SQL literal por relación, sin identificadores dinámicos) con `album_count` agregado por página | S | T1 | unitaria de orden con empate; `album_count` por `primary_artist_id` |
-| **S9** | Rutas `GET/PUT/DELETE /me/library/albums` y `/me/library/artists` (§2.2.2-2.2.3); `album_visible_sql` extraído y usado por `_SELECT_ALBUM_SQL` y por guardar; seguir con `artist_visible_sql` | S | S8 | seguir un artista oculto ⇒ 404 con el mismo cuerpo que uno inexistente; guardar dos veces ⇒ misma fecha |
+| **S9** | Rutas `GET/PUT/DELETE /me/library/albums` y `/me/library/artists` (§2.2.2-2.2.3); guardar reutiliza la consulta de existencia del álbum (Q4, con el comentario en los dos sitios); seguir con `artist_visible_sql` | S | S8 | seguir un artista oculto ⇒ 404 con el mismo cuerpo que uno inexistente; guardar un álbum inexistente ⇒ 404; guardar dos veces ⇒ misma fecha |
 | **S10** | Página de álbum y de artista con `user_state` (`is_saved`/`is_followed`) y `available_actions` (`save_album`/`follow_artist`) según permiso | S | S9 | sin `library.manage.own` la lista va vacía; guardado por el solicitante ⇒ `is_saved: true` |
 | **S11** | `GET /me/library/summary` (§2.2.1) | S | S10 | playlist borrada no cuenta; pista sin audio likeada sí |
 | **T2** | Integración S8-S11: aislamiento de álbumes y artistas; borrar usuario con rol `app`; `RESTRICT` en álbum y artista; resumen de A no cambia con escrituras de B; página de álbum de A no refleja el guardado de B | T | S11 | las indicadas |
+| **S12** | Migración `0028_listen_liked_songs_context` (§2.3: tupla literal de siete, `DROP`+`CREATE` de los dos CHECK, sin columna) + `ListenContextKind.LIKED_SONGS` + `parse_context` sin id + `history_store._context_id`. Batería de integración entera | S | T2 | la AT de los seis contextos **roja** y actualizada a siete; `liked_songs` con `context_album_id` rechazado por el CHECK |
+| **S13** | `GET /me/recently-played` con `kind: liked_songs` (`_context_key` explícito, clave propia, `track_count`) | S | S12 | escucha `liked_songs` sale como tarjeta Liked y **no** como el álbum de la pista (roja con el `_context_key` actual) |
+| **T3** | Integración S12-S13: escucha con `liked_songs` se guarda y se lee en el historial con `id: null`; con `id` se trata como mal formado; dos escuchas de Liked dan **una** tarjeta; la tarjeta de A no aparece a B; con 0 likes la tarjeta sale con `track_count: 0` | T | S13 | las indicadas |
 | **C1** | `LibrarySavesRepository` HTTP de §2.2 (resumen, tres listados con cursor, `PUT`/`DELETE`, `contains`), errores tipados (403/404/429/red) + doble para pruebas | C | — | 404 de `PUT` y error de red se distinguen; el `id` viaja en la query, nunca en la ruta |
 | **C2** | `LibrarySavesController`: superposición optimista por entidad, vuelta atrás con aviso **sólo del cambio fallido**, resumen con ajuste optimista, escrituras en vuelo ganan a relecturas, invalidación al cerrar sesión | C | C1 | like con fallo del servidor restaura `false` y muestra el aviso; relectura con escritura en vuelo no la pisa; logout vacía |
 | **C3** | **T1:** corazón del reproductor, mini, barra y panel sobre C2 + `contains` al cambiar de pista; aviso en el mini; sin corazón activo para un `Track` externo | C | C2 | widget: pulsar el corazón con una pista real llama al repositorio (roja hoy: escribe en el set local — **es la confirmación de T1**) |
 | **C4** | Filas: `like`/`unlike` y corazón de escritorio sólo con `like` en `available_actions`; punto móvil por override/`userState`; «Like» en el `⋯` móvil; `detail_scaffold` al controlador | C | C2 | fila sin `like` no ofrece la acción ni pinta corazón |
-| **C5** | Liked Songs (móvil y pestaña de escritorio): todas las páginas, vistas locales recordadas, Play/Shuffle («Playing from Liked Songs», escucha `other`), filas sin audio con Download, vacío | C | C4 | ordenar por título no cambia el orden recibido; Play con contexto Liked; vista recordada tras reiniciar el controlador |
-| **C6** | Sondeo de descargas en Liked (§2.4: sólo páginas con filas vivas, mismo cursor, actualiza por `item_id`) | C | C5 | fila `downloading` pasa a `available` tras el sondeo; sin filas vivas no hay temporizador |
-| **C7** | Save album real en la página de álbum (dos shells) por `available_actions`/`user_state` | C | C2 | sin `save_album` el botón no aparece; fallo ⇒ vuelve a «Save» |
-| **C8** | Follow real en la página de artista (dos shells) | C | C7 | ídem con `follow_artist` |
-| **C9** | Índice Albums (móvil) y pestaña Albums (escritorio): listado real, vistas recientes / A-Z / por artista recordadas, vacío | C | C2 | «por artista» ordena por `primary_artist.name` y luego título |
-| **C10** | Índice Artists (móvil) y pestaña Artists (escritorio): tarjeta nombre + «N albums» | C | C9 | tarjeta muestra `album_count` del servidor |
-| **C11** | Hub móvil: contadores del resumen y «Recently added» (D-191) | C | C10 | la mezcla ordena por fecha entre tipos y no incluye pistas sueltas |
-| **C12** | Retirar «Catalogue» (D-189) en las dos shells: fila del hub, navegación de escritorio, ruta | C | C11 | la ruta de Catalogue ya no existe en el enrutador |
-| **C13** | Home de escritorio (D-190): accesos Liked (contador real) + playlists + álbumes guardados reales | C | C12 | sin guardados no hay tarjetas de álbum simuladas |
-| **C14** | Retirar el atrezo (§2.4): mutadores, sets y contadores de `LibraryState` y sus lectores restantes (cola, descargas, Home móvil, `track_items`, perfil, ajustes de escritorio, pantallas simuladas según su regla) | C | C13 | `grep` de `toggleLike|likedTrackIds|savedAlbumIds|followedArtistIds` en `lib/` vacío; batería entera verde |
+| **C5** | `PlaybackContextKind.likedSongs` y `RecentContextKind.likedSongs` (dominio + envío en el outbox, sin id) | C | — | el outbox serializa `{"kind":"liked_songs"}` sin `id` |
+| **C6** | Liked Songs (móvil y pestaña de escritorio): todas las páginas, vistas locales recordadas, Play/Shuffle con contexto `liked_songs` («Playing from Liked Songs»), filas sin audio con Download, vacío del móvil en las dos shells (D-198) | C | C4, C5 | ordenar por título no cambia el orden recibido; `playTrack` recibe contexto `liked_songs`; vista recordada tras reiniciar el controlador; la pestaña de escritorio vacía pinta el vacío |
+| **C7** | Sondeo de descargas en Liked (§2.5: sólo páginas con filas vivas, mismo cursor, actualiza por `item_id`) | C | C6 | fila `downloading` pasa a `available` tras el sondeo; sin filas vivas no hay temporizador |
+| **C8** | Save album real en la página de álbum (dos shells) por `available_actions`/`user_state` | C | C2 | sin `save_album` el botón no aparece; fallo ⇒ vuelve a «Save» |
+| **C9** | Follow real en la página de artista (dos shells) | C | C8 | ídem con `follow_artist` |
+| **C10** | Índice Albums (móvil) y pestaña Albums (escritorio): listado real, vistas recientes / A-Z / por artista recordadas, vacío | C | C2 | «por artista» ordena por `primary_artist.name` y luego título |
+| **C11** | Índice Artists (móvil) y pestaña Artists (escritorio): tarjeta nombre + «N albums» | C | C10 | tarjeta muestra `album_count` del servidor |
+| **C12** | Hub móvil: contadores del resumen y «Recently added» (D-191); perfil móvil y de escritorio con `liked_tracks` (D-197) | C | C11 | la mezcla ordena por fecha entre tipos y no incluye pistas sueltas; el perfil muestra la cifra del resumen, no la del set local |
+| **C13** | Retirar «Catalogue» (D-189) en las dos shells: fila del hub, navegación de escritorio, ruta | C | C12 | la ruta de Catalogue ya no existe en el enrutador |
+| **C14** | Home de escritorio (D-190): accesos Liked (contador real) + playlists + álbumes guardados reales | C | C13 | sin guardados no hay tarjetas de álbum simuladas |
+| **C15** | Tarjeta Liked Songs en «Recently played» de Home (dos shells) y «Open» de la cola con contexto Liked: abren Liked Songs real (D-196) | C | C6, C14 | tarjeta `liked_songs` abre la pantalla/pestaña Liked; un `kind` desconocido se ignora sin romper el estante |
+| **C16** | Retirar el atrezo (§2.5): mutadores, sets y contadores de `LibraryState` y sus lectores restantes (cola, descargas, Home móvil, `track_items`, ajustes de escritorio, pantallas simuladas según su regla) | C | C15 | `grep` de `toggleLike|likedTrackIds|savedAlbumIds|followedArtistIds` en `lib/` vacío; batería entera verde |
 | **R** | Revisión + auditoría sobre el diff (§4.1), reconstruir `api` y `worker` en Docker, verificación extremo a extremo y paquete de prueba con las desviaciones de §6.2 | — | todo | `milestone-gates.md` |
 
 **Orden.** Servidor: S1 → S2 → S3 → S4 → S5 → S6 → S7 → **T1** → S8 → S9 →
-S10 → S11 → **T2**. Cliente: C1 → C2 → **C3** → C4 → C5 → C6 → C7 → C8 → C9 →
-C10 → C11 → C12 → C13 → C14. Los dos carriles van **a la vez**; las T son
-pausas en los dos. C3 va pronto porque T1 es el defecto que el owner ya puede
-ver hoy. C7/C8 esperan a S10 sólo para la verificación de R, no para
-escribirse.
+S10 → S11 → **T2** → S12 → S13 → **T3**. Cliente: C1 → C2 → **C3** → C4 → C5 →
+C6 → C7 → C8 → C9 → C10 → C11 → C12 → C13 → C14 → C15 → C16. Los dos carriles
+van **a la vez**; las T son pausas en los dos. C3 va pronto porque T1 es el
+defecto que el owner ya puede ver hoy. C5 no depende de S12 para escribirse,
+pero una escucha `liked_songs` sólo la acepta un servidor con S12: se
+verifican juntas en R. C8/C9 esperan a S10, y C15 a S13, sólo para la
+verificación de R, no para escribirse.
 
 **Las delicadas:** S4 (el argumento obligatorio y una consulta por página: un
 `user_state` olvidado o un N+1 son silenciosos), S5 (idempotencia sin oráculo
 y la cláusula nueva del predicado de M9, que cambia también qué se puede añadir
 a una playlist), S6 (el cargador de metadatos: el de la búsqueda descarta en
-silencio lo invisible), C2 (la superposición optimista frente a relecturas y
-sondeos: un GET que pisa una escritura en vuelo hace parpadear el corazón) y C6
-(sondeo de una lista paginada).
+silencio lo invisible), S13 (`_context_key` manda hoy lo desconocido al álbum),
+C2 (la superposición optimista frente a relecturas y sondeos: un GET que pisa
+una escritura en vuelo hace parpadear el corazón) y C7 (sondeo de una lista
+paginada).
 
-**Nota para T1/T2:** las FK hacia `track`/`album`/`artist` son `RESTRICT`: los
-fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
+**Nota para T1/T2/T3:** las FK hacia `track`/`album`/`artist` son `RESTRICT`:
+los fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
 
 ## 4. Lo que cierra M10
 
@@ -573,13 +662,15 @@ fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
   tocarla ofrece la descarga; al descargar, la fila pasa a disponible **sin
   salir de Liked**. Un resultado de YouTube Music **no** tiene corazón.
 - Ordena Liked por título, artista, álbum y fecha; la vista se recuerda; Play y
-  Shuffle funcionan.
+  Shuffle funcionan, con «Playing from Liked Songs»; Liked Songs aparece en
+  «Recently played» y la tarjeta la abre.
+- La pestaña Liked vacía de escritorio enseña el mismo vacío que el móvil.
 - Guarda y quita un álbum, y sigue y deja de seguir a un artista; aparecen en
   los índices/pestañas con sus órdenes y en «Recently added»; el Home de
   escritorio muestra Liked y los álbumes guardados.
 - Guardar un álbum no da like a sus canciones, ni un like guarda el álbum.
-- Los contadores del hub y del perfil son los del servidor; «Catalogue» no
-  aparece en ninguna shell.
+- Los contadores del hub y la cifra del perfil son los del servidor;
+  «Catalogue» no aparece en ninguna shell.
 - Con el servidor caído, el corazón vuelve atrás y avisa.
 - Un segundo usuario no ve nada del primero, ni el administrador; borrar un
   usuario se lleva sus likes, guardados y seguidos.
@@ -599,22 +690,24 @@ fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
    concurrencia del mismo par sin error ni duplicado.
 6. **Visibilidad al escribir** (D-186/D-188/D-193): mismo predicado que
    `is_track_addable_by_user` (con la cláusula nueva y el aviso H1),
-   `artist_visible_sql` y `album_visible_sql`; ninguna fila externa anuncia
-   `like`. **Nunca al leer**: Liked, los listados y `contains` muestran lo
-   propio aunque haya dejado de verse.
+   `artist_visible_sql` y la existencia del álbum (Q4, §2.2.3); ninguna fila
+   externa anuncia `like`. **Nunca al leer**: Liked, los listados y `contains`
+   muestran lo propio aunque haya dejado de verse.
 7. **`user_state`**: argumento obligatorio, una consulta por página, siempre del
    solicitante; semántica de `added_at` e `in_library` como §2.2.4.
 8. **Cursor**: movido a `platform` sin cambio de formato; sólo desplaza dentro
    de los datos propios.
-9. **`RESTRICT`** hacia la entidad y la regla del merge de §2.6, anotada para M24.
+9. **`RESTRICT`** hacia la entidad y la regla del merge de §2.7, anotada para M24.
 10. **Admin, auditoría y logs**: nada lee ni cuenta las tres tablas.
 11. **Registro**: las tres tablas en `USER_SCOPED_TABLES` y en el `TRUNCATE`.
-12. **Cliente**: estado invalidado al cerrar sesión; vuelta atrás sólo del
+12. **Contexto `liked_songs`**: tupla literal y CHECK de coherencia (sin ids);
+    `parse_context` rechaza un `id`; `recently-played` no lo manda al álbum.
+13. **Cliente**: estado invalidado al cerrar sesión; vuelta atrás sólo del
     cambio fallido; relecturas y sondeo no pisan escrituras en vuelo; el
     cliente obedece `available_actions` (filas y páginas); ninguna clave libre
-    nueva en el almacén de credenciales; ni rastro del atrezo (C14).
-13. **Aplazamientos explícitos**: contexto `liked_songs` en escuchas (§6.1 Q1),
-    `download_summary` y Download all en Liked (M14), tiempo real (M19).
+    nueva en el almacén de credenciales; ni rastro del atrezo (C16).
+14. **Aplazamientos explícitos**: `download_summary` y Download all en Liked
+    (M14), tiempo real (M19).
 
 ## 5. Fuera, y por qué
 
@@ -626,29 +719,25 @@ fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
 - Tiempo real entre dispositivos: M19 (`library.changed`).
 - Acciones en lote («Like all songs» de un álbum): Spotify las retiró
   (research §2); ninguna pantalla las pide.
-- Contexto `liked_songs` en historial y «Recently played»: §6.1 Q1.
 - Filtros por género/estado de ánimo y «Make this a playlist» de Spotify
   (research §1): ninguna pantalla los pide.
-- Merge de pistas: M24 (regla en §2.6).
+- Merge de pistas: M24 (regla en §2.7).
+- Filtro de visibilidad en la página de álbum: no hace falta hoy (Q4, §2.2.3).
 
 ## 6. Preguntas y desviaciones
 
-### 6.1 Preguntas para el owner (de producto, no bloquean ninguna pieza)
+### 6.1 Respuestas del owner (2026-10-17)
 
-- **Q1. Liked Songs en «Recently played».** Spotify muestra «Playing from Liked
-  Songs» y la pone en recientes. M10 pinta el texto pero guarda la escucha con
-  contexto `other`, así que Liked **no** sale en «Recently played». ¿Se quiere
-  ya? Si sí: pieza S (migración del contexto, forma de M9 S7) + S (recently
-  played) + C.
-- **Q2. Cifra del perfil.** «Listener since … · N» muestra hoy el número de
-  likes (no las pistas de la instancia del prototipo). M10 sólo la hace real.
-  ¿Se queda así? (Q6 del discovery, sin respuesta en D-185 a D-195.)
-- **Q3. Vacío de Liked en escritorio.** El prototipo de escritorio no tiene
-  vacío en la pestaña (discovery P10); M10 usa el del móvil. ¿Vale?
-- **Q4 (técnica, para el orquestador).** No se comprobó si un álbum creado por
-  la navegación externa de otro usuario (`0022`) es alcanzable por UUID con
-  `GET /albums/{id}`. Si lo es y D-150 debe cubrirlo, el arreglo va en
-  `album_visible_sql` y guardar lo hereda; no es de M10 decidirlo.
+- **Q1 ⇒ D-196**: Liked Songs sale en «Recently played». Contexto de escucha
+  `liked_songs` (§2.3); piezas **S12**, **S13**, **T3**, **C5** y **C15**.
+- **Q2 ⇒ D-197**: la cifra del perfil es la de likes reales del resumen
+  (§2.2.1); va en **C12**.
+- **Q3 ⇒ D-198**: el vacío de Liked del móvil también en la pestaña de
+  escritorio; va en **C6**.
+- **Q4 (técnica, cerrada aquí):** no existen álbumes materializados por la
+  navegación de un usuario; guardar comprueba lo mismo que la página (§2.2.3).
+
+No quedan preguntas abiertas para el owner.
 
 ### 6.2 Desviaciones y propuestas propias a enseñar en el paquete
 
@@ -661,7 +750,9 @@ fixtures limpian con el rol propietario o con el `TRUNCATE` del bootstrap.
 6. «Recently added» con artistas y playlists, no sólo álbumes (D-191).
 7. «Catalogue» retirado sin sustituto hasta el Home real (D-189; riesgo del
    usuario nuevo).
-8. «Playing from Liked Songs» sin entrada en «Recently played» (Q1).
-9. Vacío de Liked del móvil también en escritorio (Q3).
+8. Liked Songs en «Recently played», aunque se tenga 0 likes (D-196; propio lo
+   de los 0 likes).
+9. Vacío de Liked del móvil también en escritorio (D-198; el prototipo de
+   escritorio no tiene).
 10. Volver a dar like no sube la canción en Liked (idempotencia; Spotify lo
     hace igual con `added_at`).
