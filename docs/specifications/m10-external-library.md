@@ -569,3 +569,9 @@ nombres de los artistas, no su `provider_id`; cubrirla pide guardar ese id (una
 migración) o volver a preguntar al proveedor. La regla ya acepta `matched_manual`
 si algún día llega el dato. Lo ejecuta la API (`ResolutionService` en
 `interfaces/http/app.py`), con el rol que sí puede encolar en `musicbrainz_lookup`.
+
+**Decisión tras la revisión (2026-10-17):** guardar un álbum o seguir un artista
+que el proveedor no encuentra da **503** `provider_unavailable`, no 404, porque el
+servicio de búsqueda externa no distingue «no existe» de «caído». El cliente lo
+trata como cualquier fallo (vuelta atrás y aviso). Separarlo queda en
+`docs/improvements.md` §26.1.

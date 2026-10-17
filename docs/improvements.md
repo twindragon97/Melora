@@ -990,6 +990,47 @@ Todos de gravedad baja o informativos, aceptados en la revisión y auditoría de
    desaparecen con `python -O` (saldría `ETag: "None"`); cambiarlos por un
    `raise` explícito. Con el store actual no se alcanza (nota B).
 
+## 26. Restos de la revisión de externos en biblioteca (M10, 2026-10-17)
+
+Hallazgos bajos de la revisión y la auditoría del diff `62a3194..b52c48e`, que no
+bloquean y se dejan para el final:
+
+1. **404 frente a 503 al guardar/seguir algo inexistente.** `fetch_artist` y
+   `fetch_album` (`interfaces/http/external_search.py`) no distinguen «no existe»
+   de «caído»; las rutas dan 503 `provider_unavailable` en los dos casos (decisión
+   anotada en `m10-external-library.md` §7.13). Separar requiere un estado
+   `NOT_FOUND` en el servicio de búsqueda externa.
+2. **Llamada de más al guardar un álbum externo**: `fetch_album` pide además las
+   versiones de audio, que el guardado no usa. Una lectura ligera la ahorraría.
+3. **Consultas de más en la página externa de artista** (`_artist_user_state`):
+   ~5 donde bastan 3.
+4. **Dos referencias de YouTube Music para un artista** en una carrera entre la
+   coincidencia confirmada y el relleno (`record_ref_for_artist`). El esquema lo
+   admite (Topic/OAC/Vevo); bloquear la fila del artista lo evitaría.
+5. **El relleno elige la grabación de `video_id` más bajo**; si es un videoclip, el
+   artista no se rellena aunque tenga otra ATV.
+6. **`is_artist_browse_id` se importa del adaptador concreto** desde
+   `matching/service.py`; moverlo detrás de `providers/catalog.py`.
+7. **`musicbrainz_lookup.channel_id` sin CHECK de longitud** (sí lo tiene
+   `artist_provider_ref.external_id`). Pide una migración nueva.
+8. **Sin tope global de cuota de YouTube Music** entre usuarios (anterior a M10);
+   un token bucket global o una caché corta por `browse_id`.
+9. **Sin tope de filas** de artistas seguidos/álbumes guardados externos por
+   usuario.
+10. **El relleno no espacia las llamadas**; en un catálogo grande puede agotar el
+    límite compartido. Retardo y corte tras K `RateLimited` seguidos.
+11. **La navegación de las tarjetas externas está escrita tres veces** (escritorio,
+    índice móvil y hub). Un getter `route` en los modelos de lista.
+12. **Rutas con `browseId` interpolado** (`app/routing/routes.dart`): codificar con
+    `Uri.encodeComponent`.
+13. **Contador optimista desfasado en uno** al dejar de seguir desde la página
+    externa una identidad emparejada sin externos sueltos; lo corrige la relectura
+    del resumen.
+14. **Dejar de seguir desde la página externa** una identidad que sólo se sigue en
+    el catálogo deja la tarjeta del catálogo hasta la próxima relectura.
+15. **Apagado ruidoso del worker** si otro bucle del `gather` falla; un
+    `TaskGroup` lo ordenaría.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
