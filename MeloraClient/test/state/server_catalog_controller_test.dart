@@ -160,6 +160,191 @@ void main() {
     });
   });
 
+  // Auditoría de M10: el detalle de álbum y de artista lleva estado privado
+  // (guardado, seguido). La respuesta que A pidió y que llega con B dentro
+  // no puede aplicarse.
+  group('respuesta tardía tras cerrar sesión (auditoría de M10)', () {
+    Future<void> signOutAndInAgain(ProviderContainer container) async {
+      await container.read(sessionControllerProvider.notifier).signOut();
+      await _signIn(container);
+    }
+
+    ServerCatalogState catalog(ProviderContainer container) =>
+        container.read(serverCatalogControllerProvider);
+
+    ServerCatalogController controllerOf(ProviderContainer container) =>
+        container.read(serverCatalogControllerProvider.notifier);
+
+    test('álbum: la respuesta de A que llega con B autenticado no se '
+        'aplica', () async {
+      final Completer<AlbumDetailResult> sessionAResponse =
+          Completer<AlbumDetailResult>();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) {
+          calls++;
+          return calls == 1
+              ? sessionAResponse.future
+              : Future<AlbumDetailResult>.value(
+                  AlbumDetailSuccess(buildAlbumDetailResponse()),
+                );
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final Future<void> loadOfA = controllerOf(container).loadAlbum('album-1');
+      await signOutAndInAgain(container);
+
+      sessionAResponse.complete(
+        AlbumDetailSuccess(
+          buildAlbumDetailResponse(canSaveAlbum: true, isSaved: true),
+        ),
+      );
+      await loadOfA;
+
+      expect(catalog(container), const ServerCatalogState.initial());
+
+      // B abre el mismo álbum: ve lo suyo, no lo de A.
+      await controllerOf(container).loadAlbum('album-1');
+      expect(catalog(container).albumDetailStatus, CatalogDetailStatus.loaded);
+      expect(catalog(container).albumDetailIsSaved, isFalse);
+    });
+
+    test('álbum: la respuesta de A tampoco pisa la ya cargada de B', () async {
+      final Completer<AlbumDetailResult> sessionAResponse =
+          Completer<AlbumDetailResult>();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) {
+          calls++;
+          return calls == 1
+              ? sessionAResponse.future
+              : Future<AlbumDetailResult>.value(
+                  AlbumDetailSuccess(buildAlbumDetailResponse()),
+                );
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final Future<void> loadOfA = controllerOf(container).loadAlbum('album-1');
+      await signOutAndInAgain(container);
+      await controllerOf(container).loadAlbum('album-1');
+      expect(catalog(container).albumDetailIsSaved, isFalse);
+
+      sessionAResponse.complete(
+        AlbumDetailSuccess(
+          buildAlbumDetailResponse(canSaveAlbum: true, isSaved: true),
+        ),
+      );
+      await loadOfA;
+
+      expect(catalog(container).albumDetailIsSaved, isFalse);
+    });
+
+    test('álbum: el fallo tardío de A no deja un error en la pantalla de '
+        'B', () async {
+      final Completer<AlbumDetailResult> sessionAResponse =
+          Completer<AlbumDetailResult>();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) =>
+            sessionAResponse.future,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final Future<void> loadOfA = controllerOf(container).loadAlbum('album-1');
+      await signOutAndInAgain(container);
+
+      sessionAResponse.complete(
+        const AlbumDetailFailure(CatalogErrorCode.network),
+      );
+      await loadOfA;
+
+      expect(catalog(container), const ServerCatalogState.initial());
+    });
+
+    test('artista: la respuesta de A que llega con B autenticado no se '
+        'aplica', () async {
+      final Completer<ArtistDetailResult> sessionAResponse =
+          Completer<ArtistDetailResult>();
+      final ProviderContainer container = _containerWith(
+        getArtistHandler: ({required baseUrl, required artistId}) =>
+            sessionAResponse.future,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final Future<void> loadOfA = controllerOf(
+        container,
+      ).loadArtist('artist-1');
+      await signOutAndInAgain(container);
+
+      sessionAResponse.complete(
+        const ArtistDetailSuccess(
+          ArtistDetailResponse(
+            id: 'artist-1',
+            name: 'Test Artist',
+            albums: <AlbumSummaryResponse>[],
+            canFollowArtist: true,
+            isFollowed: true,
+          ),
+        ),
+      );
+      await loadOfA;
+
+      expect(catalog(container), const ServerCatalogState.initial());
+    });
+
+    test('artista: la respuesta de A tampoco pisa la ya cargada de B', () async {
+      final Completer<ArtistDetailResult> sessionAResponse =
+          Completer<ArtistDetailResult>();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getArtistHandler: ({required baseUrl, required artistId}) {
+          calls++;
+          return calls == 1
+              ? sessionAResponse.future
+              : Future<ArtistDetailResult>.value(
+                  const ArtistDetailSuccess(
+                    ArtistDetailResponse(
+                      id: 'artist-1',
+                      name: 'Test Artist',
+                      albums: <AlbumSummaryResponse>[],
+                      canFollowArtist: true,
+                    ),
+                  ),
+                );
+        },
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final Future<void> loadOfA = controllerOf(
+        container,
+      ).loadArtist('artist-1');
+      await signOutAndInAgain(container);
+      await controllerOf(container).loadArtist('artist-1');
+      expect(catalog(container).artistDetailIsFollowed, isFalse);
+
+      sessionAResponse.complete(
+        const ArtistDetailSuccess(
+          ArtistDetailResponse(
+            id: 'artist-1',
+            name: 'Test Artist',
+            albums: <AlbumSummaryResponse>[],
+            canFollowArtist: true,
+            isFollowed: true,
+          ),
+        ),
+      );
+      await loadOfA;
+
+      expect(catalog(container).artistDetailIsFollowed, isFalse);
+    });
+  });
+
   group('applyDownloadResult (M13, hallazgo del owner): la fila refleja lo que '
       'el servidor ya dijo, sin volver a preguntar nada', () {
     Future<ProviderContainer> loadedAlbum() async {

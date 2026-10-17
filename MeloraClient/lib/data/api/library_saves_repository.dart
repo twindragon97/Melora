@@ -131,6 +131,23 @@ class LibraryPage<T> {
   final String? nextCursor;
 }
 
+/// Tope de páginas que `reload` de Liked, guardados y seguidos aceptan de una
+/// sola lectura: con 50 por página son 10 000 filas, más de lo que una
+/// biblioteca personal razonable tiene.
+const int maxLibraryPages = 200;
+
+/// Corta el recorrido de páginas de un servidor que no avanza: un
+/// `next_cursor` ya visto, o más de [maxLibraryPages] páginas, deja de pedir
+/// (el contrato dice que el cursor avanza, así que repetirlo es una
+/// respuesta inválida, no una página más).
+class PageCursorGuard {
+  final Set<String> _seen = <String>{};
+
+  /// `true` si pedir la página que sigue a [nextCursor] es razonable.
+  bool admits(String nextCursor) =>
+      _seen.length < maxLibraryPages && _seen.add(nextCursor);
+}
+
 enum LibrarySavesErrorCode {
   /// 403: la sesión no tiene `library.manage.own`.
   forbidden,

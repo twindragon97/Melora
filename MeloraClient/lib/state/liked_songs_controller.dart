@@ -149,6 +149,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     );
     String? cursor;
     bool isFirstPage = true;
+    final PageCursorGuard cursorGuard = PageCursorGuard();
     do {
       final String? pageCursor = cursor;
       final int epochWhenSent = _downloadEpoch;
@@ -167,7 +168,10 @@ class LikedSongsController extends Notifier<LikedSongsState> {
           _scheduleNextPollIfNeeded();
           return;
         case LibrarySavesSuccess(:final value):
-          cursor = value.nextCursor;
+          final String? nextCursor = value.nextCursor;
+          final bool isStuck =
+              nextCursor != null && !cursorGuard.admits(nextCursor);
+          cursor = isStuck ? null : nextCursor;
           final List<LikedTrackEntry> kept = isFirstPage
               ? const <LikedTrackEntry>[]
               : state.entries;
@@ -187,6 +191,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             entries: <LikedTrackEntry>[...kept, ...items],
             hasLoaded: true,
             isLoading: cursor != null,
+            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
           );
           isFirstPage = false;
       }

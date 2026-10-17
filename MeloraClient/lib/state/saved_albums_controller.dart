@@ -76,6 +76,7 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
     );
     String? cursor;
     bool isFirstPage = true;
+    final PageCursorGuard cursorGuard = PageCursorGuard();
     do {
       final LibrarySavesResult<LibraryPage<SavedAlbumEntry>> result =
           await repository.savedAlbums(baseUrl: baseUrl, cursor: cursor);
@@ -91,7 +92,10 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
           );
           return;
         case LibrarySavesSuccess(:final value):
-          cursor = value.nextCursor;
+          final String? nextCursor = value.nextCursor;
+          final bool isStuck =
+              nextCursor != null && !cursorGuard.admits(nextCursor);
+          cursor = isStuck ? null : nextCursor;
           state = SavedAlbumsState(
             entries: <SavedAlbumEntry>[
               if (!isFirstPage) ...state.entries,
@@ -99,6 +103,7 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
             ],
             hasLoaded: true,
             isLoading: cursor != null,
+            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
           );
           isFirstPage = false;
       }

@@ -74,6 +74,7 @@ class FollowedArtistsController extends Notifier<FollowedArtistsState> {
     );
     String? cursor;
     bool isFirstPage = true;
+    final PageCursorGuard cursorGuard = PageCursorGuard();
     do {
       final LibrarySavesResult<LibraryPage<FollowedArtistEntry>> result =
           await repository.followedArtists(baseUrl: baseUrl, cursor: cursor);
@@ -89,7 +90,10 @@ class FollowedArtistsController extends Notifier<FollowedArtistsState> {
           );
           return;
         case LibrarySavesSuccess(:final value):
-          cursor = value.nextCursor;
+          final String? nextCursor = value.nextCursor;
+          final bool isStuck =
+              nextCursor != null && !cursorGuard.admits(nextCursor);
+          cursor = isStuck ? null : nextCursor;
           state = FollowedArtistsState(
             entries: <FollowedArtistEntry>[
               if (!isFirstPage) ...state.entries,
@@ -97,6 +101,7 @@ class FollowedArtistsController extends Notifier<FollowedArtistsState> {
             ],
             hasLoaded: true,
             isLoading: cursor != null,
+            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
           );
           isFirstPage = false;
       }

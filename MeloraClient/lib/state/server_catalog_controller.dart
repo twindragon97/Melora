@@ -514,13 +514,23 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   int _nextAlbumLoadSequence = 0;
   int _appliedAlbumLoadSequence = 0;
 
+  /// Sube cuando la sesión termina o cambia de usuario. `loadArtist` y
+  /// `loadAlbum` la capturan antes del `await` y descartan su respuesta si
+  /// cambió: desde M10 lo que traen es privado (`isSaved`, `isFollowed`, el
+  /// `userState` de cada fila), y una respuesta pedida por A que llega con B
+  /// ya dentro no puede pintarse. Mismo patrón que
+  /// `LikedSongsController.sessionGeneration`.
+  int _sessionGeneration = 0;
+
   @override
   ServerCatalogState build() {
     // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
-    // catálogo no es secreto (D-03), pero el estado sí debe vaciarse: un
-    // proceso de app de larga vida donde un usuario cierra sesión y otro
-    // entra no debe arrancar la pantalla de Catálogo mostrando ya lo que
-    // cargó el anterior. Mismo mecanismo que
+    // catálogo en sí no es secreto (D-03), pero desde M10 el detalle de
+    // artista y de álbum lleva estado privado del usuario (guardado,
+    // seguido, "me gusta" por fila): un proceso de app de larga vida donde
+    // un usuario cierra sesión y otro entra no debe mostrar ni aplicar lo
+    // que cargó el anterior, ni siquiera una respuesta que aún estuviera en
+    // vuelo (`_sessionGeneration`). Mismo mecanismo que
     // `SessionController.onSessionEnded` limpia el suyo (borra el token,
     // vuelve a `authRequired`): aquí se limpia el propio en cuanto esa
     // transición ocurre, sin duplicar la lógica que decide *cuándo* la
@@ -532,7 +542,10 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       final bool wasAuthenticated =
           previous?.phase == ConnectionPhase.authenticated;
       final bool isAuthenticated = next.phase == ConnectionPhase.authenticated;
-      if (wasAuthenticated && !isAuthenticated) {
+      final bool isOtherUser =
+          isAuthenticated && previous?.user?.id != next.user?.id;
+      if (wasAuthenticated && (!isAuthenticated || isOtherUser)) {
+        _sessionGeneration++;
         state = const ServerCatalogState.initial();
         // El sondeo de ADR-0009 §1 no sobrevive a la sesión que lo pidió:
         // sin esto, un tick ya programado antes de cerrar sesión seguiría
@@ -559,9 +572,14 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       clearArtistDetailError: true,
     );
 
+    final int sessionGeneration = _sessionGeneration;
     final ArtistDetailResult result = await ref
         .read(catalogRepositoryProvider)
         .getArtist(baseUrl: baseUrl, artistId: artistId);
+
+    if (!ref.mounted || sessionGeneration != _sessionGeneration) {
+      return;
+    }
 
     switch (result) {
       case ArtistDetailSuccess(:final response):
@@ -677,9 +695,14 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     }
 
     final int mySequence = ++_nextAlbumLoadSequence;
+    final int sessionGeneration = _sessionGeneration;
     final AlbumDetailResult result = await ref
         .read(catalogRepositoryProvider)
         .getAlbum(baseUrl: baseUrl, albumId: albumId);
+
+    if (!ref.mounted || sessionGeneration != _sessionGeneration) {
+      return;
+    }
 
     if (mySequence < _appliedAlbumLoadSequence) {
       // Una escritura más reciente ya se aplicó mientras esta petición
