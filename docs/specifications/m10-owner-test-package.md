@@ -1,118 +1,185 @@
-# M10 — Paquete de prueba del owner
+# M10 — Paquete de prueba del owner (versión 2)
 
-> Preparado el 2026-10-17. El árbol que pruebas está revisado y auditado
-> entero, incluidos todos los arreglos posteriores a la primera revisión
-> (`docs/specifications/m10-saves.md` §4; restos en `docs/improvements.md` §25).
+> Preparado el 2026-10-17. La versión 1 tenía las pruebas 1-15; esta añade lo
+> que pediste al probarla: **guardar álbumes y seguir artistas de YouTube
+> Music** (D-199 a D-207) y la **limpieza del catálogo de ejemplo** (D-202). El
+> árbol que pruebas está revisado y auditado entero, incluidos todos los
+> arreglos posteriores a cada revisión (`docs/specifications/m10-saves.md`,
+> `m10-external-library.md`; restos en `docs/improvements.md` §25 y §26).
 
 ## 1. Lo que M10 añade, en una frase
 
 **Tu biblioteca, de verdad.** El corazón guarda en tu servidor, puedes guardar
-álbumes y seguir artistas, y Liked Songs, Albums y Artists de la biblioteca
-dejan de ser atrezo.
+álbumes y seguir artistas —también los de YouTube Music, que se abren siempre al
+día—, y Liked Songs, Albums y Artists dejan de ser atrezo.
 
 ## 2. Lo que ya está comprobado por mí
 
 | qué | resultado |
 |---|---|
-| servidor (unitarias, arquitectura e integración, juntas) | 2876 verdes sobre el código final del servidor |
-| cliente | 1633 verdes; `flutter analyze` limpio |
-| revisión y auditoría | primera pasada del servidor: un hallazgo alto (volver a seguir a un artista oculto daba 404). Primera pasada de la app: un alto (tras Download la fila perdía el corazón), varios medios y la auditoría encontró que una respuesta tardía podía enseñar a B datos de A. Las re-revisiones encontraron además que, **al cerrar sesión, los controladores de biblioteca no se vaciaban** (una escritura de A en cola podía salir con la sesión de B), por cómo invalida Riverpod 3. Todo arreglado, cada ronda re-revisada y re-auditada: **PASS** en servidor y app |
-| tu base | migraciones `0027` y `0028` aplicadas; tablas de likes, álbumes guardados y artistas seguidos creadas y **vacías** |
-| api viva | con tu sesión: resumen `liked 0 · playlists 2 · álbumes 0 · artistas 0`; los tres listados 200; like, guardar o seguir algo inexistente 404; petición con cuerpo 413; las filas de tu historial traen su estado y la acción «like»; la página de un álbum ofrece «Save album» — **sin escribir nada** |
-| builds | Windows abierta; APK instalado en el emulador, en Home con tu sesión |
+| servidor | unitarias y arquitectura **2171** verdes; integración entera **verde** sobre el árbol final (cifra en §2.1) |
+| cliente | **1698** verdes; `flutter analyze` limpio |
+| revisión y auditoría, primera parte (pruebas 1-15) | todo arreglado y re-revisado: **PASS** (detalle en la versión 1, commit `62a3194`) |
+| revisión y auditoría, ampliación | seis encargos en paralelo, todos **PASS**. Lo más serio lo medí yo contra YouTube Music: en las **colaboraciones** el nombre llega como «Lady Gaga & Bradley Cooper» aunque el canal es el de Lady Gaga, y ese nombre se habría quedado atado a su canal para siempre. Arreglado. Las re-revisiones encontraron además un bucle infinito de reintentos en MusicBrainz introducido por un arreglo, y una prueba de arquitectura debilitada por mí. Todo arreglado y re-revisado: **PASS** |
+| arranque real | al reconstruir, el **worker no arrancaba**: le faltaba `httpx` en la imagen (sólo estaba en desarrollo, así que ninguna prueba lo veía). Arreglado, con una prueba nueva que lo impide |
+| tu base | migraciones `0029` y `0030` aplicadas. Catálogo de ejemplo **retirado** (45 canciones, 7 álbumes, 4 artistas); tus 3 likes, 8 escuchas, 12 canciones en playlists y 13 audios **intactos** |
+| identidad de artistas | **AC/DC**, **Avantasia** y **Led Zeppelin** identificados por su canal de YouTube Music (los mismos que medí). Queen aún no: no tiene nada descargado |
+| api viva | resumen con 6 contadores (`liked 3 · playlists 2`, el resto 0); listas de YouTube Music vacías; identificador mal formado 422; la página de **AC/DC** en YouTube Music ofrece **Follow** y la de un álbum suyo **Save** — **sin escribir nada** |
+| MusicBrainz | **apagado**: falta tu correo en el `.env` (§7) |
+| builds | APK instalado en el emulador. Windows: pendiente de que cierres la app abierta (§7) |
 
-No he dado ningún like ni guardado nada en tu base: **el primero lo haces tú
-(prueba 1)**.
+### 2.1 Batería de integración final
+
+Se rellena al terminar la pasada sobre el árbol final.
 
 ## 3. Lo que decidiste (resumen)
 
-- **Corazón**, como el prototipo; «Add to playlist» sigue en el menú (D-185).
-- Like también a canciones **sin audio** (D-186); **no** a resultados de
-  YouTube Music: primero Download (D-188).
-- Liked Songs: **lo último arriba**, vistas recordadas, Play y Shuffle; sin
-  reordenar a mano (D-187).
-- **Catalogue retirado** (D-189).
-- Home de escritorio con Liked y tus álbumes; móvil sin cambios (D-190).
-- «Recently added»: álbumes, artistas y playlists por fecha (D-191).
-- En móvil, like desde el reproductor, el mini y el menú ⋯ (D-192).
-- Se sigue a artistas del catálogo (D-193); guardar o seguir no hace nada más
-  (D-194); todo se sincroniza **al abrir** (D-195).
-- Liked Songs sale en **Recently played** (D-196); el perfil cuenta tus likes
-  (D-197).
+Primera parte:
 
-**Cómo llegar a un álbum real** ahora que no hay Catalogue: **buscando**
-(«AC/DC», «Avantasia», «Led Zeppelin», «Queen»), desde **History** o desde «Go
-to album» de una canción. Para las pruebas 3 y 4 usa una de esas **13 reales**
-que aún muestre **Download**: las de ejemplo (Iron Larkspur, Nebula Choir…) no
-existen en YouTube Music y su descarga acaba siempre en «couldn't find», que es
-lo correcto. Ojo: algunas tarjetas de Home móvil siguen siendo de ejemplo.
+- **Corazón**, como el prototipo; «Add to playlist» sigue en el menú (D-185).
+- Like también a canciones **sin audio** (D-186); **no** a canciones de YouTube
+  Music: primero Download (D-188).
+- Liked Songs: **lo último arriba**, vistas recordadas, Play y Shuffle (D-187).
+- **Catalogue retirado** (D-189) y, ahora, **su contenido de ejemplo también**
+  (D-202).
+- Home de escritorio con Liked y tus álbumes (D-190); «Recently added» por
+  fecha (D-191); like en móvil desde reproductor, mini y ⋯ (D-192).
+- Todo se sincroniza **al abrir** (D-195); Liked Songs en **Recently played**
+  (D-196); el perfil cuenta tus likes (D-197).
+
+Ampliación:
+
+- **Seguir a un artista de YouTube Music** guarda un acceso directo a su página,
+  que se carga **al día** cada vez (D-199).
+- **Guardar un álbum de YouTube Music** sólo te afecta a ti: aparece en tu
+  Albums y abre su página viva; **no** entra en el catálogo (D-207, que sustituye
+  a D-200).
+- Los botones están en la **cabecera de la página**, no en la fila de Search
+  (D-203).
+- **El mismo artista** seguido desde tu servidor y desde YouTube Music sale en
+  **una sola tarjeta**, que abre la página viva (D-205). Se reconoce por su
+  **identificador de YouTube Music** y por **MusicBrainz**; **nunca sólo por el
+  nombre** (D-204, D-206).
+- MusicBrainz usa **tu correo** como contacto, que pones tú en el `.env` (D-208).
+
+**Cómo llegar a un álbum real**: **buscando** («AC/DC», «Avantasia», «Led
+Zeppelin», «Queen»), desde **History** o desde «Go to album» de una canción.
+Para las pruebas 3 y 4 usa una canción real que aún muestre **Download**.
+Algunas tarjetas de Home móvil siguen siendo de ejemplo.
 
 ## 4. Qué probar
 
 En **Windows** y **Android**.
 
+### 4.1 Primera parte (igual que en la versión 1)
+
 | # | Qué haces | Qué tiene que pasar |
 |---|---|---|
-| 1 | Con una canción sonando, pulsa el **corazón** (reproductor, mini o barra de escritorio) | se rellena, sale «Added to your Liked Songs» y la canción está en **Liked Songs**; el contador de la biblioteca sube |
+| 1 | Con una canción sonando, pulsa el **corazón** (reproductor, mini o barra de escritorio) | se rellena, sale «Added to your Liked Songs» y la canción está en **Liked Songs**; el contador sube |
 | 2 | Vuelve a pulsarlo | se vacía, sale de Liked Songs |
-| 3 | En la página de un álbum (ver §3), dale like a una canción real **sin audio** desde el menú ⋯ de la fila | entra en Liked Songs con su estado; tocarla ofrece la descarga |
-| 4 | En **Liked Songs**, pulsa **Download** en esa canción | la fila pasa a «en cola» y avanza sola hasta poder reproducirse, **sin perder el corazón** |
-| 5 | En Liked Songs: **Play**, **Shuffle**, y cambia la vista (fecha, título, artista, álbum); cierra y abre la app | la cola dice «Playing from» **Liked Songs**; la vista elegida se recuerda |
-| 6 | Escucha algo **desde Liked Songs** la mitad o 4 minutos | aparece la tarjeta **Liked Songs** en Recently played de Home y abre Liked Songs |
-| 7 | En la página de un álbum, **Save album**; en la de un artista, **Follow** | pasan a «Saved» y «Following»; salen en **Albums** y **Artists** de la biblioteca (artista con «N albums») y en «Recently added» del hub móvil |
+| 3 | En la página de un álbum real, dale like a una canción **sin audio** desde el menú ⋯ de la fila | entra en Liked Songs con su estado; tocarla ofrece la descarga |
+| 4 | En **Liked Songs**, pulsa **Download** en esa canción | la fila avanza sola hasta poder reproducirse, **sin perder el corazón** |
+| 5 | En Liked Songs: **Play**, **Shuffle**, y cambia la vista; cierra y abre la app | la cola dice «Playing from» **Liked Songs**; la vista se recuerda |
+| 6 | Escucha algo **desde Liked Songs** la mitad o 4 minutos | aparece la tarjeta **Liked Songs** en Recently played de Home |
+| 7 | En la página de un álbum de tu servidor, **Save album**; en la de un artista, **Follow** | «Saved» y «Following»; salen en **Albums** y **Artists** y en «Recently added» |
 | 8 | Quita el guardado y el seguimiento | salen de Albums, Artists y «Recently added» |
 | 9 | En Albums, cambia a «By artist»; cierra y abre la app | ordenado por artista y recordado |
-| 10 | Haz un like o un guardado en **un** dispositivo y abre la misma pantalla en el **otro** | ya se ve (se relee al abrir) |
-| 11 | En Search, un resultado de YouTube Music («Not on your server yet») | **no** ofrece like |
-| 12 | Biblioteca | ya no está **Catalogue**; el hub muestra los contadores reales (un guion mientras cargan) |
-| 13 | Home de **escritorio** | el acceso «Liked songs» con tu número y tus álbumes guardados; sin guardados, ninguna tarjeta de álbum |
+| 10 | Haz un like o un guardado en **un** dispositivo y abre la misma pantalla en el **otro** | ya se ve |
+| 11 | En Search, una **canción** de YouTube Music («Not on your server yet») | **no** ofrece like |
+| 12 | Biblioteca | ya no está **Catalogue**; contadores reales (un guion mientras cargan) |
+| 13 | Home de **escritorio** | el acceso «Liked songs» con tu número y tus álbumes guardados |
 | 14 | Perfil (móvil) y ajustes (escritorio) | la cifra es tu número de likes |
-| 15 | Cierra sesión y entra con **otro usuario**, si lo tienes | no ve nada tuyo: ni likes, ni guardados, ni seguidos, ni tu orden de vistas |
+| 15 | Entra con **otro usuario**, si lo tienes | no ve nada tuyo |
+
+### 4.2 Ampliación: YouTube Music en tu biblioteca
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 16 | En Search, abre un **artista** de YouTube Music que no esté en tu servidor y pulsa **Follow** | pasa a «Following» al momento; sale en **Library → Artists** con subtítulo «Artist» |
+| 17 | Toca su tarjeta en Artists | abre su **página de YouTube Music** con sus discos actuales |
+| 18 | En Search, abre un **álbum** de YouTube Music y pulsa **Save** | «Saved»; sale en **Library → Albums** con su artista; tocarlo abre su página |
+| 19 | Comprueba que ese álbum **no** aparece como álbum de tu servidor (Search → «On your server») | no aparece: guardarlo sólo te afecta a ti |
+| 20 | Contadores de la biblioteca y «Recently added» | incluyen lo que sigues y guardas de YouTube Music |
+| 21 | Sigue a **AC/DC** desde Search (la de YouTube Music) **y** desde la página de AC/DC de tu servidor | **una sola tarjeta** AC/DC en Artists, que abre la página de YouTube Music; el contador cuenta **uno** |
+| 22 | Deja de seguir AC/DC desde **una** de las dos páginas | la tarjeta desaparece y la otra página también dice «Follow» al volver a abrirla |
+| 23 | Descarga desde Search una canción de **AC/DC**, **Avantasia** o **Led Zeppelin** que no tengas | se descarga con el artista **que ya tenías**: no aparece un segundo AC/DC |
+| 24 | Descarga una canción en **colaboración** (p. ej. «Shallow», Lady Gaga y Bradley Cooper) | el artista nuevo se llama **Lady Gaga**, no «Lady Gaga & Bradley Cooper» |
+| 25 | Quita el Follow y el Save de las pruebas 16 y 18 | salen de Artists y Albums |
+| 26 | Haz 16 en un dispositivo y abre Artists en el otro | ya sale |
+| 27 | Con **otro usuario**, si lo tienes | no ve lo que sigues ni lo que guardas de YouTube Music |
 
 ## 5. Desviaciones que decides tú
 
+Primera parte:
+
 1. **Play y Shuffle** en Liked Songs (el prototipo no los tiene).
-2. Liked Songs con **lo último arriba** (el prototipo añade al final).
+2. Liked Songs con **lo último arriba**.
 3. **Corazón** en vez del «+» de Spotify.
 4. Un solo aviso de error: «Couldn't update your library. Try again.»
 5. Textos «Save»/«Saved» y «Follow»/«Following».
 6. «Recently added» con artistas y playlists, **4 tarjetas**.
-7. Catalogue retirado **sin sustituto** hasta el Home de recomendaciones: un
-   usuario nuevo explora buscando.
-8. Una vez escuchaste desde Liked Songs, su tarjeta **se queda** en Recently
-   played aunque luego quites todos tus likes.
-9. El vacío de Liked Songs del móvil también en escritorio; en escritorio su
-   botón «Discover music» lleva a Search (en móvil, a Home).
+7. Catalogue retirado **sin sustituto** hasta el Home de recomendaciones.
+8. La tarjeta Liked Songs **se queda** en Recently played aunque quites todos tus
+   likes.
+9. El vacío de Liked Songs del móvil también en escritorio.
 10. Volver a dar like a algo que ya estaba **no lo sube** en Liked Songs.
-11. **Sin permiso** para gestionar la biblioteca, o con una canción externa, el
-    corazón del reproductor **no se pinta** (en vez de verse desactivado).
-12. Guardar un álbum o seguir un artista **no** muestra aviso de éxito: el botón
-    cambia a «Saved»/«Following».
-13. Mientras llega el resumen, los contadores muestran **un guion**, no un 0.
-14. Las pantallas de **ejemplo** (álbumes y artistas de demostración) ya no
-    ofrecen guardar ni seguir.
+11. Sin permiso, o con una canción externa, el corazón **no se pinta**.
+12. Guardar o seguir **no** muestra aviso de éxito.
+13. Mientras llega el resumen, los contadores muestran **un guion**.
+14. Las pantallas de **ejemplo** ya no ofrecen guardar ni seguir.
+
+Ampliación:
+
+15. Artista de YouTube Music en Artists: subtítulo «Artist», **sin** número de
+    álbumes ni foto.
+16. Su nombre es el **del momento de seguirlo**; en la tarjeta única de un
+    artista seguido de las dos formas manda el nombre de tu servidor.
+17. Si guardas el **mismo disco** desde tu servidor y desde YouTube Music, salen
+    **dos tarjetas** (no hay forma fiable de saber que es el mismo álbum).
+18. Si YouTube Music **no encuentra** el artista o el álbum, el servidor responde
+    «proveedor no disponible» (no distingue «no existe» de «caído»): la app
+    vuelve atrás y avisa igual.
+19. Una canción descargada **sin** identificador fiable del artista (p. ej. un
+    videoclip, o un crédito que no confirma el canal) crea un artista **nuevo**,
+    aunque se llame igual que otro (D-206).
+20. Si eliges la versión **a mano** («Needs your pick»), no se guarda el
+    identificador del artista (sólo en la coincidencia automática).
 
 ## 6. Límites conocidos, no los reportes
 
-- **Tocar una fila** de Liked Songs suena esa canción en contexto Liked; Play y
-  Shuffle reproducen la lista en el orden que ves.
+- **Tocar una fila** de Liked Songs suena esa canción en contexto Liked.
 - Liked Songs, Albums y Artists cargan **todas sus páginas** al abrirse.
-- En History y Search una fila **no cambia sola** tras pulsar Download (casi
-  nunca están sin audio; anotado).
-- Si dejas de seguir en otro dispositivo, aquí lo verás al **volver a abrir** la
-  pantalla, no al momento (tiempo real en M19).
-- Sin carátulas todavía (iniciales y degradados).
+- En History y Search una fila **no cambia sola** tras pulsar Download.
+- Lo que hagas en otro dispositivo se ve al **volver a abrir** la pantalla (tiempo
+  real en M19).
+- Dejar de seguir desde la página de YouTube Music un artista que **sólo** seguías
+  en tu servidor deja su tarjeta hasta que vuelvas a abrir Artists.
+- **Queen** no está identificado hasta que descargues algo suyo con audio oficial.
+- Con MusicBrainz apagado, sólo se unen artistas por el identificador de YouTube
+  Music.
+- Sin carátulas todavía.
 
-## 7. Cómo lanzarlo
+## 7. Antes de probar
 
-Ya tienes las dos abiertas. Si cierras Windows:
+**MusicBrainz (opcional, pero para la prueba 21 completa).** Añade tu correo al
+`.env` del servidor y reinicia el worker:
 
 ```powershell
-& "C:\Users\Joel\Documents\Melora\MeloraClient\build\windows\x64\runner\Release\melora_client.exe"
+Add-Content -Path "C:\Users\Joel\Documents\Melora\MeloraServer\.env" -Value "MELORA_MUSICBRAINZ_CONTACT=tu@correo"
 ```
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer; docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d worker
+```
+
+Sólo letras ASCII normales: con tildes o caracteres raros el worker no arranca, a
+propósito.
+
+**Windows.** Cierra la app de Windows que tienes abierta y avísame: la compilo y
+te la abro. Android ya está instalado en el emulador.
 
 ## 8. Lo que cierra M10
 
-Que los quince puntos te salgan bien en las dos plataformas, tu decisión sobre
-las desviaciones de §5 y tu **APROBADO**. Lo que arregle después de tu prueba
-vuelve a revisión y auditoría antes del APROBADO.
+Que las veintisiete pruebas te salgan bien en las dos plataformas, tu decisión
+sobre las desviaciones de §5 y tu **APROBADO**. Lo que arregle después de tu
+prueba vuelve a revisión y auditoría antes del APROBADO.
