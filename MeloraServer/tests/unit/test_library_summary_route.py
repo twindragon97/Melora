@@ -1,4 +1,4 @@
-"""`GET /me/library/summary` (M10 S11) sin base: cinco contadores, una conexión."""
+"""`GET /me/library/summary` (M10 S11) sin base: seis contadores, una conexión."""
 
 from __future__ import annotations
 
@@ -54,6 +54,7 @@ def asked_for(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
     monkeypatch.setattr(module, "count_saved_albums", _counter(5, asked))
     monkeypatch.setattr(module, "count_followed_artists", _counter(2, asked))
     monkeypatch.setattr(module, "count_followed_external_artists", _counter(4, asked))
+    monkeypatch.setattr(module, "count_saved_external_albums", _counter(6, asked))
     return asked
 
 
@@ -83,8 +84,9 @@ async def test_el_resumen_trae_los_cuatro_contadores_del_solicitante(
         "saved_albums": 5,
         "followed_artists": 2,
         "followed_external_artists": 4,
+        "saved_external_albums": 6,
     }
-    assert asked_for == [_USER_ID] * 5
+    assert asked_for == [_USER_ID] * 6
 
 
 async def test_el_resumen_usa_una_sola_conexion(asked_for: list[uuid.UUID]) -> None:

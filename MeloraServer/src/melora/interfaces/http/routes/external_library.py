@@ -1,4 +1,4 @@
-"""Artistas externos seguidos (M10 S16, `m10-external-library.md` §7.3 y §7.6).
+"""Artistas externos seguidos y albumes externos guardados (M10 S16 y S19 prima; §7.3, §7.6, §7.13).
 
 ```
 PUT    /api/v1/me/library/external-artists?browse_id=<id>   -> 200 {"followed_at": "..."}
@@ -18,6 +18,13 @@ Un `browse_id` ya seguido responde con su fecha original sin proveedor ni cupo.
 Limitado es 429 `external.rate_limited`; inexistente, caído o roto es 503
 `provider_unavailable` y no se escribe nada. El `browse_id` no va a ningún
 registro propio.
+
+`/external-albums` es el gemelo (§7.13): mismo contrato, `browse_id` validado con
+`is_album_browse_id`, y el servidor lee titulo y primer artista de la pagina
+externa del album (`fetch_album`). El titulo fuera de 1..500 es una respuesta
+rota (503); el artista ausente, vacio o de mas de 500 queda como `NULL`, porque
+es un dato accesorio y no debe impedir guardar. `fetch_album` no distingue un
+album inexistente de un proveedor caido: ambos son 503, no el 404 de §7.13.
 
 Las filas llevan `catalog_artist_id: null` hasta la identidad de artista (S25):
 la forma de §7.3 exige la clave.
@@ -51,16 +58,29 @@ from melora.library.followed_external_artist_store import (
     list_followed_external_artists,
     put_external_follow,
 )
+from melora.library.saved_external_album_store import (
+    DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT,
+    MAX_SAVED_EXTERNAL_ALBUMS_LIMIT,
+    SavedExternalAlbum,
+    delete_external_save,
+    list_saved_external_albums,
+    put_external_save,
+    saved_at_of_external_album,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
-from melora.providers.youtube_music import is_artist_browse_id
+from melora.providers.catalog import ArtistRef
+from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
 
 logger = logging.getLogger(__name__)
 
 EXTERNAL_ARTISTS_PATH = "/api/v1/me/library/external-artists"
+EXTERNAL_ALBUMS_PATH = "/api/v1/me/library/external-albums"
 #: Misma cota que `CHECK (char_length(name) BETWEEN 1 AND 500)` de `0029`.
 MAX_EXTERNAL_ARTIST_NAME_LENGTH = 500
+#: Misma cota para `title` y `artist_name` de `saved_external_album`.
+MAX_EXTERNAL_ALBUM_TEXT_LENGTH = 500
 #: `fetch_artist` no devuelve el tiempo de espera del cupo del proveedor.
 PROVIDER_RETRY_AFTER_S = 60
 
@@ -86,6 +106,34 @@ def followed_external_artists_body(
         ],
         "next_cursor": next_cursor,
     }
+
+
+def saved_external_albums_body(
+    page: list[SavedExternalAlbum], next_cursor: str | None
+) -> dict[str, object]:
+    return {
+        "items": [
+            {
+                "saved_at": format_contract_timestamp(saved.saved_at),
+                "album": {
+                    "provider": saved.provider,
+                    "browse_id": saved.browse_id,
+                    "title": saved.title,
+                    "artist_name": saved.artist_name,
+                },
+            }
+            for saved in page
+        ],
+        "next_cursor": next_cursor,
+    }
+
+
+def _album_artist_name(artists: tuple[ArtistRef, ...]) -> str | None:
+    """Nombre del primer artista; `None` si falta, esta vacio o no cabe en el `CHECK`."""
+    if not artists:
+        return None
+    name = artists[0].name.strip()
+    return name if 1 <= len(name) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH else None
 
 
 def _invalid_response(request_id: str | None, detail: str) -> JSONResponse:
@@ -244,6 +292,123 @@ def build_external_library_router(
         try:
             async with engine.begin() as connection:
                 await delete_external_follow(connection, session.user_id, browse_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return Response(status_code=204)
+
+    def _reject_write(
+        session: AuthenticatedSession, request_id: str | None, is_valid_browse_id: bool
+    ) -> JSONResponse | None:
+        if not is_valid_browse_id:
+            return _invalid_response(
+                request_id, "El identificador del album no tiene un formato valido."
+            )
+        allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
+        if allowed:
+            return None
+        return _throttled_response(
+            request_id,
+            "rate_limited",
+            "Demasiados cambios en tu biblioteca. Intentalo de nuevo en un momento.",
+            retry_after_s,
+        )
+
+    @router.get(EXTERNAL_ALBUMS_PATH, include_in_schema=False, **requires_session_only())
+    async def get_saved_external_albums(
+        request: Request,
+        limit: Annotated[
+            int, Query(ge=1, le=MAX_SAVED_EXTERNAL_ALBUMS_LIMIT)
+        ] = DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT,
+        cursor: str | None = None,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            async with engine.connect() as connection:
+                fetched = await list_saved_external_albums(
+                    connection, session.user_id, cursor=cursor, limit=limit + 1
+                )
+        except InvalidCursorError:
+            return _invalid_response(request_id, "El cursor de paginacion no es valido.")
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        page = fetched[:limit]
+        next_cursor = (
+            encode_cursor(page[-1].saved_at, page[-1].id) if len(fetched) > limit else None
+        )
+        return JSONResponse(status_code=200, content=saved_external_albums_body(page, next_cursor))
+
+    @router.put(
+        EXTERNAL_ALBUMS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def put_external_album_save(
+        request: Request,
+        browse_id: BrowseIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        rejected = _reject_write(session, request_id, is_album_browse_id(browse_id))
+        if rejected is not None:
+            return rejected
+        try:
+            async with engine.connect() as connection:
+                saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if saved_at is None:
+            fetched = await external_search.fetch_album(
+                user_id=session.user_id, browse_id=browse_id
+            )
+            if fetched.status is ExternalStatus.RATE_LIMITED:
+                return _throttled_response(
+                    request_id,
+                    "external.rate_limited",
+                    "El proveedor esta limitado. Intentalo de nuevo en un momento.",
+                    PROVIDER_RETRY_AFTER_S,
+                )
+            album = fetched.album
+            title = album.title.strip() if album is not None else ""
+            # Un titulo vacio o fuera de la cota del `CHECK` es una respuesta rota.
+            if album is None or not 1 <= len(title) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH:
+                return _provider_unavailable_response(request_id)
+            try:
+                async with engine.begin() as connection:
+                    saved_at = await put_external_save(
+                        connection,
+                        session.user_id,
+                        browse_id,
+                        title,
+                        _album_artist_name(album.artists),
+                    )
+            except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+                logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+                return database_unavailable_response(request_id)
+        return JSONResponse(
+            status_code=200, content={"saved_at": format_contract_timestamp(saved_at)}
+        )
+
+    @router.delete(
+        EXTERNAL_ALBUMS_PATH,
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def delete_external_album_save(
+        request: Request,
+        browse_id: BrowseIdQuery,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        request_id = request_id_of(request)
+        rejected = _reject_write(session, request_id, is_album_browse_id(browse_id))
+        if rejected is not None:
+            return rejected
+        try:
+            async with engine.begin() as connection:
+                await delete_external_save(connection, session.user_id, browse_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
