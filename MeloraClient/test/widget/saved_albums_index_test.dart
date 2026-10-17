@@ -20,6 +20,7 @@ import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
 import 'package:melora_client/state/saved_albums_view.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
@@ -136,13 +137,16 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
-  group('sortedSavedAlbums', () {
+  group('sortedLibraryAlbums', () {
     List<String> ids(SavedAlbumsView view) => <String>[
-      for (final SavedAlbumEntry entry in sortedSavedAlbums(
-        _threeAlbums(),
+      for (final LibraryAlbumItem item in sortedLibraryAlbums(
+        <LibraryAlbumItem>[
+          for (final SavedAlbumEntry entry in _threeAlbums())
+            CatalogLibraryAlbum(entry),
+        ],
         view,
       ))
-        entry.album.id,
+        (item as CatalogLibraryAlbum).entry.album.id,
     ];
 
     test('recientes conserva el orden del servidor', () {

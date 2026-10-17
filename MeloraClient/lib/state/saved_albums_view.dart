@@ -2,7 +2,7 @@
 /// artista.
 ///
 /// Es sólo presentación: el orden del servidor (lo último guardado, arriba) no
-/// se toca, [sortedSavedAlbums] devuelve una copia. La elección se recuerda en
+/// se toca, [sortedLibraryAlbums] devuelve una copia. La elección se recuerda en
 /// el dispositivo, por usuario, en su propio [SavedAlbumsViewStore].
 library;
 
@@ -12,7 +12,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/api/library_saves_repository.dart';
+import 'external_library_controller.dart' show LibraryAlbumItem;
 import '../data/auth/token_store.dart';
 import 'session_controller.dart';
 
@@ -23,27 +23,34 @@ enum SavedAlbumsView {
   artist,
 }
 
-/// Copia de [entries] (en el orden recibido) ordenada según [view]. Se compara
+/// Copia de [items] (en el orden recibido) ordenada según [view]. Se compara
 /// sin distinguir mayúsculas y el empate se resuelve por el orden recibido,
 /// para que dos álbumes iguales no bailen. «Por artista» ordena por el nombre
 /// del artista principal y, dentro de él, por título.
-List<SavedAlbumEntry> sortedSavedAlbums(
-  List<SavedAlbumEntry> entries,
+List<LibraryAlbumItem> sortedLibraryAlbums(
+  List<LibraryAlbumItem> items,
   SavedAlbumsView view,
 ) {
-  final List<(int, SavedAlbumEntry)> indexed = <(int, SavedAlbumEntry)>[
-    for (final (int, SavedAlbumEntry) pair in entries.indexed) pair,
+  final List<(int, LibraryAlbumItem)> indexed = <(int, LibraryAlbumItem)>[
+    for (final (int, LibraryAlbumItem) pair in items.indexed) pair,
   ];
   int byText(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
-  indexed.sort(((int, SavedAlbumEntry) a, (int, SavedAlbumEntry) b) {
-    final SavedAlbum first = a.$2.album;
-    final SavedAlbum second = b.$2.album;
+  // Un álbum externo sin artista va detrás de todos los que lo tienen.
+  int byArtistName(String? a, String? b) => switch ((a, b)) {
+    (null, null) => 0,
+    (null, _) => 1,
+    (_, null) => -1,
+    (final String first, final String second) => byText(first, second),
+  };
+  indexed.sort(((int, LibraryAlbumItem) a, (int, LibraryAlbumItem) b) {
+    final LibraryAlbumItem first = a.$2;
+    final LibraryAlbumItem second = b.$2;
     final int byColumn = switch (view) {
       SavedAlbumsView.recents => 0,
       SavedAlbumsView.title => byText(first.title, second.title),
-      SavedAlbumsView.artist => switch (byText(
-        first.primaryArtist.name,
-        second.primaryArtist.name,
+      SavedAlbumsView.artist => switch (byArtistName(
+        first.artistName,
+        second.artistName,
       )) {
         0 => byText(first.title, second.title),
         final int byArtist => byArtist,
@@ -51,8 +58,8 @@ List<SavedAlbumEntry> sortedSavedAlbums(
     };
     return byColumn != 0 ? byColumn : a.$1.compareTo(b.$1);
   });
-  return <SavedAlbumEntry>[
-    for (final (int, SavedAlbumEntry) pair in indexed) pair.$2,
+  return <LibraryAlbumItem>[
+    for (final (int, LibraryAlbumItem) pair in indexed) pair.$2,
   ];
 }
 

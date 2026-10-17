@@ -22,6 +22,7 @@ import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:melora_client/features/library/library_hub_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart';
 import 'package:melora_client/features/settings/desktop_settings_screen.dart';
+import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/library_recently_added.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/playlists_controller.dart';
@@ -207,12 +208,22 @@ List<String> _readingOrder(WidgetTester tester, List<String> names) {
   return <String>[for (final (String, Offset) pair in found) pair.$1];
 }
 
+LibraryArtistItem _artistItem(FollowedArtistEntry entry) => LibraryArtistItem(
+  name: entry.artist.name,
+  followedAt: entry.followedAt,
+  catalogArtistId: entry.artist.id,
+  catalogEntry: entry,
+);
+
 void main() {
   group('mixRecentlyAdded', () {
     test('ordena por fecha entre tipos, la más nueva primero', () {
       final List<RecentlyAdded> mix = mixRecentlyAdded(
-        albums: <SavedAlbumEntry>[_album('a', 'A', 10), _album('b', 'B', 4)],
-        artists: <FollowedArtistEntry>[_artist('r', 'R', 12)],
+        albums: <LibraryAlbumItem>[
+          CatalogLibraryAlbum(_album('a', 'A', 10)),
+          CatalogLibraryAlbum(_album('b', 'B', 4)),
+        ],
+        artists: <LibraryArtistItem>[_artistItem(_artist('r', 'R', 12))],
         playlists: <PlaylistSummary>[_playlist('p', 'P', 7)],
       );
 
@@ -224,10 +235,11 @@ void main() {
 
     test('respeta el tope', () {
       final List<RecentlyAdded> mix = mixRecentlyAdded(
-        albums: <SavedAlbumEntry>[
-          for (int day = 1; day <= 9; day++) _album('a$day', 'A$day', day),
+        albums: <LibraryAlbumItem>[
+          for (int day = 1; day <= 9; day++)
+            CatalogLibraryAlbum(_album('a$day', 'A$day', day)),
         ],
-        artists: const <FollowedArtistEntry>[],
+        artists: const <LibraryArtistItem>[],
         playlists: const <PlaylistSummary>[],
       );
 

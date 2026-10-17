@@ -6,8 +6,8 @@
 /// los listados que ya cargan sus controladores; no pide nada al servidor.
 library;
 
-import '../data/api/library_saves_repository.dart';
 import '../data/api/playlists_repository.dart';
+import 'external_library_controller.dart';
 
 /// Tarjetas que cabe mostrar en el hub: dos filas de la rejilla de dos
 /// columnas (m10-saves.md §2.5).
@@ -21,15 +21,17 @@ sealed class RecentlyAdded {
 }
 
 class RecentlyAddedAlbum extends RecentlyAdded {
-  RecentlyAddedAlbum(this.entry) : super(entry.savedAt);
+  RecentlyAddedAlbum(this.item) : super(item.savedAt);
 
-  final SavedAlbumEntry entry;
+  /// Del catálogo o externo (§7.13).
+  final LibraryAlbumItem item;
 }
 
 class RecentlyAddedArtist extends RecentlyAdded {
-  RecentlyAddedArtist(this.entry) : super(entry.followedAt);
+  RecentlyAddedArtist(this.item) : super(item.followedAt);
 
-  final FollowedArtistEntry entry;
+  /// Del catálogo, externo o pareja fundida (D-205).
+  final LibraryArtistItem item;
 }
 
 class RecentlyAddedPlaylist extends RecentlyAdded {
@@ -42,14 +44,14 @@ class RecentlyAddedPlaylist extends RecentlyAdded {
 /// igual fecha manda el orden en que llegan (álbumes, artistas, playlists) para
 /// que dos tarjetas empatadas no bailen entre pintados.
 List<RecentlyAdded> mixRecentlyAdded({
-  required List<SavedAlbumEntry> albums,
-  required List<FollowedArtistEntry> artists,
+  required List<LibraryAlbumItem> albums,
+  required List<LibraryArtistItem> artists,
   required List<PlaylistSummary> playlists,
   int limit = recentlyAddedLimit,
 }) {
   final List<RecentlyAdded> all = <RecentlyAdded>[
-    for (final SavedAlbumEntry entry in albums) RecentlyAddedAlbum(entry),
-    for (final FollowedArtistEntry entry in artists) RecentlyAddedArtist(entry),
+    for (final LibraryAlbumItem item in albums) RecentlyAddedAlbum(item),
+    for (final LibraryArtistItem item in artists) RecentlyAddedArtist(item),
     for (final PlaylistSummary playlist in playlists)
       RecentlyAddedPlaylist(playlist),
   ];

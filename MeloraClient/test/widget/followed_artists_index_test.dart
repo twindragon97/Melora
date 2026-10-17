@@ -20,6 +20,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
+import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/followed_artists_controller.dart';
 import 'package:melora_client/state/followed_artists_view.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
@@ -145,13 +146,21 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
-  group('sortedFollowedArtists', () {
+  group('sortedLibraryArtists', () {
     List<String> ids(FollowedArtistsView view) => <String>[
-      for (final FollowedArtistEntry entry in sortedFollowedArtists(
-        _threeArtists(),
+      for (final LibraryArtistItem item in sortedLibraryArtists(
+        <LibraryArtistItem>[
+          for (final FollowedArtistEntry entry in _threeArtists())
+            LibraryArtistItem(
+              name: entry.artist.name,
+              followedAt: entry.followedAt,
+              catalogArtistId: entry.artist.id,
+              catalogEntry: entry,
+            ),
+        ],
         view,
       ))
-        entry.artist.id,
+        item.catalogArtistId!,
     ];
 
     test('recientes conserva el orden del servidor', () {

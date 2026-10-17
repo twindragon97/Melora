@@ -23,9 +23,10 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/library_saves_repository.dart'
-    show FollowedArtistEntry, LibrarySummary, SavedAlbumEntry;
+    show FollowedArtistEntry, LibrarySummary;
 import '../../domain/artwork.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
+import '../../state/external_library_controller.dart';
 import '../../state/followed_artists_controller.dart';
 import '../../state/library_recently_added.dart';
 import '../../state/library_saves_controller.dart';
@@ -106,7 +107,13 @@ class _HubContentState extends ConsumerState<_HubContent> {
       ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
     );
     unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+    unawaited(
+      ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
+    );
     unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
+    unawaited(
+      ref.read(followedExternalArtistsControllerProvider.notifier).reload(),
+    );
     unawaited(ref.read(playlistsControllerProvider.notifier).reload());
   }
 
@@ -123,26 +130,17 @@ class _HubContentState extends ConsumerState<_HubContent> {
   Widget build(BuildContext context) {
     final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
     final LibrarySummary? summary = saves.summary;
-    final SavedAlbumsState albums = ref.watch(savedAlbumsControllerProvider);
-    final FollowedArtistsState artists = ref.watch(
-      followedArtistsControllerProvider,
-    );
+    final LibraryListStatus albums = ref.watch(libraryAlbumsStatusProvider);
+    final LibraryListStatus artists = ref.watch(libraryArtistsStatusProvider);
     final PlaylistsState playlists = ref.watch(playlistsControllerProvider);
 
     // Quitar desde la página de la entidad la saca al momento, como en los
-    // índices; guardar o seguir de nuevo se ve al reabrir.
+    // índices (las listas fusionadas leen el override vivo).
     final List<RecentlyAdded> recentlyAdded = widget.empty
         ? const <RecentlyAdded>[]
         : mixRecentlyAdded(
-            albums: <SavedAlbumEntry>[
-              for (final SavedAlbumEntry entry in albums.entries)
-                if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
-            ],
-            artists: <FollowedArtistEntry>[
-              for (final FollowedArtistEntry entry in artists.entries)
-                if (saves.followedArtistOverrides[entry.artist.id] ?? true)
-                  entry,
-            ],
+            albums: ref.watch(libraryAlbumsProvider),
+            artists: ref.watch(libraryArtistsProvider),
             playlists: playlists.playlists,
           );
     final bool isStillLoading =
@@ -201,17 +199,14 @@ class _HubContentState extends ConsumerState<_HubContent> {
           icon: Icons.queue_music_rounded,
           gradientKey: 'puppets',
           label: AppStrings.libraryPlaylists,
-          sub: _countLabel(
-            summary?.playlists,
-            AppStrings.libraryPlaylistCount,
-          ),
+          sub: _countLabel(summary?.playlists, AppStrings.libraryPlaylistCount),
           route: Routes.libraryPlaylists,
         ),
         _LibraryRow(
           icon: Icons.album_rounded,
           gradientKey: 'zep',
           label: AppStrings.libraryAlbums,
-          sub: _countLabel(summary?.savedAlbums, AppStrings.artistAlbumCount),
+          sub: _countLabel(saves.savedAlbumsTotal, AppStrings.artistAlbumCount),
           route: Routes.libraryAlbums,
         ),
         _LibraryRow(
@@ -219,7 +214,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
           gradientKey: 'night',
           label: AppStrings.libraryArtists,
           sub: _countLabel(
-            summary?.followedArtists,
+            saves.followedArtistsTotal,
             AppStrings.libraryArtistCount,
           ),
           route: Routes.libraryArtists,
@@ -353,22 +348,38 @@ class _RecentlyAddedGrid extends StatelessWidget {
 
   Widget _card(BuildContext context, RecentlyAdded added) {
     switch (added) {
-      case RecentlyAddedAlbum(:final entry):
-        return AlbumCard(
-          title: entry.album.title,
-          subtitle: entry.album.primaryArtist.name,
-          artwork: Artwork(id: entry.album.id),
-          size: null,
-          initialsFontSize: 28,
-          compactText: true,
-          onTap: () => context.push(Routes.catalogAlbum(entry.album.id)),
-        );
-      case RecentlyAddedArtist(:final entry):
+      case RecentlyAddedAlbum(:final item):
+        return switch (item) {
+          CatalogLibraryAlbum(:final entry) => AlbumCard(
+            title: entry.album.title,
+            subtitle: entry.album.primaryArtist.name,
+            artwork: Artwork(id: entry.album.id),
+            size: null,
+            initialsFontSize: 28,
+            compactText: true,
+            onTap: () => context.push(Routes.catalogAlbum(entry.album.id)),
+          ),
+          ExternalLibraryAlbum(:final entry) => AlbumCard(
+            title: entry.album.title,
+            subtitle: entry.album.artistName ?? '',
+            size: null,
+            initialsFontSize: 28,
+            compactText: true,
+            onTap: () =>
+                context.push(Routes.externalAlbum(entry.album.browseId)),
+          ),
+        };
+      case RecentlyAddedArtist(:final item):
+        final FollowedArtistEntry? catalog = item.catalogEntry;
         return ArtistCard(
-          name: entry.artist.name,
-          artwork: Artwork(id: entry.artist.id),
+          name: item.name,
+          artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
           diameter: null,
-          onTap: () => context.push(Routes.catalogArtist(entry.artist.id)),
+          onTap: () => context.push(
+            item.opensLivePage
+                ? Routes.externalArtist(item.browseId!)
+                : Routes.catalogArtist(item.catalogArtistId!),
+          ),
         );
       case RecentlyAddedPlaylist(:final playlist):
         return LayoutBuilder(

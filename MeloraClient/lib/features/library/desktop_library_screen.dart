@@ -23,8 +23,7 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart'
-    show FollowedArtistEntry, SavedAlbumEntry;
+import '../../data/api/library_saves_repository.dart' show FollowedArtistEntry;
 import '../../domain/artwork.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, groupHistoryByLocalDay;
@@ -34,10 +33,10 @@ import '../../state/playlists_controller.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/history_controller.dart';
-import '../../state/library_saves_controller.dart';
+import '../../state/external_library_controller.dart';
 import '../../state/followed_artists_controller.dart';
-import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_controller.dart';
+import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_view.dart';
 import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -329,6 +328,60 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
   }
 }
 
+/// Tarjeta de Library → Albums (§7.13): el externo abre la página viva por
+/// `browse_id`, sin portada propia (iniciales), con el artista del proveedor.
+Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
+  final (String, Artwork?, String) target = switch (item) {
+    CatalogLibraryAlbum(:final entry) => (
+      Routes.catalogAlbum(entry.album.id),
+      Artwork(id: entry.album.id),
+      entry.album.primaryArtist.name,
+    ),
+    ExternalLibraryAlbum(:final entry) => (
+      Routes.externalAlbum(entry.album.browseId),
+      null,
+      entry.album.artistName ?? '',
+    ),
+  };
+  return _GridTile(
+    cover: (double size) => ArtworkImage(
+      artwork: target.$2,
+      fallbackText: item.title,
+      size: size,
+      radius: BorderRadius.circular(13),
+      initialsFontSize: 30,
+    ),
+    title: item.title,
+    subtitle: target.$3,
+    onTap: () => context.go(target.$1),
+  );
+}
+
+/// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de
+/// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
+Widget _artistTile(BuildContext context, LibraryArtistItem item) {
+  final FollowedArtistEntry? catalog = item.catalogEntry;
+  return _GridTile(
+    cover: (double size) => ArtworkImage(
+      artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
+      fallbackText: item.name,
+      size: size,
+      circle: true,
+      initialsFontSize: 30,
+    ),
+    title: item.name,
+    subtitle: catalog == null
+        ? AppStrings.detailKindArtist
+        : AppStrings.artistAlbumCount(catalog.albumCount),
+    centered: true,
+    onTap: () => context.go(
+      item.opensLivePage
+          ? Routes.externalArtist(item.browseId!)
+          : Routes.catalogArtist(item.catalogArtistId!),
+    ),
+  );
+}
+
 /// Vista local de Albums (M10 C10): tres chips que escriben en el controlador
 /// de la vista recordada, no en el estado local de la pantalla.
 class _AlbumsViewChips extends ConsumerWidget {
@@ -368,21 +421,24 @@ class _AlbumsState extends ConsumerState<_Albums> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+      unawaited(
+        ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final SavedAlbumsState state = ref.watch(savedAlbumsControllerProvider);
-    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final LibraryListStatus state = ref.watch(libraryAlbumsStatusProvider);
     final SavedAlbumsView view = ref.watch(savedAlbumsViewProvider);
 
     // Quitar «Saved» desde la página del álbum lo saca al volver (y lo
-    // devuelve si la escritura falla): se lee el override vivo.
-    final List<SavedAlbumEntry> visible = sortedSavedAlbums(<SavedAlbumEntry>[
-      for (final SavedAlbumEntry entry in state.entries)
-        if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
-    ], view);
+    // devuelve si la escritura falla): `libraryAlbumsProvider` lee el override
+    // vivo.
+    final List<LibraryAlbumItem> visible = sortedLibraryAlbums(
+      ref.watch(libraryAlbumsProvider),
+      view,
+    );
 
     if (!state.hasLoaded) {
       return state.error != null
@@ -410,19 +466,8 @@ class _AlbumsState extends ConsumerState<_Albums> {
           minTileWidth: 168,
           gap: 18,
           children: <Widget>[
-            for (final SavedAlbumEntry entry in visible)
-              _GridTile(
-                cover: (double size) => ArtworkImage(
-                  artwork: Artwork(id: entry.album.id),
-                  fallbackText: entry.album.title,
-                  size: size,
-                  radius: BorderRadius.circular(13),
-                  initialsFontSize: 30,
-                ),
-                title: entry.album.title,
-                subtitle: entry.album.primaryArtist.name,
-                onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),
-              ),
+            for (final LibraryAlbumItem item in visible)
+              _albumTile(context, item),
           ],
         ),
         if (state.error != null)
@@ -479,24 +524,24 @@ class _ArtistsState extends ConsumerState<_Artists> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
+      unawaited(
+        ref.read(followedExternalArtistsControllerProvider.notifier).reload(),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final FollowedArtistsState state = ref.watch(
-      followedArtistsControllerProvider,
-    );
-    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final LibraryListStatus state = ref.watch(libraryArtistsStatusProvider);
     final FollowedArtistsView view = ref.watch(followedArtistsViewProvider);
 
     // Dejar de seguir desde la página del artista lo saca al volver (y lo
-    // devuelve si la escritura falla): se lee el override vivo.
-    final List<FollowedArtistEntry> visible =
-        sortedFollowedArtists(<FollowedArtistEntry>[
-          for (final FollowedArtistEntry entry in state.entries)
-            if (saves.followedArtistOverrides[entry.artist.id] ?? true) entry,
-        ], view);
+    // devuelve si la escritura falla): `libraryArtistsProvider` lee el
+    // override vivo.
+    final List<LibraryArtistItem> visible = sortedLibraryArtists(
+      ref.watch(libraryArtistsProvider),
+      view,
+    );
 
     if (!state.hasLoaded) {
       return state.error != null
@@ -524,20 +569,8 @@ class _ArtistsState extends ConsumerState<_Artists> {
           minTileWidth: 168,
           gap: 18,
           children: <Widget>[
-            for (final FollowedArtistEntry entry in visible)
-              _GridTile(
-                cover: (double size) => ArtworkImage(
-                  artwork: Artwork(id: entry.artist.id),
-                  fallbackText: entry.artist.name,
-                  size: size,
-                  circle: true,
-                  initialsFontSize: 30,
-                ),
-                title: entry.artist.name,
-                subtitle: AppStrings.artistAlbumCount(entry.albumCount),
-                centered: true,
-                onTap: () => context.go(Routes.catalogArtist(entry.artist.id)),
-              ),
+            for (final LibraryArtistItem item in visible)
+              _artistTile(context, item),
           ],
         ),
         if (state.error != null)

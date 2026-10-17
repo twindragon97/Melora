@@ -257,18 +257,35 @@ sealed class LibraryAlbumItem {
   const LibraryAlbumItem(this.savedAt);
 
   final DateTime savedAt;
+
+  String get title;
+
+  /// `null` si el proveedor no dio el artista de un álbum externo (§7.13).
+  String? get artistName;
 }
 
 class CatalogLibraryAlbum extends LibraryAlbumItem {
   CatalogLibraryAlbum(this.entry) : super(entry.savedAt);
 
   final SavedAlbumEntry entry;
+
+  @override
+  String get title => entry.album.title;
+
+  @override
+  String? get artistName => entry.album.primaryArtist.name;
 }
 
 class ExternalLibraryAlbum extends LibraryAlbumItem {
   ExternalLibraryAlbum(this.entry) : super(entry.savedAt);
 
   final ExternalSavedAlbumEntry entry;
+
+  @override
+  String get title => entry.album.title;
+
+  @override
+  String? get artistName => entry.album.artistName;
 }
 
 /// Fusiona los artistas seguidos (D-205), más reciente primero. Un externo
@@ -383,3 +400,38 @@ final Provider<List<LibraryAlbumItem>> libraryAlbumsProvider =
         saves: ref.watch(librarySavesControllerProvider),
       ),
     );
+
+/// Si una lista fusionada ya se puede pintar: las dos mitades leídas. El error
+/// de cualquiera de las dos sale a la vista, para reintentar las dos.
+class LibraryListStatus {
+  const LibraryListStatus({required this.hasLoaded, required this.error});
+
+  final bool hasLoaded;
+  final LibrarySavesErrorCode? error;
+}
+
+final Provider<LibraryListStatus> libraryArtistsStatusProvider =
+    Provider<LibraryListStatus>((Ref ref) {
+      final FollowedArtistsState catalog = ref.watch(
+        followedArtistsControllerProvider,
+      );
+      final FollowedExternalArtistsState external = ref.watch(
+        followedExternalArtistsControllerProvider,
+      );
+      return LibraryListStatus(
+        hasLoaded: catalog.hasLoaded && external.hasLoaded,
+        error: catalog.error ?? external.error,
+      );
+    });
+
+final Provider<LibraryListStatus> libraryAlbumsStatusProvider =
+    Provider<LibraryListStatus>((Ref ref) {
+      final SavedAlbumsState catalog = ref.watch(savedAlbumsControllerProvider);
+      final SavedExternalAlbumsState external = ref.watch(
+        savedExternalAlbumsControllerProvider,
+      );
+      return LibraryListStatus(
+        hasLoaded: catalog.hasLoaded && external.hasLoaded,
+        error: catalog.error ?? external.error,
+      );
+    });

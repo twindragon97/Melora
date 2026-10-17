@@ -1,7 +1,7 @@
 /// Vista local del índice Artists (M10 C11, D-18): recientes o A-Z.
 ///
 /// Es sólo presentación: el orden del servidor (lo último seguido, arriba) no
-/// se toca, [sortedFollowedArtists] devuelve una copia. La elección se
+/// se toca, [sortedLibraryArtists] devuelve una copia. La elección se
 /// recuerda en el dispositivo, por usuario, en su propio
 /// [FollowedArtistsViewStore].
 library;
@@ -12,7 +12,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/api/library_saves_repository.dart';
+import 'external_library_controller.dart' show LibraryArtistItem;
 import '../data/auth/token_store.dart';
 import 'session_controller.dart';
 
@@ -22,27 +22,27 @@ enum FollowedArtistsView {
   name,
 }
 
-/// Copia de [entries] (en el orden recibido) ordenada según [view]. A-Z se
+/// Copia de [items] (en el orden recibido) ordenada según [view]. A-Z se
 /// compara sin distinguir mayúsculas y el empate se resuelve por el orden
 /// recibido, para que dos artistas iguales no bailen.
-List<FollowedArtistEntry> sortedFollowedArtists(
-  List<FollowedArtistEntry> entries,
+List<LibraryArtistItem> sortedLibraryArtists(
+  List<LibraryArtistItem> items,
   FollowedArtistsView view,
 ) {
-  final List<(int, FollowedArtistEntry)> indexed = <(int, FollowedArtistEntry)>[
-    for (final (int, FollowedArtistEntry) pair in entries.indexed) pair,
+  final List<(int, LibraryArtistItem)> indexed = <(int, LibraryArtistItem)>[
+    for (final (int, LibraryArtistItem) pair in items.indexed) pair,
   ];
-  indexed.sort(((int, FollowedArtistEntry) a, (int, FollowedArtistEntry) b) {
+  indexed.sort(((int, LibraryArtistItem) a, (int, LibraryArtistItem) b) {
     final int byColumn = switch (view) {
       FollowedArtistsView.recents => 0,
-      FollowedArtistsView.name => a.$2.artist.name.toLowerCase().compareTo(
-        b.$2.artist.name.toLowerCase(),
+      FollowedArtistsView.name => a.$2.name.toLowerCase().compareTo(
+        b.$2.name.toLowerCase(),
       ),
     };
     return byColumn != 0 ? byColumn : a.$1.compareTo(b.$1);
   });
-  return <FollowedArtistEntry>[
-    for (final (int, FollowedArtistEntry) pair in indexed) pair.$2,
+  return <LibraryArtistItem>[
+    for (final (int, LibraryArtistItem) pair in indexed) pair.$2,
   ];
 }
 

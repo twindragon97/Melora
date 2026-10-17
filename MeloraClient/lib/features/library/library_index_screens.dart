@@ -17,8 +17,7 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart'
-    show FollowedArtistEntry, SavedAlbumEntry;
+import '../../data/api/library_saves_repository.dart' show FollowedArtistEntry;
 import '../../domain/artwork.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
@@ -29,7 +28,7 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/history_controller.dart';
-import '../../state/library_saves_controller.dart';
+import '../../state/external_library_controller.dart';
 import '../../state/followed_artists_controller.dart';
 import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_controller.dart';
@@ -179,7 +178,9 @@ class _SortedIndexState extends State<_SortedIndex> {
       title: widget.title,
       children: <Widget>[
         FilterChips(
-          labels: <String>[for (final LibrarySort s in widget.sorts) _sortLabels[s]!],
+          labels: <String>[
+            for (final LibrarySort s in widget.sorts) _sortLabels[s]!,
+          ],
           selectedIndex: widget.sorts.indexOf(_sort),
           shell: MeloraShell.mobile,
           onSelected: (int index) =>
@@ -284,9 +285,7 @@ class _LibraryPlaylistsScreenState
           ))
             PlaylistCard(
               title: playlist.name,
-              subtitle: AppStrings.playlistTrackCountLabel(
-                playlist.trackCount,
-              ),
+              subtitle: AppStrings.playlistTrackCountLabel(playlist.trackCount),
               gradientKey: mock_catalog.coverGradientForList(playlist.id),
               variant: PlaylistCardVariant.listItem,
               onTap: () => context.push(Routes.playlist(playlist.id)),
@@ -295,6 +294,51 @@ class _LibraryPlaylistsScreenState
       },
     );
   }
+}
+
+/// Tarjeta de Library → Albums (§7.13): el del catálogo abre su página; el
+/// externo, la página viva por `browse_id`, con el artista que dio el proveedor.
+Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
+  final (String, Artwork?, String) target = switch (item) {
+    CatalogLibraryAlbum(:final entry) => (
+      Routes.catalogAlbum(entry.album.id),
+      Artwork(id: entry.album.id),
+      entry.album.primaryArtist.name,
+    ),
+    ExternalLibraryAlbum(:final entry) => (
+      Routes.externalAlbum(entry.album.browseId),
+      null,
+      entry.album.artistName ?? '',
+    ),
+  };
+  return AlbumCard(
+    title: item.title,
+    subtitle: target.$3,
+    artwork: target.$2,
+    size: null,
+    initialsFontSize: 28,
+    compactText: true,
+    onTap: () => context.push(target.$1),
+  );
+}
+
+/// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de
+/// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
+Widget _artistCard(BuildContext context, LibraryArtistItem item) {
+  final FollowedArtistEntry? catalog = item.catalogEntry;
+  return ArtistCard(
+    name: item.name,
+    subtitle: catalog == null
+        ? AppStrings.detailKindArtist
+        : AppStrings.artistAlbumCount(catalog.albumCount),
+    artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
+    diameter: null,
+    onTap: () => context.push(
+      item.opensLivePage
+          ? Routes.externalArtist(item.browseId!)
+          : Routes.catalogArtist(item.catalogArtistId!),
+    ),
+  );
 }
 
 /// Etiquetas de la vista local de Albums, en el orden de [SavedAlbumsView].
@@ -325,21 +369,24 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+      unawaited(
+        ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final SavedAlbumsState state = ref.watch(savedAlbumsControllerProvider);
-    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final LibraryListStatus state = ref.watch(libraryAlbumsStatusProvider);
     final SavedAlbumsView view = ref.watch(savedAlbumsViewProvider);
 
     // Quitar «Saved» desde la página del álbum lo saca al volver (y lo
-    // devuelve si la escritura falla): se lee el override vivo.
-    final List<SavedAlbumEntry> visible = sortedSavedAlbums(<SavedAlbumEntry>[
-      for (final SavedAlbumEntry entry in state.entries)
-        if (saves.savedAlbumOverrides[entry.album.id] ?? true) entry,
-    ], view);
+    // devuelve si la escritura falla): `libraryAlbumsProvider` lee el override
+    // vivo.
+    final List<LibraryAlbumItem> visible = sortedLibraryAlbums(
+      ref.watch(libraryAlbumsProvider),
+      view,
+    );
 
     return _ListPage(
       title: AppStrings.libraryAlbums,
@@ -380,17 +427,8 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
             crossAxisSpacing: 12,
             childAspectRatio: 0.78,
             children: <Widget>[
-              for (final SavedAlbumEntry entry in visible)
-                AlbumCard(
-                  title: entry.album.title,
-                  subtitle: entry.album.primaryArtist.name,
-                  artwork: Artwork(id: entry.album.id),
-                  size: null,
-                  initialsFontSize: 28,
-                  compactText: true,
-                  onTap: () =>
-                      context.push(Routes.catalogAlbum(entry.album.id)),
-                ),
+              for (final LibraryAlbumItem item in visible)
+                _albumCard(context, item),
             ],
           ),
         if (state.hasLoaded && state.error != null)
@@ -436,24 +474,24 @@ class _LibraryArtistsScreenState extends ConsumerState<LibraryArtistsScreen> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
+      unawaited(
+        ref.read(followedExternalArtistsControllerProvider.notifier).reload(),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final FollowedArtistsState state = ref.watch(
-      followedArtistsControllerProvider,
-    );
-    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final LibraryListStatus state = ref.watch(libraryArtistsStatusProvider);
     final FollowedArtistsView view = ref.watch(followedArtistsViewProvider);
 
     // Dejar de seguir desde la página del artista lo saca al volver (y lo
-    // devuelve si la escritura falla): se lee el override vivo.
-    final List<FollowedArtistEntry> visible =
-        sortedFollowedArtists(<FollowedArtistEntry>[
-          for (final FollowedArtistEntry entry in state.entries)
-            if (saves.followedArtistOverrides[entry.artist.id] ?? true) entry,
-        ], view);
+    // devuelve si la escritura falla): `libraryArtistsProvider` lee el
+    // override vivo.
+    final List<LibraryArtistItem> visible = sortedLibraryArtists(
+      ref.watch(libraryArtistsProvider),
+      view,
+    );
 
     return _ListPage(
       title: AppStrings.libraryArtists,
@@ -494,15 +532,8 @@ class _LibraryArtistsScreenState extends ConsumerState<LibraryArtistsScreen> {
             crossAxisSpacing: 14,
             childAspectRatio: 0.66,
             children: <Widget>[
-              for (final FollowedArtistEntry entry in visible)
-                ArtistCard(
-                  name: entry.artist.name,
-                  subtitle: AppStrings.artistAlbumCount(entry.albumCount),
-                  artwork: Artwork(id: entry.artist.id),
-                  diameter: null,
-                  onTap: () =>
-                      context.push(Routes.catalogArtist(entry.artist.id)),
-                ),
+              for (final LibraryArtistItem item in visible)
+                _artistCard(context, item),
             ],
           ),
         if (state.hasLoaded && state.error != null)
