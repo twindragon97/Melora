@@ -21,19 +21,28 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+from importlib.metadata import version as installed_version
 import signal
 import time
 from collections.abc import Awaitable, Callable
 
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
-from melora.platform.config import Settings, load_acquisition_settings, load_worker_settings
+from melora.platform.config import (
+    Settings,
+    load_acquisition_settings,
+    load_musicbrainz_contact,
+    load_worker_settings,
+)
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
+from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
+from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
 from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
 
 logger = logging.getLogger(__name__)
@@ -168,6 +177,13 @@ async def run(settings: Settings) -> None:
         settings=load_worker_settings(),
     )
     logger.info("Worker listo: late, purga la auditoría y procesa la cola de adquisición")
+    musicbrainz_contact = load_musicbrainz_contact()
+    musicbrainz_client = httpx.AsyncClient()
+    musicbrainz = MusicBrainzAdapter(
+        client=musicbrainz_client,
+        contact=musicbrainz_contact,
+        version=installed_version("melora-server"),
+    )
     try:
         await asyncio.gather(
             run_idle_loop(
@@ -182,7 +198,13 @@ async def run(settings: Settings) -> None:
                 interval_seconds=YTDLP_UPDATE_INTERVAL_SECONDS,
                 update_pass=make_update_pass(engine),
             ),
+            run_musicbrainz_loop(
+                stop_event,
+                is_enabled=musicbrainz_contact is not None,
+                run_turn=functools.partial(resolve_next_lookup, engine, musicbrainz),
+            ),
         )
     finally:
+        await musicbrainz_client.aclose()
         await engine.dispose()
         logger.info("Apagado ordenado completo")

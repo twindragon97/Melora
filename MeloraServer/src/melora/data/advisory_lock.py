@@ -56,6 +56,9 @@ YTDLP_UPDATER_LOCK_OBJID = 0
 
 PLAYLIST_CREATE_LOCK_CLASSID = 7
 
+MUSICBRAINZ_CONSUMER_LOCK_CLASSID = 8
+MUSICBRAINZ_CONSUMER_LOCK_OBJID = 0
+
 logger = logging.getLogger(__name__)
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
@@ -232,3 +235,19 @@ async def _release_session_lock(connection: AsyncConnection, params: dict[str, i
     except Exception:  # noqa: BLE001 -- se invalida la conexión y se registra; no se oculta el error original.
         logger.error("No se pudo soltar el advisory lock del actualizador de yt-dlp; se invalida la conexión")
         await connection.invalidate()
+
+
+async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> bool:
+    """Clave 8, transaccional y no bloqueante: un solo consumidor de `musicbrainz_lookup`.
+
+    MusicBrainz limita a ~1 peticion/s **por IP**, y todas las replicas del worker
+    comparten IP: dos consumidores a la vez ya incumplen el limite. Quien no la
+    obtiene se salta el turno. Se libera al terminar la transaccion, de modo que
+    la consulta y la escritura de su resultado ocurren bajo el mismo lock.
+    """
+    row = await connection.execute(
+        text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"),
+        {"classid": MUSICBRAINZ_CONSUMER_LOCK_CLASSID, "objid": MUSICBRAINZ_CONSUMER_LOCK_OBJID},
+    )
+    return bool(row.scalar_one())
+
