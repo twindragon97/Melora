@@ -189,6 +189,12 @@ async def _item_count(connection: AsyncConnection, playlist_id: uuid.UUID) -> in
     return (await connection.execute(_ITEM_COUNT, {"playlist_id": playlist_id})).scalar_one()
 
 
+async def count_live_playlists(connection: AsyncConnection, user_id: uuid.UUID) -> int:
+    """Playlists del usuario sin las borradas en blando (`deleted_at IS NULL`)."""
+    result = await connection.execute(_COUNT_LIVE_PLAYLISTS, {"user_id": user_id})
+    return int(result.scalar_one())
+
+
 async def _track_exists(connection: AsyncConnection, track_id: uuid.UUID) -> bool:
     return (await connection.execute(_TRACK_EXISTS, {"id": track_id})).first() is not None
 

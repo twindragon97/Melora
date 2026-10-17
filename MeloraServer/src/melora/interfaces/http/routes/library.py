@@ -73,6 +73,7 @@ from melora.library.followed_artist_store import (
     DEFAULT_FOLLOWED_ARTISTS_LIMIT,
     MAX_FOLLOWED_ARTISTS_LIMIT,
     FollowedArtist,
+    count_followed_artists,
     delete_follow,
     list_followed_artists,
     put_follow,
@@ -81,6 +82,7 @@ from melora.library.like_store import (
     DEFAULT_LIKED_LIMIT,
     MAX_LIKED_LIMIT,
     LikedTrack,
+    count_liked_tracks,
     delete_like,
     liked_among,
     list_liked_tracks,
@@ -88,10 +90,12 @@ from melora.library.like_store import (
     put_like,
 )
 from melora.library.models import TrackUserState
+from melora.library.playlist_store import count_live_playlists
 from melora.library.saved_album_store import (
     DEFAULT_SAVED_ALBUMS_LIMIT,
     MAX_SAVED_ALBUMS_LIMIT,
     SavedAlbum,
+    count_saved_albums,
     delete_saved_album,
     list_saved_albums,
     put_saved_album,
@@ -104,6 +108,7 @@ logger = logging.getLogger(__name__)
 LIBRARY_PATH = "/api/v1/me/library"
 #: Las escrituras de la biblioteca no llevan cuerpo: cualquier byte es un 413.
 LIBRARY_WRITE_BODY_LIMIT_BYTES = 0
+_SUMMARY_PATH = LIBRARY_PATH + "/summary"
 _TRACKS_PATH = LIBRARY_PATH + "/tracks"
 _ALBUMS_PATH = LIBRARY_PATH + "/albums"
 _ARTISTS_PATH = LIBRARY_PATH + "/artists"
@@ -284,6 +289,27 @@ def build_library_router(
     def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
         return None if allowed else _rate_limited_response(request_id, retry_after_s)
+
+    @router.get(_SUMMARY_PATH, include_in_schema=False, **requires_session_only())
+    async def get_library_summary(
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            async with engine.connect() as connection:
+                # Los contadores son de las relaciones, no de lo visible hoy: una
+                # pista likeada sin audio o que dejó de verse sigue contando (§2.2.1).
+                content = {
+                    "liked_tracks": await count_liked_tracks(connection, session.user_id),
+                    "playlists": await count_live_playlists(connection, session.user_id),
+                    "saved_albums": await count_saved_albums(connection, session.user_id),
+                    "followed_artists": await count_followed_artists(connection, session.user_id),
+                }
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content=content)
 
     @router.get(_TRACKS_PATH, include_in_schema=False, **requires_session_only())
     async def get_liked_tracks(
