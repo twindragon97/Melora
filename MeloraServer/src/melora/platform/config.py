@@ -1354,6 +1354,39 @@ def load_library_write_rate_limit_per_minute() -> int:
     return _bounded_int_env(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
 
 
+# --- MusicBrainz (M10 S26, ADR-0025, D-208) -----------------------------------
+MUSICBRAINZ_CONTACT_ENV = f"{_ENV_PREFIX}MUSICBRAINZ_CONTACT"
+MUSICBRAINZ_CONTACT_MAX_LENGTH = 200
+
+
+def validate_musicbrainz_contact(contact: str) -> str:
+    """El contacto del `User-Agent` de MusicBrainz, o `ConfigurationError`.
+
+    Va tal cual a una cabecera HTTP: un CR/LF dejaría inyectar cabeceras, y un
+    valor sin acotar inflaria cada petición. Sin más reglas: es un correo o una URL
+    que escribe el operador.
+    """
+    stripped = contact.strip()
+    if not stripped:
+        raise ConfigurationError(f"{MUSICBRAINZ_CONTACT_ENV} esta vacio.")
+    if len(stripped) > MUSICBRAINZ_CONTACT_MAX_LENGTH:
+        raise ConfigurationError(
+            f"{MUSICBRAINZ_CONTACT_ENV} supera {MUSICBRAINZ_CONTACT_MAX_LENGTH} caracteres."
+        )
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in stripped):
+        raise ConfigurationError(f"{MUSICBRAINZ_CONTACT_ENV} contiene caracteres de control.")
+    return stripped
+
+
+def load_musicbrainz_contact() -> str | None:
+    """Contacto del operador para MusicBrainz; `None` apaga la capa (sin contacto fijo)."""
+    load_dotenv_into_environ()
+    raw = _optional(MUSICBRAINZ_CONTACT_ENV, "")
+    if not raw.strip():
+        return None
+    return validate_musicbrainz_contact(raw)
+
+
 # --- Playlists (M9 S4, m9-playlists §2.1 y §2.2) -------------------------------
 PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE"
 PLAYLISTS_PER_USER_MAX_ENV = f"{_ENV_PREFIX}PLAYLISTS_PER_USER_MAX"

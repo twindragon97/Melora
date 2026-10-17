@@ -257,3 +257,20 @@ del operador del servidor, configurable, nunca un correo fijo en el repositorio.
 - **Fragilidad de ytmusicapi:** `channelId`/`artists[].id` son campos de una API
   no oficial; deben traducirse con la misma desconfianza que el resto (`None` si
   faltan, nunca inventar un id).
+
+## 7. Medido contra MusicBrainz real (2026-10-17, orquestador)
+
+Tres peticiones a `/ws/2/url` con `inc=artist-rels&fmt=json`:
+
+- **Dos `resource`** (canal de AC/DC en `music.youtube.com` y en `www.youtube.com`):
+  HTTP 200 con envoltorio `{"urls":[...],"url-count":2}`; cada URL trae su
+  relación (`youtube music` y `youtube`) al **mismo** MBID
+  `66c662b6-6e2f-4930-8610-912e24c63ed1` («AC/DC», Group, AU). Un MBID distinto
+  ⇒ resuelto.
+- **Un `resource`** (el canal oficial `UCB0JSO6…`, que §1.3b descartó como clave
+  de YTM): HTTP 200 **sin** envoltorio, objeto suelto, y **también** apunta al
+  mismo MBID. O sea que MusicBrainz une canales que el id exacto no une.
+- **URL desconocida sola**: HTTP 404 `{"error":"Not Found"}`. Mezclada con una
+  conocida: HTTP 200 con sólo la conocida.
+
+El adaptador de S26 maneja las tres formas.
