@@ -11,6 +11,8 @@
 /// guardados. Así no repiten lo que ya enseña "Recently played".
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,7 +24,8 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/mix.dart';
-import '../../domain/album.dart';
+import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../../domain/artwork.dart';
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
@@ -31,11 +34,11 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import 'recent_context_route.dart';
 import '../../mock/mock_clock.dart';
-import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
-import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recently_played_controller.dart';
+import '../../state/saved_albums_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -111,13 +114,12 @@ class _HomeContent extends ConsumerWidget {
             .compareTo(_mixOrder.indexOf(b.strategy)),
       );
     final List<String> recommendations = ref.watch(recommendationsProvider);
-    final LibraryState library = ref.watch(libraryControllerProvider);
     final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
     return DesktopPage(
       children: <Widget>[
         const _Greeting(),
-        _Shortcuts(library: library),
+        const _Shortcuts(),
         if (lastFm.linkState != LastFmLinkState.linked)
           const _PersonalizationCard(
             title: AppStrings.homePersonalizeTitle,
@@ -230,23 +232,39 @@ class _Greeting extends ConsumerWidget {
 }
 
 /// Accesos directos (D:L122-132): tarjetas de 64 px en rejilla de 190 px.
-class _Shortcuts extends ConsumerWidget {
-  const _Shortcuts({required this.library});
-
-  final LibraryState library;
+class _Shortcuts extends ConsumerStatefulWidget {
+  const _Shortcuts();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
+  ConsumerState<_Shortcuts> createState() => _ShortcutsState();
+}
+
+class _ShortcutsState extends ConsumerState<_Shortcuts> {
+  @override
+  void initState() {
+    super.initState();
+    // Relee los álbumes guardados al abrir Home (D-195); el resumen se
+    // mantiene solo.
+    Future<void>.microtask(() {
+      if (mounted) {
+        unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LibrarySavesState saves = ref.watch(librarySavesControllerProvider);
+    final int? likedCount = saves.summary?.likedTracks;
+    final SavedAlbumsState albums = ref.watch(savedAlbumsControllerProvider);
     final List<Widget> tiles = <Widget>[
       _ShortcutTile(
         cover: const _LikedCover(size: 48),
         title: AppStrings.libraryLikedSongs,
-        subtitle: AppStrings.playlistTrackCountLabel(
-          library.likedTrackIds.length,
-        ),
+        // Hasta que llega el resumen no hay cifra: un guion, no un 0 falso.
+        subtitle: likedCount == null
+            ? AppStrings.libraryCountPending
+            : AppStrings.playlistTrackCountLabel(likedCount),
         onTap: () => context.go(Routes.libraryLiked),
       ),
       for (final PlaylistSummary playlist in ref.watch(playlistsControllerProvider).playlists)
@@ -265,20 +283,22 @@ class _Shortcuts extends ConsumerWidget {
           ),
           onTap: () => context.go(Routes.playlist(playlist.id)),
         ),
-      for (final String albumId in library.savedAlbumIds)
-        if (catalog.albumById(albumId) case final Album album)
+      // Quitar «Saved» desde la página del álbum lo saca al momento: se lee
+      // el override vivo, como en el índice Albums.
+      for (final SavedAlbumEntry entry in albums.entries)
+        if (saves.savedAlbumOverrides[entry.album.id] ?? true)
           _ShortcutTile(
             cover: ArtworkImage(
-              artwork: catalog.artworkOf(album.artworkId),
-              fallbackText: album.title,
+              artwork: Artwork(id: entry.album.id),
+              fallbackText: entry.album.title,
               size: 48,
               radius: BorderRadius.circular(9),
               initialsFontSize: 14,
               gloss: CoverGloss.none,
             ),
-            title: album.title,
-            subtitle: album.artistName,
-            onTap: () => context.go(Routes.album(album.id)),
+            title: entry.album.title,
+            subtitle: entry.album.primaryArtist.name,
+            onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),
           ),
     ];
 
