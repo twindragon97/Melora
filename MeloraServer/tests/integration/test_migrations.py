@@ -1269,3 +1269,173 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+async def _as_worker(settings: Settings, statement: str, params: dict | None = None) -> None:
+    engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(statement), params or {})
+    finally:
+        await engine.dispose()
+
+
+async def _assert_worker_permission_denied(settings: Settings, statement: str, params=None) -> None:
+    with pytest.raises(Exception) as raised:
+        await _as_worker(settings, statement, params)
+    assert "permission denied" in str(raised.value)
+
+
+async def test_0030_identidad_de_artista_pk_checks_unico_parcial_grants_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0029_external_library")
+    for table in ("artist_provider_ref", "musicbrainz_lookup"):
+        assert not await _table_exists(test_db_env, table)
+    await apply_migrations()  # ejecuta el upgrade de 0030
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    artist_id, other_artist = uuid.uuid4(), uuid.uuid4()
+    try:
+        async with engine.begin() as connection:
+            for artist in (artist_id, other_artist):
+                await connection.execute(
+                    text(
+                        "INSERT INTO artist (id, name, name_normalized, normalizer_version, "
+                        "created_at) VALUES (:a, 't0030', 't0030', 1, now())"
+                    ),
+                    {"a": artist},
+                )
+        try:
+            assert await _foreign_key_actions(engine, "artist_provider_ref") == {"artist_id": "c"}
+            async with engine.begin() as connection:
+                indexes = {
+                    row.indexname: row.indexdef
+                    for row in await connection.execute(
+                        text(
+                            "SELECT indexname, indexdef FROM pg_indexes "
+                            "WHERE tablename IN ('artist_provider_ref', 'musicbrainz_lookup')"
+                        )
+                    )
+                }
+            assert "pk_artist_provider_ref" in indexes
+            assert "pk_musicbrainz_lookup" in indexes
+            assert "(artist_id)" in indexes["ix_artist_provider_ref_artist"]
+            assert "WHERE (provider = 'musicbrainz'" in indexes["ux_artist_provider_ref_one_mbid"]
+            assert "(status, next_attempt_at)" in indexes["ix_musicbrainz_lookup_status_next"]
+
+            ref = (
+                "INSERT INTO artist_provider_ref (artist_id, provider, external_id, confidence) "
+                "VALUES (:a, :p, :e, :c)"
+            )
+            ok = {"a": artist_id, "p": "youtube_music", "e": "UCaaa", "c": "provider_declared"}
+            async with engine.begin() as connection:
+                await connection.execute(text(ref), ok)
+                assert (
+                    await connection.scalar(
+                        text("SELECT first_seen_at IS NOT NULL FROM artist_provider_ref")
+                    )
+                    is True
+                )
+            # Un canal es de un solo artista; un artista puede tener varios canales.
+            with pytest.raises(IntegrityError) as raised:
+                async with engine.begin() as connection:
+                    await connection.execute(text(ref), ok | {"a": other_artist})
+            assert "pk_artist_provider_ref" in str(raised.value)
+            async with engine.begin() as connection:
+                await connection.execute(text(ref), ok | {"e": "UCbbb"})
+            for bad in (
+                {"p": "spotify"},
+                {"e": ""},
+                {"e": "x" * 65},
+                {"c": "guess"},
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(text(ref), ok | {"e": "UCzzz"} | bad)
+                assert "ck_artist_provider_ref" in str(raised.value)
+
+            # Como mucho un MBID por artista (indice unico parcial).
+            mbid = ok | {"p": "musicbrainz", "e": str(uuid.uuid4()), "c": "musicbrainz_url"}
+            async with engine.begin() as connection:
+                await connection.execute(text(ref), mbid)
+            with pytest.raises(IntegrityError) as raised:
+                async with engine.begin() as connection:
+                    await connection.execute(text(ref), mbid | {"e": str(uuid.uuid4())})
+            assert "ux_artist_provider_ref_one_mbid" in str(raised.value)
+
+            # Privilegios: SELECT e INSERT para la API y el worker; nadie UPDATE ni DELETE.
+            await _as_app(test_db_env, "SELECT 1 FROM artist_provider_ref LIMIT 1")
+            await _as_worker(test_db_env, "SELECT 1 FROM artist_provider_ref LIMIT 1")
+            await _as_app(test_db_env, ref, ok | {"e": "UCccc"})
+            await _as_worker(test_db_env, ref, ok | {"e": "UCddd"})
+            for run in (_assert_permission_denied, _assert_worker_permission_denied):
+                await run(test_db_env, "UPDATE artist_provider_ref SET confidence = 'matched_manual'")
+                await run(test_db_env, "DELETE FROM artist_provider_ref")
+            await _assert_permission_denied(
+                test_db_env, "UPDATE artist SET name = 'z' WHERE id = :a", {"a": artist_id}
+            )
+
+            # musicbrainz_lookup: CHECK de estado, valores por defecto, privilegios por rol.
+            enqueue = "INSERT INTO musicbrainz_lookup (channel_id, status) VALUES (:c, :s)"
+            async with engine.begin() as connection:
+                await connection.execute(text(enqueue), {"c": "UCq", "s": "pending"})
+                row = (
+                    await connection.execute(
+                        text(
+                            "SELECT attempts, mbid, checked_at, next_attempt_at IS NOT NULL AS due "
+                            "FROM musicbrainz_lookup WHERE channel_id = 'UCq'"
+                        )
+                    )
+                ).one()
+            assert (row.attempts, row.mbid, row.checked_at, row.due) == (0, None, None, True)
+            with pytest.raises(IntegrityError) as raised:
+                async with engine.begin() as connection:
+                    await connection.execute(text(enqueue), {"c": "UCr", "s": "weird"})
+            assert "ck_musicbrainz_lookup_status" in str(raised.value)
+            with pytest.raises(IntegrityError):  # channel_id es la clave
+                async with engine.begin() as connection:
+                    await connection.execute(text(enqueue), {"c": "UCq", "s": "pending"})
+            await _as_app(test_db_env, enqueue + " ON CONFLICT DO NOTHING", {"c": "UCq", "s": "none"})
+            await _as_app(test_db_env, "SELECT 1 FROM musicbrainz_lookup LIMIT 1")
+            await _assert_permission_denied(
+                test_db_env, "UPDATE musicbrainz_lookup SET status = 'none'"
+            )
+            await _assert_permission_denied(test_db_env, "DELETE FROM musicbrainz_lookup")
+            await _as_worker(test_db_env, "SELECT 1 FROM musicbrainz_lookup LIMIT 1")
+            await _as_worker(
+                test_db_env,
+                "UPDATE musicbrainz_lookup SET status = 'resolved', mbid = :m, attempts = 1, "
+                "checked_at = now() WHERE channel_id = 'UCq'",
+                {"m": uuid.uuid4()},
+            )
+            await _assert_worker_permission_denied(
+                test_db_env, enqueue, {"c": "UCw", "s": "pending"}
+            )
+            await _assert_worker_permission_denied(test_db_env, "DELETE FROM musicbrainz_lookup")
+
+            # Borrar el artista arrastra sus referencias (CASCADE).
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+                assert (
+                    await connection.scalar(
+                        text("SELECT count(*) FROM artist_provider_ref WHERE artist_id = :a"),
+                        {"a": artist_id},
+                    )
+                    == 0
+                )
+
+            await downgrade_to("0029_external_library")
+            for table in ("artist_provider_ref", "musicbrainz_lookup"):
+                assert not await _table_exists(test_db_env, table)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM musicbrainz_lookup"))
+                await connection.execute(
+                    text("DELETE FROM artist WHERE id = ANY(:a)"), {"a": [artist_id, other_artist]}
+                )
+    finally:
+        await engine.dispose()
