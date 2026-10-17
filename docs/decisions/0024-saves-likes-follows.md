@@ -243,6 +243,27 @@ el servidor; si una escritura falla se deshace **sólo** esa y se avisa; las
 relecturas al abrir no pisan escrituras en vuelo; se invalida al cerrar sesión.
 Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
 
+### 9. Externos en biblioteca (D-199, D-200, D-203 a D-205; 2026-10-17)
+
+- **Seguir un artista de YouTube Music** es una cuarta relación privada,
+  `followed_external_artist (user_id, provider, browse_id, name, followed_at)`,
+  acceso directo a la página viva. Listado propio que el cliente mezcla con
+  el del catálogo. **Seguir es por identidad** (ADR-0025): si el canal es de
+  un artista del catálogo (id exacto de YTM o MBID común), hay una sola
+  tarjeta que abre la página viva, el estado es la unión de las dos
+  relaciones, dejar de seguir borra las dos y el resumen no cuenta dos veces.
+  Sin identidad confirmada se ven las dos.
+- **Guardar un álbum de YouTube Music lo importa** al catálogo compartido
+  (álbum + pistas sin audio + `track_recording`) y lo guarda como
+  `saved_album`. Identidad en `album_provider_ref`. `melora_app` gana
+  `INSERT` en `album` y `album_track` (extiende ADR-0020 §1.2); exige además
+  `downloads.request`. Auditado como `catalog.album_import.created` sólo al
+  crear.
+- Cumple el «Revisar si» de este ADR: un camino de usuario crea álbumes. La
+  página de álbum sigue sin filtro; guardar sigue comprobando existencia.
+- Migraciones `0029_external_library` y `0030_artist_identity`. Detalle:
+  `m10-external-library.md`.
+
 ## Consecuencias
 
 - Positivas: likes sin audio, idempotencia sin infraestructura nueva, un

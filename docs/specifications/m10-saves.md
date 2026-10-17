@@ -789,5 +789,5 @@ Añadido al probar M10 (D-201). Diseño completo en
 [`m10-external-library.md`](m10-external-library.md): seguir a un artista de
 YouTube Music como acceso directo vivo y guardar un álbum de YouTube Music
 importándolo al catálogo. Follow/Save sólo en la cabecera de la página (D-203).
-La identidad de artista para no duplicarlo en Artists está en investigación
+La identidad de artista (id exacto de YouTube Music y MBID de MusicBrainz) está en ADR-0025; la investigación, en
 (`docs/discovery/artist-identity-research.md`).
