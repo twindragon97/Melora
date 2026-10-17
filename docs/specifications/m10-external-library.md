@@ -485,3 +485,34 @@ antes de la primera descarga posterior a S23.
 Pendiente de confirmar por el owner (operador): **el contacto del
 `User-Agent` de MusicBrainz** (`musicbrainz_contact`); sin él la capa MBID
 queda apagada.
+
+## 7.12 Enmienda (orquestador, 2026-10-17): una coincidencia confirmada también rellena la identidad
+
+Hueco del diseño: §7 rellena `artist_provider_ref` en el clic de búsqueda, en la
+importación de álbum y con la orden de relleno, pero **no** en el camino más
+común, que es pulsar Download sobre una pista que ya estaba en el catálogo sin
+audio. Ese camino confirma la grabación en
+`matching/store.py:record_confirmed_match` (`INSERT INTO track_recording` con
+precedencia por `confidence_rank`), y el candidato ya trae lo necesario
+(`providers/catalog.py`: `TrackCandidate.artists[].provider_id` y `video_type`).
+Sin esto, un artista sin grabaciones hoy (Queen en desarrollo) o cualquiera que
+venga de una importación de Spotify no se identifica nunca salvo por un clic de
+búsqueda.
+
+Regla:
+
+- Tras un `record_confirmed_match` que **quede en pie**, si el candidato es
+  `MUSIC_VIDEO_TYPE_ATV` (§1.3b: sólo en ATV el id es fiable) y trae
+  `artists[0].provider_id`, y el `primary_artist_id` de la pista **no** tiene
+  aún referencia `youtube_music`, se inserta
+  `(artist_id, 'youtube_music', provider_id)` con `ON CONFLICT DO NOTHING`.
+- Si ese canal ya pertenece a **otro** artista, no se escribe nada y se cuenta
+  en el log sin ids (no hay fusión de artistas hasta M24).
+- Sólo con confianza `asserted`, `matched_manual` o `matched_auto` en banda
+  Alta; nunca con una coincidencia de banda inferior.
+- Encola la consulta de MusicBrainz del canal como en el clic (§7, worker).
+- ADR-0001 sigue intacto: el id de artista **no** decide la coincidencia; sólo
+  se apunta después de decidida.
+
+Pieza nueva **S28** (servidor, tras S23, misma transacción que la grabación),
+con sus unitarias; su integración va en T6.
