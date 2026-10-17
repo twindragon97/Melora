@@ -1,0 +1,174 @@
+"""S24: relleno de referencias de YouTube Music. Motor y proveedor simulados."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from melora.catalog.artist_backfill import backfill_provider_ids
+from melora.providers.catalog import SongDetails
+from melora.providers.errors import UpstreamUnavailable
+
+_CHANNEL = "UC" + "a" * 22
+_ATV = "MUSIC_VIDEO_TYPE_ATV"
+_OMV = "MUSIC_VIDEO_TYPE_OMV"
+
+
+class _Rows:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return self._rows
+
+
+class _Context:
+    def __init__(self, connection: _FakeConnection) -> None:
+        self._connection = connection
+
+    async def __aenter__(self) -> _FakeConnection:
+        return self._connection
+
+    async def __aexit__(self, *_rest: Any) -> None:
+        return None
+
+
+class _FakeConnection:
+    """`scalar` responde en orden: sin-grabación, y luego las lecturas de cada artista."""
+
+    def __init__(self, rows: list[Any], scalars: list[Any]) -> None:
+        self._rows = rows
+        self._scalars = list(scalars)
+        self.writes: list[str] = []
+
+    async def execute(self, statement: Any, params: Any = None) -> _Rows:
+        sql = str(statement)
+        if sql.lstrip().startswith("INSERT"):
+            self.writes.append(sql)
+        return _Rows(self._rows)
+
+    async def scalar(self, statement: Any, params: Any = None) -> Any:
+        sql = str(statement)
+        if sql.lstrip().startswith("INSERT"):
+            self.writes.append(sql)
+        return self._scalars.pop(0)
+
+
+class _FakeEngine:
+    def __init__(self, rows: list[Any], scalars: list[Any]) -> None:
+        self.connection = _FakeConnection(rows, scalars)
+
+    def connect(self) -> _Context:
+        return _Context(self.connection)
+
+    def begin(self) -> _Context:
+        return _Context(self.connection)
+
+
+class _FakeProvider:
+    def __init__(self, outcome: SongDetails | Exception) -> None:
+        self._outcome = outcome
+        self.calls: list[str] = []
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        self.calls.append(video_id)
+        if isinstance(self._outcome, Exception):
+            raise self._outcome
+        return self._outcome
+
+
+def _song(video_type: str | None = _ATV, channel_id: str | None = _CHANNEL) -> SongDetails:
+    return SongDetails(video_id="v" * 11, video_type=video_type, channel_id=channel_id)
+
+
+_ONE_ARTIST = [(uuid.uuid4(), "v" * 11)]
+
+
+async def _run(
+    engine: _FakeEngine, provider: _FakeProvider, *, dry_run: bool = False
+) -> Any:
+    return await backfill_provider_ids(
+        engine,  # type: ignore[arg-type]
+        provider,  # type: ignore[arg-type]
+        limit=None,
+        dry_run=dry_run,
+    )
+
+
+async def test_atv_rellena_la_referencia_y_encola() -> None:
+    # sin-grabación=0; artista sin ref, canal libre, inserción efectiva.
+    engine = _FakeEngine(_ONE_ARTIST, [0, None, None, "inserted"])
+
+    summary = await _run(engine, _FakeProvider(_song()))
+
+    assert (summary.examined, summary.filled) == (1, 1)
+    assert "artist_provider_ref" in engine.connection.writes[0]
+    assert "musicbrainz_lookup" in engine.connection.writes[1]
+
+
+async def test_un_videoclip_no_escribe_y_se_cuenta() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0])
+
+    summary = await _run(engine, _FakeProvider(_song(video_type=_OMV)))
+
+    assert summary.not_official_audio == 1
+    assert summary.filled == 0
+    assert engine.connection.writes == []
+
+
+async def test_atv_sin_canal_valido_no_escribe_y_se_cuenta() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0])
+
+    summary = await _run(engine, _FakeProvider(_song(channel_id=None)))
+
+    assert summary.not_official_audio == 1
+    assert engine.connection.writes == []
+
+
+async def test_sin_grabaciones_no_llama_al_proveedor_y_se_informa() -> None:
+    engine = _FakeEngine([], [3])
+    provider = _FakeProvider(_song())
+
+    summary = await _run(engine, provider)
+
+    assert (summary.examined, summary.without_recording) == (0, 3)
+    assert provider.calls == []
+
+
+async def test_canal_de_otro_artista_es_un_conflicto_y_no_escribe() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0, None, uuid.uuid4()])
+
+    summary = await _run(engine, _FakeProvider(_song()))
+
+    assert (summary.conflicts, summary.filled) == (1, 0)
+    assert engine.connection.writes == []
+
+
+async def test_dry_run_consulta_pero_no_escribe_nada() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0, None])
+    provider = _FakeProvider(_song())
+
+    summary = await _run(engine, provider, dry_run=True)
+
+    assert (summary.would_fill, summary.filled) == (1, 0)
+    assert provider.calls == ["v" * 11]
+    assert engine.connection.writes == []
+
+
+async def test_dry_run_cuenta_el_conflicto_sin_escribir() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0, uuid.uuid4()])
+
+    summary = await _run(engine, _FakeProvider(_song()), dry_run=True)
+
+    assert (summary.conflicts, summary.would_fill) == (1, 0)
+    assert engine.connection.writes == []
+
+
+async def test_un_error_del_proveedor_se_cuenta_y_no_aborta() -> None:
+    rows = [(uuid.uuid4(), "a" * 11), (uuid.uuid4(), "b" * 11)]
+    engine = _FakeEngine(rows, [0])
+
+    summary = await _run(engine, _FakeProvider(UpstreamUnavailable("caído")))
+
+    assert (summary.examined, summary.provider_errors) == (2, 2)
+    assert engine.connection.writes == []

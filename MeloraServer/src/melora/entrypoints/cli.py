@@ -62,6 +62,21 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     # contraseña ni `--yes` por las mismas razones que en `create-user` y
     # `delete-user`. Tampoco hay ruta HTTP equivalente, y no debe haberla.
 
+    artists = subparsers.add_parser("artists", help="Operaciones sobre la identidad de artistas")
+    artists_commands = artists.add_subparsers(dest="artists_command", required=True)
+    backfill = artists_commands.add_parser(
+        "backfill-provider-ids",
+        help="Rellena la referencia de YouTube Music de artistas existentes (M10 S24)",
+    )
+    backfill.add_argument(
+        "--limit", type=int, default=None, help="Máximo de artistas a examinar (>= 1)"
+    )
+    backfill.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Consulta al proveedor pero no escribe nada",
+    )
+
     if environment is Environment.DEVELOPMENT:
         # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
@@ -123,8 +138,42 @@ def main(argv: list[str] | None = None) -> int:
         return _break_glass(settings)
     if args.command == "seed":
         return _seed(settings, args)
+    if args.command == "artists":
+        return _artists_backfill(settings, args)
 
     raise AssertionError(f"Subcomando no manejado: {args.command}")
+
+
+def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora artists backfill-provider-ids` (M10 S24). Sólo imprime contadores."""
+    if args.limit is not None and args.limit < 1:
+        print("--limit debe ser al menos 1.", file=sys.stderr)
+        return 2
+
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.catalog.artist_backfill import backfill_provider_ids
+    from melora.providers.factory import build_catalog_provider
+
+    async def run() -> int:
+        engine = create_async_engine(settings.app_database_url, poolclass=NullPool)
+        try:
+            summary = await backfill_provider_ids(
+                engine, build_catalog_provider(), limit=args.limit, dry_run=args.dry_run
+            )
+        finally:
+            await engine.dispose()
+        prefix = "Simulacro (no se ha escrito nada)" if args.dry_run else "Relleno"
+        print(
+            f"{prefix}: examinados {summary.examined}, rellenados {summary.filled}, "
+            f"rellenaría {summary.would_fill}, sin audio oficial {summary.not_official_audio}, "
+            f"conflictos {summary.conflicts}, errores del proveedor {summary.provider_errors}, "
+            f"artistas sin grabación {summary.without_recording}."
+        )
+        return 0
+
+    return asyncio.run(run())
 
 
 def _create_user(settings: object, args: argparse.Namespace) -> int:

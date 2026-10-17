@@ -10,6 +10,7 @@ Todo ocurre en la transacción del llamador y sin E/S de red.
 
 from __future__ import annotations
 
+import enum
 import logging
 import uuid
 
@@ -105,6 +106,13 @@ async def resolve_artist_for_insert(
     return artist_id
 
 
+class RefOutcome(enum.Enum):
+    INSERTED = "inserted"
+    ARTIST_ALREADY_HAS_REF = "artist_already_has_ref"
+    CHANNEL_OWNED_BY_OTHER = "channel_owned_by_other"
+    LOST_RACE = "lost_race"
+
+
 async def record_youtube_music_ref_if_absent(
     connection: AsyncConnection, *, track_id: uuid.UUID, channel_id: str
 ) -> bool:
@@ -119,14 +127,25 @@ async def record_youtube_music_ref_if_absent(
     artist_id = await connection.scalar(_SELECT_PRIMARY_ARTIST_SQL, {"track_id": track_id})
     if artist_id is None:
         return False
+    outcome = await record_ref_for_artist(connection, artist_id=artist_id, channel_id=channel_id)
+    return outcome is RefOutcome.INSERTED
+
+
+async def record_ref_for_artist(
+    connection: AsyncConnection, *, artist_id: uuid.UUID, channel_id: str
+) -> RefOutcome:
+    """Escribe `(artist_id, youtube_music, channel_id)` y encola MusicBrainz, o dice por qué no.
+
+    Compartida por la coincidencia confirmada (§7.12) y el relleno (S24).
+    """
     has_reference = await connection.scalar(
         _SELECT_ARTIST_REF_SQL, {"artist_id": artist_id, "provider": YOUTUBE_MUSIC_PROVIDER}
     )
     if has_reference is not None:
-        return False
+        return RefOutcome.ARTIST_ALREADY_HAS_REF
     if await _artist_of_channel(connection, channel_id) is not None:
         logger.info("artist_identity: canal ya asignado a otro artista, no se escribe nada")
-        return False
+        return RefOutcome.CHANNEL_OWNED_BY_OTHER
     inserted = await connection.scalar(
         _INSERT_REF_SQL,
         {
@@ -137,9 +156,14 @@ async def record_youtube_music_ref_if_absent(
         },
     )
     if inserted is None:
-        return False
+        return RefOutcome.LOST_RACE
     await connection.execute(_ENQUEUE_LOOKUP_SQL, {"channel_id": channel_id, "status": _PENDING})
-    return True
+    return RefOutcome.INSERTED
+
+
+async def channel_is_owned(connection: AsyncConnection, channel_id: str) -> bool:
+    """Para el `--dry-run` del relleno: lectura pura."""
+    return await _artist_of_channel(connection, channel_id) is not None
 
 
 async def _artist_of_channel(connection: AsyncConnection, channel_id: str) -> uuid.UUID | None:
