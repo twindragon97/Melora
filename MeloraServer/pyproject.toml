@@ -26,6 +26,10 @@ dependencies = [
   # API interna por ingenieria inversa, asi que se asume fragil: vive detras
   # de la frontera de providers/ y sus respuestas se traducen con desconfianza.
   "ytmusicapi>=1.8,<2.0",
+  # Cliente HTTP del adaptador de MusicBrainz que corre en el worker
+  # (ADR-0025 §4). Ya estaba en el grupo dev para las pruebas; aquí pasa a
+  # ejecución porque la imagen no instala dev.
+  "httpx>=0.27,<1.0",
 ]
 
 [project.scripts]
