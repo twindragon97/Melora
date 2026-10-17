@@ -165,6 +165,30 @@ void main() {
         expect(find.text(_title('b')), findsOneWidget);
       });
 
+      testWidgets('releer Liked trae la fila que otro dispositivo volvió a dar', (
+        WidgetTester tester,
+      ) async {
+        final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+          likedTrackIds: <String>{'a', 'b'},
+          likedEntries: _entries(<String>['a', 'b']),
+        );
+        final ProviderContainer container = await _pump(tester, shell, server);
+
+        await container
+            .read(librarySavesControllerProvider.notifier)
+            .unlike('a');
+        await tester.pump();
+        expect(find.text(_title('a')), findsNothing);
+
+        // El servidor sigue devolviendo `a`: otro dispositivo se lo dio de
+        // nuevo. Al reabrir Liked se relee y manda el servidor (D-195).
+        await container.read(likedSongsControllerProvider.notifier).reload();
+        await tester.pump();
+
+        expect(find.text(_title('a')), findsOneWidget);
+        expect(find.text(_title('b')), findsOneWidget);
+      });
+
       testWidgets('sin likes pinta el vacío', (WidgetTester tester) async {
         await _pump(tester, shell, FakeLibrarySavesRepository());
 

@@ -29,6 +29,7 @@ import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../domain/user_state.dart';
 import '../domain/user.dart';
+import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
 /// Estado de un detalle (artista o álbum): no existe un `empty` propio --
@@ -589,6 +590,9 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     );
 
     final int sessionGeneration = _sessionGeneration;
+    final ServerReadTicket ticket = ref
+        .read(librarySavesControllerProvider.notifier)
+        .beginServerRead();
     final ArtistDetailResult result = await ref
         .read(catalogRepositoryProvider)
         .getArtist(baseUrl: baseUrl, artistId: artistId);
@@ -599,6 +603,14 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
     switch (result) {
       case ArtistDetailSuccess(:final response):
+        // D-195: lo que el servidor dice manda sobre un override viejo.
+        if (response.canFollowArtist) {
+          ref
+              .read(librarySavesControllerProvider.notifier)
+              .adoptServerFollowedArtists(<String, bool>{
+                response.id: response.isFollowed,
+              }, ticket);
+        }
         state = state.copyWith(
           artistDetailStatus: CatalogDetailStatus.loaded,
           artistDetailArtist: _artistFromDetail(response),
@@ -712,6 +724,9 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
     final int mySequence = ++_nextAlbumLoadSequence;
     final int sessionGeneration = _sessionGeneration;
+    final ServerReadTicket ticket = ref
+        .read(librarySavesControllerProvider.notifier)
+        .beginServerRead();
     final AlbumDetailResult result = await ref
         .read(catalogRepositoryProvider)
         .getAlbum(baseUrl: baseUrl, albumId: albumId);
@@ -733,6 +748,20 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       case AlbumDetailSuccess(:final response):
         _appliedAlbumLoadSequence = mySequence;
         _consecutiveAlbumPollErrors = 0;
+        // D-195: lo que el servidor dice manda sobre un override viejo, tanto
+        // del álbum como del like de cada fila.
+        final LibrarySavesController saves = ref.read(
+          librarySavesControllerProvider.notifier,
+        );
+        if (response.canSaveAlbum) {
+          saves.adoptServerSavedAlbums(<String, bool>{
+            response.id: response.isSaved,
+          }, ticket);
+        }
+        saves.adoptServerLiked(<String, bool>{
+          for (final TrackListItemResponse item in response.items)
+            item.track.id: item.userState.isLiked,
+        }, ticket);
         final TrackList trackList = _trackListFromAlbumDetail(response);
         state = state.copyWith(
           albumDetailStatus: CatalogDetailStatus.loaded,

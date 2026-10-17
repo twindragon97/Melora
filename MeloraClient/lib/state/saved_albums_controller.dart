@@ -16,6 +16,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/library_saves_repository.dart';
+import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
 class SavedAlbumsState {
@@ -78,6 +79,9 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
     bool isFirstPage = true;
     final PageCursorGuard cursorGuard = PageCursorGuard();
     do {
+      final ServerReadTicket ticket = ref
+          .read(librarySavesControllerProvider.notifier)
+          .beginServerRead();
       final LibrarySavesResult<LibraryPage<SavedAlbumEntry>> result =
           await repository.savedAlbums(baseUrl: baseUrl, cursor: cursor);
       if (!ref.mounted || generation != _generation) {
@@ -92,6 +96,13 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
           );
           return;
         case LibrarySavesSuccess(:final value):
+          // D-195: lo que el servidor dice manda sobre un override viejo.
+          ref
+              .read(librarySavesControllerProvider.notifier)
+              .adoptServerSavedAlbums(<String, bool>{
+                for (final SavedAlbumEntry entry in value.items)
+                  entry.album.id: true,
+              }, ticket);
           final String? nextCursor = value.nextCursor;
           final bool isStuck =
               nextCursor != null && !cursorGuard.admits(nextCursor);

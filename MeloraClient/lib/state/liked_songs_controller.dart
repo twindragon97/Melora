@@ -27,6 +27,7 @@ import '../data/api/downloads_responses.dart';
 import '../data/api/library_saves_repository.dart';
 import '../domain/track_list.dart';
 import '../domain/user.dart';
+import 'library_saves_controller.dart';
 import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
@@ -153,6 +154,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     do {
       final String? pageCursor = cursor;
       final int epochWhenSent = _downloadEpoch;
+      final ServerReadTicket ticket = _saves.beginServerRead();
       final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
           await repository.likedTracks(baseUrl: baseUrl, cursor: pageCursor);
       if (!ref.mounted || generation != _generation) {
@@ -168,6 +170,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
           _scheduleNextPollIfNeeded();
           return;
         case LibrarySavesSuccess(:final value):
+          _adoptLikes(value.items, ticket);
           final String? nextCursor = value.nextCursor;
           final bool isStuck =
               nextCursor != null && !cursorGuard.admits(nextCursor);
@@ -197,6 +200,22 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       }
     } while (cursor != null);
     _scheduleNextPollIfNeeded();
+  }
+
+  LibrarySavesController get _saves =>
+      ref.read(librarySavesControllerProvider.notifier);
+
+  /// Lo que el servidor dice de cada fila de la página pasa a
+  /// `LibrarySavesController` (D-195): el override de un like quitado o dado
+  /// desde otro dispositivo no puede ocultar o mostrar la fila hasta cerrar
+  /// sesión.
+  /// Estar en esta lista es un like por definición, como ya da por hecho la
+  /// pantalla (`rowSaysLiked: true`), no lo que diga el `user_state` de la fila.
+  void _adoptLikes(List<LikedTrackEntry> items, ServerReadTicket ticket) {
+    _saves.adoptServerLiked(<String, bool>{
+      for (final LikedTrackEntry entry in items)
+        entry.row.track.id: true,
+    }, ticket);
   }
 
   /// Pinta en **todas** las filas de [trackId] el estado que acaba de devolver
@@ -382,6 +401,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     final int generation = _generation;
     for (final _LoadedPage page in _pagesWithLiveRows()) {
       final int epochWhenSent = _downloadEpoch;
+      final ServerReadTicket ticket = _saves.beginServerRead();
       final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
           await repository.likedTracks(baseUrl: baseUrl, cursor: page.cursor);
       if (!ref.mounted || generation != _generation) {
@@ -398,6 +418,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
           }
           return;
         case LibrarySavesSuccess(:final value):
+          _adoptLikes(value.items, ticket);
           _refreshPage(page, _withDownloadsSince(epochWhenSent, value.items));
       }
     }

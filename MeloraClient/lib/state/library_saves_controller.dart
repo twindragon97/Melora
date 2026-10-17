@@ -5,6 +5,9 @@
 /// - **Superposición optimista por entidad**: `Map<id, bool>` por relación. La
 ///   verdad de una fila es `override ?? row.userState`; las pantallas leen el
 ///   override de aquí y el servidor sólo decide lo que el override no cubre.
+///   El override no vive toda la sesión: cuando llega una lectura del servidor
+///   enviada después de la última escritura de la entidad, y sin escrituras
+///   pendientes, se iguala a ella ([beginServerRead], `adoptServer*`; D-195).
 /// - **Vuelta atrás sólo del cambio fallido**: si una escritura falla, vuelve
 ///   la entidad al último valor que el servidor confirmó (o desaparece el
 ///   override) y se avisa. Las otras entidades no se tocan. Si hay otra
@@ -80,6 +83,10 @@ class LibrarySavesState {
   }
 }
 
+/// Lo que hay que saber de cuándo salió una lectura: el reloj de escrituras y la
+/// sesión. Se toma con `beginServerRead` antes de enviar la petición.
+typedef ServerReadTicket = ({int clock, int generation});
+
 enum _Relation {
   likedTrack('track'),
   savedAlbum('album'),
@@ -97,9 +104,11 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   /// Cola de escrituras por entidad (`<relación>:<id>`).
   final Map<String, Future<void>> _writeChains = <String, Future<void>>{};
 
-  /// Sube cuando una escritura de la entidad se encola y cuando termina. Una
-  /// lectura enviada antes de un cambio así trae un estado viejo.
+  /// Valor de [_writeClock] en la última vez que una escritura de la entidad se
+  /// encoló o terminó. Una lectura enviada antes (con un [ServerReadTicket] de
+  /// reloj menor) trae un estado viejo.
   final Map<String, int> _writeEpochs = <String, int>{};
+  int _writeClock = 0;
   final Map<String, int> _pendingWrites = <String, int>{};
   int _pendingTotal = 0;
 
@@ -206,37 +215,82 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     if (baseUrl == null) {
       return;
     }
-    final int generation = _generation;
-    final Map<String, int> epochsWhenSent = <String, int>{
-      for (final String id in trackIds)
-        id: _writeEpochs[_key(_Relation.likedTrack, id)] ?? 0,
-    };
+    final ServerReadTicket ticket = beginServerRead();
     final LibrarySavesResult<Map<String, bool>> result = await _repository
         .likedContains(baseUrl: baseUrl, trackIds: trackIds);
-    if (!_isCurrent(generation)) {
-      return;
-    }
     switch (result) {
       case LibrarySavesFailure():
         return;
       case LibrarySavesSuccess(:final value):
-        final Map<String, bool> overrides = <String, bool>{
-          ...state.likedOverrides,
-        };
-        for (final MapEntry<String, bool> entry in value.entries) {
-          final int? epochWhenSent = epochsWhenSent[entry.key];
-          final String key = _key(_Relation.likedTrack, entry.key);
-          final bool written =
-              (_writeEpochs[key] ?? 0) != epochWhenSent ||
-              (_pendingWrites[key] ?? 0) > 0;
-          // Un id que no se pidió no se adopta, aunque el servidor lo mande.
-          if (epochWhenSent == null || written) {
-            continue;
-          }
-          overrides[entry.key] = entry.value;
-          _confirmed[key] = entry.value;
-        }
-        state = state.copyWith(likedOverrides: overrides);
+        // Un id que no se pidió no se adopta, aunque el servidor lo mande.
+        _adoptServerState(
+          _Relation.likedTrack,
+          <String, bool>{
+            for (final MapEntry<String, bool> entry in value.entries)
+              if (trackIds.contains(entry.key)) entry.key: entry.value,
+          },
+          ticket,
+          createMissing: true,
+        );
+    }
+  }
+
+  /// Punto único por el que entra lo que el servidor dice de las relaciones del
+  /// usuario (D-195): quien lee ([LikedSongsController], los índices, las
+  /// páginas de álbum y artista...) toma un [ServerReadTicket] **antes** de
+  /// enviar la petición y, al recibir la respuesta, adopta los valores.
+  ///
+  /// Un override confirmado ya no vive toda la sesión: cubre la escritura en
+  /// vuelo y su confirmación hasta que llega una lectura enviada después de la
+  /// última escritura de esa entidad. Entonces manda el servidor, que puede
+  /// haber cambiado desde otro dispositivo.
+  ServerReadTicket beginServerRead() =>
+      (clock: _writeClock, generation: _generation);
+
+  void adoptServerLiked(Map<String, bool> values, ServerReadTicket ticket) =>
+      _adoptServerState(_Relation.likedTrack, values, ticket);
+
+  void adoptServerSavedAlbums(
+    Map<String, bool> values,
+    ServerReadTicket ticket,
+  ) => _adoptServerState(_Relation.savedAlbum, values, ticket);
+
+  void adoptServerFollowedArtists(
+    Map<String, bool> values,
+    ServerReadTicket ticket,
+  ) => _adoptServerState(_Relation.followedArtist, values, ticket);
+
+  /// No se retira el override: se iguala al valor del servidor. Así las filas
+  /// que otras pantallas cargaron antes (con su `user_state` viejo) coinciden
+  /// con la lectura. Sólo se toca lo que ya tenía override y difiere: leer una
+  /// lista de mil filas no reconstruye el estado mil veces.
+  /// [createMissing] crea además el override que no existía: lo necesita el
+  /// corazón del reproductor, que no tiene fila de donde leer.
+  void _adoptServerState(
+    _Relation relation,
+    Map<String, bool> values,
+    ServerReadTicket ticket, {
+    bool createMissing = false,
+  }) {
+    if (!_isCurrent(ticket.generation)) {
+      return;
+    }
+    Map<String, bool>? adopted;
+    for (final MapEntry<String, bool> entry in values.entries) {
+      final String key = _key(relation, entry.key);
+      final bool writtenSinceSent = (_writeEpochs[key] ?? 0) > ticket.clock;
+      if (writtenSinceSent || (_pendingWrites[key] ?? 0) > 0) {
+        continue;
+      }
+      _confirmed[key] = entry.value;
+      final Map<String, bool> current = adopted ?? _overridesOf(relation);
+      if (current[entry.key] != entry.value &&
+          (createMissing || current.containsKey(entry.key))) {
+        adopted = <String, bool>{...current, entry.key: entry.value};
+      }
+    }
+    if (adopted != null) {
+      _replaceOverrides(relation, adopted);
     }
   }
 
@@ -467,7 +521,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   }
 
   void _noteWrite(String key) {
-    _writeEpochs[key] = (_writeEpochs[key] ?? 0) + 1;
+    _writeEpochs[key] = ++_writeClock;
     _summaryEpoch++;
   }
 

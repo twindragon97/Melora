@@ -207,16 +207,21 @@ void main() {
   testWidgets('un álbum quitado desde su página sale de los accesos', (
     WidgetTester tester,
   ) async {
+    // El override sale de una escritura real: uno sin lectura ni escritura
+    // detrás lo retiraría la primera lectura del servidor (D-195).
     await _pump(
       tester,
-      saves: const LibrarySavesState(
-        savedAlbumOverrides: <String, bool>{'al-1': false},
-      ),
       albums: <SavedAlbumEntry>[
         _entry('al-1', 'Midnight Atlas', 'Nova Reyes'),
         _entry('al-2', 'Quiet Rooms', 'Ines Vale'),
       ],
     );
+    expect(find.text('Midnight Atlas'), findsOneWidget);
+
+    await ProviderScope.containerOf(tester.element(find.byType(MaterialApp)))
+        .read(librarySavesControllerProvider.notifier)
+        .unsaveAlbum('al-1');
+    await tester.pump();
 
     expect(find.text('Midnight Atlas'), findsNothing);
     expect(find.text('Quiet Rooms'), findsOneWidget);
