@@ -230,22 +230,29 @@ void main() {
   ) async {
     final TrackListItem requested = externalTrackListItem(_row()).copyWith(
       availability: Availability.queued,
-      availableActions: const <TrackAction>[],
+      // M10 C4: el corazón sólo sale si la fila trae `like`.
+      availableActions: const <TrackAction>[TrackAction.like],
     );
     Future<void> pump({required bool showLikeHeart}) => tester.pumpWidget(
-      MaterialApp(
-        theme: MeloraTheme.desktop(),
-        home: Scaffold(
-          body: SizedBox(
-            width: 900,
-            child: showLikeHeart
-                ? TrackTableRow(index: 0, item: requested, isNowPlaying: false)
-                : TrackTableRow(
-                    index: 0,
-                    item: requested,
-                    isNowPlaying: false,
-                    showLikeHeart: false,
-                  ),
+      ProviderScope(
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 900,
+              child: showLikeHeart
+                  ? TrackTableRow(
+                      index: 0,
+                      item: requested,
+                      isNowPlaying: false,
+                    )
+                  : TrackTableRow(
+                      index: 0,
+                      item: requested,
+                      isNowPlaying: false,
+                      showLikeHeart: false,
+                    ),
+            ),
           ),
         ),
       ),

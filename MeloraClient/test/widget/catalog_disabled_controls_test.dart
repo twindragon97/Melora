@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/artwork.dart';
@@ -18,10 +19,10 @@ import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/ui/track_row.dart';
 
 Widget _wrap(Widget child) {
-  return MaterialApp(
+  return ProviderScope(child: MaterialApp(
     theme: MeloraTheme.mobile(),
     home: Scaffold(body: Center(child: child)),
-  );
+  ));
 }
 
 TrackListItem _fila({

@@ -37,6 +37,7 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
+import '../../state/library_saves_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
@@ -795,6 +796,12 @@ void downloadAll(WidgetRef ref, TrackList list) {
       .show(AppStrings.downloadAllRequested);
 }
 
+/// Si le gusta la pista de [item] ahora: lo que el usuario hizo en esta
+/// sesión manda sobre el `user_state` con el que se cargó la fila (M10 §2.5).
+bool isRowLiked(WidgetRef ref, TrackListItem item) => ref
+    .read(librarySavesControllerProvider)
+    .isTrackLiked(item.track.id, rowSaysLiked: item.userState.isLiked);
+
 /// Ejecuta una acción de pista.
 ///
 /// `D-09`: tocar una pista que no está disponible **no la reproduce**. Pide
@@ -845,8 +852,11 @@ void handleTrackAction(
       showAddToPlaylistSheet(context, ref, trackId);
     case TrackAction.like:
     case TrackAction.unlike:
-      final bool wasLiked = item.userState.isLiked;
-      ref.read(libraryControllerProvider.notifier).toggleLike(trackId);
+      final bool wasLiked = isRowLiked(ref, item);
+      final LibrarySavesController saves = ref.read(
+        librarySavesControllerProvider.notifier,
+      );
+      unawaited(wasLiked ? saves.unlike(trackId) : saves.like(trackId));
       toast.show(wasLiked ? AppStrings.favRemoved : AppStrings.favAdded);
     case TrackAction.goToAlbum:
       if (item.track.albumId case final String albumId) {
@@ -1256,12 +1266,15 @@ void showTrackActionSheet(
   if (item.availableActions.isEmpty) {
     return;
   }
+  final List<TrackAction> actions = item.actionsForLikeState(
+    isLiked: isRowLiked(ref, item),
+  );
   showMeloraSheet<void>(
     context: context,
     title: item.track.title,
     subtitle: item.track.artistAndAlbumLabel,
     children: <Widget>[
-      for (final TrackAction action in item.availableActions)
+      for (final TrackAction action in actions)
         SheetRow(
           title: trackActionLabel(action),
           destructive: action == TrackAction.cancelDownload,

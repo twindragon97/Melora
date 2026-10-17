@@ -124,6 +124,28 @@ class TrackListItem {
   /// de la fila; no forma parte del objeto de catálogo [track].
   final TrackUserState userState;
 
+  /// La fila ofrece dar o quitar like. Se obedece a `available_actions`, no se
+  /// calcula: el servidor sólo manda `like` (no hay `unlike` en el cable) y el
+  /// catálogo simulado deriva uno u otro de `userState`.
+  bool get offersLike =>
+      availableActions.contains(TrackAction.like) ||
+      availableActions.contains(TrackAction.unlike);
+
+  /// [availableActions] con la acción de like que corresponde a [isLiked]
+  /// (`unlike` si ya le gusta, `like` si no), en el mismo lugar. Sin like en
+  /// la fila, la lista queda tal cual.
+  List<TrackAction> actionsForLikeState({required bool isLiked}) {
+    final TrackAction likeAction = isLiked
+        ? TrackAction.unlike
+        : TrackAction.like;
+    return <TrackAction>[
+      for (final TrackAction action in availableActions)
+        action == TrackAction.like || action == TrackAction.unlike
+            ? likeAction
+            : action,
+    ];
+  }
+
   TrackListItem copyWith({
     Track? track,
     Artwork? artwork,

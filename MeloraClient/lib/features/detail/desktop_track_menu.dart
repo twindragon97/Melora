@@ -13,7 +13,8 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
-import 'detail_scaffold.dart' show handleTrackAction, trackActionLabel;
+import 'detail_scaffold.dart'
+    show handleTrackAction, isRowLiked, trackActionLabel;
 
 Future<void> showDesktopTrackMenu(
   BuildContext context,
@@ -31,6 +32,9 @@ Future<void> showDesktopTrackMenu(
   if (item.availableActions.isEmpty) {
     return;
   }
+  final List<TrackAction> actions = item.actionsForLikeState(
+    isLiked: isRowLiked(ref, item),
+  );
   final RenderBox overlay =
       Overlay.of(context).context.findRenderObject()! as RenderBox;
   final TrackAction? chosen = await showMenu<TrackAction>(
@@ -47,7 +51,7 @@ Future<void> showDesktopTrackMenu(
     ),
     constraints: const BoxConstraints(minWidth: 200),
     items: <PopupMenuEntry<TrackAction>>[
-      for (final TrackAction action in item.availableActions)
+      for (final TrackAction action in actions)
         PopupMenuItem<TrackAction>(
           value: action,
           height: 36,

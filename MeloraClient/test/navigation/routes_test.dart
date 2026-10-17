@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/desktop_router.dart';
@@ -36,6 +37,7 @@ import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_record_store.dart';
+import '../support/fake_library_saves_repository.dart';
 
 /// Devuelve un artista de prueba con el mismo id que se pidió: así cualquier
 /// ruta `/catalog/artist/:id` de la lista de abajo se resuelve sin tener que
@@ -127,6 +129,12 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       platformOverrideProvider.overrideWithValue(shell),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
+      // Las filas leen el like del controlador, que al construirse pide el
+      // resumen (M10 C4): sin doble usaría el Dio real.
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
+
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       importSchedulerProvider.overrideWithValue((_, _) {}),
       handshakeRepositoryProvider.overrideWithValue(

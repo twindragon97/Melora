@@ -54,6 +54,11 @@ class LibrarySavesState {
   final Map<String, bool> savedAlbumOverrides;
   final Map<String, bool> followedArtistOverrides;
 
+  /// Si le gusta la pista: lo que el usuario acaba de hacer manda sobre lo que
+  /// decía la fila cuando se cargó ([rowSaysLiked], su `user_state`).
+  bool isTrackLiked(String trackId, {required bool rowSaysLiked}) =>
+      likedOverrides[trackId] ?? rowSaysLiked;
+
   LibrarySavesState copyWith({
     LibrarySummary? summary,
     LibrarySavesErrorCode? summaryError,

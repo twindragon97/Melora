@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -17,6 +18,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_catalog_repository.dart';
+import '../support/fake_library_saves_repository.dart';
 
 class _SessionWithServer extends SessionController {
   @override
@@ -51,6 +53,12 @@ void main() {
             platformOverrideProvider.overrideWithValue(shell),
             sessionControllerProvider.overrideWith(_SessionWithServer.new),
             playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      // Las filas leen el like del controlador, que al construirse pide el
+      // resumen (M10 C4): sin doble usaría el Dio real.
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
+
             catalogRepositoryProvider.overrideWithValue(
               FakeCatalogRepository(
                 getAlbumHandler:

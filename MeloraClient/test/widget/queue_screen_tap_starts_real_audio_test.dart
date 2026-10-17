@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
@@ -25,6 +26,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
 import '../support/fake_real_audio_playback.dart';
+import '../support/fake_library_saves_repository.dart';
 
 /// Sin esto, `startRealAudioIfAvailable` nunca llama al motor: su guarda
 /// (`playRealAudioForAsset`) es un no-op sin `baseUrl`, y sin este
@@ -70,6 +72,12 @@ ProviderContainer _container(FakeRealAudioPlayback fakeRealAudio) {
     overrides: [
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
+      // Las filas leen el like del controlador, que al construirse pide el
+      // resumen (M10 C4): sin doble usaría el Dio real.
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
+
       realAudioPlaybackProvider.overrideWithValue(fakeRealAudio),
       sessionControllerProvider.overrideWith(_SessionWithServer.new),
     ],

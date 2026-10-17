@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -34,6 +35,7 @@ import '../../support/fake_playlists_repository.dart';
 import '../../support/fake_playlist_view_sort_store.dart';
 import '../../support/fake_record_store.dart';
 import '../../support/fake_token_store.dart';
+import '../../support/fake_library_saves_repository.dart';
 
 const String _playlistId = 'pl-1';
 
@@ -160,6 +162,12 @@ void main() {
         platformOverrideProvider.overrideWithValue(shell),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
+      // Las filas leen el like del controlador, que al construirse pide el
+      // resumen (M10 C4): sin doble usaría el Dio real.
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
+
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
         // Con filas en marcha la pantalla arranca el sondeo de D-161: sin esto

@@ -3,6 +3,7 @@
 // de móvil).
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -14,10 +15,12 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import 'package:melora_client/ui/track_table_row.dart';
 
 Widget _wrap(Widget child) {
-  return MaterialApp(
-    theme: MeloraTheme.desktop(),
-    home: Scaffold(
-      body: Center(child: SizedBox(width: 900, child: child)),
+  return ProviderScope(
+    child: MaterialApp(
+      theme: MeloraTheme.desktop(),
+      home: Scaffold(
+        body: Center(child: SizedBox(width: 900, child: child)),
+      ),
     ),
   );
 }
@@ -174,16 +177,18 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: MeloraTheme.desktop(),
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 700,
-              child: TrackTableRow(
-                index: 1,
-                item: _item(availability: Availability.available),
-                isNowPlaying: false,
+      ProviderScope(
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 700,
+                child: TrackTableRow(
+                  index: 1,
+                  item: _item(availability: Availability.available),
+                  isNowPlaying: false,
+                ),
               ),
             ),
           ),

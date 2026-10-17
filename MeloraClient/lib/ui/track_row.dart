@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
@@ -6,6 +7,7 @@ import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../state/library_saves_controller.dart';
 import 'artwork_image.dart';
 import 'download_bar.dart';
 import 'strings/app_strings.dart';
@@ -208,17 +210,7 @@ class TrackRow extends StatelessWidget {
                 style: AppTypography.rowTitle.copyWith(color: titleColor),
               ),
             ),
-            if (item.userState.isLiked) ...<Widget>[
-              const SizedBox(width: 7),
-              Container(
-                width: 11,
-                height: 11,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppGradients.likedDot,
-                ),
-              ),
-            ],
+            _LikedDot(item: item),
           ],
         ),
         const SizedBox(height: 4),
@@ -311,6 +303,40 @@ class TrackRow extends StatelessWidget {
       case Availability.notAvailable:
         return null;
     }
+  }
+}
+
+/// Punto rosa de «en Liked». Lo que el usuario acaba de hacer
+/// (`likedOverrides`) manda sobre el `user_state` con el que llegó la fila.
+class _LikedDot extends ConsumerWidget {
+  const _LikedDot({required this.item});
+
+  final TrackListItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isLiked = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.isTrackLiked(
+          item.track.id,
+          rowSaysLiked: item.userState.isLiked,
+        ),
+      ),
+    );
+    if (!isLiked) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 7),
+      child: Container(
+        width: 11,
+        height: 11,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: AppGradients.likedDot,
+        ),
+      ),
+    );
   }
 }
 

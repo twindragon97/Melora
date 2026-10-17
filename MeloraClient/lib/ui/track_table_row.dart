@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
@@ -6,6 +7,7 @@ import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
+import '../state/library_saves_controller.dart';
 import 'artwork_image.dart';
 import 'hoverable.dart';
 import 'state_chip.dart';
@@ -322,36 +324,16 @@ class TrackTableRow extends StatelessWidget {
         child: Align(alignment: Alignment.centerRight, child: pill),
       );
     }
-    if (!showLikeHeart) {
+    // El servidor decide si la fila admite like: sin `like` en
+    // `available_actions` no hay corazón (M10 C4).
+    if (!showLikeHeart || !item.offersLike) {
       return SizedBox(width: width);
     }
-    final bool isLiked = item.userState.isLiked;
     return SizedBox(
       width: width,
       child: Align(
         alignment: Alignment.centerRight,
-        child: Tooltip(
-          message: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
-          child: Hoverable(
-            onTap: () =>
-                onAction?.call(isLiked ? TrackAction.unlike : TrackAction.like),
-            builder: (bool hovered) => Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: hovered ? const Color(0x14FFFFFF) : null,
-              ),
-              child: Icon(
-                isLiked
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                size: 15,
-                color: isLiked ? AppColors.pink : AppColors.textFaint,
-              ),
-            ),
-          ),
-        ),
+        child: _LikeHeart(item: item, onAction: onAction),
       ),
     );
   }
@@ -374,6 +356,47 @@ class TrackTableRow extends StatelessWidget {
             Icons.close,
             size: 13,
             color: hovered ? AppColors.errorLight : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Corazón de la última columna. Lo que el usuario acaba de hacer
+/// (`likedOverrides`) manda sobre el `user_state` con el que llegó la fila.
+class _LikeHeart extends ConsumerWidget {
+  const _LikeHeart({required this.item, required this.onAction});
+
+  final TrackListItem item;
+  final ValueChanged<TrackAction>? onAction;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isLiked = ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => saves.isTrackLiked(
+          item.track.id,
+          rowSaysLiked: item.userState.isLiked,
+        ),
+      ),
+    );
+    return Tooltip(
+      message: isLiked ? AppStrings.actionUnlike : AppStrings.actionLike,
+      child: Hoverable(
+        onTap: () =>
+            onAction?.call(isLiked ? TrackAction.unlike : TrackAction.like),
+        builder: (bool hovered) => Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: hovered ? const Color(0x14FFFFFF) : null,
+          ),
+          child: Icon(
+            isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            size: 15,
+            color: isLiked ? AppColors.pink : AppColors.textFaint,
           ),
         ),
       ),
