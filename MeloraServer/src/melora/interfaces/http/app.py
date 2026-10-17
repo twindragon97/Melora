@@ -68,6 +68,11 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.interfaces.http.routes.library import (
+    LIBRARY_PATH,
+    LIBRARY_WRITE_BODY_LIMIT_BYTES,
+    build_library_router,
+)
 from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.history import build_history_router
 from melora.interfaces.http.routes.playlists import (
@@ -101,6 +106,7 @@ from melora.platform.config import (
     load_acquisition_settings,
     load_external_search_settings,
     load_matching_settings,
+    load_library_write_rate_limit_per_minute,
     load_listen_rate_limit_per_minute,
     load_max_items_per_playlist,
     load_max_playlists_per_user,
@@ -471,6 +477,13 @@ def create_app(
             max_items=load_max_items_per_playlist(),
         )
     )
+    # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.
+    app.include_router(
+        build_library_router(
+            app_engine,
+            RefreshSessionRateLimiter(limit_per_minute=load_library_write_rate_limit_per_minute()),
+        )
+    )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
     app.include_router(
         build_listens_router(
@@ -556,7 +569,10 @@ def create_app(
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_body_bytes=load_max_request_body_bytes(),
-        route_limits={PLAYLISTS_PATH: PLAYLIST_WRITE_BODY_LIMIT_BYTES},
+        route_limits={
+            PLAYLISTS_PATH: PLAYLIST_WRITE_BODY_LIMIT_BYTES,
+            LIBRARY_PATH: LIBRARY_WRITE_BODY_LIMIT_BYTES,
+        },
     )
     app.add_middleware(ResponseHeadersMiddleware)
 

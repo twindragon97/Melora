@@ -41,3 +41,9 @@ def test_anadir_a_playlist_reutiliza_los_fragmentos_y_no_toca_el_de_la_escucha()
 
 def test_la_clausula_de_album_es_la_misma_que_la_del_artista() -> None:
     assert track_on_album_page_sql("vtb.track_id") in artist_visible_sql("a")
+
+
+def test_anadir_a_playlist_acepta_lo_ya_likeado_por_el_usuario() -> None:
+    assert "FROM track_like" in str(listen_visibility.TRACK_ADDABLE_TO_PLAYLIST_SQL)
+    # La ingesta de `listen` no gana la clausula (H1 de M8).
+    assert "track_like" not in str(listen_visibility.TRACK_VISIBLE_TO_USER_SQL)

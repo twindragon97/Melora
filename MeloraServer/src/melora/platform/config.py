@@ -1344,6 +1344,16 @@ def load_listen_rate_limit_per_minute() -> int:
     )
 
 
+# --- Biblioteca (M10 S5, m10-saves §2.2) ---------------------------------------
+LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE"
+
+
+def load_library_write_rate_limit_per_minute() -> int:
+    """Escrituras por minuto y usuario a `/me/library…` (defecto 120, cubo propio)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
+
+
 # --- Playlists (M9 S4, m9-playlists §2.1 y §2.2) -------------------------------
 PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE"
 PLAYLISTS_PER_USER_MAX_ENV = f"{_ENV_PREFIX}PLAYLISTS_PER_USER_MAX"

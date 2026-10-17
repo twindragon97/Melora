@@ -36,7 +36,9 @@ ARTIST_VISIBLE_SQL = text(f"SELECT 1 FROM artist a WHERE a.id = :id AND {artist_
 # Añadir a una playlist (D-177) admite pistas sin audio, así que no sirve la
 # condición de la escucha. Invariante: se puede añadir exactamente lo que puede
 # salir como fila de catálogo para el usuario, porque `add_to_playlist` se anuncia
-# en esas filas. La ingesta de `listen` NO usa esto (H1 de M8). Espera `:user_id`.
+# en esas filas. Desde M10 incluye las de Liked: «ya likeada por ti», para que un
+# like que dejó de verse pueda seguir añadiéndose a una playlist y repetirse
+# (§2.2.3). La ingesta de `listen` NO usa esto (H1 de M8). Espera `:user_id`.
 TRACK_ADDABLE_TO_PLAYLIST_SQL = text(
     "SELECT 1 FROM track t WHERE t.id = :track_id "
     f"AND {NOT_MERGED_CONDITION_SQL} AND ("
@@ -47,6 +49,8 @@ TRACK_ADDABLE_TO_PLAYLIST_SQL = text(
     "  WHERE pi.track_id = t.id AND pl.user_id = :user_id"
     ") OR EXISTS ("
     "  SELECT 1 FROM listen l WHERE l.track_id = t.id AND l.user_id = :user_id"
+    ") OR EXISTS ("
+    "  SELECT 1 FROM track_like tl WHERE tl.track_id = t.id AND tl.user_id = :user_id"
     "))"
 )
 

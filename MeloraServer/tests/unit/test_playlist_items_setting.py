@@ -41,3 +41,16 @@ def test_objid_de_la_clave_7_es_crc32_con_signo_y_estable() -> None:
     esperado = unsigned - 2**32 if unsigned >= 2**31 else unsigned
     assert _create_lock_objid(user_id) == esperado
     assert -(2**31) <= _create_lock_objid(uuid.uuid4()) < 2**31
+
+
+def test_ajuste_de_escrituras_de_biblioteca_defecto_y_rango(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.platform.config import (
+        LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV,
+        load_library_write_rate_limit_per_minute,
+    )
+
+    monkeypatch.delenv(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, raising=False)
+    assert load_library_write_rate_limit_per_minute() == 120
+    monkeypatch.setenv(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, "0")
+    with pytest.raises(ConfigurationError):
+        load_library_write_rate_limit_per_minute()
