@@ -3732,3 +3732,33 @@ Liked Songs la registra con su propio contexto y la muestra en «Recently played
 
 **Decisión del owner** (Q3): desviación del prototipo de escritorio, que no tiene
 vacío.
+
+### D-199 · Seguir a un artista de YouTube Music: acceso directo vivo (2026-10-17, decidida)
+
+**Petición del owner al probar M10**, que corrige D-193 (solo artistas del catálogo).
+Un artista que sale en Search desde YouTube Music ofrece **Follow** y aparece en
+**Library → Artists** junto a los del catálogo. Lo guardado es un acceso directo a
+su página de YouTube Music, que se **carga al día** cada vez que se abre, para ver
+sus discos nuevos. No entra en el catálogo del servidor. Referencia: YouTube Music,
+donde suscribirse desde la búsqueda deja al artista en la biblioteca con su página
+siempre actual [fuente: comportamiento de la app; sin documento oficial citado].
+
+### D-200 · Guardar un álbum de YouTube Music lo importa al catálogo (2026-10-17, decidida)
+
+**Petición del owner al probar M10**. Un álbum que sale en Search desde YouTube
+Music ofrece **Save** y aparece en **Library → Albums**. Al guardarlo, el álbum y
+sus canciones (**sin audio**) entran en el catálogo compartido y se guarda como un
+álbum más; es una foto fija, las canciones se descargan después como cualquier
+otra sin audio. Asimetría elegida a propósito frente a D-199.
+
+### D-201 · Lo anterior entra en M10 (2026-10-17, decidida)
+
+**Decisión del owner**: se hace dentro de M10, antes de su APROBADO, con revisión,
+auditoría y pruebas nuevas.
+
+### D-202 · Catálogo de ejemplo retirado de la base de desarrollo (2026-10-17, hecho)
+
+**Petición del owner**: con Catalogue retirado (D-189) no tiene sentido ver su
+contenido. Se retiró solo el lote de ejemplo `m6-demo-catalog-v1` (4 artistas, 7
+álbumes, 45 pistas) con `melora seed --reset-demo-catalog`; no tenía estado de
+usuario encima. Las 13 reales (`m12-real-tracks`) y las descargadas se quedan.
