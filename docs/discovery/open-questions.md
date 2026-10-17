@@ -3794,3 +3794,15 @@ importación de Spotify, que sólo da nombres) se usan el nombre **junto con** a
 de formación, género y demás datos verificables (MusicBrainz); **nunca el nombre
 solo**, porque hay grupos distintos con el mismo nombre. Si no se puede
 confirmar, artista nuevo.
+
+### D-207 · Guardar un álbum de YouTube Music sólo afecta a quien lo guarda (2026-10-17, decidida)
+
+**Decisión del owner, que sustituye a D-200.** Guardar un álbum externo **no** lo
+importa al catálogo compartido: es un acceso directo privado, como seguir a un
+artista externo (D-199), que aparece en Library → Albums y abre la página viva.
+Detalle en `m10-external-library.md` §7.13.
+
+### D-208 · Contacto de MusicBrainz en el `.env` del servidor (2026-10-17, decidida)
+
+**Decisión del owner**: pondrá él su correo en `MELORA_MUSICBRAINZ_CONTACT` del
+`.env` (nunca en el repositorio). Sin esa variable la capa MBID queda apagada.

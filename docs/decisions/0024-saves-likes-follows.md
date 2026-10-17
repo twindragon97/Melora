@@ -253,14 +253,10 @@ Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
   tarjeta que abre la página viva, el estado es la unión de las dos
   relaciones, dejar de seguir borra las dos y el resumen no cuenta dos veces.
   Sin identidad confirmada se ven las dos.
-- **Guardar un álbum de YouTube Music lo importa** al catálogo compartido
-  (álbum + pistas sin audio + `track_recording`) y lo guarda como
-  `saved_album`. Identidad en `album_provider_ref`. `melora_app` gana
-  `INSERT` en `album` y `album_track` (extiende ADR-0020 §1.2); exige además
-  `downloads.request`. Auditado como `catalog.album_import.created` sólo al
-  crear.
-- Cumple el «Revisar si» de este ADR: un camino de usuario crea álbumes. La
-  página de álbum sigue sin filtro; guardar sigue comprobando existencia.
+- **Guardar un álbum de YouTube Music** es una quinta relación privada,
+  `saved_external_album`, acceso directo a la página viva; **no** toca el
+  catálogo (D-207, que sustituye a D-200). Sin deduplicar contra álbumes
+  del catálogo.
 - Migraciones `0029_external_library` y `0030_artist_identity`. Detalle:
   `m10-external-library.md`.
 

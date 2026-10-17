@@ -516,3 +516,48 @@ Regla:
 
 Pieza nueva **S28** (servidor, tras S23, misma transacción que la grabación),
 con sus unitarias; su integración va en T6.
+
+## 7.13 Enmienda (owner, 2026-10-17): guardar un álbum externo NO toca el catálogo (D-207)
+
+**Sustituye §7.4 entera y todo lo que en este anexo hable de importar álbumes**
+(`album_provider_ref`, `GRANT INSERT ON album, album_track`, `catalog/album_import.py`,
+`PUT /me/library/albums/external`, tope diario de importación, auditoría
+`catalog.album_import.created`, `album_id` en filas externas, y las piezas S18,
+S19 y S20 tal como estaban). Palabras del owner: guardar un álbum de YouTube
+Music *«solo debería afectar al usuario que lo solicitó; solo hará que dicho
+álbum aparezca en el apartado Albums de la librería del usuario»*.
+
+Modelo nuevo, gemelo de seguir un artista externo (§7.3):
+
+- **Tabla privada `saved_external_album`** en `0029_external_library`:
+  `(user_id → app_user ON DELETE CASCADE, provider, browse_id, title,
+  artist_name NULL, saved_at, id uuid para el cursor)`, PK
+  `(user_id, provider, browse_id)`, mismos CHECK que `followed_external_artist`,
+  `GRANT SELECT, INSERT, DELETE` (sin `UPDATE`), en `USER_SCOPED_TABLES` y en los
+  `TRUNCATE`. Sin referencia al catálogo.
+- **Rutas** `PUT/DELETE/GET /me/library/external-albums?browse_id=`, mismo
+  contrato que `external-artists`: idempotentes, `library.manage.own` (**no**
+  `downloads.request`: no escribe nada compartido), limitador de escritura,
+  cuerpo vacío. En el primer guardado el servidor pide título y artista al
+  proveedor (página externa de álbum); nunca guarda texto del cliente. Proveedor
+  limitando ⇒ 429 `external.rate_limited`; caído ⇒ 503 `provider_unavailable`;
+  álbum inexistente ⇒ 404.
+- **Resumen**: campo `saved_external_albums`; el cliente lo suma a `saved_albums`.
+- **Página externa de álbum**: gana `user_state.is_saved` y
+  `available_actions: ["save_album"]` según el permiso, como la de artista.
+- **Cliente**: Save en la cabecera de la página externa de álbum (D-203),
+  **optimista** con vuelta atrás como el resto (ya no hay «Saving…»). Library →
+  Albums mezcla guardados del catálogo y externos; la tarjeta externa abre la
+  página **viva** del álbum en YouTube Music. Descargar canciones desde esa
+  página sigue funcionando como hoy (eso sí materializa la pista, como siempre).
+- **Sin deduplicar álbumes**: si el mismo disco está guardado del catálogo y
+  como externo, salen dos tarjetas (no hay identidad de álbum guardada;
+  desviación, revisable).
+- La identidad de artista (ADR-0025) pierde la fuente «importación de álbum»;
+  quedan clic de búsqueda, coincidencia confirmada (§7.12) y relleno.
+
+Piezas que cambian: **S18'** store de álbumes externos guardados (+unitarias),
+**S19'** rutas `external-albums` + campo del resumen, **S20'** estado y acción en
+la página externa de álbum; **T5** su integración. Cliente: **C17b** (cambiar
+`importAndSaveExternalAlbum` por guardar/quitar/listar álbumes externos y el
+campo del resumen), y C20 pasa a optimista.

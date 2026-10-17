@@ -1,7 +1,6 @@
 # ADR-0025 — Identidad de artista por id de proveedor y MusicBrainz
 
-- Estado: **propuesto** (2026-10-17, M10). Pendiente de aprobación del
-  orquestador.
+- Estado: **aceptado** (2026-10-17, M10), por D-204, D-205, D-206 y D-208.
 - Especificación: `docs/specifications/m10-external-library.md` §7.3b.
 - Investigación: `docs/discovery/artist-identity-research.md` (§1.3b medido,
   §2 MusicBrainz, §5 capas).
@@ -56,8 +55,10 @@ ni `DELETE` (reasignar es corrección administrativa, M24).
   `is_artist_browse_id`). Si algún día se admite OMV, el id sale de **una**
   llamada a `get_watch_playlist(video_id)` (`artists[].id`); de un UGC no se
   saca ninguno.
-- **Importación de álbum externo:** `AlbumDetail.artists[0].provider_id` para el
-  artista del álbum y `CandidateTrack.artists[0].provider_id` por pista.
+- **Coincidencia confirmada** al descargar una pista que ya estaba en el
+  catálogo: `TrackCandidate.artists[0].provider_id`, sólo ATV y sólo con
+  confianza alta (`m10-external-library.md` §7.12). La importación de álbum
+  externo que figuraba aquí se retiró (D-207).
 - **Relleno de lo existente:** orden de línea de órdenes acotada (una llamada
   al proveedor por artista con alguna `track_recording`).
 - **MBID:** sólo lo escribe el trabajo de §4.
