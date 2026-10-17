@@ -12,6 +12,8 @@ rotas son `UNAVAILABLE`; `NOT_FOUND` es solo un 404 o una respuesta sin artistas
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import math
 from collections.abc import Callable
@@ -34,6 +36,10 @@ _CHANNEL_URL_TEMPLATES = (
 )
 #: Explicito para que un cambio de cliente no cambie el limite sin que se note.
 REQUEST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+#: `httpx.Timeout` es por lectura: un goteo lento lo esquivaria, asi que ademas hay un plazo total.
+TOTAL_DEADLINE_SECONDS = 15.0
+#: Tope al cuerpo (la respuesta esperada son unos pocos KB); se corta antes de decodificar.
+MAX_BODY_BYTES = 1024 * 1024
 #: Tope a lo que MusicBrainz pueda mandar en `Retry-After`, para que un valor absurdo no pare la cola.
 MAX_RETRY_AFTER_SECONDS = 3600.0
 _RATE_LIMIT_STATUSES = frozenset({429, 503})
@@ -64,8 +70,16 @@ class MusicBrainzProvider(Protocol):
 class MusicBrainzAdapter:
     """`contact=None` apaga el adaptador: no se hace ninguna peticion."""
 
-    def __init__(self, *, client: httpx.AsyncClient, contact: str | None, version: str) -> None:
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        contact: str | None,
+        version: str,
+        total_deadline_seconds: float = TOTAL_DEADLINE_SECONDS,
+    ) -> None:
         self._client = client
+        self._total_deadline_seconds = total_deadline_seconds
         self._user_agent = (
             None
             if contact is None
@@ -81,18 +95,39 @@ class MusicBrainzAdapter:
         ]
         params += [("inc", "artist-rels"), ("fmt", "json")]
         try:
-            response = await self._client.get(
-                MUSICBRAINZ_URL_ENDPOINT,
-                params=params,
-                headers={"User-Agent": self._user_agent, "Accept": "application/json"},
-                timeout=REQUEST_TIMEOUT,
-            )
+            async with asyncio.timeout(self._total_deadline_seconds):
+                status_code, retry_after, body = await self._fetch(params)
+        except TimeoutError:
+            logger.warning("musicbrainz: plazo total agotado")
+            return MbidResult(MbidStatus.UNAVAILABLE)
         except httpx.HTTPError:
             logger.warning("musicbrainz: sin respuesta (red o timeout)")
             return MbidResult(MbidStatus.UNAVAILABLE)
-        return _interpret(
-            response.status_code, response.headers.get("Retry-After"), response.json
-        )
+        except Exception:
+            # Cualquier otro fallo de peticion o lectura (p. ej. codificacion) es "no disponible".
+            logger.warning("musicbrainz: fallo inesperado al pedir", exc_info=True)
+            return MbidResult(MbidStatus.UNAVAILABLE)
+        if body is None:
+            logger.warning("musicbrainz: cuerpo por encima del tope de %d bytes", MAX_BODY_BYTES)
+            return MbidResult(MbidStatus.UNAVAILABLE)
+        return _interpret(status_code, retry_after, lambda: json.loads(body))
+
+    async def _fetch(self, params: list[tuple[str, str]]) -> tuple[int, str | None, bytes | None]:
+        """Estado, `Retry-After` y cuerpo; el cuerpo es `None` si pasa del tope."""
+        assert self._user_agent is not None
+        async with self._client.stream(
+            "GET",
+            MUSICBRAINZ_URL_ENDPOINT,
+            params=params,
+            headers={"User-Agent": self._user_agent, "Accept": "application/json"},
+            timeout=REQUEST_TIMEOUT,
+        ) as response:
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_BODY_BYTES:
+                    return response.status_code, None, None
+            return response.status_code, response.headers.get("Retry-After"), bytes(body)
 
 
 def _interpret(status_code: int, retry_after: str | None, load_json: Callable[[], object]) -> MbidResult:
@@ -126,7 +161,8 @@ def _artist_mbids(load_json: Callable[[], object]) -> set[str] | None:
     """
     try:
         body = load_json()
-    except ValueError:
+    except Exception:
+        # `ValueError` por JSON roto, pero tambien `RecursionError` por anidamiento profundo.
         return None
     if not isinstance(body, dict):
         return None

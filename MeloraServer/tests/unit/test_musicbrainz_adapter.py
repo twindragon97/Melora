@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -11,7 +13,7 @@ from melora.platform.config import (
     validate_musicbrainz_contact,
 )
 from melora.platform.errors import ConfigurationError
-from melora.providers.musicbrainz import MbidStatus, MusicBrainzAdapter
+from melora.providers.musicbrainz import MAX_BODY_BYTES, MbidStatus, MusicBrainzAdapter
 
 MBID_A = "11111111-1111-1111-1111-111111111111"
 MBID_B = "22222222-2222-2222-2222-222222222222"
@@ -161,3 +163,44 @@ def test_ajuste_ausente_o_vacio_es_none_y_presente_se_recorta(
     assert load_musicbrainz_contact() is None
     monkeypatch.setenv(MUSICBRAINZ_CONTACT_ENV, "  ops@example.org ")
     assert load_musicbrainz_contact() == "ops@example.org"
+
+
+@pytest.mark.parametrize("contact", ["ops@exámple.org", "ops@b.c\u0085x", "ops@b.c\u009fx", "ops@b.c x"])
+def test_contacto_no_ascii_o_c1_se_rechaza(contact: str) -> None:
+    with pytest.raises(ConfigurationError):
+        validate_musicbrainz_contact(contact)
+    with pytest.raises(ConfigurationError):
+        _adapter(_json({}), contact=contact)
+
+
+def test_contacto_ascii_imprimible_se_acepta() -> None:
+    assert validate_musicbrainz_contact("Ops <ops@example.org> https://x.example/~a?b=1") == (
+        "Ops <ops@example.org> https://x.example/~a?b=1"
+    )
+
+
+async def test_cuerpo_con_anidamiento_profundo_es_unavailable() -> None:
+    depth = 200_000
+    body = b"[" * depth + b"]" * depth
+    result = await _adapter(lambda r: httpx.Response(200, content=body)).artist_for_channel(CHANNEL)
+    assert result.status is MbidStatus.UNAVAILABLE
+
+
+async def test_cuerpo_por_encima_del_tope_es_unavailable_aunque_sea_json_valido() -> None:
+    valid = b'{"relations": [{"target-type": "artist", "artist": {"id": "%s"}}]}' % MBID_A.encode()
+    body = valid + b" " * (MAX_BODY_BYTES + 1)
+    result = await _adapter(lambda r: httpx.Response(200, content=body)).artist_for_channel(CHANNEL)
+    assert result.status is MbidStatus.UNAVAILABLE
+
+
+async def test_plazo_total_agotado_es_unavailable() -> None:
+    async def stalls(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200, json=_url(MBID_A))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(stalls))
+    adapter = MusicBrainzAdapter(
+        client=client, contact="ops@example.org", version="0.1.0", total_deadline_seconds=0.05
+    )
+    result = await adapter.artist_for_channel(CHANNEL)
+    assert result.status is MbidStatus.UNAVAILABLE

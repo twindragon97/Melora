@@ -1362,8 +1362,9 @@ MUSICBRAINZ_CONTACT_MAX_LENGTH = 200
 def validate_musicbrainz_contact(contact: str) -> str:
     """El contacto del `User-Agent` de MusicBrainz, o `ConfigurationError`.
 
-    Va tal cual a una cabecera HTTP: un CR/LF dejaría inyectar cabeceras, y un
-    valor sin acotar inflaria cada petición. Sin más reglas: es un correo o una URL
+    Va tal cual a una cabecera HTTP: un CR/LF dejaría inyectar cabeceras, un
+    carácter no ASCII hace fallar a httpx en cada petición, y un valor sin acotar
+    inflaria cada petición. Sin más reglas: es un correo o una URL
     que escribe el operador.
     """
     stripped = contact.strip()
@@ -1373,8 +1374,10 @@ def validate_musicbrainz_contact(contact: str) -> str:
         raise ConfigurationError(
             f"{MUSICBRAINZ_CONTACT_ENV} supera {MUSICBRAINZ_CONTACT_MAX_LENGTH} caracteres."
         )
-    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in stripped):
-        raise ConfigurationError(f"{MUSICBRAINZ_CONTACT_ENV} contiene caracteres de control.")
+    if any(not 0x20 <= ord(character) <= 0x7E for character in stripped):
+        raise ConfigurationError(
+            f"{MUSICBRAINZ_CONTACT_ENV} solo admite ASCII imprimible (sin control ni no ASCII)."
+        )
     return stripped
 
 
