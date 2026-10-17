@@ -42,6 +42,12 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// tarde. Se consume al usarse.
   Completer<void>? holdNextRead;
 
+  /// Como [holdNextRead], para la siguiente lectura de `likedTracks`.
+  Completer<void>? holdNextLikedRead;
+
+  /// El cursor de cada petición de `likedTracks`, en orden (`null` = primera).
+  final List<String?> likedTracksCursors = <String?>[];
+
   /// Resultado de las siguientes escrituras, una por escritura y en orden
   /// (`null` = bien). Mientras queden, mandan sobre [failWith].
   final List<LibrarySavesErrorCode?> scriptedWriteOutcomes =
@@ -77,7 +83,12 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     int? limit,
   }) async {
     calls.add('likedTracks');
-    return _failureOr(() => _slice(likedEntries, cursor, limit));
+    likedTracksCursors.add(cursor);
+    final snapshot = _failureOr(() => _slice(likedEntries, cursor, limit));
+    final Completer<void>? hold = holdNextLikedRead;
+    holdNextLikedRead = null;
+    await hold?.future;
+    return snapshot;
   }
 
   @override

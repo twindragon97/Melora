@@ -8,13 +8,32 @@
 /// lista: la pantalla filtra por el estado vivo de `LibrarySavesController`,
 /// así la fila desaparece al momento y, si la escritura falla, vuelve sola.
 ///
+/// Las descargas se ven en vivo (M10 C7, D-161 extendido): Download pinta la
+/// fila al momento ([LikedSongsController.applyDownloadResult]) y la pantalla
+/// abierta sondea mientras haya filas en curso. Como la lista va paginada, el
+/// sondeo vuelve a pedir **sólo las páginas con filas vivas, con el cursor con
+/// que se pidieron**, y actualiza únicamente las filas que ya tiene (por
+/// `item_id`): altas y bajas se ven al reabrir.
+///
 /// Sin sesión no hay lista: se vacía al cambiar de usuario y ninguna respuesta
 /// de la sesión anterior se aplica.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/downloads_responses.dart';
 import '../data/api/library_saves_repository.dart';
+import '../domain/track_list.dart';
+import '../domain/user.dart';
+import 'server_catalog_controller.dart'
+    show
+        albumPollSchedulerProvider,
+        pollBackoffDelay,
+        pollRampUpDelay,
+        rowAfterDownload,
+        trackListItemFromResponse;
 import 'session_controller.dart';
 
 class LikedSongsState {
@@ -36,10 +55,51 @@ class LikedSongsState {
   final LibrarySavesErrorCode? error;
 }
 
+/// Dónde cayó una página en [LikedSongsState.entries] y con qué cursor se
+/// pidió (`null` la primera): lo que hace falta para volver a pedirla sola.
+typedef _LoadedPage = ({String? cursor, int start, int end});
+
+/// Lo último que devolvió `POST /me/downloads` para una pista, con el número de
+/// Download que lo produjo.
+typedef _AppliedDownload = ({int epoch, RequestDownloadResponse response});
+
 class LikedSongsController extends Notifier<LikedSongsState> {
   /// Sube al cambiar de usuario y con cada relectura: lo que llega de una
   /// carga anterior no se aplica.
   int _generation = 0;
+
+  /// Sube **sólo** al cambiar de usuario. Una relectura no puede tirar la
+  /// respuesta de un Download que estaba en vuelo, así que no sirve
+  /// [_generation] para esto.
+  int _sessionGeneration = 0;
+
+  /// Las páginas de [LikedSongsState.entries], en orden; se rehace en cada
+  /// relectura y mantiene el mismo largo que la lista.
+  List<_LoadedPage> _pages = <_LoadedPage>[];
+
+  /// Cuenta los Download aplicados. Un GET que salió antes de uno trae esa
+  /// pista en su estado anterior: se le vuelve a aplicar el resultado en vez de
+  /// dejar que la fila retroceda.
+  int _downloadEpoch = 0;
+  final Map<String, _AppliedDownload> _appliedDownloads =
+      <String, _AppliedDownload>{};
+
+  /// Filas vivas que el servidor ya no devolvió en su página (se quitó el like,
+  /// o la lista se desplazó): nadie las va a completar y no cuentan para seguir
+  /// sondeando. Se vacía al releer.
+  final Set<String> _vanishedItemIds = <String>{};
+
+  /// Pantallas de Liked abiertas. Sin ninguna no hay sondeo.
+  int _watchers = 0;
+
+  /// Con la app en segundo plano ningún tick hace red.
+  bool _pollingPaused = false;
+
+  /// El planificador inyectable no devuelve un `Timer` cancelable: "cancelar"
+  /// es subir la generación, y un tick con una vieja se ignora al llegar.
+  int _pollGeneration = 0;
+  int _consecutivePollErrors = 0;
+  int _pollRampUpIndex = 0;
 
   @override
   LikedSongsState build() {
@@ -49,11 +109,23 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     ) {
       if (previous?.user?.id != next.user?.id) {
         _generation++;
+        _sessionGeneration++;
+        _pollGeneration++;
+        _pollingPaused = false;
+        _consecutivePollErrors = 0;
+        _pollRampUpIndex = 0;
+        _pages = <_LoadedPage>[];
+        _appliedDownloads.clear();
+        _vanishedItemIds.clear();
         state = const LikedSongsState();
       }
     });
     return const LikedSongsState();
   }
+
+  /// Generación de sesión: quien va a esperar una respuesta del servidor la
+  /// captura antes del `await` y la devuelve a [applyDownloadResult].
+  int get sessionGeneration => _sessionGeneration;
 
   /// Pide todas las páginas. La primera sustituye a lo que hubiera y se pinta
   /// al llegar; las demás se añaden. Si una falla, se queda lo ya cargado y
@@ -62,12 +134,14 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     final int generation = ++_generation;
     if (baseUrl == null) {
+      _pages = <_LoadedPage>[];
       state = const LikedSongsState(hasLoaded: true);
       return;
     }
     final LibrarySavesRepository repository = ref.read(
       librarySavesRepositoryProvider,
     );
+    _vanishedItemIds.clear();
     state = LikedSongsState(
       entries: state.entries,
       hasLoaded: state.hasLoaded,
@@ -76,8 +150,10 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     String? cursor;
     bool isFirstPage = true;
     do {
+      final String? pageCursor = cursor;
+      final int epochWhenSent = _downloadEpoch;
       final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
-          await repository.likedTracks(baseUrl: baseUrl, cursor: cursor);
+          await repository.likedTracks(baseUrl: baseUrl, cursor: pageCursor);
       if (!ref.mounted || generation != _generation) {
         return;
       }
@@ -88,19 +164,266 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             hasLoaded: state.hasLoaded,
             error: code,
           );
+          _scheduleNextPollIfNeeded();
           return;
         case LibrarySavesSuccess(:final value):
           cursor = value.nextCursor;
+          final List<LikedTrackEntry> kept = isFirstPage
+              ? const <LikedTrackEntry>[]
+              : state.entries;
+          final List<LikedTrackEntry> items = _withDownloadsSince(
+            epochWhenSent,
+            value.items,
+          );
+          _pages = <_LoadedPage>[
+            if (!isFirstPage) ..._pages,
+            (
+              cursor: pageCursor,
+              start: kept.length,
+              end: kept.length + items.length,
+            ),
+          ];
           state = LikedSongsState(
-            entries: isFirstPage
-                ? value.items
-                : <LikedTrackEntry>[...state.entries, ...value.items],
+            entries: <LikedTrackEntry>[...kept, ...items],
             hasLoaded: true,
             isLoading: cursor != null,
           );
           isFirstPage = false;
       }
     } while (cursor != null);
+    _scheduleNextPollIfNeeded();
+  }
+
+  /// Pinta en **todas** las filas de [trackId] el estado que acaba de devolver
+  /// `POST /me/downloads`, sin volver a pedir nada. Es el equivalente de Liked
+  /// de `PlaylistsController.applyDownloadResult`.
+  ///
+  /// Sube la época de Download aunque la pista no esté (aún) en la lista: una
+  /// relectura en vuelo puede traerla con el estado anterior.
+  void applyDownloadResult(
+    String trackId,
+    RequestDownloadResponse response, {
+    required int sessionGeneration,
+  }) {
+    if (sessionGeneration != _sessionGeneration) {
+      return;
+    }
+    _downloadEpoch++;
+    _appliedDownloads[trackId] = (epoch: _downloadEpoch, response: response);
+    if (!state.entries.any(
+      (LikedTrackEntry entry) => entry.row.track.id == trackId,
+    )) {
+      return;
+    }
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    state = _withEntries(<LikedTrackEntry>[
+      for (final LikedTrackEntry entry in state.entries)
+        if (entry.row.track.id == trackId)
+          LikedTrackEntry(
+            addedAt: entry.addedAt,
+            row: rowAfterDownload(entry.row, response, permissions),
+          )
+        else
+          entry,
+    ]);
+    _scheduleNextPollIfNeeded();
+  }
+
+  /// A las filas de [items] cuya pista recibió un Download después de que
+  /// saliera el GET (en la época [epochWhenSent]) se les reaplica ese resultado.
+  List<LikedTrackEntry> _withDownloadsSince(
+    int epochWhenSent,
+    List<LikedTrackEntry> items,
+  ) {
+    if (_appliedDownloads.isEmpty) {
+      return items;
+    }
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    return <LikedTrackEntry>[
+      for (final LikedTrackEntry entry in items)
+        if ((_appliedDownloads[entry.row.track.id]?.epoch ?? 0) > epochWhenSent)
+          LikedTrackEntry(
+            addedAt: entry.addedAt,
+            row: rowAfterDownload(
+              entry.row,
+              _appliedDownloads[entry.row.track.id]!.response,
+              permissions,
+            ),
+          )
+        else
+          entry,
+    ];
+  }
+
+  LikedSongsState _withEntries(List<LikedTrackEntry> entries) {
+    return LikedSongsState(
+      entries: entries,
+      hasLoaded: state.hasLoaded,
+      isLoading: state.isLoading,
+      error: state.error,
+    );
+  }
+
+  /// La llama la pantalla de Liked al abrirse. No pide nada por sí sola: si la
+  /// lista cargada ya tiene filas vivas, arma el primer tick.
+  void attachPolling() {
+    if (_watchers == 0) {
+      _consecutivePollErrors = 0;
+      _pollRampUpIndex = 0;
+    }
+    _watchers++;
+    // Una pantalla abriéndose prueba que hay algo en primer plano.
+    _pollingPaused = false;
+    _scheduleNextPollIfNeeded();
+  }
+
+  /// La llama la pantalla al cerrarse. Con la última, los ticks pendientes
+  /// quedan invalidados.
+  void detachPolling() {
+    if (_watchers > 0) {
+      _watchers--;
+    }
+    if (_watchers == 0) {
+      _pollGeneration++;
+    }
+  }
+
+  void pausePolling() {
+    _pollingPaused = true;
+    _pollGeneration++;
+  }
+
+  /// Al volver a primer plano el dato visible es viejo: se pide de inmediato y
+  /// el propio GET decide si hace falta otro tick.
+  void resumePolling() {
+    if (!_pollingPaused) {
+      return;
+    }
+    _pollingPaused = false;
+    if (_watchers > 0 && _pagesWithLiveRows().isNotEmpty) {
+      unawaited(_pollLivePages());
+    }
+  }
+
+  bool get _isPolling => _watchers > 0 && !_pollingPaused;
+
+  List<_LoadedPage> _pagesWithLiveRows() {
+    return <_LoadedPage>[
+      for (final _LoadedPage page in _pages)
+        if (hasLiveAcquisitionRows(<TrackListItem>[
+          for (final LikedTrackEntry entry in state.entries.sublist(
+            page.start,
+            page.end,
+          ))
+            if (!_vanishedItemIds.contains(entry.row.itemId))
+              trackListItemFromResponse(entry.row),
+        ]))
+          page,
+    ];
+  }
+
+  /// Sin filas vivas no hay temporizador; y nunca más de un tick vivo, porque
+  /// [_schedulePollTick] invalida el anterior.
+  void _scheduleNextPollIfNeeded() {
+    if (!_isPolling || _pagesWithLiveRows().isEmpty) {
+      return;
+    }
+    final Duration delay = pollRampUpDelay(_pollRampUpIndex);
+    _pollRampUpIndex++;
+    _schedulePollTick(delay);
+  }
+
+  /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un
+  /// error de lectura no resucita un sondeo ya parado), con espaciado creciente.
+  void _scheduleNextPollAfterError() {
+    if (!_isPolling || _pagesWithLiveRows().isEmpty) {
+      return;
+    }
+    _consecutivePollErrors++;
+    _schedulePollTick(pollBackoffDelay(_consecutivePollErrors));
+  }
+
+  void _schedulePollTick(Duration delay) {
+    _pollGeneration++;
+    final int tickGeneration = _pollGeneration;
+    ref.read(albumPollSchedulerProvider)(
+      delay,
+      () => _onPollTick(tickGeneration),
+    );
+  }
+
+  void _onPollTick(int tickGeneration) {
+    if (!ref.mounted || tickGeneration != _pollGeneration || !_isPolling) {
+      return;
+    }
+    unawaited(_pollLivePages());
+  }
+
+  /// Vuelve a pedir, una a una, las páginas con filas vivas. Una respuesta de
+  /// una relectura o sesión anterior no se aplica; la que salió antes de un
+  /// Download se corrige con el resultado de éste.
+  Future<void> _pollLivePages() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return;
+    }
+    final LibrarySavesRepository repository = ref.read(
+      librarySavesRepositoryProvider,
+    );
+    final int generation = _generation;
+    for (final _LoadedPage page in _pagesWithLiveRows()) {
+      final int epochWhenSent = _downloadEpoch;
+      final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
+          await repository.likedTracks(baseUrl: baseUrl, cursor: page.cursor);
+      if (!ref.mounted || generation != _generation) {
+        // La relectura que la invalidó rearma el sondeo al terminar.
+        return;
+      }
+      switch (result) {
+        case LibrarySavesFailure(:final code):
+          if (code == LibrarySavesErrorCode.forbidden) {
+            // Sin permiso no hay nada que esperar: se corta el sondeo.
+            _pollGeneration++;
+          } else {
+            _scheduleNextPollAfterError();
+          }
+          return;
+        case LibrarySavesSuccess(:final value):
+          _refreshPage(page, _withDownloadsSince(epochWhenSent, value.items));
+      }
+    }
+    _consecutivePollErrors = 0;
+    _scheduleNextPollIfNeeded();
+  }
+
+  /// Sustituye, por `item_id`, las filas que ya había en [page]: ni reordena ni
+  /// añade. Una fila que el servidor ya no devuelve se anota en
+  /// [_vanishedItemIds].
+  void _refreshPage(_LoadedPage page, List<LikedTrackEntry> fresh) {
+    final Map<String, LikedTrackEntry> freshByItemId =
+        <String, LikedTrackEntry>{
+          for (final LikedTrackEntry entry in fresh) entry.row.itemId: entry,
+        };
+    final List<LikedTrackEntry> entries = List<LikedTrackEntry>.of(
+      state.entries,
+    );
+    for (int index = page.start; index < page.end; index++) {
+      final LikedTrackEntry current = entries[index];
+      final LikedTrackEntry? updated = freshByItemId[current.row.itemId];
+      if (updated == null) {
+        _vanishedItemIds.add(current.row.itemId);
+      } else {
+        entries[index] = LikedTrackEntry(
+          addedAt: current.addedAt,
+          row: updated.row,
+        );
+      }
+    }
+    state = _withEntries(entries);
   }
 }
 

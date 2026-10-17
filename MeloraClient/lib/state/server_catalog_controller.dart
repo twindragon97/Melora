@@ -467,6 +467,40 @@ List<TrackAction> servedActionsFor(
   ).where(_servedTrackActions.contains).toList(growable: false);
 }
 
+/// La fila tal como la deja el POST: la foto del instante en que se pidió, no
+/// progreso por byte (D-37), así que `download_progress`, `pick_ref` y
+/// `failure` se borran en vez de heredarse. `TrackListItemResponse` no tiene
+/// `copyWith`, de ahí la reconstrucción entera. La comparten las playlists y
+/// Liked Songs.
+TrackListItemResponse rowAfterDownload(
+  TrackListItemResponse row,
+  RequestDownloadResponse response,
+  Set<Permission> permissions,
+) {
+  final TrackListItem current = trackListItemFromResponse(row);
+  final TrackListItem provisional = TrackListItem(
+    track: current.track,
+    artwork: current.artwork,
+    availability: response.rowAvailability,
+    downloadProgress: null,
+    playbackState: current.playbackState,
+    duration: current.duration,
+    availableActions: current.availableActions,
+    userState: current.userState,
+  );
+  return TrackListItemResponse(
+    itemId: row.itemId,
+    position: row.position,
+    track: row.track,
+    userState: row.userState,
+    availability: provisional.availability,
+    playbackState: row.playbackState,
+    availableActions: servedActionsFor(provisional, permissions),
+    assetId: row.assetId,
+    measuredDurationMs: row.measuredDurationMs,
+  );
+}
+
 /// Siguiente espaciado del camino feliz del sondeo: el escalón
 /// [rampUpIndex] de [kAlbumPollRampUp], o [kAlbumPollInterval] en cuanto la
 /// rampa se agota. Lo comparten el álbum y la playlist abierta.

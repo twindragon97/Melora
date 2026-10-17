@@ -22,7 +22,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/api/catalog_responses.dart';
 import '../data/api/downloads_responses.dart';
 import '../data/api/playlists_repository.dart';
 import '../domain/session.dart';
@@ -34,7 +33,7 @@ import 'server_catalog_controller.dart'
         albumPollSchedulerProvider,
         pollBackoffDelay,
         pollRampUpDelay,
-        servedActionsFor,
+        rowAfterDownload,
         trackListItemFromResponse;
 import 'session_controller.dart';
 import 'toast_controller.dart';
@@ -324,7 +323,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
                   ? PlaylistEntry(
                       itemId: entry.itemId,
                       addedAt: entry.addedAt,
-                      row: _rowAfterDownload(entry.row, response, permissions),
+                      row: rowAfterDownload(entry.row, response, permissions),
                     )
                   : entry,
           ],
@@ -341,39 +340,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     if (polled != null && touched.contains(polled)) {
       _scheduleNextPollIfNeeded(polled);
     }
-  }
-
-  /// La fila tal como la deja el POST: la foto del instante en que se pidió, no
-  /// progreso por byte (D-37), así que `download_progress`, `pick_ref` y
-  /// `failure` se borran en vez de heredarse. `TrackListItemResponse` no tiene
-  /// `copyWith`, de ahí la reconstrucción entera.
-  TrackListItemResponse _rowAfterDownload(
-    TrackListItemResponse row,
-    RequestDownloadResponse response,
-    Set<Permission> permissions,
-  ) {
-    final TrackListItem current = trackListItemFromResponse(row);
-    final TrackListItem provisional = TrackListItem(
-      track: current.track,
-      artwork: current.artwork,
-      availability: response.rowAvailability,
-      downloadProgress: null,
-      playbackState: current.playbackState,
-      duration: current.duration,
-      availableActions: current.availableActions,
-      userState: current.userState,
-    );
-    return TrackListItemResponse(
-      itemId: row.itemId,
-      position: row.position,
-      track: row.track,
-      userState: row.userState,
-      availability: provisional.availability,
-      playbackState: row.playbackState,
-      availableActions: servedActionsFor(provisional, permissions),
-      assetId: row.assetId,
-      measuredDurationMs: row.measuredDurationMs,
-    );
   }
 
   /// Declara qué playlist debe sondearse mientras tenga filas vivas. La llama

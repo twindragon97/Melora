@@ -57,13 +57,44 @@ class LikedSongsView extends ConsumerStatefulWidget {
 /// El contexto con que suena cualquier pista tocada desde Liked.
 const PlaybackContext likedSongsPlaybackContext = PlaybackContext.likedSongs();
 
-class _LikedSongsViewState extends ConsumerState<LikedSongsView> {
+class _LikedSongsViewState extends ConsumerState<LikedSongsView>
+    with WidgetsBindingObserver {
+  // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
+  // la instancia del notifier no cambia mientras el provider siga vivo.
+  late final LikedSongsController _likedController;
+
   /// Liked es del servidor y se comparte entre dispositivos: se relee cada vez
   /// que se abre (D-195). Lo ya cargado se queda a la vista mientras tanto.
   @override
   void initState() {
     super.initState();
+    _likedController = ref.read(likedSongsControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
+    _likedController.attachPolling();
     Future<void>.microtask(_reload);
+  }
+
+  // Sondeo de descargas (D-161, como la pantalla de playlist): Flutter no
+  // garantiza que un `Timer` siga vivo en segundo plano, así que se pausa
+  // explícitamente y se reanuda sólo en `resumed`.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _likedController.resumePolling();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _likedController.pausePolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _likedController.detachPolling();
+    super.dispose();
   }
 
   void _reload() {

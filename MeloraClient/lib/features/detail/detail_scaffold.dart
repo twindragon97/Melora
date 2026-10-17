@@ -38,6 +38,7 @@ import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
 import '../../state/library_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
@@ -1020,6 +1021,9 @@ Future<void> requestRealDownload(
   final int playlistsGeneration = ref
       .read(playlistsControllerProvider.notifier)
       .sessionGeneration;
+  final int likedGeneration = ref
+      .read(likedSongsControllerProvider.notifier)
+      .sessionGeneration;
   final RequestDownloadResult result = await ref
       .read(downloadsRepositoryProvider)
       .requestDownload(
@@ -1050,6 +1054,14 @@ Future<void> requestRealDownload(
             trackId,
             response,
             sessionGeneration: playlistsGeneration,
+          );
+      // Y en Liked Songs: la lista es de otro controlador (M10 C7).
+      ref
+          .read(likedSongsControllerProvider.notifier)
+          .applyDownloadResult(
+            trackId,
+            response,
+            sessionGeneration: likedGeneration,
           );
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
