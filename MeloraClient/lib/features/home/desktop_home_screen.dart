@@ -586,7 +586,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
           children: <Widget>[
             for (final RecentContext item in items)
               _RecentTile(
-                title: item.title,
+                title: recentContextTitle(item),
                 subtitle: switch (item.kind) {
                   RecentContextKind.artist => AppStrings.detailKindArtist,
                   RecentContextKind.playlist => AppStrings.detailKindPlaylist,
@@ -594,8 +594,14 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                   RecentContextKind.likedSongs => '',
                 },
                 isArtist: item.kind == RecentContextKind.artist,
-                gradientKey: item.kind == RecentContextKind.playlist
-                    ? mock_catalog.coverGradientForList(item.id)
+                gradientKey: switch (item.kind) {
+                  RecentContextKind.playlist => mock_catalog
+                      .coverGradientForList(item.id),
+                  RecentContextKind.likedSongs => 'gnr',
+                  _ => null,
+                },
+                icon: item.kind == RecentContextKind.likedSongs
+                    ? Icons.favorite_rounded
                     : null,
                 onTap: () => context.go(recentContextRoute(item)),
               ),
@@ -613,6 +619,7 @@ class _RecentTile extends StatelessWidget {
     required this.isArtist,
     required this.onTap,
     this.gradientKey,
+    this.icon,
   });
 
   final String title;
@@ -621,6 +628,9 @@ class _RecentTile extends StatelessWidget {
 
   /// Portada de playlist del prototipo; sin ella, la inicial de siempre.
   final String? gradientKey;
+
+  /// Icono en lugar de las iniciales (Liked Songs).
+  final IconData? icon;
   final VoidCallback onTap;
 
   @override
@@ -649,6 +659,7 @@ class _RecentTile extends StatelessWidget {
                     child: ArtworkImage(
                       fallbackText: title,
                       gradientKey: gradientKey,
+                      icon: icon,
                       size: constraints.maxWidth,
                       radius: BorderRadius.circular(13),
                       circle: isArtist,

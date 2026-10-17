@@ -64,15 +64,15 @@ void main() {
     );
   });
 
-  test('recently-played: un kind desconocido sigue siendo inválido', () {
+  test('recently-played: un kind desconocido se salta sin lanzar (C15)', () {
     expect(
-      () => parseRecentlyPlayed(
+      parseRecentlyPlayed(
         body(<String, dynamic>{
           'kind': 'podcast',
           'last_played_at': '2026-10-16T10:00:00Z',
         }),
       ),
-      throwsFormatException,
+      isEmpty,
     );
   });
 }

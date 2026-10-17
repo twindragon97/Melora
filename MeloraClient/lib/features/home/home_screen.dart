@@ -410,6 +410,15 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
               size: 132,
               onTap: () => context.go(recentContextRoute(item)),
             )
+          else if (item.kind == RecentContextKind.likedSongs)
+            AlbumCard(
+              title: recentContextTitle(item),
+              subtitle: '',
+              gradientKey: 'gnr',
+              icon: Icons.favorite_rounded,
+              size: 132,
+              onTap: () => context.go(recentContextRoute(item)),
+            )
           else
             AlbumCard(
               title: item.title,

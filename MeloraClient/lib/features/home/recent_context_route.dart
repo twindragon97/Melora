@@ -5,11 +5,19 @@ library;
 
 import '../../app/routing/routes.dart';
 import '../../domain/recent_context.dart';
+import '../../ui/strings/app_strings.dart';
 
 String recentContextRoute(RecentContext context) => switch (context.kind) {
   RecentContextKind.album => Routes.catalogAlbum(context.id),
   RecentContextKind.artist => Routes.catalogArtist(context.id),
   RecentContextKind.playlist => Routes.playlist(context.id),
-  // Provisional hasta C15 (M10): el índice de Liked existente, no la Liked real.
+  // Liked Songs real (C15, D-196): la pantalla en móvil, la pestaña en escritorio.
   RecentContextKind.likedSongs => Routes.libraryLiked,
 };
+
+/// Liked no trae título del servidor (es una por usuario, sin nombre propio):
+/// el texto lo pone la interfaz.
+String recentContextTitle(RecentContext context) =>
+    context.kind == RecentContextKind.likedSongs
+    ? AppStrings.playingFromLikedSongs
+    : context.title;

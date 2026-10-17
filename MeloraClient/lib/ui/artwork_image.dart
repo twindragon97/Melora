@@ -41,6 +41,7 @@ class ArtworkImage extends StatelessWidget {
     this.nowPlaying = false,
     this.isPlaying = true,
     this.circle = false,
+    this.icon,
     super.key,
   });
 
@@ -83,6 +84,10 @@ class ArtworkImage extends StatelessWidget {
   /// Portada circular, como la de un artista.
   final bool circle;
 
+  /// Icono centrado en lugar de las iniciales (la portada de Liked Songs, que
+  /// no es de nadie y no tiene nombre del que sacarlas).
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) {
     final BorderRadius borderRadius = circle
@@ -108,7 +113,15 @@ class ArtworkImage extends StatelessWidget {
               ),
             // Sonando, el prototipo quita las iniciales y deja solo el ecualizador
             // (`TrackRow.dc.html`).
-            if (!nowPlaying)
+            if (!nowPlaying && icon != null)
+              Center(
+                child: Icon(
+                  icon,
+                  size: size * 0.42,
+                  color: AppColors.textPrimary,
+                ),
+              )
+            else if (!nowPlaying)
               Center(
                 child: Text(
                   _initials(),

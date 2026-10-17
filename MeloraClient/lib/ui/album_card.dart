@@ -23,6 +23,7 @@ class AlbumCard extends StatelessWidget {
     this.ring = false,
     this.compactText = false,
     this.circle = false,
+    this.icon,
     this.onTap,
     super.key,
   });
@@ -48,6 +49,9 @@ class AlbumCard extends StatelessWidget {
 
   /// Portada redonda: los artistas de "Recently played".
   final bool circle;
+
+  /// Icono en lugar de las iniciales: Liked Songs en «Recently played».
+  final IconData? icon;
 
   final VoidCallback? onTap;
 
@@ -79,6 +83,7 @@ class AlbumCard extends StatelessWidget {
             size: side,
             radius: BorderRadius.circular(16),
             circle: circle,
+            icon: icon,
             initialsFontSize: initialsFontSize ?? (side * 0.227).clamp(20, 32),
           ),
         );

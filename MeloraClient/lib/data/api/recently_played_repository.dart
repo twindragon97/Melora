@@ -10,16 +10,21 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_result.dart' show CatalogErrorCode;
 
 /// Parsea `{"items": [...]}`. Lanza [FormatException] si el cuerpo o una
-/// entrada no encajan: un estante con huecos silenciosos sería engañoso.
+/// entrada de un `kind` conocido no encajan: un estante con huecos silenciosos
+/// sería engañoso. Un `kind` que este cliente no conoce (un servidor más nuevo,
+/// D-196) se salta sin tumbar el estante: no hay tarjeta que pintar para él.
 List<RecentContext> parseRecentlyPlayed(Map<String, dynamic> body) {
   final Object? rawItems = body['items'];
   if (rawItems is! List<dynamic>) {
     throw const FormatException('RecentlyPlayed: falta items o no es lista');
   }
-  return <RecentContext>[for (final Object? raw in rawItems) _parseItem(raw)];
+  return <RecentContext>[
+    for (final Object? raw in rawItems)
+      if (_parseItem(raw) case final RecentContext context) context,
+  ];
 }
 
-RecentContext _parseItem(Object? raw) {
+RecentContext? _parseItem(Object? raw) {
   if (raw is! Map<String, dynamic>) {
     throw const FormatException('RecentlyPlayed: entrada que no es objeto');
   }
@@ -75,7 +80,7 @@ RecentContext _parseItem(Object? raw) {
       }
       return RecentContext.likedSongs(lastPlayedAt: playedAt);
     default:
-      throw FormatException('RecentlyPlayed: kind desconocido "$kind"');
+      return null;
   }
 }
 
