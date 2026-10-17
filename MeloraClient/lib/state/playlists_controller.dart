@@ -35,6 +35,7 @@ import 'server_catalog_controller.dart'
         pollRampUpDelay,
         rowAfterDownload,
         trackListItemFromResponse;
+import 'library_saves_controller.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
@@ -451,6 +452,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     final int generation = _generation;
     final Map<String, int> epochsWhenSent = Map<String, int>.of(_writeEpochs);
+    final ServerReadTicket likesTicket = ref
+        .read(librarySavesControllerProvider.notifier)
+        .beginServerRead();
     _setDetail(
       playlistId,
       (PlaylistDetailState current) =>
@@ -487,6 +491,14 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     switch (result) {
       case PlaylistsSuccess(:final value, :final revision):
+        // D-195: el like de cada fila lo manda el servidor sobre un override
+        // viejo.
+        ref
+            .read(librarySavesControllerProvider.notifier)
+            .adoptServerLiked(<String, bool>{
+              for (final PlaylistEntry entry in value.items)
+                entry.row.track.id: entry.row.userState.isLiked,
+            }, likesTicket);
         _setDetail(
           playlistId,
           (PlaylistDetailState current) => PlaylistDetailState(

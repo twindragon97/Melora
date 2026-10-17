@@ -21,6 +21,7 @@ import '../domain/history_entry.dart';
 import '../domain/session.dart';
 import 'listen_outbox.dart' show listenRecordedCountProvider;
 import 'server_catalog_controller.dart' show trackListItemFromResponse;
+import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
 class HistoryState {
@@ -123,6 +124,9 @@ class HistoryController extends Notifier<HistoryState> {
     }
     final int generation = ++_generation;
     state = state.copyWith(isLoading: true, clearError: true);
+    final ServerReadTicket ticket = ref
+        .read(librarySavesControllerProvider.notifier)
+        .beginServerRead();
     final HistoryResult result = await ref
         .read(historyRepositoryProvider)
         .fetchPage(baseUrl: baseUrl, cursor: cursor);
@@ -131,6 +135,14 @@ class HistoryController extends Notifier<HistoryState> {
     }
     switch (result) {
       case HistorySuccess(:final page):
+        // D-195: el like de cada fila lo manda el servidor sobre un override
+        // viejo.
+        ref
+            .read(librarySavesControllerProvider.notifier)
+            .adoptServerLiked(<String, bool>{
+              for (final HistoryItemResponse item in page.items)
+                item.row.track.id: item.row.userState.isLiked,
+            }, ticket);
         final List<HistoryEntry> incoming = page.items
             .map(_entryFromResponse)
             .toList(growable: false);

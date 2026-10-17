@@ -11,6 +11,7 @@ import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/recent_searches_repository.dart';
 import 'package:melora_client/data/api/search_repository.dart';
@@ -22,6 +23,7 @@ import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_library_saves_repository.dart';
 import '../support/fake_recent_searches_repository.dart';
 import '../support/fake_search_repository.dart';
 import '../support/fake_token_store.dart';
@@ -76,6 +78,11 @@ Future<_Harness> _harness(WidgetTester tester) async {
       ),
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       searchRepositoryProvider.overrideWithValue(search),
+      // Buscar construye el controlador de guardados (adopta los likes de las
+      // filas): sin doble pediría el resumen por la red real.
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
       recentSearchesRepositoryProvider.overrideWithValue(recent),
     ],
   );

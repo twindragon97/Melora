@@ -18,12 +18,14 @@ import 'package:flutter/foundation.dart'
     show ErrorDescription, FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/search_repository.dart';
 import '../data/api/search_responses.dart';
 import '../domain/session.dart';
 import 'external_download_controller.dart'
     show externalDownloadCompletionsProvider;
+import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
 /// Espera entre la última pulsación y la consulta. 300 ms es el orden de
@@ -228,6 +230,9 @@ class SearchController extends Notifier<SearchState> {
     final String query = state.query;
     final SearchType type = state.type;
 
+    final ServerReadTicket ticket = ref
+        .read(librarySavesControllerProvider.notifier)
+        .beginServerRead();
     final SearchResult result;
     try {
       result = await ref
@@ -264,6 +269,15 @@ class SearchController extends Notifier<SearchState> {
         if (keepOnFailure && response.externalStatus != ExternalStatus.ok) {
           return;
         }
+        // D-195: el like de cada fila local lo manda el servidor sobre un
+        // override viejo. Las externas no tienen like: no están en el catálogo.
+        ref
+            .read(librarySavesControllerProvider.notifier)
+            .adoptServerLiked(<String, bool>{
+              for (final TrackListItemResponse item
+                  in response.tracks.onYourServer)
+                item.track.id: item.userState.isLiked,
+            }, ticket);
         state = state.copyWith(
           status: SearchStatus.loaded,
           response: response,
