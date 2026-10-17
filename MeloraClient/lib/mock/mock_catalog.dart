@@ -9,7 +9,7 @@
 ///
 /// Los modelos de catálogo (`Track`, `Album`, `Artist`) no llevan estado
 /// privado del usuario (M8 C9a-c, `m6-catalog.md` §6.5): el like, el álbum
-/// guardado y el artista seguido viven en `LibraryState` y en
+/// guardado y el artista seguido viven en `LibrarySavesController` y en
 /// `TrackListItem.userState`. Este fichero solo entrega los datos crudos del
 /// catálogo compartido.
 library;

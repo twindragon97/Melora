@@ -40,7 +40,6 @@ const String _serverUrl = 'https://music.melora.io';
 void _noAlbumPolling(Duration delay, void Function() onElapsed) {}
 
 ProviderContainer _containerWith({
-  ListArtistsHandler? listArtistsHandler,
   GetArtistHandler? getArtistHandler,
   GetAlbumHandler? getAlbumHandler,
   AlbumPollScheduler? albumPollScheduler,
@@ -70,7 +69,6 @@ ProviderContainer _containerWith({
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       catalogRepositoryProvider.overrideWithValue(
         FakeCatalogRepository(
-          listArtistsHandler: listArtistsHandler,
           getArtistHandler: getArtistHandler,
           getAlbumHandler: getAlbumHandler,
         ),
@@ -100,11 +98,6 @@ Future<void> _signIn(ProviderContainer container) async {
   );
 }
 
-ArtistListResult _page(List<ArtistSummaryResponse> items, String? nextCursor) {
-  return ArtistListSuccess(
-    ArtistListResponse(items: items, nextCursor: nextCursor),
-  );
-}
 
 /// Planificador manual del sondeo de álbum (ADR-0009 §1): en vez de un
 /// `Timer` real de 10 s, guarda cada tick programado y deja que el test
@@ -139,162 +132,22 @@ class _ManualAlbumPollScheduler {
 }
 
 void main() {
-  group('loadArtists: estados distintos', () {
-    test('éxito con ítems -> loaded, con el cursor de la página', () async {
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async =>
-                _page(<ArtistSummaryResponse>[
-                  buildArtistSummary(id: 'a1', name: 'Artist One'),
-                ], 'cursor-page-2'),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      await container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadArtists();
-
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(state.artistListStatus, CatalogListStatus.loaded);
-      expect(state.artists.map((a) => a.id), <String>['a1']);
-      expect(state.artistListCursor, 'cursor-page-2');
-      expect(state.artistListError, isNull);
-    });
-
-    test('cero ítems -> empty, no error', () async {
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async =>
-                _page(const <ArtistSummaryResponse>[], null),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      await container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadArtists();
-
-      expect(
-        container.read(serverCatalogControllerProvider).artistListStatus,
-        CatalogListStatus.empty,
-      );
-    });
-
-    test('503 unavailable -> error, con el código expuesto', () async {
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async =>
-                const ArtistListFailure(CatalogErrorCode.unavailable),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      await container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadArtists();
-
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(state.artistListStatus, CatalogListStatus.error);
-      expect(state.artistListError, CatalogErrorCode.unavailable);
-    });
-  });
-
-  group('loadMoreArtists: paginación', () {
-    test('dos páginas se añaden en orden, sin duplicados', () async {
-      int calls = 0;
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async {
-              calls++;
-              if (cursor == null) {
-                return _page(<ArtistSummaryResponse>[
-                  buildArtistSummary(id: 'a1', name: 'Artist One'),
-                  buildArtistSummary(id: 'a2', name: 'Artist Two'),
-                ], 'cursor-2');
-              }
-              expect(cursor, 'cursor-2');
-              // El servidor repite `a2` entre páginas (empate en el orden, o un
-              // reintento): no debe duplicarse en el estado.
-              return _page(<ArtistSummaryResponse>[
-                buildArtistSummary(id: 'a2', name: 'Artist Two'),
-                buildArtistSummary(id: 'a3', name: 'Artist Three'),
-              ], null);
-            },
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-      await controller.loadMoreArtists();
-
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(calls, 2);
-      expect(state.artists.map((a) => a.id), <String>['a1', 'a2', 'a3']);
-      // `next_cursor: null` termina la paginación.
-      expect(state.artistListCursor, isNull);
-      expect(state.isLoadingMoreArtists, isFalse);
-    });
-
-    test('página fallida conserva lo ya cargado y expone el error', () async {
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async {
-              if (cursor == null) {
-                return _page(<ArtistSummaryResponse>[
-                  buildArtistSummary(id: 'a1', name: 'Artist One'),
-                ], 'cursor-2');
-              }
-              return const ArtistListFailure(CatalogErrorCode.network);
-            },
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-      await controller.loadMoreArtists();
-
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(state.artists.map((a) => a.id), <String>['a1']);
-      expect(state.artistListStatus, CatalogListStatus.loaded);
-      expect(state.artistListError, CatalogErrorCode.network);
-      expect(state.isLoadingMoreArtists, isFalse);
-    });
-  });
-
   group('cierre de sesión', () {
     test('signOut vacía el catálogo del servidor cargado', () async {
       final ProviderContainer container = _containerWith(
-        listArtistsHandler:
-            ({required String baseUrl, int? limit, String? cursor}) async =>
-                _page(<ArtistSummaryResponse>[
-                  buildArtistSummary(id: 'a1', name: 'Artist One'),
-                ], null),
+        getAlbumHandler:
+            ({required String baseUrl, required String albumId}) async =>
+                AlbumDetailSuccess(buildAlbumDetailResponse()),
       );
       addTearDown(container.dispose);
       await _signIn(container);
 
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadAlbum('album-1');
       expect(
-        container.read(serverCatalogControllerProvider).artistListStatus,
-        CatalogListStatus.loaded,
+        container.read(serverCatalogControllerProvider).albumDetailStatus,
+        CatalogDetailStatus.loaded,
       );
 
       await container.read(sessionControllerProvider.notifier).signOut();
@@ -303,239 +156,7 @@ void main() {
         serverCatalogControllerProvider,
       );
       expect(state, const ServerCatalogState.initial());
-      expect(state.artists, isEmpty);
-      expect(state.artistListStatus, CatalogListStatus.idle);
-    });
-  });
-
-  group('refresco (M6-E, encontrado por el owner el 2026-09-30)', () {
-    test('una segunda carga refleja que el catálogo se ha vaciado', () async {
-      // El fallo exacto: el owner retiró la semilla del servidor, volvió a
-      // entrar en Catálogo y seguía viendo los cuatro artistas. La lista se
-      // pedía una sola vez por arranque, así que no había forma de ver un
-      // catálogo que había cambiado sin cerrar y abrir la app.
-      int llamadas = 0;
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
-          llamadas += 1;
-          if (llamadas == 1) {
-            return ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
-              ),
-            );
-          }
-          return const ArtistListSuccess(
-            ArtistListResponse(
-              items: <ArtistSummaryResponse>[],
-              nextCursor: null,
-            ),
-          );
-        },
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-
-      await controller.loadArtists();
-      expect(
-        container.read(serverCatalogControllerProvider).artistListStatus,
-        CatalogListStatus.loaded,
-      );
-
-      await controller.loadArtists();
-
-      expect(
-        container.read(serverCatalogControllerProvider).artistListStatus,
-        CatalogListStatus.empty,
-        reason: 'el catálogo retirado tiene que verse como vacío, no cacheado',
-      );
-      expect(container.read(serverCatalogControllerProvider).artists, isEmpty);
-    });
-
-    test('refrescar con datos ya cargados no vuelve a `loading`', () async {
-      // Sin esto, entrar y salir de Catálogo parpadearía con el esqueleto de
-      // carga cada vez. La lista solo se vacía cuando de verdad no hay nada.
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
-            ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
-              ),
-            ),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-
-      final List<CatalogListStatus> vistos = <CatalogListStatus>[];
-      container.listen(serverCatalogControllerProvider, (previous, next) {
-        vistos.add(next.artistListStatus);
-      });
-
-      await controller.loadArtists();
-
-      expect(
-        vistos,
-        isNot(contains(CatalogListStatus.loading)),
-        reason: 'con artistas en pantalla, refrescar no enseña el esqueleto',
-      );
-    });
-
-    test(
-      'si el refresco falla, se dice; no se enseña la copia anterior',
-      () async {
-        // M6-F depende de esto: con el servidor parado, volver a entrar tiene
-        // que decir que no está disponible. Enseñar en silencio una copia que no
-        // se ha podido confirmar sería peor que el error.
-        int llamadas = 0;
-        final ProviderContainer container = _containerWith(
-          listArtistsHandler: ({required baseUrl, limit, cursor}) async {
-            llamadas += 1;
-            if (llamadas == 1) {
-              return ArtistListSuccess(
-                ArtistListResponse(
-                  items: <ArtistSummaryResponse>[buildArtistSummary()],
-                  nextCursor: null,
-                ),
-              );
-            }
-            return const ArtistListFailure(CatalogErrorCode.unavailable);
-          },
-        );
-        addTearDown(container.dispose);
-        await _signIn(container);
-
-        final ServerCatalogController controller = container.read(
-          serverCatalogControllerProvider.notifier,
-        );
-        await controller.loadArtists();
-        await controller.loadArtists();
-
-        final ServerCatalogState state = container.read(
-          serverCatalogControllerProvider,
-        );
-        expect(state.artistListStatus, CatalogListStatus.error);
-        expect(state.artistListError, CatalogErrorCode.unavailable);
-      },
-    );
-  });
-
-  group('aviso de recomprobación (owner, 2026-09-30)', () {
-    test(
-      'refrescar con artistas en pantalla marca isRefreshingArtists',
-      () async {
-        // Con la API parada, el owner vio los cuatro artistas un par de segundos
-        // y luego el error, y preguntó si debía ser así. No: conservar lo
-        // anterior evita el parpadeo, pero sin avisar lo presenta como
-        // confirmado. La bandera es lo que deja a la pantalla decir la verdad.
-        final ProviderContainer container = _containerWith(
-          listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
-              ArtistListSuccess(
-                ArtistListResponse(
-                  items: <ArtistSummaryResponse>[buildArtistSummary()],
-                  nextCursor: null,
-                ),
-              ),
-        );
-        addTearDown(container.dispose);
-        await _signIn(container);
-
-        final ServerCatalogController controller = container.read(
-          serverCatalogControllerProvider.notifier,
-        );
-        await controller.loadArtists();
-        expect(
-          container.read(serverCatalogControllerProvider).isRefreshingArtists,
-          isFalse,
-        );
-
-        final List<bool> vistos = <bool>[];
-        container.listen(serverCatalogControllerProvider, (previous, next) {
-          vistos.add(next.isRefreshingArtists);
-        });
-
-        await controller.loadArtists();
-
-        expect(vistos, contains(true), reason: 'tiene que anunciarse en vuelo');
-        expect(
-          container.read(serverCatalogControllerProvider).isRefreshingArtists,
-          isFalse,
-          reason: 'y apagarse al terminar',
-        );
-      },
-    );
-
-    test('la primera carga no se marca como recomprobación', () async {
-      // Sin artistas en pantalla no hay nada que presentar como confirmado:
-      // ahí el estado correcto es `loading`, no "comprobando".
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async =>
-            ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
-              ),
-            ),
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final List<bool> vistos = <bool>[];
-      container.listen(serverCatalogControllerProvider, (previous, next) {
-        vistos.add(next.isRefreshingArtists);
-      });
-
-      await container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadArtists();
-
-      expect(vistos, isNot(contains(true)));
-    });
-
-    test('un refresco fallido apaga el aviso', () async {
-      int llamadas = 0;
-      final ProviderContainer container = _containerWith(
-        listArtistsHandler: ({required baseUrl, limit, cursor}) async {
-          llamadas += 1;
-          if (llamadas == 1) {
-            return ArtistListSuccess(
-              ArtistListResponse(
-                items: <ArtistSummaryResponse>[buildArtistSummary()],
-                nextCursor: null,
-              ),
-            );
-          }
-          return const ArtistListFailure(CatalogErrorCode.unavailable);
-        },
-      );
-      addTearDown(container.dispose);
-      await _signIn(container);
-
-      final ServerCatalogController controller = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      await controller.loadArtists();
-      await controller.loadArtists();
-
-      final ServerCatalogState state = container.read(
-        serverCatalogControllerProvider,
-      );
-      expect(state.artistListStatus, CatalogListStatus.error);
-      expect(
-        state.isRefreshingArtists,
-        isFalse,
-        reason: 'un aviso de "comprobando" que no se apaga es peor que ninguno',
-      );
+      expect(state.albumDetailStatus, CatalogDetailStatus.idle);
     });
   });
 

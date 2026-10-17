@@ -39,7 +39,6 @@ import 'recent_context_route.dart';
 import '../../mock/mock_clock.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recently_played_controller.dart';
 import '../../state/session_controller.dart';
@@ -538,7 +537,6 @@ class _YourPlaylists extends StatelessWidget {
 /// Filas de pista con el contexto del usuario ya aplicado.
 List<TrackListItem> _buildItems(WidgetRef ref, List<String> trackIds) {
   final SessionState session = ref.watch(sessionControllerProvider);
-  final LibraryState library = ref.watch(libraryControllerProvider);
   final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
   ref.watch(catalogControllerProvider);
   return ref
@@ -547,7 +545,6 @@ List<TrackListItem> _buildItems(WidgetRef ref, List<String> trackIds) {
         trackIds: trackIds,
         viewerUserId: session.user?.id ?? '',
         viewerPermissions: session.permissions,
-        likedTrackIds: library.likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,
       );

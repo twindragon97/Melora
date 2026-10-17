@@ -31,7 +31,6 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
@@ -138,7 +137,6 @@ class DownloadsScreen extends ConsumerWidget {
           trackIds: trackIds,
           viewerUserId: session.user?.id ?? '',
           viewerPermissions: session.permissions,
-          likedTrackIds: ref.watch(libraryControllerProvider).likedTrackIds,
           nowPlayingTrackId: playback.currentTrackId,
           nowPlayingState: playback.playbackState,
         );

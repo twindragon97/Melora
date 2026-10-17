@@ -28,7 +28,6 @@ void main() {
     query,
     viewerUserId: 'user-joel',
     viewerPermissions: mockRolePermissions[Role.listener]!,
-    likedTrackIds: const <String>{},
   );
 
   group('searchTracks', () {
@@ -100,7 +99,6 @@ void main() {
           'fade to black',
           viewerUserId: 'user-joel',
           viewerPermissions: mockRolePermissions[Role.admin]!,
-          likedTrackIds: const <String>{},
         );
         final TrackListItem item = results.notOnYourServerYet.firstWhere(
           (i) => i.track.id == 'track-fade-to-black',

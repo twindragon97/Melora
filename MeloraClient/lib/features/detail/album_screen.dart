@@ -14,8 +14,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/album.dart';
 import '../../domain/track_list.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import 'detail_meta.dart';
@@ -46,11 +44,6 @@ class AlbumScreen extends ConsumerWidget {
       );
     }
 
-    final bool isSaved = ref
-        .watch(libraryControllerProvider)
-        .savedAlbumIds
-        .contains(album.id);
-
     final TrackList list = buildDetailTrackList(
       ref,
       id: album.id,
@@ -69,27 +62,6 @@ class AlbumScreen extends ConsumerWidget {
         songsAndMinutesSegments: songsAndMinutes(catalog, album.trackIds),
       ),
       coverArtwork: catalog.artworkOf(album.artworkId),
-      extraButtons: <Widget>[
-        HeroSquareButton(
-          icon: isSaved
-              ? Icons.library_add_check_rounded
-              : Icons.library_add_outlined,
-          // Activo, dice el estado ("Saved"): en escritorio es la etiqueta del
-          // botón y un botón resaltado que dijera "Remove" confundiría.
-          tooltip: isSaved ? AppStrings.albumSavedState : AppStrings.albumSave,
-          active: isSaved,
-          onPressed: () {
-            ref
-                .read(libraryControllerProvider.notifier)
-                .toggleSavedAlbum(album.id);
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(
-                  isSaved ? AppStrings.albumRemoved : AppStrings.albumSaved,
-                );
-          },
-        ),
-      ],
       emptyMessage: AppStrings.albumEmpty,
     );
   }

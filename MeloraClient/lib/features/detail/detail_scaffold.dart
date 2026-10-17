@@ -36,7 +36,6 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
@@ -71,7 +70,6 @@ TrackList buildDetailTrackList(
   required List<String> trackIds,
 }) {
   final SessionState session = ref.watch(sessionControllerProvider);
-  final LibraryState library = ref.watch(libraryControllerProvider);
   final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
   // Observar el catálogo es lo que hace que la lista se repinte cuando avanza
   // una descarga.
@@ -88,7 +86,6 @@ TrackList buildDetailTrackList(
         trackIds: trackIds,
         viewerUserId: session.user?.id ?? '',
         viewerPermissions: session.permissions,
-        likedTrackIds: library.likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,
       );

@@ -399,8 +399,6 @@ abstract final class AppStrings {
       'again later';
   static const String genreRateLimited =
       'Too many requests outside your server. Try again in a moment';
-  static const String albumSaved = 'Saved to your library';
-  static const String albumRemoved = 'Removed from your library';
 
   /// Rótulos del hero de detalle (M:L931, `albumOf` / `artistOf` /
   /// `playlistOf`).
@@ -413,8 +411,6 @@ abstract final class AppStrings {
   static String detailMinutes(int minutes) => '$minutes min';
   static String artistAlbumCount(int count) =>
       count == 1 ? '1 album' : '$count albums';
-  static String artistFollowed(String name) => 'Following $name';
-  static String artistUnfollowed(String name) => 'Unfollowed $name';
   static String mixMadeFor(String name) => 'Made for $name';
   static const String albumEmpty = 'This album has no tracks';
   static const String albumKindAlbum = 'Album';

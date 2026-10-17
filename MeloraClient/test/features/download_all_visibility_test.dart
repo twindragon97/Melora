@@ -26,7 +26,6 @@ void main() {
         trackIds: trackIds,
         viewerUserId: 'user-joel',
         viewerPermissions: mockRolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{},
       );
 
   test('todo disponible: no hay nada que descargar', () {

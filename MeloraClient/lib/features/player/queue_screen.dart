@@ -24,7 +24,6 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user_state.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
 import '../../state/session_controller.dart';
@@ -242,9 +241,6 @@ class QueueScreen extends ConsumerWidget {
   List<TrackListItem> _upNextItems(WidgetRef ref, List<String> trackIds) {
     final SessionState session = ref.watch(sessionControllerProvider);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-    final Set<String> likedTrackIds = ref
-        .watch(libraryControllerProvider)
-        .likedTrackIds;
     ref.watch(catalogControllerProvider);
     final CatalogController catalog = ref.read(
       catalogControllerProvider.notifier,
@@ -260,7 +256,6 @@ class QueueScreen extends ConsumerWidget {
         trackIds: knownToCatalog,
         viewerUserId: session.user?.id ?? '',
         viewerPermissions: session.permissions,
-        likedTrackIds: likedTrackIds,
         nowPlayingTrackId: playback.currentTrackId,
         nowPlayingState: playback.playbackState,
       ))
@@ -273,7 +268,6 @@ class QueueScreen extends ConsumerWidget {
             _fallbackTrackListItem(
               trackId: id,
               track: queue.trackForTrackId(id),
-              likedTrackIds: likedTrackIds,
               playback: playback,
             ),
     ].whereType<TrackListItem>().toList(growable: false);
@@ -291,7 +285,6 @@ class QueueScreen extends ConsumerWidget {
   TrackListItem? _fallbackTrackListItem({
     required String trackId,
     required Track? track,
-    required Set<String> likedTrackIds,
     required PlaybackSessionState playback,
   }) {
     if (track == null) {
@@ -306,7 +299,7 @@ class QueueScreen extends ConsumerWidget {
           : PlaybackState.idle,
       duration: track.duration,
       availableActions: const <TrackAction>[],
-      userState: TrackUserState(isLiked: likedTrackIds.contains(trackId)),
+      userState: const TrackUserState(),
     );
   }
 }

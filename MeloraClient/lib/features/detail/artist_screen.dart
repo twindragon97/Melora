@@ -28,8 +28,6 @@ import '../../domain/artist.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/library_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import 'artist_sections.dart';
@@ -61,10 +59,6 @@ class ArtistScreen extends ConsumerWidget {
       );
     }
 
-    final bool isFollowed = ref
-        .watch(libraryControllerProvider)
-        .followedArtistIds
-        .contains(artist.id);
     final int songCount = catalog.tracksOfArtist(artist.id).length;
 
     final TrackList list = buildDetailTrackList(
@@ -95,29 +89,6 @@ class ArtistScreen extends ConsumerWidget {
       coverArtwork: catalog.artworkOf(artist.artworkId),
       circleCover: true,
       rowSubtitle: (Track track) => track.albumName ?? track.artistName,
-      extraButtons: <Widget>[
-        HeroSquareButton(
-          icon: isFollowed
-              ? Icons.how_to_reg_rounded
-              : Icons.person_add_alt_1_outlined,
-          tooltip: isFollowed
-              ? AppStrings.artistFollowingState
-              : AppStrings.artistFollow,
-          active: isFollowed,
-          onPressed: () {
-            ref
-                .read(libraryControllerProvider.notifier)
-                .toggleFollowedArtist(artist.id);
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(
-                  isFollowed
-                      ? AppStrings.artistUnfollowed(artist.name)
-                      : AppStrings.artistFollowed(artist.name),
-                );
-          },
-        ),
-      ],
       extraSections: <Widget>[
         DiscographySection(
           albums: albums,

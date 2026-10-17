@@ -31,43 +31,10 @@ import '../domain/user_state.dart';
 import '../domain/user.dart';
 import 'session_controller.dart';
 
-/// `limit` por defecto de `GET /api/v1/artists` (M6 §4: 50 por defecto, 200
-/// máximo). Repetido aquí como constante del cliente -- el servidor ya
-/// aplica su propio tope si este valor cambiara -- para que cada llamada de
-/// paginación pida el mismo tamaño de página sin escribirlo dos veces.
-const int kCatalogDefaultPageSize = 50;
-
-/// Estado de una lista paginada: `idle` antes de la primera carga,
-/// `loading` mientras llega la primera página, `loaded` con al menos un
-/// ítem, `empty` con cero ítems (`200` legítimo, no un error) y `error` si
-/// la carga falló sin tener nada previo. Son estados **distintos**, no un
-/// campo de datos que pueda ser `null` por más de un motivo a la vez.
-enum CatalogListStatus { idle, loading, loaded, empty, error }
-
 /// Estado de un detalle (artista o álbum): no existe un `empty` propio --
 /// un `200` siempre trae el recurso pedido; su ausencia es `404`, que cae
 /// en `error`.
 enum CatalogDetailStatus { idle, loading, loaded, error }
-
-/// El artista de una fila de `GET /api/v1/artists`, ya como dominio.
-/// `Artist.topTrackIds`/`similarArtistIds`/`monthlyListeners` no tienen
-/// productor en el catálogo del servidor (M6 §6.5, D-99): siempre
-/// vacío/`null`, nunca derivados de aquí.
-Artist _artistFromSummary(ArtistSummaryResponse response) {
-  return Artist(
-    id: response.id,
-    name: response.name,
-    // Sin tabla de carátulas en M6 (D-98): se usa el id propio como clave
-    // estable del degradado de reserva determinista
-    // (`domain/artwork.dart ArtworkFallback.derive`), igual que hace
-    // `CatalogController` cuando no encuentra artwork en el mock.
-    artworkId: response.id,
-    albumIds: const <String>[],
-    topTrackIds: const <String>[],
-    similarArtistIds: const <String>[],
-    monthlyListeners: null,
-  );
-}
 
 Artist _artistFromDetail(ArtistDetailResponse response) {
   return Artist(
@@ -229,12 +196,6 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
 /// `null` o una lista está vacía.
 class ServerCatalogState {
   const ServerCatalogState({
-    required this.artistListStatus,
-    required this.artists,
-    required this.artistListCursor,
-    required this.isLoadingMoreArtists,
-    required this.isRefreshingArtists,
-    required this.artistListError,
     required this.artistDetailStatus,
     this.artistDetailArtist,
     this.artistDetailAlbums,
@@ -250,13 +211,7 @@ class ServerCatalogState {
   });
 
   const ServerCatalogState.initial()
-    : artistListStatus = CatalogListStatus.idle,
-      artists = const <Artist>[],
-      artistListCursor = null,
-      isLoadingMoreArtists = false,
-      isRefreshingArtists = false,
-      artistListError = null,
-      artistDetailStatus = CatalogDetailStatus.idle,
+    : artistDetailStatus = CatalogDetailStatus.idle,
       artistDetailArtist = null,
       artistDetailAlbums = null,
       artistDetailCanFollow = false,
@@ -268,22 +223,6 @@ class ServerCatalogState {
       albumDetailCanSave = false,
       albumDetailIsSaved = false,
       albumDetailError = null;
-
-  final CatalogListStatus artistListStatus;
-  final List<Artist> artists;
-  final String? artistListCursor;
-  final bool isLoadingMoreArtists;
-
-  /// Hay una recarga en vuelo **con artistas ya visibles en pantalla**.
-  ///
-  /// Distinto de `artistListStatus == loading`, que significa "no hay nada que
-  /// enseñar todavía". Existe porque mantener el contenido anterior mientras se
-  /// refresca evita el parpadeo, pero **presenta como confirmado algo que aún
-  /// no lo está**: con la API parada, el owner vio los cuatro artistas un par
-  /// de segundos y después el error (2026-09-30). La respuesta no es volver a
-  /// parpadear, es que la pantalla pueda decir que está comprobando.
-  final bool isRefreshingArtists;
-  final CatalogErrorCode? artistListError;
 
   final CatalogDetailStatus artistDetailStatus;
   final Artist? artistDetailArtist;
@@ -306,14 +245,6 @@ class ServerCatalogState {
   final CatalogErrorCode? albumDetailError;
 
   ServerCatalogState copyWith({
-    CatalogListStatus? artistListStatus,
-    List<Artist>? artists,
-    String? artistListCursor,
-    bool clearArtistListCursor = false,
-    bool? isLoadingMoreArtists,
-    bool? isRefreshingArtists,
-    CatalogErrorCode? artistListError,
-    bool clearArtistListError = false,
     CatalogDetailStatus? artistDetailStatus,
     Artist? artistDetailArtist,
     List<Album>? artistDetailAlbums,
@@ -330,16 +261,6 @@ class ServerCatalogState {
     bool clearAlbumDetailError = false,
   }) {
     return ServerCatalogState(
-      artistListStatus: artistListStatus ?? this.artistListStatus,
-      artists: artists ?? this.artists,
-      artistListCursor: clearArtistListCursor
-          ? null
-          : (artistListCursor ?? this.artistListCursor),
-      isLoadingMoreArtists: isLoadingMoreArtists ?? this.isLoadingMoreArtists,
-      isRefreshingArtists: isRefreshingArtists ?? this.isRefreshingArtists,
-      artistListError: clearArtistListError
-          ? null
-          : (artistListError ?? this.artistListError),
       artistDetailStatus: artistDetailStatus ?? this.artistDetailStatus,
       artistDetailArtist: artistDetailArtist ?? this.artistDetailArtist,
       artistDetailAlbums: artistDetailAlbums ?? this.artistDetailAlbums,
@@ -367,12 +288,6 @@ class ServerCatalogState {
       return true;
     }
     return other is ServerCatalogState &&
-        other.artistListStatus == artistListStatus &&
-        _listEquals(other.artists, artists) &&
-        other.artistListCursor == artistListCursor &&
-        other.isLoadingMoreArtists == isLoadingMoreArtists &&
-        other.isRefreshingArtists == isRefreshingArtists &&
-        other.artistListError == artistListError &&
         other.artistDetailStatus == artistDetailStatus &&
         other.artistDetailArtist == artistDetailArtist &&
         _nullableListEquals(other.artistDetailAlbums, artistDetailAlbums) &&
@@ -389,12 +304,6 @@ class ServerCatalogState {
 
   @override
   int get hashCode => Object.hash(
-    artistListStatus,
-    Object.hashAll(artists),
-    artistListCursor,
-    isLoadingMoreArtists,
-    isRefreshingArtists,
-    artistListError,
     artistDetailStatus,
     artistDetailArtist,
     artistDetailAlbums == null ? null : Object.hashAll(artistDetailAlbums!),
@@ -411,8 +320,7 @@ class ServerCatalogState {
 
   @override
   String toString() =>
-      'ServerCatalogState(artistListStatus: $artistListStatus, '
-      'artists: ${artists.length}, artistDetailStatus: $artistDetailStatus, '
+      'ServerCatalogState(artistDetailStatus: $artistDetailStatus, '
       'albumDetailStatus: $albumDetailStatus)';
 }
 
@@ -639,115 +547,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
   String? _baseUrl() => ref.read(sessionControllerProvider).server?.url;
 
-  /// Primera página de `GET /api/v1/artists`. Reemplaza la lista entera --
-  /// para "cargar más" está [loadMoreArtists].
-  Future<void> loadArtists() async {
-    final String? baseUrl = _baseUrl();
-    if (baseUrl == null ||
-        state.artistListStatus == CatalogListStatus.loading) {
-      return;
-    }
-
-    // Solo se pasa a `loading` cuando no hay nada que enseñar. Si la lista ya
-    // tiene artistas, esto es un **refresco**: se vuelve a pedir sin vaciar la
-    // pantalla, para que volver a entrar no parpadee con el esqueleto de carga
-    // cada vez.
-    //
-    // Si el refresco falla, el estado **sí** pasa a `error` y los artistas de
-    // antes dejan de verse. Es deliberado y distinto de `loadMoreArtists`, que
-    // conserva lo cargado: allí el fallo es de *una página más*, y lo ya
-    // mostrado sigue siendo válido; aquí el usuario ha pedido ver el catálogo
-    // otra vez, y enseñarle en silencio una copia que no se ha podido
-    // confirmar es peor que decirle que no se ha podido confirmar.
-    if (state.artists.isEmpty) {
-      state = state.copyWith(
-        artistListStatus: CatalogListStatus.loading,
-        clearArtistListError: true,
-      );
-    } else {
-      // Se conserva lo visible **y se anuncia** que se está comprobando. Sin
-      // el aviso, los artistas de antes se leen como recién confirmados.
-      state = state.copyWith(isRefreshingArtists: true);
-    }
-
-    final ArtistListResult result = await ref
-        .read(catalogRepositoryProvider)
-        .listArtists(baseUrl: baseUrl, limit: kCatalogDefaultPageSize);
-
-    switch (result) {
-      case ArtistListSuccess(:final response):
-        final List<Artist> items = response.items
-            .map(_artistFromSummary)
-            .toList(growable: false);
-        state = state.copyWith(
-          artistListStatus: items.isEmpty
-              ? CatalogListStatus.empty
-              : CatalogListStatus.loaded,
-          artists: items,
-          artistListCursor: response.nextCursor,
-          clearArtistListCursor: response.nextCursor == null,
-          clearArtistListError: true,
-          isRefreshingArtists: false,
-        );
-      case ArtistListFailure(:final code):
-        state = state.copyWith(
-          artistListStatus: CatalogListStatus.error,
-          artistListError: code,
-          isRefreshingArtists: false,
-        );
-    }
-  }
-
-  /// Página siguiente, con el cursor opaco que dejó la anterior. Los ítems
-  /// ya cargados **nunca se pierden**: si esta página falla, se quedan tal
-  /// como estaban y solo se expone el error (M6 §7 paso 7, requisito de
-  /// pruebas). Tampoco se duplican: un artista que ya esté en la lista no
-  /// se vuelve a añadir, aunque el servidor lo repitiera entre páginas.
-  Future<void> loadMoreArtists() async {
-    final String? baseUrl = _baseUrl();
-    final String? cursor = state.artistListCursor;
-    if (baseUrl == null ||
-        cursor == null ||
-        state.isLoadingMoreArtists ||
-        state.artistListStatus != CatalogListStatus.loaded) {
-      return;
-    }
-
-    state = state.copyWith(isLoadingMoreArtists: true);
-
-    final ArtistListResult result = await ref
-        .read(catalogRepositoryProvider)
-        .listArtists(
-          baseUrl: baseUrl,
-          limit: kCatalogDefaultPageSize,
-          cursor: cursor,
-        );
-
-    switch (result) {
-      case ArtistListSuccess(:final response):
-        final Set<String> knownIds = <String>{
-          for (final Artist artist in state.artists) artist.id,
-        };
-        final List<Artist> appended = <Artist>[
-          ...state.artists,
-          for (final ArtistSummaryResponse summary in response.items)
-            if (knownIds.add(summary.id)) _artistFromSummary(summary),
-        ];
-        state = state.copyWith(
-          artists: appended,
-          artistListCursor: response.nextCursor,
-          clearArtistListCursor: response.nextCursor == null,
-          isLoadingMoreArtists: false,
-          clearArtistListError: true,
-        );
-      case ArtistListFailure(:final code):
-        state = state.copyWith(
-          isLoadingMoreArtists: false,
-          artistListError: code,
-        );
-    }
-  }
-
   /// `GET /api/v1/artists/{artist_id}`.
   Future<void> loadArtist(String artistId) async {
     final String? baseUrl = _baseUrl();
@@ -855,7 +654,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
   /// `GET /api/v1/albums/{album_id}`.
   ///
-  /// Mismo patrón de refresco silencioso que `loadArtists` (M6-E): si el
+  /// Refresco silencioso (M6-E): si el
   /// álbum que se pide ya es el que se ve en pantalla, una recarga (manual
   /// o de sondeo) no vuelve a `loading` -- repintar el esqueleto cada 10 s
   /// sería un parpadeo peor que el síntoma que el sondeo viene a arreglar.

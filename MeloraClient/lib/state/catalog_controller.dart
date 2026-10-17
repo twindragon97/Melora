@@ -147,7 +147,6 @@ class CatalogController extends Notifier<CatalogState> {
     required List<String> trackIds,
     required String viewerUserId,
     required Set<Permission> viewerPermissions,
-    required Set<String> likedTrackIds,
     String? nowPlayingTrackId,
     PlaybackState nowPlayingState = PlaybackState.idle,
   }) {
@@ -204,7 +203,7 @@ class CatalogController extends Notifier<CatalogState> {
         playbackState: playbackState,
         duration: track.duration,
         availableActions: const <TrackAction>[],
-        userState: TrackUserState(isLiked: likedTrackIds.contains(trackId)),
+        userState: const TrackUserState(),
       );
 
       items.add(
@@ -230,7 +229,6 @@ class CatalogController extends Notifier<CatalogState> {
     required List<String> trackIds,
     required String viewerUserId,
     required Set<Permission> viewerPermissions,
-    required Set<String> likedTrackIds,
     String? nowPlayingTrackId,
     PlaybackState nowPlayingState = PlaybackState.idle,
   }) {
@@ -238,7 +236,6 @@ class CatalogController extends Notifier<CatalogState> {
       trackIds: trackIds,
       viewerUserId: viewerUserId,
       viewerPermissions: viewerPermissions,
-      likedTrackIds: likedTrackIds,
       nowPlayingTrackId: nowPlayingTrackId,
       nowPlayingState: nowPlayingState,
     );
@@ -331,7 +328,6 @@ class CatalogController extends Notifier<CatalogState> {
     String query, {
     required String viewerUserId,
     required Set<Permission> viewerPermissions,
-    required Set<String> likedTrackIds,
     String? nowPlayingTrackId,
     PlaybackState nowPlayingState = PlaybackState.idle,
   }) {
@@ -356,7 +352,6 @@ class CatalogController extends Notifier<CatalogState> {
       trackIds: matchingIds,
       viewerUserId: viewerUserId,
       viewerPermissions: viewerPermissions,
-      likedTrackIds: likedTrackIds,
       nowPlayingTrackId: nowPlayingTrackId,
       nowPlayingState: nowPlayingState,
     );

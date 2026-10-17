@@ -28,7 +28,6 @@ void main() {
         trackIds: const <String>['track-fade-to-black'],
         viewerUserId: 'user-joel',
         viewerPermissions: mockRolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{},
       );
 
       expect(items, hasLength(1));
@@ -42,7 +41,6 @@ void main() {
         trackIds: const <String>['track-fade-to-black'],
         viewerUserId: 'user-joel',
         viewerPermissions: mockRolePermissions[Role.admin]!,
-        likedTrackIds: const <String>{},
       );
 
       expect(items.single.availability, Availability.downloading);
@@ -56,7 +54,6 @@ void main() {
         trackIds: const <String>['track-stairway-to-heaven'],
         viewerUserId: 'user-joel',
         viewerPermissions: mockRolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{},
       );
 
       expect(items.single.availability, Availability.downloading);
@@ -76,7 +73,6 @@ void main() {
         ],
         viewerUserId: 'user-joel',
         viewerPermissions: mockRolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{},
       );
 
       expect(list.summary.total, 3);
@@ -92,18 +88,6 @@ void main() {
       expect(hidden.downloadProgress, isNull);
     });
 
-    test('los likes del usuario se reflejan en el Track proyectado', () {
-      final List<TrackListItem> items = controller().buildTrackListItems(
-        trackIds: const <String>['track-back-in-black'],
-        viewerUserId: 'user-joel',
-        viewerPermissions: mockRolePermissions[Role.listener]!,
-        likedTrackIds: const <String>{'track-back-in-black'},
-      );
-
-      expect(items.single.userState.isLiked, isTrue);
-      expect(items.single.availableActions, contains(TrackAction.unlike));
-    });
-
     test(
       'solo la pista en reproducción tiene un playbackState distinto de idle',
       () {
@@ -111,7 +95,6 @@ void main() {
           trackIds: const <String>['track-back-in-black', 'track-hells-bells'],
           viewerUserId: 'user-joel',
           viewerPermissions: mockRolePermissions[Role.listener]!,
-          likedTrackIds: const <String>{},
           nowPlayingTrackId: 'track-back-in-black',
           nowPlayingState: PlaybackState.playing,
         );

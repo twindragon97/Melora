@@ -32,7 +32,6 @@ import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
-import 'package:melora_client/state/library_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/private_session_controller.dart';
@@ -1178,10 +1177,6 @@ void main() {
 
 
   group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {
-    // El mock ya trae "me gusta" de fábrica, así que la huella no es "está
-    // marcado" sino "ha cambiado respecto a lo que había".
-    late Set<String> likedAtSignIn;
-
     /// Deja huella en todo lo que pertenece a la persona que entra.
     Future<void> leaveTracesOfCurrentUser() async {
       await notifier().connect(_serverUrl);
@@ -1190,12 +1185,6 @@ void main() {
         password: _password,
         rememberDevice: true,
       );
-      likedAtSignIn = Set<String>.of(
-        container.read(libraryControllerProvider).likedTrackIds,
-      );
-      container
-          .read(libraryControllerProvider.notifier)
-          .toggleLike('track-back-in-black');
       container
           .read(playbackControllerProvider.notifier)
           .playTrack('track-back-in-black');
@@ -1218,10 +1207,6 @@ void main() {
     }
 
     void expectNothingPrivateLeft() {
-      expect(
-        container.read(libraryControllerProvider).likedTrackIds,
-        likedAtSignIn,
-      );
       expect(container.read(playbackControllerProvider).currentTrackId, isNull);
       expect(container.read(lastFmControllerProvider).username, isNull);
       // Los mixes y las recomendaciones solo se recalculan cuando se
@@ -1245,10 +1230,6 @@ void main() {
       'signOut limpia biblioteca, reproducción, Last.fm y búsqueda',
       () async {
         await leaveTracesOfCurrentUser();
-        expect(
-          container.read(libraryControllerProvider).likedTrackIds,
-          isNot(likedAtSignIn),
-        );
 
         await notifier().signOut();
 

@@ -23,8 +23,10 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/domain/album.dart';
-import 'package:melora_client/domain/artist.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/data/auth/token_store.dart';
@@ -84,27 +86,37 @@ void main() {
     container.dispose();
   });
 
+  /// Los artistas del servidor, pedidos al repositorio: el controlador ya no
+  /// tiene lista de artistas (M10 C16, sin pantalla que la use), pero estas
+  /// pruebas necesitan un punto de entrada al catálogo.
+  Future<List<ArtistSummaryResponse>> artistsOnServer() async {
+    final ArtistListResult result = await container
+        .read(catalogRepositoryProvider)
+        .listArtists(baseUrl: _serverUrl, limit: 50);
+    expect(result, isA<ArtistListSuccess>());
+    final List<ArtistSummaryResponse> items =
+        (result as ArtistListSuccess).response.items;
+    expect(
+      items,
+      isNotEmpty,
+      reason:
+          'si esto sale vacío, la instancia no está sembrada: '
+          '`melora seed --demo-catalog`',
+    );
+    return items;
+  }
+
   test('el camino completo: artistas → artista → álbum → pistas', () async {
     final ServerCatalogController catalog = container.read(
       serverCatalogControllerProvider.notifier,
     );
 
     // 1. La lista de artistas.
-    await catalog.loadArtists();
-    ServerCatalogState state = container.read(serverCatalogControllerProvider);
-    expect(
-      state.artistListStatus,
-      CatalogListStatus.loaded,
-      reason:
-          'si esto sale `empty`, la instancia no está sembrada: '
-          '`melora seed --demo-catalog`',
-    );
-    expect(state.artists, isNotEmpty);
+    final List<ArtistSummaryResponse> artists = await artistsOnServer();
 
     // 2. Un artista con su discografía.
-    final Artist primero = state.artists.first;
-    await catalog.loadArtist(primero.id);
-    state = container.read(serverCatalogControllerProvider);
+    await catalog.loadArtist(artists.first.id);
+    ServerCatalogState state = container.read(serverCatalogControllerProvider);
     expect(state.artistDetailStatus, CatalogDetailStatus.loaded);
     expect(
       state.artistDetailAlbums,
@@ -152,11 +164,7 @@ void main() {
     final ServerCatalogController catalog = container.read(
       serverCatalogControllerProvider.notifier,
     );
-    await catalog.loadArtists();
-    final Artist primero = container
-        .read(serverCatalogControllerProvider)
-        .artists
-        .first;
+    final ArtistSummaryResponse primero = (await artistsOnServer()).first;
     await catalog.loadArtist(primero.id);
     final Album album = container
         .read(serverCatalogControllerProvider)
@@ -188,13 +196,11 @@ void main() {
     final ServerCatalogController catalog = container.read(
       serverCatalogControllerProvider.notifier,
     );
-    await catalog.loadArtists();
+    final List<ArtistSummaryResponse> artists = await artistsOnServer();
 
     final Map<String, Set<String>> albumesPorPista = <String, Set<String>>{};
 
-    for (final Artist artist in container
-        .read(serverCatalogControllerProvider)
-        .artists) {
+    for (final ArtistSummaryResponse artist in artists) {
       await catalog.loadArtist(artist.id);
       final List<Album> albumes =
           container.read(serverCatalogControllerProvider).artistDetailAlbums ??

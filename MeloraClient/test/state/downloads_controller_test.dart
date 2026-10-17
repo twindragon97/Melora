@@ -131,7 +131,6 @@ void main() {
         trackIds: const <String>['track-fade-to-black'],
         viewerUserId: 'user-joel',
         viewerPermissions: const <Permission>{},
-        likedTrackIds: const <String>{},
       );
       expect(items.single.availability, Availability.downloading);
       expect(items.single.downloadProgress, isNotNull);
