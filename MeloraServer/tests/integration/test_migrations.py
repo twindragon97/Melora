@@ -1123,3 +1123,149 @@ async def test_0028_liked_songs_coherencia_y_downgrade_falla_con_escuchas_liked_
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+_EXTERNAL_TABLES_0029 = {
+    # tabla: (columnas de texto obligatorias, columna de fecha, indice de listado)
+    "followed_external_artist": (("name",), "followed_at", "ix_followed_external_artist_user_followed"),
+    "saved_external_album": (("title",), "saved_at", "ix_saved_external_album_user_saved"),
+}
+
+
+async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0028_listen_liked_songs_context")
+    for table in _EXTERNAL_TABLES_0029:
+        assert not await _table_exists(test_db_env, table)
+    assert not await _table_exists(test_db_env, "album_provider_ref")
+    await apply_migrations()  # ejecuta el upgrade de 0029
+    assert await _alembic_version(test_db_env) == code_head_revision()
+    assert not await _table_exists(test_db_env, "album_provider_ref")
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0029"
+            )
+        try:
+            for table, (text_columns, date_column, list_index) in _EXTERNAL_TABLES_0029.items():
+                # FK al usuario con CASCADE; PK, indice del listado.
+                assert await _foreign_key_actions(engine, table) == {"user_id": "c"}
+                async with engine.begin() as connection:
+                    indexes = {
+                        row.indexname: row.indexdef
+                        for row in await connection.execute(
+                            text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = :t"),
+                            {"t": table},
+                        )
+                    }
+                assert f"pk_{table}" in indexes
+                assert f"(user_id, {date_column} DESC, id DESC)" in indexes[list_index]
+
+                text_column = text_columns[0]
+                insert = (
+                    f"INSERT INTO {table} (id, user_id, provider, browse_id, {text_column}) "
+                    "VALUES (:i, :u, :p, :b, :n)"
+                )
+                ok = {
+                    "i": uuid.uuid4(),
+                    "u": user_id,
+                    "p": "youtube_music",
+                    "b": "UC" + "x" * 22,
+                    "n": "N",
+                }
+                async with engine.begin() as connection:
+                    await connection.execute(text(insert), ok)
+                    assert (
+                        await connection.scalar(
+                            text(f"SELECT {date_column} IS NOT NULL FROM {table}")
+                        )
+                        is True
+                    )
+                with pytest.raises(IntegrityError) as raised:  # la unicidad es la PK
+                    async with engine.begin() as connection:
+                        await connection.execute(text(insert), ok | {"i": uuid.uuid4()})
+                assert f"pk_{table}" in str(raised.value)
+                with pytest.raises(IntegrityError):  # el id tambien es unico
+                    async with engine.begin() as connection:
+                        await connection.execute(text(insert), ok | {"b": "UC" + "y" * 22})
+                for bad in (
+                    {"p": "spotify"},
+                    {"b": ""},
+                    {"b": "x" * 65},
+                    {"n": ""},
+                    {"n": "x" * 501},
+                ):
+                    with pytest.raises(IntegrityError) as raised:
+                        async with engine.begin() as connection:
+                            await connection.execute(
+                                text(insert), ok | {"i": uuid.uuid4(), "b": "UCz"} | bad
+                            )
+                    assert f"ck_{table}" in str(raised.value)
+
+                # Privilegios de la aplicacion: SELECT, INSERT y DELETE; nada de UPDATE.
+                await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
+                await _assert_permission_denied(
+                    test_db_env,
+                    f"UPDATE {table} SET {text_column} = 'z' WHERE user_id = :u",
+                    {"u": user_id},
+                )
+                await _as_app(test_db_env, f"DELETE FROM {table} WHERE user_id = :u", {"u": user_id})
+                await _as_app(test_db_env, insert, ok | {"i": uuid.uuid4()})
+
+            # `artist_name` del album es opcional, pero si existe tiene longitud.
+            album_insert = (
+                "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, artist_name) "
+                "VALUES (:i, :u, 'youtube_music', :b, 't', :a)"
+            )
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(album_insert), {"i": uuid.uuid4(), "u": user_id, "b": "MPREb_1", "a": None}
+                )
+            for bad_name in ("", "x" * 501):
+                with pytest.raises(IntegrityError) as raised:
+                    async with engine.begin() as connection:
+                        await connection.execute(
+                            text(album_insert),
+                            {"i": uuid.uuid4(), "u": user_id, "b": "MPREb_2", "a": bad_name},
+                        )
+                assert "ck_saved_external_album_artist_name" in str(raised.value)
+
+            # Guardar un album externo no escribe el catalogo: sin INSERT en album.
+            await _assert_permission_denied(
+                test_db_env,
+                "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+                "release_type, edition, normalizer_version, created_at) "
+                "VALUES (gen_random_uuid(), 'a', 'a', :ar, 'album', 'standard', 1, now())",
+                {"ar": artist_id},
+            )
+            await _assert_permission_denied(
+                test_db_env,
+                "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                "VALUES (:a, :t, 1, 1)",
+                {"a": album_id, "t": track_id},
+            )
+
+            # Borrar al usuario arrastra sus guardados (D-24).
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                for table in _EXTERNAL_TABLES_0029:
+                    assert await connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+
+            await downgrade_to("0028_listen_liked_songs_context")
+            for table in _EXTERNAL_TABLES_0029:
+                assert not await _table_exists(test_db_env, table)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

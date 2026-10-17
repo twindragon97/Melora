@@ -57,4 +57,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "track_like": "user_id",
     "saved_album": "user_id",
     "followed_artist": "user_id",
+    # M10 S14 (ADR-0024 §9): los artistas externos que un usuario sigue son dato privado suyo.
+    "followed_external_artist": "user_id",
+    "saved_external_album": "user_id",
 }
