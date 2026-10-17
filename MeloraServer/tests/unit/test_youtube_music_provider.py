@@ -1393,3 +1393,77 @@ async def test_search_albums_descarta_las_filas_con_browse_id_que_no_pasa_el_pat
     albums = await YouTubeMusicCatalogProvider(client).search_albums("x", limit=20)
 
     assert [album.browse_id for album in albums] == ["MPREb_ok1"]
+
+
+# --- get_first_artist_credit (M10 R1) ---------------------------------------
+
+
+class _WatchClient:
+    def __init__(self, payload: Any = None, raises: Exception | None = None) -> None:
+        self._payload = payload
+        self._raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def get_watch_playlist(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self._raises is not None:
+            raise self._raises
+        return self._payload
+
+
+_GAGA = "UC" + "g" * 22
+
+
+def _watch_payload(**track: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "videoId": _VIDEO,
+        "artists": [{"name": "Lady Gaga", "id": _GAGA}, {"name": "Bradley Cooper", "id": "UC" + "b" * 22}],
+    }
+    row.update(track)
+    return {"tracks": [row]}
+
+
+async def test_credito_devuelve_el_primer_artista_con_una_llamada() -> None:
+    client = _WatchClient(_watch_payload())
+
+    result = await YouTubeMusicCatalogProvider(client).get_first_artist_credit(_VIDEO)
+
+    assert result == ArtistRef("Lady Gaga", _GAGA)
+    assert client.calls == [{"videoId": _VIDEO, "limit": 1}]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tracks": []},
+        {},
+        _watch_payload(videoId="otroVideo01"),
+        _watch_payload(artists=[]),
+        _watch_payload(artists=[{"name": "Sin id", "id": None}]),
+        _watch_payload(artists=[{"name": "Mal id", "id": "no-es-un-canal"}]),
+    ],
+)
+async def test_credito_ausente_o_dudoso_es_none(payload: Any) -> None:
+    result = await YouTubeMusicCatalogProvider(_WatchClient(payload)).get_first_artist_credit(
+        _VIDEO
+    )
+
+    assert result is None
+
+
+async def test_credito_forma_rota_es_upstream_changed() -> None:
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(_WatchClient(["no", "un", "objeto"])).get_first_artist_credit(
+            _VIDEO
+        )
+
+
+async def test_credito_fallo_del_cliente_es_provider_error_y_id_invalido_no_llama() -> None:
+    with pytest.raises(UpstreamUnavailable):
+        await YouTubeMusicCatalogProvider(
+            _WatchClient(raises=RuntimeError("boom"))
+        ).get_first_artist_credit(_VIDEO)
+    client = _WatchClient(_watch_payload())
+    with pytest.raises(UpstreamChanged):
+        await YouTubeMusicCatalogProvider(client).get_first_artist_credit("corto")
+    assert client.calls == []

@@ -88,12 +88,19 @@ def build_cap_reader(engine: AsyncEngine, *, cap: int) -> CapReader:
     return read_cap
 
 
-def build_materializer(engine: AsyncEngine, *, cap: int) -> Materializer:
+def build_materializer(
+    engine: AsyncEngine, *, cap: int, provider: MusicCatalogProvider
+) -> Materializer:
     async def materialize(
         user_id: UUID, session_id: UUID, details: SongDetails
     ) -> MaterializationResult:
         return await materialize_search_result(
-            engine, user_id=user_id, session_id=session_id, details=details, cap=cap
+            engine,
+            user_id=user_id,
+            session_id=session_id,
+            details=details,
+            cap=cap,
+            provider=provider,
         )
 
     return materialize

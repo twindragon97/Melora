@@ -21,9 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 import melora.catalog.search_result_materialization as materialization
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.platform.config import Settings
-from melora.providers.catalog import SongDetails
+from melora.providers.catalog import ArtistRef, SongDetails
 from tests.integration.test_search_result_materialization import (  # noqa: F401 (fixtures)
     _CONFIRMED,
+    _CreditProvider,
     _HIGH_ARTIST_ID,
     _LOW_ARTIST_ID,
     _REUSED,
@@ -40,6 +41,7 @@ _ROUNDS = 20
 _BARRIER_TIMEOUT_S = 30
 _ROUND_TIMEOUT_S = 120
 _BIG_CAP = 10_000
+_CHANNEL_PROVIDER = _CreditProvider(ArtistRef("Rick Astley", "UC" + "h" * 22))
 _RECORDING_INDEX = "ux_track_recording_video"
 _MUTATION_ENV = "MELORA_RUN_SCHEMA_MUTATION_TESTS"
 
@@ -74,7 +76,12 @@ async def _gather(engine: AsyncEngine, clicks: list[tuple[uuid.UUID, SongDetails
     """Una tarea por clic; devuelve resultados o excepciones, en el orden de `clicks`."""
     tasks = [
         materialization.materialize_search_result(
-            engine, user_id=user, session_id=_SESSION_ID, details=details, cap=cap
+            engine,
+            user_id=user,
+            session_id=_SESSION_ID,
+            details=details,
+            cap=cap,
+            provider=_CHANNEL_PROVIDER,  # type: ignore[arg-type]
         )
         for user, details in clicks
     ]

@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from melora.catalog.artist_backfill import backfill_provider_ids
-from melora.providers.catalog import SongDetails
+from melora.providers.catalog import ArtistRef, SongDetails
 from melora.providers.errors import UpstreamUnavailable
 
 _CHANNEL = "UC" + "a" * 22
@@ -66,9 +66,21 @@ class _FakeEngine:
 
 
 class _FakeProvider:
-    def __init__(self, outcome: SongDetails | Exception) -> None:
+    def __init__(
+        self,
+        outcome: SongDetails | Exception,
+        credit: ArtistRef | Exception | None = ArtistRef("Artist", _CHANNEL),
+    ) -> None:
         self._outcome = outcome
+        self._credit = credit
         self.calls: list[str] = []
+        self.credit_calls: list[str] = []
+
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        self.credit_calls.append(video_id)
+        if isinstance(self._credit, Exception):
+            raise self._credit
+        return self._credit
 
     async def get_song_details(self, video_id: str) -> SongDetails:
         self.calls.append(video_id)
@@ -81,7 +93,7 @@ def _song(video_type: str | None = _ATV, channel_id: str | None = _CHANNEL) -> S
     return SongDetails(video_id="v" * 11, video_type=video_type, channel_id=channel_id)
 
 
-_ONE_ARTIST = [(uuid.uuid4(), "v" * 11)]
+_ONE_ARTIST = [(uuid.uuid4(), "artist", "v" * 11)]
 
 
 async def _run(
@@ -165,10 +177,61 @@ async def test_dry_run_cuenta_el_conflicto_sin_escribir() -> None:
 
 
 async def test_un_error_del_proveedor_se_cuenta_y_no_aborta() -> None:
-    rows = [(uuid.uuid4(), "a" * 11), (uuid.uuid4(), "b" * 11)]
+    rows = [(uuid.uuid4(), "artist", "a" * 11), (uuid.uuid4(), "artist", "b" * 11)]
     engine = _FakeEngine(rows, [0])
 
     summary = await _run(engine, _FakeProvider(UpstreamUnavailable("caído")))
 
     assert (summary.examined, summary.provider_errors) == (2, 2)
+    assert engine.connection.writes == []
+
+
+async def test_credito_con_otro_nombre_no_escribe_y_se_cuenta() -> None:
+    # El artista se llama como el `author` junto («lady gaga bradley cooper»);
+    # el canal es el de Lady Gaga: no se le asocia.
+    rows = [(uuid.uuid4(), "lady gaga bradley cooper", "v" * 11)]
+    engine = _FakeEngine(rows, [0])
+    provider = _FakeProvider(_song(), credit=ArtistRef("Lady Gaga", _CHANNEL))
+
+    summary = await _run(engine, provider)
+
+    assert (summary.name_mismatch, summary.filled) == (1, 0)
+    assert engine.connection.writes == []
+
+
+async def test_credito_de_otro_canal_o_ausente_no_escribe_y_se_cuenta() -> None:
+    other_channel = ArtistRef("Artist", "UC" + "b" * 22)
+    for credit in (other_channel, None):
+        engine = _FakeEngine(_ONE_ARTIST, [0])
+        summary = await _run(engine, _FakeProvider(_song(), credit=credit))
+        assert (summary.name_mismatch, summary.filled) == (1, 0)
+        assert engine.connection.writes == []
+
+
+async def test_nombre_del_credito_se_compara_normalizado() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0, None, None, "inserted"])
+
+    summary = await _run(engine, _FakeProvider(_song(), credit=ArtistRef("  ARTIST ", _CHANNEL)))
+
+    assert (summary.filled, summary.name_mismatch) == (1, 0)
+
+
+async def test_error_al_pedir_el_credito_se_cuenta_como_error_del_proveedor() -> None:
+    engine = _FakeEngine(_ONE_ARTIST, [0])
+
+    summary = await _run(
+        engine, _FakeProvider(_song(), credit=UpstreamUnavailable("caído"))
+    )
+
+    assert (summary.provider_errors, summary.filled) == (1, 0)
+    assert engine.connection.writes == []
+
+
+async def test_artista_que_ya_tiene_referencia_se_cuenta_como_carrera_perdida() -> None:
+    # Entre la lectura de candidatos y la escritura otro proceso le puso referencia.
+    engine = _FakeEngine(_ONE_ARTIST, [0, 1])
+
+    summary = await _run(engine, _FakeProvider(_song()))
+
+    assert (summary.lost_race, summary.filled) == (1, 0)
     assert engine.connection.writes == []

@@ -168,7 +168,8 @@ def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
         print(
             f"{prefix}: examinados {summary.examined}, rellenados {summary.filled}, "
             f"rellenaría {summary.would_fill}, sin audio oficial {summary.not_official_audio}, "
-            f"conflictos {summary.conflicts}, errores del proveedor {summary.provider_errors}, "
+            f"conflictos {summary.conflicts}, nombre distinto {summary.name_mismatch}, "
+            f"carreras perdidas {summary.lost_race}, errores del proveedor {summary.provider_errors}, "
             f"artistas sin grabación {summary.without_recording}."
         )
         return 0

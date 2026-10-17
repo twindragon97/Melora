@@ -10,7 +10,7 @@ Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
 from melora.catalog.variant import VariantDescriptor, variant_key
@@ -19,6 +19,7 @@ from melora.providers.catalog import (
     ALLOWED_VIDEO_TYPES,
     MUSIC_VIDEO_TYPE,
     OFFICIAL_AUDIO_VIDEO_TYPE,
+    ArtistRef,
     SongDetails,
 )
 
@@ -147,6 +148,25 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         youtube_music_artist_id=(
             details.channel_id if details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE else None
         ),
+    )
+
+
+def apply_artist_credit(plan: MaterializationPlan, credit: ArtistRef | None) -> MaterializationPlan:
+    """Nombra al artista nuevo con el crédito de su canal, o lo deja sin canal.
+
+    `author` junta a los colaboradores (« Lady Gaga & Bradley Cooper ») pero
+    `channelId` es solo el del primero: un artista con ese nombre se quedaría
+    con el canal de otro para siempre. Sólo si el crédito trae el mismo canal
+    se usa su nombre; en cualquier otro caso el canal no se asocia.
+    """
+    channel_id = plan.youtube_music_artist_id
+    if channel_id is None:
+        return plan
+    credit_name = _capped(credit.name) if credit is not None else None
+    if credit is None or credit.provider_id != channel_id or credit_name is None:
+        return replace(plan, youtube_music_artist_id=None)
+    return replace(
+        plan, artist_name=credit_name, artist_name_normalized=normalize_name(credit_name)
     )
 
 

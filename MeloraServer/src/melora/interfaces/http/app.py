@@ -509,13 +509,16 @@ def create_app(
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     search_result_daily_cap = load_search_result_daily_cap()
+    click_provider = LazyCatalogProvider(shared_provider_factory)
     app.include_router(
         build_search_result_download_router(
             SearchResultClick(
                 acquisition=acquisition_service,
-                provider=LazyCatalogProvider(shared_provider_factory),
+                provider=click_provider,
                 read_cap=build_cap_reader(app_engine, cap=search_result_daily_cap),
-                materialize=build_materializer(app_engine, cap=search_result_daily_cap),
+                materialize=build_materializer(
+                    app_engine, cap=search_result_daily_cap, provider=click_provider
+                ),
             ),
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
         )

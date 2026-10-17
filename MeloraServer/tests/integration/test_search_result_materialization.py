@@ -23,7 +23,7 @@ from melora.catalog.search_result_materialization import materialize_search_resu
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.platform.errors import DatabaseUnavailableError
-from melora.providers.catalog import SongDetails
+from melora.providers.catalog import ArtistRef, SongDetails
 from tests.integration.seed_playback import TABLAS_DE_CATALOGO, insertar_pista
 
 _USERNAME_PREFIX = "s17b-"
@@ -48,6 +48,18 @@ _INSERT_EVENT_SQL = text(
     ") VALUES (:id, :occurred_at, :action, 'succeeded', 'user', :user_id, 'x', 'listener', "
     "CAST('{}' AS jsonb), 730)"
 )
+
+
+class _CreditProvider:
+    """Sólo `get_first_artist_credit`: lo único del proveedor que usa la alta."""
+
+    def __init__(self, credit: ArtistRef | None) -> None:
+        self.credit = credit
+        self.calls: list[str] = []
+
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        self.calls.append(video_id)
+        return self.credit
 
 
 def _details(**overrides: Any) -> SongDetails:
@@ -172,6 +184,7 @@ async def _materialize(
         session_id=_SESSION_ID,
         details=details or _details(),
         cap=cap,
+        provider=_CreditProvider(None),  # type: ignore[arg-type]
     )
 
 

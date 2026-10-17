@@ -50,9 +50,18 @@ def _channel(letter: str) -> str:
 class _FakeBackfillProvider:
     """`get_song_details` por `video_id`; cuenta las llamadas."""
 
-    def __init__(self, details: dict[str, SongDetails | ProviderError]) -> None:
+    def __init__(
+        self, details: dict[str, SongDetails | ProviderError], *, credit_name: str = "Artista"
+    ) -> None:
         self._details = details
+        self._credit_name = credit_name
         self.calls: list[str] = []
+
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        outcome = self._details[video_id]
+        if isinstance(outcome, ProviderError) or outcome.channel_id is None:
+            return None
+        return ArtistRef(self._credit_name, outcome.channel_id)
 
     async def get_song_details(self, video_id: str) -> SongDetails:
         self.calls.append(video_id)
@@ -67,6 +76,18 @@ def _song(video_id: str, video_type: str, channel_id: str | None) -> SongDetails
         video_id=video_id, title="t", author="a", duration_s=100,
         video_type=video_type, playability_status="OK", channel_id=channel_id,
     )
+
+
+
+class _NoCreditExpected:
+    """Proveedor de la alta: un canal ya referenciado no debe pedir el crédito."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        self.calls.append(video_id)
+        return None
 
 
 async def _owner_run(
@@ -177,6 +198,21 @@ async def test_backfill_atv_escribe_ref_y_encola_la_consulta_con_el_rol_de_la_ap
     assert await _lookups(test_db_env) == [(_channel("a"), "pending")]
     ref = (await _owner_run(test_db_env, "SELECT confidence FROM artist_provider_ref"))[0]
     assert ref["confidence"] == "provider_declared"
+
+
+async def test_backfill_credito_con_otro_nombre_no_escribe_y_se_cuenta(
+    test_db_env: Settings, app_engine: AsyncEngine
+) -> None:
+    await _seed_artist(test_db_env, video_id="vidAAAAAAAA")
+    provider = _FakeBackfillProvider(
+        {"vidAAAAAAAA": _song("vidAAAAAAAA", _ATV, _channel("a"))}, credit_name="Lady Gaga"
+    )
+
+    summary = await _run(app_engine, provider)
+
+    assert (summary.examined, summary.name_mismatch, summary.filled) == (1, 1, 0)
+    assert await _refs(test_db_env) == []
+    assert await _lookups(test_db_env) == []
 
 
 async def test_backfill_un_videoclip_no_escribe_nada_y_se_cuenta(
@@ -393,8 +429,14 @@ async def test_clic_sobre_un_atv_cuyo_canal_ya_es_de_un_artista_reutiliza_ese_ar
         channel_id=_channel("r"),
     )
 
+    provider = _NoCreditExpected()
     result = await materialize_search_result(
-        app_engine, user_id=user_id, session_id=_SESSION_ID, details=details, cap=100
+        app_engine,
+        user_id=user_id,
+        session_id=_SESSION_ID,
+        details=details,
+        cap=100,
+        provider=provider,  # type: ignore[arg-type]
     )
 
     track = (
@@ -407,3 +449,4 @@ async def test_clic_sobre_un_atv_cuyo_canal_ya_es_de_un_artista_reutiliza_ese_ar
     assert track["primary_artist_id"] == existing
     assert len(await _owner_run(test_db_env, "SELECT id FROM artist")) == artists_before
     assert await _refs(test_db_env) == [(existing, _channel("r"))]
+    assert provider.calls == []  # canal ya referenciado: sin llamada extra

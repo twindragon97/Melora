@@ -337,6 +337,35 @@ class YouTubeMusicCatalogProvider:
                 channel_id=channel_id,
             )
 
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        """`get_watch_playlist(videoId, limit=1)` -> `tracks[0].artists[0]`.
+
+        Sin juicio sobre el canal: solo devuelve el crédito si trae un id de
+        artista con forma válida y la pista devuelta es el vídeo pedido (la
+        radio puede arrancar en otro). Quien lo usa compara el id con el canal.
+        """
+        _require_browse_id(video_id, _VIDEO_ID_PATTERN)
+        payload = await self._call_click(
+            lambda: self._client.get_watch_playlist(videoId=video_id, limit=1),
+            what="get_watch_playlist",
+        )
+        with _translation_errors_contained("get_watch_playlist"):
+            if not isinstance(payload, dict):
+                raise UpstreamChanged("get_watch_playlist no devolvió un objeto.")
+            tracks = payload.get("tracks")
+            if not isinstance(tracks, list) or not tracks or not isinstance(tracks[0], dict):
+                return None
+            first = tracks[0]
+            if _text(first.get("videoId")) != video_id:
+                return None
+            credits = _artists_from(first.get("artists"))
+            if not credits:
+                return None
+            credit = credits[0]
+            if credit.provider_id is None or not is_artist_browse_id(credit.provider_id):
+                return None
+            return credit
+
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         # El resolvedor lo saca de `search_albums`; la página externa de álbum
         # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia

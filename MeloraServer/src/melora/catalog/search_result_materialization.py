@@ -13,6 +13,7 @@ R0 no toca la identidad existente; RS escribe `matched_manual` sin
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Literal
@@ -27,10 +28,17 @@ from melora.audit.search_result_audit import (
     record_search_result_confirmed,
     record_search_result_reused,
 )
-from melora.catalog.artist_identity import resolve_artist_for_insert
-from melora.catalog.materialization import MaterializationPlan, plan_materialization
+from melora.catalog.artist_identity import channel_is_owned, resolve_artist_for_insert
+from melora.catalog.materialization import (
+    MaterializationPlan,
+    apply_artist_credit,
+    plan_materialization,
+)
 from melora.platform.errors import DatabaseUnavailableError
-from melora.providers.catalog import SongDetails
+from melora.providers.catalog import MusicCatalogProvider, SongDetails
+from melora.providers.errors import ProviderError
+
+logger = logging.getLogger(__name__)
 
 _MANUAL_CONFIDENCE = "matched_manual"
 _PRIMARY_ROLE = "primary"
@@ -81,9 +89,11 @@ async def materialize_search_result(
     session_id: uuid.UUID,
     details: SongDetails,
     cap: int,
+    provider: MusicCatalogProvider,
 ) -> MaterializationResult:
     plan = plan_materialization(details)
     try:
+        plan = await _plan_with_artist_credit(engine, provider, plan)
         try:
             async with engine.begin() as connection:
                 return await _materialize(
@@ -96,6 +106,28 @@ async def materialize_search_result(
                 )
     except SQLAlchemyError as exc:
         raise DatabaseUnavailableError("No se pudo dar de alta la pista.") from exc
+
+
+async def _plan_with_artist_credit(
+    engine: AsyncEngine, provider: MusicCatalogProvider, plan: MaterializationPlan
+) -> MaterializationPlan:
+    """Si el canal es nuevo, pide el crédito del artista antes de abrir la transacción.
+
+    Con el canal ya referenciado se reutiliza su artista y no hay llamada. Un
+    fallo del proveedor no tumba el clic: el artista se crea sin canal.
+    """
+    channel_id = plan.youtube_music_artist_id
+    if channel_id is None:
+        return plan
+    async with engine.connect() as connection:
+        if await channel_is_owned(connection, channel_id):
+            return plan
+    try:
+        credit = await provider.get_first_artist_credit(plan.video_id)
+    except ProviderError:
+        logger.warning("materialización: sin crédito de artista, el canal no se asocia")
+        credit = None
+    return apply_artist_credit(plan, credit)
 
 
 async def _materialize(

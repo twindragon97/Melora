@@ -250,6 +250,16 @@ class MusicCatalogProvider(Protocol):
         """
         ...
 
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        """El primer artista acreditado de un vídeo, con su id de canal, o `None`.
+
+        `get_song_details.author` junta a todos los colaboradores con « & »
+        mientras que `channelId` es el del artista principal; este crédito es el
+        único nombre que corresponde a ese canal. `None` si el proveedor no da
+        un crédito con id de artista válido de ese mismo vídeo. Un fallo lanza.
+        """
+        ...
+
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         """El álbum y sus pistas, o `None` si el proveedor no lo conoce.
 

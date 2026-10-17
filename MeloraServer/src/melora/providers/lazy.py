@@ -50,6 +50,9 @@ class LazyCatalogProvider:
     async def get_song_details(self, video_id: str) -> SongDetails:
         return await self._factory().get_song_details(video_id)
 
+    async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
+        return await self._factory().get_first_artist_credit(video_id)
+
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         return await self._factory().get_album(browse_id)
 
