@@ -155,6 +155,33 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required String artistId,
   }) => _remove('unfollowArtist', followedArtistIds, artistId);
 
+  // C17: sólo satisface la interfaz; el controlador (C18) le dará comportamiento.
+  @override
+  Future<LibrarySavesResult<DateTime>> followExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  }) => throw UnimplementedError('followExternalArtist');
+
+  @override
+  Future<LibrarySavesResult<void>> unfollowExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  }) => throw UnimplementedError('unfollowExternalArtist');
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<ExternalFollowedArtistEntry>>>
+  followedExternalArtists({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) => throw UnimplementedError('followedExternalArtists');
+
+  @override
+  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
+  }) => throw UnimplementedError('importAndSaveExternalAlbum');
+
   @override
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({
     required String baseUrl,

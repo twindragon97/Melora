@@ -24,6 +24,7 @@ class LibrarySummary {
     required this.playlists,
     required this.savedAlbums,
     required this.followedArtists,
+    this.followedExternalArtists = 0,
   });
 
   factory LibrarySummary.fromJson(Map<String, dynamic> json) {
@@ -32,6 +33,9 @@ class LibrarySummary {
       playlists: _int(json, 'playlists'),
       savedAlbums: _int(json, 'saved_albums'),
       followedArtists: _int(json, 'followed_artists'),
+      // Un servidor anterior a M10 no lo manda: 0, no una respuesta inválida.
+      followedExternalArtists:
+          _optionalInt(json, 'followed_external_artists') ?? 0,
     );
   }
 
@@ -39,6 +43,45 @@ class LibrarySummary {
   final int playlists;
   final int savedAlbums;
   final int followedArtists;
+
+  /// Seguidos externos cuya identidad **no** es un artista ya seguido en el
+  /// catálogo (`m10-external-library.md` §7.3b): se suma a [followedArtists]
+  /// sin doble cuenta.
+  final int followedExternalArtists;
+}
+
+/// Un artista externo seguido (§7.3). [catalogArtistId] es la identidad
+/// resuelta en el catálogo, o `null` si aún no hay pareja.
+class ExternalFollowedArtist {
+  const ExternalFollowedArtist({
+    required this.provider,
+    required this.browseId,
+    required this.name,
+    required this.catalogArtistId,
+  });
+
+  final String provider;
+  final String browseId;
+  final String name;
+  final String? catalogArtistId;
+}
+
+class ExternalFollowedArtistEntry {
+  const ExternalFollowedArtistEntry({
+    required this.followedAt,
+    required this.artist,
+  });
+
+  final DateTime followedAt;
+  final ExternalFollowedArtist artist;
+}
+
+/// Respuesta de importar y guardar un álbum externo (§7.4).
+class ImportedAlbum {
+  const ImportedAlbum({required this.albumId, required this.savedAt});
+
+  final String albumId;
+  final DateTime savedAt;
 }
 
 /// Una pista de Liked: `added_at` es la fecha del like y `row` la fila común,
@@ -174,7 +217,30 @@ enum LibrarySavesErrorCode {
 
   /// Respondió 2xx con un cuerpo que no encaja con el contrato.
   invalidResponse,
+
+  /// 429 `external.rate_limited`: el cupo del **proveedor**, no el limitador
+  /// de escritura de Melora ([rateLimited]).
+  providerRateLimited,
+
+  /// 503 `provider_unavailable`: el proveedor no contesta o no tiene la
+  /// entidad. Nada se escribió.
+  providerUnavailable,
+
+  /// 429 `catalog.album_import_daily_cap`: tope diario de importaciones.
+  importCapReached,
+
+  /// 422 `library.album_not_importable`: el álbum no tiene pistas importables.
+  notImportable,
 }
+
+/// Códigos estables del cuerpo de error (`{"code": …}`), §7.3 y §7.4.
+const Map<String, LibrarySavesErrorCode> _errorCodeByWire =
+    <String, LibrarySavesErrorCode>{
+      'external.rate_limited': LibrarySavesErrorCode.providerRateLimited,
+      'provider_unavailable': LibrarySavesErrorCode.providerUnavailable,
+      'catalog.album_import_daily_cap': LibrarySavesErrorCode.importCapReached,
+      'library.album_not_importable': LibrarySavesErrorCode.notImportable,
+    };
 
 sealed class LibrarySavesResult<T> {
   const LibrarySavesResult();
@@ -243,6 +309,32 @@ abstract class LibrarySavesRepository {
   Future<LibrarySavesResult<void>> unfollowArtist({
     required String baseUrl,
     required String artistId,
+  });
+
+  /// Idempotente: repetirlo devuelve la fecha original. Un seguimiento nuevo
+  /// puede fallar con `providerRateLimited` o `providerUnavailable`.
+  Future<LibrarySavesResult<DateTime>> followExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  });
+
+  Future<LibrarySavesResult<void>> unfollowExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  });
+
+  Future<LibrarySavesResult<LibraryPage<ExternalFollowedArtistEntry>>>
+  followedExternalArtists({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  });
+
+  /// Importa el álbum externo al catálogo (si no estaba) y lo guarda. No es
+  /// una escritura barata: llama al proveedor.
+  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
   });
 
   /// Para cada id de [trackIds] (1 a [maxContainsIds]), si el solicitante le
@@ -376,6 +468,74 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
   }
 
   @override
+  Future<LibrarySavesResult<DateTime>> followExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    return _put(
+      '${_root(baseUrl)}/external-artists',
+      browseId,
+      'followed_at',
+      idParameter: 'browse_id',
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<void>> unfollowExternalArtist({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    return _delete(
+      '${_root(baseUrl)}/external-artists',
+      browseId,
+      idParameter: 'browse_id',
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<LibraryPage<ExternalFollowedArtistEntry>>>
+  followedExternalArtists({
+    required String baseUrl,
+    String? cursor,
+    int? limit,
+  }) {
+    return _page<ExternalFollowedArtistEntry>(
+      '${_root(baseUrl)}/external-artists',
+      cursor,
+      limit,
+      (Map<String, dynamic> raw) {
+        final Map<String, dynamic> artist = _map(raw['artist'], 'artist');
+        return ExternalFollowedArtistEntry(
+          followedAt: _date(raw, 'followed_at'),
+          artist: ExternalFollowedArtist(
+            provider: _string(artist, 'provider'),
+            browseId: _string(artist, 'browse_id'),
+            name: _string(artist, 'name'),
+            catalogArtistId: _optionalString(artist, 'catalog_artist_id'),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Future<LibrarySavesResult<ImportedAlbum>> importAndSaveExternalAlbum({
+    required String baseUrl,
+    required String browseId,
+  }) {
+    return _read<ImportedAlbum>(
+      () => _dio.put<dynamic>(
+        '${_root(baseUrl)}/albums/external',
+        queryParameters: <String, dynamic>{'browse_id': browseId},
+      ),
+      (Map<String, dynamic> body) => ImportedAlbum(
+        albumId: _string(body, 'album_id'),
+        savedAt: _date(body, 'saved_at'),
+      ),
+    );
+  }
+
+  @override
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({
     required String baseUrl,
     required List<String> trackIds,
@@ -440,20 +600,27 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
   Future<LibrarySavesResult<DateTime>> _put(
     String url,
     String id,
-    String dateField,
-  ) {
+    String dateField, {
+    String idParameter = 'id',
+  }) {
     return _read<DateTime>(
-      () =>
-          _dio.put<dynamic>(url, queryParameters: <String, dynamic>{'id': id}),
+      () => _dio.put<dynamic>(
+        url,
+        queryParameters: <String, dynamic>{idParameter: id},
+      ),
       (Map<String, dynamic> body) => _date(body, dateField),
     );
   }
 
-  Future<LibrarySavesResult<void>> _delete(String url, String id) async {
+  Future<LibrarySavesResult<void>> _delete(
+    String url,
+    String id, {
+    String idParameter = 'id',
+  }) async {
     try {
       await _dio.delete<dynamic>(
         url,
-        queryParameters: <String, dynamic>{'id': id},
+        queryParameters: <String, dynamic>{idParameter: id},
       );
       return const LibrarySavesSuccess<void>(null);
     } on DioException catch (exception) {
@@ -482,6 +649,14 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
     final Response<dynamic>? response = exception.response;
     if (response == null) {
       return LibrarySavesErrorCode.network;
+    }
+    final Object? body = response.data;
+    final Object? wireCode = body is Map<String, dynamic> ? body['code'] : null;
+    final LibrarySavesErrorCode? byCode = wireCode is String
+        ? _errorCodeByWire[wireCode]
+        : null;
+    if (byCode != null) {
+      return byCode;
     }
     switch (response.statusCode) {
       case 403:
