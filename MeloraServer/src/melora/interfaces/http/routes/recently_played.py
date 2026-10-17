@@ -7,7 +7,9 @@ catálogo (ADR-0003): `playback` no importa `catalog`.
 
 Reglas de derivación (§2.4.2, M9 §2.3): contexto `playlist` ⇒ esa playlist si es viva y
 del usuario (nombre leído por id; borrada o ajena se salta); `album` ⇒ ese álbum; `artist` ⇒ ese
-artista; `search`/`genre`/`other` ⇒ el álbum de la pista (el mismo que elige
+artista; `liked_songs` ⇒ la tarjeta de Liked Songs (una por usuario, sin id, con
+`track_count` de sus likes; sale aunque sea 0 y nunca cae al álbum de la pista);
+`search`/`genre`/`other` ⇒ el álbum de la pista (el mismo que elige
 `load_local_track_metadata`), y sin álbum se salta. Un contexto `album`/`artist`
 cuyo objetivo se borró (id `NULL` por SET NULL) también se salta, sin caer al
 álbum de la pista. Distintos por `(kind, id)`; gana la escucha más reciente.
@@ -36,6 +38,7 @@ from melora.interfaces.http.local_track_metadata import load_local_track_metadat
 from melora.interfaces.http.routes.catalog import album_summary_body, artist_summary_body
 from melora.interfaces.http.routes.playlists import playlist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.library.like_store import count_liked_tracks
 from melora.library.playlist_store import list_playlists_by_ids
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.history_store import HistoryListen, list_history, window_start
@@ -48,9 +51,13 @@ MAX_LIMIT = 20
 #: Cota del recorrido (§2.4.2): últimas escuchas de la ventana que se examinan.
 SCAN_LIMIT = 500
 
-ContextKey = tuple[str, UUID]
+#: `(kind, id)`; `liked_songs` no tiene id: hay una Liked por usuario.
+ContextKey = tuple[str, UUID | None]
 #: Contextos que llevan su propio id: si ese id es nulo se saltan, sin caer al álbum de la pista.
 _ID_CONTEXT_KINDS = ("album", "artist", "playlist")
+_LIKED_SONGS = "liked_songs"
+#: Contextos que no necesitan la pista para saber qué tarjeta son.
+_SELF_DESCRIBING_KINDS = (*_ID_CONTEXT_KINDS, _LIKED_SONGS)
 
 
 async def load_album_bodies(
@@ -79,7 +86,15 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _ids_of_kind(keys: Sequence[tuple[ContextKey, datetime]], kind: str) -> list[UUID]:
+    return [key[1] for key, _ in keys if key[0] == kind and key[1] is not None]
+
+
 def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None]) -> ContextKey | None:
+    # Explícito: lo que no está en `_ID_CONTEXT_KINDS` cae al álbum de la pista, y Liked
+    # es un contexto que el usuario eligió, no uno que se pueda adivinar desde la pista.
+    if listen.context_kind == _LIKED_SONGS:
+        return _LIKED_SONGS, None
     if listen.context_kind in _ID_CONTEXT_KINDS:
         if listen.context_id is None:
             return None
@@ -128,36 +143,42 @@ def build_recently_played_router(
                     dict.fromkeys(
                         listen.track_id
                         for listen in listens
-                        if listen.context_kind not in _ID_CONTEXT_KINDS
+                        if listen.context_kind not in _SELF_DESCRIBING_KINDS
                     )
                 )
                 metadata = await load_local_track_metadata(connection, fallback_track_ids)
                 keys = recent_context_keys(
                     listens, {track_id: item.album_id for track_id, item in metadata.items()}
                 )
-                albums = await load_album_bodies(
-                    connection, [key[1] for key, _ in keys if key[0] == "album"]
-                )
-                artists = await load_artist_bodies(
-                    connection, [key[1] for key, _ in keys if key[0] == "artist"]
-                )
+                albums = await load_album_bodies(connection, _ids_of_kind(keys, "album"))
+                artists = await load_artist_bodies(connection, _ids_of_kind(keys, "artist"))
                 # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
                 playlists = {
                     summary.id: playlist_summary_body(summary)
                     for summary in await list_playlists_by_ids(
                         connection,
                         session.user_id,
-                        [key[1] for key, _ in keys if key[0] == "playlist"],
+                        _ids_of_kind(keys, "playlist"),
                     )
                 }
+                # Con 0 likes la tarjeta sale igual: lo que se reprodujo fue Liked (§2.3).
+                liked_track_count = (
+                    await count_liked_tracks(connection, session.user_id)
+                    if any(key[0] == _LIKED_SONGS for key, _ in keys)
+                    else 0
+                )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("recently-played: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
         items: list[dict[str, object]] = []
         for (kind, entity_id), last_played_at in keys:
-            bodies = {"album": albums, "artist": artists, "playlist": playlists}[kind]
-            body = bodies.get(entity_id)
+            body: dict[str, object] | None
+            if kind == _LIKED_SONGS:
+                body = {"track_count": liked_track_count}
+            else:
+                bodies = {"album": albums, "artist": artists, "playlist": playlists}[kind]
+                body = bodies.get(entity_id) if entity_id is not None else None
             if body is None:
                 continue
             items.append(

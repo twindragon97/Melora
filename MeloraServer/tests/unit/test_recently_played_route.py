@@ -56,6 +56,9 @@ class _World:
         self.album_of_track: dict[uuid.UUID, uuid.UUID | None] = {}
         self.calls: list[dict] = []  # type: ignore[type-arg]
         self.playlists: dict[uuid.UUID, str] = {}  # vivas y del usuario: id -> nombre actual
+        self.liked_count = 0
+        self.liked_count_users: list[uuid.UUID] = []
+        self.metadata_requests: list[list[uuid.UUID]] = []
 
 
 @pytest.fixture
@@ -67,6 +70,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return sorted(state.listens, key=lambda item: item.started_at, reverse=True)
 
     async def fake_metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        state.metadata_requests.append(list(track_ids))
         return {
             track_id: SimpleNamespace(album_id=state.album_of_track.get(track_id))
             for track_id in track_ids
@@ -98,7 +102,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             if playlist_id in playlist_ids
         ]
 
+    async def fake_count_liked(connection, user_id):  # type: ignore[no-untyped-def]
+        state.liked_count_users.append(user_id)
+        return state.liked_count
+
     monkeypatch.setattr(module, "list_history", fake_list)
+    monkeypatch.setattr(module, "count_liked_tracks", fake_count_liked)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(module, "load_album_bodies", fake_albums)
     monkeypatch.setattr(module, "load_artist_bodies", fake_artists)
@@ -259,3 +268,68 @@ async def test_playlist_se_deduplica_por_kind_e_id_y_convive_con_album(world: _W
     ]
     items = (await _get()).json()["items"]
     assert [item["kind"] for item in items] == ["playlist", "album"]
+
+
+async def test_liked_songs_sale_como_tarjeta_propia_y_no_como_el_album_de_la_pista(
+    world: _World,
+) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.liked_count = 12
+    world.listens = [_listen(5, kind="liked_songs", track_id=track)]
+    body = (await _get()).json()
+    assert body == {
+        "items": [
+            {
+                "kind": "liked_songs",
+                "liked_songs": {"track_count": 12},
+                "last_played_at": "2026-10-16T11:55:00.000000Z",
+            }
+        ]
+    }
+    # Liked no necesita la pista para saber qué tarjeta es.
+    assert world.metadata_requests == [[]]
+
+
+async def test_dos_escuchas_de_liked_dan_una_tarjeta_con_la_mas_reciente_y_el_orden_se_mantiene(
+    world: _World,
+) -> None:
+    playlist_id = uuid.uuid4()
+    world.playlists[playlist_id] = "P"
+    world.liked_count = 3
+    world.listens = [
+        _listen(1, kind="playlist", context_id=playlist_id),
+        _listen(2, kind="liked_songs"),
+        _listen(3, kind="album", context_id=_ALBUM_A),
+        _listen(4, kind="liked_songs"),
+    ]
+    items = (await _get()).json()["items"]
+    assert [item["kind"] for item in items] == ["playlist", "liked_songs", "album"]
+    assert items[1]["last_played_at"] == "2026-10-16T11:58:00.000000Z"
+
+
+async def test_liked_con_cero_likes_sale_igual_y_cuenta_del_usuario_de_la_sesion(
+    world: _World,
+) -> None:
+    world.liked_count = 0
+    world.listens = [_listen(5, kind="liked_songs")]
+    items = (await _get()).json()["items"]
+    assert [(item["kind"], item["liked_songs"]) for item in items] == [
+        ("liked_songs", {"track_count": 0})
+    ]
+    assert world.liked_count_users == [_USER_ID]
+
+
+async def test_sin_escuchas_de_liked_no_se_cuenta_nada(world: _World) -> None:
+    world.listens = [_listen(5, kind="album", context_id=_ALBUM_A)]
+    await _get()
+    assert world.liked_count_users == []
+
+
+async def test_liked_entra_en_el_tope_por_limit(world: _World) -> None:
+    world.listens = [
+        _listen(1, kind="liked_songs"),
+        _listen(2, kind="album", context_id=_ALBUM_A),
+    ]
+    items = (await _get(limit="1")).json()["items"]
+    assert [item["kind"] for item in items] == ["liked_songs"]
