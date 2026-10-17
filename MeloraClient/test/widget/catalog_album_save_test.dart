@@ -198,7 +198,7 @@ void main() {
         expect(_button(shell, AppStrings.albumSavedState), findsNothing);
         expect(
           container.read(toastControllerProvider).message,
-          AppStrings.saveAlbumFailed,
+          AppStrings.libraryUpdateFailed,
         );
       });
     });

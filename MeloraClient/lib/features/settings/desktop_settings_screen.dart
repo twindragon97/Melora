@@ -12,6 +12,8 @@
 /// sitio (el idioma, en Appearance).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -169,11 +171,30 @@ class DesktopSettingsScreen extends ConsumerWidget {
 
 /// Tarjeta de perfil (D:L617-630): avatar de 62 px, nombre, línea de
 /// antigüedad y las cifras del servidor.
-class _ProfileCard extends ConsumerWidget {
+class _ProfileCard extends ConsumerStatefulWidget {
   const _ProfileCard();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ProfileCard> createState() => _ProfileCardState();
+}
+
+class _ProfileCardState extends ConsumerState<_ProfileCard> {
+  @override
+  void initState() {
+    super.initState();
+    // La cifra de Liked sale del resumen: se relee al abrir (D-195), por si
+    // cambió desde otro dispositivo.
+    Future<void>.microtask(() {
+      if (mounted) {
+        unawaited(
+          ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final SessionState session = ref.watch(sessionControllerProvider);
     final User? user = session.user;
     final String name = user?.displayName ?? '';

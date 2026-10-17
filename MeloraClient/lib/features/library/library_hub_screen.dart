@@ -94,7 +94,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
   void initState() {
     super.initState();
     // Relee al abrir el hub (D-195): «Recently added» sale de estas tres
-    // listas; el resumen se mantiene solo.
+    // listas y los contadores, del resumen.
     Future<void>.microtask(_reload);
   }
 
@@ -102,6 +102,9 @@ class _HubContentState extends ConsumerState<_HubContent> {
     if (!mounted) {
       return;
     }
+    unawaited(
+      ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+    );
     unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
     unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
     unawaited(ref.read(playlistsControllerProvider.notifier).reload());
@@ -146,6 +149,10 @@ class _HubContentState extends ConsumerState<_HubContent> {
         (!albums.hasLoaded && albums.error == null) ||
         (!artists.hasLoaded && artists.error == null) ||
         playlists.isLoading;
+    final bool hasLoadError =
+        albums.error != null ||
+        artists.error != null ||
+        playlists.error != null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -220,6 +227,13 @@ class _HubContentState extends ConsumerState<_HubContent> {
         const SizedBox(height: 22),
         if (recentlyAdded.isNotEmpty)
           _RecentlyAddedGrid(entries: recentlyAdded)
+        else if (hasLoadError)
+          ErrorState(
+            icon: Icons.cloud_off,
+            title: AppStrings.homeLoadError,
+            shell: MeloraShell.mobile,
+            onRetry: _reload,
+          )
         else if (!isStillLoading)
           const EmptyState(
             icon: Icons.library_add_outlined,

@@ -30,6 +30,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/album_card.dart';
 import 'package:melora_client/ui/artist_card.dart';
+import 'package:melora_client/ui/error_state.dart';
 import 'package:melora_client/ui/playlist_card.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -37,6 +38,7 @@ import '../support/fake_catalog_repository.dart';
 import '../support/fake_followed_artists_view_store.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
+import '../support/fake_playlists_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_signed_in_session.dart';
@@ -85,11 +87,21 @@ class _SeededPlaylists extends PlaylistsController {
   Future<void> reload() async {}
 }
 
+/// Como el doble habitual, pero el borrado sale bien.
+class _DeletingPlaylistsRepository extends FakePlaylistsRepository {
+  @override
+  Future<PlaylistsResult<void>> delete({
+    required String baseUrl,
+    required String playlistId,
+  }) async => const PlaylistsSuccess<void>(null);
+}
+
 List<Override> _overrides(
   MeloraShell shell,
   FakeLibrarySavesRepository server,
-  List<PlaylistSummary> playlists,
-) => [
+  List<PlaylistSummary> playlists, {
+  PlaylistsRepository? playlistsRepository,
+}) => [
   platformOverrideProvider.overrideWithValue(shell),
   sessionControllerProvider.overrideWith(FakeSignedInSession.new),
   playbackSchedulerProvider.overrideWithValue((_, _) {}),
@@ -103,6 +115,9 @@ List<Override> _overrides(
   listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
   albumPollSchedulerProvider.overrideWithValue(ManualPollScheduler().call),
   playlistsControllerProvider.overrideWith(() => _SeededPlaylists(playlists)),
+  playlistsRepositoryProvider.overrideWithValue(
+    playlistsRepository ?? FakePlaylistsRepository(),
+  ),
   catalogRepositoryProvider.overrideWithValue(
     FakeCatalogRepository(
       getAlbumHandler:
@@ -125,6 +140,7 @@ Future<void> _pumpHub(
   WidgetTester tester,
   FakeLibrarySavesRepository server, {
   List<PlaylistSummary> playlists = const <PlaylistSummary>[],
+  PlaylistsRepository? playlistsRepository,
 }) async {
   FakeSignedInSession.userId = 'user-a';
   tester.view.physicalSize = const Size(412, 4000);
@@ -152,7 +168,12 @@ Future<void> _pumpHub(
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides(MeloraShell.mobile, server, playlists),
+      overrides: _overrides(
+        MeloraShell.mobile,
+        server,
+        playlists,
+        playlistsRepository: playlistsRepository,
+      ),
       child: MaterialApp.router(
         theme: MeloraTheme.mobile(),
         routerConfig: router,
@@ -210,7 +231,8 @@ void main() {
         playlists: const <PlaylistSummary>[],
       );
 
-      expect(mix, hasLength(recentlyAddedLimit));
+      expect(recentlyAddedLimit, 4);
+      expect(mix, hasLength(4));
       expect(mix.first.addedAt.day, 9);
     });
   });
@@ -321,6 +343,79 @@ void main() {
       expect(find.text('playlist page p1'), findsOneWidget);
     });
 
+    testWidgets('al abrir pide el resumen otra vez (D-195)', (
+      WidgetTester tester,
+    ) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository();
+      await _pumpHub(tester, server);
+
+      // Una la del controlador al autenticarse y otra la del hub al abrirse.
+      expect(
+        server.calls.where((String call) => call == 'summary'),
+        hasLength(2),
+      );
+    });
+
+    testWidgets('crear una playlist actualiza el contador del hub', (
+      WidgetTester tester,
+    ) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+        playlistCount: 4,
+      );
+      await _pumpHub(tester, server);
+      expect(find.text(AppStrings.libraryPlaylistCount(4)), findsOneWidget);
+
+      server.playlistCount = 5;
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(LibraryHubScreen)),
+      );
+      await container
+          .read(playlistsControllerProvider.notifier)
+          .create(name: 'Fresh');
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.text(AppStrings.libraryPlaylistCount(5)), findsOneWidget);
+    });
+
+    testWidgets('borrar una playlist actualiza el contador del hub', (
+      WidgetTester tester,
+    ) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+        playlistCount: 4,
+      );
+      await _pumpHub(
+        tester,
+        server,
+        playlists: <PlaylistSummary>[_playlist('p1', 'Doomed', 7)],
+        playlistsRepository: _DeletingPlaylistsRepository(),
+      );
+      expect(find.text(AppStrings.libraryPlaylistCount(4)), findsOneWidget);
+
+      server.playlistCount = 3;
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(LibraryHubScreen)),
+      );
+      await container.read(playlistsControllerProvider.notifier).delete('p1');
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.text(AppStrings.libraryPlaylistCount(3)), findsOneWidget);
+    });
+
+    testWidgets('si fallan las cargas no pinta el vacío sino el error', (
+      WidgetTester tester,
+    ) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository()
+        ..failWith = LibrarySavesErrorCode.network;
+      await _pumpHub(tester, server);
+
+      expect(find.text(AppStrings.libraryEmptyTitle), findsNothing);
+      expect(find.byType(ErrorState), findsOneWidget);
+    });
+
     testWidgets('sin nada guardado sale el vacío del diseño', (
       WidgetTester tester,
     ) async {
@@ -332,6 +427,9 @@ void main() {
 
   group('cifra de liked del perfil', () {
     testWidgets('móvil: muestra la del resumen', (WidgetTester tester) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+        likedTrackIds: <String>{'t1', 't2', 't3', 't4', 't5', 't6', 't7'},
+      );
       FakeSignedInSession.userId = 'user-a';
       tester.view.physicalSize = const Size(412, 4000);
       tester.view.devicePixelRatio = 1;
@@ -340,9 +438,7 @@ void main() {
         ProviderScope(
           overrides: _overrides(
             MeloraShell.mobile,
-            FakeLibrarySavesRepository(
-              likedTrackIds: <String>{'t1', 't2', 't3', 't4', 't5', 't6', 't7'},
-            ),
+            server,
             const <PlaylistSummary>[],
           ),
           child: MaterialApp(
@@ -356,11 +452,19 @@ void main() {
       }
 
       expect(find.text(AppStrings.profileMeta(2026, 7)), findsOneWidget);
+      expect(
+        server.calls.where((String call) => call == 'summary'),
+        hasLength(2),
+        reason: 'al abrir se vuelve a pedir el resumen (D-195)',
+      );
     });
 
     testWidgets('escritorio: muestra la del resumen', (
       WidgetTester tester,
     ) async {
+      final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+        likedTrackIds: <String>{'t1', 't2', 't3', 't4', 't5', 't6', 't7'},
+      );
       FakeSignedInSession.userId = 'user-a';
       tester.view.physicalSize = const Size(1440, 4000);
       tester.view.devicePixelRatio = 1;
@@ -369,9 +473,7 @@ void main() {
         ProviderScope(
           overrides: _overrides(
             MeloraShell.desktop,
-            FakeLibrarySavesRepository(
-              likedTrackIds: <String>{'t1', 't2', 't3', 't4', 't5', 't6', 't7'},
-            ),
+            server,
             const <PlaylistSummary>[],
           ),
           child: MaterialApp(
@@ -385,6 +487,11 @@ void main() {
       }
 
       expect(find.text(AppStrings.profileMeta(2026, 7)), findsOneWidget);
+      expect(
+        server.calls.where((String call) => call == 'summary'),
+        hasLength(2),
+        reason: 'al abrir se vuelve a pedir el resumen (D-195)',
+      );
     });
   });
 }

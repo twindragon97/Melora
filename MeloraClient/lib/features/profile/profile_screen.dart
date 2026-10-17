@@ -17,6 +17,8 @@
 ///   móvil, fuera de v1 (`D-04`).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -42,11 +44,30 @@ import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
 import 'sub_page.dart';
 
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // La cifra de Liked sale del resumen: se relee al abrir (D-195), por si
+    // cambió desde otro dispositivo.
+    Future<void>.microtask(() {
+      if (mounted) {
+        unawaited(
+          ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final SessionState session = ref.watch(sessionControllerProvider);
     // La cifra del resumen del servidor, no la del set local; null hasta que
     // llega.

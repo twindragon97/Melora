@@ -447,11 +447,9 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
       _setOverride(relation, id, confirmed);
     }
     _adjustSummary(relation, -(_outstandingDelta[key] ?? 0));
-    ref.read(toastControllerProvider.notifier).show(switch (relation) {
-      _Relation.likedTrack => AppStrings.likeFailed,
-      _Relation.savedAlbum => AppStrings.saveAlbumFailed,
-      _Relation.followedArtist => AppStrings.followArtistFailed,
-    });
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.libraryUpdateFailed);
   }
 
   void _clearForSessionEnd() {

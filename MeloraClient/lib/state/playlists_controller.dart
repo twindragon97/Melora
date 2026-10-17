@@ -554,6 +554,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       state = state.copyWith(
         playlists: <PlaylistSummary>[result.value, ...state.playlists],
       );
+      // El contador «Playlists N» del hub sale del resumen del servidor.
+      unawaited(
+        ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+      );
     }
     return result;
   }
@@ -654,10 +658,17 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     switch (result) {
       case PlaylistsSuccess():
+        unawaited(
+          ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+        );
         return null;
       case PlaylistsFailure(:final code):
-        // Una 404 significa que ya no estaba: el estado optimista es el bueno.
+        // Una 404 significa que ya no estaba: el estado optimista es el bueno,
+        // y el contador del resumen también cambia.
         if (code == PlaylistsErrorCode.notFound) {
+          unawaited(
+            ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+          );
           return code;
         }
         await _rollBack(before, playlistId, code);

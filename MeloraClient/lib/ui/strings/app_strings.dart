@@ -615,13 +615,10 @@ abstract final class AppStrings {
       "Couldn't delete the playlist. Try again";
   static const String playlistChangedElsewhere =
       'This playlist changed somewhere else. It has been reloaded';
-  // M10 C2: textos propios (no están en el prototipo) y revisables. Un solo
-  // aviso por entidad, sirva para dar o para quitar.
-  static const String likeFailed = "Couldn't update your liked songs. Try again";
-  static const String saveAlbumFailed =
-      "Couldn't update your saved albums. Try again";
-  static const String followArtistFailed =
-      "Couldn't update the artists you follow. Try again";
+  // M10 C2: texto propio (no está en el prototipo) y revisable. Un solo aviso
+  // para cualquier cambio de la biblioteca que se revierte (m10-saves.md §2.4).
+  static const String libraryUpdateFailed =
+      "Couldn't update your library. Try again.";
   static const String playlistCreated = 'Playlist created';
   static const String playlistSaved = 'Playlist saved';
   static const String playlistDeleted = 'Playlist deleted';

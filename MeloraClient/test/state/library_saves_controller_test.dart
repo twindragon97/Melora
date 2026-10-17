@@ -105,7 +105,7 @@ void main() {
       expect(failure, LibrarySavesErrorCode.rateLimited);
       expect(state().likedOverrides.containsKey('t-1'), isFalse);
       expect(state().summary!.likedTracks, 0);
-      expect(toast(), AppStrings.likeFailed);
+      expect(toast(), "Couldn't update your library. Try again.");
     });
 
     test('el fallo vuelve a lo último que el servidor confirmó', () async {
@@ -117,7 +117,7 @@ void main() {
       await pumpEventQueue();
 
       expect(state().likedOverrides['t-1'], isTrue);
-      expect(toast(), AppStrings.likeFailed);
+      expect(toast(), AppStrings.libraryUpdateFailed);
     });
 
     test('vuelta atrás sólo del cambio fallido: las demás entidades se '
@@ -136,7 +136,7 @@ void main() {
       expect(state().summary!.likedTracks, 1);
       expect(state().summary!.savedAlbums, 1);
       expect(state().summary!.followedArtists, 0);
-      expect(toast(), AppStrings.followArtistFailed);
+      expect(toast(), AppStrings.libraryUpdateFailed);
     });
 
     test('álbum y artista: dar y quitar, con su contador', () async {
@@ -319,7 +319,7 @@ void main() {
 
       expect(state().likedOverrides.containsKey('t-1'), isFalse);
       expect(state().summary!.likedTracks, 0);
-      expect(toast(), AppStrings.likeFailed);
+      expect(toast(), AppStrings.libraryUpdateFailed);
     });
   });
 

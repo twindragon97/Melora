@@ -199,7 +199,7 @@ void main() {
         expect(_button(shell, AppStrings.artistFollowingState), findsNothing);
         expect(
           container.read(toastControllerProvider).message,
-          AppStrings.followArtistFailed,
+          AppStrings.libraryUpdateFailed,
         );
       });
     });

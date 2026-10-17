@@ -243,10 +243,13 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
   @override
   void initState() {
     super.initState();
-    // Relee los álbumes guardados al abrir Home (D-195); el resumen se
-    // mantiene solo.
+    // Relee los álbumes guardados y el resumen (contador de Liked) al abrir
+    // Home (D-195).
     Future<void>.microtask(() {
       if (mounted) {
+        unawaited(
+          ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+        );
         unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
       }
     });

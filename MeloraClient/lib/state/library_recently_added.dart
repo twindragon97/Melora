@@ -9,9 +9,9 @@ library;
 import '../data/api/library_saves_repository.dart';
 import '../data/api/playlists_repository.dart';
 
-/// Tarjetas que cabe mostrar en el hub: tres filas de la rejilla de dos
-/// columnas.
-const int recentlyAddedLimit = 6;
+/// Tarjetas que cabe mostrar en el hub: dos filas de la rejilla de dos
+/// columnas (m10-saves.md §2.5).
+const int recentlyAddedLimit = 4;
 
 sealed class RecentlyAdded {
   const RecentlyAdded(this.addedAt);

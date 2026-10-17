@@ -60,6 +60,11 @@ class _SavesWithState extends LibrarySavesController {
 
   @override
   LibrarySavesState build() => initial;
+
+  int summaryReloads = 0;
+
+  @override
+  Future<void> reloadSummary() async => summaryReloads++;
 }
 
 SavedAlbumEntry _entry(String id, String title, String artist) =>
@@ -79,6 +84,7 @@ SavedAlbumEntry _entry(String id, String title, String artist) =>
 Future<void> _pump(
   WidgetTester tester, {
   LibrarySavesState saves = const LibrarySavesState(),
+  _SavesWithState? controller,
   List<SavedAlbumEntry> albums = const <SavedAlbumEntry>[],
 }) async {
   tester.view.physicalSize = const Size(1400, 3000);
@@ -107,7 +113,9 @@ Future<void> _pump(
     platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
     playbackSchedulerProvider.overrideWithValue((_, _) {}),
     sessionControllerProvider.overrideWith(_SessionWithServer.new),
-    librarySavesControllerProvider.overrideWith(() => _SavesWithState(saves)),
+    librarySavesControllerProvider.overrideWith(
+      () => controller ?? _SavesWithState(saves),
+    ),
     librarySavesRepositoryProvider.overrideWithValue(
       FakeLibrarySavesRepository(albumEntries: albums),
     ),
@@ -160,6 +168,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(DesktopLibraryScreen), findsOneWidget);
+  });
+
+  testWidgets('al abrir Home pide el resumen (D-195)', (
+    WidgetTester tester,
+  ) async {
+    final _SavesWithState controller = _SavesWithState(
+      const LibrarySavesState(),
+    );
+    await _pump(tester, controller: controller);
+
+    expect(controller.summaryReloads, 1);
   });
 
   testWidgets('sin resumen el contador es un guion, no un 0', (
