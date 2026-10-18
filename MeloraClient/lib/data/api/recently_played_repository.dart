@@ -79,6 +79,16 @@ RecentContext? _parseItem(Object? raw) {
         throw const FormatException('RecentlyPlayed: falta liked_songs');
       }
       return RecentContext.likedSongs(lastPlayedAt: playedAt);
+    case 'external_album':
+      final Object? externalAlbum = raw['external_album'];
+      if (externalAlbum is! Map<String, dynamic>) {
+        throw const FormatException('RecentlyPlayed: falta external_album');
+      }
+      return RecentContext.externalAlbum(
+        id: _requireString(externalAlbum, 'browse_id'),
+        title: _requireString(externalAlbum, 'title'),
+        lastPlayedAt: playedAt,
+      );
     default:
       return null;
   }

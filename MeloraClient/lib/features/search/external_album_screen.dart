@@ -20,6 +20,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
+import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
@@ -256,8 +257,11 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         year: header.year,
         songsAndMinutesSegments: songsAndMinutesFromItems(items),
       ),
-      // «Playing from» abre esta página; C7 le dará su contexto propio.
       playFromRouteTarget: Routes.externalAlbum(header.browseId),
+      playbackContext: PlaybackContext.externalAlbum(
+        browseId: header.browseId,
+        title: header.title,
+      ),
       inertTrackIds: externalIds,
       extraButtons: <Widget>[
         if (page.canSaveAlbum)

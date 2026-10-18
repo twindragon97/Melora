@@ -58,6 +58,7 @@ class PendingListen {
     required this.durationMs,
     required this.contextKind,
     this.contextId,
+    this.contextTitle,
   });
 
   factory PendingListen.fromCompleted(CompletedListen listen) => PendingListen(
@@ -68,6 +69,7 @@ class PendingListen {
     durationMs: listen.durationMs,
     contextKind: listen.context.kind.wireName,
     contextId: listen.context.id,
+    contextTitle: listen.context.title,
   );
 
   /// Lanza si falta algo o el tipo no encaja; quien carga descarta esa entrada.
@@ -82,6 +84,7 @@ class PendingListen {
       durationMs: json['duration_ms'] as int,
       contextKind: context['kind'] as String,
       contextId: context['id'] as String?,
+      contextTitle: context['title'] as String?,
     );
   }
 
@@ -92,6 +95,7 @@ class PendingListen {
   final int durationMs;
   final String contextKind;
   final String? contextId;
+  final String? contextTitle;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'client_listen_id': clientListenId,
@@ -102,6 +106,7 @@ class PendingListen {
     'context': <String, Object?>{
       'kind': contextKind,
       if (contextId != null) 'id': contextId,
+      if (contextTitle != null) 'title': contextTitle,
     },
   };
 }

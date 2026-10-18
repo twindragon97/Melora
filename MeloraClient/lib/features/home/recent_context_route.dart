@@ -13,6 +13,7 @@ String recentContextRoute(RecentContext context) => switch (context.kind) {
   RecentContextKind.playlist => Routes.playlist(context.id),
   // Liked Songs real (C15, D-196): la pantalla en móvil, la pestaña en escritorio.
   RecentContextKind.likedSongs => Routes.libraryLiked,
+  RecentContextKind.externalAlbum => Routes.externalAlbum(context.id),
 };
 
 /// Liked no trae título del servidor (es una por usuario, sin nombre propio):

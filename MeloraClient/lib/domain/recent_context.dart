@@ -3,7 +3,7 @@
 /// historial por pista es [HistoryEntry].
 library;
 
-enum RecentContextKind { album, artist, playlist, likedSongs }
+enum RecentContextKind { album, artist, playlist, likedSongs, externalAlbum }
 
 class RecentContext {
   const RecentContext({
@@ -21,6 +21,14 @@ class RecentContext {
       id = '',
       title = '',
       artistName = null;
+
+  /// Álbum de YouTube Music (M10 v2 C7, D-215): [id] es el `browse_id`.
+  const RecentContext.externalAlbum({
+    required this.id,
+    required this.title,
+    required this.lastPlayedAt,
+  }) : kind = RecentContextKind.externalAlbum,
+       artistName = null;
 
   final RecentContextKind kind;
   final String id;
