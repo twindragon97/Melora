@@ -19,6 +19,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_responses.dart' show TrackListItemResponse;
@@ -242,7 +243,17 @@ class ExternalAlbumLiveRows
       result = await ref
           .read(externalPageRepositoryProvider)
           .lookupTrackRows(baseUrl: baseUrl, videoIds: _videoIds);
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      // El repositorio ya traduce los fallos esperados a ExternalPageFailure:
+      // lo que llega aquí es un defecto, y se informa en vez de tragarlo.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'external_album_live_rows',
+          context: ErrorDescription('while polling an external album'),
+        ),
+      );
       // Una consulta que lanza no puede dejar el cerrojo puesto: la siguiente
       // tiene que poder correr, con el mismo retroceso que un fallo normal.
       if (ref.mounted && generation == _sessionGeneration) {

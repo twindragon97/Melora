@@ -339,6 +339,8 @@ void main() {
       },
     );
     expect(harness.pages.lookupCalls.length, 1);
+    // El fallo se informa (FlutterError.reportError), no se traga.
+    expect(tester.takeException(), isNotNull);
     // El retroceso tras el error programó otro pulso.
     expect(harness.polls.length, 1);
 
