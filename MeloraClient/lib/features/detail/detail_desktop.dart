@@ -49,6 +49,7 @@ class DesktopDetailView extends ConsumerWidget {
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
     this.playbackContext = PlaybackContext.other,
+    this.playFromRouteTarget,
     this.showPriorityNote = true,
     this.rowKeys,
     this.viewSortPlaylistId,
@@ -61,6 +62,9 @@ class DesktopDetailView extends ConsumerWidget {
 
   /// Ver `DetailScaffold.playbackContext`.
   final PlaybackContext playbackContext;
+
+  /// Ver `DetailScaffold.playFromRouteTarget`.
+  final String? playFromRouteTarget;
 
   /// Ver `DetailScaffold.showPriorityNote`.
   final bool showPriorityNote;
@@ -94,13 +98,19 @@ class DesktopDetailView extends ConsumerWidget {
 
   /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
   /// por [handleTrackAction]. Sin toque ni menú contextual.
-  Widget _externalRow(WidgetRef ref, int index, TrackListItem item) {
+  Widget _externalRow(
+    BuildContext context,
+    WidgetRef ref,
+    int index,
+    TrackListItem item,
+  ) {
     final TrackListItem shown = watchExternalItem(ref, item);
     return TrackTableRow(
       index: index + 1,
       item: shown,
       isNowPlaying: false,
       showLikeHeart: false,
+      onTap: externalRowTapHandler(context, ref, shown),
       onAction: (TrackAction action) {
         if (action == TrackAction.download) {
           requestExternalDownload(ref, shown);
@@ -117,7 +127,7 @@ class DesktopDetailView extends ConsumerWidget {
   ) {
     final TrackListItem item = list.items[i];
     if (inertTrackIds.contains(item.track.id)) {
-      return _externalRow(ref, i, item);
+      return _externalRow(context, ref, i, item);
     }
     return TrackTableRow(
       index: i + 1,
@@ -177,8 +187,12 @@ class DesktopDetailView extends ConsumerWidget {
               _PlayButton(
                 onTap: list.items.isEmpty
                     ? null
-                    : () =>
-                          playList(ref, list, playbackContext: playbackContext),
+                    : () => playList(
+                        ref,
+                        list,
+                        playbackContext: playbackContext,
+                        fromRouteTarget: playFromRouteTarget,
+                      ),
               ),
               // Interruptor, no acción: es el mismo aleatorio del reproductor
               // y decide en qué orden suena "Play".

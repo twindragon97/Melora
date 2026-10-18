@@ -186,6 +186,7 @@ class DetailScaffold extends ConsumerWidget {
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
     this.playbackContext = PlaybackContext.other,
+    this.playFromRouteTarget,
     this.showPriorityNote = true,
     this.rowKeys,
     this.viewSortPlaylistId,
@@ -216,8 +217,14 @@ class DetailScaffold extends ConsumerWidget {
   /// (álbum, artista o género del catálogo). Por defecto `other`.
   final PlaybackContext playbackContext;
 
-  /// M7 C10: la página externa de álbum no reproduce todo ni baraja (no hay
-  /// lista propia que reproducir); sin Play, Shuffle ni Download all.
+  /// Ruta a la que apunta «Playing from» al reproducir con Play; null la deriva
+  /// de `list.kind`. La necesita el álbum externo, cuyo id es un `browse_id`
+  /// que `albumRoute` no sabe abrir. M10 v2 C7 añadirá aquí el contexto
+  /// `external_album`.
+  final String? playFromRouteTarget;
+
+  /// Sin Play, Shuffle ni Download all: los géneros y la página externa de
+  /// artista no tienen lista propia que reproducir.
   final bool showPlaybackButtons;
 
   /// M7 C10: ids de pistas del proveedor, que no existen en el servidor. Su
@@ -254,12 +261,13 @@ class DetailScaffold extends ConsumerWidget {
 
   /// Fila del proveedor: su Download va por [requestExternalDownload], nunca
   /// por [handleTrackAction]. Sin toque ni menú: no hay pista que reproducir.
-  Widget _externalRow(WidgetRef ref, TrackListItem item) {
+  Widget _externalRow(BuildContext context, WidgetRef ref, TrackListItem item) {
     final TrackListItem shown = watchExternalItem(ref, item);
     return TrackRow(
       item: shown,
       isNowPlaying: false,
       subtitle: rowSubtitle?.call(item.track),
+      onTap: externalRowTapHandler(context, ref, shown),
       onAction: (TrackAction action) {
         if (action == TrackAction.download) {
           requestExternalDownload(ref, shown);
@@ -286,6 +294,7 @@ class DetailScaffold extends ConsumerWidget {
         showPlaybackButtons: showPlaybackButtons,
         inertTrackIds: inertTrackIds,
         playbackContext: playbackContext,
+        playFromRouteTarget: playFromRouteTarget,
         showPriorityNote: showPriorityNote,
         rowKeys: rowKeys,
         viewSortPlaylistId: viewSortPlaylistId,
@@ -324,6 +333,7 @@ class DetailScaffold extends ConsumerWidget {
                   child: PlayButton(
                     list: list,
                     playbackContext: playbackContext,
+                    fromRouteTarget: playFromRouteTarget,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -385,7 +395,7 @@ class DetailScaffold extends ConsumerWidget {
                       key: rowKeys?[i],
                       padding: const EdgeInsets.only(bottom: 2),
                       child: inertTrackIds.contains(item.track.id)
-                          ? _externalRow(ref, item)
+                          ? _externalRow(context, ref, item)
                           : TrackRow(
                               item: item,
                               isNowPlaying:
@@ -683,11 +693,13 @@ class PlayButton extends ConsumerWidget {
   const PlayButton({
     required this.list,
     this.playbackContext = PlaybackContext.other,
+    this.fromRouteTarget,
     super.key,
   });
 
   final TrackList list;
   final PlaybackContext playbackContext;
+  final String? fromRouteTarget;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -698,7 +710,12 @@ class PlayButton extends ConsumerWidget {
       shell: MeloraShell.mobile,
       onPressed: list.items.isEmpty
           ? null
-          : () => playList(ref, list, playbackContext: playbackContext),
+          : () => playList(
+              ref,
+              list,
+              playbackContext: playbackContext,
+              fromRouteTarget: fromRouteTarget,
+            ),
     );
   }
 }
@@ -713,6 +730,7 @@ void playList(
   WidgetRef ref,
   TrackList list, {
   PlaybackContext playbackContext = PlaybackContext.other,
+  String? fromRouteTarget,
 }) {
   final List<String> playableIds = <String>[
     for (final TrackListItem item in list.items)
@@ -724,10 +742,9 @@ void playList(
         .show(AppStrings.nothingToPlayYet);
     return;
   }
-  final String routeTarget = _routeTargetFor(
-    ref.read(catalogControllerProvider.notifier),
-    list,
-  );
+  final String routeTarget =
+      fromRouteTarget ??
+      _routeTargetFor(ref.read(catalogControllerProvider.notifier), list);
   ref
       .read(queueControllerProvider.notifier)
       .setQueue(
@@ -1206,7 +1223,16 @@ String _cancelErrorMessageFor(DownloadsErrorCode code) => switch (code) {
 /// Confirmación antes de descargar una pista que no está en el servidor
 /// (`D-09`), con el estilo de hoja del prototipo. Sin ella, tocar una canción
 /// no disponible lanzaría una descarga que el usuario no ha pedido.
-void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
+///
+/// [onConfirm] es lo que se pide al confirmar; por defecto el camino del
+/// catálogo (`POST /me/downloads` por `track_id`). La fila del proveedor pasa el
+/// suyo (`search-result` por `video_id`): no se mezclan.
+void _confirmDownload(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem item, {
+  VoidCallback? onConfirm,
+}) {
   showMeloraSheet<void>(
     context: context,
     title: AppStrings.downloadConfirmTitle,
@@ -1221,10 +1247,33 @@ void _confirmDownload(BuildContext context, WidgetRef ref, TrackListItem item) {
         shell: MeloraShell.mobile,
         onPressed: () {
           closeMeloraSheet(context);
-          _identifyThenDownload(context, ref, item);
+          if (onConfirm != null) {
+            onConfirm();
+          } else {
+            _identifyThenDownload(context, ref, item);
+          }
         },
       ),
     ],
+  );
+}
+
+/// Toque sobre una fila del proveedor: ofrece la descarga por la ruta del
+/// proveedor ([requestExternalDownload]). Null si la fila no ofrece Download
+/// (sin permiso, o ya pedida): entonces es inerte.
+VoidCallback? externalRowTapHandler(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem shown,
+) {
+  if (!shown.availableActions.contains(TrackAction.download)) {
+    return null;
+  }
+  return () => _confirmDownload(
+    context,
+    ref,
+    shown,
+    onConfirm: () => unawaited(requestExternalDownload(ref, shown)),
   );
 }
 

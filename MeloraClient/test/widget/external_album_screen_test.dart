@@ -1,5 +1,5 @@
 // Página de álbum externa (M7 C10): cabecera y las dos clases de fila, sin
-// seguir / reproducir todo / aleatorio, cada estado, y el tap del álbum
+// seguir, cada estado, y el tap del álbum
 // externo en la búsqueda (móvil y escritorio) hacia la ruta con su browse_id.
 
 import 'dart:async';
@@ -115,7 +115,7 @@ void main() {
         expect(find.text('Only On Provider'), findsOneWidget);
       });
 
-      testWidgets('sin Play, aleatorio, Download all ni guardar/seguir', (
+      testWidgets('no ofrece guardar/seguir sin permiso de la página', (
         tester,
       ) async {
         await _pump(
@@ -124,11 +124,7 @@ void main() {
           shell,
         );
 
-        expect(find.text(AppStrings.albumPlay), findsNothing);
-        expect(find.text(AppStrings.albumShuffle), findsNothing);
-        expect(find.text(AppStrings.albumDownloadAll), findsNothing);
         expect(find.text(AppStrings.albumSave), findsNothing);
-        expect(find.byIcon(Icons.shuffle_rounded), findsNothing);
         expect(find.textContaining('Follow'), findsNothing);
       });
 

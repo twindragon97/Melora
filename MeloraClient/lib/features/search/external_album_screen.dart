@@ -1,11 +1,11 @@
 /// Álbum del proveedor externo (M7 C10, §3.2): se abre desde una fila de
 /// álbum de la búsqueda que el servidor aún no tiene.
 ///
-/// Reutiliza `DetailScaffold` como `catalog_album_screen.dart`, sin Play,
-/// Shuffle ni Download all (no hay lista propia que reproducir) y sin portada
+/// Se comporta como una playlist (D-209/D-214): Play y Shuffle reproducen sólo
+/// las filas con audio, y Download all sale deshabilitado. Sin portada
 /// (placeholder de D-143). Las pistas son de dos clases: la fila del catálogo
-/// (reproducible) o la fila externa del proveedor, sin toque y con su
-/// propio Download.
+/// o la fila externa del proveedor, cuyo toque y Download van por
+/// `requestExternalDownload`.
 library;
 
 import 'dart:async';
@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout_resolver.dart';
+import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/external_page_repository.dart';
@@ -163,18 +164,9 @@ class _Loaded extends ConsumerWidget {
       kind: TrackListKind.album,
       title: header.title,
       items: items,
-      // El estado de descarga de las filas del proveedor lo lleva
-      // `externalDownloadControllerProvider`; la tarjeta de resumen no
-      // tiene nada que contar en una página del proveedor.
-      summary: const TrackListDownloadSummary(
-        total: 0,
-        available: 0,
-        downloading: 0,
-        queued: 0,
-        needsPick: 0,
-        failed: 0,
-        cancelled: 0,
-      ),
+      // Las filas del proveedor son `notAvailable`, así que el resumen de
+      // siempre cuenta cuántas faltan en el servidor (M10 v2 A.4).
+      summary: TrackListDownloadSummary.from(items),
       supportsBulkDownload: false,
     );
 
@@ -186,7 +178,8 @@ class _Loaded extends ConsumerWidget {
         year: header.year,
         songsAndMinutesSegments: songsAndMinutesFromItems(items),
       ),
-      showPlaybackButtons: false,
+      // «Playing from» abre esta página; C7 le dará su contexto propio.
+      playFromRouteTarget: Routes.externalAlbum(header.browseId),
       inertTrackIds: externalIds,
       extraButtons: <Widget>[
         if (page.canSaveAlbum)
