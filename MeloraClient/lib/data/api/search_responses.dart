@@ -86,17 +86,30 @@ class ExternalTrackRow {
 }
 
 class ExternalArtistRow {
-  const ExternalArtistRow({required this.browseId, required this.name});
+  const ExternalArtistRow({
+    required this.browseId,
+    required this.name,
+    this.catalogArtistId,
+  });
 
   factory ExternalArtistRow.fromJson(Map<String, dynamic> json) {
+    final Object? rawCatalogArtistId = json['catalog_artist_id'];
     return ExternalArtistRow(
       browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistRow'),
       name: _requireString(json, 'name', 'ExternalArtistRow'),
+      // Aditivo (M10 v2 §8.3) y opcional: un servidor anterior no lo manda.
+      catalogArtistId:
+          rawCatalogArtistId is String && rawCatalogArtistId.isNotEmpty
+          ? rawCatalogArtistId
+          : null,
     );
   }
 
   final String browseId;
   final String name;
+
+  /// Artista del catálogo al que ya resuelve este canal, si el servidor lo dice.
+  final String? catalogArtistId;
 }
 
 class ExternalAlbumRow {
@@ -223,10 +236,12 @@ class SearchResponse {
         TrackListItemResponse.fromJson,
         ExternalTrackRow.fromJson,
       ),
-      artists: _bucket<ArtistSummaryResponse, ExternalArtistRow>(
-        _requireMap(json, 'artists', 'SearchResponse'),
-        ArtistSummaryResponse.fromJson,
-        ExternalArtistRow.fromJson,
+      artists: _withoutRepeatedArtists(
+        _bucket<ArtistSummaryResponse, ExternalArtistRow>(
+          _requireMap(json, 'artists', 'SearchResponse'),
+          ArtistSummaryResponse.fromJson,
+          ExternalArtistRow.fromJson,
+        ),
       ),
       albums: _bucket<AlbumSummaryResponse, ExternalAlbumRow>(
         _requireMap(json, 'albums', 'SearchResponse'),
@@ -258,6 +273,25 @@ SearchType _typeFromWire(Object? value) {
     }
   }
   return SearchType.all;
+}
+
+/// El servidor ya no repite un artista en las dos listas; esto cubre un
+/// servidor que sí lo haga: manda la fila externa, que lleva el canal.
+SearchBucket<ArtistSummaryResponse, ExternalArtistRow> _withoutRepeatedArtists(
+  SearchBucket<ArtistSummaryResponse, ExternalArtistRow> bucket,
+) {
+  final Set<String> resolvedIds = <String>{
+    for (final ExternalArtistRow row in bucket.notOnYourServerYet)
+      ?row.catalogArtistId,
+  };
+  return SearchBucket<ArtistSummaryResponse, ExternalArtistRow>(
+    onYourServer: bucket.onYourServer
+        .where(
+          (ArtistSummaryResponse artist) => !resolvedIds.contains(artist.id),
+        )
+        .toList(growable: false),
+    notOnYourServerYet: bucket.notOnYourServerYet,
+  );
 }
 
 SearchBucket<LocalRow, ExternalRow> _bucket<LocalRow, ExternalRow>(
