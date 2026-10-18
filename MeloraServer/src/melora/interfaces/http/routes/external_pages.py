@@ -35,6 +35,11 @@ artista del catálogo al que corresponde (`follow_identity`). Una conexión cort
 `available_actions` (`save_album` con `library.manage.own`), con la misma
 mecánica; sin identidad de álbum (D-207).
 
+**Lookup (M10 v2 S1).** `POST /api/v1/catalog/track-rows/lookup` devuelve, por
+`video_id`, la fila de pista del catálogo o `null`. Solo base de datos: sin
+proveedor ni cupo (sondeo del álbum externo). Misma visibilidad y misma fila que
+las páginas (`compose_catalog_rows_by_video_id`).
+
 **Género (S15).** `GET /api/v1/genres/{genre}` (§3.1.3) vive aquí porque es el
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
@@ -47,12 +52,16 @@ avisos del proveedor): son tres categorías públicas, no dato del usuario.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permission_store import PermissionStore, UnknownUserError
@@ -66,11 +75,15 @@ from melora.interfaces.http.external_search import (
 )
 from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
+    find_visible_catalog_tracks,
     split_external_tracks,
 )
 from melora.interfaces.http.follow_identity import followed_at_of_identity
-from melora.interfaces.http.local_track_metadata import load_local_track_metadata
-from melora.interfaces.http.local_track_search import load_track_projections
+from melora.interfaces.http.local_track_metadata import (
+    LocalTrackMetadata,
+    load_local_track_metadata,
+)
+from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
@@ -79,6 +92,7 @@ from melora.interfaces.http.routes.search import (
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
 from melora.library.like_store import load_user_states
+from melora.library.models import TrackUserState
 from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
@@ -123,6 +137,101 @@ def _empty_artist_body(status: ExternalStatus) -> dict[str, object]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class _CatalogRowInputs:
+    """Lo que hace falta para pintar filas de pista del catálogo, ya leído."""
+
+    metadata: dict[UUID, LocalTrackMetadata]
+    projections: dict[UUID, TrackProjection]
+    user_states: dict[UUID, TrackUserState]
+
+
+async def _load_catalog_row_inputs(
+    connection: AsyncConnection, session: AuthenticatedSession, track_ids: list[UUID]
+) -> _CatalogRowInputs:
+    metadata = await load_local_track_metadata(connection, track_ids)
+    projections = await load_track_projections(
+        connection, user_id=session.user_id, track_ids=track_ids
+    )
+    # Una consulta por página, sólo con las pistas del catálogo: las externas no
+    # tienen `user_state`.
+    user_states = await load_user_states(connection, session.user_id, track_ids)
+    return _CatalogRowInputs(metadata, projections, user_states)
+
+
+async def _row_permissions(
+    permission_store: PermissionStore, session: AuthenticatedSession, inputs: _CatalogRowInputs
+) -> frozenset[Permission]:
+    if not inputs.metadata:
+        return frozenset()
+    return (await permission_store.load(session.user_id, Role(session.role))).permissions
+
+
+def _catalog_row(
+    inputs: _CatalogRowInputs,
+    permissions: frozenset[Permission],
+    track_id: UUID,
+    *,
+    item_id: str,
+    position: int,
+) -> dict[str, object] | None:
+    """La fila de pista del catálogo, única para páginas externas y para el lookup."""
+    track = inputs.metadata.get(track_id)
+    if track is None:
+        return None
+    projection = inputs.projections[track_id]
+    return local_track_row(
+        track,
+        availability=projection.availability,
+        audio=projection.audio,
+        permissions=permissions,
+        item_id=item_id,
+        position=position,
+        # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
+        user_state=inputs.user_states[track_id],
+    )
+
+
+async def compose_catalog_rows_by_video_id(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    video_ids: Sequence[str],
+    *,
+    item_id_prefix: str,
+) -> dict[str, dict[str, object] | None]:
+    """`video_id` -> fila de pista del catálogo, o `None` si no es visible para el usuario.
+
+    Sólo base de datos: sin proveedor ni cupo. Usa la misma visibilidad
+    (`find_visible_catalog_tracks`) y la misma fila (`_catalog_row`) que las
+    páginas externas. La posición es la del `video_id` en la petición.
+    """
+    async with engine.connect() as connection:
+        track_by_video_id = await find_visible_catalog_tracks(
+            connection, user_id=session.user_id, video_ids=video_ids
+        )
+        catalog = await _load_catalog_row_inputs(
+            connection, session, list(track_by_video_id.values())
+        )
+    permissions = await _row_permissions(permission_store, session, catalog)
+
+    rows: dict[str, dict[str, object] | None] = {}
+    for position, video_id in enumerate(video_ids, start=1):
+        track_id = track_by_video_id.get(video_id)
+        rows[video_id] = (
+            None
+            if track_id is None
+            else _catalog_row(
+                catalog,
+                permissions,
+                track_id,
+                item_id=f"{item_id_prefix}-{position}",
+                position=position,
+            )
+        )
+    return rows
+
+
 async def _compose_tracks(
     engine: AsyncEngine,
     permission_store: PermissionStore,
@@ -141,18 +250,10 @@ async def _compose_tracks(
         split = await split_external_tracks(
             connection, user_id=session.user_id, candidates=candidates
         )
-        catalog_track_ids = [match.track_id for match in split.catalog]
-        metadata = await load_local_track_metadata(connection, catalog_track_ids)
-        projections = await load_track_projections(
-            connection, user_id=session.user_id, track_ids=catalog_track_ids
+        catalog = await _load_catalog_row_inputs(
+            connection, session, [match.track_id for match in split.catalog]
         )
-        # Una consulta por página, sólo con las pistas del catálogo: las externas no
-        # tienen `user_state`.
-        user_states = await load_user_states(connection, session.user_id, catalog_track_ids)
-
-    permissions: frozenset[Permission] = frozenset()
-    if metadata:
-        permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
+    permissions = await _row_permissions(permission_store, session, catalog)
 
     catalog_by_video_id = {match.video_id: match.track_id for match in split.catalog}
     external_by_video_id = {row.video_id: row for row in split.external}
@@ -165,22 +266,16 @@ async def _compose_tracks(
         position = len(rows) + 1
         track_id = catalog_by_video_id.get(video_id)
         if track_id is not None:
-            track = metadata.get(track_id)
-            if track is None:
-                continue
-            projection = projections[track_id]
-            rows.append(
-                local_track_row(
-                    track,
-                    availability=projection.availability,
-                    audio=projection.audio,
-                    permissions=permissions,
-                    item_id=f"{item_id_prefix}-{position}",
-                    position=position,
-                    # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
-                    user_state=user_states[track_id],
-                )
+            row = _catalog_row(
+                catalog,
+                permissions,
+                track_id,
+                item_id=f"{item_id_prefix}-{position}",
+                position=position,
             )
+            if row is None:
+                continue
+            rows.append(row)
         elif video_id in external_by_video_id:
             rows.append(_external_track_body(external_by_video_id[video_id]))
         else:
@@ -269,8 +364,15 @@ async def _user_state_or_problem(
     load_state: Callable[[], Awaitable[tuple[dict[str, object], list[str]]]],
     request_id: str | None,
 ) -> tuple[dict[str, object], list[str]] | JSONResponse:
+    return await _lookup_or_problem(load_state, request_id)
+
+
+async def _lookup_or_problem[T](
+    load: Callable[[], Awaitable[T]], request_id: str | None
+) -> T | JSONResponse:
+    """Ejecuta una lectura de base de datos y traduce sus dos fallos a problem+json."""
     try:
-        return await load_state()
+        return await load()
     except UnknownUserError:
         logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
         return problem_response(
@@ -283,6 +385,26 @@ async def _user_state_or_problem(
     except (OSError, SQLAlchemyError, DatabaseUnavailableError):
         logger.error("external page: base de datos no disponible (request_id=%s)", request_id)
         return database_unavailable_response(request_id)
+
+
+#: Mismo patrón que `routes/matching.py` y `routes/search_result_download.py`.
+_VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
+MAX_LOOKUP_VIDEO_IDS = 200
+
+
+class TrackRowsLookupBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    video_ids: list[Annotated[str, Field(pattern=_VIDEO_ID_PATTERN)]] = Field(
+        min_length=1, max_length=MAX_LOOKUP_VIDEO_IDS
+    )
+
+    @field_validator("video_ids")
+    @classmethod
+    def _distinct(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("video_ids no admite repetidos")
+        return value
 
 
 def _invalid_browse_id_response(request_id: str | None, what: str) -> JSONResponse:
@@ -406,6 +528,31 @@ def build_external_pages_router(
                 "external": {"status": fetched.status.value},
             },
         )
+
+    @router.post(
+        "/api/v1/catalog/track-rows/lookup",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def lookup_track_rows(
+        body: TrackRowsLookupBody,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        rows = await _lookup_or_problem(
+            lambda: compose_catalog_rows_by_video_id(
+                engine,
+                permission_store,
+                session,
+                body.video_ids,
+                item_id_prefix="track-lookup",
+            ),
+            request_id,
+        )
+        if isinstance(rows, JSONResponse):
+            return rows
+        return JSONResponse(status_code=200, content={"rows": rows})
 
     @router.get(
         "/api/v1/genres/{genre}",

@@ -66,6 +66,22 @@ class SplitTracks:
     external: tuple[ExternalTrackRow, ...]
 
 
+async def find_visible_catalog_tracks(
+    connection: AsyncConnection, *, user_id: UUID, video_ids: Sequence[str]
+) -> dict[str, UUID]:
+    """`video_id` -> `track_id` de las pistas del catálogo visibles para el usuario.
+
+    Es la regla 2 del filtro (identidad confirmada y visible), sin la regla del
+    `videoType`, que necesita datos del proveedor.
+    """
+    rows = (
+        await connection.execute(
+            _CONFIRMED_VISIBLE_TRACKS_SQL, {"video_ids": list(video_ids), "user_id": user_id}
+        )
+    ).all()
+    return {row.video_id: row.track_id for row in rows}
+
+
 async def split_external_tracks(
     connection: AsyncConnection,
     *,
@@ -76,13 +92,9 @@ async def split_external_tracks(
     if not allowed:
         return SplitTracks(catalog=(), external=())
 
-    rows = (
-        await connection.execute(
-            _CONFIRMED_VISIBLE_TRACKS_SQL,
-            {"video_ids": [c.video_id for c in allowed], "user_id": user_id},
-        )
-    ).all()
-    track_by_video_id = {row.video_id: row.track_id for row in rows}
+    track_by_video_id = await find_visible_catalog_tracks(
+        connection, user_id=user_id, video_ids=[c.video_id for c in allowed]
+    )
 
     catalog: list[CatalogTrackMatch] = []
     external: list[ExternalTrackRow] = []
