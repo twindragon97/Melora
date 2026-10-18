@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.artist_identity import browse_ids_of_artists, resolve_catalog_artists
 from melora.catalog.availability import PlayableAsset
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
@@ -232,6 +233,58 @@ def _external_bodies(result: ExternalSearchResult) -> dict[str, list[dict[str, o
     }
 
 
+def merge_artist_sections(
+    local_hits: list[LocalArtistHit],
+    external_artists: list[dict[str, object]],
+    *,
+    browse_ids_of_local: dict[UUID, str],
+    catalog_artist_of_browse_id: dict[str, UUID],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Un artista, una fila, sin cambiar el contrato (M10 v2 §8.3: aditivo).
+
+    Devuelve `(on_your_server, not_on_your_server_yet)`.
+
+    - Un externo que es un artista del catálogo lleva además `catalog_artist_id`.
+    - Un artista local ya cubierto por un externo no se repite en `on_your_server`.
+    - Un artista local con canal de YouTube Music que el proveedor no devolvió pasa
+      a `not_on_your_server_yet`, **el primero**: es una coincidencia confirmada de
+      un artista del que el usuario ya tiene música, y es lo que busca.
+    - Un artista local sin canal se queda en `on_your_server` tal cual.
+    """
+    external = [
+        {**item, "catalog_artist_id": str(catalog_artist_of_browse_id[str(item["browse_id"])])}
+        if str(item["browse_id"]) in catalog_artist_of_browse_id
+        else item
+        for item in external_artists
+    ]
+    covered = set(catalog_artist_of_browse_id.values())
+    on_your_server: list[dict[str, object]] = []
+    inserted: list[dict[str, object]] = []
+    for hit in local_hits:
+        if hit.id in covered:
+            continue
+        browse_id = browse_ids_of_local.get(hit.id)
+        if browse_id is None:
+            on_your_server.append(_local_artist_body(hit))
+            continue
+        inserted.append(
+            {"browse_id": browse_id, "name": hit.name, "catalog_artist_id": str(hit.id)}
+        )
+    return on_your_server, [*inserted, *external]
+
+
+async def _artist_identities(
+    connection: AsyncConnection,
+    local_hits: list[LocalArtistHit],
+    external_artists: list[dict[str, object]],
+) -> tuple[dict[UUID, str], dict[str, UUID]]:
+    browse_ids_of_local = await browse_ids_of_artists(connection, [hit.id for hit in local_hits])
+    catalog_artist_of_browse_id = await resolve_catalog_artists(
+        connection, [str(item["browse_id"]) for item in external_artists]
+    )
+    return browse_ids_of_local, catalog_artist_of_browse_id
+
+
 async def _search_local(
     connection: AsyncConnection,
     *,
@@ -341,6 +394,14 @@ def build_search_router(
                         user_states = await load_user_states(
                             connection, session.user_id, [hit.track_id for hit in track_hits]
                         )
+            external_bodies = _external_bodies(external)
+            browse_ids_of_local: dict[UUID, str] = {}
+            catalog_artist_of_browse_id: dict[str, UUID] = {}
+            if artist_hits or external_bodies["artists"]:
+                async with engine.connect() as connection:
+                    browse_ids_of_local, catalog_artist_of_browse_id = await _artist_identities(
+                        connection, artist_hits, external_bodies["artists"]
+                    )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             # Nunca registrar la excepción aquí: `str(SQLAlchemyError)` incluye los
             # parámetros, o sea la consulta del usuario.
@@ -368,7 +429,12 @@ def build_search_router(
                 return database_unavailable_response(request_id)
             permissions = effective.permissions
 
-        external_bodies = _external_bodies(external)
+        artists_on_server, artists_not_yet = merge_artist_sections(
+            artist_hits,
+            external_bodies["artists"],
+            browse_ids_of_local=browse_ids_of_local,
+            catalog_artist_of_browse_id=catalog_artist_of_browse_id,
+        )
         return JSONResponse(
             status_code=200,
             content={
@@ -383,8 +449,8 @@ def build_search_router(
                     "not_on_your_server_yet": external_bodies["tracks"],
                 },
                 "artists": {
-                    "on_your_server": [_local_artist_body(a) for a in artist_hits],
-                    "not_on_your_server_yet": external_bodies["artists"],
+                    "on_your_server": artists_on_server,
+                    "not_on_your_server_yet": artists_not_yet,
                 },
                 "albums": {
                     "on_your_server": [_local_album_body(a) for a in album_hits],

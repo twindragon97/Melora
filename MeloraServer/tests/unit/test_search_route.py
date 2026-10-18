@@ -100,6 +100,10 @@ class _Calls:
     # Quién tiene likeada `_TRACK_ID` y las llamadas al cargador de `user_state`.
     likers: set[UUID] = field(default_factory=set)
     states: list[tuple[UUID, list[UUID]]] = field(default_factory=list)
+    # Identidad de artistas (S2/S3): vacío por defecto = ningún artista tiene canal.
+    browse_ids: dict[UUID, str] = field(default_factory=dict)
+    resolved: dict[str, UUID] = field(default_factory=dict)
+    artist_hits: list[LocalArtistHit] | None = None
 
 
 @pytest.fixture
@@ -120,6 +124,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
 
     async def fake_artists(connection: object, *, query: str, limit: int):  # type: ignore[no-untyped-def]
         recorded.artists.append(query)
+        if recorded.artist_hits is not None:
+            return recorded.artist_hits
         return [LocalArtistHit(id=uuid.uuid4(), name="AC/DC", disambiguation=None, similarity=0.8)]
 
     async def fake_albums(connection: object, *, query: str, limit: int):  # type: ignore[no-untyped-def]
@@ -172,6 +178,14 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
             for track_id in track_ids
         }
 
+    async def fake_browse_ids(connection: object, artist_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {a: b for a, b in recorded.browse_ids.items() if a in artist_ids}
+
+    async def fake_resolve(connection: object, browse_ids: list[str]):  # type: ignore[no-untyped-def]
+        return {b: a for b, a in recorded.resolved.items() if b in browse_ids}
+
+    monkeypatch.setattr(search_module, "browse_ids_of_artists", fake_browse_ids)
+    monkeypatch.setattr(search_module, "resolve_catalog_artists", fake_resolve)
     monkeypatch.setattr(search_module, "load_user_states", fake_user_states)
     monkeypatch.setattr(search_module, "search_local_tracks", fake_tracks)
     monkeypatch.setattr(search_module, "search_local_artists", fake_artists)
@@ -428,8 +442,10 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
     assert provider.open_during_calls == [0] * len(provider.open_during_calls)
     assert engine.open_now == 0
     needs_cross = search_type in ("all", "songs")
-    # Una conexión para lo local y, solo si hay pistas externas que cruzar, otra corta.
-    assert engine.opened == (2 if needs_cross else 1)
+    # Una conexión para lo local; otra corta solo si hay pistas externas que cruzar; y
+    # otra corta para la identidad de artistas (S3) si la búsqueda trae artistas.
+    has_artists = search_type in ("all", "artists")
+    assert engine.opened == 1 + int(needs_cross) + int(has_artists)
     assert open_during_cross == ([1] if needs_cross else [])
 
 
@@ -534,3 +550,78 @@ async def test_q_con_tildes_pasa(calls: _Calls) -> None:
         response = await client.get("/api/v1/search", params={"q": "Canción de Ñandú"})
 
     assert response.status_code == 200
+
+
+# --- S3 (M10 v2 §8.3): un artista, una fila, contrato aditivo -----------------------
+
+_LOCAL_WITH_CHANNEL = LocalArtistHit(id=uuid.uuid4(), name="AC/DC", disambiguation=None, similarity=0.9)
+_LOCAL_NO_CHANNEL = LocalArtistHit(id=uuid.uuid4(), name="Sin Canal", disambiguation="x", similarity=0.8)
+
+
+async def _search_artists(calls: _Calls, external_artists: tuple[ExternalArtistRef, ...]) -> dict:  # type: ignore[type-arg]
+    external = _FakeExternalSearch(
+        result=ExternalSearchResult(status=ExternalStatus.OK, artists=external_artists)
+    )
+    async with _client(external) as client:
+        response = await client.get("/api/v1/search", params={"q": "ac", "type": "artists"})
+    assert response.status_code == 200
+    return response.json()["artists"]
+
+
+async def test_artista_local_y_externo_del_mismo_canal_se_funden_en_el_externo(calls: _Calls) -> None:
+    calls.artist_hits = [_LOCAL_WITH_CHANNEL]
+    calls.browse_ids = {_LOCAL_WITH_CHANNEL.id: "UCacdc"}
+    calls.resolved = {"UCacdc": _LOCAL_WITH_CHANNEL.id}
+
+    artists = await _search_artists(calls, (ExternalArtistRef("UCacdc", "AC/DC"),))
+
+    assert artists["on_your_server"] == []
+    assert artists["not_on_your_server_yet"] == [
+        {"browse_id": "UCacdc", "name": "AC/DC", "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id)}
+    ]
+
+
+async def test_local_con_canal_que_el_proveedor_no_devolvio_se_inserta_el_primero(
+    calls: _Calls,
+) -> None:
+    calls.artist_hits = [_LOCAL_WITH_CHANNEL]
+    calls.browse_ids = {_LOCAL_WITH_CHANNEL.id: "UCacdc"}
+
+    artists = await _search_artists(calls, (ExternalArtistRef("UCotro", "Otro"),))
+
+    assert artists["on_your_server"] == []
+    assert artists["not_on_your_server_yet"] == [
+        {"browse_id": "UCacdc", "name": "AC/DC", "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id)},
+        {"browse_id": "UCotro", "name": "Otro"},
+    ]
+
+
+async def test_externo_resuelto_por_identidad_mbid_lleva_catalog_artist_id(calls: _Calls) -> None:
+    other = uuid.uuid4()
+    calls.artist_hits = []
+    calls.resolved = {"UCmbid": other}
+
+    artists = await _search_artists(
+        calls, (ExternalArtistRef("UCmbid", "Via MBID"), ExternalArtistRef("UClibre", "Libre"))
+    )
+
+    assert artists["not_on_your_server_yet"] == [
+        {"browse_id": "UCmbid", "name": "Via MBID", "catalog_artist_id": str(other)},
+        {"browse_id": "UClibre", "name": "Libre"},
+    ]
+
+
+async def test_local_sin_canal_se_queda_en_on_your_server_sin_cambios(calls: _Calls) -> None:
+    calls.artist_hits = [_LOCAL_NO_CHANNEL]
+
+    artists = await _search_artists(calls, (ExternalArtistRef("UCotro", "Otro"),))
+
+    assert artists["on_your_server"] == [
+        {
+            "id": str(_LOCAL_NO_CHANNEL.id),
+            "name": "Sin Canal",
+            "disambiguation": "x",
+            "artwork": None,
+        }
+    ]
+    assert artists["not_on_your_server_yet"] == [{"browse_id": "UCotro", "name": "Otro"}]
