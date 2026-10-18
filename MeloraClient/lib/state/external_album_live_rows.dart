@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/external_page_repository.dart';
+import '../domain/track.dart' show Availability;
 import '../domain/track_list.dart';
 import 'external_download_controller.dart';
 import 'server_catalog_controller.dart'
@@ -68,6 +69,11 @@ class ExternalAlbumLiveRows
   /// `track_id`s de las filas del catálogo de la página que traen `video_id`.
   Set<String> _catalogTrackIds = const <String>{};
 
+  /// Filas del catálogo que la página trajo ya en curso: cuentan como vivas
+  /// hasta que el sondeo las sustituye por su estado real, así un primer
+  /// fallo no deja el sondeo parado.
+  Set<String> _liveCatalogVideoIds = const <String>{};
+
   /// Sube al salir de la pantalla o cambiar de sesión: una respuesta en vuelo
   /// de antes ya no es de quien mira.
   int _sessionGeneration = 0;
@@ -81,6 +87,10 @@ class ExternalAlbumLiveRows
   bool _isPaused = false;
   bool _isLookupInFlight = false;
   bool _isLookupQueued = false;
+
+  /// El arranque al abrir la página ocurre una vez: después mandan las
+  /// escuchas y la programación del propio sondeo.
+  bool _hasStartedPolling = false;
 
   @override
   Map<String, TrackListItemResponse> build() {
@@ -117,7 +127,7 @@ class ExternalAlbumLiveRows
       CatalogDownloadRequest? previous,
       CatalogDownloadRequest? next,
     ) {
-      if (next != null && _catalogTrackIds.contains(next.trackId)) {
+      if (next != null && _isCatalogDownload(next.trackId)) {
         _pollsWaiting = 0;
         _rampUpIndex = 0;
         unawaited(_lookup());
@@ -128,17 +138,54 @@ class ExternalAlbumLiveRows
 
   /// Las filas de la página abierta que se sondean: [providerVideoIds] (filas
   /// del proveedor) y [catalogRows] (`video_id` -> `track_id` de las filas ya
-  /// en el catálogo). No pide nada por sí sola.
+  /// en el catálogo). [liveCatalogVideoIds] son las de éstas que llegan ya en
+  /// curso de adquisición: entonces (o si hay una descarga pedida sin
+  /// terminar) se consulta una vez y se arranca el sondeo, porque al reabrir la
+  /// página a mitad de una descarga nada más lo pondría en marcha.
+  ///
+  /// Aquí no hay `onlyWhenIdle` como en la lista de reproducción: allí evita
+  /// pisar escrituras optimistas pendientes, y esta página no escribe filas
+  /// de forma optimista.
   void watch(
     List<String> providerVideoIds, {
     Map<String, String> catalogRows = const <String, String>{},
+    Set<String> liveCatalogVideoIds = const <String>{},
   }) {
     _videoIds = List<String>.unmodifiable(<String>[
       ...providerVideoIds,
       ...catalogRows.keys,
     ]);
     _catalogTrackIds = Set<String>.unmodifiable(catalogRows.values);
+    _liveCatalogVideoIds = liveCatalogVideoIds;
+    if (_hasStartedPolling || _isPaused) {
+      return;
+    }
+    if (liveCatalogVideoIds.isNotEmpty || _hasRequestedDownloadInProgress()) {
+      _hasStartedPolling = true;
+      _pollsWaiting = 0;
+      _rampUpIndex = 0;
+      unawaited(_lookup());
+    }
   }
+
+  /// Una descarga pedida desde este cliente cuya fila aún no está terminada.
+  bool _hasRequestedDownloadInProgress() {
+    final Map<String, Availability> requested = ref
+        .read(externalDownloadControllerProvider)
+        .availabilityByVideoId;
+    return _videoIds.any((String id) {
+      final Availability? availability = requested[id];
+      return availability == Availability.matching ||
+          availability == Availability.queued ||
+          availability == Availability.downloading;
+    });
+  }
+
+  /// Una fila del catálogo de la página, ya fuese del catálogo al cargar o
+  /// hallada después por el sondeo.
+  bool _isCatalogDownload(String trackId) =>
+      _catalogTrackIds.contains(trackId) ||
+      state.values.any((TrackListItemResponse row) => row.track.id == trackId);
 
   void pause() {
     _isPaused = true;
@@ -171,6 +218,8 @@ class ExternalAlbumLiveRows
               !state.containsKey(id),
         );
     return isWaitingForMaterialization ||
+        (_pollsWaiting < maxPollsWaitingForMaterialization &&
+            _liveCatalogVideoIds.any((String id) => !state.containsKey(id))) ||
         hasLiveAcquisitionRows(<TrackListItem>[
           for (final TrackListItemResponse row in state.values)
             trackListItemFromResponse(row),
@@ -188,10 +237,21 @@ class ExternalAlbumLiveRows
     }
     _isLookupInFlight = true;
     final int generation = _sessionGeneration;
-    final ExternalPageResult<Map<String, TrackListItemResponse?>> result =
-        await ref
-            .read(externalPageRepositoryProvider)
-            .lookupTrackRows(baseUrl: baseUrl, videoIds: _videoIds);
+    final ExternalPageResult<Map<String, TrackListItemResponse?>> result;
+    try {
+      result = await ref
+          .read(externalPageRepositoryProvider)
+          .lookupTrackRows(baseUrl: baseUrl, videoIds: _videoIds);
+    } on Object {
+      // Una consulta que lanza no puede dejar el cerrojo puesto: la siguiente
+      // tiene que poder correr, con el mismo retroceso que un fallo normal.
+      if (ref.mounted && generation == _sessionGeneration) {
+        _isLookupInFlight = false;
+        _consecutiveErrors++;
+        _scheduleNext(afterError: true);
+      }
+      return;
+    }
     if (!ref.mounted || generation != _sessionGeneration) {
       return;
     }

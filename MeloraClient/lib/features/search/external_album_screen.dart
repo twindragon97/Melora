@@ -182,6 +182,15 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         if (track is ExternalPageTrackOnServer && track.row.videoId != null)
           track.row.videoId!: track.row.track.id,
     },
+    liveCatalogVideoIds: <String>{
+      for (final ExternalPageTrack track in page.tracks)
+        if (track is ExternalPageTrackOnServer &&
+            track.row.videoId != null &&
+            hasLiveAcquisitionRows(<TrackListItem>[
+              trackListItemFromResponse(track.row),
+            ]))
+          track.row.videoId!,
+    },
   );
 
   // Flutter no garantiza que un `Timer` siga vivo en segundo plano: se pausa

@@ -39,6 +39,9 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   List<ExternalPageResult<Map<String, TrackListItemResponse?>>> lookupResults =
       <ExternalPageResult<Map<String, TrackListItemResponse?>>>[];
 
+  /// Índices (desde 0) de las consultas que lanzan en vez de responder.
+  Set<int> lookupThrowsOnCalls = <int>{};
+
   /// `video_ids` de cada consulta, en orden.
   final List<List<String>> lookupCalls = <List<String>>[];
 
@@ -50,6 +53,9 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   }) async {
     final int index = lookupCalls.length;
     lookupCalls.add(videoIds);
+    if (lookupThrowsOnCalls.contains(index)) {
+      throw StateError('lookup caído');
+    }
     if (lookupResults.isEmpty) {
       return const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
         <String, TrackListItemResponse?>{},

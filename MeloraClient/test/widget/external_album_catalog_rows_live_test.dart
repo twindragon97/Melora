@@ -24,6 +24,8 @@ import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/downloads_controller.dart'
     show downloadTickSchedulerProvider;
+import 'package:melora_client/state/external_album_live_rows.dart'
+    show catalogDownloadRequestedProvider;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider;
@@ -147,7 +149,13 @@ class _Harness {
   final List<void Function()> polls;
 }
 
-Future<_Harness> _pump(WidgetTester tester, {String? videoId}) async {
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  String? videoId,
+  String rowState = 'not_available',
+  ValueNotifier<bool>? isShown,
+  void Function(FakeExternalPageRepository pages)? configure,
+}) async {
   tester.view.physicalSize = const Size(412, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -161,13 +169,13 @@ Future<_Harness> _pump(WidgetTester tester, {String? videoId}) async {
           'artists': <dynamic>['AC/DC'],
           'year': 1992,
         },
-        'tracks': <dynamic>[
-          _catalogRowJson(state: 'not_available', videoId: videoId),
-        ],
+        'tracks': <dynamic>[_catalogRowJson(state: rowState, videoId: videoId)],
         'external': <String, dynamic>{'status': 'ok'},
       }),
     ),
   );
+  configure?.call(pages);
+  final ValueNotifier<bool> shown = isShown ?? ValueNotifier<bool>(true);
   final List<void Function()> polls = <void Function()>[];
   await tester.pumpWidget(
     ProviderScope(
@@ -189,7 +197,14 @@ Future<_Harness> _pump(WidgetTester tester, {String? videoId}) async {
       ],
       child: MaterialApp(
         theme: MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
+        home: Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: shown,
+            builder: (_, bool isOn, _) => isOn
+                ? const ExternalAlbumScreen(browseId: _browseId)
+                : const SizedBox.shrink(),
+          ),
+        ),
       ),
     ),
   );
@@ -234,6 +249,103 @@ void main() {
     expect(find.text(_chip(1, Availability.notAvailable)), findsNothing);
     // Nada vivo: no se programa otro pulso.
     expect(harness.polls.length, 1);
+  });
+
+  testWidgets('abrir la página con una fila descargando consulta y sondea', (
+    tester,
+  ) async {
+    final _Harness harness = await _pump(
+      tester,
+      videoId: _catalogVideoId,
+      rowState: 'downloading',
+      configure: (FakeExternalPageRepository pages) =>
+          pages.lookupResults = [_lookup('downloading'), _lookup('available')],
+    );
+
+    expect(harness.pages.lookupCalls.length, 1);
+    expect(harness.polls.length, 1);
+    harness.polls.single();
+    await tester.pumpAndSettle();
+    expect(harness.pages.lookupCalls.length, 2);
+    expect(find.text(_chip(1, Availability.downloading)), findsNothing);
+  });
+
+  testWidgets('salir y volver a mitad de descarga reanuda el sondeo', (
+    tester,
+  ) async {
+    final ValueNotifier<bool> isShown = ValueNotifier<bool>(true);
+    final _Harness harness = await _pump(
+      tester,
+      videoId: _catalogVideoId,
+      rowState: 'downloading',
+      isShown: isShown,
+      configure: (FakeExternalPageRepository pages) =>
+          pages.lookupResults = [_lookup('downloading')],
+    );
+    expect(harness.pages.lookupCalls.length, 1);
+
+    isShown.value = false;
+    await tester.pump();
+    isShown.value = true;
+    await tester.pump();
+    await tester.pump();
+
+    expect(harness.pages.lookupCalls.length, 2);
+    expect(harness.polls, isNotEmpty);
+  });
+
+  testWidgets('una descarga de una fila que el sondeo trajo al catálogo '
+      'dispara una consulta', (tester) async {
+    final Map<String, dynamic> otherJson = _catalogRowJson(
+      state: 'not_available',
+      videoId: _catalogVideoId,
+    );
+    final Map<String, dynamic> otherTrack = Map<String, dynamic>.of(
+      otherJson['track'] as Map<String, dynamic>,
+    )..['id'] = 'polled-in-track';
+    otherJson['track'] = otherTrack;
+    final _Harness harness = await _pump(
+      tester,
+      videoId: _catalogVideoId,
+      rowState: 'downloading',
+      configure: (FakeExternalPageRepository pages) => pages.lookupResults = [
+        ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+          <String, TrackListItemResponse?>{
+            _catalogVideoId: TrackListItemResponse.fromJson(otherJson),
+          },
+        ),
+      ],
+    );
+    final int callsBefore = harness.pages.lookupCalls.length;
+
+    ProviderScope.containerOf(
+      tester.element(find.byType(ExternalAlbumScreen)),
+    ).read(catalogDownloadRequestedProvider.notifier).report('polled-in-track');
+    await tester.pump();
+
+    expect(harness.pages.lookupCalls.length, callsBefore + 1);
+  });
+
+  testWidgets('una consulta que lanza no deja el cerrojo puesto', (
+    tester,
+  ) async {
+    final _Harness harness = await _pump(
+      tester,
+      videoId: _catalogVideoId,
+      rowState: 'downloading',
+      configure: (FakeExternalPageRepository pages) {
+        pages.lookupThrowsOnCalls = <int>{0};
+        pages.lookupResults = [_lookup('downloading')];
+      },
+    );
+    expect(harness.pages.lookupCalls.length, 1);
+    // El retroceso tras el error programó otro pulso.
+    expect(harness.polls.length, 1);
+
+    harness.polls.single();
+    await tester.pumpAndSettle();
+
+    expect(harness.pages.lookupCalls.length, 2);
   });
 
   testWidgets('una fila del catálogo sin video_id no se sondea', (
