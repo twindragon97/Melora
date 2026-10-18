@@ -80,6 +80,20 @@ void main() {
       );
       expect(adapter.requests.single.method, 'GET');
     });
+    test('manda language como parámetro de consulta', () async {
+      final _FakeAdapter adapter = _FakeAdapter(
+        (_) => _json(200, _artistBody('ok')),
+      );
+      await _repositoryWith(
+        adapter,
+      ).artist(baseUrl: _server, browseId: _artistId, language: 'en');
+
+      expect(
+        adapter.requests.single.uri.toString(),
+        'https://music.melora.io/api/v1/external/artists/$_artistId'
+        '?language=en',
+      );
+    });
 
     test('browse_id fuera de formato falla sin red', () async {
       final _FakeAdapter adapter = _FakeAdapter(

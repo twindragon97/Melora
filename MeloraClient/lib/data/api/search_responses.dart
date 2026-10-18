@@ -364,6 +364,9 @@ Map<String, dynamic> _requireMap(
 
 String? _optionalText(Object? value) => value is String ? value : null;
 
+String? _nonBlankText(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value.trim() : null;
+
 /// `duration_ms` puede llegar como `200000.0` desde un serializador que
 /// escribe floats; un número sin parte decimal se acepta.
 int? _optionalWholeNumber(Object? value) {
@@ -416,6 +419,7 @@ class ExternalArtistHeader {
     required this.browseId,
     required this.name,
     required this.monthlyListeners,
+    this.description,
   });
 
   factory ExternalArtistHeader.fromJson(Map<String, dynamic> json) {
@@ -423,6 +427,7 @@ class ExternalArtistHeader {
       browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistHeader'),
       name: _requireString(json, 'name', 'ExternalArtistHeader'),
       monthlyListeners: _optionalText(json['monthly_listeners']),
+      description: _nonBlankText(json['description']),
     );
   }
 
@@ -431,6 +436,10 @@ class ExternalArtistHeader {
 
   /// Texto tal cual lo manda el proveedor (D-52) o `null`.
   final String? monthlyListeners;
+
+  /// Texto plano de «About» (párrafos separados por una línea en blanco), o
+  /// `null`.
+  final String? description;
 }
 
 /// Bloque aditivo `on_your_server` de la página externa de un artista.

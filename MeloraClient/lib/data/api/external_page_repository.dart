@@ -115,6 +115,7 @@ abstract class ExternalPageRepository {
   Future<ExternalPageResult<ExternalArtistPage>> artist({
     required String baseUrl,
     required String browseId,
+    String? language,
   });
 
   Future<ExternalPageResult<ExternalAlbumPage>> album({
@@ -146,6 +147,7 @@ class DioExternalPageRepository implements ExternalPageRepository {
   Future<ExternalPageResult<ExternalArtistPage>> artist({
     required String baseUrl,
     required String browseId,
+    String? language,
   }) {
     if (!isValidExternalArtistBrowseId(browseId)) {
       return Future.value(
@@ -157,6 +159,7 @@ class DioExternalPageRepository implements ExternalPageRepository {
     return _get(
       '${_trim(baseUrl)}/api/v1/external/artists/$browseId',
       ExternalArtistPage.fromJson,
+      queryParameters: <String, dynamic>{'language': ?language},
     );
   }
 
@@ -252,10 +255,14 @@ class DioExternalPageRepository implements ExternalPageRepository {
 
   Future<ExternalPageResult<Page>> _get<Page>(
     String url,
-    Page Function(Map<String, dynamic>) parse,
-  ) async {
+    Page Function(Map<String, dynamic>) parse, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>(url);
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        url,
+        queryParameters: queryParameters,
+      );
       final Object? body = response.data;
       if (body is! Map<String, dynamic>) {
         return ExternalPageFailure<Page>(ExternalPageError.invalidResponse);

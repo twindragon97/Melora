@@ -30,6 +30,7 @@ import '../catalog/catalog_detail_state.dart';
 import '../detail/artist_sections.dart';
 import '../detail/detail_scaffold.dart';
 import 'external_album_screen.dart' show ExternalPageStateView;
+import 'external_artist_about.dart';
 import 'external_artist_on_server_section.dart';
 import 'external_track_item.dart';
 
@@ -193,6 +194,8 @@ class _Loaded extends ConsumerWidget {
           ),
       ],
       leadingSections: <Widget>[
+        if (header.description case final String description)
+          ExternalArtistAbout(description: description),
         if (page.onYourServer case final ExternalArtistOnServer onServer
             when !onServer.isEmpty)
           ExternalArtistOnServerSection(

@@ -350,6 +350,11 @@ abstract final class AppStrings {
   static const String searchNoResults = 'No results found';
   static const String searchError = 'Search failed. Try again';
   static const String searchOnYourServer = 'On your server';
+
+  /// Bloque de descripción de la página externa de artista (M10 v2 C6).
+  static const String artistAbout = 'About';
+  static const String artistAboutMore = 'More';
+  static const String artistAboutLess = 'Less';
   static const String searchNotOnYourServerYet = 'Not on your server yet';
   static const String searchNotOnServerSub =
       'Melora found these elsewhere. Download one and it lands on your server '

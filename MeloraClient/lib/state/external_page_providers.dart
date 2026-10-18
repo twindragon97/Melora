@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/external_page_repository.dart';
 import '../data/api/search_responses.dart';
+import 'app_language.dart';
 import 'external_download_controller.dart'
     show externalDownloadCompletionsProvider;
 import 'session_controller.dart';
@@ -93,14 +94,18 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
 
 final externalArtistPageProvider = FutureProvider.autoDispose
     .family<ExternalPageResult<ExternalArtistPage>, String>(
-      (Ref ref, String browseId) => _loadPage<ExternalArtistPage>(
-        ref,
-        'artist:$browseId',
-        (String baseUrl) => ref
-            .read(externalPageRepositoryProvider)
-            .artist(baseUrl: baseUrl, browseId: browseId),
-        (ExternalArtistPage page) => page.externalStatus == ExternalStatus.ok,
-      ),
+      (Ref ref, String browseId) {
+        // Observado: si cambia el idioma de la app, la página se pide otra vez.
+        final String language = ref.watch(appLanguageProvider);
+        return _loadPage<ExternalArtistPage>(
+          ref,
+          'artist:$browseId:$language',
+          (String baseUrl) => ref
+              .read(externalPageRepositoryProvider)
+              .artist(baseUrl: baseUrl, browseId: browseId, language: language),
+          (ExternalArtistPage page) => page.externalStatus == ExternalStatus.ok,
+        );
+      },
     );
 
 final externalGenrePageProvider = FutureProvider.autoDispose

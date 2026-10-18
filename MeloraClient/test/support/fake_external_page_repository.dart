@@ -29,6 +29,9 @@ class FakeExternalPageRepository implements ExternalPageRepository {
 
   /// `browse_id` de cada llamada, en orden.
   final List<String> artistCalls = <String>[];
+
+  /// `language` de cada llamada a `artist`, en orden.
+  final List<String?> artistLanguages = <String?>[];
   final List<String> albumCalls = <String>[];
 
   /// Respuestas de `lookupTrackRows`, en orden; la última se repite. Sin
@@ -61,8 +64,10 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   Future<ExternalPageResult<ExternalArtistPage>> artist({
     required String baseUrl,
     required String browseId,
+    String? language,
   }) async {
     artistCalls.add(browseId);
+    artistLanguages.add(language);
     return artistResult!;
   }
 
