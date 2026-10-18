@@ -1,5 +1,7 @@
 # M7 — Búsqueda
 
+> **Desde M10 v2 (2026-10-18), el bloque `artists` de la búsqueda, las filas `video_id` y la página externa de artista (`description`, `on_your_server`, `?language=`) están en `docs/specifications/m10-v2-as-built.md` §1-§2; donde difieran, manda ese.**
+
 > Estado: **plan cerrado para implementación**, escrito el 2026-10-14 y puesto
 > al día el mismo día con las decisiones del owner y ADR-0020. **Abre
 > implementación**, con dos excepciones: las piezas de **búsquedas recientes**

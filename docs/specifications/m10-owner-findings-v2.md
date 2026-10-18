@@ -1,9 +1,23 @@
 # M10 — Hallazgos del owner en la prueba v2 (2026-10-18)
 
-Recogidos al final del día para seguir mañana. **Nada de esto está empezado.**
-El flujo es el de siempre: investigar (Spotify primero), preguntar lo que sea de
-producto, implementar por piezas, revisar y auditar el diff nuevo antes del
-APROBADO.
+> **Estado (2026-10-18): los tres hallazgos están HECHOS**, con revisión y
+> auditoría del diff. Diseño: `docs/specifications/m10-v2-design.md`; lo
+> construido: `docs/specifications/m10-v2-as-built.md`; decisiones D-209 a
+> D-215. «Download all» **no** se hizo: queda aplazado a D-210
+> (`docs/roadmap.md`, «Pendiente decidido: Download all»).
+>
+> | hallazgo | estado | commits |
+> |---|---|---|
+> | 1. Álbum de YouTube Music con controles de playlist | **HECHO** (en todo álbum, guardado o no: D-214) | `d2b209b` (S1), `494c6af` (C1), `f6bf4a5` (C2), `8360960` (S1b), `b66baaf` (C2b), `de4676f` (C7), `89256e7` (S7a), `3ad5dcf` (S7b), `5a6629b` (I1), `57a7c2f` (I3), `875e27c`, `d75d641`, `04d180d`, `49e1d76` (arreglos de revisión y auditoría) |
+> | 2. Una página por artista, sin duplicados en Search | **HECHO** (página de reserva para artistas sin canal: D-212) | `1855b35` (S2), `7da0994` (S3), `fd8b452` (S4), `cf2afaa` (C3), `b98d0ee` (C4), `ac42558` (S4b), `6393f62` (C5), `e7f850f` (C5b), `22f92ab` (I2), `5e05acf` (arreglo de revisión) |
+> | 3. Descripción del artista | **HECHO** (sólo en inglés hasta que la app tenga otro idioma) | `c5aeb35` (S5), `9b4bd4a` (S6), `be382c0` (C6), `e9a8034` (arreglo de revisión) |
+>
+> El texto de abajo es el hallazgo tal como se recogió; se conserva como
+> registro.
+
+Recogidos al final del día para seguir mañana. El flujo es el de siempre:
+investigar (Spotify primero), preguntar lo que sea de producto, implementar por
+piezas, revisar y auditar el diff nuevo antes del APROBADO.
 
 ## 1. Álbum de YouTube Music guardado: faltan los controles de lista
 
@@ -87,7 +101,7 @@ Notas para empezar:
   región/idioma de la petición).
 - Mirar cómo lo hace Spotify («About» del artista) antes de fijar el diseño.
 
-## Estado al cerrar el día
+## Estado al recoger los hallazgos (antes de empezar la v2)
 
 - Servidor y apps desplegados con todo lo de la v2 (último commit de código del
   servidor `858a936`, cliente `44b0aa4`); Windows y Android recompilados y

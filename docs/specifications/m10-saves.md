@@ -1,5 +1,7 @@
 # M10 — Likes, álbumes guardados y follows
 
+> **Cambios de M10 v2 (álbum externo como playlist, contexto `external_album`): `docs/specifications/m10-v2-as-built.md` §5-§6.**
+
 > Estado: **plan escrito para revisión del orquestador**, 2026-10-17. Sin código.
 > Actualizado con las respuestas del owner **D-196**, **D-197** y **D-198**
 > (§6.1) y con la conclusión de Q4 (§2.2.3).

@@ -1,6 +1,7 @@
 # ADR-0025 — Identidad de artista por id de proveedor y MusicBrainz
 
 - Estado: **aceptado** (2026-10-17, M10), por D-204, D-205, D-206 y D-208.
+  Ampliado en M10 v2 (2026-10-18, D-211, D-212): §7.
 - Especificación: `docs/specifications/m10-external-library.md` §7.3b.
 - Investigación: `docs/discovery/artist-identity-research.md` (§1.3b medido,
   §2 MusicBrainz, §5 capas).
@@ -103,6 +104,8 @@ Un artista externo seguido (`browse_id`) es el artista del catálogo A si
 A`. Seguir es **por identidad**: el estado es la unión de las dos relaciones,
 dejar de seguir borra las dos, y el resumen no cuenta dos veces. Sin
 resolución (MusicBrainz caído, apagado o sin datos) se ven las dos tarjetas.
+Desde M10 v2 lo mismo vale para Search y para la página que se abre (§7): sin
+resolución, el artista del catálogo y el externo salen por separado.
 
 ### 6. Resolución por nombre (sólo trabajos, cuando exista la importación de Spotify)
 
@@ -113,6 +116,33 @@ el título que trae la importación (propuesta propia, datos CC0), `type`,
 la fuente **sólo en memoria** (CC BY-NC-SA: no se guardan ni se sirven). Se
 acepta sólo si sobrevive **un** candidato con al menos una prueba que no sea el
 nombre; si ese MBID ya es de un artista, se reutiliza; si no, artista nuevo.
+
+### 7. La identidad decide qué página abre y deduplica Search (M10 v2, 2026-10-18)
+
+Por D-211 y D-212 la identidad deja de ser sólo de Library → Artists:
+
+- **Dirección inversa por lotes:** `browse_ids_of_artists(conn, artist_ids) ->
+  {artist_id: browse_id}` (`catalog/artist_identity.py`), una consulta para
+  todo el lote. Misma preferencia que `resolve_catalog_artists`:
+  1. Referencia `youtube_music` propia del artista; entre varias, la de
+     `first_seen_at` más antigua y, a igualdad, el `external_id` menor.
+  2. Sólo si no tiene ninguna: un canal resuelto por MusicBrainz (MBID del
+     artista → `musicbrainz_lookup` resuelto), **excluidos** los canales que
+     tienen referencia `youtube_music` propia (son de su dueño aunque el MBID
+     coincida). Entre varios, `checked_at` más antiguo con los nulos al final
+     y, a igualdad, el `channel_id` menor.
+  La elección es estable aunque lleguen canales nuevos de nivel inferior.
+  `channels_of_artist` (todos los canales, para seguir) no cambia.
+- **Qué página abre un artista del catálogo:** `GET /api/v1/artists/{id}`
+  devuelve `youtube_music_browse_id` con esa función; el cliente redirige a la
+  página viva de YouTube Music o, sin canal, pinta la página de reserva.
+  Nunca se busca el canal por nombre (D-206).
+- **Search:** un externo que resuelve a un artista del catálogo lleva
+  `catalog_artist_id` y ese artista no se repite; un artista del catálogo con
+  canal sale como externo. Contrato aditivo
+  (`docs/specifications/m10-v2-as-built.md` §1).
+- **«On your server»** de la página externa usa `resolve_catalog_artists` sobre
+  el `browse_id` de la página.
 
 **Alternativas descartadas:**
 
@@ -141,6 +171,8 @@ nombre; si ese MBID ya es de un artista, se reutiliza; si no, artista nuevo.
   - Dos artistas del catálogo con el mismo MBID conviven hasta el merge de M24.
   - Uso no comercial del servicio web de MusicBrainz: correcto para un servidor
     personal autoalojado; un uso comercial obliga a revisarlo.
+  - Desde §7, un artista sin identidad (Queen hoy) abre la página de reserva y
+    no la viva, y en Search puede salir dos veces si YouTube Music lo devuelve.
 
 ## Revisar si
 

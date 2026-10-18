@@ -1,5 +1,7 @@
 # M10 v2 — Diseño de los tres hallazgos del owner
 
+> **Lo construido (M10 v2, 2026-10-18): `docs/specifications/m10-v2-as-built.md`; donde difieran, manda ese.**
+
 Fecha: **2026-10-18**. Entradas: `docs/specifications/m10-owner-findings-v2.md`,
 `docs/discovery/m10-v2-findings-research.md`, decisiones **D-209 a D-213**
 (`docs/discovery/open-questions.md`). Sin código: esto es el plan que ejecutan

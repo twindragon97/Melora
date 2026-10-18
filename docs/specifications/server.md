@@ -63,3 +63,15 @@ Acquisition should eventually be asynchronous and idempotent:
 `requested -> resolving -> queued -> downloading -> validating -> available | failed`
 
 Concurrent requests for the same target should converge on one active acquisition job where safe.
+
+## Contratos de API construidos
+
+Este documento son los requisitos iniciales; los contratos reales viven en las
+especificaciones de cada milestone y en ADR-0011. Último cambio de contrato:
+M10 v2 (2026-10-18) — `POST /api/v1/catalog/track-rows/lookup`, `video_id` en
+las filas del catálogo de las páginas externas, `youtube_music_browse_id` y
+`on_your_server` en `GET /api/v1/artists/{id}`, `artist.description`,
+`on_your_server` y `?language=` en `GET /api/v1/external/artists/{browse_id}`,
+`catalog_artist_id` en los artistas de búsqueda, contexto de escucha
+`external_album` y el ajuste `MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE`.
+Detalle: `docs/specifications/m10-v2-as-built.md`.

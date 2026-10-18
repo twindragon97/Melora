@@ -229,7 +229,7 @@ como están.
 | Método y ruta | Devuelve |
 |---|---|
 | `GET /api/v1/artists` | `items[]` de artistas · `next_cursor` |
-| `GET /api/v1/artists/{artist_id}` | artista + `albums[]` |
+| `GET /api/v1/artists/{artist_id}` | artista + `albums[]` (desde M10 v2 también `youtube_music_browse_id` y `on_your_server`: `m10-v2-as-built.md` §4) |
 | `GET /api/v1/albums/{album_id}` | álbum + `items[]` de `TrackListItem` + `track_list` + `download_summary` |
 
 - **Paginación por cursor opaco** (ADR-0011 §3), orden `name_normalized asc`

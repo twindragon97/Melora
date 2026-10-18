@@ -103,7 +103,8 @@ la pide para creaciones con efectos no repetibles, que esto no es).
     que se siga cumpliendo su invariante («se puede actuar sobre lo que puede
     salir como fila para el usuario»), ahora que Liked es una de esas filas. La
     ingesta de `listen` sigue sin usarlo (H1 de M8).
-  - seguir artista: `artist_visible_sql`, el predicado de su página (D-193).
+  - seguir artista: `artist_visible_sql`, el predicado de su página (D-193)
+    (desde M10 v2, sólo desde la página de reserva: §10).
   - guardar álbum: la misma comprobación que su página, **existencia**. Se
     midió que `melora_app` sólo tiene `SELECT` sobre `album` (`0006`; `0022`
     concede `INSERT` sólo sobre `artist, track, track_artist`) y que el único
@@ -259,6 +260,14 @@ Reemplaza el atrezo de `library_controller.dart` (T1/T9/T10 del discovery).
   del catálogo.
 - Migraciones `0029_external_library` y `0030_artist_identity`. Detalle:
   `m10-external-library.md`.
+
+### 10. Seguir desde el catálogo, sólo en la página de reserva (M10 v2, 2026-10-18; D-211, D-212)
+
+La página de artista es la de YouTube Music y allí se sigue con
+`followed_external_artist`. `followed_artist` (D-193, comprobación con
+`artist_visible_sql` de §2) sólo se alcanza desde la página de reserva de un
+artista sin canal conocido. La semántica de unión de §9 no cambia: cuando ese
+artista gana canal, las dos relaciones son una sola identidad. Ver ADR-0025 §7.
 
 ## Consecuencias
 

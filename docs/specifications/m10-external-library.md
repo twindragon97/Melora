@@ -329,6 +329,8 @@ respuesta. No se filtran.
 
 ## 7.5 Cliente
 
+> Desde M10 v2 las tarjetas de Library → Artists abren la página viva a través del resolutor de la ruta de artista del catálogo: `m10-v2-as-built.md` §7.
+
 - **Repositorio/controlador:** métodos de §7.3/§7.4; errores
   `providerUnavailable`, `providerRateLimited`, `importCapReached`,
   `notImportable`; mapa optimista propio por `browse_id`; importar **no** es
