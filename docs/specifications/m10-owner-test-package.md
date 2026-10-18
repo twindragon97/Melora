@@ -7,6 +7,8 @@
 > **descripción del artista** (D-213). El árbol que pruebas está revisado y
 > auditado entero, incluidos los arreglos posteriores a cada revisión
 > (`docs/specifications/m10-v2-design.md`; restos en `docs/improvements.md` §26).
+> La actualización de la documentación de contratos y ADR está en marcha y
+> queda cerrada **antes** de tu APROBADO.
 
 ## 1. Lo que M10 añade, en una frase
 
@@ -134,8 +136,9 @@ En **Windows** y **Android**.
 | 34 | Escucha algo desde ese álbum la mitad o 4 minutos y ve a Home | el álbum sale en **Recently played** y abre su página de YouTube Music |
 | 35 | Busca **«avantasia»** | **un solo** Avantasia; abre su página de YouTube Music |
 | 36 | En la página de **Avantasia** | arriba el bloque **About** con su descripción en tres líneas y **More**; More la despliega y **Less** la recoge; debajo **«On your server»** con tus canciones y álbumes suyos |
-| 37 | Desde una canción tuya de Avantasia, «Go to artist» (o la tarjeta en Artists) | abre la página de **YouTube Music**, y Atrás vuelve a donde estabas, sin cambiar de pestaña |
-| 38 | Busca **«queen»** y abre el de tu servidor | abre la **página de reserva**: nombre, tus canciones y álbumes suyos, Follow, sin «Similar artists» |
+| 37 | Desde **Search**, abre Avantasia; prueba también «Go to artist» desde una canción suya y su tarjeta en Artists | abre la página de **YouTube Music**. Desde Search, Atrás vuelve a Search sin cambiar de pestaña (comprobado con el router real); desde Liked o Library no lo he medido: si Atrás falla ahí, repórtalo |
+| 38 | Busca **«queen»** | sale **dos veces** (todavía no está identificado, desviación 27). Abre el de «On your server»: **página de reserva** con su nombre, tu canción (Bohemian Rhapsody), Follow y sin «Similar artists» |
+| 38b | En esa página, descarga **Bohemian Rhapsody**; cuando suene, vuelve a buscar «queen» | ahora sale **una sola vez** y abre su página de YouTube Music: la descarga identificó al artista |
 | 39 | Un artista con descripción corta | sin More |
 | 40 | Las pruebas 16-27 siguen valiendo | (lo de la versión 2 no se ha roto) |
 
@@ -190,6 +193,9 @@ Versión 3:
     descarga lo demás (como las playlists, D-09).
 26. La descripción sale en **inglés** porque la app sólo está en inglés; seguirá
     al idioma de Settings → Appearance cuando haya más.
+27. Un artista **aún no identificado** (hoy Queen) sale **dos veces** en Search,
+    uno en «On your server» y otro de YouTube Music, hasta que descargues algo
+    suyo con audio oficial; nunca se unen por el nombre (D-206).
 
 ## 6. Límites conocidos, no los reportes
 
@@ -214,6 +220,6 @@ servidor (las páginas de álbum de YouTube Music fallarían).
 
 ## 8. Lo que cierra M10
 
-Que las cuarenta pruebas te salgan bien en las dos plataformas, tu decisión
+Que las cuarenta y una pruebas te salgan bien en las dos plataformas, tu decisión
 sobre las desviaciones de §5 y tu **APROBADO**. Lo que arregle después de tu
 prueba vuelve a revisión y auditoría antes del APROBADO.
