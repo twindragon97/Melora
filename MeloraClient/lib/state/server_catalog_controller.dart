@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_repository.dart';
 import '../data/api/catalog_responses.dart';
+import '../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../data/api/catalog_result.dart';
 import '../data/api/downloads_responses.dart';
 import '../domain/album.dart';
@@ -203,6 +204,7 @@ class ServerCatalogState {
     this.artistDetailCanFollow = false,
     this.artistDetailIsFollowed = false,
     this.artistDetailBrowseId,
+    this.artistDetailOnServer,
     required this.artistDetailError,
     required this.albumDetailStatus,
     this.albumDetailAlbum,
@@ -219,6 +221,7 @@ class ServerCatalogState {
       artistDetailCanFollow = false,
       artistDetailIsFollowed = false,
       artistDetailBrowseId = null,
+      artistDetailOnServer = null,
       artistDetailError = null,
       albumDetailStatus = CatalogDetailStatus.idle,
       albumDetailAlbum = null,
@@ -238,6 +241,9 @@ class ServerCatalogState {
 
   /// Canal de YouTube Music del artista cargado (M10 v2 B.1), o `null`.
   final String? artistDetailBrowseId;
+
+  /// Lo que el servidor tiene del artista (pistas para la página de reserva).
+  final ExternalArtistOnServer? artistDetailOnServer;
   final CatalogErrorCode? artistDetailError;
 
   final CatalogDetailStatus albumDetailStatus;
@@ -258,6 +264,8 @@ class ServerCatalogState {
     bool? artistDetailIsFollowed,
     String? artistDetailBrowseId,
     bool clearArtistDetailBrowseId = false,
+    ExternalArtistOnServer? artistDetailOnServer,
+    bool clearArtistDetailOnServer = false,
     CatalogErrorCode? artistDetailError,
     bool clearArtistDetailError = false,
     CatalogDetailStatus? albumDetailStatus,
@@ -279,6 +287,9 @@ class ServerCatalogState {
       artistDetailBrowseId: clearArtistDetailBrowseId
           ? null
           : (artistDetailBrowseId ?? this.artistDetailBrowseId),
+      artistDetailOnServer: clearArtistDetailOnServer
+          ? null
+          : (artistDetailOnServer ?? this.artistDetailOnServer),
       artistDetailError: clearArtistDetailError
           ? null
           : (artistDetailError ?? this.artistDetailError),
@@ -305,6 +316,7 @@ class ServerCatalogState {
         other.artistDetailCanFollow == artistDetailCanFollow &&
         other.artistDetailIsFollowed == artistDetailIsFollowed &&
         other.artistDetailBrowseId == artistDetailBrowseId &&
+        other.artistDetailOnServer == artistDetailOnServer &&
         other.artistDetailError == artistDetailError &&
         other.albumDetailStatus == albumDetailStatus &&
         other.albumDetailAlbum == albumDetailAlbum &&
@@ -322,6 +334,7 @@ class ServerCatalogState {
     artistDetailCanFollow,
     artistDetailIsFollowed,
     artistDetailBrowseId,
+    artistDetailOnServer,
     artistDetailError,
     albumDetailStatus,
     albumDetailAlbum,
@@ -632,6 +645,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           artistDetailIsFollowed: response.isFollowed,
           artistDetailBrowseId: browseId,
           clearArtistDetailBrowseId: browseId == null,
+          artistDetailOnServer: response.onYourServer,
+          clearArtistDetailOnServer: response.onYourServer == null,
           artistDetailAlbums: response.albums
               .map(
                 (AlbumSummaryResponse album) => albumFromSummary(

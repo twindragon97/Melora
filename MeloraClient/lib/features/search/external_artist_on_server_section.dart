@@ -32,8 +32,13 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
     required this.onYourServer,
     required this.artistId,
     required this.artistName,
+    this.showAlbums = true,
     super.key,
   });
+
+  /// La página de reserva del catálogo ya pinta la discografía completa del
+  /// artista: ahí sólo se enseñan las pistas, para no repetir álbumes.
+  final bool showAlbums;
 
   final ExternalArtistOnServer onYourServer;
   final String artistId;
@@ -41,7 +46,8 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (onYourServer.isEmpty) {
+    if (onYourServer.tracks.isEmpty &&
+        (!showAlbums || onYourServer.albums.isEmpty)) {
       return const SizedBox.shrink();
     }
     final bool isDesktop =
@@ -51,8 +57,9 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
       for (final row in onYourServer.tracks) trackListItemFromResponse(row),
     ];
     final List<Album> albums = <Album>[
-      for (final row in onYourServer.albums)
-        albumFromSummary(row, artistId: artistId, artistName: artistName),
+      if (showAlbums)
+        for (final row in onYourServer.albums)
+          albumFromSummary(row, artistId: artistId, artistName: artistName),
     ];
 
     if (isDesktop) {

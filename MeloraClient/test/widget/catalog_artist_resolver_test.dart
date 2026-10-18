@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
@@ -31,6 +32,7 @@ import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 import '../support/playlist_download_fakes.dart';
+import '../support/search_screen_fixtures.dart';
 
 class _AuthenticatedSession extends SessionController {
   @override
@@ -116,28 +118,31 @@ Future<GoRouter> _pump(
   return router;
 }
 
-GetArtistHandler _artist({String? browseId}) =>
-    ({required String baseUrl, required String artistId}) async {
-      return ArtistDetailSuccess(
-        ArtistDetailResponse(
-          id: 'artist-A',
-          name: 'Test Artist',
-          albums: const <AlbumSummaryResponse>[
-            AlbumSummaryResponse(
-              id: 'album-1',
-              title: 'Server Album',
-              releaseDate: null,
-              releaseType: 'album',
-              edition: 'standard',
-              totalTracks: 3,
-              artwork: null,
-            ),
-          ],
-          canFollowArtist: true,
-          youtubeMusicBrowseId: browseId,
+GetArtistHandler _artist({
+  String? browseId,
+  ExternalArtistOnServer? onYourServer,
+}) => ({required String baseUrl, required String artistId}) async {
+  return ArtistDetailSuccess(
+    ArtistDetailResponse(
+      id: 'artist-A',
+      name: 'Test Artist',
+      albums: const <AlbumSummaryResponse>[
+        AlbumSummaryResponse(
+          id: 'album-1',
+          title: 'Server Album',
+          releaseDate: null,
+          releaseType: 'album',
+          edition: 'standard',
+          totalTracks: 3,
+          artwork: null,
         ),
-      );
-    };
+      ],
+      canFollowArtist: true,
+      youtubeMusicBrowseId: browseId,
+      onYourServer: onYourServer,
+    ),
+  );
+};
 
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
@@ -178,6 +183,33 @@ void main() {
         expect(find.textContaining(_livePage), findsNothing);
       });
 
+      testWidgets('la reserva pinta las pistas del servidor y no repite los '
+          'álbumes', (WidgetTester tester) async {
+        await _pump(
+          tester,
+          shell: shell,
+          handler: _artist(onYourServer: _serverBlock(withTrack: true)),
+        );
+
+        expect(find.text(AppStrings.searchOnYourServer), findsOneWidget);
+        expect(find.text('Thunderstruck'), findsOneWidget);
+        // El álbum sale de la discografía del catálogo, no de este bloque.
+        expect(find.text('Server Album'), findsOneWidget);
+      });
+
+      testWidgets('la reserva sin pistas del servidor no pinta la sección', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell: shell,
+          handler: _artist(onYourServer: _serverBlock(withTrack: false)),
+        );
+
+        expect(find.text(AppStrings.searchOnYourServer), findsNothing);
+        expect(find.text('Server Album'), findsOneWidget);
+      });
+
       testWidgets('el error de carga sigue mostrando el fallo', (
         WidgetTester tester,
       ) async {
@@ -194,3 +226,21 @@ void main() {
     });
   }
 }
+
+/// Bloque `on_your_server` que repite el álbum que el catálogo ya lista.
+ExternalArtistOnServer _serverBlock({required bool withTrack}) =>
+    ExternalArtistOnServer.tryParse(<String, dynamic>{
+      'tracks': <dynamic>[if (withTrack) localTrackRowFixture()],
+      'albums': <dynamic>[
+        <String, dynamic>{
+          'id': 'album-1',
+          'title': 'Server Album',
+          'release_date': null,
+          'release_type': 'album',
+          'edition': 'standard',
+          'total_tracks': 3,
+          'artwork': null,
+        },
+      ],
+      'total_tracks': withTrack ? 1 : 0,
+    })!;

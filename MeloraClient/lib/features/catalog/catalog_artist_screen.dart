@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
+import '../../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
 import '../../domain/artwork.dart';
@@ -28,6 +29,7 @@ import '../../ui/strings/app_strings.dart';
 import '../detail/artist_sections.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
+import '../search/external_artist_on_server_section.dart';
 import 'catalog_detail_state.dart';
 
 class CatalogArtistScreen extends ConsumerStatefulWidget {
@@ -104,6 +106,7 @@ class _CatalogArtistScreenState extends ConsumerState<CatalogArtistScreen> {
       CatalogDetailStatus.loaded => _Loaded(
         artist: state.artistDetailArtist!,
         albums: state.artistDetailAlbums ?? const <Album>[],
+        onYourServer: state.artistDetailOnServer,
         canFollow: state.artistDetailCanFollow,
         rowSaysFollowed: state.artistDetailIsFollowed,
       ),
@@ -115,12 +118,17 @@ class _Loaded extends ConsumerWidget {
   const _Loaded({
     required this.artist,
     required this.albums,
+    required this.onYourServer,
     required this.canFollow,
     required this.rowSaysFollowed,
   });
 
   final Artist artist;
   final List<Album> albums;
+
+  /// Pistas del artista en el servidor; los álbumes salen de [albums] (la
+  /// lista completa del catálogo), no de aquí.
+  final ExternalArtistOnServer? onYourServer;
 
   /// El servidor anunció `follow_artist` (M10 §2.2.5): sin él no hay botón.
   final bool canFollow;
@@ -189,6 +197,15 @@ class _Loaded extends ConsumerWidget {
                     : saves.followArtist(artist.id),
               );
             },
+          ),
+      ],
+      leadingSections: <Widget>[
+        if (onYourServer case final ExternalArtistOnServer onServer)
+          ExternalArtistOnServerSection(
+            onYourServer: onServer,
+            artistId: artist.id,
+            artistName: artist.name,
+            showAlbums: false,
           ),
       ],
       extraSections: <Widget>[

@@ -24,6 +24,7 @@ library;
 
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import 'search_responses.dart' show ExternalArtistOnServer;
 
 /// `track.availability` del recurso compartido (ADR-0011 §8, ADR-0001 §7):
 /// **no** es el mismo vocabulario que `track_list_item.availability`
@@ -148,6 +149,7 @@ class ArtistDetailResponse {
     this.canFollowArtist = false,
     this.isFollowed = false,
     this.youtubeMusicBrowseId,
+    this.onYourServer,
   });
 
   factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -177,6 +179,7 @@ class ArtistDetailResponse {
           rawActions is List<dynamic> && rawActions.contains('follow_artist'),
       isFollowed: rawIsFollowed is bool && rawIsFollowed,
       youtubeMusicBrowseId: _nonEmptyString(json['youtube_music_browse_id']),
+      onYourServer: ExternalArtistOnServer.tryParse(json['on_your_server']),
     );
   }
 
@@ -188,6 +191,10 @@ class ArtistDetailResponse {
   /// Canal de YouTube Music del artista (M10 v2 B.1), o `null` si aún no se
   /// conoce: sin él no hay página viva a la que ir (D-212).
   final String? youtubeMusicBrowseId;
+
+  /// Pistas y álbumes del artista en el servidor (aditivo, tolerante); la
+  /// página de reserva (D-212) pinta las pistas.
+  final ExternalArtistOnServer? onYourServer;
 
   /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
   final bool canFollowArtist;
