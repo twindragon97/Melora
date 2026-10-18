@@ -244,6 +244,32 @@ async def resolve_catalog_artists(
     return {row.browse_id: row.artist_id for row in result}
 
 
+_BROWSE_REFS_OF_ARTISTS_SQL = text(
+    "SELECT artist_id, external_id, first_seen_at FROM artist_provider_ref "
+    "WHERE provider = 'youtube_music' AND artist_id = ANY(:artist_ids)"
+)
+
+
+async def browse_ids_of_artists(
+    connection: AsyncConnection, artist_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """`{artist_id: browse_id}` con el canal de YouTube Music de cada artista; sin canal, no aparece.
+
+    Una consulta para todo el lote. Con varios canales gana el visto antes
+    (`first_seen_at`) y, a igualdad, el `external_id` menor (M10 v2 §8.5): la
+    elección es estable aunque lleguen canales nuevos.
+    """
+    if not artist_ids:
+        return {}
+    result = await connection.execute(_BROWSE_REFS_OF_ARTISTS_SQL, {"artist_ids": list(artist_ids)})
+    best: dict[uuid.UUID, tuple[object, str]] = {}
+    for row in result:
+        candidate = (row.first_seen_at, row.external_id)
+        if row.artist_id not in best or candidate < best[row.artist_id]:
+            best[row.artist_id] = candidate
+    return {artist_id: browse_id for artist_id, (_, browse_id) in best.items()}
+
+
 async def channels_of_artist(connection: AsyncConnection, artist_id: uuid.UUID) -> list[str]:
     """Canales de YTM que son este artista (la dirección inversa de `resolve_catalog_artists`)."""
     result = await connection.execute(_CHANNELS_OF_ARTIST_SQL, {"artist_id": artist_id})

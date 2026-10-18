@@ -41,6 +41,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
+from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.catalog.queries import (
     AlbumDetail,
     AlbumSummary,
@@ -191,11 +192,14 @@ def _artist_detail_body(
     *,
     permissions: frozenset[Permission],
     followed_at: datetime | None,
+    youtube_music_browse_id: str | None,
 ) -> dict[str, object]:
     return {
         "id": str(detail.id),
         "name": detail.name,
         "disambiguation": detail.disambiguation,
+        # M10 v2 S2: el canal de YouTube Music del artista, o `null` si no tiene.
+        "youtube_music_browse_id": youtube_music_browse_id,
         "albums": [album_summary_body(album) for album in detail.albums],
         # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
         # decide `user_state.is_followed`.
@@ -478,6 +482,7 @@ def build_catalog_router(
                 followed_at = await followed_at_of_identity(
                     connection, session.user_id, artist_id
                 )
+                browse_ids = await browse_ids_of_artists(connection, [artist_id])
         except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.artist.get: base de datos no disponible al leer "
@@ -489,7 +494,10 @@ def build_catalog_router(
         return JSONResponse(
             status_code=200,
             content=_artist_detail_body(
-                detail, permissions=effective.permissions, followed_at=followed_at
+                detail,
+                permissions=effective.permissions,
+                followed_at=followed_at,
+                youtube_music_browse_id=browse_ids.get(artist_id),
             ),
         )
 
