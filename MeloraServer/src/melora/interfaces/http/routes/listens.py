@@ -52,6 +52,7 @@ MAX_ITEMS = 50
 # Los enteros de la columna son `integer`: más grande sería un 500, no un 422.
 _MAX_INT32 = 2_147_483_647
 _MAX_CONTEXT_REF_LENGTH = 64
+_MAX_CONTEXT_TITLE_LENGTH = 2_000
 
 
 class ListenContextBody(BaseModel):
@@ -61,6 +62,9 @@ class ListenContextBody(BaseModel):
     # no un 422 del lote entero.
     kind: str = Field(max_length=32)
     id: str | None = Field(default=None, max_length=_MAX_CONTEXT_REF_LENGTH)
+    # Solo `external_album`. Un título de más de 500 es `invalid_context` por ítem;
+    # el tope de aquí solo evita cuerpos desmesurados.
+    title: str | None = Field(default=None, max_length=_MAX_CONTEXT_TITLE_LENGTH)
 
 
 class ListenItemBody(BaseModel):
@@ -92,6 +96,7 @@ def _incoming(item: ListenItemBody) -> IncomingListen:
         duration_ms=item.duration_ms,
         context_kind=context.kind,
         context_ref=context.id,
+        context_title=context.title,
     )
 
 

@@ -283,6 +283,25 @@ def test_context_id_de_liked_songs_es_none() -> None:
     from melora.playback.history_store import _context_id
 
     row = SimpleNamespace(
-        context_playlist_id=None, context_album_id=None, context_artist_id=None, context_genre=None
+        context_playlist_id=None,
+        context_album_id=None,
+        context_artist_id=None,
+        context_genre=None,
+        context_external_album_browse_id=None,
     )
     assert _context_id(row) is None  # type: ignore[arg-type]
+
+
+def test_context_id_de_external_album_es_su_browse_id() -> None:
+    from types import SimpleNamespace
+
+    from melora.playback.history_store import _context_id
+
+    row = SimpleNamespace(
+        context_playlist_id=None,
+        context_album_id=None,
+        context_artist_id=None,
+        context_genre=None,
+        context_external_album_browse_id="MPREb_abc",
+    )
+    assert _context_id(row) == "MPREb_abc"  # type: ignore[arg-type]

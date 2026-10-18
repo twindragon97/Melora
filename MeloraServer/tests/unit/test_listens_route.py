@@ -269,3 +269,28 @@ async def test_contexto_liked_songs_sin_id_se_guarda_y_con_id_es_invalid_context
         ListenContextKind.LIKED_SONGS,
         ListenContextKind.SEARCH,
     ]
+
+
+async def test_contexto_external_album_se_guarda_y_lo_malo_es_invalid_context_por_item(
+    recorded: list[tuple],
+) -> None:
+    def external(**context: object) -> dict:
+        return {**_item(), "context": {"kind": "external_album", **context}}
+
+    good = external(id="MPREb_abc123", title="  Un album ")
+    bad_id = external(id="OLAK5uy_x", title="t")
+    no_title = external(id="MPREb_abc123")
+    empty_title = external(id="MPREb_abc123", title="  ")
+    long_title = external(id="MPREb_abc123", title="t" * 501)
+    async with _client() as client:
+        response = await client.post(
+            _PATH, json={"items": [good, bad_id, no_title, empty_title, long_title]}
+        )
+    assert response.status_code == 200
+    assert [(r["status"], r.get("reason")) for r in response.json()["results"]] == [
+        ("recorded", None),
+        *[("rejected", "invalid_context")] * 4,
+    ]
+    assert [
+        (c.kind, c.external_album_browse_id, c.external_album_title) for c in contexts
+    ] == [(ListenContextKind.EXTERNAL_ALBUM, "MPREb_abc123", "Un album")]

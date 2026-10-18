@@ -165,3 +165,62 @@ def test_liked_songs_context_with_an_id_is_invalid(ref: str) -> None:
     verdict = validate_listen(make(context_kind="liked_songs", context_ref=ref), NOW, WINDOW)
     assert verdict.status is ListenStatus.REJECTED
     assert verdict.reason is RejectionReason.INVALID_CONTEXT
+
+
+_BROWSE_ID = "MPREb_abc123-_XY"
+
+
+def test_external_album_valido_lleva_browse_id_y_titulo_sin_espacios() -> None:
+    verdict = validate_listen(
+        make(context_kind="external_album", context_ref=_BROWSE_ID, context_title="  Un album  "),
+        NOW,
+        WINDOW,
+    )
+    assert verdict.status is None
+    assert verdict.context.kind is ListenContextKind.EXTERNAL_ALBUM
+    assert verdict.context.external_album_browse_id == _BROWSE_ID
+    assert verdict.context.external_album_title == "Un album"
+    assert (
+        verdict.context.album_id,
+        verdict.context.artist_id,
+        verdict.context.genre,
+        verdict.context.playlist_id,
+    ) == (None, None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("ref", "title"),
+    [
+        (None, "t"),
+        ("", "t"),
+        (str(uuid.uuid4()), "t"),
+        ("OLAK5uy_abc", "t"),
+        ("MPREb_", "t"),
+        ("MPREb_" + "a" * 33, "t"),
+        (_BROWSE_ID, None),
+        (_BROWSE_ID, ""),
+        (_BROWSE_ID, "   "),
+        (_BROWSE_ID, "t" * 501),
+    ],
+)
+def test_external_album_con_id_o_titulo_invalido_es_invalid_context(
+    ref: str | None, title: str | None
+) -> None:
+    verdict = validate_listen(
+        make(context_kind="external_album", context_ref=ref, context_title=title), NOW, WINDOW
+    )
+    assert verdict.status is ListenStatus.REJECTED
+    assert verdict.reason is RejectionReason.INVALID_CONTEXT
+
+
+def test_external_album_titulo_de_500_tras_recortar_es_valido() -> None:
+    verdict = validate_listen(
+        make(
+            context_kind="external_album",
+            context_ref=_BROWSE_ID,
+            context_title=" " + "t" * 500 + " ",
+        ),
+        NOW,
+        WINDOW,
+    )
+    assert verdict.status is None

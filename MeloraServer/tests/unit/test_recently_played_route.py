@@ -40,6 +40,7 @@ def _listen(
     kind: str = "album",
     context_id: uuid.UUID | str | None = None,
     track_id: uuid.UUID | None = None,
+    title: str | None = None,
 ) -> HistoryListen:
     return HistoryListen(
         listen_id=uuid.uuid4(),
@@ -47,6 +48,7 @@ def _listen(
         started_at=_NOW - timedelta(minutes=minutes_ago),
         context_kind=kind,
         context_id=None if context_id is None else str(context_id),
+        external_album_title=title,
     )
 
 
@@ -333,3 +335,39 @@ async def test_liked_entra_en_el_tope_por_limit(world: _World) -> None:
     ]
     items = (await _get(limit="1")).json()["items"]
     assert [item["kind"] for item in items] == ["liked_songs"]
+
+
+async def test_external_album_sale_con_browse_id_y_titulo_sin_tocar_el_catalogo(
+    world: _World,
+) -> None:
+    track = uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.listens = [_listen(5, kind="external_album", context_id="MPREb_abc", title="Un album", track_id=track)]
+    body = (await _get()).json()
+    assert body == {
+        "items": [
+            {
+                "kind": "external_album",
+                "external_album": {"browse_id": "MPREb_abc", "title": "Un album"},
+                "last_played_at": "2026-10-16T11:55:00.000000Z",
+            }
+        ]
+    }
+    # No cae al album de la pista ni necesita su metadato.
+    assert world.metadata_requests == [[]]
+
+
+async def test_external_album_se_agrupa_por_browse_id_con_el_titulo_de_la_ultima_escucha(
+    world: _World,
+) -> None:
+    world.listens = [
+        _listen(1, kind="external_album", context_id="MPREb_a", title="Nuevo"),
+        _listen(2, kind="external_album", context_id="MPREb_b", title="Otro"),
+        _listen(3, kind="external_album", context_id="MPREb_a", title="Viejo"),
+    ]
+    items = (await _get()).json()["items"]
+    assert [item["external_album"] for item in items] == [
+        {"browse_id": "MPREb_a", "title": "Nuevo"},
+        {"browse_id": "MPREb_b", "title": "Otro"},
+    ]
+    assert items[0]["last_played_at"] == "2026-10-16T11:59:00.000000Z"

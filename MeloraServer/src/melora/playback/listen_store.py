@@ -28,9 +28,11 @@ _PLAYLIST_OWNED = text("SELECT 1 FROM playlist WHERE id = :id AND user_id = :use
 _INSERT = text(
     "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
     "played_ms, duration_ms, context_kind, context_album_id, context_artist_id, "
-    "context_genre, context_playlist_id) "
+    "context_genre, context_playlist_id, context_external_album_browse_id, "
+    "context_external_album_title) "
     "VALUES (:id, :user_id, :client_listen_id, :track_id, :started_at, "
-    ":played_ms, :duration_ms, :context_kind, :album_id, :artist_id, :genre, :playlist_id) "
+    ":played_ms, :duration_ms, :context_kind, :album_id, :artist_id, :genre, :playlist_id, "
+    ":external_album_browse_id, :external_album_title) "
     "ON CONFLICT (user_id, client_listen_id) DO NOTHING "
     "RETURNING id"
 )
@@ -97,6 +99,8 @@ async def record_listen(
             "artist_id": context.artist_id,
             "genre": context.genre,
             "playlist_id": context.playlist_id,
+            "external_album_browse_id": context.external_album_browse_id,
+            "external_album_title": context.external_album_title,
         },
     )
     status = ListenStatus.RECORDED if result.first() is not None else ListenStatus.DUPLICATE

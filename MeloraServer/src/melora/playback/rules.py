@@ -14,7 +14,10 @@ from melora.playback.models import (
     ListenStatus,
     RejectionReason,
 )
+from melora.providers.youtube_music import is_album_browse_id
 
+#: Espejo de `ck_listen_context_external_album_title` de `0031`.
+MAX_EXTERNAL_ALBUM_TITLE_LENGTH = 500
 MIN_COUNTABLE_DURATION_MS = 30_000
 MAX_COUNTED_PLAYED_MS = 240_000
 MAX_DURATION_MS = 3 * 60 * 60 * 1000
@@ -52,12 +55,25 @@ def counts_as_listen(duration_ms: int, played_ms: int) -> bool:
     )
 
 
-def parse_context(kind: str, ref: str | None) -> ListenContext | None:
-    """El contexto validado, o None si es inválido (kind o slug desconocido)."""
+def parse_context(kind: str, ref: str | None, title: str | None = None) -> ListenContext | None:
+    """El contexto validado, o None si es inválido (kind o slug desconocido).
+
+    `title` solo cuenta en `external_album`; en los demás contextos se ignora.
+    """
     try:
         context_kind = ListenContextKind(kind)
     except ValueError:
         return None
+    if context_kind is ListenContextKind.EXTERNAL_ALBUM:
+        # Sin fila local a la que apuntar: el id y el título deben venir válidos.
+        if ref is None or not is_album_browse_id(ref) or title is None:
+            return None
+        stripped_title = title.strip()
+        if not 1 <= len(stripped_title) <= MAX_EXTERNAL_ALBUM_TITLE_LENGTH:
+            return None
+        return ListenContext(
+            context_kind, external_album_browse_id=ref, external_album_title=stripped_title
+        )
     if context_kind in (
         ListenContextKind.ALBUM,
         ListenContextKind.ARTIST,
@@ -90,7 +106,7 @@ def validate_listen(listen: IncomingListen, now: datetime, window: ListenWindow)
         return Verdict(ListenStatus.NOT_COUNTED)
     if not counts_as_listen(listen.duration_ms, listen.played_ms):
         return Verdict(ListenStatus.NOT_COUNTED)
-    context = parse_context(listen.context_kind, listen.context_ref)
+    context = parse_context(listen.context_kind, listen.context_ref, listen.context_title)
     if context is None:
         return Verdict(ListenStatus.REJECTED, RejectionReason.INVALID_CONTEXT)
     # La ruta ya rechaza horas sin zona (422); aquí `started_at` siempre lleva zona.

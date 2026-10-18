@@ -54,6 +54,8 @@ class IncomingListen:
     duration_ms: int
     context_kind: str
     context_ref: str | None = None
+    #: Solo `external_album`: el título del álbum que ve el oyente (D-215).
+    context_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,8 @@ class ListenContext:
     artist_id: uuid.UUID | None = None
     genre: str | None = None
     playlist_id: uuid.UUID | None = None
+    external_album_browse_id: str | None = None
+    external_album_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

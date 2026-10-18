@@ -26,16 +26,20 @@ HISTORY_WINDOW = timedelta(days=30)
 DEFAULT_HISTORY_LIMIT = 50
 MAX_HISTORY_LIMIT = 100
 
-_SELECT_FIRST_PAGE = text(
+_SELECT_COLUMNS = (
     "SELECT id, track_id, started_at, context_kind, context_album_id, "
-    "context_artist_id, context_genre, context_playlist_id FROM listen "
+    "context_artist_id, context_genre, context_playlist_id, "
+    "context_external_album_browse_id, context_external_album_title"
+)
+
+_SELECT_FIRST_PAGE = text(
+    _SELECT_COLUMNS + " FROM listen "
     "WHERE user_id = :user_id AND started_at >= :window_start "
     "ORDER BY started_at DESC, id DESC LIMIT :limit"
 )
 
 _SELECT_AFTER_CURSOR = text(
-    "SELECT id, track_id, started_at, context_kind, context_album_id, "
-    "context_artist_id, context_genre, context_playlist_id FROM listen "
+    _SELECT_COLUMNS + " FROM listen "
     "WHERE user_id = :user_id AND started_at >= :window_start "
     "AND (started_at, id) < (:cursor_started_at, :cursor_id) "
     "ORDER BY started_at DESC, id DESC LIMIT :limit"
@@ -49,6 +53,8 @@ class HistoryListen:
     started_at: datetime
     context_kind: str
     context_id: str | None
+    #: Solo `external_album`: foto del título (`context_id` es su browse id).
+    external_album_title: str | None = None
 
 
 def window_start(now: datetime) -> datetime:
@@ -67,6 +73,8 @@ def _context_id(row: Row[Any]) -> str | None:
         return str(row.context_album_id)
     if row.context_artist_id is not None:
         return str(row.context_artist_id)
+    if row.context_external_album_browse_id is not None:
+        return row.context_external_album_browse_id  # type: ignore[no-any-return]
     return row.context_genre  # type: ignore[no-any-return]
 
 
@@ -107,6 +115,7 @@ async def list_history(
             started_at=row.started_at,
             context_kind=row.context_kind,
             context_id=_context_id(row),
+            external_album_title=row.context_external_album_title,
         )
         for row in result
     ]

@@ -53,12 +53,14 @@ MAX_LIMIT = 20
 SCAN_LIMIT = 500
 
 #: `(kind, id)`; `liked_songs` no tiene id: hay una Liked por usuario.
-ContextKey = tuple[str, UUID | None]
+#: El id es un UUID local, o el browse id de YouTube Music en `external_album`.
+ContextKey = tuple[str, UUID | str | None]
 #: Contextos que llevan su propio id: si ese id es nulo se saltan, sin caer al álbum de la pista.
 _ID_CONTEXT_KINDS = ("album", "artist", "playlist")
 _LIKED_SONGS = "liked_songs"
+_EXTERNAL_ALBUM = "external_album"
 #: Contextos que no necesitan la pista para saber qué tarjeta son.
-_SELF_DESCRIBING_KINDS = (*_ID_CONTEXT_KINDS, _LIKED_SONGS)
+_SELF_DESCRIBING_KINDS = (*_ID_CONTEXT_KINDS, _LIKED_SONGS, _EXTERNAL_ALBUM)
 
 
 async def load_album_bodies(
@@ -88,7 +90,7 @@ def _utc_now() -> datetime:
 
 
 def _ids_of_kind(keys: Sequence[tuple[ContextKey, datetime]], kind: str) -> list[UUID]:
-    return [key[1] for key, _ in keys if key[0] == kind and key[1] is not None]
+    return [key[1] for key, _ in keys if key[0] == kind and isinstance(key[1], UUID)]
 
 
 def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None]) -> ContextKey | None:
@@ -96,6 +98,10 @@ def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None])
     # es un contexto que el usuario eligió, no uno que se pueda adivinar desde la pista.
     if listen.context_kind == _LIKED_SONGS:
         return _LIKED_SONGS, None
+    if listen.context_kind == _EXTERNAL_ALBUM:
+        if listen.context_id is None or listen.external_album_title is None:
+            return None
+        return _EXTERNAL_ALBUM, listen.context_id
     if listen.context_kind in _ID_CONTEXT_KINDS:
         if listen.context_id is None:
             return None
@@ -172,11 +178,20 @@ def build_recently_played_router(
             logger.error("recently-played: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
+        # `listens` va de la más reciente a la más antigua: gana el título de la última.
+        external_titles: dict[str, str] = {}
+        for listen in listens:
+            if listen.context_kind == _EXTERNAL_ALBUM and listen.context_id is not None:
+                if listen.external_album_title is not None:
+                    external_titles.setdefault(listen.context_id, listen.external_album_title)
+
         items: list[dict[str, object]] = []
         for (kind, entity_id), last_played_at in keys:
             body: dict[str, object] | None
             if kind == _LIKED_SONGS:
                 body = {"track_count": liked_track_count}
+            elif kind == _EXTERNAL_ALBUM:
+                body = {"browse_id": entity_id, "title": external_titles[str(entity_id)]}
             else:
                 bodies = {"album": albums, "artist": artists, "playlist": playlists}[kind]
                 body = bodies.get(entity_id) if entity_id is not None else None
