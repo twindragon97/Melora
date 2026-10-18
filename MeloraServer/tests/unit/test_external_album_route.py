@@ -9,6 +9,7 @@ mientras se espera al proveedor. Las consultas SQL reales son la integración (T
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -425,6 +426,7 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
         "browse_id": _ARTIST_ID,
         "name": "AC/DC",
         "monthly_listeners": "36.7M",
+        "description": None,
     }
     assert body["albums"] == [
         {"browse_id": "MPREb_a", "title": "Back in Black", "artists": ["AC/DC"], "year": 1980}
@@ -720,3 +722,17 @@ async def test_artista_degradado_no_lleva_on_your_server(engine: _CountingEngine
     async with _client(engine, provider) as client:
         body = (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()
     assert "on_your_server" not in body
+
+
+async def test_artista_lleva_la_descripcion_del_proveedor_y_no_la_degradada(
+    engine: _CountingEngine,
+) -> None:
+    page = replace(_page(), description="Australian rock band.")
+    async with _client(engine, _ArtistProvider(engine, page)) as client:  # type: ignore[arg-type]
+        body = (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()
+    assert body["artist"]["description"] == "Australian rock band."
+
+    degraded = _ArtistProvider(engine, None)
+    degraded.error = UpstreamUnavailable("x")
+    async with _client(engine, degraded) as client:  # type: ignore[arg-type]
+        assert (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()["artist"] is None

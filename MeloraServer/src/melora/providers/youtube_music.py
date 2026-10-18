@@ -78,6 +78,15 @@ _FALSE_STRINGS = frozenset({"false", "0", "no"})
 _MAX_ROWS = 100
 _MAX_TEXT_LENGTH = 500
 
+#: Tope de la descripción del artista (m10-v2-design §C.1), elipsis incluida.
+_MAX_DESCRIPTION_LENGTH = 2_000
+_DESCRIPTION_ELLIPSIS = "…"
+#: Cuánto texto crudo se examina: acota el coste en el bucle de eventos.
+_MAX_RAW_DESCRIPTION_LENGTH = 4 * _MAX_DESCRIPTION_LENGTH
+_INLINE_WHITESPACE = re.compile(r"[^\S\n]+")
+_SPACES_AROUND_NEWLINE = re.compile(r" ?\n ?")
+_PARAGRAPH_RUN = re.compile(r"\n{3,}")
+
 #: Un `videoId` de YouTube son once caracteres de un alfabeto conocido. Antes
 #: solo se exigía `len >= 11`, sin cota superior: entraba una cadena de dos
 #: millones de caracteres que después abortaba la transacción contra el índice
@@ -501,6 +510,7 @@ class YouTubeMusicCatalogProvider:
                 browse_id=browse_id,
                 name=name,
                 monthly_listeners=_text(raw.get("monthlyListeners")),
+                description=normalize_artist_description(raw.get("description")),
                 top_tracks=tuple(
                     candidate
                     for row in _section_rows(raw, "songs")
@@ -968,6 +978,32 @@ def _video_id(raw: Any) -> str | None:
     if text is None or not _VIDEO_ID_PATTERN.fullmatch(text):
         return None
     return text
+
+
+def normalize_artist_description(raw: Any) -> str | None:
+    """Texto plano de la descripción del artista, o `None` (m10-v2-design §C.1).
+
+    Quita caracteres de control salvo el salto de línea, colapsa espacios y
+    tabuladores, conserva los saltos de párrafo (3 o más saltos pasan a 2),
+    recorta los extremos y acota a 2000 caracteres cortando en límite de palabra
+    con una elipsis. No interpreta HTML ni markdown: es texto de terceros que el
+    cliente pinta tal cual.
+    """
+    if not isinstance(raw, str):
+        return None
+    unified = raw[:_MAX_RAW_DESCRIPTION_LENGTH].replace("\r\n", "\n").replace("\r", "\n")
+    kept = "".join(ch for ch in unified if ch == "\n" or unicodedata.category(ch)[0] != "C")
+    text = _INLINE_WHITESPACE.sub(" ", kept)
+    text = _SPACES_AROUND_NEWLINE.sub("\n", text)
+    text = _PARAGRAPH_RUN.sub("\n\n", text).strip()
+    if len(text) > _MAX_DESCRIPTION_LENGTH:
+        room = _MAX_DESCRIPTION_LENGTH - len(_DESCRIPTION_ELLIPSIS)
+        head = text[:room]
+        if not text[room].isspace():
+            cut = max(head.rfind(" "), head.rfind("\n"))
+            head = head[:cut] if cut > 0 else head
+        text = head.rstrip() + _DESCRIPTION_ELLIPSIS
+    return text or None
 
 
 def _text(raw: Any) -> str | None:

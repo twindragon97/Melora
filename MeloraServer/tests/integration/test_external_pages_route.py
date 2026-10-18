@@ -588,6 +588,7 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
         "browse_id": _ARTIST_ID,
         "name": "Grupo Externo",
         "monthly_listeners": listeners,
+        "description": None,
     }
     assert body["top_tracks"] == []
     assert body["albums"] == [

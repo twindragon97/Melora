@@ -1467,3 +1467,58 @@ async def test_credito_fallo_del_cliente_es_provider_error_y_id_invalido_no_llam
     with pytest.raises(UpstreamChanged):
         await YouTubeMusicCatalogProvider(client).get_first_artist_credit("corto")
     assert client.calls == []
+
+
+# --- descripción del artista (M10 v2 S5) -------------------------------------
+
+
+async def _description_of(raw: Any) -> str | None:
+    pagina = {**_ARTIST_PAGE, "description": raw}
+    page = await YouTubeMusicCatalogProvider(_FakeClient(artist_result=pagina)).get_artist(_AC_DC)
+    return page.description
+
+
+async def test_get_artist_lee_la_descripcion() -> None:
+    assert await _description_of("Australian rock band.") == "Australian rock band."
+
+
+async def test_get_artist_sin_descripcion_es_none() -> None:
+    pagina = {k: v for k, v in _ARTIST_PAGE.items() if k != "description"}
+    page = await YouTubeMusicCatalogProvider(_FakeClient(artist_result=pagina)).get_artist(_AC_DC)
+    assert page.description is None
+
+
+@pytest.mark.parametrize("raw", [7, ["a"], {"a": 1}, None, True])
+async def test_la_descripcion_que_no_es_texto_es_none(raw: Any) -> None:
+    assert await _description_of(raw) is None
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "\n\t \n", "\x00\x07"])
+async def test_la_descripcion_en_blanco_es_none(raw: str) -> None:
+    assert await _description_of(raw) is None
+
+
+async def test_la_descripcion_colapsa_espacios_conserva_parrafos_y_quita_control() -> None:
+    raw = "  Hola \t  mundo\x00 \r\n  \n\n\n\n Segundo   parrafo\x1b[31m.  "
+    assert await _description_of(raw) == "Hola mundo\n\nSegundo parrafo[31m."
+
+
+async def test_la_descripcion_no_interpreta_html_ni_markdown() -> None:
+    raw = "<b>negrita</b> [enlace](http://x) **m**"
+    assert await _description_of(raw) == raw
+
+
+async def test_la_descripcion_larga_se_corta_en_palabra_con_elipsis() -> None:
+    result = await _description_of("a " + "palabra " * 600)
+    assert result is not None
+    assert len(result) <= 2_000
+    assert result.endswith("palabra…")
+
+
+async def test_la_descripcion_sin_espacios_se_corta_duro_con_elipsis() -> None:
+    result = await _description_of("x" * 5_000)
+    assert result == "x" * 1_999 + "…"
+
+
+async def test_la_descripcion_justo_en_el_tope_no_se_toca() -> None:
+    assert await _description_of("x" * 2_000) == "x" * 2_000

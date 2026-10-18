@@ -487,6 +487,7 @@ def build_external_pages_router(
                     "browse_id": artist.browse_id,
                     "name": artist.name,
                     "monthly_listeners": artist.monthly_listeners,
+                    "description": artist.description,
                 },
                 "top_tracks": top_tracks,
                 "albums": [_external_album_body(a) for a in artist.albums],

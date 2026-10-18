@@ -156,11 +156,15 @@ class ArtistPage:
 
     `monthly_listeners` es texto del proveedor (`"36.7M"`), no un número: no se
     interpreta, solo se muestra (D-52). `None` cuando el proveedor no lo da.
+
+    `description` es texto plano de terceros ya normalizado por el adaptador
+    (m10-v2-design §C.1); `None` si no hay. No se escribe en los logs.
     """
 
     browse_id: str
     name: str
     monthly_listeners: str | None = None
+    description: str | None = None
     top_tracks: tuple[CandidateTrack, ...] = ()
     albums: tuple[AlbumRef, ...] = ()
     singles: tuple[AlbumRef, ...] = ()
