@@ -478,6 +478,7 @@ class TrackListItemResponse {
     required this.availableActions,
     this.assetId,
     this.measuredDurationMs,
+    this.videoId,
   });
 
   factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
@@ -521,6 +522,9 @@ class TrackListItemResponse {
       assetId: _assetIdFromAudioField(json['audio']),
       // D-126: la fila también lleva `audio.duration_ms`, no `track`.
       measuredDurationMs: _audioDurationMsFromField(json['audio']),
+      // Aditivo (M10 v2 S1b): sólo lo mandan las páginas externas y la
+      // consulta de filas; en el resto de pantallas queda `null`.
+      videoId: _nonEmptyString(json['video_id']),
     );
   }
 
@@ -530,6 +534,11 @@ class TrackListItemResponse {
   final UserStateResponse userState;
   final Availability availability;
   final PlaybackState playbackState;
+
+  /// `video_id` del proveedor con que el servidor casó la pista, o `null`.
+  /// Permite seguir la descarga de una fila del catálogo desde una página
+  /// externa.
+  final String? videoId;
   final DownloadProgress? downloadProgress;
   final String? pickRef;
   final TrackFailureResponse? failure;

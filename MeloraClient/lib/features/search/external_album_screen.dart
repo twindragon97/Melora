@@ -164,15 +164,24 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _liveRows = ref.read(
       externalAlbumLiveRowsProvider(header.browseId).notifier,
     );
-    _liveRows.watch(_providerVideoIds());
+    _watchRows();
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didUpdateWidget(_Loaded oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _liveRows.watch(_providerVideoIds());
+    _watchRows();
   }
+
+  void _watchRows() => _liveRows.watch(
+    _providerVideoIds(),
+    catalogRows: <String, String>{
+      for (final ExternalPageTrack track in page.tracks)
+        if (track is ExternalPageTrackOnServer && track.row.videoId != null)
+          track.row.videoId!: track.row.track.id,
+    },
+  );
 
   // Flutter no garantiza que un `Timer` siga vivo en segundo plano: se pausa
   // el sondeo y se reanuda sólo en `resumed` (como PlaylistScreen).
@@ -214,7 +223,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       for (final ExternalPageTrack track in tracks)
         switch (track) {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
-            row,
+            found[row.videoId] ?? row,
           ),
           ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,

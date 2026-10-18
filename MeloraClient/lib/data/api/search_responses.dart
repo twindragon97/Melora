@@ -386,15 +386,16 @@ List<String> _stringList(Object? value) {
 // --- Páginas externas de artista y álbum (M7 §3.1.1, D-155) ---
 
 /// Pista de `top_tracks` / `tracks`: o la fila del catálogo (reproducible) o la
-/// fila externa (Download). Se distinguen por la clave de identidad, como en
-/// [SearchTopResult]: `video_id` solo existe en la externa.
+/// fila externa (Download). Se distinguen por la clave `track`, que sólo trae
+/// la del catálogo: desde S1b ésta también lleva `video_id`, así que ya no
+/// sirve como discriminante.
 sealed class ExternalPageTrack {
   const ExternalPageTrack();
 
   factory ExternalPageTrack.fromJson(Map<String, dynamic> json) {
-    return json.containsKey('video_id')
-        ? ExternalPageTrackFromProvider(ExternalTrackRow.fromJson(json))
-        : ExternalPageTrackOnServer(TrackListItemResponse.fromJson(json));
+    return json.containsKey('track')
+        ? ExternalPageTrackOnServer(TrackListItemResponse.fromJson(json))
+        : ExternalPageTrackFromProvider(ExternalTrackRow.fromJson(json));
   }
 }
 

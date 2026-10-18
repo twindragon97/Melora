@@ -36,6 +36,8 @@ import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
 import '../../state/downloads_controller.dart';
+import '../../state/external_album_live_rows.dart'
+    show catalogDownloadRequestedProvider;
 import '../../state/library_saves_controller.dart';
 import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
@@ -1096,6 +1098,8 @@ Future<void> requestRealDownload(
             response,
             sessionGeneration: likedGeneration,
           );
+      // La página externa de álbum sondea sus filas del catálogo con esto.
+      ref.read(catalogDownloadRequestedProvider.notifier).report(trackId);
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
       toast.show(_downloadErrorMessageFor(code));

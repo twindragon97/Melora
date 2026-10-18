@@ -11,9 +11,10 @@
 /// compartidos, un solo tick vivo (cada programación invalida el anterior),
 /// pausa en segundo plano y nada de red cuando no hay filas vivas.
 ///
-/// Límite conocido: las filas que el servidor ya casó al servir la página no
-/// traen `video_id`, así que sólo se sondean las que empezaron siendo del
-/// proveedor.
+/// Las filas que el servidor ya casó al servir la página (en el catálogo, sin
+/// audio) traen `video_id` desde S1b y también se sondean: su descarga se pide
+/// por el camino del catálogo (`POST /me/downloads`), que avisa por
+/// [catalogDownloadRequestedProvider]. Una fila sin `video_id` no se sondea.
 library;
 
 import 'dart:async';
@@ -36,6 +37,25 @@ import 'session_controller.dart';
 /// descarga que nunca llega a materializarse no puede sondear para siempre.
 const int maxPollsWaitingForMaterialization = 40;
 
+/// Una descarga por el camino del catálogo aceptada por el servidor. El número
+/// distingue dos peticiones seguidas de la misma pista.
+typedef CatalogDownloadRequest = ({int sequence, String trackId});
+
+class CatalogDownloadRequested extends Notifier<CatalogDownloadRequest?> {
+  @override
+  CatalogDownloadRequest? build() => null;
+
+  void report(String trackId) {
+    state = (sequence: (state?.sequence ?? 0) + 1, trackId: trackId);
+  }
+}
+
+final NotifierProvider<CatalogDownloadRequested, CatalogDownloadRequest?>
+catalogDownloadRequestedProvider =
+    NotifierProvider<CatalogDownloadRequested, CatalogDownloadRequest?>(
+      CatalogDownloadRequested.new,
+    );
+
 /// Filas del catálogo halladas por `video_id`. Vacío hasta el primer pulso.
 class ExternalAlbumLiveRows
     extends Notifier<Map<String, TrackListItemResponse>> {
@@ -44,6 +64,9 @@ class ExternalAlbumLiveRows
   final String browseId;
 
   List<String> _videoIds = const <String>[];
+
+  /// `track_id`s de las filas del catálogo de la página que traen `video_id`.
+  Set<String> _catalogTrackIds = const <String>{};
 
   /// Sube al salir de la pantalla o cambiar de sesión: una respuesta en vuelo
   /// de antes ya no es de quien mira.
@@ -90,12 +113,31 @@ class ExternalAlbumLiveRows
         unawaited(_lookup());
       }
     });
+    ref.listen<CatalogDownloadRequest?>(catalogDownloadRequestedProvider, (
+      CatalogDownloadRequest? previous,
+      CatalogDownloadRequest? next,
+    ) {
+      if (next != null && _catalogTrackIds.contains(next.trackId)) {
+        _pollsWaiting = 0;
+        _rampUpIndex = 0;
+        unawaited(_lookup());
+      }
+    });
     return const <String, TrackListItemResponse>{};
   }
 
-  /// Las filas del proveedor de la página abierta. No pide nada por sí sola.
-  void watch(List<String> videoIds) {
-    _videoIds = List<String>.unmodifiable(videoIds);
+  /// Las filas de la página abierta que se sondean: [providerVideoIds] (filas
+  /// del proveedor) y [catalogRows] (`video_id` -> `track_id` de las filas ya
+  /// en el catálogo). No pide nada por sí sola.
+  void watch(
+    List<String> providerVideoIds, {
+    Map<String, String> catalogRows = const <String, String>{},
+  }) {
+    _videoIds = List<String>.unmodifiable(<String>[
+      ...providerVideoIds,
+      ...catalogRows.keys,
+    ]);
+    _catalogTrackIds = Set<String>.unmodifiable(catalogRows.values);
   }
 
   void pause() {
