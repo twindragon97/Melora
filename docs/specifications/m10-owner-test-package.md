@@ -1,11 +1,12 @@
-# M10 — Paquete de prueba del owner (versión 2)
+# M10 — Paquete de prueba del owner (versión 3)
 
-> Preparado el 2026-10-17. La versión 1 tenía las pruebas 1-15; esta añade lo
-> que pediste al probarla: **guardar álbumes y seguir artistas de YouTube
-> Music** (D-199 a D-207) y la **limpieza del catálogo de ejemplo** (D-202). El
-> árbol que pruebas está revisado y auditado entero, incluidos todos los
-> arreglos posteriores a cada revisión (`docs/specifications/m10-saves.md`,
-> `m10-external-library.md`; restos en `docs/improvements.md` §25 y §26).
+> Preparado el 2026-10-18. La versión 1 tenía las pruebas 1-15, la 2 añadió
+> 16-27 (YouTube Music en tu biblioteca) y esta añade **28-40**, lo que pediste
+> al probar la 2: el **álbum de YouTube Music como «hijo» de la playlist**
+> (D-209, D-214, D-215), **una sola página por artista** (D-211, D-212) y la
+> **descripción del artista** (D-213). El árbol que pruebas está revisado y
+> auditado entero, incluidos los arreglos posteriores a cada revisión
+> (`docs/specifications/m10-v2-design.md`; restos en `docs/improvements.md` §26).
 
 ## 1. Lo que M10 añade, en una frase
 
@@ -17,22 +18,15 @@ día—, y Liked Songs, Albums y Artists dejan de ser atrezo.
 
 | qué | resultado |
 |---|---|
-| servidor | unitarias y arquitectura **2171** verdes; integración entera **verde** sobre el árbol final (cifra en §2.1) |
-| cliente | **1698** verdes; `flutter analyze` limpio |
-| revisión y auditoría, primera parte (pruebas 1-15) | todo arreglado y re-revisado: **PASS** (detalle en la versión 1, commit `62a3194`) |
-| revisión y auditoría, ampliación | seis encargos en paralelo, todos **PASS**. Lo más serio lo medí yo contra YouTube Music: en las **colaboraciones** el nombre llega como «Lady Gaga & Bradley Cooper» aunque el canal es el de Lady Gaga, y ese nombre se habría quedado atado a su canal para siempre. Arreglado. Las re-revisiones encontraron además un bucle infinito de reintentos en MusicBrainz introducido por un arreglo, y una prueba de arquitectura debilitada por mí. Todo arreglado y re-revisado: **PASS** |
-| arranque real | al reconstruir, el **worker no arrancaba**: le faltaba `httpx` en la imagen (sólo estaba en desarrollo, así que ninguna prueba lo veía). Arreglado, con una prueba nueva que lo impide |
-| tu base | migraciones `0029` y `0030` aplicadas. Catálogo de ejemplo **retirado** (45 canciones, 7 álbumes, 4 artistas); tus 3 likes, 8 escuchas, 12 canciones en playlists y 13 audios **intactos** |
-| identidad de artistas | **AC/DC**, **Avantasia** y **Led Zeppelin** identificados por su canal de YouTube Music (los mismos que medí). Queen aún no: no tiene nada descargado |
-| api viva | resumen con 6 contadores (`liked 3 · playlists 2`, el resto 0); listas de YouTube Music vacías; identificador mal formado 422; la página de **AC/DC** en YouTube Music ofrece **Follow** y la de un álbum suyo **Save** — **sin escribir nada** |
-| MusicBrainz | **apagado**: falta tu correo en el `.env` (§7) |
-| builds | APK nuevo instalado en el emulador (hay que volver a abrir la app). Windows: la abierta es la anterior; pendiente de que la cierres (§7) |
-
-### 2.1 Batería de integración final
-
-**1007 verdes, 1 saltada** (la de mutación de esquema, que pide una variable
-aparte), salida 0, en 17 min 45 s, sobre `0d4ff12`: el código del servidor no ha
-cambiado desde `858a936`, lo posterior es sólo documentación.
+| servidor | unitarias y arquitectura **2262** verdes; integración entera **1063** verdes, 1 saltada (la de mutación de esquema), salida 0, sobre el código final |
+| cliente | **1777** verdes; `flutter analyze` limpio |
+| revisión y auditoría, versiones 1 y 2 | **PASS** (detalle en los commits `62a3194` y `7b82437`) |
+| revisión y auditoría, versión 3 | tres encargos en paralelo. La revisión del servidor **bloqueó**: el identificador de YouTube Music de un artista se olvidaba de MusicBrainz. La de la app **bloqueó**: la página del álbum no seguía las descargas que ya estaban en marcha al abrirla. La auditoría pidió no aceptar títulos con caracteres de control (un carácter nulo atascaba el envío de tus escuchas) y un límite de peticiones en la consulta nueva. Todo arreglado y re-revisado y re-auditado: **PASS** |
+| fallo cazado al probar | desde un cambio de servidor de hoy, la app confundía las canciones de tu servidor con las de YouTube Music en las páginas de álbum y artista. Arreglado en la app; por eso servidor y apps se actualizan **a la vez** |
+| tu base | migración `0031` aplicada (contexto de escucha «álbum de YouTube Music») |
+| MusicBrainz | **encendido** con tu correo: en sus primeras vueltas resolvió e identificó a AC/DC, Avantasia y Led Zeppelin, sin conflictos |
+| api viva | buscar «avantasia» da **un solo** Avantasia, identificado; su página trae descripción, «On your server» con **7** canciones tuyas y Follow; consulta de filas 200 y 422 si va mal formada; idioma mal formado 422 — **sin escribir nada** |
+| builds | Windows y Android **recompiladas y abiertas** (cerré la versión anterior de Windows y arranqué el emulador) |
 
 ## 3. Lo que decidiste (resumen)
 
@@ -63,6 +57,23 @@ Ampliación:
   **identificador de YouTube Music** y por **MusicBrainz**; **nunca sólo por el
   nombre** (D-204, D-206).
 - MusicBrainz usa **tu correo** como contacto, que pones tú en el `.env` (D-208).
+
+Versión 3:
+
+- Un **álbum de YouTube Music**, guardado o no, se comporta como una playlist:
+  Play y Shuffle tocan lo que ya está en tu servidor y se saltan lo demás, tocar
+  una canción sin descargar ofrece descargarla, y el **recuadro de estado** dice
+  cuántas tienes, cuántas se descargan y cuántas faltan (D-209, D-214).
+  «Download all» sale desactivado («Coming soon»), como en las playlists, hasta
+  que se haga para todas las listas (D-210).
+- Reproducir desde él dice **«Playing from»** y su título, y sale en Recently
+  played (D-215).
+- **Una página por artista**, la de YouTube Music, con una sección **«On your
+  server»** con lo suyo que tienes; Search lo muestra una sola vez (D-211). Un
+  artista sin canal conocido abre una **página de reserva** con lo que tienes
+  suyo (D-212).
+- **Descripción del artista** en el idioma de la app (hoy inglés), recortada con
+  «More»/«Less» (D-213).
 
 **Cómo llegar a un álbum real**: **buscando** («AC/DC», «Avantasia», «Led
 Zeppelin», «Queen»), desde **History** o desde «Go to album» de una canción.
@@ -102,13 +113,31 @@ En **Windows** y **Android**.
 | 18 | En Search, abre un **álbum** de YouTube Music y pulsa **Save** | «Saved»; sale en **Library → Albums** con su artista; tocarlo abre su página |
 | 19 | Comprueba que ese álbum **no** aparece como álbum de tu servidor (Search → «On your server») | no aparece: guardarlo sólo te afecta a ti |
 | 20 | Contadores de la biblioteca y «Recently added» | incluyen lo que sigues y guardas de YouTube Music |
-| 21 | Sigue a **AC/DC** desde Search (la de YouTube Music) **y** desde la página de AC/DC de tu servidor | **una sola tarjeta** AC/DC en Artists, que abre la página de YouTube Music; el contador cuenta **uno** |
-| 22 | Deja de seguir AC/DC desde **una** de las dos páginas | la tarjeta desaparece y la otra página también dice «Follow» al volver a abrirla |
+| 21 | Sigue a **AC/DC** desde su página y comprueba Artists | **una sola tarjeta** AC/DC, que abre la página de YouTube Music; el contador cuenta **uno** (desde la versión 3 ya no hay página de AC/DC «del servidor») |
+| 22 | Deja de seguir AC/DC | la tarjeta desaparece |
 | 23 | Descarga desde Search una canción de **AC/DC**, **Avantasia** o **Led Zeppelin** que no tengas | se descarga con el artista **que ya tenías**: no aparece un segundo AC/DC |
 | 24 | Descarga una canción en **colaboración** (p. ej. «Shallow», Lady Gaga y Bradley Cooper) | el artista nuevo se llama **Lady Gaga**, no «Lady Gaga & Bradley Cooper» |
 | 25 | Quita el Follow y el Save de las pruebas 16 y 18 | salen de Artists y Albums |
 | 26 | Haz 16 en un dispositivo y abre Artists en el otro | ya sale |
 | 27 | Con **otro usuario**, si lo tienes | no ve lo que sigues ni lo que guardas de YouTube Music |
+
+### 4.3 Versión 3
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 28 | Abre un **álbum de YouTube Music** con canciones que ya tienes y otras que no (p. ej. uno de AC/DC o Avantasia, buscando) | salen **Play**, **Shuffle** y «Download all» desactivado con «Coming soon»; el **recuadro de estado** dice cuántas están en tu servidor y cuántas no |
+| 29 | Pulsa **Play** | suenan sólo las que tienes; la cola dice **«Playing from»** y el título del álbum |
+| 30 | En un álbum donde **no** tienes ninguna, pulsa Play | aviso de que aún no hay nada que reproducir |
+| 31 | Toca una canción sin descargar y confirma | se descarga; la fila y el recuadro **avanzan solos** hasta poder reproducirla, sin salir de la página |
+| 32 | Sal del álbum a mitad de una descarga y vuelve | sigue avanzando sola |
+| 33 | Cuando las tienes todas | el recuadro de estado **desaparece** |
+| 34 | Escucha algo desde ese álbum la mitad o 4 minutos y ve a Home | el álbum sale en **Recently played** y abre su página de YouTube Music |
+| 35 | Busca **«avantasia»** | **un solo** Avantasia; abre su página de YouTube Music |
+| 36 | En la página de **Avantasia** | arriba el bloque **About** con su descripción en tres líneas y **More**; More la despliega y **Less** la recoge; debajo **«On your server»** con tus canciones y álbumes suyos |
+| 37 | Desde una canción tuya de Avantasia, «Go to artist» (o la tarjeta en Artists) | abre la página de **YouTube Music**, y Atrás vuelve a donde estabas, sin cambiar de pestaña |
+| 38 | Busca **«queen»** y abre el de tu servidor | abre la **página de reserva**: nombre, tus canciones y álbumes suyos, Follow, sin «Similar artists» |
+| 39 | Un artista con descripción corta | sin More |
+| 40 | Las pruebas 16-27 siguen valiendo | (lo de la versión 2 no se ha roto) |
 
 ## 5. Desviaciones que decides tú
 
@@ -151,6 +180,17 @@ Ampliación:
     artista inventado «Lady Gaga & Bradley Cooper». Acreditar a todos queda en
     `docs/improvements.md` §26.23.
 
+Versión 3:
+
+22. «Download all» **desactivado** también en los álbumes de YouTube Music hasta
+    que se haga para todas las listas (D-210).
+23. La **página de reserva** no tiene «Similar artists».
+24. «On your server» enseña hasta **5 canciones y 10 álbumes**, sin «See all».
+25. Al dar Play en un álbum de YouTube Music, suena sólo lo que tienes: no
+    descarga lo demás (como las playlists, D-09).
+26. La descripción sale en **inglés** porque la app sólo está en inglés; seguirá
+    al idioma de Settings → Appearance cuando haya más.
+
 ## 6. Límites conocidos, no los reportes
 
 - **Tocar una fila** de Liked Songs suena esa canción en contexto Liked.
@@ -160,41 +200,20 @@ Ampliación:
   real en M19).
 - Dejar de seguir desde la página de YouTube Music un artista que **sólo** seguías
   en tu servidor deja su tarjeta hasta que vuelvas a abrir Artists.
-- **Queen** no está identificado hasta que descargues algo suyo con audio oficial.
-- Con MusicBrainz apagado, sólo se unen artistas por el identificador de YouTube
-  Music.
+- **Queen** no está identificado hasta que descargues algo suyo con audio oficial,
+  así que abre la página de reserva.
+- Si te descargas canciones con la app ya abierta en otra pantalla, el recuadro
+  de estado del álbum se actualiza al abrirlo.
 - Sin carátulas todavía.
 
 ## 7. Antes de probar
 
-**MusicBrainz (opcional).** Abre el `.env` del servidor en el Bloc de notas,
-añade al final, **en una línea nueva**, `MELORA_MUSICBRAINZ_CONTACT=tu@correo`,
-guarda y reinicia el worker:
-
-```powershell
-notepad "C:\Users\Joel\Documents\Melora\MeloraServer\.env"
-```
-
-```powershell
-cd C:\Users\Joel\Documents\Melora\MeloraServer; docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d worker
-```
-
-Sólo letras ASCII normales: con tildes o caracteres raros el worker no arranca, a
-propósito.
-
-**Windows.** La app que tienes abierta es la **versión anterior**: sirve para
-las pruebas 1-15, no para 16-27. Ciérrala y avísame y la compilo y te la abro; o
-compílala tú:
-
-```powershell
-cd C:\Users\Joel\Documents\Melora\MeloraClient; $env:VCToolsVersion = "14.44.35207"; flutter build windows --release
-```
-
-**Android.** El APK nuevo está instalado en el emulador; al reinstalar se cerró
-la app, así que **vuelve a abrirla**.
+Nada: el servidor está actualizado, MusicBrainz encendido y las dos apps
+abiertas con la versión nueva. Las apps anteriores **no** sirven con este
+servidor (las páginas de álbum de YouTube Music fallarían).
 
 ## 8. Lo que cierra M10
 
-Que las veintisiete pruebas te salgan bien en las dos plataformas, tu decisión
+Que las cuarenta pruebas te salgan bien en las dos plataformas, tu decisión
 sobre las desviaciones de §5 y tu **APROBADO**. Lo que arregle después de tu
 prueba vuelve a revisión y auditoría antes del APROBADO.
