@@ -91,5 +91,6 @@ class PlaybackContext {
   int get hashCode => Object.hash(kind, id, title);
 
   @override
-  String toString() => 'PlaybackContext(${kind.name}, $id)';
+  String toString() =>
+      'PlaybackContext(${kind.name}, $id${title == null ? '' : ', $title'})';
 }

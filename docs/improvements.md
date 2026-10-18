@@ -1054,6 +1054,7 @@ bloquean y se dejan para el final:
     artista nuevo se nombra con el primer crédito del canal, y los demás
     (`artists[1..]` de `get_watch_playlist`) no se guardan en `track_artist`.
     Acreditarlos pide su propia pieza (identidad de cada coartista incluida).
+24. **Posible prueba intermitente**: `test/widget/track_row_like_test.dart`, «punto de «en Liked» del móvil sin override manda user_state», falló una vez en una pasada completa el 2026-10-18 y no se reprodujo ni en la batería entera ni en cinco pasadas sueltas. Vigilarla.
 
 ## Dudosos, que el owner decida si son mejoras
 

@@ -10,6 +10,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/features/search/external_artist_about.dart';
 import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/state/app_language.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -18,6 +19,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_page_repository.dart';
 
+const int _wordCount = 10;
 const String _browseId = 'UC_abc';
 const String _shortText = 'Una banda.';
 final String _longText = List<String>.generate(
@@ -197,5 +199,34 @@ void main() {
     await tester.pump();
 
     expect(repository.artistLanguages, <String?>['en', 'es']);
+  });
+
+  // La medida del desborde tiene que usar el mismo estilo que `Text` acaba
+  // pintando: un `DefaultTextStyle` que ensancha las palabras no puede dejar
+  // el texto recortado sin «More».
+  testWidgets('el desborde se mide con el estilo por defecto del contexto', (
+    tester,
+  ) async {
+    final String text = List<String>.filled(_wordCount, 'abcd').join(' ');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 300,
+              child: DefaultTextStyle(
+                style: const TextStyle(wordSpacing: 12),
+                child: ExternalArtistAbout(description: text),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(AppStrings.artistAboutMore), findsOneWidget);
   });
 }

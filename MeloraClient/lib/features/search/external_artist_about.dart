@@ -31,11 +31,16 @@ class ExternalArtistAbout extends ConsumerStatefulWidget {
 class _ExternalArtistAboutState extends ConsumerState<ExternalArtistAbout> {
   bool _isExpanded = false;
 
-  bool _overflows(String text, double maxWidth, TextScaler textScaler) {
+  /// Mide con el mismo estilo y dirección que acabará pintando `Text`
+  /// (estilo por defecto del contexto + `AppTypography.body`).
+  bool _overflows(BuildContext context, String text, double maxWidth) {
     final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: AppTypography.body),
-      textDirection: TextDirection.ltr,
-      textScaler: textScaler,
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(AppTypography.body),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
       maxLines: _collapsedLines,
     )..layout(maxWidth: maxWidth);
     final bool didExceed = painter.didExceedMaxLines;
@@ -47,13 +52,12 @@ class _ExternalArtistAboutState extends ConsumerState<ExternalArtistAbout> {
   Widget build(BuildContext context) {
     final bool isDesktop =
         ref.watch(meloraShellProvider) == MeloraShell.desktop;
-    final TextScaler textScaler = MediaQuery.textScalerOf(context);
     final Widget body = LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool overflows = _overflows(
+          context,
           widget.description,
           constraints.maxWidth,
-          textScaler,
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
