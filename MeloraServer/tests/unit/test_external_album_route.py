@@ -245,7 +245,7 @@ async def test_album_con_pistas_mezcladas_conserva_el_orden_del_proveedor(
     }
     assert body["external"] == {"status": "ok"}
     kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
-    assert kinds == [(False, "bbbbbbbbbbb"), (True, None), (False, "ccccccccccc")]
+    assert kinds == [(False, "bbbbbbbbbbb"), (True, "aaaaaaaaaaa"), (False, "ccccccccccc")]
     assert body["tracks"][1]["track_id"] == str(_CATALOG_TRACK_ID)
 
 
@@ -432,7 +432,7 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
     assert body["related"] == [{"browse_id": "UC" + "b" * 22, "name": "Kiss"}]
     assert body["external"] == {"status": "ok"}
     kinds = [("track_id" in row, row.get("video_id")) for row in body["top_tracks"]]
-    assert kinds == [(False, "bbbbbbbbbbb"), (True, None)]
+    assert kinds == [(False, "bbbbbbbbbbb"), (True, "aaaaaaaaaaa")]
     assert provider.open_during_calls == [0]
     # Una para las pistas y otra para el estado del usuario, las dos tras el proveedor.
     assert engine.opened == 2
@@ -660,6 +660,8 @@ async def test_on_your_server_con_identidad_lleva_filas_albumes_y_total(
     assert section["total_tracks"] == 7  # type: ignore[index]
     assert [t["track_id"] for t in section["tracks"]] == [str(_CATALOG_TRACK_ID)]  # type: ignore[index]
     assert section["tracks"][0]["item_id"] == "external-artist-on-server-1"  # type: ignore[index]
+    # Sin mapeo confirmado no hay vídeo: `null`, no ausente.
+    assert section["tracks"][0]["video_id"] is None  # type: ignore[index]
     assert section["albums"] == [  # type: ignore[index]
         {
             "id": str(_ALBUM_SUMMARY.id),
@@ -671,6 +673,19 @@ async def test_on_your_server_con_identidad_lleva_filas_albumes_y_total(
             "artwork": None,
         }
     ]
+
+
+async def test_on_your_server_lleva_el_video_id_confirmado_de_la_pista(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    follows.identity = _CATALOG_ARTIST
+    follows.on_server = ArtistOnServer(
+        [_CATALOG_TRACK_ID], [], 1, video_ids={_CATALOG_TRACK_ID: "rrrrrrrrrrr"}
+    )
+
+    section = (await _artist_body(engine))["on_your_server"]
+
+    assert section["tracks"][0]["video_id"] == "rrrrrrrrrrr"  # type: ignore[index]
 
 
 async def test_on_your_server_sin_identidad_va_vacio_y_con_total_cero(

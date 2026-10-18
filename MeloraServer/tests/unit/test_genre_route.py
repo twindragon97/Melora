@@ -209,7 +209,7 @@ async def test_genero_intercala_catalogo_y_externas_en_el_orden_del_proveedor(
     assert body["genre"] == "rock"
     assert body["external"] == {"status": "ok"}
     kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
-    assert kinds == [(False, "bbbbbbbbbbb"), (True, None), (False, "ccccccccccc")]
+    assert kinds == [(False, "bbbbbbbbbbb"), (True, "aaaaaaaaaaa"), (False, "ccccccccccc")]
     assert body["tracks"][1]["track_id"] == str(_CATALOG_TRACK_ID)
     assert body["tracks"][0]["duration_ms"] is None
 

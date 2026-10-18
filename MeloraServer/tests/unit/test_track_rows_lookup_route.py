@@ -185,6 +185,8 @@ async def test_desconocido_y_no_visible_son_null_y_el_visible_es_fila() -> None:
     assert rows[_UNKNOWN] is None
     assert rows[_HIDDEN] is None
     assert rows[_VISIBLE]["track_id"] == str(_TRACK_ID)
+    # El lookup se indexa por vídeo: la fila repite el que se pidió.
+    assert rows[_VISIBLE]["video_id"] == _VISIBLE
 
 
 async def test_la_fila_es_la_de_la_pagina_del_album_para_la_misma_pista() -> None:
@@ -199,6 +201,7 @@ async def test_la_fila_es_la_de_la_pagina_del_album_para_la_misma_pista() -> Non
     assert album_row.pop("item_id") == "external-album-1"
     assert lookup_row.pop("item_id") == "track-lookup-1"
     assert lookup_row == album_row
+    assert album_row["video_id"] == _VISIBLE
     assert lookup_row["available_actions"]
 
 

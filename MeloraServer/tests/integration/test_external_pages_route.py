@@ -665,3 +665,50 @@ async def test_la_fila_local_trae_el_like_del_solicitante_y_la_externa_no_trae_e
         assert mine[1]["user_state"]["added_at"].endswith("Z")
         assert theirs[1]["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
         assert "user_state" not in mine[0]
+
+
+# --- S1b: `video_id` en las filas del catálogo -------------------------------
+
+
+async def test_la_fila_del_catalogo_lleva_el_video_id_que_la_pagina_encontro(
+    test_db_env: Settings,
+) -> None:
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _insert_artist(connection, "Grupo Prueba")
+        await _insert_track(connection, artista, "Cancion Zafiro", video_id="vid-local")
+
+    await _seed(test_db_env, fill)
+    track = _candidate("vid-local", "Cancion Zafiro")
+    provider = _FakeProvider(album=_album(track), artist=_artist_page(track))
+    app = create_app(catalog_provider_factory=lambda: provider)
+    _, headers = await _session(test_db_env, app)
+
+    album_row = (await _get(app, headers, _album_path())).json()["tracks"][0]
+    artist_row = (await _get(app, headers, _artist_path())).json()["top_tracks"][0]
+
+    assert album_row["video_id"] == "vid-local"
+    assert artist_row["video_id"] == "vid-local"
+
+
+async def test_on_your_server_lee_el_video_id_confirmado_y_null_si_no_hay_mapeo(
+    test_db_env: Settings,
+) -> None:
+    from melora.interfaces.http.artist_on_server import load_artist_on_server
+
+    ids: dict[str, uuid.UUID] = {}
+    seen: dict[str, object] = {}
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _insert_artist(connection, "Grupo Prueba")
+        ids["artist"] = artista
+        ids["mapped"] = await _insert_track(connection, artista, "Con Mapeo", video_id="vid-map")
+        ids["bare"] = await _insert_track(connection, artista, "Sin Mapeo")
+        found = await load_artist_on_server(
+            connection, user_id=uuid.uuid4(), artist_ids=[artista]
+        )
+        seen["found"] = found
+
+    await _seed(test_db_env, fill)
+    found = seen["found"]
+    assert set(found.track_ids) == {ids["mapped"], ids["bare"]}  # type: ignore[attr-defined]
+    assert found.video_ids == {ids["mapped"]: "vid-map"}  # type: ignore[attr-defined]

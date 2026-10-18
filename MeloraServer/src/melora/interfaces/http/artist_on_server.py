@@ -16,7 +16,7 @@ el orden es global sobre la unión, no artista a artista.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import text
@@ -44,6 +44,9 @@ _TRACKS_SQL = text(
     "t.title_normalized ASC, t.id ASC LIMIT :limit"
 )
 _TRACK_COUNT_SQL = text(f"SELECT count(*) FROM track t WHERE {_VISIBLE_TRACK_CONDITION}")
+_VIDEO_IDS_SQL = text(
+    "SELECT track_id, video_id FROM track_recording WHERE track_id = ANY(:track_ids)"
+)
 _ALBUMS_SQL = text(
     "SELECT al.id, al.title, al.release_date, al.release_type, al.edition, al.total_tracks "
     "FROM album al JOIN artist a ON a.id = al.primary_artist_id "
@@ -57,6 +60,8 @@ class ArtistOnServer:
     track_ids: list[UUID]
     albums: list[AlbumSummary]
     total_tracks: int
+    #: `track_id` -> `track_recording.video_id` confirmado; falta la pista sin mapeo.
+    video_ids: dict[UUID, str] = field(default_factory=dict)
 
 
 async def load_artist_on_server(
@@ -69,6 +74,14 @@ async def load_artist_on_server(
         row.track_id
         for row in await connection.execute(_TRACKS_SQL, {**params, "limit": MAX_ON_SERVER_TRACKS})
     ]
+    video_ids = (
+        {
+            row.track_id: row.video_id
+            for row in await connection.execute(_VIDEO_IDS_SQL, {"track_ids": track_ids})
+        }
+        if track_ids
+        else {}
+    )
     total_tracks = int(await connection.scalar(_TRACK_COUNT_SQL, params) or 0)
     albums = [
         AlbumSummary(
@@ -83,4 +96,6 @@ async def load_artist_on_server(
             _ALBUMS_SQL, {"artist_ids": artist_ids, "limit": MAX_ON_SERVER_ALBUMS}
         )
     ]
-    return ArtistOnServer(track_ids=track_ids, albums=albums, total_tracks=total_tracks)
+    return ArtistOnServer(
+        track_ids=track_ids, albums=albums, total_tracks=total_tracks, video_ids=video_ids
+    )

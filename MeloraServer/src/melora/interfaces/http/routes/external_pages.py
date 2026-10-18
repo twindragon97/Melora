@@ -176,13 +176,20 @@ def _catalog_row(
     *,
     item_id: str,
     position: int,
+    video_id: str | None,
 ) -> dict[str, object] | None:
-    """La fila de pista del catálogo, única para páginas externas y para el lookup."""
+    """La fila de pista del catálogo, única para páginas externas y para el lookup.
+
+    Añade `video_id` (aditivo) para que el cliente pueda seguir la descarga por
+    `POST /catalog/track-rows/lookup`, que se indexa por vídeo. Es sólo de esta
+    composición externa: `local_track_row` lo comparten playlists, historial,
+    biblioteca y búsqueda, que no tienen un vídeo concreto.
+    """
     track = inputs.metadata.get(track_id)
     if track is None:
         return None
     projection = inputs.projections[track_id]
-    return local_track_row(
+    row = local_track_row(
         track,
         availability=projection.availability,
         audio=projection.audio,
@@ -192,6 +199,8 @@ def _catalog_row(
         # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
         user_state=inputs.user_states[track_id],
     )
+    row["video_id"] = video_id
+    return row
 
 
 async def compose_catalog_rows_by_video_id(
@@ -229,6 +238,7 @@ async def compose_catalog_rows_by_video_id(
                 track_id,
                 item_id=f"{item_id_prefix}-{position}",
                 position=position,
+                video_id=video_id,
             )
         )
     return rows
@@ -274,6 +284,7 @@ async def _compose_tracks(
                 track_id,
                 item_id=f"{item_id_prefix}-{position}",
                 position=position,
+                video_id=video_id,
             )
             if row is None:
                 continue
@@ -358,6 +369,7 @@ async def _artist_user_state(
             track_id,
             item_id=f"external-artist-on-server-{position}",
             position=position,
+            video_id=found.video_ids.get(track_id),
         )
         for position, track_id in enumerate(found.track_ids, start=1)
     ]
