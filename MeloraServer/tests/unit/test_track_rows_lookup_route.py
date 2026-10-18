@@ -30,6 +30,7 @@ from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.routes import external_pages as pages_module
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
 from melora.library.models import TrackUserState
@@ -126,14 +127,18 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rows_module, "load_user_states", fake_states)
 
 
-def _client(provider: _Provider | None = None, *, authenticated: bool = True) -> httpx.AsyncClient:
+def _client(
+    provider: _Provider | None = None, *, authenticated: bool = True, limit_per_minute: int = 1000
+) -> httpx.AsyncClient:
     service = ExternalSearchService(
         provider or _Provider(),  # type: ignore[arg-type]
         ExternalSearchSettings(rate_limit_per_minute=60),
     )
     app = FastAPI()
     app.include_router(
-        build_external_pages_router(_Engine(), _PermissionStore(), service)  # type: ignore[arg-type]
+        build_external_pages_router(  # type: ignore[arg-type]
+            _Engine(), _PermissionStore(), service, RefreshSessionRateLimiter(limit_per_minute=limit_per_minute)
+        )
     )
     if authenticated:
         app.dependency_overrides[require_session] = lambda: _SESSION
@@ -211,3 +216,13 @@ async def test_el_lookup_no_llama_al_proveedor() -> None:
     async with _client(provider) as client:
         await client.post(_URL, json={"video_ids": [_VISIBLE]})
     assert provider.calls == 0
+
+
+async def test_pasado_el_limite_da_429_con_retry_after() -> None:
+    async with _client(limit_per_minute=2) as client:
+        first = await client.post(_URL, json={"video_ids": [_VISIBLE]})
+        second = await client.post(_URL, json={"video_ids": [_VISIBLE]})
+        third = await client.post(_URL, json={"video_ids": [_VISIBLE]})
+    assert (first.status_code, second.status_code, third.status_code) == (200, 200, 429)
+    assert third.json()["code"] == "rate_limited"
+    assert 1 <= int(third.headers["Retry-After"]) <= 60

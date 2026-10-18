@@ -108,6 +108,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_library_write_rate_limit_per_minute,
+    load_track_rows_lookup_rate_limit_per_minute,
     load_listen_rate_limit_per_minute,
     load_max_items_per_playlist,
     load_max_playlists_per_user,
@@ -501,7 +502,14 @@ def create_app(
     )
     # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
     app.include_router(
-        build_external_pages_router(app_engine, permission_store, external_search_service)
+        build_external_pages_router(
+            app_engine,
+            permission_store,
+            external_search_service,
+            RefreshSessionRateLimiter(
+                limit_per_minute=load_track_rows_lookup_rate_limit_per_minute()
+            ),
+        )
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))

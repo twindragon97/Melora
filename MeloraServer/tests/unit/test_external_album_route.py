@@ -39,6 +39,7 @@ from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.routes import external_pages as pages_module
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
 from melora.library.models import TrackUserState
@@ -196,7 +197,9 @@ def _client(
     )
     app = FastAPI()
     app.include_router(
-        build_external_pages_router(engine, permission_store, service)  # type: ignore[arg-type]
+        build_external_pages_router(  # type: ignore[arg-type]
+            engine, permission_store, service, RefreshSessionRateLimiter(limit_per_minute=1000)
+        )
     )
     app.dependency_overrides[require_session] = lambda: _SESSION
     install_error_handlers(app)

@@ -54,3 +54,19 @@ def test_ajuste_de_escrituras_de_biblioteca_defecto_y_rango(monkeypatch: pytest.
     monkeypatch.setenv(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, "0")
     with pytest.raises(ConfigurationError):
         load_library_write_rate_limit_per_minute()
+
+
+def test_track_rows_lookup_rate_limit_defecto_y_limites(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.platform.config import (
+        TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV,
+        load_track_rows_lookup_rate_limit_per_minute,
+    )
+
+    monkeypatch.delenv(TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV, raising=False)
+    assert load_track_rows_lookup_rate_limit_per_minute() == 60
+    for invalid in ("0", "6001"):
+        monkeypatch.setenv(TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV, invalid)
+        with pytest.raises(ConfigurationError):
+            load_track_rows_lookup_rate_limit_per_minute()
+    monkeypatch.setenv(TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV, "5")
+    assert load_track_rows_lookup_rate_limit_per_minute() == 5

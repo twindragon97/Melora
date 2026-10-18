@@ -1354,6 +1354,22 @@ def load_library_write_rate_limit_per_minute() -> int:
     return _bounded_int_env(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
 
 
+TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV = (
+    f"{_ENV_PREFIX}TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE"
+)
+
+
+def load_track_rows_lookup_rate_limit_per_minute() -> int:
+    """Consultas por minuto y usuario a `POST /catalog/track-rows/lookup` (defecto 60).
+
+    El cliente consulta con arranque rápido y retroceso, y se detiene cuando no
+    queda nada en curso: abrir una página y esperar son unas pocas por minuto.
+    60 deja holgura a varias pestañas sin permitir un bucle de consultas de 200 ids.
+    """
+    load_dotenv_into_environ()
+    return _bounded_int_env(TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV, 60, (1, 6000))
+
+
 # --- MusicBrainz (M10 S26, ADR-0025, D-208) -----------------------------------
 MUSICBRAINZ_CONTACT_ENV = f"{_ENV_PREFIX}MUSICBRAINZ_CONTACT"
 MUSICBRAINZ_CONTACT_MAX_LENGTH = 200

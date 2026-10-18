@@ -166,6 +166,8 @@ services:
       MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE: ${MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE:-}
       # Escrituras de la biblioteca propia (M10 S5). Vacío = 120/min por usuario (1-6000).
       MELORA_LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE: ${MELORA_LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE:-}
+      # Consultas de filas por video_id. Vacío = 60/min por usuario (1-6000).
+      MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE: ${MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE:-}
       MELORA_PLAYLISTS_PER_USER_MAX: ${MELORA_PLAYLISTS_PER_USER_MAX:-}
       MELORA_PLAYLIST_ITEMS_MAX: ${MELORA_PLAYLIST_ITEMS_MAX:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y

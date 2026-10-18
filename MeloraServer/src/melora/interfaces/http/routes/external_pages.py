@@ -86,6 +86,8 @@ from melora.interfaces.http.external_track_filter import (
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.catalog import album_summary_body
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
@@ -393,8 +395,12 @@ def build_external_pages_router(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     external_search: ExternalSearchService,
+    track_rows_lookup_limiter: RefreshSessionRateLimiter,
 ) -> APIRouter:
-    """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno."""
+    """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno.
+
+    `track_rows_lookup_limiter` es solo de `POST /catalog/track-rows/lookup`.
+    """
     router = APIRouter()
 
     @router.get(
@@ -517,6 +523,18 @@ def build_external_pages_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
+        allowed, retry_after_s = track_rows_lookup_limiter.hit(str(session.user_id))
+        if not allowed:
+            throttled = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Demasiadas consultas de pistas. Inténtalo de nuevo en un momento.",
+                request_id=request_id,
+                retry_after_s=retry_after_s,
+            )
+            throttled.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+            return throttled
         rows = await _lookup_or_problem(
             lambda: compose_catalog_rows_by_video_id(
                 engine,
