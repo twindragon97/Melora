@@ -148,6 +148,47 @@ async def test_con_dos_canales_vistos_a_la_vez_gana_el_id_menor(test_db_env: Set
     assert body["youtube_music_browse_id"] == _channel("b")
 
 
+async def _link_through_musicbrainz(settings: Settings, artist: uuid.UUID, channel: str) -> None:
+    mbid = uuid.uuid4()
+    await _ref(settings, artist, str(mbid), provider="musicbrainz")
+    await _owner_execute(
+        settings,
+        "INSERT INTO musicbrainz_lookup (channel_id, status, mbid, checked_at) "
+        f"VALUES ('{channel}', 'resolved', '{mbid}', now())",
+    )
+
+
+async def test_detalle_de_artista_solo_enlazado_por_musicbrainz_da_el_canal(
+    test_db_env: Settings,
+) -> None:
+    artist, _ = await _artist_with_track(test_db_env, "Grupo Prueba")
+    await _link_through_musicbrainz(test_db_env, artist, _channel("m"))
+    app = _app(_FakeProvider())
+    _, headers = await _session(test_db_env, app)
+
+    body = (await _get(app, headers, f"/api/v1/artists/{artist}")).json()
+
+    assert body["youtube_music_browse_id"] == _channel("m")
+
+
+async def test_busqueda_de_artista_solo_enlazado_por_musicbrainz_sale_de_on_your_server(
+    test_db_env: Settings,
+) -> None:
+    artist, _ = await _artist_with_track(test_db_env, "Zafiro Uno")
+    await _link_through_musicbrainz(test_db_env, artist, _channel("m"))
+    provider = _SearchProvider(found=(ExternalArtistRef(_channel("z"), "Zafiro Otro"),))
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+
+    body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
+
+    assert body["artists"]["on_your_server"] == []
+    assert body["artists"]["not_on_your_server_yet"] == [
+        {"browse_id": _channel("m"), "name": "Zafiro Uno", "catalog_artist_id": str(artist)},
+        {"browse_id": _channel("z"), "name": "Zafiro Otro"},
+    ]
+
+
 async def test_on_your_server_respeta_los_topes_de_5_pistas_y_10_albumes(
     test_db_env: Settings,
 ) -> None:

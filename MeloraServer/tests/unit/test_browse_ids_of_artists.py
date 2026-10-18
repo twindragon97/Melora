@@ -29,8 +29,14 @@ class _Connection:
         return [row for row in self._rows if row.artist_id in wanted]
 
 
-def _ref(artist_id: uuid.UUID, external_id: str, first_seen_at: datetime) -> SimpleNamespace:
-    return SimpleNamespace(artist_id=artist_id, external_id=external_id, first_seen_at=first_seen_at)
+def _ref(artist_id: uuid.UUID, browse_id: str, seen_at: datetime | None) -> SimpleNamespace:
+    return SimpleNamespace(artist_id=artist_id, browse_id=browse_id, seen_at=seen_at, tier=1)
+
+
+def _via_musicbrainz(
+    artist_id: uuid.UUID, browse_id: str, seen_at: datetime | None
+) -> SimpleNamespace:
+    return SimpleNamespace(artist_id=artist_id, browse_id=browse_id, seen_at=seen_at, tier=2)
 
 
 async def test_lista_vacia_no_consulta() -> None:
@@ -57,6 +63,36 @@ async def test_a_igualdad_de_fecha_gana_el_external_id_menor() -> None:
     )
     result = await browse_ids_of_artists(connection, [_A, _B])  # type: ignore[arg-type]
     assert result == {_A: "UCbbb", _B: "UCccc"}
+
+
+async def test_artista_solo_con_musicbrainz_recibe_el_canal_resuelto() -> None:
+    connection = _Connection([_via_musicbrainz(_A, "UCmb", _EARLY)])
+    assert await browse_ids_of_artists(connection, [_A]) == {_A: "UCmb"}  # type: ignore[arg-type]
+
+
+async def test_la_referencia_propia_gana_a_musicbrainz_aunque_sea_mas_tardia() -> None:
+    connection = _Connection([_via_musicbrainz(_A, "UCmb", _EARLY), _ref(_A, "UCown", _LATE)])
+    assert await browse_ids_of_artists(connection, [_A]) == {_A: "UCown"}  # type: ignore[arg-type]
+
+
+async def test_entre_canales_de_musicbrainz_gana_el_comprobado_antes() -> None:
+    connection = _Connection(
+        [_via_musicbrainz(_A, "UCaaa", _LATE), _via_musicbrainz(_A, "UCzzz", _EARLY)]
+    )
+    assert await browse_ids_of_artists(connection, [_A]) == {_A: "UCzzz"}  # type: ignore[arg-type]
+
+
+async def test_entre_canales_de_musicbrainz_a_igualdad_gana_el_id_menor_y_el_nulo_va_ultimo() -> None:
+    connection = _Connection(
+        [
+            _via_musicbrainz(_A, "UCmmm", _EARLY),
+            _via_musicbrainz(_A, "UCbbb", _EARLY),
+            _via_musicbrainz(_B, "UCaaa", None),
+            _via_musicbrainz(_B, "UCzzz", _LATE),
+        ]
+    )
+    result = await browse_ids_of_artists(connection, [_A, _B])  # type: ignore[arg-type]
+    assert result == {_A: "UCbbb", _B: "UCzzz"}
 
 
 def _detail() -> ArtistDetail:

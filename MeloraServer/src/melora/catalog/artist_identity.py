@@ -13,6 +13,7 @@ from __future__ import annotations
 import enum
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 YOUTUBE_MUSIC_PROVIDER = "youtube_music"
 _PROVIDER_DECLARED = "provider_declared"
 _PENDING = "pending"
+# Relleno de la clave de orden cuando `seen_at` es nulo; el booleano anterior ya los pone últimos.
+_NO_DATE = datetime.min.replace(tzinfo=UTC)
 
 _SELECT_REF_SQL = text(
     "SELECT artist_id FROM artist_provider_ref "
@@ -244,9 +247,22 @@ async def resolve_catalog_artists(
     return {row.browse_id: row.artist_id for row in result}
 
 
+_TIER_OWN_REF = 1
+_TIER_VIA_MUSICBRAINZ = 2
 _BROWSE_REFS_OF_ARTISTS_SQL = text(
-    "SELECT artist_id, external_id, first_seen_at FROM artist_provider_ref "
-    "WHERE provider = 'youtube_music' AND artist_id = ANY(:artist_ids)"
+    f"SELECT artist_id, external_id AS browse_id, first_seen_at AS seen_at, "
+    f"{_TIER_OWN_REF} AS tier FROM artist_provider_ref "
+    "WHERE provider = 'youtube_music' AND artist_id = ANY(:artist_ids) "
+    "UNION ALL "
+    f"SELECT mb.artist_id, lookup.channel_id, lookup.checked_at, {_TIER_VIA_MUSICBRAINZ} "
+    "FROM artist_provider_ref mb "
+    "JOIN musicbrainz_lookup lookup "
+    "  ON CAST(lookup.mbid AS text) = mb.external_id AND lookup.status = 'resolved' "
+    "WHERE mb.provider = 'musicbrainz' AND mb.artist_id = ANY(:artist_ids) "
+    # Misma regla que `_CHANNELS_OF_ARTIST_SQL`: un canal con referencia propia
+    # es de su dueño aunque su MBID coincida con el de otro artista.
+    "AND NOT EXISTS (SELECT 1 FROM artist_provider_ref own "
+    "  WHERE own.provider = 'youtube_music' AND own.external_id = lookup.channel_id)"
 )
 
 
@@ -255,19 +271,23 @@ async def browse_ids_of_artists(
 ) -> dict[uuid.UUID, str]:
     """`{artist_id: browse_id}` con el canal de YouTube Music de cada artista; sin canal, no aparece.
 
-    Una consulta para todo el lote. Con varios canales gana el visto antes
-    (`first_seen_at`) y, a igualdad, el `external_id` menor (M10 v2 §8.5): la
-    elección es estable aunque lleguen canales nuevos.
+    Una consulta para todo el lote, con la misma preferencia que
+    `resolve_catalog_artists`: primero la referencia propia de YouTube Music y,
+    sólo si el artista no tiene ninguna, un canal resuelto por MusicBrainz.
+    Con varios candidatos del mismo nivel gana el visto antes (`first_seen_at`;
+    en MusicBrainz, `checked_at`, que puede ser nulo y entonces va el último) y,
+    a igualdad, el id de canal menor (M10 v2 §8.5): la elección es estable
+    aunque lleguen canales nuevos.
     """
     if not artist_ids:
         return {}
     result = await connection.execute(_BROWSE_REFS_OF_ARTISTS_SQL, {"artist_ids": list(artist_ids)})
-    best: dict[uuid.UUID, tuple[object, str]] = {}
+    best: dict[uuid.UUID, tuple[int, bool, datetime, str]] = {}
     for row in result:
-        candidate = (row.first_seen_at, row.external_id)
+        candidate = (row.tier, row.seen_at is None, row.seen_at or _NO_DATE, row.browse_id)
         if row.artist_id not in best or candidate < best[row.artist_id]:
             best[row.artist_id] = candidate
-    return {artist_id: browse_id for artist_id, (_, browse_id) in best.items()}
+    return {artist_id: key[3] for artist_id, key in best.items()}
 
 
 async def channels_of_artist(connection: AsyncConnection, artist_id: uuid.UUID) -> list[str]:
