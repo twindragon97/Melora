@@ -3850,3 +3850,19 @@ abre la de YouTube Music. Nunca se busca el canal por nombre (D-206).
 **Decisión del owner.** La descripción se pide en el idioma elegido en **Settings →
 Appearance**; hoy la app sólo está en inglés, así que sale en inglés, y seguirá al
 ajuste cuando haya más idiomas. Recortada con «More»/«Less», como YouTube Music.
+
+### D-214 · Controles de playlist en todo álbum de YouTube Music (2026-10-18, decidida)
+
+**Decisión del owner**, que precisa D-209: Play, Shuffle y el recuadro de estado en
+**toda** página de álbum de YouTube Music, guardado o no, como Spotify y YouTube
+Music; Save sólo lo añade a la biblioteca.
+
+### D-215 · «Playing from» un álbum de YouTube Music (2026-10-18, decidida)
+
+**Decisión del owner**, como Spotify: reproducir desde un álbum de YouTube Music
+muestra «Playing from» y el nombre del álbum y lo lleva a Recently played de Home.
+Pide un contexto de escucha nuevo (migración), como se hizo con Liked Songs (D-196).
+
+> **Nota (2026-10-18):** D-193 (seguir sólo artistas del catálogo) queda
+> sustituida por D-211 y D-212: seguir del catálogo sólo sobrevive en la página de
+> reserva de un artista sin canal conocido.
