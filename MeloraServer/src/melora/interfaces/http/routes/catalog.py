@@ -61,6 +61,8 @@ from melora.identity.permission_store import (
 )
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artist_on_server import load_artist_on_server
+from melora.interfaces.http.catalog_rows import load_catalog_row_inputs, on_server_track_rows
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
@@ -193,6 +195,7 @@ def _artist_detail_body(
     permissions: frozenset[Permission],
     followed_at: datetime | None,
     youtube_music_browse_id: str | None,
+    on_your_server: dict[str, object],
 ) -> dict[str, object]:
     return {
         "id": str(detail.id),
@@ -201,6 +204,8 @@ def _artist_detail_body(
         # M10 v2 S2: el canal de YouTube Music del artista, o `null` si no tiene.
         "youtube_music_browse_id": youtube_music_browse_id,
         "albums": [album_summary_body(album) for album in detail.albums],
+        # M10 v2 S4b: lo mismo que la sección de la página externa del artista.
+        "on_your_server": on_your_server,
         # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
         # decide `user_state.is_followed`.
         "user_state": {
@@ -483,6 +488,10 @@ def build_catalog_router(
                     connection, session.user_id, artist_id
                 )
                 browse_ids = await browse_ids_of_artists(connection, [artist_id])
+                found = await load_artist_on_server(
+                    connection, user_id=session.user_id, artist_ids=[artist_id]
+                )
+                row_inputs = await load_catalog_row_inputs(connection, session, found.track_ids)
         except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.artist.get: base de datos no disponible al leer "
@@ -498,6 +507,16 @@ def build_catalog_router(
                 permissions=effective.permissions,
                 followed_at=followed_at,
                 youtube_music_browse_id=browse_ids.get(artist_id),
+                on_your_server={
+                    "tracks": on_server_track_rows(
+                        found,
+                        row_inputs,
+                        effective.permissions,
+                        item_id_prefix="artist-on-server",
+                    ),
+                    "albums": [album_summary_body(album) for album in found.albums],
+                    "total_tracks": found.total_tracks,
+                },
             ),
         )
 

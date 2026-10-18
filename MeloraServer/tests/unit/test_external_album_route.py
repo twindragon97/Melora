@@ -36,6 +36,7 @@ from melora.interfaces.http.external_track_filter import (
 )
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
+from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
@@ -175,9 +176,9 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _State
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
-    monkeypatch.setattr(pages_module, "load_local_track_metadata", fake_metadata)
-    monkeypatch.setattr(pages_module, "load_track_projections", fake_projections)
-    monkeypatch.setattr(pages_module, "load_user_states", probe.load)
+    monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
+    monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
+    monkeypatch.setattr(rows_module, "load_user_states", probe.load)
     return probe
 
 
@@ -702,13 +703,13 @@ async def test_on_your_server_pista_sin_metadatos_visibles_no_sale(
     hidden_track_id = uuid.uuid4()
     follows.identity = _CATALOG_ARTIST
     follows.on_server = ArtistOnServer([hidden_track_id, _CATALOG_TRACK_ID], [], 2)
-    original = pages_module.load_local_track_metadata
+    original = rows_module.load_local_track_metadata
 
     async def without_hidden(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
         loaded = await original(connection, track_ids)  # type: ignore[arg-type]
         return {k: v for k, v in loaded.items() if k != hidden_track_id}
 
-    monkeypatch.setattr(pages_module, "load_local_track_metadata", without_hidden)
+    monkeypatch.setattr(rows_module, "load_local_track_metadata", without_hidden)
     section = (await _artist_body(engine))["on_your_server"]
     assert [t["track_id"] for t in section["tracks"]] == [str(_CATALOG_TRACK_ID)]  # type: ignore[index]
 

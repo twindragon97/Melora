@@ -66,14 +66,14 @@ def _detail() -> ArtistDetail:
 def test_el_detalle_lleva_el_campo_con_el_canal() -> None:
     body = _artist_detail_body(
         _detail(), permissions=frozenset({Permission.LIBRARY_MANAGE_OWN}),
-        followed_at=None, youtube_music_browse_id="UCaaa",
+        followed_at=None, youtube_music_browse_id="UCaaa", on_your_server={},
     )
     assert body["youtube_music_browse_id"] == "UCaaa"
 
 
 def test_el_detalle_sin_canal_lleva_null_y_no_omite_la_clave() -> None:
     body = _artist_detail_body(
-        _detail(), permissions=frozenset(), followed_at=None, youtube_music_browse_id=None
+        _detail(), permissions=frozenset(), followed_at=None, youtube_music_browse_id=None, on_your_server={}
     )
     assert "youtube_music_browse_id" in body
     assert body["youtube_music_browse_id"] is None

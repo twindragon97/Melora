@@ -28,6 +28,7 @@ from melora.interfaces.http.external_search import (
 from melora.interfaces.http.external_track_filter import CatalogTrackMatch, SplitTracks
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
+from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
@@ -120,9 +121,9 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pages_module, "saved_at_of_external_album", fake_saved_at)
     monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", fake_visible)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
-    monkeypatch.setattr(pages_module, "load_local_track_metadata", fake_metadata)
-    monkeypatch.setattr(pages_module, "load_track_projections", fake_projections)
-    monkeypatch.setattr(pages_module, "load_user_states", fake_states)
+    monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
+    monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
+    monkeypatch.setattr(rows_module, "load_user_states", fake_states)
 
 
 def _client(provider: _Provider | None = None, *, authenticated: bool = True) -> httpx.AsyncClient:

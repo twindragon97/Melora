@@ -53,7 +53,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
@@ -61,9 +60,15 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.artist_identity import resolve_catalog_artists
+from melora.interfaces.http.catalog_rows import (
+    catalog_row,
+    load_catalog_row_inputs,
+    on_server_track_rows,
+    row_permissions,
+)
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -80,21 +85,13 @@ from melora.interfaces.http.external_track_filter import (
 )
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
-from melora.interfaces.http.local_track_metadata import (
-    LocalTrackMetadata,
-    load_local_track_metadata,
-)
-from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.routes.catalog import album_summary_body
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
-    local_track_row,
     request_id_of,
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
-from melora.library.like_store import load_user_states
-from melora.library.models import TrackUserState
 from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
@@ -139,70 +136,6 @@ def _empty_artist_body(status: ExternalStatus) -> dict[str, object]:
     }
 
 
-@dataclass(frozen=True, slots=True)
-class _CatalogRowInputs:
-    """Lo que hace falta para pintar filas de pista del catálogo, ya leído."""
-
-    metadata: dict[UUID, LocalTrackMetadata]
-    projections: dict[UUID, TrackProjection]
-    user_states: dict[UUID, TrackUserState]
-
-
-async def _load_catalog_row_inputs(
-    connection: AsyncConnection, session: AuthenticatedSession, track_ids: list[UUID]
-) -> _CatalogRowInputs:
-    metadata = await load_local_track_metadata(connection, track_ids)
-    projections = await load_track_projections(
-        connection, user_id=session.user_id, track_ids=track_ids
-    )
-    # Una consulta por página, sólo con las pistas del catálogo: las externas no
-    # tienen `user_state`.
-    user_states = await load_user_states(connection, session.user_id, track_ids)
-    return _CatalogRowInputs(metadata, projections, user_states)
-
-
-async def _row_permissions(
-    permission_store: PermissionStore, session: AuthenticatedSession, inputs: _CatalogRowInputs
-) -> frozenset[Permission]:
-    if not inputs.metadata:
-        return frozenset()
-    return (await permission_store.load(session.user_id, Role(session.role))).permissions
-
-
-def _catalog_row(
-    inputs: _CatalogRowInputs,
-    permissions: frozenset[Permission],
-    track_id: UUID,
-    *,
-    item_id: str,
-    position: int,
-    video_id: str | None,
-) -> dict[str, object] | None:
-    """La fila de pista del catálogo, única para páginas externas y para el lookup.
-
-    Añade `video_id` (aditivo) para que el cliente pueda seguir la descarga por
-    `POST /catalog/track-rows/lookup`, que se indexa por vídeo. Es sólo de esta
-    composición externa: `local_track_row` lo comparten playlists, historial,
-    biblioteca y búsqueda, que no tienen un vídeo concreto.
-    """
-    track = inputs.metadata.get(track_id)
-    if track is None:
-        return None
-    projection = inputs.projections[track_id]
-    row = local_track_row(
-        track,
-        availability=projection.availability,
-        audio=projection.audio,
-        permissions=permissions,
-        item_id=item_id,
-        position=position,
-        # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
-        user_state=inputs.user_states[track_id],
-    )
-    row["video_id"] = video_id
-    return row
-
-
 async def compose_catalog_rows_by_video_id(
     engine: AsyncEngine,
     permission_store: PermissionStore,
@@ -214,17 +147,17 @@ async def compose_catalog_rows_by_video_id(
     """`video_id` -> fila de pista del catálogo, o `None` si no es visible para el usuario.
 
     Sólo base de datos: sin proveedor ni cupo. Usa la misma visibilidad
-    (`find_visible_catalog_tracks`) y la misma fila (`_catalog_row`) que las
+    (`find_visible_catalog_tracks`) y la misma fila (`catalog_row`) que las
     páginas externas. La posición es la del `video_id` en la petición.
     """
     async with engine.connect() as connection:
         track_by_video_id = await find_visible_catalog_tracks(
             connection, user_id=session.user_id, video_ids=video_ids
         )
-        catalog = await _load_catalog_row_inputs(
+        catalog = await load_catalog_row_inputs(
             connection, session, list(track_by_video_id.values())
         )
-    permissions = await _row_permissions(permission_store, session, catalog)
+    permissions = await row_permissions(permission_store, session, catalog)
 
     rows: dict[str, dict[str, object] | None] = {}
     for position, video_id in enumerate(video_ids, start=1):
@@ -232,7 +165,7 @@ async def compose_catalog_rows_by_video_id(
         rows[video_id] = (
             None
             if track_id is None
-            else _catalog_row(
+            else catalog_row(
                 catalog,
                 permissions,
                 track_id,
@@ -262,10 +195,10 @@ async def _compose_tracks(
         split = await split_external_tracks(
             connection, user_id=session.user_id, candidates=candidates
         )
-        catalog = await _load_catalog_row_inputs(
+        catalog = await load_catalog_row_inputs(
             connection, session, [match.track_id for match in split.catalog]
         )
-    permissions = await _row_permissions(permission_store, session, catalog)
+    permissions = await row_permissions(permission_store, session, catalog)
 
     catalog_by_video_id = {match.video_id: match.track_id for match in split.catalog}
     external_by_video_id = {row.video_id: row for row in split.external}
@@ -278,7 +211,7 @@ async def _compose_tracks(
         position = len(rows) + 1
         track_id = catalog_by_video_id.get(video_id)
         if track_id is not None:
-            row = _catalog_row(
+            row = catalog_row(
                 catalog,
                 permissions,
                 track_id,
@@ -336,7 +269,7 @@ async def _artist_user_state(
 
     D-205 para lo primero. `on_your_server` (M10 v2 S4) va siempre: vacío y con total 0
     si el canal no es de ningún artista del catálogo o no hay nada visible. Todo en la
-    misma conexión corta, tras el proveedor; las filas pasan por `_catalog_row`, la
+    misma conexión corta, tras el proveedor; las filas pasan por `catalog_row`, la
     misma de las demás páginas.
     """
     async with engine.connect() as connection:
@@ -352,7 +285,7 @@ async def _artist_user_state(
             user_id=session.user_id,
             artist_ids=[] if catalog_artist_id is None else [catalog_artist_id],
         )
-        catalog = await _load_catalog_row_inputs(connection, session, found.track_ids)
+        catalog = await load_catalog_row_inputs(connection, session, found.track_ids)
     followed_dates = [date for date in (external_at, catalog_at) if date is not None]
     followed_at = min(followed_dates) if followed_dates else None
     permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
@@ -361,20 +294,11 @@ async def _artist_user_state(
         "followed_at": format_contract_timestamp(followed_at) if followed_at is not None else None,
     }
     actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
-    row_permissions = await _row_permissions(permission_store, session, catalog)
-    rows = [
-        _catalog_row(
-            catalog,
-            row_permissions,
-            track_id,
-            item_id=f"external-artist-on-server-{position}",
-            position=position,
-            video_id=found.video_ids.get(track_id),
-        )
-        for position, track_id in enumerate(found.track_ids, start=1)
-    ]
+    rows_permissions = await row_permissions(permission_store, session, catalog)
     on_your_server: dict[str, object] = {
-        "tracks": [row for row in rows if row is not None],
+        "tracks": on_server_track_rows(
+            found, catalog, rows_permissions, item_id_prefix="external-artist-on-server"
+        ),
         "albums": [album_summary_body(album) for album in found.albums],
         "total_tracks": found.total_tracks,
     }
