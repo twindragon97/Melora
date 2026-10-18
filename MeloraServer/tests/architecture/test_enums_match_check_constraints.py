@@ -170,8 +170,10 @@ def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
     assert "video_search" in _literal_tuple("_STAGES")
 
 
-def test_listen_context_kinds_es_tupla_literal_con_los_siete_contextos() -> None:
-    """M10 S12: `0028` redefine el CHECK de `listen.context_kind` con `liked_songs`
+def test_listen_context_kinds_es_tupla_literal_con_los_ocho_contextos() -> None:
+    """M10 v2 S7a: `0031` añade `external_album` (D-215).
+
+    M10 S12: `0028` redefine el CHECK de `listen.context_kind` con `liked_songs`
     (m10-saves §2.3); `0025` había añadido `playlist`.
 
     `_literal_tuple` lee la última migración que define el nombre; el enum del
@@ -185,5 +187,6 @@ def test_listen_context_kinds_es_tupla_literal_con_los_siete_contextos() -> None
         "genre",
         "playlist",
         "liked_songs",
+        "external_album",
         "other",
     )

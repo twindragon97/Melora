@@ -1439,3 +1439,104 @@ async def test_0030_identidad_de_artista_pk_checks_unico_parcial_grants_y_downgr
                 )
     finally:
         await engine.dispose()
+
+
+async def test_0031_external_album_coherencia_formato_y_downgrade_falla_con_escuchas_externas(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0030_artist_identity")
+    await apply_migrations()  # ejecuta el upgrade de 0031
+    assert await _alembic_version(test_db_env) == code_head_revision()
+    user_id, artist_id, album_id = (uuid.uuid4() for _ in range(3))
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    insert_listen = (
+        "INSERT INTO listen (id, user_id, client_listen_id, track_id, started_at, "
+        "played_ms, duration_ms, context_kind, context_album_id, context_genre, "
+        "context_external_album_browse_id, context_external_album_title) "
+        "VALUES (:id, :u, :c, :t, now(), 200000, 200000, :k, :al, :g, :b, :title)"
+    )
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0031"
+            )
+
+        async def insert(kind: str, **context: object) -> None:
+            params = {"al": None, "g": None, "b": None, "title": None} | context
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(insert_listen),
+                    {
+                        "id": uuid.uuid4(),
+                        "u": user_id,
+                        "c": uuid.uuid4(),
+                        "t": track_id,
+                        "k": kind,
+                        **params,
+                    },
+                )
+
+        async def rejected_by(constraint: str, kind: str, **context: object) -> None:
+            with pytest.raises(IntegrityError) as raised:
+                await insert(kind, **context)
+            assert constraint in str(raised.value)
+
+        try:
+            await insert("external_album", b="MPREb_abc123-_XY", title="Un album")
+            # Falta el browse_id, el titulo, o sobra otro id de contexto.
+            await rejected_by("ck_listen_context_coherence", "external_album", title="x")
+            await rejected_by(
+                "ck_listen_context_coherence", "external_album", b="MPREb_abc123"
+            )
+            await rejected_by(
+                "ck_listen_context_coherence",
+                "external_album",
+                b="MPREb_abc123",
+                title="x",
+                al=album_id,
+            )
+            # Formato del browse_id y longitud del titulo.
+            for bad in ("OLAK5uy_abc", "MPREb_", "MPREb_ab cd", "MPREb_" + "a" * 33):
+                await rejected_by(
+                    "ck_listen_context_external_album_browse_id",
+                    "external_album",
+                    b=bad,
+                    title="x",
+                )
+            for bad_title in ("", "t" * 501):
+                await rejected_by(
+                    "ck_listen_context_external_album_title",
+                    "external_album",
+                    b="MPREb_abc123",
+                    title=bad_title,
+                )
+            # Los demas contextos exigen las dos columnas nulas.
+            await insert("album", al=album_id)
+            await rejected_by("ck_listen_context_coherence", "album", al=album_id, b="MPREb_abc123")
+            await rejected_by("ck_listen_context_coherence", "liked_songs", title="x")
+            await insert("liked_songs")
+
+            # El downgrade falla mientras haya escuchas `external_album` (docstring de 0031).
+            with pytest.raises(Exception):
+                await downgrade_to("0030_artist_identity")
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM listen WHERE context_kind = 'external_album' AND user_id = :u"),
+                    {"u": user_id},
+                )
+            await downgrade_to("0030_artist_identity")
+            with pytest.raises(Exception) as raised:
+                await insert("liked_songs")  # las columnas ya no existen
+            assert "context_external_album" in str(raised.value)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

@@ -9,7 +9,7 @@ from enum import StrEnum
 
 
 class ListenContextKind(StrEnum):
-    """De dónde sonó la pista. Atado por AT-11 a `_LISTEN_CONTEXT_KINDS` de `0028`."""
+    """De dónde sonó la pista. Atado por AT-11 a `_LISTEN_CONTEXT_KINDS` de `0031`."""
 
     ALBUM = "album"
     ARTIST = "artist"
@@ -17,6 +17,7 @@ class ListenContextKind(StrEnum):
     GENRE = "genre"
     PLAYLIST = "playlist"
     LIKED_SONGS = "liked_songs"
+    EXTERNAL_ALBUM = "external_album"
     OTHER = "other"
 
 
