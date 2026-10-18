@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/routing/routes.dart';
 import '../../domain/album.dart';
@@ -54,13 +55,42 @@ class _CatalogArtistScreenState extends ConsumerState<CatalogArtistScreen> {
     }
   }
 
-  void _load() => ref
-      .read(serverCatalogControllerProvider.notifier)
-      .loadArtist(widget.artistId);
+  /// El resolutor salta una sola vez por artista a la página viva.
+  bool _hasRedirected = false;
+
+  void _load() {
+    _hasRedirected = false;
+    ref
+        .read(serverCatalogControllerProvider.notifier)
+        .loadArtist(widget.artistId);
+  }
+
+  /// `replace` y no `push`: Atrás no debe caer en este resolutor vacío.
+  void _redirectToLivePage(String browseId) {
+    _hasRedirected = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.replace(Routes.externalArtist(browseId));
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final ServerCatalogState state = ref.watch(serverCatalogControllerProvider);
+
+    // El estado es global: antes de que `_load` lo pise puede traer otro
+    // artista, así que el canal sólo vale si es el de esta ruta.
+    final String? browseId = state.artistDetailArtist?.id == widget.artistId
+        ? state.artistDetailBrowseId
+        : null;
+    if (state.artistDetailStatus == CatalogDetailStatus.loaded &&
+        browseId != null) {
+      if (!_hasRedirected) {
+        _redirectToLivePage(browseId);
+      }
+      return const CatalogDetailLoadingView();
+    }
 
     return switch (state.artistDetailStatus) {
       CatalogDetailStatus.idle ||
@@ -167,14 +197,7 @@ class _Loaded extends ConsumerWidget {
           artworkFor: (String id) => Artwork(id: id),
           routeFor: Routes.catalogAlbum,
         ),
-        // D-99: el catálogo real de M6 nunca produce artistas similares.
-        // Se pasa la lista vacía en vez de omitir la sección, como hace el
-        // mock: es la sección la que decide ocultarse, no esta pantalla.
-        SimilarArtistsSection(
-          artists: const <Artist>[],
-          artworkFor: (String id) => Artwork(id: id),
-          routeFor: Routes.catalogArtist,
-        ),
+        // Página de reserva (D-212, desviación §8.7): sin "Similar artists".
       ],
     );
   }

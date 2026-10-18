@@ -202,6 +202,7 @@ class ServerCatalogState {
     this.artistDetailAlbums,
     this.artistDetailCanFollow = false,
     this.artistDetailIsFollowed = false,
+    this.artistDetailBrowseId,
     required this.artistDetailError,
     required this.albumDetailStatus,
     this.albumDetailAlbum,
@@ -217,6 +218,7 @@ class ServerCatalogState {
       artistDetailAlbums = null,
       artistDetailCanFollow = false,
       artistDetailIsFollowed = false,
+      artistDetailBrowseId = null,
       artistDetailError = null,
       albumDetailStatus = CatalogDetailStatus.idle,
       albumDetailAlbum = null,
@@ -233,6 +235,9 @@ class ServerCatalogState {
   /// `user_state.is_followed`. La verdad en pantalla es `override ?? isFollowed`.
   final bool artistDetailCanFollow;
   final bool artistDetailIsFollowed;
+
+  /// Canal de YouTube Music del artista cargado (M10 v2 B.1), o `null`.
+  final String? artistDetailBrowseId;
   final CatalogErrorCode? artistDetailError;
 
   final CatalogDetailStatus albumDetailStatus;
@@ -251,6 +256,8 @@ class ServerCatalogState {
     List<Album>? artistDetailAlbums,
     bool? artistDetailCanFollow,
     bool? artistDetailIsFollowed,
+    String? artistDetailBrowseId,
+    bool clearArtistDetailBrowseId = false,
     CatalogErrorCode? artistDetailError,
     bool clearArtistDetailError = false,
     CatalogDetailStatus? albumDetailStatus,
@@ -269,6 +276,9 @@ class ServerCatalogState {
           artistDetailCanFollow ?? this.artistDetailCanFollow,
       artistDetailIsFollowed:
           artistDetailIsFollowed ?? this.artistDetailIsFollowed,
+      artistDetailBrowseId: clearArtistDetailBrowseId
+          ? null
+          : (artistDetailBrowseId ?? this.artistDetailBrowseId),
       artistDetailError: clearArtistDetailError
           ? null
           : (artistDetailError ?? this.artistDetailError),
@@ -294,6 +304,7 @@ class ServerCatalogState {
         _nullableListEquals(other.artistDetailAlbums, artistDetailAlbums) &&
         other.artistDetailCanFollow == artistDetailCanFollow &&
         other.artistDetailIsFollowed == artistDetailIsFollowed &&
+        other.artistDetailBrowseId == artistDetailBrowseId &&
         other.artistDetailError == artistDetailError &&
         other.albumDetailStatus == albumDetailStatus &&
         other.albumDetailAlbum == albumDetailAlbum &&
@@ -310,6 +321,7 @@ class ServerCatalogState {
     artistDetailAlbums == null ? null : Object.hashAll(artistDetailAlbums!),
     artistDetailCanFollow,
     artistDetailIsFollowed,
+    artistDetailBrowseId,
     artistDetailError,
     albumDetailStatus,
     albumDetailAlbum,
@@ -612,11 +624,14 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
                 response.id: response.isFollowed,
               }, ticket);
         }
+        final String? browseId = response.youtubeMusicBrowseId;
         state = state.copyWith(
           artistDetailStatus: CatalogDetailStatus.loaded,
           artistDetailArtist: _artistFromDetail(response),
           artistDetailCanFollow: response.canFollowArtist,
           artistDetailIsFollowed: response.isFollowed,
+          artistDetailBrowseId: browseId,
+          clearArtistDetailBrowseId: browseId == null,
           artistDetailAlbums: response.albums
               .map(
                 (AlbumSummaryResponse album) => _albumFromSummary(

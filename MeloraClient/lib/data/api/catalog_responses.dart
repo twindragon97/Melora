@@ -147,6 +147,7 @@ class ArtistDetailResponse {
     required this.albums,
     this.canFollowArtist = false,
     this.isFollowed = false,
+    this.youtubeMusicBrowseId,
   });
 
   factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -175,6 +176,7 @@ class ArtistDetailResponse {
       canFollowArtist:
           rawActions is List<dynamic> && rawActions.contains('follow_artist'),
       isFollowed: rawIsFollowed is bool && rawIsFollowed,
+      youtubeMusicBrowseId: _nonEmptyString(json['youtube_music_browse_id']),
     );
   }
 
@@ -182,6 +184,10 @@ class ArtistDetailResponse {
   final String name;
   final String? disambiguation;
   final List<AlbumSummaryResponse> albums;
+
+  /// Canal de YouTube Music del artista (M10 v2 B.1), o `null` si aún no se
+  /// conoce: sin él no hay página viva a la que ir (D-212).
+  final String? youtubeMusicBrowseId;
 
   /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
   final bool canFollowArtist;
@@ -765,6 +771,9 @@ Map<String, dynamic> _requireMapValue(Object? value, String context) {
 }
 
 String? _optionalString(Object? value) => value is String ? value : null;
+
+String? _nonEmptyString(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
 
 int? _optionalInt(Object? value) => value is int ? value : null;
 
