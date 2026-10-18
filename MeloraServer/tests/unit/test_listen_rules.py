@@ -201,6 +201,10 @@ def test_external_album_valido_lleva_browse_id_y_titulo_sin_espacios() -> None:
         (_BROWSE_ID, ""),
         (_BROWSE_ID, "   "),
         (_BROWSE_ID, "t" * 501),
+        (_BROWSE_ID, "Disco\x00Uno"),
+        (_BROWSE_ID, "Disco‮Uno"),
+        (_BROWSE_ID, "Disco​Uno"),
+        (_BROWSE_ID, "Disco\x85Uno"),
     ],
 )
 def test_external_album_con_id_o_titulo_invalido_es_invalid_context(

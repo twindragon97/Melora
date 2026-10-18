@@ -127,6 +127,10 @@ _INVALID_CONTEXTS = [
     pytest.param(_context(_ALBUM_A, ""), id="titulo-vacio"),
     pytest.param(_context(_ALBUM_A, "   \n "), id="titulo-en-blanco"),
     pytest.param(_context(_ALBUM_A, "t" * 501), id="titulo-de-501"),
+    # `\x00` lo rechazaría Postgres y tumbaría el lote con 503 (el outbox lo reintentaría siempre).
+    pytest.param(_context(_ALBUM_A, "Disco\x00Uno"), id="titulo-con-nul"),
+    pytest.param(_context(_ALBUM_A, "Disco‮Uno"), id="titulo-con-bidi"),
+    pytest.param(_context(_ALBUM_A, "Disco​Uno"), id="titulo-con-ancho-cero"),
 ]
 
 

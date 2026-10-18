@@ -43,6 +43,7 @@ from dataclasses import replace
 from typing import Any, Callable, NoReturn, TypeVar
 
 from melora.providers.catalog import (
+    ALBUM_BROWSE_ID_PATTERN,
     DEFAULT_LANGUAGE,
     AlbumDetail,
     AlbumRef,
@@ -117,13 +118,6 @@ _RATE_LIMIT_PHRASE = re.compile(
     r"\b(?:too many requests|rate[ -]?limit(?:ed|ing)?|quota exceeded)\b"
 )
 
-#: El identificador de álbum de YouTube Music: `MPREb_` más 11 caracteres. Medido
-#: con ytmusicapi 1.12.3 sobre la búsqueda de álbumes de cinco consultas: todos
-#: de 17 caracteres y todos con ese prefijo. El tope (32 tras el prefijo) deja
-#: holgura sobre lo medido sin dejar entrar una cadena de megabytes. Es también
-#: lo único que M11 le pasa a `get_album` (sale de `search_albums`), así que
-#: exigir el prefijo no rompe al resolvedor.
-_ALBUM_BROWSE_ID_PATTERN = re.compile(r"^MPREb_[A-Za-z0-9_-]{1,32}$")
 _AUDIO_PLAYLIST_ID_PATTERN = re.compile(r"^OLAK5uy_[A-Za-z0-9_-]{20,64}$", re.ASCII)
 # Margen sobre el número de pistas esperado: la lista puede traer alguna fila
 # de más y nunca se pide sin tope (`limit=None` recorre la lista entera).
@@ -251,7 +245,7 @@ class YouTubeMusicCatalogProvider:
                 album
                 for row in _rows(raw, what="search_albums")
                 if (album := _album_ref_from_row(row)) is not None
-                and _ALBUM_BROWSE_ID_PATTERN.fullmatch(album.browse_id)
+                and ALBUM_BROWSE_ID_PATTERN.fullmatch(album.browse_id)
             )
 
     async def search_artists(
@@ -385,7 +379,7 @@ class YouTubeMusicCatalogProvider:
         # El resolvedor lo saca de `search_albums`; la página externa de álbum
         # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia
         # el upstream si no se valida aquí (M11-9). Sin E/S.
-        _require_browse_id(browse_id, _ALBUM_BROWSE_ID_PATTERN)
+        _require_browse_id(browse_id, ALBUM_BROWSE_ID_PATTERN)
         raw = await self._call(
             lambda: self._client.get_album(browse_id),
             what="get_album",
@@ -834,11 +828,6 @@ def _genre_album(runs: list[Any]) -> str | None:
     return None
 
 
-def is_album_browse_id(value: str) -> bool:
-    """Para la frontera HTTP (M7 S21): la misma regla que `get_album`, no una copia."""
-    return _ALBUM_BROWSE_ID_PATTERN.fullmatch(value) is not None
-
-
 def is_artist_browse_id(value: str) -> bool:
     """Para la frontera HTTP (M7 S22): la misma regla que `get_artist`."""
     return _ARTIST_BROWSE_ID_PATTERN.fullmatch(value) is not None
@@ -865,7 +854,7 @@ def _album_refs(
     refs: list[AlbumRef] = []
     for row in rows:
         ref = _album_ref_from_row(row)
-        if ref is None or not _ALBUM_BROWSE_ID_PATTERN.fullmatch(ref.browse_id):
+        if ref is None or not ALBUM_BROWSE_ID_PATTERN.fullmatch(ref.browse_id):
             continue
         refs.append(ref if ref.artists else replace(ref, artists=(fallback_artist,)))
     return tuple(refs)

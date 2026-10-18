@@ -96,7 +96,8 @@ from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey, resolve_language
-from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
+from melora.providers.catalog import is_album_browse_id
+from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
 
@@ -298,7 +299,8 @@ async def _artist_user_state(
         "followed_at": format_contract_timestamp(followed_at) if followed_at is not None else None,
     }
     actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
-    rows_permissions = await row_permissions(permission_store, session, catalog)
+    # Mismo criterio que `row_permissions`, sin volver a cargar lo ya cargado.
+    rows_permissions = permissions if catalog.metadata else frozenset()
     on_your_server: dict[str, object] = {
         "tracks": on_server_track_rows(
             found, catalog, rows_permissions, item_id_prefix="external-artist-on-server"

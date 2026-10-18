@@ -18,6 +18,7 @@ Melora no reproduce.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -317,3 +318,15 @@ class MusicCatalogProvider(Protocol):
         `UpstreamUnavailable`; ver `YouTubeMusicCatalogProvider.get_artist`).
         """
         ...
+
+
+#: Identificador de álbum de YouTube Music: lo comparten el adaptador, la frontera
+#: HTTP y la validación de contextos de escucha (el dominio no importa el adaptador).
+#: `0031_listen_external_album` repite este patrón en un CHECK: cambiarlos a la vez.
+#: Medido con ytmusicapi 1.12.3 (cinco búsquedas de álbumes): `MPREb_` más 11
+#: caracteres; el tope de 32 deja holgura sin admitir una cadena de megabytes.
+ALBUM_BROWSE_ID_PATTERN = re.compile(r"^MPREb_[A-Za-z0-9_-]{1,32}$")
+
+
+def is_album_browse_id(value: str) -> bool:
+    return ALBUM_BROWSE_ID_PATTERN.fullmatch(value) is not None

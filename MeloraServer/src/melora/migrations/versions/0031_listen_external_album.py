@@ -87,7 +87,7 @@ _PREVIOUS_COHERENCE_CHECK = (
     "AND context_artist_id IS NULL AND context_genre IS NULL AND context_playlist_id IS NULL)"
 )
 
-# Mismo patrón que `_ALBUM_BROWSE_ID_PATTERN` de `providers/youtube_music.py`.
+# Mismo patrón que `ALBUM_BROWSE_ID_PATTERN` de `providers/catalog.py`.
 _BROWSE_ID_CHECK = "context_external_album_browse_id ~ '^MPREb_[A-Za-z0-9_-]{1,32}$'"
 _TITLE_CHECK = "char_length(context_external_album_title) BETWEEN 1 AND 500"
 

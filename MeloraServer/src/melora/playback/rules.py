@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -14,7 +15,7 @@ from melora.playback.models import (
     ListenStatus,
     RejectionReason,
 )
-from melora.providers.youtube_music import is_album_browse_id
+from melora.providers.catalog import is_album_browse_id
 
 #: Espejo de `ck_listen_context_external_album_title` de `0031`.
 MAX_EXTERNAL_ALBUM_TITLE_LENGTH = 500
@@ -70,6 +71,10 @@ def parse_context(kind: str, ref: str | None, title: str | None = None) -> Liste
             return None
         stripped_title = title.strip()
         if not 1 <= len(stripped_title) <= MAX_EXTERNAL_ALBUM_TITLE_LENGTH:
+            return None
+        # Categoría C: `\x00` (Postgres lo rechaza y tumbaría el lote entero),
+        # C1, y los invisibles de formato (bidi, ancho cero) que se guardarían tal cual.
+        if any(unicodedata.category(char)[0] == "C" for char in stripped_title):
             return None
         return ListenContext(
             context_kind, external_album_browse_id=ref, external_album_title=stripped_title

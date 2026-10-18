@@ -74,7 +74,8 @@ from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.catalog import ArtistRef
-from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
+from melora.providers.catalog import is_album_browse_id
+from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
 
