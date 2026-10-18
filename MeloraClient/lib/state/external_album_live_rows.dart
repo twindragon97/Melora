@@ -1,0 +1,200 @@
+/// Estado vivo de la página de un álbum externo mientras se descargan sus
+/// pistas (M10 v2 A.5, C2).
+///
+/// La página sale del proveedor y gasta cupo de búsqueda cada vez que se pide,
+/// así que **no se vuelve a pedir**. En su lugar se consulta
+/// `POST /catalog/track-rows/lookup` (sólo base de datos) con los `video_id`
+/// de las filas del proveedor: cada fila que vuelve con valor sustituye a la
+/// externa, y la pantalla recalcula resumen y reproducibles con ella.
+///
+/// Mismo patrón de sondeo que `PlaylistsController` (D-161): rampa y retroceso
+/// compartidos, un solo tick vivo (cada programación invalida el anterior),
+/// pausa en segundo plano y nada de red cuando no hay filas vivas.
+///
+/// Límite conocido: las filas que el servidor ya casó al servir la página no
+/// traen `video_id`, así que sólo se sondean las que empezaron siendo del
+/// proveedor.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/catalog_responses.dart' show TrackListItemResponse;
+import '../data/api/external_page_repository.dart';
+import '../domain/track_list.dart';
+import 'external_download_controller.dart';
+import 'server_catalog_controller.dart'
+    show
+        albumPollSchedulerProvider,
+        pollBackoffDelay,
+        pollRampUpDelay,
+        trackListItemFromResponse;
+import 'session_controller.dart';
+
+/// Pulsos seguidos sin ver aparecer la pista pedida antes de rendirse: una
+/// descarga que nunca llega a materializarse no puede sondear para siempre.
+const int maxPollsWaitingForMaterialization = 40;
+
+/// Filas del catálogo halladas por `video_id`. Vacío hasta el primer pulso.
+class ExternalAlbumLiveRows
+    extends Notifier<Map<String, TrackListItemResponse>> {
+  ExternalAlbumLiveRows(this.browseId);
+
+  final String browseId;
+
+  List<String> _videoIds = const <String>[];
+
+  /// Sube al salir de la pantalla o cambiar de sesión: una respuesta en vuelo
+  /// de antes ya no es de quien mira.
+  int _sessionGeneration = 0;
+
+  /// Invalida el tick que esperaba; cada programación sube éste y deja uno.
+  int _tickGeneration = 0;
+
+  int _rampUpIndex = 0;
+  int _consecutiveErrors = 0;
+  int _pollsWaiting = 0;
+  bool _isPaused = false;
+  bool _isLookupInFlight = false;
+  bool _isLookupQueued = false;
+
+  @override
+  Map<String, TrackListItemResponse> build() {
+    ref.onDispose(() {
+      _sessionGeneration++;
+      _tickGeneration++;
+    });
+    ref.listen<String?>(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
+      (String? previous, String? next) {
+        _sessionGeneration++;
+        _tickGeneration++;
+        _isLookupInFlight = false;
+        _isLookupQueued = false;
+        state = const <String, TrackListItemResponse>{};
+      },
+    );
+    ref.listen<ExternalDownloadState>(externalDownloadControllerProvider, (
+      ExternalDownloadState? previous,
+      ExternalDownloadState next,
+    ) {
+      final bool hasNewRequest = _videoIds.any(
+        (String id) =>
+            next.availabilityByVideoId.containsKey(id) &&
+            !(previous?.availabilityByVideoId.containsKey(id) ?? false),
+      );
+      if (hasNewRequest) {
+        _pollsWaiting = 0;
+        _rampUpIndex = 0;
+        unawaited(_lookup());
+      }
+    });
+    return const <String, TrackListItemResponse>{};
+  }
+
+  /// Las filas del proveedor de la página abierta. No pide nada por sí sola.
+  void watch(List<String> videoIds) {
+    _videoIds = List<String>.unmodifiable(videoIds);
+  }
+
+  void pause() {
+    _isPaused = true;
+    _tickGeneration++;
+  }
+
+  /// Al volver a primer plano lo visible es viejo: se pregunta ya, y la
+  /// respuesta decide si hace falta otro pulso.
+  void resume() {
+    if (!_isPaused) {
+      return;
+    }
+    _isPaused = false;
+    if (_isLive()) {
+      unawaited(_lookup());
+    }
+  }
+
+  /// Hay algo que esperar: una fila en marcha, o una descarga pedida cuya
+  /// pista todavía no apareció en el catálogo.
+  bool _isLive() {
+    final ExternalDownloadState requested = ref.read(
+      externalDownloadControllerProvider,
+    );
+    final bool isWaitingForMaterialization =
+        _pollsWaiting < maxPollsWaitingForMaterialization &&
+        _videoIds.any(
+          (String id) =>
+              requested.availabilityByVideoId.containsKey(id) &&
+              !state.containsKey(id),
+        );
+    return isWaitingForMaterialization ||
+        hasLiveAcquisitionRows(<TrackListItem>[
+          for (final TrackListItemResponse row in state.values)
+            trackListItemFromResponse(row),
+        ]);
+  }
+
+  Future<void> _lookup() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null || _videoIds.isEmpty || _isPaused) {
+      return;
+    }
+    if (_isLookupInFlight) {
+      _isLookupQueued = true;
+      return;
+    }
+    _isLookupInFlight = true;
+    final int generation = _sessionGeneration;
+    final ExternalPageResult<Map<String, TrackListItemResponse?>> result =
+        await ref
+            .read(externalPageRepositoryProvider)
+            .lookupTrackRows(baseUrl: baseUrl, videoIds: _videoIds);
+    if (!ref.mounted || generation != _sessionGeneration) {
+      return;
+    }
+    _isLookupInFlight = false;
+    switch (result) {
+      case ExternalPageSuccess(:final page):
+        state = <String, TrackListItemResponse>{
+          ...state,
+          for (final MapEntry<String, TrackListItemResponse?> entry
+              in page.entries)
+            if (entry.value case final TrackListItemResponse row)
+              entry.key: row,
+        };
+        _consecutiveErrors = 0;
+        _pollsWaiting++;
+        _scheduleNext(afterError: false);
+      case ExternalPageFailure():
+        _consecutiveErrors++;
+        _scheduleNext(afterError: true);
+    }
+    if (_isLookupQueued) {
+      _isLookupQueued = false;
+      unawaited(_lookup());
+    }
+  }
+
+  void _scheduleNext({required bool afterError}) {
+    if (_isPaused || !_isLive()) {
+      return;
+    }
+    final Duration delay = afterError
+        ? pollBackoffDelay(_consecutiveErrors)
+        : pollRampUpDelay(_rampUpIndex++);
+    _tickGeneration++;
+    final int tickGeneration = _tickGeneration;
+    ref.read(albumPollSchedulerProvider)(delay, () {
+      if (!ref.mounted || tickGeneration != _tickGeneration || _isPaused) {
+        return;
+      }
+      unawaited(_lookup());
+    });
+  }
+}
+
+final externalAlbumLiveRowsProvider = NotifierProvider.autoDispose
+    .family<ExternalAlbumLiveRows, Map<String, TrackListItemResponse>, String>(
+      ExternalAlbumLiveRows.new,
+    );

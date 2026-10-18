@@ -3,6 +3,7 @@
 // después, a las pantallas de C10 mientras no exista el servidor (S21/S22).
 
 import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 
 class FakeExternalPageRepository implements ExternalPageRepository {
@@ -29,6 +30,32 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   /// `browse_id` de cada llamada, en orden.
   final List<String> artistCalls = <String>[];
   final List<String> albumCalls = <String>[];
+
+  /// Respuestas de `lookupTrackRows`, en orden; la última se repite. Sin
+  /// ninguna, el servidor no conoce ninguna pista.
+  List<ExternalPageResult<Map<String, TrackListItemResponse?>>> lookupResults =
+      <ExternalPageResult<Map<String, TrackListItemResponse?>>>[];
+
+  /// `video_ids` de cada consulta, en orden.
+  final List<List<String>> lookupCalls = <List<String>>[];
+
+  @override
+  Future<ExternalPageResult<Map<String, TrackListItemResponse?>>>
+  lookupTrackRows({
+    required String baseUrl,
+    required List<String> videoIds,
+  }) async {
+    final int index = lookupCalls.length;
+    lookupCalls.add(videoIds);
+    if (lookupResults.isEmpty) {
+      return const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{},
+      );
+    }
+    return lookupResults[index < lookupResults.length
+        ? index
+        : lookupResults.length - 1];
+  }
 
   @override
   Future<ExternalPageResult<ExternalArtistPage>> artist({

@@ -23,6 +23,8 @@ import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart'
+    show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -182,6 +184,7 @@ Future<_Harness> _pump(
       overrides: [
         platformOverrideProvider.overrideWithValue(shell),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
+        albumPollSchedulerProvider.overrideWithValue((_, _) {}),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),

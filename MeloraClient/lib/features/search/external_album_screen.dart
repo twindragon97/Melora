@@ -17,9 +17,11 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/track_list.dart';
+import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
@@ -129,15 +131,79 @@ class ExternalPageStateView extends ConsumerWidget {
   }
 }
 
-class _Loaded extends ConsumerWidget {
+/// La fila del catálogo que el sondeo halló para [row], o la del proveedor.
+TrackListItem _providerItem(
+  ExternalTrackRow row,
+  Map<String, TrackListItemResponse> found,
+) {
+  final TrackListItemResponse? materialized = found[row.videoId];
+  return materialized == null
+      ? externalTrackListItem(row)
+      : trackListItemFromResponse(materialized);
+}
+
+class _Loaded extends ConsumerStatefulWidget {
   const _Loaded({required this.header, required this.page});
 
   final ExternalAlbumHeader header;
   final ExternalAlbumPage page;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Loaded> createState() => _LoadedState();
+}
+
+class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
+  late final ExternalAlbumLiveRows _liveRows;
+
+  ExternalAlbumHeader get header => widget.header;
+  ExternalAlbumPage get page => widget.page;
+
+  @override
+  void initState() {
+    super.initState();
+    _liveRows = ref.read(
+      externalAlbumLiveRowsProvider(header.browseId).notifier,
+    );
+    _liveRows.watch(_providerVideoIds());
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didUpdateWidget(_Loaded oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _liveRows.watch(_providerVideoIds());
+  }
+
+  // Flutter no garantiza que un `Timer` siga vivo en segundo plano: se pausa
+  // el sondeo y se reanuda sólo en `resumed` (como PlaylistScreen).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _liveRows.resume();
+    } else {
+      _liveRows.pause();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  List<String> _providerVideoIds() => <String>[
+    for (final ExternalPageTrack track in page.tracks)
+      if (track is ExternalPageTrackFromProvider) track.row.videoId,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
     final List<ExternalPageTrack> tracks = page.tracks;
+    // Filas que el sondeo ya encontró en el catálogo: sustituyen a la del
+    // proveedor en su sitio.
+    final Map<String, TrackListItemResponse> found = ref.watch(
+      externalAlbumLiveRowsProvider(header.browseId),
+    );
     final bool isSaved = ref.watch(
       librarySavesControllerProvider.select(
         (LibrarySavesState saves) =>
@@ -150,14 +216,17 @@ class _Loaded extends ConsumerWidget {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
             row,
           ),
-          ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
+          ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,
+            found,
           ),
         },
     ];
     final Set<String> externalIds = <String>{
       for (final ExternalPageTrack track in tracks)
-        if (track is ExternalPageTrackFromProvider) track.row.videoId,
+        if (track is ExternalPageTrackFromProvider &&
+            !found.containsKey(track.row.videoId))
+          track.row.videoId,
     };
     final TrackList list = TrackList(
       id: header.browseId,

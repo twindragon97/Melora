@@ -40,42 +40,45 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   Ref ref,
   String key,
   Future<ExternalPageResult<PageT>> Function(String baseUrl) fetch,
-  bool Function(PageT page) isUsable,
-) async {
+  bool Function(PageT page) isUsable, {
+  bool refreshOnDownloadCompletion = true,
+}) async {
   final _PrefetchedPage prefetched = ref.watch(_prefetchedPageProvider(key));
-  ref.listen<int>(externalDownloadCompletionsProvider, (
-    int? previous,
-    int next,
-  ) async {
-    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    if (baseUrl == null) {
-      return;
-    }
-    final int refresh = ++prefetched.latestRefresh;
-    final ExternalPageResult<PageT> fresh;
-    try {
-      fresh = await fetch(baseUrl);
-    } catch (error, stackTrace) {
-      // Un defecto, no un fallo esperado (esos vuelven como valor): se informa
-      // y la página se queda como estaba.
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stackTrace,
-          library: 'external_page_providers',
-          context: ErrorDescription('while refreshing an external page'),
-        ),
-      );
-      return;
-    }
-    if (ref.mounted &&
-        refresh == prefetched.latestRefresh &&
-        fresh is ExternalPageSuccess<PageT> &&
-        isUsable(fresh.page)) {
-      prefetched.result = fresh;
-      ref.invalidateSelf();
-    }
-  });
+  if (refreshOnDownloadCompletion) {
+    ref.listen<int>(externalDownloadCompletionsProvider, (
+      int? previous,
+      int next,
+    ) async {
+      final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+      if (baseUrl == null) {
+        return;
+      }
+      final int refresh = ++prefetched.latestRefresh;
+      final ExternalPageResult<PageT> fresh;
+      try {
+        fresh = await fetch(baseUrl);
+      } catch (error, stackTrace) {
+        // Un defecto, no un fallo esperado (esos vuelven como valor): se informa
+        // y la página se queda como estaba.
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'external_page_providers',
+            context: ErrorDescription('while refreshing an external page'),
+          ),
+        );
+        return;
+      }
+      if (ref.mounted &&
+          refresh == prefetched.latestRefresh &&
+          fresh is ExternalPageSuccess<PageT> &&
+          isUsable(fresh.page)) {
+        prefetched.result = fresh;
+        ref.invalidateSelf();
+      }
+    });
+  }
   final Object? ready = prefetched.result;
   if (ready is ExternalPageResult<PageT>) {
     prefetched.result = null;
@@ -122,5 +125,8 @@ final externalAlbumPageProvider = FutureProvider.autoDispose
             .album(baseUrl: baseUrl, browseId: browseId),
         (ExternalAlbumPage page) =>
             page.externalStatus == ExternalStatus.ok && page.album != null,
+        // El álbum se actualiza con `externalAlbumLiveRowsProvider`: volver a
+        // pedir la página gasta cupo de búsqueda y llama al proveedor.
+        refreshOnDownloadCompletion: false,
       ),
     );

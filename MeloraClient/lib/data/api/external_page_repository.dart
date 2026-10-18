@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_repository.dart' show sessionDioProvider;
+import 'catalog_responses.dart' show TrackListItemResponse;
 import 'search_responses.dart';
 
 /// `UC` + 22 caracteres del alfabeto de YouTube.
@@ -21,6 +22,12 @@ final RegExp _artistBrowseId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
 /// `MPREb_` + de 1 a 32 caracteres, igual que el servidor
 /// (`providers/youtube_music.py`).
 final RegExp _albumBrowseId = RegExp(r'^MPREb_[A-Za-z0-9_-]{1,32}$');
+
+/// Formato de `video_id` que acepta `POST /catalog/track-rows/lookup`.
+final RegExp _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+/// Tope de ids por consulta del servidor.
+const int maxLookupVideoIds = 200;
 
 bool isValidExternalArtistBrowseId(String browseId) =>
     _artistBrowseId.hasMatch(browseId);
@@ -120,6 +127,14 @@ abstract class ExternalPageRepository {
     required String baseUrl,
     required String genre,
   });
+
+  /// `POST /api/v1/catalog/track-rows/lookup` (M10 v2 S1): la fila del catálogo
+  /// de cada `video_id`, o `null` si el servidor aún no la tiene. Sólo base de
+  /// datos: no toca al proveedor ni gasta cupo de búsqueda, a diferencia de
+  /// [album]. Ids fuera de formato se descartan antes de salir; sin ninguno
+  /// válido no hay red.
+  Future<ExternalPageResult<Map<String, TrackListItemResponse?>>>
+  lookupTrackRows({required String baseUrl, required List<String> videoIds});
 }
 
 class DioExternalPageRepository implements ExternalPageRepository {
@@ -180,6 +195,59 @@ class DioExternalPageRepository implements ExternalPageRepository {
       '${_trim(baseUrl)}/api/v1/genres/${known.wireValue}',
       ExternalGenrePage.fromJson,
     );
+  }
+
+  @override
+  Future<ExternalPageResult<Map<String, TrackListItemResponse?>>>
+  lookupTrackRows({
+    required String baseUrl,
+    required List<String> videoIds,
+  }) async {
+    final List<String> valid = <String>{
+      for (final String id in videoIds)
+        if (_videoId.hasMatch(id)) id,
+    }.take(maxLookupVideoIds).toList(growable: false);
+    if (valid.isEmpty) {
+      return const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{},
+      );
+    }
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/catalog/track-rows/lookup',
+        data: <String, dynamic>{'video_ids': valid},
+      );
+      final Object? body = response.data;
+      final Object? rows = body is Map<String, dynamic> ? body['rows'] : null;
+      if (rows is! Map<String, dynamic>) {
+        return const ExternalPageFailure<Map<String, TrackListItemResponse?>>(
+          ExternalPageError.invalidResponse,
+        );
+      }
+      // Tolerante: una fila que no se entiende cuenta como «aún no está» y
+      // se vuelve a preguntar en el siguiente pulso, no tumba las demás.
+      return ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{
+          for (final String id in valid)
+            if (rows.containsKey(id)) id: _tryParseRow(rows[id]),
+        },
+      );
+    } on DioException catch (exception) {
+      return ExternalPageFailure<Map<String, TrackListItemResponse?>>(
+        _translate(exception),
+      );
+    }
+  }
+
+  TrackListItemResponse? _tryParseRow(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    try {
+      return TrackListItemResponse.fromJson(raw);
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<ExternalPageResult<Page>> _get<Page>(
