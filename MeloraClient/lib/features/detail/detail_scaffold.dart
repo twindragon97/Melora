@@ -180,6 +180,7 @@ class DetailScaffold extends ConsumerWidget {
     this.circleCover = false,
     this.extraButtons = const <Widget>[],
     this.extraSections = const <Widget>[],
+    this.leadingSections = const <Widget>[],
     this.emptyMessage,
     this.rowSubtitle,
     this.showDisabledDownloadScaffold = false,
@@ -248,6 +249,10 @@ class DetailScaffold extends ConsumerWidget {
   /// Botones cuadrados que se añaden tras Shuffle y Download all.
   final List<Widget> extraButtons;
 
+  /// Secciones antes de la lista de pistas (p. ej. «On your server» de la
+  /// página externa de artista, que va antes de Top songs).
+  final List<Widget> leadingSections;
+
   final List<Widget> extraSections;
   final String? emptyMessage;
 
@@ -289,6 +294,7 @@ class DetailScaffold extends ConsumerWidget {
         circleCover: circleCover,
         extraButtons: extraButtons,
         extraSections: extraSections,
+        leadingSections: leadingSections,
         emptyMessage: emptyMessage,
         showDisabledDownloadScaffold: showDisabledDownloadScaffold,
         showPlaybackButtons: showPlaybackButtons,
@@ -374,6 +380,10 @@ class DetailScaffold extends ConsumerWidget {
             _StatusCard(list: list, showPriorityNote: showPriorityNote),
           ],
           const SizedBox(height: 20),
+          for (final Widget section in leadingSections) ...<Widget>[
+            section,
+            const SizedBox(height: 20),
+          ],
           if (list.items.isEmpty && emptyMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 36),

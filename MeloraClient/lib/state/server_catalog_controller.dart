@@ -75,7 +75,7 @@ AlbumKind _albumKindFromReleaseType(String releaseType) {
 /// pantalla -- la cabecera del álbum lo pintaba como si fuera un año.
 int? _albumYearFrom(DateTime? releaseDate) => releaseDate?.year;
 
-Album _albumFromSummary(
+Album albumFromSummary(
   AlbumSummaryResponse response, {
   required String artistId,
   required String artistName,
@@ -634,7 +634,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           clearArtistDetailBrowseId: browseId == null,
           artistDetailAlbums: response.albums
               .map(
-                (AlbumSummaryResponse album) => _albumFromSummary(
+                (AlbumSummaryResponse album) => albumFromSummary(
                   album,
                   artistId: response.id,
                   artistName: response.name,

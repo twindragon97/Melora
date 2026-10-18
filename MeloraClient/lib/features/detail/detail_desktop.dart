@@ -44,6 +44,7 @@ class DesktopDetailView extends ConsumerWidget {
     required this.circleCover,
     required this.extraButtons,
     required this.extraSections,
+    this.leadingSections = const <Widget>[],
     required this.emptyMessage,
     this.showDisabledDownloadScaffold = false,
     this.showPlaybackButtons = true,
@@ -83,6 +84,9 @@ class DesktopDetailView extends ConsumerWidget {
   final String? coverInitials;
   final bool circleCover;
   final List<Widget> extraButtons;
+  /// Ver `DetailScaffold.leadingSections`.
+  final List<Widget> leadingSections;
+
   final List<Widget> extraSections;
   final String? emptyMessage;
 
@@ -226,6 +230,10 @@ class DesktopDetailView extends ConsumerWidget {
             children: <Widget>[
               if (list.summary.available < list.summary.total) ...<Widget>[
                 _StatusCard(list: list, showPriorityNote: showPriorityNote),
+                const SizedBox(height: 22),
+              ],
+              for (final Widget section in leadingSections) ...<Widget>[
+                section,
                 const SizedBox(height: 22),
               ],
               if (list.items.isEmpty && emptyMessage != null)

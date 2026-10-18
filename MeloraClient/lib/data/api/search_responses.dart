@@ -432,6 +432,57 @@ class ExternalArtistHeader {
   final String? monthlyListeners;
 }
 
+/// Bloque aditivo `on_your_server` de la página externa de un artista.
+class ExternalArtistOnServer {
+  const ExternalArtistOnServer({
+    required this.tracks,
+    required this.albums,
+    required this.totalTracks,
+  });
+
+  /// Es un añadido opcional: un bloque que no es un objeto, o filas que no
+  /// se pueden leer, no deben tirar la página entera, así que se descartan
+  /// (la sección se oculta si no queda nada).
+  static ExternalArtistOnServer? tryParse(Object? value) {
+    if (value is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? rawTotal = value['total_tracks'];
+    return ExternalArtistOnServer(
+      tracks: _readableRows(value['tracks'], TrackListItemResponse.fromJson),
+      albums: _readableRows(value['albums'], AlbumSummaryResponse.fromJson),
+      totalTracks: rawTotal is int ? rawTotal : 0,
+    );
+  }
+
+  final List<TrackListItemResponse> tracks;
+  final List<AlbumSummaryResponse> albums;
+  final int totalTracks;
+
+  bool get isEmpty => tracks.isEmpty && albums.isEmpty;
+}
+
+List<Row> _readableRows<Row>(
+  Object? value,
+  Row Function(Map<String, dynamic>) parse,
+) {
+  if (value is! List) {
+    return <Row>[];
+  }
+  final List<Row> rows = <Row>[];
+  for (final Object? raw in value) {
+    if (raw is! Map<String, dynamic>) {
+      continue;
+    }
+    try {
+      rows.add(parse(raw));
+    } on FormatException {
+      continue;
+    }
+  }
+  return rows;
+}
+
 /// `GET /api/v1/external/artists/{browse_id}`. Con [externalStatus] distinto
 /// de `ok` el servidor responde `200` con el cuerpo vacío: [artist] es `null`
 /// y las listas vienen vacías.
@@ -445,6 +496,7 @@ class ExternalArtistPage {
     required this.externalStatus,
     this.canFollowArtist = false,
     this.isFollowed = false,
+    this.onYourServer,
   });
 
   factory ExternalArtistPage.fromJson(Map<String, dynamic> json) {
@@ -473,6 +525,7 @@ class ExternalArtistPage {
       canFollowArtist:
           rawActions is List<dynamic> && rawActions.contains('follow_artist'),
       isFollowed: rawIsFollowed is bool && rawIsFollowed,
+      onYourServer: ExternalArtistOnServer.tryParse(json['on_your_server']),
     );
   }
 
@@ -481,6 +534,10 @@ class ExternalArtistPage {
 
   /// `user_state.is_followed` al servir la página (por identidad, §7.3).
   final bool isFollowed;
+
+  /// Lo que el catálogo ya tiene de este artista (M10 v2 B.5), o `null` si el
+  /// servidor no lo manda (página degradada o servidor anterior).
+  final ExternalArtistOnServer? onYourServer;
 
   final ExternalArtistHeader? artist;
   final List<ExternalPageTrack> topTracks;
