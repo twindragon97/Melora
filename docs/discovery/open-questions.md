@@ -3806,3 +3806,47 @@ Detalle en `m10-external-library.md` §7.13.
 
 **Decisión del owner**: pondrá él su correo en `MELORA_MUSICBRAINZ_CONTACT` del
 `.env` (nunca en el repositorio). Sin esa variable la capa MBID queda apagada.
+
+## M10 v2 — hallazgos del owner (2026-10-18)
+
+Investigación: `docs/discovery/m10-v2-findings-research.md`; hallazgos:
+`docs/specifications/m10-owner-findings-v2.md`.
+
+### D-209 · Álbum de YouTube Music guardado: un «hijo» de la playlist (2026-10-18, decidida)
+
+**Decisión del owner.** Tiene el comportamiento de una playlist y encima lo propio
+de un álbum. **Play y Shuffle como en las playlists**: suena lo que ya está en el
+servidor y se salta lo demás; tocar una canción sin descargar ofrece descargarla
+(D-09, Play nunca descarga). Muestra el **recuadro de estado** de descargas
+(`_StatusCard`) igual que una playlist. Propio de álbum: Save/Saved, orden fijo,
+artista y año; **sin** renombrar, añadir, quitar ni reordenar. Spotify y YouTube
+Music: la página de álbum lleva los controles de playlist más Guardar
+[observado, `m10-v2-findings-research.md` §1].
+
+### D-210 · «Download all» de una lista: cuando toque, sin olvidarlo (2026-10-18, decidida)
+
+**Decisión del owner.** No se fuerza ahora; queda anotado en `docs/roadmap.md`
+(«Pendiente decidido: Download all») para hacerlo con un solo mecanismo para todas
+las listas.
+
+### D-211 · Una sola página por artista: la de YouTube Music (2026-10-18, decidida)
+
+**Decisión del owner**, que cambia D-193: un artista no «está» en el servidor (eso
+es para las canciones). **Search muestra un solo resultado por artista** y toda
+página de artista es la **página viva de YouTube Music**, con una sección «On your
+server» con lo suyo que ya tienes. La página de artista del catálogo desaparece y
+seguir a un artista es siempre seguir su identidad. Como YouTube Music («From your
+library») [`m10-v2-findings-research.md` §2].
+
+### D-212 · Artista sin canal conocido: página mínima de reserva (2026-10-18, decidida)
+
+**Decisión del owner.** Mientras no se sepa su canal (Queen hoy, importaciones de
+Spotify mañana), su nombre abre una página sencilla con el nombre y lo que ya
+tienes suyo; en cuanto se identifica (descarga con audio oficial o MusicBrainz),
+abre la de YouTube Music. Nunca se busca el canal por nombre (D-206).
+
+### D-213 · Descripción del artista en el idioma de la app (2026-10-18, decidida)
+
+**Decisión del owner.** La descripción se pide en el idioma elegido en **Settings →
+Appearance**; hoy la app sólo está en inglés, así que sale en inglés, y seguirá al
+ajuste cuando haya más idiomas. Recortada con «More»/«Less», como YouTube Music.

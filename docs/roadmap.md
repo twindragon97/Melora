@@ -73,6 +73,17 @@ Wire media playback, queue and other approved capabilities from discovery.
 
 Observability, backup/migrations, deployment, reverse proxy docs, security, rate limits, recovery, performance and end-to-end tests.
 
+## Pendiente decidido: «Download all» de una lista entera (D-210)
+
+Decisión del owner (2026-10-18): **se implementa cuando toque, sin forzarlo, y no
+se puede olvidar.** Hoy no existe en ninguna lista: en playlists, álbumes y Liked
+el botón sale desactivado con «Coming soon» (`supports_bulk_download: false` en el
+servidor; `DownloadsController.downloadAll` del cliente es la simulación de M14) y
+el servidor no tiene ruta de descarga en lote. Cuando se haga, un solo mecanismo
+para **playlists, álbumes, Liked y álbumes de YouTube Music guardados**; cada
+canción externa cuenta contra el tope diario de descargas desde búsqueda.
+Contexto: `docs/specifications/m10-owner-findings-v2.md` §1.
+
 ## Mejoras pendientes
 
 Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de
