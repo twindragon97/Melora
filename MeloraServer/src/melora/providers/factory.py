@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from melora.providers.catalog import DEFAULT_LANGUAGE, resolve_language
 from melora.providers.errors import UpstreamUnavailable
 from melora.providers.youtube_music import YouTubeMusicCatalogProvider
 
@@ -44,6 +45,21 @@ def build_catalog_provider() -> YouTubeMusicCatalogProvider:
             "disponible."
         ) from exc
 
-    client: Any = YTMusic()
+    default_client: Any = YTMusic()
+    clients: dict[str, Any] = {DEFAULT_LANGUAGE: default_client}
+
+    def client_for_language(language: str) -> Any:
+        """Un cliente por idioma de la lista blanca, creado la primera vez que se pide.
+
+        El de por defecto es el de siempre; el resto de operaciones no lo cambian.
+        Se llama desde el bucle de eventos, así que el diccionario no se comparte
+        entre hilos. Acotado por `SUPPORTED_LANGUAGES`: un idioma de fuera no crea
+        nada.
+        """
+        language = resolve_language(language)
+        if language not in clients:
+            clients[language] = YTMusic(language=language)
+        return clients[language]
+
     logger.info("proveedor de catálogo listo: YouTube Music (sin autenticar)")
-    return YouTubeMusicCatalogProvider(client)
+    return YouTubeMusicCatalogProvider(default_client, client_for_language=client_for_language)

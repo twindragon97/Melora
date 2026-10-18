@@ -28,6 +28,17 @@ ALLOWED_VIDEO_TYPES = frozenset({"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
 OFFICIAL_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
 MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
 
+#: Idiomas en que se pide la página del artista (m10-v2-design §C.2). Sólo `en`
+#: hoy: el parseo del adaptador sólo está medido en inglés. Añadir uno exige antes
+#: la prueba de contrato del adaptador en ese idioma.
+DEFAULT_LANGUAGE = "en"
+SUPPORTED_LANGUAGES = frozenset({DEFAULT_LANGUAGE})
+
+
+def resolve_language(requested: str | None) -> str:
+    """El idioma pedido si está permitido; si no, el de por defecto."""
+    return requested if requested in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
 
 class SearchKind(StrEnum):
     """Qué estante del proveedor se consulta (`matching-baseline.md` §3.2).
@@ -292,8 +303,14 @@ class MusicCatalogProvider(Protocol):
         """
         ...
 
-    async def get_artist(self, browse_id: str) -> ArtistPage:
+    async def get_artist(
+        self, browse_id: str, *, language: str = DEFAULT_LANGUAGE
+    ) -> ArtistPage:
         """La página de un artista. Lanza `UpstreamChanged` si el id no es de artista.
+
+        `language` es uno de `SUPPORTED_LANGUAGES` (ya resuelto con
+        `resolve_language`); sólo esta llamada lo usa, el resto va en el idioma
+        por defecto.
 
         Nunca devuelve `None`: un artista inexistente **lanza** (ytmusicapi
         1.12.3 lanza `KeyError`, que el adaptador reclasifica como

@@ -51,7 +51,7 @@ class _Provider:
     async def search_albums(self, query, *, limit):
         return ()
 
-    async def get_artist(self, browse_id):
+    async def get_artist(self, browse_id, *, language: str = "en"):
         return None
 
     async def aclose(self) -> None:

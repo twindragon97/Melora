@@ -56,7 +56,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
@@ -95,10 +95,14 @@ from melora.library.followed_external_artist_store import followed_at_of_externa
 from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
-from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey
+from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey, resolve_language
 from melora.providers.youtube_music import is_album_browse_id, is_artist_browse_id
 
 logger = logging.getLogger(__name__)
+
+#: `?language=` de la página del artista: `en`, `es`, `pt-BR`. Mal formado es 422;
+#: bien formado pero fuera de la lista blanca se resuelve a `en` (design §C.2).
+_LANGUAGE_PATTERN = r"^[a-z]{2}(-[A-Z]{2})?$"
 
 
 def _external_track_body(track: ExternalTrackRow) -> dict[str, object]:
@@ -450,13 +454,16 @@ def build_external_pages_router(
     async def get_external_artist(
         browse_id: str,
         request: Request,
+        language: Annotated[str | None, Query(pattern=_LANGUAGE_PATTERN)] = None,
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
         if not is_artist_browse_id(browse_id):
             return _invalid_browse_id_response(request_id, "del artista")
 
-        fetched = await external_search.fetch_artist(user_id=session.user_id, browse_id=browse_id)
+        fetched = await external_search.fetch_artist(
+            user_id=session.user_id, browse_id=browse_id, language=resolve_language(language)
+        )
         if fetched.artist is None:
             return JSONResponse(status_code=200, content=_empty_artist_body(fetched.status))
 

@@ -366,9 +366,11 @@ class _ArtistProvider(_Provider):
     def __init__(self, engine: _CountingEngine, page: ArtistPage | None = None) -> None:
         super().__init__(engine)
         self.page = page
+        self.languages: list[str] = []
 
-    async def get_artist(self, browse_id: str) -> ArtistPage:
+    async def get_artist(self, browse_id: str, *, language: str = "en") -> ArtistPage:
         self.calls.append(browse_id)
+        self.languages.append(language)
         self.open_during_calls.append(self._engine.open_now)
         if self.error is not None:
             raise self.error
@@ -736,3 +738,37 @@ async def test_artista_lleva_la_descripcion_del_proveedor_y_no_la_degradada(
     degraded.error = UpstreamUnavailable("x")
     async with _client(engine, degraded) as client:  # type: ignore[arg-type]
         assert (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()["artist"] is None
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", "en"),
+        ("?language=en", "en"),
+        ("?language=es", "en"),  # bien formado pero fuera de la lista blanca
+        ("?language=pt-BR", "en"),
+        ("?language=zz", "en"),
+    ],
+)
+async def test_el_idioma_de_la_pagina_del_artista_se_resuelve_a_la_lista_blanca(
+    engine: _CountingEngine, query: str, expected: str
+) -> None:
+    provider = _ArtistProvider(engine, _page())
+    async with _client(engine, provider) as client:  # type: ignore[arg-type]
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}{query}")
+    assert response.status_code == 200
+    assert provider.languages == [expected]
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["?language=EN", "?language=eng", "?language=e", "?language=en-us", "?language=en_US", "?language="],
+)
+async def test_idioma_mal_formado_es_422_sin_llamar_al_proveedor(
+    engine: _CountingEngine, query: str
+) -> None:
+    provider = _ArtistProvider(engine, _page())
+    async with _client(engine, provider) as client:  # type: ignore[arg-type]
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}{query}")
+    assert response.status_code == 422
+    assert provider.calls == []

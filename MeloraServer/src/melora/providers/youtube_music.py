@@ -43,6 +43,7 @@ from dataclasses import replace
 from typing import Any, Callable, NoReturn, TypeVar
 
 from melora.providers.catalog import (
+    DEFAULT_LANGUAGE,
     AlbumDetail,
     AlbumRef,
     ArtistPage,
@@ -52,6 +53,7 @@ from melora.providers.catalog import (
     GenreKey,
     SearchKind,
     SongDetails,
+    resolve_language,
 )
 from melora.providers.errors import (
     ProviderError,
@@ -196,11 +198,15 @@ class YouTubeMusicCatalogProvider:
         self,
         client: Any,
         *,
+        client_for_language: Callable[[str], Any] | None = None,
         max_concurrency: int = _DEFAULT_MAX_CONCURRENCY,
         timeout_s: float = _DEFAULT_TIMEOUT_S,
         click_timeout_s: float = _DEFAULT_CLICK_TIMEOUT_S,
     ) -> None:
         self._client = client
+        # Sólo la página del artista pide idioma; sin esta fábrica, `client` sirve
+        # para todos (los dobles de las pruebas).
+        self._client_for_language = client_for_language
         self._timeout_s = timeout_s
         self._click_timeout_s = click_timeout_s
         # Executor **propio**, no el del bucle: ver `_call`. El número de hilos
@@ -474,7 +480,9 @@ class YouTubeMusicCatalogProvider:
                 raise UpstreamChanged("La página de género no trae canciones legibles.")
             return tuple(tracks)
 
-    async def get_artist(self, browse_id: str) -> ArtistPage:
+    async def get_artist(
+        self, browse_id: str, *, language: str = DEFAULT_LANGUAGE
+    ) -> ArtistPage:
         """La página de un artista (M7 S20). Sin miniaturas (Q8).
 
         `browse_id` inválido lanza `UpstreamChanged` **sin llamar** a ytmusicapi.
@@ -491,8 +499,13 @@ class YouTubeMusicCatalogProvider:
         nunca 404, a menos que se añada otra señal.
         """
         _require_browse_id(browse_id, _ARTIST_BROWSE_ID_PATTERN)
+        client = (
+            self._client_for_language(resolve_language(language))
+            if self._client_for_language is not None
+            else self._client
+        )
         raw = await self._call(
-            lambda: self._client.get_artist(browse_id),
+            lambda: client.get_artist(browse_id),
             what="get_artist",
         )
         with _translation_errors_contained("get_artist"):

@@ -85,7 +85,7 @@ class _FakeProvider:
             raise self._error
         return self._album
 
-    async def get_artist(self, browse_id: str):
+    async def get_artist(self, browse_id: str, *, language: str = "en"):
         self.calls.append("get_artist")
         if self._error is not None:
             raise self._error

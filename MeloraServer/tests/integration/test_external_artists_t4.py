@@ -51,7 +51,7 @@ class _Provider:
         self._error = error
         self.calls: list[str] = []
 
-    async def get_artist(self, browse_id: str):
+    async def get_artist(self, browse_id: str, *, language: str = "en"):
         self.calls.append(browse_id)
         if self._error is not None:
             raise self._error

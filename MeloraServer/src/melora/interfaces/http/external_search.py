@@ -54,6 +54,7 @@ from melora.interfaces.http.external_track_filter import (
 )
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.providers.catalog import (
+    DEFAULT_LANGUAGE,
     MUSIC_VIDEO_TYPE,
     AlbumDetail,
     AlbumRef,
@@ -262,13 +263,19 @@ class ExternalSearchService:
             return album
         return replace(album, tracks=substitute_audio_versions(album.tracks, audio_tracks))
 
-    async def fetch_artist(self, *, user_id: UUID, browse_id: str) -> FetchedArtist:
-        """Página externa de artista (M7 S22): como `fetch_album`, mismo cupo, sin conexión."""
+    async def fetch_artist(
+        self, *, user_id: UUID, browse_id: str, language: str = DEFAULT_LANGUAGE
+    ) -> FetchedArtist:
+        """Página externa de artista (M7 S22): como `fetch_album`, mismo cupo, sin conexión.
+
+        No hay caché de páginas externas, así que el idioma no puede servir una
+        página de otro. Si se añade una, su clave debe incluirlo.
+        """
         allowed, _retry_after = self._limiter.hit(str(user_id))
         if not allowed:
             return FetchedArtist(status=ExternalStatus.RATE_LIMITED)
         try:
-            artist = await self._provider.get_artist(browse_id)
+            artist = await self._provider.get_artist(browse_id, language=language)
         except RateLimited:
             return FetchedArtist(status=ExternalStatus.RATE_LIMITED)
         except ProviderError:

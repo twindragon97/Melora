@@ -1522,3 +1522,69 @@ async def test_la_descripcion_sin_espacios_se_corta_duro_con_elipsis() -> None:
 
 async def test_la_descripcion_justo_en_el_tope_no_se_toca() -> None:
     assert await _description_of("x" * 2_000) == "x" * 2_000
+
+
+# --- idioma de la página del artista (M10 v2 S6) -----------------------------
+
+
+def _provider_with_language_clients(
+    asked: list[str],
+) -> tuple[YouTubeMusicCatalogProvider, _FakeClient, _FakeClient]:
+    default = _FakeClient(artist_result=_ARTIST_PAGE, search_result=[])
+    localized = _FakeClient(artist_result=_ARTIST_PAGE)
+
+    def client_for_language(language: str) -> Any:
+        asked.append(language)
+        return localized
+
+    provider = YouTubeMusicCatalogProvider(default, client_for_language=client_for_language)
+    return provider, default, localized
+
+
+async def test_get_artist_pide_el_cliente_del_idioma_y_el_resto_usa_el_de_siempre() -> None:
+    asked: list[str] = []
+    provider, default, localized = _provider_with_language_clients(asked)
+
+    await provider.get_artist(_AC_DC, language="en")
+    await provider.search_artists("ac dc", limit=3)
+
+    assert asked == ["en"]
+    assert [name for name, _ in localized.calls] == ["get_artist"]
+    assert [name for name, _ in default.calls] == ["search"]
+
+
+async def test_get_artist_sin_idioma_o_con_uno_no_permitido_pide_el_ingles() -> None:
+    asked: list[str] = []
+    provider, _, _ = _provider_with_language_clients(asked)
+
+    await provider.get_artist(_AC_DC)
+    await provider.get_artist(_AC_DC, language="es")
+
+    assert asked == ["en", "en"]
+
+
+async def test_la_factoria_crea_un_cliente_por_idioma_y_lo_reutiliza(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ytmusicapi
+
+    from melora.providers import catalog as catalog_module
+    from melora.providers.factory import build_catalog_provider
+
+    built: list[str | None] = []
+
+    class _Created:
+        def __init__(self, *, language: str | None = None) -> None:
+            built.append(language)
+
+    monkeypatch.setattr(ytmusicapi, "YTMusic", _Created)
+    monkeypatch.setattr(catalog_module, "SUPPORTED_LANGUAGES", frozenset({"en", "es"}))
+    provider = build_catalog_provider()
+    client_for_language = provider._client_for_language  # noqa: SLF001
+    assert client_for_language is not None
+
+    first = client_for_language("es")
+    assert client_for_language("es") is first
+    assert client_for_language("en") is provider._client  # noqa: SLF001
+    assert client_for_language("fr") is provider._client  # noqa: SLF001
+    assert built == [None, "es"]
