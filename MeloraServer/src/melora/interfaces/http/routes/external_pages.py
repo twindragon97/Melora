@@ -78,6 +78,7 @@ from melora.interfaces.http.external_track_filter import (
     find_visible_catalog_tracks,
     split_external_tracks,
 )
+from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
@@ -85,6 +86,7 @@ from melora.interfaces.http.local_track_metadata import (
 )
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.routes.catalog import album_summary_body
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
     local_track_row,
@@ -318,8 +320,14 @@ async def _artist_user_state(
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     browse_id: str,
-) -> tuple[dict[str, object], list[str]]:
-    """`user_state` y `available_actions` de la página externa del artista (D-205)."""
+) -> tuple[dict[str, object], list[str], dict[str, object]]:
+    """`user_state`, `available_actions` y `on_your_server` de la página externa del artista.
+
+    D-205 para lo primero. `on_your_server` (M10 v2 S4) va siempre: vacío y con total 0
+    si el canal no es de ningún artista del catálogo o no hay nada visible. Todo en la
+    misma conexión corta, tras el proveedor; las filas pasan por `_catalog_row`, la
+    misma de las demás páginas.
+    """
     async with engine.connect() as connection:
         external_at = await followed_at_of_external_artist(connection, session.user_id, browse_id)
         catalog_artist_id = (await resolve_catalog_artists(connection, [browse_id])).get(browse_id)
@@ -328,6 +336,12 @@ async def _artist_user_state(
             if catalog_artist_id is not None
             else None
         )
+        found = await load_artist_on_server(
+            connection,
+            user_id=session.user_id,
+            artist_ids=[] if catalog_artist_id is None else [catalog_artist_id],
+        )
+        catalog = await _load_catalog_row_inputs(connection, session, found.track_ids)
     followed_dates = [date for date in (external_at, catalog_at) if date is not None]
     followed_at = min(followed_dates) if followed_dates else None
     permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
@@ -336,7 +350,23 @@ async def _artist_user_state(
         "followed_at": format_contract_timestamp(followed_at) if followed_at is not None else None,
     }
     actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
-    return user_state, actions
+    row_permissions = await _row_permissions(permission_store, session, catalog)
+    rows = [
+        _catalog_row(
+            catalog,
+            row_permissions,
+            track_id,
+            item_id=f"external-artist-on-server-{position}",
+            position=position,
+        )
+        for position, track_id in enumerate(found.track_ids, start=1)
+    ]
+    on_your_server: dict[str, object] = {
+        "tracks": [row for row in rows if row is not None],
+        "albums": [album_summary_body(album) for album in found.albums],
+        "total_tracks": found.total_tracks,
+    }
+    return user_state, actions, on_your_server
 
 
 async def _album_user_state(
@@ -505,17 +535,18 @@ def build_external_pages_router(
         )
         if isinstance(top_tracks, JSONResponse):
             return top_tracks
-        state = await _user_state_or_problem(
+        state = await _lookup_or_problem(
             lambda: _artist_user_state(engine, permission_store, session, browse_id), request_id
         )
         if isinstance(state, JSONResponse):
             return state
-        user_state, actions = state
+        user_state, actions, on_your_server = state
         return JSONResponse(
             status_code=200,
             content={
                 "user_state": user_state,
                 "available_actions": actions,
+                "on_your_server": on_your_server,
                 "artist": {
                     "browse_id": artist.browse_id,
                     "name": artist.name,

@@ -22,6 +22,8 @@ from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
+from melora.catalog.queries import AlbumSummary
+from melora.interfaces.http.artist_on_server import ArtistOnServer
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.external_search import (
     ExternalSearchService,
@@ -497,6 +499,8 @@ class _FollowWorld:
         self.external_at: datetime | None = None
         self.identity: UUID | None = None
         self.catalog_at: datetime | None = None
+        self.on_server = ArtistOnServer([], [], 0)
+        self.loaded_for: list[list[UUID]] = []
 
 
 @pytest.fixture(autouse=True)
@@ -513,6 +517,11 @@ def follows(monkeypatch: pytest.MonkeyPatch) -> _FollowWorld:
         assert artist_id == world.identity
         return world.catalog_at
 
+    async def on_server(connection, *, user_id, artist_ids):  # type: ignore[no-untyped-def]
+        world.loaded_for.append(list(artist_ids))
+        return world.on_server if artist_ids else ArtistOnServer([], [], 0)
+
+    monkeypatch.setattr(pages_module, "load_artist_on_server", on_server)
     monkeypatch.setattr(pages_module, "followed_at_of_external_artist", external)
     monkeypatch.setattr(pages_module, "resolve_catalog_artists", resolve)
     monkeypatch.setattr(pages_module, "followed_at_of_identity", identity_at)
@@ -625,3 +634,73 @@ async def test_album_degradado_no_lleva_estado(engine: _CountingEngine) -> None:
         body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
     assert "user_state" not in body
     assert "available_actions" not in body
+
+
+# --- S4 (M10 v2): `on_your_server` en la página externa de artista -------------
+
+_ALBUM_SUMMARY = AlbumSummary(
+    id=uuid.uuid4(),
+    title="Back in Black",
+    release_date=None,
+    release_type="album",
+    edition="standard",
+    total_tracks=10,
+)
+
+
+async def test_on_your_server_con_identidad_lleva_filas_albumes_y_total(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    follows.identity = _CATALOG_ARTIST
+    follows.on_server = ArtistOnServer([_CATALOG_TRACK_ID], [_ALBUM_SUMMARY], 7)
+
+    section = (await _artist_body(engine))["on_your_server"]
+
+    assert follows.loaded_for == [[_CATALOG_ARTIST]]
+    assert section["total_tracks"] == 7  # type: ignore[index]
+    assert [t["track_id"] for t in section["tracks"]] == [str(_CATALOG_TRACK_ID)]  # type: ignore[index]
+    assert section["tracks"][0]["item_id"] == "external-artist-on-server-1"  # type: ignore[index]
+    assert section["albums"] == [  # type: ignore[index]
+        {
+            "id": str(_ALBUM_SUMMARY.id),
+            "title": "Back in Black",
+            "release_date": None,
+            "release_type": "album",
+            "edition": "standard",
+            "total_tracks": 10,
+            "artwork": None,
+        }
+    ]
+
+
+async def test_on_your_server_sin_identidad_va_vacio_y_con_total_cero(
+    engine: _CountingEngine, follows: _FollowWorld
+) -> None:
+    body = await _artist_body(engine)
+    assert body["on_your_server"] == {"tracks": [], "albums": [], "total_tracks": 0}
+    assert follows.loaded_for == [[]]
+
+
+async def test_on_your_server_pista_sin_metadatos_visibles_no_sale(
+    engine: _CountingEngine, follows: _FollowWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hidden_track_id = uuid.uuid4()
+    follows.identity = _CATALOG_ARTIST
+    follows.on_server = ArtistOnServer([hidden_track_id, _CATALOG_TRACK_ID], [], 2)
+    original = pages_module.load_local_track_metadata
+
+    async def without_hidden(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        loaded = await original(connection, track_ids)  # type: ignore[arg-type]
+        return {k: v for k, v in loaded.items() if k != hidden_track_id}
+
+    monkeypatch.setattr(pages_module, "load_local_track_metadata", without_hidden)
+    section = (await _artist_body(engine))["on_your_server"]
+    assert [t["track_id"] for t in section["tracks"]] == [str(_CATALOG_TRACK_ID)]  # type: ignore[index]
+
+
+async def test_artista_degradado_no_lleva_on_your_server(engine: _CountingEngine) -> None:
+    provider = _ArtistProvider(engine, None)
+    provider.error = UpstreamUnavailable("x")
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")).json()
+    assert "on_your_server" not in body
