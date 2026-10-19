@@ -477,3 +477,28 @@ aprobado; se prueban contra el servidor real tras S6/S8. Reconstruir la imagen
 6. **Desviación visible:** una canción que espera al tope diario se ve como
    «Queued» aunque la espera sea de horas (no hay estado «esperando cupo» en los
    prototipos).
+
+## 14. Respuestas a las preguntas de §10 (orquestador, 2026-10-19, medido en el código)
+
+- **Q1**: `download_summary` tiene 7 claves (`total, available, downloading, queued,
+  needs_pick, failed, cancelled`; ADR-0011 L446-452, `track_row.py:403-430`), sin
+  `matching`: lo que está identificándose cuenta en `queued`. `cancelled` deja de ser
+  0 fijo en M14. El cliente exige las 7 (`catalog_responses.dart:602-632`): nunca
+  quitar ninguna.
+- **Q2**: el cliente instalado no ramifica por presencia de `download_summary`,
+  `active_bulk`, `track_list` ni `supports_bulk_download`; ignora claves nuevas
+  (Liked, playlist, álbum, página externa, `GET /me/downloads`). El álbum de catálogo
+  **exige** `track_list` y `download_summary` con `supports_bulk_download` booleano:
+  no quitarlos. Las filas externas se distinguen por la clave `track`: no añadirla a
+  filas del proveedor. Los campos de M14 son compatibles con las apps v4.
+- **Q3**: no existe `GET /me/needs-your-pick`. `GET /me/downloads` excluye hoy los
+  trabajos terminales y los solicitantes cancelados (`store.py:905-912`): **S8 debe
+  incluir los fallidos propios** (y los items del lote fallidos/`needs_pick`) o el
+  grupo «Failed» saldría vacío.
+- **Q6**: el tope diario se cuenta **sin lock** (`search_result_audit.py:50-55`,
+  `search_result_materialization.py:247`): S5 toma la clave 5 del usuario antes de
+  contar y materializar.
+- **Q7**: `session_id` sólo se copia a la auditoría (`actor_snapshot.py:18-31`;
+  `actor_session_id` sin FK, 0007 L29-33): el drenador pasa `created_session_id` del
+  lote; una sesión revocada no rompe nada. S5 revisa la condición del disparador de
+  0007 (L238) sobre `actor_session_id` por si exige no nulo en algún caso.
