@@ -13,10 +13,12 @@ import 'dart:ffi' show nullptr;
 import 'package:flutter/foundation.dart';
 import 'package:win32/win32.dart';
 
+import 'locate_backoff.dart';
 import 'session_volume.dart';
 
 class WindowsSessionVolume implements SessionVolume {
   ISimpleAudioVolume? _volume;
+  final LocateBackoff _backoff = LocateBackoff();
   bool _failureReported = false;
 
   @override
@@ -75,6 +77,43 @@ class WindowsSessionVolume implements SessionVolume {
     if (cached != null) {
       return cached;
     }
+    final DateTime now = DateTime.now();
+    if (!_backoff.shouldAttempt(now)) {
+      return null;
+    }
+    final ISimpleAudioVolume? found = _findSession();
+    if (found == null) {
+      _backoff.recordMiss(now);
+    } else {
+      _backoff.recordFound();
+    }
+    return _volume = found;
+  }
+
+  @override
+  bool relocate() {
+    return _guarded<bool>(() {
+      final ISimpleAudioVolume? previous = _volume;
+      final ISimpleAudioVolume? found = _findSession();
+      if (found == null || previous == null) {
+        // Sin sesión previa no hay nada que comparar: lo resuelve `_locate`.
+        found?.release();
+        return false;
+      }
+      if (found.ptr.address == previous.ptr.address) {
+        found.release();
+        return false;
+      }
+      previous.release();
+      _volume = found;
+      return true;
+    }, false);
+  }
+
+  /// Enumera las sesiones del dispositivo predeterminado y devuelve la de este
+  /// proceso (una nueva referencia), o `null`. Se asume una sola sesión por
+  /// proceso: libmpv usa la sesión predeterminada (ADR-0026).
+  ISimpleAudioVolume? _findSession() {
     final int ownProcessId = GetCurrentProcessId();
     final IMMDeviceEnumerator enumerator = createInstance<IMMDeviceEnumerator>(
       MMDeviceEnumerator,
@@ -106,7 +145,7 @@ class WindowsSessionVolume implements SessionVolume {
           if (processId == ownProcessId) {
             // El `ISimpleAudioVolume` es una referencia propia: sobrevive a
             // liberar el `control` del que sale.
-            return _volume = control.queryInterface<ISimpleAudioVolume>();
+            return control.queryInterface<ISimpleAudioVolume>();
           }
         } finally {
           control.release();

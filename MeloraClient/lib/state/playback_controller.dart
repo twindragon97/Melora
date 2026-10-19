@@ -301,6 +301,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Sincronía con el volumen de la sesión del sistema; `null` hasta que se
   /// necesita, y siempre `null` donde no hay sesión (ADR-0026).
   SessionVolumeSync? _sessionSync;
+  _SessionLifecycleObserver? _lifecycleObserver;
 
   /// Si el usuario ha tocado volumen o silencio: sólo entonces se impone a la
   /// sesión; si no, manda el volumen que Windows ya tiene para la app.
@@ -335,7 +336,26 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   int _consecutiveRealPlaybackFailures = 0;
 
   @override
-  PlaybackSessionState build() => const PlaybackSessionState.initial();
+  PlaybackSessionState build() {
+    // Riverpod reutiliza este Notifier al invalidar el provider (cierre de
+    // sesión): sin esto, el sondeo y el valor deseado de la sesión anterior
+    // sobrevivirían y pisarían el volumen de Windows con el 1.0 inicial.
+    ref.onDispose(_resetSessionVolumeState);
+    return const PlaybackSessionState.initial();
+  }
+
+  void _resetSessionVolumeState() {
+    final _SessionLifecycleObserver? observer = _lifecycleObserver;
+    if (observer != null) {
+      WidgetsBinding.instance.removeObserver(observer);
+    }
+    _sessionSync?.dispose();
+    _lifecycleObserver = null;
+    _sessionSync = null;
+    _volumeChosenByUser = false;
+    _windowHidden = false;
+    _everTouchedRealAudio = false;
+  }
 
   /// Reproduce [trackId] directamente. No toca la cola en absoluto: si
   /// [trackId] no pertenece a la cola actual, la cola no se reinicia ni se
@@ -818,10 +838,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
       MeloraShell.desktop,
     );
-    ref.onDispose(() {
-      WidgetsBinding.instance.removeObserver(observer);
-      created.dispose();
-    });
+    _lifecycleObserver = observer;
     _sessionSync = created;
     return created;
   }
@@ -834,6 +851,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (sync == null) {
       return false;
     }
+    // El dispositivo de salida pudo cambiar desde la última pista.
+    sync.relocate();
     if (_volumeChosenByUser) {
       sync.request(volume: state.volume, muted: state.muted);
     }

@@ -19,6 +19,9 @@ import 'session_volume.dart';
 
 const Duration defaultSessionVolumePollInterval = Duration(milliseconds: 500);
 
+/// Cada cuánto se vuelve a buscar la sesión mientras se sondea.
+const Duration defaultSessionRelocateInterval = Duration(seconds: 10);
+
 /// Margen para no tomar por un cambio del mezclador el redondeo de `float`.
 const double _sameVolumeTolerance = 0.005;
 
@@ -27,13 +30,19 @@ class SessionVolumeSync {
     required SessionVolume session,
     required void Function(double volume, bool muted) onMixerChanged,
     Duration pollInterval = defaultSessionVolumePollInterval,
+    Duration relocateInterval = defaultSessionRelocateInterval,
   }) : _session = session,
        _onMixerChanged = onMixerChanged,
-       _pollInterval = pollInterval;
+       _pollInterval = pollInterval,
+       _relocateEveryTicks =
+           (relocateInterval.inMicroseconds ~/ pollInterval.inMicroseconds)
+               .clamp(1, 1 << 30);
 
   final SessionVolume _session;
   final void Function(double volume, bool muted) _onMixerChanged;
   final Duration _pollInterval;
+  final int _relocateEveryTicks;
+  int _ticksSinceRelocate = 0;
 
   Timer? _timer;
   SessionVolumeSnapshot? _desired;
@@ -62,8 +71,24 @@ class SessionVolumeSync {
     _timer = null;
   }
 
+  /// Busca de nuevo la sesión (cambio de dispositivo). Si cambió, vuelve a
+  /// imponer el valor deseado en la sesión nueva.
+  void relocate() {
+    _ticksSinceRelocate = 0;
+    final SessionVolumeSnapshot? desired = _desired;
+    if (_session.relocate() && desired != null) {
+      _applyPending = !_session.apply(
+        volume: desired.volume,
+        muted: desired.muted,
+      );
+    }
+  }
+
   /// Un sondeo. Público para poder probarlo sin esperar al temporizador.
   void tick() {
+    if (++_ticksSinceRelocate >= _relocateEveryTicks) {
+      relocate();
+    }
     final SessionVolumeSnapshot? desired = _desired;
     if (_applyPending && desired != null) {
       _applyPending = !_session.apply(

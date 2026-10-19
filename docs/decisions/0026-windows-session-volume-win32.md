@@ -42,3 +42,6 @@ paquete `win32`.
 - La sesión de Windows puede no existir hasta que suena la primera pista; el
   código lo tolera y aplica el volumen al aparecer.
 - Windows recuerda el volumen de la sesión por aplicación entre reinicios.
+- Se asume una sola sesión por proceso: libmpv usa la sesión predeterminada
+  del dispositivo de salida. Si el dispositivo cambia, la sesión se vuelve a
+  buscar al empezar cada pista y cada ~10 s mientras se sondea.

@@ -23,5 +23,10 @@ abstract class SessionVolume {
   /// quien llama debe reintentarlo más tarde. Nunca lanza.
   bool apply({required double volume, required bool muted});
 
+  /// Vuelve a buscar la sesión por si cambió el dispositivo de salida (libmpv
+  /// abre una sesión nueva en el dispositivo nuevo y la anterior queda muerta).
+  /// Devuelve `true` si ahora apunta a otra sesión. Nunca lanza.
+  bool relocate();
+
   void dispose();
 }

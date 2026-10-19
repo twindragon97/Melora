@@ -25,6 +25,8 @@ class _FakeSession implements SessionVolume {
   double volume = 1.0;
   bool muted = false;
   int reads = 0;
+  int relocations = 0;
+  final List<double> applied = <double>[];
 
   @override
   SessionVolumeSnapshot? read() {
@@ -37,9 +39,16 @@ class _FakeSession implements SessionVolume {
     if (!exists) {
       return false;
     }
+    applied.add(volume);
     this.volume = volume;
     this.muted = muted;
     return true;
+  }
+
+  @override
+  bool relocate() {
+    relocations++;
+    return false;
   }
 
   @override
@@ -269,4 +278,50 @@ void main() {
 
     expect(session.reads, readsWhenHidden);
   });
+
+  test('al empezar una pista real se vuelve a buscar la sesión', () async {
+    await play();
+
+    expect(session.relocations, greaterThan(0));
+  });
+
+  test('tras invalidar el provider (cierre de sesión) no se impone el 1.0 '
+      'inicial sobre el volumen de Windows', () async {
+    await play();
+    controller.setVolume(0.3);
+    expect(session.volume, 0.3);
+    session.applied.clear();
+
+    container.invalidate(playbackControllerProvider);
+    controller = container.read(playbackControllerProvider.notifier);
+    await play();
+    await _waitOnePoll();
+
+    expect(session.applied, isEmpty);
+    expect(session.volume, 0.3);
+    expect(state().volume, closeTo(0.3, 0.001));
+  });
+
+  test(
+    'tras invalidar el provider, la ventana oculta sigue sin sondear',
+    () async {
+      await play();
+      container.invalidate(playbackControllerProvider);
+      controller = container.read(playbackControllerProvider.notifier);
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.hidden,
+      );
+      addTearDown(
+        () => WidgetsBinding.instance.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      session.reads = 0;
+
+      await play();
+      await _waitOnePoll();
+
+      expect(session.reads, 0);
+    },
+  );
 }
