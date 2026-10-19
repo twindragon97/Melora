@@ -20,3 +20,26 @@ de Liked Songs). **En curso.**
 Con D-211 un artista no «vive» en el servidor, así que en los resultados de
 artistas sobran la etiqueta «NOT ON YOUR SERVER YET» y su subtítulo («Melora found
 these elsewhere…»). **Pendiente** (pieza de cliente).
+
+## Investigación y decisión del punto 1 (2026-10-19)
+
+Causa (agente, con pruebas): la cola no se borra; «Next up» se queda vacío porque
+al quitar el aleatorio se restauraba el orden original completo y la pista actual
+volvía a su posición original (a menudo de las últimas). Además, `setQueue` con
+el aleatorio ya activo ignoraba la pista pulsada y empezaba por una al azar, y
+activar el aleatorio dejaba la pista actual en su índice.
+
+Cómo lo hace Spotify (foros de la comunidad de Spotify y un tercero, **no**
+documentación oficial — [FS]):
+- **Quitar el aleatorio** sigue con la canción que va **después** de la actual en
+  el orden original; volver a la primera se reporta como fallo, así que **sin
+  vuelta al principio**.
+- **Activar el aleatorio** deja la canción actual sonando y **la primera**, con el
+  resto barajado detrás.
+
+Fuentes: <https://community.spotify.com/t5/Android/When-I-remove-shuffle-it-should-play-the-next-song-in-the/m-p/5899870/highlight/true>,
+<https://community.spotify.com/t5/Android/Liked-Songs-Switching-from-shuffle-to-linear-playback-resets/td-p/5762752>,
+<https://invent.kde.org/multimedia/elisa/-/merge_requests/379>.
+
+Decisión: se implementa ese modelo; la propuesta inicial del agente (dar la vuelta
+al principio al quitar el aleatorio) se descartó por inventada.
