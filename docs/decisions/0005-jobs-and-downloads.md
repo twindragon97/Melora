@@ -935,3 +935,44 @@ Se revisa esta decisión si:
 - aparecen jobs envenenados recurrentes, lo que indicaría que el aislamiento del worker es insuficiente;
 - los usuarios reportan que la equidad es incomprensible en la UI, lo que afectaría a la redacción de §5.8 pero no al algoritmo;
 - aparece una segunda `AudioSource` (D-16), que introduciría selección de fuente y fallback dentro del job.
+
+## Enmiendas de M14 (2026-10-19, `docs/specifications/m14-download-all.md` §11)
+
+### §16.0 punto 2
+
+**Enmienda M14 (2026-10-19).** La pista suelta **no** se persiste como lote de 1. «No
+hay dos caminos» se cumple en `ensure_playable`, que es el único que crea solicitudes
+y jobs. Por eso la «relación propia» del §16.1 es: `job_requester` vivo **o** item de
+lote vivo sin solicitud (`deferred`, `needs_pick`) **o** pick de identidad propio.
+Cancelar un lote retira la solicitud sólo si no queda otro item vivo del usuario y
+`origin = download_all` (`m14-download-all.md` §3.3).
+
+### §3 (firma)
+
+**Enmienda M14.** La implementación de M14 no pasa `bulk_id` a `ensure_playable`: el
+lote enlaza item → job con el `job_id` devuelto, y comparte transacción y clave 5
+mediante un núcleo que recibe la conexión de quien llama (`m14-download-all.md` 1j).
+
+### §16.2
+
+**Enmienda M14.** `source_kind` gana `external_album` (`source_ref = ytmusic:<browseId>`);
+`liked` usa `source_ref = 'liked'`. `bulk_download_request.state` ∈ `active` ·
+`finished` · `cancelled`, con único parcial `(user_id, source_kind, source_ref)` sobre
+`active`, y `created_session_id`. **Repetir con un lote activo se une a él** (D-217);
+sólo cuando terminó se crea uno nuevo. Item: `track_id` nulo con `external_video_id`,
+`deferred_reason` ∈ `quota`·`identity`·`materialization`·`daily_cap`,
+`display_snapshot`, `resolution_id`, `attempts`, `next_attempt_at`. Las pistas ya
+disponibles en la foto no generan item. `eff_*` se crean en M15.
+
+### §5.7 «Drenaje de diferidas» (sustituye el apartado (c))
+
+**Enmienda M14.** El drenaje (identidad, materialización, cuota, tope diario) lo hace
+una tarea de `melora-api` con exclusión por `classid 9` sostenida todo el turno, no
+`melora-worker`: lee y escribe datos privados y la frontera 7 de ADR-0003 lo prohíbe
+al worker (0016). El disparador (a) pasa a ser «en el siguiente turno del drenador».
+
+### §16.10
+
+**Enmienda M14.** `fulfilled`/`failed` del item se derivan al leer del estado del job y
+el drenador los asienta como caché; la convergencia de D-217 recalcula «en curso» en
+línea. «Try again» por el camino suelto no reabre el lote (deuda).

@@ -638,3 +638,12 @@ Se revisa esta decisión si:
 - la renovación de tickets de media resulta molesta en la práctica, lo que empujaría a alargar sus TTL (ADR-0006 §9) antes que a cambiar el contrato;
 - los contadores de rate limiting en memoria dejan de ser suficientes con varios procesos `melora-api`;
 - `server_features[]` empieza a usarse para describir contenido o actividad de la instancia, lo que violaría D-23 y obligaría a podarla, o para transportar permisos de usuario, lo que violaría D-84.
+
+## Enmienda de M14 a §10.8 (2026-10-19)
+
+**Enmienda M14.** `POST /me/bulk-downloads` acepta `acknowledge_deferral` (D-219) y
+responde además `200 nothing_missing` y `409 bulk.deferral_not_acknowledged
+{fits_today, later}`; `item_order` debe ser `null` hasta M15. Nuevo `POST
+/me/bulk-downloads/preview`, sin efectos. `reorder` llega en M15. `Idempotency-Key`
+no se usa en M14 (ningún tipo sin clave natural). Las listas exponen `active_bulk`;
+`track_list.kind` gana `external_album`.

@@ -31,6 +31,7 @@ Este registro es la **única fuente de verdad** del espacio de claves. Nadie deb
 | 6 | Instalador de yt-dlp | 0 (global) | ADR-0010 §4.2 punto 3 | Que solo una réplica del worker instale la versión nueva. **Lock de sesión** (excepción justificada a la regla 2): la pasada dura minutos y no puede sostener una transacción; `pg_try_advisory_lock`, no bloqueante, y PostgreSQL lo libera si la conexión muere |
 | 7 | Altas de playlist por usuario | `user_id`, derivado igual que la clave 5 | m9-playlists §2.1 | Serializa *contar-comparar-insertar* del tope de playlists vivas de un usuario. `lock_timeout` 5000 ms; al vencer, `DatabaseUnavailableError` (503 en la ruta) |
 | 8 | Consumidor de `musicbrainz_lookup` | 0 (global) | ADR-0025 §4 | Que sólo una réplica del worker consulte MusicBrainz (límite de ~1 petición/s por IP). **Lock de transacción** `pg_try_advisory_xact_lock`, no bloqueante: si otra réplica lo tiene, el turno se salta; se mantiene durante la petición HTTP (≤10 s) y las escrituras |
+| 9 | Drenador de lotes | 0 (global) | m14-download-all §3.4 | Que sólo un proceso `api` drene lotes por turno. **Lock de transacción** `pg_try_advisory_xact_lock`, no bloqueante, en una conexión dedicada y **sostenido todo el turno**, llamadas al proveedor incluidas (con plazo duro por llamada), como la 8. Las escrituras por item van en transacciones aparte con la 5; la 9 nunca se pide desde una transacción que tenga la 5 |
 
 ## Cómo se deriva el `objid` de la clave 5 (M13, 2026-10-10)
 
