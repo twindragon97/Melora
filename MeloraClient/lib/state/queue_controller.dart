@@ -134,7 +134,7 @@ class QueueController extends Notifier<QueueState> {
   /// datos (el catálogo simulado de M0).
   void setQueue(
     List<String> trackIds, {
-    int startIndex = 0,
+    int? startIndex,
     String? fromLabel,
     String? fromRouteTarget,
     Map<String, Track>? tracksByTrackId,
@@ -143,24 +143,27 @@ class QueueController extends Notifier<QueueState> {
       _tracksById.addAll(tracksByTrackId);
     }
     final List<String> copy = List<String>.of(trackIds);
+    final bool shuffleWithoutChosenTrack = _shuffleEnabled && startIndex == null;
     final int clampedIndex = copy.isEmpty
         ? -1
-        : startIndex.clamp(0, copy.length - 1);
+        : (startIndex ?? 0).clamp(0, copy.length - 1);
     state = QueueState(
       trackIds: copy,
       currentIndex: clampedIndex,
       playingFromLabel: fromLabel,
       playingFromRouteTarget: fromRouteTarget,
     );
-    // Con el aleatorio ya activo, una cola nueva llega barajada entera (sin
-    // fijar la primera pista) y se guarda su orden para poder deshacerlo.
-    // Antes llegaba en orden y `setShuffle(true)` no hacía nada porque el
-    // interruptor ya estaba encendido.
+    // Con el aleatorio ya activo, una cola nueva llega barajada y se guarda su
+    // orden para poder deshacerlo. Si el usuario eligió una pista
+    // (`startIndex`), esa suena la primera y el resto va detrás; sin pista
+    // elegida (el Play/Shuffle del hero) arranca una cualquiera.
     if (_shuffleEnabled && copy.isNotEmpty) {
       _orderBeforeShuffle = copy;
-      state = state.copyWith(currentIndex: -1);
+      final String? chosen = shuffleWithoutChosenTrack
+          ? null
+          : copy[clampedIndex];
       state = state.copyWith(
-        trackIds: _shuffledKeepingCurrentInPlace(),
+        trackIds: _shuffledStartingWith(copy, chosen),
         currentIndex: 0,
       );
     }
@@ -281,8 +284,8 @@ class QueueController extends Notifier<QueueState> {
 
   /// Activa o desactiva el orden aleatorio de "Next up".
   ///
-  /// El shuffle **reordena de verdad** la cola: la pista en reproducción se
-  /// queda donde está y solo se baraja lo que viene después. Un interruptor
+  /// El shuffle **reordena de verdad** la cola: la pista en reproducción pasa
+  /// a ser la primera y todas las demás se barajan detrás. Un interruptor
   /// que se enciende sin cambiar nada sería un control que parece operativo y
   /// no hace nada, que es justo lo que M0 prohíbe
   /// (`m0-client-architecture.md` §1.4).
@@ -293,8 +296,8 @@ class QueueController extends Notifier<QueueState> {
   /// prueba manual. Cuando exista reproducción real, la semilla pasará a ser
   /// aleatoria por sesión de reproducción.
   ///
-  /// Al desactivarlo se restaura el orden original y el índice vuelve a
-  /// apuntar a la misma pista, no a la misma posición.
+  /// Al desactivarlo la misma pista sigue sonando y "Next up" recupera el orden
+  /// original a partir de ella, sin dar la vuelta.
   void setShuffle(bool enabled) {
     if (enabled == _shuffleEnabled) {
       return;
@@ -303,11 +306,14 @@ class QueueController extends Notifier<QueueState> {
 
     if (enabled) {
       _orderBeforeShuffle = List<String>.of(state.trackIds);
-      final List<String> shuffled = _shuffledKeepingCurrentInPlace();
+      final List<String> shuffled = _shuffledStartingWith(
+        state.trackIds,
+        nowPlaying,
+      );
       _shuffleEnabled = true;
       state = state.copyWith(
         trackIds: shuffled,
-        currentIndex: nowPlaying == null ? -1 : shuffled.indexOf(nowPlaying),
+        currentIndex: nowPlaying == null ? -1 : 0,
       );
       return;
     }
@@ -318,13 +324,31 @@ class QueueController extends Notifier<QueueState> {
     if (original == null) {
       return;
     }
+    // Como Spotify (fuentes de terceros, foros): la pista actual sigue
+    // sonando, "Next up" pasa a ser lo que la sigue en el orden original SIN
+    // dar la vuelta, y lo que la precedía en el orden original queda del lado
+    // de lo ya sonado. Si la actual era la última del orden original, "Next
+    // up" queda vacío y es correcto. Antes se devolvía la cola entera al orden
+    // original con la actual en su posición de entonces (defecto del owner con
+    // Liked Songs, M10).
+    //
     // Solo se restauran las pistas que sigan en la cola: entre medias el
     // usuario ha podido quitar alguna o añadir otras nuevas, y esas van al
     // final conservando su orden de llegada.
     final Set<String> stillQueued = state.trackIds.toSet();
-    final List<String> restored = <String>[
-      for (final String id in original)
+    final int pivot = nowPlaying == null ? -1 : original.indexOf(nowPlaying);
+    final List<String> before = <String>[
+      for (final String id in original.sublist(0, pivot < 0 ? 0 : pivot))
         if (stillQueued.contains(id)) id,
+    ];
+    final List<String> after = <String>[
+      for (final String id in original.sublist(pivot + 1))
+        if (stillQueued.contains(id) && id != nowPlaying) id,
+    ];
+    final List<String> restored = <String>[
+      ...before,
+      ?nowPlaying,
+      ...after,
     ];
     final Set<String> restoredSet = restored.toSet();
     restored.addAll(
@@ -333,7 +357,7 @@ class QueueController extends Notifier<QueueState> {
 
     state = state.copyWith(
       trackIds: restored,
-      currentIndex: nowPlaying == null ? -1 : restored.indexOf(nowPlaying),
+      currentIndex: nowPlaying == null ? -1 : before.length,
     );
   }
 
@@ -343,26 +367,24 @@ class QueueController extends Notifier<QueueState> {
   bool _shuffleEnabled = false;
   List<String>? _orderBeforeShuffle;
 
-  /// Baraja todo salvo la pista actual, que conserva su posición.
+  /// Baraja [ids] dejando [first] (si se da) en cabeza y el resto detrás,
+  /// incluido lo que estaba antes de [first] en el orden original. Sin
+  /// [first] se baraja todo.
   ///
-  /// Fisher-Yates con semilla fija sobre los índices distintos del actual.
-  List<String> _shuffledKeepingCurrentInPlace() {
-    final List<String> result = List<String>.of(state.trackIds);
-    final int current = state.currentIndex;
-    final List<int> movableIndexes = <int>[
-      for (int i = 0; i < result.length; i++)
-        if (i != current) i,
-    ];
-    final Random random = Random(_shuffleSeed);
-    for (int i = movableIndexes.length - 1; i > 0; i--) {
-      final int j = random.nextInt(i + 1);
-      final int a = movableIndexes[i];
-      final int b = movableIndexes[j];
-      final String tmp = result[a];
-      result[a] = result[b];
-      result[b] = tmp;
+  /// Fisher-Yates con semilla fija.
+  List<String> _shuffledStartingWith(List<String> ids, String? first) {
+    final List<String> rest = List<String>.of(ids);
+    if (first != null) {
+      rest.remove(first);
     }
-    return result;
+    final Random random = Random(_shuffleSeed);
+    for (int i = rest.length - 1; i > 0; i--) {
+      final int j = random.nextInt(i + 1);
+      final String tmp = rest[i];
+      rest[i] = rest[j];
+      rest[j] = tmp;
+    }
+    return <String>[?first, ...rest];
   }
 
   /// Semilla fija del barajado de M0. Ver la explicación de [setShuffle].

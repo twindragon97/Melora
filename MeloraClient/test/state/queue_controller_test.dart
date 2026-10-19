@@ -138,39 +138,23 @@ void main() {
   });
 
   group('setShuffle', () {
-    test('baraja de verdad y deja la pista actual en su sitio', () {
-      final List<String> original = <String>[
-        'a',
-        'b',
-        'c',
-        'd',
-        'e',
-        'f',
-        'g',
-        'h',
-      ];
-      controller().setQueue(original, startIndex: 2);
+    final List<String> original = <String>['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+
+    test('encenderlo pone la actual la primera y baraja todo lo demás', () {
+      controller().setQueue(original, startIndex: 3);
 
       controller().setShuffle(true);
 
       expect(controller().isShuffled, isTrue);
-      expect(state().trackIds, isNot(original));
+      expect(controller().nowPlayingTrackId, 'd');
+      expect(state().currentIndex, 0);
+      expect(state().trackIds.first, 'd');
       expect(state().trackIds.toSet(), original.toSet());
-      expect(state().trackIds[2], 'c');
-      expect(controller().nowPlayingTrackId, 'c');
+      expect(state().trackIds.length, original.length);
+      expect(state().trackIds, isNot(original));
     });
 
     test('el orden barajado es determinista entre ejecuciones', () {
-      final List<String> original = <String>[
-        'a',
-        'b',
-        'c',
-        'd',
-        'e',
-        'f',
-        'g',
-        'h',
-      ];
       controller().setQueue(original, startIndex: 0);
       controller().setShuffle(true);
       final List<String> first = List<String>.of(state().trackIds);
@@ -186,28 +170,55 @@ void main() {
       expect(other.read(queueControllerProvider).trackIds, first);
     });
 
-    test('desactivarlo restaura el orden original y sigue la misma pista', () {
-      final List<String> original = <String>[
-        'a',
-        'b',
-        'c',
-        'd',
-        'e',
-        'f',
-        'g',
-        'h',
-      ];
+    // Escenario del owner (M10): Liked Songs, pulsar una pista, aleatorio,
+    // sonar unas cuantas, quitar el aleatorio. Como Spotify, "Next up" es lo
+    // que sigue a la actual en el orden original, sin dar la vuelta.
+    test('desactivarlo tras sonar varias deja Next up con lo que sigue a la '
+        'actual en el orden original', () {
       controller().setQueue(original, startIndex: 2);
       controller().setShuffle(true);
-      controller().jumpTo(5);
-      final String? playingWhileShuffled = controller().nowPlayingTrackId;
+      controller().jumpTo(3);
+      final String current = controller().nowPlayingTrackId!;
 
       controller().setShuffle(false);
 
-      expect(controller().isShuffled, isFalse);
+      final int at = original.indexOf(current);
+      expect(controller().nowPlayingTrackId, current);
       expect(state().trackIds, original);
-      expect(controller().nowPlayingTrackId, playingWhileShuffled);
+      expect(controller().upNextTrackIds, original.sublist(at + 1));
     });
+
+    test('desactivarlo con la actual la última del orden original deja Next '
+        'up vacío (Spotify sin repetir) y no quita nada', () {
+      controller().setQueue(original, startIndex: 6);
+      controller().setShuffle(true);
+      // Tras barajar la actual es la primera; se suena la 'g' de nuevo.
+      expect(controller().nowPlayingTrackId, 'g');
+
+      controller().setShuffle(false);
+
+      expect(controller().nowPlayingTrackId, 'g');
+      expect(controller().upNextTrackIds, isEmpty);
+      expect(state().trackIds, original);
+    });
+
+    test(
+      'lo anterior a la actual en el orden original queda como ya sonado',
+      () {
+        controller().setQueue(original, startIndex: 4);
+        controller().setShuffle(true);
+
+        controller().setShuffle(false);
+
+        expect(state().trackIds.sublist(0, state().currentIndex), <String>[
+          'a',
+          'b',
+          'c',
+          'd',
+        ]);
+        expect(controller().upNextTrackIds, <String>['f', 'g']);
+      },
+    );
 
     test('al restaurar conserva lo añadido durante el shuffle', () {
       controller().setQueue(<String>['a', 'b', 'c'], startIndex: 0);
@@ -230,6 +241,22 @@ void main() {
       expect(state().trackIds, <String>['a', 'c']);
     });
 
+    // La cola manual no se distingue hoy de la de contexto (una sola lista),
+    // así que lo que se puede garantizar es que lo encolado a mano durante el
+    // aleatorio no se pierde ni se mueve de delante a detrás de la actual al
+    // alternarlo.
+    test('lo encolado a mano durante el aleatorio sobrevive a apagarlo', () {
+      controller().setQueue(original, startIndex: 0);
+      controller().setShuffle(true);
+      controller().playNext('manual');
+      expect(controller().upNextTrackIds.first, 'manual');
+
+      controller().setShuffle(false);
+
+      expect(state().trackIds, contains('manual'));
+      expect(state().trackIds.length, original.length + 1);
+    });
+
     test('llamarlo dos veces con el mismo valor no cambia nada', () {
       controller().setQueue(<String>['a', 'b', 'c', 'd'], startIndex: 0);
       controller().setShuffle(true);
@@ -241,22 +268,43 @@ void main() {
     });
   });
 
-  // Regresión: con el aleatorio ya activo, "Play" en otra lista la cargaba en
-  // orden, porque `setShuffle(true)` no hacía nada con el interruptor ya
-  // encendido.
-  test('setQueue con el aleatorio activo baraja la cola nueva', () {
-    controller().setQueue(<String>['x', 'y']);
-    controller().setShuffle(true);
+  group('setQueue con el aleatorio activo', () {
+    // Regresión: "Play" en otra lista la cargaba en orden.
+    test('sin pista elegida baraja la cola nueva', () {
+      controller().setQueue(<String>['x', 'y']);
+      controller().setShuffle(true);
 
-    final List<String> ordered = <String>[for (int i = 0; i < 12; i++) 't$i'];
-    controller().setQueue(ordered);
+      final List<String> ordered = <String>[for (int i = 0; i < 12; i++) 't$i'];
+      controller().setQueue(ordered);
 
-    expect(state().trackIds, isNot(ordered));
-    expect(state().trackIds.toSet(), ordered.toSet());
-    expect(state().currentIndex, 0);
+      expect(state().trackIds, isNot(ordered));
+      expect(state().trackIds.toSet(), ordered.toSet());
+      expect(state().currentIndex, 0);
+    });
 
-    // Al apagarlo vuelve el orden de la lista.
-    controller().setShuffle(false);
-    expect(state().trackIds, ordered);
+    test('la pista pulsada suena la primera y el resto va detrás', () {
+      controller().setShuffle(true);
+      final List<String> ordered = <String>[for (int i = 0; i < 12; i++) 't$i'];
+
+      for (final int tapped in <int>[0, 5, 11]) {
+        controller().setQueue(ordered, startIndex: tapped);
+
+        expect(controller().nowPlayingTrackId, 't$tapped');
+        expect(state().currentIndex, 0);
+        expect(state().trackIds.toSet(), ordered.toSet());
+      }
+    });
+
+    test('apagarlo después continúa tras la pulsada en el orden original', () {
+      controller().setShuffle(true);
+      final List<String> ordered = <String>[for (int i = 0; i < 12; i++) 't$i'];
+      controller().setQueue(ordered, startIndex: 5);
+
+      controller().setShuffle(false);
+
+      expect(controller().nowPlayingTrackId, 't5');
+      expect(state().trackIds, ordered);
+      expect(controller().upNextTrackIds, ordered.sublist(6));
+    });
   });
 }
