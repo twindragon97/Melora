@@ -3866,3 +3866,56 @@ Pide un contexto de escucha nuevo (migración), como se hizo con Liked Songs (D-
 > **Nota (2026-10-18):** D-193 (seguir sólo artistas del catálogo) queda
 > sustituida por D-211 y D-212: seguir del catálogo sólo sobrevive en la página de
 > reserva de un artista sin canal conocido.
+
+## M14 — Download all (2026-10-19)
+
+Investigación: `docs/discovery/m14-download-all-research.md` (Spotify, YouTube
+Music, Apple Music, Lidarr), `docs/discovery/m14-download-all-ui.md` (prototipos).
+Lo ya decidido sigue vigente: D-82, D-83, D-210, ADR-0005 §16, ADR-0011 §10.8.
+
+### D-216 · «Download all» es de una vez: lo que falta ahora (2026-10-19, decidida)
+
+**Decisión del owner**, como D-82 y el «buscar lo que falta» de Lidarr: descarga lo
+que falta en ese momento; lo añadido después se descarga volviendo a pulsar. El
+interruptor permanente de Spotify/YouTube Music queda como mejora futura (apagarlo
+nunca borraría audio, que es compartido).
+
+### D-217 · Pulsar otra vez se une al lote en marcha (2026-10-19, decidida)
+
+**Decisión del owner**, que resuelve la contradicción entre ADR-0011 §10.8
+(«joined», mismo lote) y ADR-0005 §16.2 (lote nuevo): mientras el lote de esa lista
+sigue activo, pulsar otra vez se une a él; cuando terminó, pulsar otra vez crea un
+lote nuevo con lo que falte.
+
+### D-218 · El lote se ve y se cancela en la propia lista (2026-10-19, decidida)
+
+**Decisión del owner**, como el interruptor de Spotify: mientras descarga, el botón
+de la cabecera pasa a «Cancel download» y el recuadro de estado muestra el progreso.
+La pantalla Downloads sigue agrupada por estado, como el prototipo (sin tarjetas de
+lote).
+
+### D-219 · Tope diario en álbumes de YouTube Music: avisar y dejar el resto para luego (2026-10-19, decidida)
+
+**Decisión del owner** (solución propia, ninguna app de referencia tiene este
+tope): si las canciones externas superan lo que queda del tope diario de descargas
+desde búsqueda, antes de empezar se avisa «N se descargan hoy, M quedan para cuando
+se libere cupo»; las que no caben esperan y se piden solas cuando haya cupo.
+
+### D-220 · Pendientes del lote en la lista y en Downloads (2026-10-19, decidida)
+
+**Decisión del owner**: las canciones del lote que fallan o necesitan elección se
+ven en su fila de la lista y en Downloads, que gana un grupo «Needs your pick» en
+móvil y escritorio junto a «Failed» (el prototipo de escritorio no lo tiene).
+`failed` no se reintenta solo (D-82 §7).
+
+### D-221 · Dónde aparece «Download all» (2026-10-19, decidida)
+
+**Decisión del owner**, confirma D-210: playlists, álbumes del catálogo, Liked y
+álbumes de YouTube Music guardados o no (D-214). **No** en páginas de artista ni de
+género.
+
+> Decisiones técnicas del orquestador para M14 (no de producto): repriorizar
+> arrastrando sigue en **M15** (plan), así que la nota «Drag to reprioritise» queda
+> oculta; «Pause all» y «Clear finished» del escritorio siguen fuera (son de
+> administración, M24c); hasta M15 el worker descarga de una en una, así que un lote
+> grande ocupa el servidor un rato (límite conocido).
