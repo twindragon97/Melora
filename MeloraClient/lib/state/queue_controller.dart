@@ -87,6 +87,7 @@ class QueueController extends Notifier<QueueState> {
     ref.onDispose(() {
       _shuffleEnabled = false;
       _orderBeforeShuffle = null;
+      _playedTrackIds.clear();
       _tracksById.clear();
     });
     return const QueueState.initial();
@@ -143,7 +144,8 @@ class QueueController extends Notifier<QueueState> {
       _tracksById.addAll(tracksByTrackId);
     }
     final List<String> copy = List<String>.of(trackIds);
-    final bool shuffleWithoutChosenTrack = _shuffleEnabled && startIndex == null;
+    final bool shuffleWithoutChosenTrack =
+        _shuffleEnabled && startIndex == null;
     final int clampedIndex = copy.isEmpty
         ? -1
         : (startIndex ?? 0).clamp(0, copy.length - 1);
@@ -167,6 +169,8 @@ class QueueController extends Notifier<QueueState> {
         currentIndex: 0,
       );
     }
+    _playedTrackIds.clear();
+    _recordNowPlaying();
   }
 
   /// Inserta [trackId] justo detrás de la pista actual ("Play next"). Si la
@@ -303,14 +307,24 @@ class QueueController extends Notifier<QueueState> {
 
     if (enabled) {
       _orderBeforeShuffle = List<String>.of(state.trackIds);
-      final List<String> shuffled = _shuffledStartingWith(
-        state.trackIds,
-        nowPlaying,
-      );
+      // Lo ya sonado se queda detrÃ¡s de la actual, en el orden en que sonÃ³, para
+      // que Anterior recorra lo que de verdad se escuchÃ³ (como Spotify). Todo
+      // lo demÃ¡s -- incluido lo no sonado que estaba antes de la actual -- se
+      // baraja en Next up.
+      final Set<String> queued = state.trackIds.toSet();
+      final List<String> played = <String>[
+        for (final String id in _playedTrackIds)
+          if (id != nowPlaying && queued.contains(id)) id,
+      ];
+      final Set<String> playedSet = played.toSet();
+      final List<String> shuffledRest = _shuffledStartingWith(<String>[
+        for (final String id in state.trackIds)
+          if (!playedSet.contains(id)) id,
+      ], nowPlaying);
       _shuffleEnabled = true;
       state = state.copyWith(
-        trackIds: shuffled,
-        currentIndex: nowPlaying == null ? -1 : 0,
+        trackIds: <String>[...played, ...shuffledRest],
+        currentIndex: nowPlaying == null ? -1 : played.length,
       );
       return;
     }
@@ -342,11 +356,7 @@ class QueueController extends Notifier<QueueState> {
       for (final String id in original.sublist(pivot + 1))
         if (stillQueued.contains(id) && id != nowPlaying) id,
     ];
-    final List<String> restored = <String>[
-      ...before,
-      ?nowPlaying,
-      ...after,
-    ];
+    final List<String> restored = <String>[...before, ?nowPlaying, ...after];
     final Set<String> restoredSet = restored.toSet();
     restored.addAll(
       state.trackIds.where((String id) => !restoredSet.contains(id)),
@@ -362,6 +372,25 @@ class QueueController extends Notifier<QueueState> {
   bool get isShuffled => _shuffleEnabled;
 
   bool _shuffleEnabled = false;
+
+  /// Ids que han sido pista actual en esta cola, en orden. Se vacÃ­a con cada
+  /// setQueue. Volver atrÃ¡s a una ya sonada recorta el historial en ella (lo
+  /// que habÃ­a detrÃ¡s vuelve a ser futuro), asÃ­ no se duplican ids.
+  final List<String> _playedTrackIds = <String>[];
+
+  void _recordNowPlaying() {
+    final String? id = nowPlayingTrackId;
+    if (id == null) {
+      return;
+    }
+    final int seen = _playedTrackIds.indexOf(id);
+    if (seen >= 0) {
+      _playedTrackIds.removeRange(seen + 1, _playedTrackIds.length);
+      return;
+    }
+    _playedTrackIds.add(id);
+  }
+
   List<String>? _orderBeforeShuffle;
 
   /// Baraja [ids] dejando [first] (si se da) en cabeza y el resto detrás,
@@ -391,6 +420,7 @@ class QueueController extends Notifier<QueueState> {
       return;
     }
     state = state.copyWith(currentIndex: index);
+    _recordNowPlaying();
   }
 
   /// Id de la pista "now playing", o `null` si no hay ninguna.

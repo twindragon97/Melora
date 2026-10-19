@@ -252,6 +252,70 @@ void main() {
       expect(state().trackIds, <String>['a', 'c']);
     });
 
+    // Anterior debe recorrer lo que de verdad sonó, no lo que quedó por detrás
+    // tras barajar (revisión M10, M1).
+    test(
+      'tras sonar 1..4 y activar el aleatorio en 5, Anterior vuelve a 4 y 3',
+      () {
+        final List<String> ids = <String>[
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+        ];
+        controller().setQueue(ids, startIndex: 0);
+        for (int i = 1; i <= 4; i++) {
+          controller().jumpTo(i);
+        }
+        controller().setShuffle(true);
+
+        expect(controller().nowPlayingTrackId, '5');
+        expect(state().trackIds.sublist(0, 4), <String>['1', '2', '3', '4']);
+        expect(controller().upNextTrackIds.toSet(), <String>{'6', '7', '8'});
+        controller().jumpTo(state().currentIndex - 1);
+        expect(controller().nowPlayingTrackId, '4');
+        controller().jumpTo(state().currentIndex - 1);
+        expect(controller().nowPlayingTrackId, '3');
+      },
+    );
+
+    test('lo no sonado que estaba antes de la actual va a Next up', () {
+      final List<String> ids = <String>['1', '2', '3', '4', '5', '6'];
+      controller().setQueue(ids, startIndex: 4);
+      controller().setShuffle(true);
+
+      expect(controller().nowPlayingTrackId, '5');
+      expect(state().currentIndex, 0);
+      expect(controller().upNextTrackIds.toSet(), <String>{
+        '1',
+        '2',
+        '3',
+        '4',
+        '6',
+      });
+    });
+
+    // Cualquier camino que cambie la actual pasa por jumpTo/setQueue; volver a
+    // una pista ya sonada recorta el historial en lugar de duplicarla.
+    test(
+      'volver atrás y activar el aleatorio devuelve lo posterior a Next up',
+      () {
+        controller().setQueue(<String>['1', '2', '3', '4', '5'], startIndex: 0);
+        controller().jumpTo(1);
+        controller().jumpTo(2);
+        controller().jumpTo(1);
+        controller().setShuffle(true);
+
+        expect(state().trackIds.first, '1');
+        expect(controller().nowPlayingTrackId, '2');
+        expect(controller().upNextTrackIds.toSet(), <String>{'3', '4', '5'});
+      },
+    );
+
     // La cola manual no se distingue hoy de la de contexto (una sola lista),
     // así que lo que se puede garantizar es que lo encolado a mano durante el
     // aleatorio no se pierde ni se mueve de delante a detrás de la actual al
