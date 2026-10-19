@@ -502,3 +502,14 @@ aprobado; se prueban contra el servidor real tras S6/S8. Reconstruir la imagen
   `actor_session_id` sin FK, 0007 L29-33): el drenador pasa `created_session_id` del
   lote; una sesión revocada no rompe nada. S5 revisa la condición del disparador de
   0007 (L238) sobre `actor_session_id` por si exige no nulo en algún caso.
+
+## 15. Precisiones de forma del contrato (fijadas al hacer C1, 2026-10-19)
+
+El servidor (S6/S7) las respeta; el cliente ya las lee así (`bulk_downloads_repository.dart`):
+- `GET /me/bulk-downloads` → `{"items": [bulk, ...]}`.
+- `GET /me/bulk-downloads/{id}` y `POST .../{id}/cancel` → `{"bulk": {...}}`.
+- `active_bulk` va en la **raíz** de la respuesta de cada lista (nulo si no hay lote en
+  curso), junto a `download_summary`.
+- `409 bulk.deferral_not_acknowledged`: `fits_today` y `later` en la **raíz** del
+  cuerpo problem+json.
+- `preview`: `fits_today`/`later` sólo para `external_album` (nulos en el resto).
