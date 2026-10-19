@@ -793,3 +793,5 @@ YouTube Music como acceso directo vivo y guardar un álbum de YouTube Music
 importándolo al catálogo. Follow/Save sólo en la cabecera de la página (D-203).
 La identidad de artista (id exacto de YouTube Music y MBID de MusicBrainz) está en ADR-0025; la investigación, en
 (`docs/discovery/artist-identity-research.md`).
+
+**M10 APROBADO por el owner el 2026-10-19** sobre `f8dfee4` (cierre en `docs/quality/milestones.md`).

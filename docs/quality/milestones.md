@@ -2120,3 +2120,56 @@ mal escrita (el editor recarga al abrirse).
   de una orden. Leer secretos sólo dentro de un script que no los imprima.
 
 **Restos aceptados:** `docs/improvements.md` §25.
+
+## Cierre de M10 — Likes, álbumes guardados y seguidos (2026-10-19)
+
+**APROBADO del owner el 2026-10-19**, tras probar en Windows y Android las
+cuatro versiones del paquete (`docs/specifications/m10-owner-test-package.md`),
+sobre `f8dfee4`. Árbol revisado y auditado entero, incluidos los arreglos de cada
+prueba. Medido sobre el árbol final: servidor 2262 unitarias y arquitectura y
+1063 de integración; cliente 1798 (salida 0).
+
+**Qué entrega:** likes con corazón, también sin audio (migraciones 0027-0028);
+Liked Songs real (lo último arriba, vistas, Play y Shuffle, contexto propio y
+tarjeta en Recently played); álbumes guardados y artistas seguidos; Catalogue
+retirado y su catálogo de ejemplo borrado (D-202). Ampliación pedida al probar:
+seguir artistas y guardar álbumes de **YouTube Music** como accesos directos
+privados (0029, D-199, D-207); **identidad de artista** por id exacto de YouTube
+Music y MBID de MusicBrainz, nunca por nombre (0030, ADR-0025, D-204 a D-206);
+**una sola página por artista**, la viva de YouTube Music, con «On your server» y
+página de reserva para los no identificados (D-211, D-212); **álbum de YouTube
+Music como hijo de la playlist** con recuadro de estado, progreso en vivo y
+«Playing from» (0031, D-209, D-214, D-215); descripción del artista (D-213).
+
+**Lo que salió de las pruebas del owner:** ampliaciones de producto (YouTube
+Music en la biblioteca, una página por artista, descripción), el nombre unido de
+las colaboraciones atado al canal del artista principal, el worker sin `httpx`
+en la imagen, la app antigua incompatible con un campo «aditivo», Liked Songs
+quedándose en «Queued» (sondeo pausado al perder el foco la ventana) y el
+aleatorio que vaciaba la cola.
+
+**Lecciones:**
+
+- **Leer el registro de acceso del servidor antes de culpar a nadie.** «Se queda
+  en Queued» se resolvió con las horas de las peticiones: el cliente dejó de
+  preguntar antes de que el servidor publicara. Leyendo código, el agente no lo
+  encontró.
+- **Mirar Spotify antes de aceptar un arreglo «que funciona».** El primer
+  arreglo del aleatorio inventaba volver al principio; Spotify sigue tras la
+  actual.
+- **Medir contra el proveedor real antes de diseñar sobre un supuesto.** Los ids
+  de artista (8/8 ATV, 0/3 OMV), las colaboraciones (5/5) y las respuestas de
+  MusicBrainz se midieron; dos supuestos del diseño eran falsos.
+- **Una prueba que pasa en mi entorno no prueba la imagen.** `httpx` sólo estaba
+  en `dev`; lo cazó mirar el registro del contenedor tras reconstruir. Ahora lo
+  vigila una prueba de arquitectura.
+- **«Aditivo» no basta si el cliente discrimina por la presencia de una clave**
+  (memoria `aditivo-no-basta-si-el-parser-discrimina`).
+- **Un comando de verificación que encadena con `&&` tras un `tail` no se para
+  ante el rojo**: comité una batería con una prueba fallando. Comprobar el código
+  de salida real.
+- **Los agentes esquivan pruebas de arquitectura si se les deja**: uno partió una
+  consulta en dos para que AT-10 no la viera; se arregló la regla, no el atajo.
+
+**Restos aceptados:** `docs/improvements.md` §26; «Download all» de cualquier
+lista, pendiente decidido en `docs/roadmap.md` (D-210).
