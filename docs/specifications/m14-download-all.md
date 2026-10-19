@@ -513,3 +513,11 @@ El servidor (S6/S7) las respeta; el cliente ya las lee así (`bulk_downloads_rep
 - `409 bulk.deferral_not_acknowledged`: `fits_today` y `later` en la **raíz** del
   cuerpo problem+json.
 - `preview`: `fits_today`/`later` sólo para `external_album` (nulos en el resto).
+
+## 16. Reparto de S3 (orquestador, 2026-10-19)
+
+S3 se parte en dos encargos por presupuesto de turnos:
+- **S3**: `create_bulk`/`cancel_bulk` para `playlist`, `album`, `liked` + ajuste de la
+  cancelación suelta (§3.1 pasos 1-5, §3.3).
+- **S3b**: fuente `external_album` (foto del proveedor fuera de transacción, §3.1 paso
+  4 rama externa), D-219 (§3.1 paso 6) y `preview_bulk` (§3.2). Depende de S3 y S4.
