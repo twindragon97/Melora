@@ -290,11 +290,8 @@ class QueueController extends Notifier<QueueState> {
   /// no hace nada, que es justo lo que M0 prohíbe
   /// (`m0-client-architecture.md` §1.4).
   ///
-  /// El barajado usa una semilla **fija**, así que la misma cola produce
-  /// siempre el mismo orden: M0 exige datos deterministas (§1.2) y un orden
-  /// distinto en cada ejecución haría imposible escribir un test o repetir una
-  /// prueba manual. Cuando exista reproducción real, la semilla pasará a ser
-  /// aleatoria por sesión de reproducción.
+  /// El orden sale de [shuffleRandomProvider]: distinto en cada barajado en
+  /// producción, reproducible en las pruebas que lo sustituyen por una semilla.
   ///
   /// Al desactivarlo la misma pista sigue sonando y "Next up" recupera el orden
   /// original a partir de ella, sin dar la vuelta.
@@ -371,13 +368,14 @@ class QueueController extends Notifier<QueueState> {
   /// incluido lo que estaba antes de [first] en el orden original. Sin
   /// [first] se baraja todo.
   ///
-  /// Fisher-Yates con semilla fija.
+  /// Fisher-Yates con el [Random] de [shuffleRandomProvider]: cada barajado
+  /// sale distinto en producción y determinista en las pruebas.
   List<String> _shuffledStartingWith(List<String> ids, String? first) {
     final List<String> rest = List<String>.of(ids);
     if (first != null) {
       rest.remove(first);
     }
-    final Random random = Random(_shuffleSeed);
+    final Random random = ref.read(shuffleRandomProvider);
     for (int i = rest.length - 1; i > 0; i--) {
       final int j = random.nextInt(i + 1);
       final String tmp = rest[i];
@@ -386,9 +384,6 @@ class QueueController extends Notifier<QueueState> {
     }
     return <String>[?first, ...rest];
   }
-
-  /// Semilla fija del barajado de M0. Ver la explicación de [setShuffle].
-  static const int _shuffleSeed = 20260916;
 
   /// Salta directamente a [index] sin tocar el orden de la cola.
   void jumpTo(int index) {
@@ -419,6 +414,13 @@ class QueueController extends Notifier<QueueState> {
     return List.unmodifiable(state.trackIds.sublist(start));
   }
 }
+
+/// Fuente de azar del aleatorio. Una sola instancia viva: cada barajado
+/// consume números distintos, como Spotify. Las pruebas la sustituyen por un
+/// `Random(semilla)` para que el orden sea reproducible.
+final Provider<Random> shuffleRandomProvider = Provider<Random>(
+  (Ref ref) => Random(),
+);
 
 final NotifierProvider<QueueController, QueueState> queueControllerProvider =
     NotifierProvider<QueueController, QueueState>(QueueController.new);

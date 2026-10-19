@@ -1,15 +1,24 @@
 // Pruebas de `QueueController` (bloque B3b): `playNext`, `addToQueue`,
 // `reorder` con la semántica de `ReorderableListView`, `clear` y `jumpTo`.
 
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/state/queue_controller.dart';
+
+// Las pruebas fijan la fuente de azar para que el orden sea reproducible; la
+// producción usa un `Random()` sin semilla (`shuffleRandomProvider`).
+List<Override> _seededShuffle() => <Override>[
+  shuffleRandomProvider.overrideWithValue(Random(20260916)),
+];
 
 void main() {
   late ProviderContainer container;
 
   setUp(() {
-    container = ProviderContainer();
+    container = ProviderContainer(overrides: _seededShuffle());
     addTearDown(container.dispose);
   });
 
@@ -159,7 +168,9 @@ void main() {
       controller().setShuffle(true);
       final List<String> first = List<String>.of(state().trackIds);
 
-      final ProviderContainer other = ProviderContainer();
+      final ProviderContainer other = ProviderContainer(
+        overrides: _seededShuffle(),
+      );
       addTearDown(other.dispose);
       final QueueController otherController = other.read(
         queueControllerProvider.notifier,
@@ -306,5 +317,33 @@ void main() {
       expect(state().trackIds, ordered);
       expect(controller().upNextTrackIds, ordered.sublist(6));
     });
+  });
+
+  // Spotify baraja distinto cada vez; con semilla fija la misma lista salía
+  // siempre en el mismo orden. Con 20 pistas, que dos barajados al azar
+  // coincidan tiene probabilidad 1/19! (~1e-17): no es una prueba frágil.
+  test('con la fuente de azar de producción, barajar dos veces la misma lista '
+      'da órdenes distintos', () {
+    final ProviderContainer production = ProviderContainer();
+    addTearDown(production.dispose);
+    final QueueController queue = production.read(
+      queueControllerProvider.notifier,
+    );
+    final List<String> ids = <String>[for (int i = 0; i < 20; i++) 't$i'];
+    queue.setQueue(ids, startIndex: 0);
+
+    queue.setShuffle(true);
+    final List<String> first = List<String>.of(
+      production.read(queueControllerProvider).trackIds,
+    );
+    queue.setShuffle(false);
+    queue.setShuffle(true);
+    final List<String> second = production
+        .read(queueControllerProvider)
+        .trackIds;
+
+    expect(second, isNot(first));
+    expect(second.first, first.first);
+    expect(second.toSet(), first.toSet());
   });
 }
