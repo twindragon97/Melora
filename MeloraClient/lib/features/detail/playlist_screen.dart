@@ -29,6 +29,7 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../state/catalog_controller.dart';
 import '../../state/playlists_controller.dart';
+import '../../state/polling_lifecycle.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
@@ -78,15 +79,12 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
   // explícitamente y se reanuda sólo en `resumed`.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _playlistsController.resumePolling();
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        _playlistsController.pausePolling();
-    }
+    applyPollingLifecycle(
+      state,
+      ref.read(meloraShellProvider),
+      pause: _playlistsController.pausePolling,
+      resume: _playlistsController.resumePolling,
+    );
   }
 
   @override

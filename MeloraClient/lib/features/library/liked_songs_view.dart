@@ -18,6 +18,7 @@ import '../../state/liked_songs_controller.dart';
 import '../../state/liked_view_sort.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
@@ -79,15 +80,12 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
   // explícitamente y se reanuda sólo en `resumed`.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _likedController.resumePolling();
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        _likedController.pausePolling();
-    }
+    applyPollingLifecycle(
+      state,
+      widget.shell,
+      pause: _likedController.pausePolling,
+      resume: _likedController.resumePolling,
+    );
   }
 
   @override

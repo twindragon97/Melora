@@ -21,6 +21,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
@@ -423,7 +424,29 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// filas marcadas como desaparecidas sin estarlo). La relectura rearma el
   /// sondeo al terminar, y uno que ya estuviera en vuelo cuando empezó se
   /// descarta por la generación.
+  ///
+  /// Una excepción tras un `await` no puede dejar morir la cadena de ticks (como
+  /// el sondeo de playlists): se informa y se reprograma con espera creciente.
   Future<void> _pollLivePages() async {
+    try {
+      await _requestLivePages();
+    } on Object catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'liked_songs_controller',
+          context: ErrorDescription('while polling Liked Songs'),
+        ),
+      );
+      if (ref.mounted && _isPolling) {
+        _consecutivePollErrors++;
+        _schedulePollTick(pollBackoffDelay(_consecutivePollErrors));
+      }
+    }
+  }
+
+  Future<void> _requestLivePages() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null || state.isLoading) {
       return;
@@ -442,13 +465,11 @@ class LikedSongsController extends Notifier<LikedSongsState> {
         return;
       }
       switch (result) {
-        case LibrarySavesFailure(:final code):
-          if (code == LibrarySavesErrorCode.forbidden) {
-            // Sin permiso no hay nada que esperar: se corta el sondeo.
-            _pollGeneration++;
-          } else {
-            _scheduleNextPollAfterError();
-          }
+        case LibrarySavesFailure():
+          // Ningún fallo corta el sondeo para siempre (como en playlists, donde
+          // sólo `notFound` es final y Liked no tiene ese caso): un 403 puntual
+          // no debe dejar la fila en «Queued».
+          _scheduleNextPollAfterError();
           return;
         case LibrarySavesSuccess(:final value):
           _adoptLikes(value.items, ticket);

@@ -8,12 +8,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/routing/catalog_album_route_observer.dart';
 import '../../domain/album.dart';
 import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_meta.dart';
@@ -89,15 +91,12 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   // pausa explícitamente aquí y se reanuda solo en `resumed`.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _catalogController.resumeAlbumPolling();
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        _catalogController.pauseAlbumPolling();
-    }
+    applyPollingLifecycle(
+      state,
+      ref.read(meloraShellProvider),
+      pause: _catalogController.pauseAlbumPolling,
+      resume: _catalogController.resumeAlbumPolling,
+    );
   }
 
   @override

@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
@@ -212,6 +213,86 @@ void main() {
           in container.read(likedSongsControllerProvider).entries)
         e.row.itemId,
     ], orderBefore);
+  });
+
+  test('una fila que sigue en cola 14 ticks (reintento largo del servidor) '
+      'acaba `available` y el sondeo se para', () async {
+    controller.attachPolling();
+    download('track-55');
+
+    // Cola durante más de una docena de ticks: la rampa se agota y el
+    // espaciado fijo sigue sin tope de duración.
+    for (int tick = 0; tick < 14; tick++) {
+      final int before = scheduler.scheduled.length;
+      availabilityOf['track-55'] = Availability.queued;
+      publish();
+      scheduler.fireLast();
+      await pumpEventQueue();
+      expect(rowOf('track-55'), Availability.queued);
+      expect(
+        scheduler.scheduled,
+        hasLength(before + 1),
+        reason: 'sigue en cola en el tick $tick: debe haber otro',
+      );
+    }
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+
+    availabilityOf['track-55'] = Availability.available;
+    publish();
+    scheduler.fireLast();
+    await pumpEventQueue();
+
+    final int ticksAtEnd = scheduler.scheduled.length;
+    expect(rowOf('track-55'), Availability.available);
+    expect(scheduler.scheduled, hasLength(ticksAtEnd));
+    server.likedTracksCursors.clear();
+    scheduler.fireAll();
+    await pumpEventQueue();
+    expect(server.likedTracksCursors, isEmpty, reason: 'sondeo parado');
+  });
+
+  test('BUG-L2: una excepción en el tick se informa y no mata la cadena',
+      () async {
+    controller.attachPolling();
+    download('track-55');
+    final List<FlutterErrorDetails> reported = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+
+    final Completer<void> gate = Completer<void>();
+    server.holdNextLikedRead = gate;
+    scheduler.fireLast();
+    await pumpEventQueue();
+    final int before = scheduler.scheduled.length;
+    gate.completeError(StateError('boom'));
+    await pumpEventQueue();
+
+    expect(reported, hasLength(1));
+    expect(scheduler.scheduled, hasLength(before + 1), reason: 'sigue vivo');
+
+    availabilityOf['track-55'] = Availability.available;
+    publish();
+    scheduler.fireLast();
+    await pumpEventQueue();
+    expect(rowOf('track-55'), Availability.available);
+  });
+
+  test('BUG-L2: un 403 no corta el sondeo para siempre', () async {
+    controller.attachPolling();
+    download('track-55');
+
+    server.failWith = LibrarySavesErrorCode.forbidden;
+    scheduler.fireLast();
+    await pumpEventQueue();
+    expect(scheduler.scheduled, hasLength(2), reason: 'se reprograma');
+
+    server.failWith = null;
+    availabilityOf['track-55'] = Availability.available;
+    publish();
+    scheduler.fireLast();
+    await pumpEventQueue();
+    expect(rowOf('track-55'), Availability.available);
   });
 
   test('las filas vivas en las dos páginas piden las dos, cada una con su '

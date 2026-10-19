@@ -25,6 +25,7 @@ import '../../domain/track_list.dart';
 import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
@@ -197,11 +198,12 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   // el sondeo y se reanuda sólo en `resumed` (como PlaylistScreen).
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _liveRows.resume();
-    } else {
-      _liveRows.pause();
-    }
+    applyPollingLifecycle(
+      state,
+      ref.read(meloraShellProvider),
+      pause: _liveRows.pause,
+      resume: _liveRows.resume,
+    );
   }
 
   @override
