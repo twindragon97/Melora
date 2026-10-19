@@ -40,6 +40,14 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
     _onTrackEnded = onTrackEnded;
   }
 
+  /// Volúmenes que el controlador ha pedido, en orden.
+  final List<double> volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
   /// Simula que el motor señaló el final de la pista cargada.
   void completeTrack() {
     _onTrackEnded?.call();

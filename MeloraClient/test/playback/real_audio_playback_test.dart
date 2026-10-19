@@ -17,6 +17,13 @@ import 'package:melora_client/playback/real_audio_playback.dart';
 /// `play`, `pause`) para poder comprobar no solo que se llamó, sino el orden
 /// -- en particular que todo `load` va seguido de un `seek` (ADR-0018 §6).
 class _FakeAudioEngine implements AudioEngine {
+  final List<double> volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
   final List<String> calls = <String>[];
 
   @override

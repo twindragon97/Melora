@@ -20,6 +20,10 @@ void initializeAudioEngineForPlatform() {
   // resuelve esto para la cabecera `X-Melora-Client`; se reutiliza aquí en
   // vez de volver a importar `dart:io`.
   if (LayoutResolver.platformName() == 'windows') {
+    // `title` es el nombre de la ventana/proceso nativo de libmpv, que es el
+    // que lista el mezclador de volumen de Windows. Debe fijarse antes de
+    // crear el primer reproductor (se lee en `MediaKitPlayer`).
+    JustAudioMediaKit.title = 'Melora';
     JustAudioMediaKit.ensureInitialized(windows: true, android: false);
   }
 }

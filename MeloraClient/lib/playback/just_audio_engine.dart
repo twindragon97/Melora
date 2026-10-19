@@ -52,6 +52,9 @@ class JustAudioEngine implements AudioEngine {
   Future<void> seek(Duration position) => _player.seek(position);
 
   @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  @override
   bool get playing => _player.playing;
 
   @override

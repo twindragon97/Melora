@@ -36,6 +36,13 @@ import 'package:melora_client/state/session_controller.dart';
 /// `dispose` hacen falta aquí más allá de registrar la llamada -- esta
 /// prueba nunca los ejercita a propósito.
 class _FakeAudioEngine implements AudioEngine {
+  final List<double> volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
   final List<String> calls = <String>[];
 
   @override

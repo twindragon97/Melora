@@ -43,6 +43,13 @@ import 'package:melora_client/state/session_controller.dart';
 /// congeló en ese punto exacto -- sin disparar nunca `setOnTrackEnded` (esta
 /// prueba es sobre el vigía de estancamiento, no sobre el final de pista).
 class _FakeAudioEngine implements AudioEngine {
+  final List<double> volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
   final List<String> calls = <String>[];
 
   @override

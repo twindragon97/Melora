@@ -183,6 +183,17 @@ class RealAudioPlayback {
   }
 
   final AudioEngine _engine;
+
+  /// Último volumen pedido (0.0 a 1.0). Se reaplica tras cada `load` para que
+  /// no dependa de que el motor conserve el volumen al cambiar de fuente.
+  double _volume = 1.0;
+
+  /// Fija el volumen del motor y lo recuerda para las cargas siguientes.
+  Future<void> setVolume(double volume) {
+    _volume = volume;
+    return _engine.setVolume(volume);
+  }
+
   final MediaTicketsRepository _ticketsRepository;
   final void Function() _onPlaybackFailed;
   final AudioWatchdogScheduler _scheduler;
@@ -917,6 +928,7 @@ class RealAudioPlayback {
     if (generation != _generation) {
       return;
     }
+    await _engine.setVolume(_volume);
     await _engine.seek(_lastKnownPosition);
     if (generation != _generation) {
       return;

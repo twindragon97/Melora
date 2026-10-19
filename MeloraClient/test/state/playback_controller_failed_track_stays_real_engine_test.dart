@@ -22,6 +22,13 @@ import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 class _FakeAudioEngine implements AudioEngine {
+  final List<double> volumes = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+  }
+
   @override
   bool playing = true;
 

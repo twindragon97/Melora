@@ -64,5 +64,9 @@ abstract class AudioEngine {
   /// [playing] para saber que el audio sigue sonando de verdad.
   void setOnTrackEnded(void Function() onTrackEnded);
 
+  /// Volumen propio del reproductor, de 0.0 a 1.0. Independiente del volumen
+  /// general del sistema operativo.
+  Future<void> setVolume(double volume);
+
   Future<void> dispose();
 }

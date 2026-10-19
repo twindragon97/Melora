@@ -408,6 +408,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       _everTouchedRealAudio = true;
       _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
       _realAudioPlayback.setOnPlaybackFailed(_handleRealPlaybackFailed);
+      _applyVolumeToEngine();
     }
 
     _generation++;
@@ -747,10 +748,23 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
 
   void setVolume(double volume) {
     state = state.copyWith(volume: volume.clamp(0.0, 1.0));
+    _applyVolumeToEngine();
   }
 
   void toggleMute() {
     state = state.copyWith(muted: !state.muted);
+    _applyVolumeToEngine();
+  }
+
+  /// Igual que las demás órdenes al motor: solo si ya se tocó audio real, para
+  /// no construir el motor en pruebas ni con pistas simuladas. Al empezar una
+  /// pista real se vuelve a llamar, porque el motor se crea perezosamente con
+  /// su volumen por defecto.
+  void _applyVolumeToEngine() {
+    if (!_everTouchedRealAudio) {
+      return;
+    }
+    unawaited(_realAudioPlayback.setVolume(state.muted ? 0.0 : state.volume));
   }
 
   void stop() {
