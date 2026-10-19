@@ -1,6 +1,6 @@
 # M10 — Paquete de prueba del owner (versión 4)
 
-> Versión 4 (2026-10-19): añade las pruebas **42-48** con los arreglos de lo que
+> Versión 4 (2026-10-19): añade las pruebas **41-47** con los arreglos de lo que
 > encontraste en la v3 (`m10-owner-findings-v3.md`): Liked Songs quedándose en
 > «Queued», el aleatorio que vaciaba la cola y las etiquetas de artistas en
 > Search. Sólo cambia la app; el servidor es el mismo de la v3.
@@ -153,13 +153,13 @@ En **Windows** y **Android**.
 
 | # | Qué haces | Qué tiene que pasar |
 |---|---|---|
-| 42 | En **Windows**, en Liked Songs, descarga una canción sin audio y **cambia a otra ventana** mientras se descarga (sin minimizar) | al volver, la fila ha avanzado sola hasta poder reproducirse; ya no se queda en «Queued» |
-| 43 | Igual, pero **minimiza** la ventana y vuelve a abrirla | al restaurarla, se pone al día enseguida |
-| 44 | Reproduce desde Liked Songs, activa **Shuffle**, escucha dos o tres y quítalo | «Next up» no se vacía: sigue con las canciones que van **después** de la actual en el orden de Liked |
-| 45 | Con Shuffle activo, pulsa **Anterior** | vuelve a la canción que acaba de sonar, no a una al azar |
-| 46 | Activa Shuffle dos veces sobre la misma lista | sale un orden **distinto** cada vez |
-| 47 | Busca un artista (p. ej. «avantasia» o «queen») | la lista de artistas va **sin** «On your server» ni «Not on your server yet»; las canciones y álbumes sí los conservan |
-| 48 | Pon una canción con **«Play next»** y luego activa o quita Shuffle | límite conocido (desviación 28): pierde su prioridad |
+| 41 | En **Windows**, en Liked Songs, descarga una canción sin audio y **cambia a otra ventana** mientras se descarga (sin minimizar) | al volver, la fila ha avanzado sola hasta poder reproducirse; ya no se queda en «Queued» |
+| 42 | Igual, pero **minimiza** la ventana y vuelve a abrirla | al restaurarla, se pone al día enseguida |
+| 43 | Reproduce desde Liked Songs, activa **Shuffle**, escucha dos o tres y quítalo | «Next up» no se vacía: sigue con las canciones que van **después** de la actual en el orden de Liked |
+| 44 | Con Shuffle activo, pulsa **Anterior** | vuelve a la canción que acaba de sonar, no a una al azar |
+| 45 | Activa Shuffle dos veces sobre la misma lista | sale un orden **distinto** cada vez |
+| 46 | Busca un artista (p. ej. «avantasia» o «queen») | la lista de artistas va **sin** «On your server» ni «Not on your server yet»; las canciones y álbumes sí los conservan |
+| 47 | Pon una canción con **«Play next»** y luego activa o quita Shuffle | límite conocido (desviación 28): pierde su prioridad |
 
 ## 5. Desviaciones que decides tú
 
