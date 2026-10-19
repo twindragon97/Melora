@@ -13,6 +13,8 @@ library;
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 
 import '../app/layout_resolver.dart';
+import 'session_volume.dart';
+import 'windows_session_volume.dart';
 
 void initializeAudioEngineForPlatform() {
   // Regla dura de `layout_resolver.dart`: ningún otro fichero consulta
@@ -20,10 +22,21 @@ void initializeAudioEngineForPlatform() {
   // resuelve esto para la cabecera `X-Melora-Client`; se reutiliza aquí en
   // vez de volver a importar `dart:io`.
   if (LayoutResolver.platformName() == 'windows') {
-    // `title` es el nombre de la ventana/proceso nativo de libmpv, que es el
-    // que lista el mezclador de volumen de Windows. Debe fijarse antes de
-    // crear el primer reproductor (se lee en `MediaKitPlayer`).
+    // Solo es el título que media_kit le da a su reproductor libmpv. Medido
+    // en Windows (13e7606): NO es lo que muestra el mezclador de volumen, que
+    // lee la información de versión del .exe (`windows/runner/Runner.rc`).
+    // Se mantiene para que los registros de mpv no digan «JustAudioMediaKit».
     JustAudioMediaKit.title = 'Melora';
     JustAudioMediaKit.ensureInitialized(windows: true, android: false);
   }
+}
+
+/// Volumen de la sesión del sistema (ADR-0026): sólo existe en Windows, donde
+/// es la fila del mezclador. En el resto, `null` y el volumen es el del
+/// reproductor.
+SessionVolume? createSessionVolumeForPlatform() {
+  if (LayoutResolver.platformName() == 'windows') {
+    return WindowsSessionVolume();
+  }
+  return null;
 }

@@ -15,6 +15,7 @@ import '../data/api/media_tickets_repository.dart';
 import '../playback/audio_engine.dart';
 import '../playback/just_audio_engine.dart';
 import '../playback/real_audio_playback.dart';
+import '../playback/session_volume.dart';
 import '../ui/strings/app_strings.dart';
 import 'toast_controller.dart';
 
@@ -79,3 +80,9 @@ Future<void> playRealAudioForAsset({
   }
   await readPlayer().play(baseUrl: baseUrl, assetId: assetId);
 }
+
+/// Volumen de la sesión del sistema (ADR-0026). Nulo por defecto -- también en
+/// pruebas --; `main.dart` lo sustituye en Windows.
+final Provider<SessionVolume?> sessionVolumeProvider = Provider<SessionVolume?>(
+  (Ref ref) => null,
+);

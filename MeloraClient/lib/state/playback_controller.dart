@@ -32,9 +32,15 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter/widgets.dart';
+
+import '../app/theme/melora_shell.dart';
 import '../domain/playback_context.dart';
 import '../domain/track.dart';
 import '../playback/real_audio_playback.dart';
+import '../playback/session_volume.dart';
+import '../playback/session_volume_sync.dart';
+import 'polling_lifecycle.dart';
 import 'catalog_controller.dart';
 import 'queue_controller.dart';
 import 'real_audio_playback_provider.dart';
@@ -292,6 +298,17 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// reabre en silencio.
   bool _everTouchedRealAudio = false;
 
+  /// Sincronía con el volumen de la sesión del sistema; `null` hasta que se
+  /// necesita, y siempre `null` donde no hay sesión (ADR-0026).
+  SessionVolumeSync? _sessionSync;
+
+  /// Si el usuario ha tocado volumen o silencio: sólo entonces se impone a la
+  /// sesión; si no, manda el volumen que Windows ya tiene para la app.
+  bool _volumeChosenByUser = false;
+
+  /// La ventana no se ve (ciclo de vida): el sondeo del mezclador está parado.
+  bool _windowHidden = false;
+
   /// Fallos de motor consecutivos sin que nada haya sonado de verdad entre
   /// medias (`maxConsecutiveRealPlaybackFailures`). Solo lo toca el camino
   /// real: una pista mock de M0 nunca falla, así que nunca llega a
@@ -408,7 +425,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       _everTouchedRealAudio = true;
       _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
       _realAudioPlayback.setOnPlaybackFailed(_handleRealPlaybackFailed);
-      _applyVolumeToEngine();
+      if (!_startSessionVolumeSync()) {
+        unawaited(
+          _realAudioPlayback.setVolume(state.muted ? 0.0 : state.volume),
+        );
+      }
     }
 
     _generation++;
@@ -610,11 +631,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       return;
     }
     final Track? previousTrack = queue.trackForTrackId(previousId);
-    playTrack(
-      previousId,
-      track: previousTrack,
-      context: state.playbackContext,
-    );
+    playTrack(previousId, track: previousTrack, context: state.playbackContext);
     // A diferencia de `_advanceQueue`, nadie llama aquí con
     // `firedByTrackEnd` (ver el docstring de este método): "anterior" es
     // siempre una pulsación explícita, así que siempre puede arrancar audio
@@ -760,11 +777,87 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// no construir el motor en pruebas ni con pistas simuladas. Al empezar una
   /// pista real se vuelve a llamar, porque el motor se crea perezosamente con
   /// su volumen por defecto.
+  ///
+  /// Con sesión de volumen del sistema (Windows, ADR-0026) el volumen y el
+  /// silencio van a esa sesión -- la fila del mezclador -- y el reproductor se
+  /// queda al 100 %: la curva cúbica de mpv hacía casi inaudible el 50 %.
   void _applyVolumeToEngine() {
+    final SessionVolumeSync? sync = _sessionVolumeSync();
+    if (sync != null) {
+      _volumeChosenByUser = true;
+      sync.request(volume: state.volume, muted: state.muted);
+      return;
+    }
     if (!_everTouchedRealAudio) {
       return;
     }
     unawaited(_realAudioPlayback.setVolume(state.muted ? 0.0 : state.volume));
+  }
+
+  /// Sesión de volumen del sistema, o `null` donde no existe (Android...).
+  SessionVolumeSync? _sessionVolumeSync() {
+    final SessionVolumeSync? existing = _sessionSync;
+    if (existing != null) {
+      return existing;
+    }
+    final SessionVolume? session = ref.read(sessionVolumeProvider);
+    if (session == null) {
+      return null;
+    }
+    final SessionVolumeSync created = SessionVolumeSync(
+      session: session,
+      onMixerChanged: (double volume, bool muted) {
+        state = state.copyWith(volume: volume, muted: muted);
+      },
+    );
+    final _SessionLifecycleObserver observer = _SessionLifecycleObserver(
+      _handleLifecycleForSessionVolume,
+    );
+    WidgetsBinding.instance.addObserver(observer);
+    _windowHidden = shouldPausePolling(
+      WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
+      MeloraShell.desktop,
+    );
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(observer);
+      created.dispose();
+    });
+    _sessionSync = created;
+    return created;
+  }
+
+  /// Al empezar audio real: comienza el sondeo del mezclador (si la ventana
+  /// se ve) y, si el usuario ya había elegido volumen, lo aplica. Si no, la
+  /// primera lectura adopta el volumen que Windows ya tiene para la app.
+  bool _startSessionVolumeSync() {
+    final SessionVolumeSync? sync = _sessionVolumeSync();
+    if (sync == null) {
+      return false;
+    }
+    if (_volumeChosenByUser) {
+      sync.request(volume: state.volume, muted: state.muted);
+    }
+    if (!_windowHidden) {
+      sync.resume();
+    }
+    return true;
+  }
+
+  void _handleLifecycleForSessionVolume(AppLifecycleState lifecycle) {
+    applyPollingLifecycle(
+      lifecycle,
+      MeloraShell.desktop,
+      pause: () {
+        _windowHidden = true;
+        _sessionSync?.pause();
+      },
+      resume: () {
+        _windowHidden = false;
+        if (_everTouchedRealAudio) {
+          _sessionSync?.resume();
+        }
+      },
+    );
   }
 
   void stop() {
@@ -1127,3 +1220,14 @@ playbackControllerProvider =
     NotifierProvider<PlaybackController, PlaybackSessionState>(
       PlaybackController.new,
     );
+
+/// Reenvía el ciclo de vida de la app al controlador para parar el sondeo del
+/// mezclador cuando la ventana deja de verse (`polling_lifecycle.dart`).
+class _SessionLifecycleObserver with WidgetsBindingObserver {
+  _SessionLifecycleObserver(this._onChange);
+
+  final void Function(AppLifecycleState state) _onChange;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _onChange(state);
+}

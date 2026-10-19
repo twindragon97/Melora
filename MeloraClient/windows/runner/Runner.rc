@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "io.melora" "\0"
-            VALUE "FileDescription", "melora_client" "\0"
+            VALUE "FileDescription", "Melora" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "melora_client" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 io.melora. All rights reserved." "\0"
             VALUE "OriginalFilename", "melora_client.exe" "\0"
-            VALUE "ProductName", "melora_client" "\0"
+            VALUE "ProductName", "Melora" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
