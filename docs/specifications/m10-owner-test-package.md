@@ -1,5 +1,10 @@
-# M10 — Paquete de prueba del owner (versión 3)
+# M10 — Paquete de prueba del owner (versión 4)
 
+> Versión 4 (2026-10-19): añade las pruebas **42-48** con los arreglos de lo que
+> encontraste en la v3 (`m10-owner-findings-v3.md`): Liked Songs quedándose en
+> «Queued», el aleatorio que vaciaba la cola y las etiquetas de artistas en
+> Search. Sólo cambia la app; el servidor es el mismo de la v3.
+>
 > Preparado el 2026-10-18. La versión 1 tenía las pruebas 1-15, la 2 añadió
 > 16-27 (YouTube Music en tu biblioteca) y esta añade **28-40**, lo que pediste
 > al probar la 2: el **álbum de YouTube Music como «hijo» de la playlist**
@@ -21,14 +26,16 @@ día—, y Liked Songs, Albums y Artists dejan de ser atrezo.
 | qué | resultado |
 |---|---|
 | servidor | unitarias y arquitectura **2262** verdes; integración entera **1063** verdes, 1 saltada (la de mutación de esquema), salida 0, sobre el código final |
-| cliente | **1777** verdes; `flutter analyze` limpio |
+| cliente | **1798** verdes (salida 0, comprobada); `flutter analyze` limpio |
 | revisión y auditoría, versiones 1 y 2 | **PASS** (detalle en los commits `62a3194` y `7b82437`) |
 | revisión y auditoría, versión 3 | tres encargos en paralelo. La revisión del servidor **bloqueó**: el identificador de YouTube Music de un artista se olvidaba de MusicBrainz. La de la app **bloqueó**: la página del álbum no seguía las descargas que ya estaban en marcha al abrirla. La auditoría pidió no aceptar títulos con caracteres de control (un carácter nulo atascaba el envío de tus escuchas) y un límite de peticiones en la consulta nueva. Todo arreglado y re-revisado y re-auditado: **PASS** |
+| revisión y auditoría, versión 4 | revisión **PASS** con un fallo nuevo que habrías notado: tras activar el aleatorio, **Anterior** dejaba de volver atrás. Arreglado (la cola recuerda lo que de verdad sonó) y re-revisado: **PASS**. Auditoría **PASS** |
+| prueba intermitente | una prueba fallaba al azar tras quitar la semilla fija del aleatorio; arreglada y la batería pasada dos veces seguidas |
 | fallo cazado al probar | desde un cambio de servidor de hoy, la app confundía las canciones de tu servidor con las de YouTube Music en las páginas de álbum y artista. Arreglado en la app; por eso servidor y apps se actualizan **a la vez** |
 | tu base | migración `0031` aplicada (contexto de escucha «álbum de YouTube Music») |
 | MusicBrainz | **encendido** con tu correo: en sus primeras vueltas resolvió e identificó a AC/DC, Avantasia y Led Zeppelin, sin conflictos |
 | api viva | buscar «avantasia» da **un solo** Avantasia, identificado; su página trae descripción, «On your server» con **7** canciones tuyas y Follow; consulta de filas 200 y 422 si va mal formada; idioma mal formado 422 — **sin escribir nada** |
-| builds | Windows y Android **recompiladas y abiertas** (cerré la versión anterior de Windows y arranqué el emulador) |
+| builds | Windows y Android **recompiladas otra vez con la v4 y abiertas** (cerré las anteriores) |
 
 ## 3. Lo que decidiste (resumen)
 
@@ -142,6 +149,18 @@ En **Windows** y **Android**.
 | 39 | Un artista con descripción corta | sin More |
 | 40 | Las pruebas 16-27 siguen valiendo | (lo de la versión 2 no se ha roto) |
 
+### 4.4 Versión 4
+
+| # | Qué haces | Qué tiene que pasar |
+|---|---|---|
+| 42 | En **Windows**, en Liked Songs, descarga una canción sin audio y **cambia a otra ventana** mientras se descarga (sin minimizar) | al volver, la fila ha avanzado sola hasta poder reproducirse; ya no se queda en «Queued» |
+| 43 | Igual, pero **minimiza** la ventana y vuelve a abrirla | al restaurarla, se pone al día enseguida |
+| 44 | Reproduce desde Liked Songs, activa **Shuffle**, escucha dos o tres y quítalo | «Next up» no se vacía: sigue con las canciones que van **después** de la actual en el orden de Liked |
+| 45 | Con Shuffle activo, pulsa **Anterior** | vuelve a la canción que acaba de sonar, no a una al azar |
+| 46 | Activa Shuffle dos veces sobre la misma lista | sale un orden **distinto** cada vez |
+| 47 | Busca un artista (p. ej. «avantasia» o «queen») | la lista de artistas va **sin** «On your server» ni «Not on your server yet»; las canciones y álbumes sí los conservan |
+| 48 | Pon una canción con **«Play next»** y luego activa o quita Shuffle | límite conocido (desviación 28): pierde su prioridad |
+
 ## 5. Desviaciones que decides tú
 
 Primera parte:
@@ -193,9 +212,17 @@ Versión 3:
     descarga lo demás (como las playlists, D-09).
 26. La descripción sale en **inglés** porque la app sólo está en inglés; seguirá
     al idioma de Settings → Appearance cuando haya más.
-27. Un artista **aún no identificado** (hoy Queen) sale **dos veces** en Search,
-    uno en «On your server» y otro de YouTube Music, hasta que descargues algo
-    suyo con audio oficial; nunca se unen por el nombre (D-206).
+27. Un artista **aún no identificado** (hoy Queen) sale **dos veces** en Search
+    hasta que descargues algo suyo con audio oficial; nunca se unen por el nombre
+    (D-206). Desde la v4 ya no llevan etiquetas, así que verás dos «Queen».
+
+Versión 4:
+
+28. Lo puesto con **«Play next»** pierde la prioridad al activar o quitar el
+    aleatorio: la cola manual aún no va separada de la lista que suena
+    (`docs/improvements.md` §26.27).
+29. Al quitar el aleatorio con la última canción de la lista sonando, «Next up»
+    queda vacío, como Spotify sin repetición.
 
 ## 6. Límites conocidos, no los reportes
 
@@ -220,6 +247,6 @@ servidor (las páginas de álbum de YouTube Music fallarían).
 
 ## 8. Lo que cierra M10
 
-Que las cuarenta y una pruebas te salgan bien en las dos plataformas, tu decisión
+Que las cuarenta y ocho pruebas te salgan bien en las dos plataformas, tu decisión
 sobre las desviaciones de §5 y tu **APROBADO**. Lo que arregle después de tu
 prueba vuelve a revisión y auditoría antes del APROBADO.
