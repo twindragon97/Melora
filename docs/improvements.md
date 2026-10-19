@@ -1061,6 +1061,11 @@ bloquean y se dejan para el final:
     registrador `httpx` a WARNING en el worker.
 26. **El cliente no lee `Retry-After`** del 429 de la consulta de filas; usa su
     propio retroceso, suficiente con el tope de 60/min.
+27. **La cola manual no está separada de la lista de contexto** (ADR-0019 pedía
+    dos listas, con la manual por delante): `QueueController` sigue con una sola
+    lista y `playNext`/`addToQueue` insertan en ella. Lo añadido a mano sobrevive
+    al quitar el aleatorio (hay prueba), pero la garantía completa pide el modelo
+    de dos listas. Visto al arreglar el aleatorio de Liked (M10 v3, 2026-10-19).
 
 ## Dudosos, que el owner decida si son mejoras
 
