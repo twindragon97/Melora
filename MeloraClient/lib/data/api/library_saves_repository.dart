@@ -12,8 +12,10 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
 import 'auth_repository.dart' show sessionDioProvider;
-import 'catalog_responses.dart' show TrackListItemResponse;
+import 'catalog_responses.dart'
+    show DownloadSummaryResponse, TrackListItemResponse;
 
 /// Máximo de ids en una consulta `contains` (§2.2.3).
 const int maxContainsIds = 50;
@@ -186,9 +188,20 @@ class FollowedArtistEntry {
 /// Una página de un listado. El cursor es opaco: se devuelve tal cual y se
 /// reenvía tal cual, nunca se interpreta.
 class LibraryPage<T> {
-  const LibraryPage({required this.items, required this.nextCursor});
+  const LibraryPage({
+    required this.items,
+    required this.nextCursor,
+    this.activeBulk,
+    this.downloadSummary,
+  });
 
   final List<T> items;
+
+  /// Solo en Liked (M14 §4): `active_bulk` y `download_summary` de la lista
+  /// entera, que el servidor repite en cada página. `null` en los demás
+  /// listados o si el servidor no los emite.
+  final ActiveBulk? activeBulk;
+  final DownloadSummaryResponse? downloadSummary;
 
   /// `null` cuando no quedan más páginas.
   final String? nextCursor;
@@ -395,6 +408,7 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
         addedAt: _date(raw, 'added_at'),
         row: TrackListItemResponse.fromJson(_map(raw['row'], 'row')),
       ),
+      readBulkFields: true,
     );
   }
 
@@ -619,8 +633,9 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
     String url,
     String? cursor,
     int? limit,
-    T Function(Map<String, dynamic> raw) parseItem,
-  ) {
+    T Function(Map<String, dynamic> raw) parseItem, {
+    bool readBulkFields = false,
+  }) {
     return _read<LibraryPage<T>>(
       () => _dio.get<dynamic>(
         url,
@@ -642,6 +657,10 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
           ],
           nextCursor: rawCursor is String && rawCursor.isNotEmpty
               ? rawCursor
+              : null,
+          activeBulk: readBulkFields ? activeBulkFromListBody(body) : null,
+          downloadSummary: readBulkFields
+              ? DownloadSummaryResponse.tryParse(body['download_summary'])
               : null,
         );
       },

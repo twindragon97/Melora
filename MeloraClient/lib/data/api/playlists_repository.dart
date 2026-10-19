@@ -10,8 +10,10 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
 import 'auth_repository.dart' show sessionDioProvider;
-import 'catalog_responses.dart' show TrackListItemResponse;
+import 'catalog_responses.dart'
+    show DownloadSummaryResponse, TrackListItemResponse;
 
 class PlaylistSummary {
   const PlaylistSummary({
@@ -63,11 +65,18 @@ class PlaylistDetail {
     required this.summary,
     required this.totalDurationMs,
     required this.items,
+    this.activeBulk,
+    this.downloadSummary,
   });
 
   final PlaylistSummary summary;
   final int totalDurationMs;
   final List<PlaylistEntry> items;
+
+  /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
+  /// los emite.
+  final ActiveBulk? activeBulk;
+  final DownloadSummaryResponse? downloadSummary;
 }
 
 /// Respuesta de añadir un ítem.
@@ -241,6 +250,10 @@ class DioPlaylistsRepository implements PlaylistsRepository {
           items: <PlaylistEntry>[
             for (final Object? raw in rawItems) _entry(_map(raw, 'ítem')),
           ],
+          activeBulk: activeBulkFromListBody(body),
+          downloadSummary: DownloadSummaryResponse.tryParse(
+            body['download_summary'],
+          ),
         );
       },
     );

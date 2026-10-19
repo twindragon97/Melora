@@ -24,6 +24,7 @@ library;
 
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
 import 'search_responses.dart' show ExternalArtistOnServer;
 
 /// `track.availability` del recurso compartido (ADR-0011 §8, ADR-0001 §7):
@@ -622,6 +623,20 @@ class DownloadSummaryResponse {
     );
   }
 
+  /// `null` si falta o está incompleto. [fromJson] exige las siete claves
+  /// (Q1 de M14: nunca quitar ninguna); esto es para los sitios donde un
+  /// resumen roto no debe invalidar el cuerpo que lo lleva.
+  static DownloadSummaryResponse? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    try {
+      return DownloadSummaryResponse.fromJson(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
   final int total;
   final int available;
   final int downloading;
@@ -646,6 +661,7 @@ class AlbumDetailResponse {
     required this.items,
     required this.trackList,
     required this.downloadSummary,
+    this.activeBulk,
     this.canSaveAlbum = false,
     this.isSaved = false,
   });
@@ -694,6 +710,7 @@ class AlbumDetailResponse {
       downloadSummary: DownloadSummaryResponse.fromJson(
         _requireMap(json, 'download_summary', 'AlbumDetailResponse'),
       ),
+      activeBulk: activeBulkFromListBody(json),
       canSaveAlbum:
           rawActions is List<dynamic> && rawActions.contains('save_album'),
       isSaved: rawIsSaved is bool && rawIsSaved,
@@ -703,6 +720,10 @@ class AlbumDetailResponse {
   final String id;
   final String title;
   final String primaryArtistId;
+
+  /// `active_bulk` (M14 §4): `null` si no hay lote activo o el servidor aún
+  /// no lo emite.
+  final ActiveBulk? activeBulk;
 
   /// El servidor anuncia `save_album`: el solicitante puede guardar y quitar
   /// el álbum. Sin la acción, el botón no se pinta.

@@ -19,6 +19,7 @@
 /// `duration_ms`, `year`) se lee como `null` si falta o no encaja.
 library;
 
+import 'active_bulk.dart';
 import 'catalog_responses.dart';
 
 /// Chip de la pantalla y valor de `type` en la URL.
@@ -589,6 +590,8 @@ class ExternalAlbumPage {
     required this.album,
     required this.tracks,
     required this.externalStatus,
+    this.activeBulk,
+    this.downloadSummary,
     this.canSaveAlbum = false,
     this.isSaved = false,
   });
@@ -613,11 +616,20 @@ class ExternalAlbumPage {
           : null,
       tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
       externalStatus: status,
+      activeBulk: activeBulkFromListBody(json),
+      downloadSummary: DownloadSummaryResponse.tryParse(
+        json['download_summary'],
+      ),
       canSaveAlbum:
           rawActions is List<dynamic> && rawActions.contains('save_album'),
       isSaved: rawIsSaved is bool && rawIsSaved,
     );
   }
+
+  /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
+  /// los emite.
+  final ActiveBulk? activeBulk;
+  final DownloadSummaryResponse? downloadSummary;
 
   /// El servidor anuncia `save_album`: sin la acción, el botón no se pinta.
   final bool canSaveAlbum;
