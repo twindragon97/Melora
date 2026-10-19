@@ -416,6 +416,7 @@ class _Results extends ConsumerWidget {
       if (showArtists && !response.artists.isEmpty)
         _Block(
           title: AppStrings.searchArtists,
+          showServerLabels: false,
           local: <Widget>[
             for (final ArtistSummaryResponse artist
                 in response.artists.onYourServer)
@@ -506,11 +507,16 @@ class _Block extends StatelessWidget {
     required this.title,
     required this.local,
     required this.external,
+    this.showServerLabels = true,
   });
 
   final String title;
   final List<Widget> local;
   final List<Widget> external;
+
+  /// `false` para los artistas: un artista no "vive" en el servidor (D-211), así
+  /// que sus resultados van en una sola lista sin las etiquetas de servidor.
+  final bool showServerLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -519,7 +525,9 @@ class _Block extends StatelessWidget {
       children: <Widget>[
         DesktopSectionTitle(title: title),
         const SizedBox(height: 14),
-        if (local.isNotEmpty) ...<Widget>[
+        if (!showServerLabels) ...local,
+        if (!showServerLabels) ...external,
+        if (showServerLabels && local.isNotEmpty) ...<Widget>[
           const _ResultHeader(
             label: AppStrings.searchOnYourServer,
             color: AppColors.success,
@@ -527,8 +535,9 @@ class _Block extends StatelessWidget {
           const SizedBox(height: 10),
           ...local,
         ],
-        if (local.isNotEmpty && external.isNotEmpty) const SizedBox(height: 22),
-        if (external.isNotEmpty) ...<Widget>[
+        if (showServerLabels && local.isNotEmpty && external.isNotEmpty)
+          const SizedBox(height: 22),
+        if (showServerLabels && external.isNotEmpty) ...<Widget>[
           const _ResultHeader(
             label: AppStrings.searchNotOnYourServerYet,
             color: AppColors.textMuted,
@@ -582,22 +591,20 @@ class _LocalTrackRow extends ConsumerWidget {
             playbackContext: const PlaybackContext.search(),
           );
         },
-        onAction: (TrackAction action) =>
-            handleTrackAction(
-              context,
-              ref,
-              item,
-              action,
-              playbackContext: const PlaybackContext.search(),
-            ),
-        onContextMenu: (Offset position) =>
-            showDesktopTrackMenu(
-              context,
-              ref,
-              item,
-              position,
-              playbackContext: const PlaybackContext.search(),
-            ),
+        onAction: (TrackAction action) => handleTrackAction(
+          context,
+          ref,
+          item,
+          action,
+          playbackContext: const PlaybackContext.search(),
+        ),
+        onContextMenu: (Offset position) => showDesktopTrackMenu(
+          context,
+          ref,
+          item,
+          position,
+          playbackContext: const PlaybackContext.search(),
+        ),
       ),
     );
   }

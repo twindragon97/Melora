@@ -16,6 +16,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/ui/search_entity_rows.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/search_screen_fixtures.dart';
 
@@ -151,6 +152,24 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('catalog:a-queen'), findsOneWidget);
+      });
+
+      // D-211: un artista no "vive" en el servidor; la distinción es de las
+      // canciones. Esta respuesta solo trae artistas, así que no debe haber
+      // ninguna etiqueta de servidor ni su subtítulo.
+      testWidgets('la lista de artistas no lleva etiquetas de servidor', (
+        tester,
+      ) async {
+        await _pump(tester, desktop: desktop);
+
+        expect(find.text('ON YOUR SERVER'), findsNothing);
+        expect(find.text('NOT ON YOUR SERVER YET'), findsNothing);
+        expect(find.text(AppStrings.searchNotOnServerSub), findsNothing);
+        // Primero los del servidor, luego los externos.
+        expect(
+          tester.getTopLeft(_row('Queen')).dy,
+          lessThan(tester.getTopLeft(_row('Avantasia')).dy),
+        );
       });
     });
   }

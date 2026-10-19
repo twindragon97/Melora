@@ -57,8 +57,8 @@ void main() {
     expect(find.text('Songs'), findsNWidgets(2));
     expect(find.text('Artists'), findsNWidgets(2));
     expect(find.text('Albums'), findsNWidgets(2));
-    expect(find.text('ON YOUR SERVER'), findsNWidgets(3));
-    expect(find.text('NOT ON YOUR SERVER YET'), findsNWidgets(3));
+    expect(find.text('ON YOUR SERVER'), findsNWidgets(2));
+    expect(find.text('NOT ON YOUR SERVER YET'), findsNWidgets(2));
     expect(find.text('Thunderstruck'), findsOneWidget);
     // Texto del proveedor tal cual, sin interpretar el marcado.
     expect(find.text('Thunderstruck (Live) <b>x</b>'), findsOneWidget);
