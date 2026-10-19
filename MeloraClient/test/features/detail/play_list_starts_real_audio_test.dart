@@ -8,6 +8,8 @@
 // activo, que baraja la cola entera -- ver el test de más abajo). Lo único
 // que faltaba era pedirle al motor que la cargara.
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,11 +58,7 @@ TrackListItem _item(Track track) {
   );
 }
 
-Track _track({
-  required String id,
-  String? assetId,
-  String title = 'Song',
-}) {
+Track _track({required String id, String? assetId, String title = 'Song'}) {
   return Track(
     id: id,
     title: title,
@@ -89,6 +87,8 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         realAudioPlaybackProvider.overrideWithValue(fakeRealAudio),
         sessionControllerProvider.overrideWith(_SessionWithServer.new),
+        // Semilla fija: el aleatorio de producción es distinto cada vez.
+        shuffleRandomProvider.overrideWithValue(Random(20260916)),
       ],
     );
     addTearDown(container.dispose);
@@ -142,28 +142,27 @@ void main() {
     },
   );
 
-  testWidgets(
-    'con solo pistas mock (sin assetId), no pide nada al motor',
-    (WidgetTester tester) async {
-      final Track mockOne = _track(id: 'track-mock-1');
-      final Track mockTwo = _track(id: 'track-mock-2');
-      final TrackList list = TrackList(
-        id: 'album-2',
-        kind: TrackListKind.album,
-        title: 'Album Mock',
-        items: <TrackListItem>[_item(mockOne), _item(mockTwo)],
-        summary: TrackListDownloadSummary.from(<TrackListItem>[
-          _item(mockOne),
-          _item(mockTwo),
-        ]),
-      );
-      final WidgetRef ref = await pumpRef(tester);
+  testWidgets('con solo pistas mock (sin assetId), no pide nada al motor', (
+    WidgetTester tester,
+  ) async {
+    final Track mockOne = _track(id: 'track-mock-1');
+    final Track mockTwo = _track(id: 'track-mock-2');
+    final TrackList list = TrackList(
+      id: 'album-2',
+      kind: TrackListKind.album,
+      title: 'Album Mock',
+      items: <TrackListItem>[_item(mockOne), _item(mockTwo)],
+      summary: TrackListDownloadSummary.from(<TrackListItem>[
+        _item(mockOne),
+        _item(mockTwo),
+      ]),
+    );
+    final WidgetRef ref = await pumpRef(tester);
 
-      playList(ref, list);
+    playList(ref, list);
 
-      expect(fakeRealAudio.calls, isEmpty);
-    },
-  );
+    expect(fakeRealAudio.calls, isEmpty);
+  });
 
   testWidgets(
     'con el aleatorio activo, arranca el audio de la pista que de verdad '
