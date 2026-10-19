@@ -189,6 +189,7 @@ class QueueController extends Notifier<QueueState> {
       trackIds: updated,
       currentIndex: _currentIndexAfterInsertWhenEmptyBefore(updated.length),
     );
+    _recordNowPlaying();
   }
 
   /// Añade [trackId] al final de la cola ("Add to queue").
@@ -203,6 +204,7 @@ class QueueController extends Notifier<QueueState> {
       trackIds: updated,
       currentIndex: _currentIndexAfterInsertWhenEmptyBefore(updated.length),
     );
+    _recordNowPlaying();
   }
 
   /// Si la cola estaba vacía antes de insertar, la única entrada resultante
@@ -239,6 +241,9 @@ class QueueController extends Notifier<QueueState> {
       }
     }
     state = state.copyWith(trackIds: updated, currentIndex: newCurrentIndex);
+    // Si se quitó la que sonaba, la que ocupa su lugar pasa a ser actual y
+    // cuenta como sonada para Anterior y para el aleatorio.
+    _recordNowPlaying();
   }
 
   /// Reordena con la semántica exacta de `ReorderableListView.onReorder`:
@@ -307,9 +312,9 @@ class QueueController extends Notifier<QueueState> {
 
     if (enabled) {
       _orderBeforeShuffle = List<String>.of(state.trackIds);
-      // Lo ya sonado se queda detrÃ¡s de la actual, en el orden en que sonÃ³, para
-      // que Anterior recorra lo que de verdad se escuchÃ³ (como Spotify). Todo
-      // lo demÃ¡s -- incluido lo no sonado que estaba antes de la actual -- se
+      // Lo ya sonado se queda detrás de la actual, en el orden en que sonó, para
+      // que Anterior recorra lo que de verdad se escuchó (como Spotify). Todo
+      // lo demás -- incluido lo no sonado que estaba antes de la actual -- se
       // baraja en Next up.
       final Set<String> queued = state.trackIds.toSet();
       final List<String> played = <String>[
@@ -373,9 +378,9 @@ class QueueController extends Notifier<QueueState> {
 
   bool _shuffleEnabled = false;
 
-  /// Ids que han sido pista actual en esta cola, en orden. Se vacÃ­a con cada
-  /// setQueue. Volver atrÃ¡s a una ya sonada recorta el historial en ella (lo
-  /// que habÃ­a detrÃ¡s vuelve a ser futuro), asÃ­ no se duplican ids.
+  /// Ids que han sido pista actual en esta cola, en orden. Se vacía con cada
+  /// setQueue. Volver atrás a una ya sonada recorta el historial en ella (lo
+  /// que había detrás vuelve a ser futuro), así no se duplican ids.
   final List<String> _playedTrackIds = <String>[];
 
   void _recordNowPlaying() {

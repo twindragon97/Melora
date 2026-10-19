@@ -146,6 +146,18 @@ void main() {
     expect(controller().nowPlayingTrackId, 'b');
   });
 
+  test('quitar la que suena deja la siguiente en el historial del aleatorio', () {
+    controller().setQueue(<String>['a', 'b', 'c', 'd', 'e'], startIndex: 0);
+    controller().removeAt(0); // b pasa a sonar sin pasar por jumpTo
+    controller().jumpTo(1); // c
+    controller().setShuffle(true);
+
+    // b ya sonó: queda detrás de la actual para Anterior, no vuelve a Next up.
+    expect(state().trackIds.first, 'b');
+    expect(controller().nowPlayingTrackId, 'c');
+    expect(state().currentIndex, 1);
+  });
+
   group('setShuffle', () {
     final List<String> original = <String>['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 
