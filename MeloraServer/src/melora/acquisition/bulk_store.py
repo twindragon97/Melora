@@ -84,6 +84,7 @@ class NewBulkItem:
     job_id: uuid.UUID | None = None
     resolution_id: uuid.UUID | None = None
     next_attempt_at: datetime | None = None
+    failure_class: BulkFailureClass | None = None
 
 
 _BULK_COLUMNS = (
@@ -197,10 +198,11 @@ async def insert_items(
             INSERT INTO bulk_download_item
                 (id, bulk_id, position, track_id, variant_key, external_video_id,
                  display_snapshot, job_id, resolution_id, state, deferred_reason,
-                 next_attempt_at)
+                 next_attempt_at, failure_class)
             VALUES (:id, :bulk_id, :position, :track_id, :variant_key,
                     :external_video_id, CAST(:display_snapshot AS jsonb), :job_id,
-                    :resolution_id, :state, :deferred_reason, :next_attempt_at)
+                    :resolution_id, :state, :deferred_reason, :next_attempt_at,
+                    :failure_class)
             """
         ),
         [
@@ -219,6 +221,9 @@ async def insert_items(
                     None if item.deferred_reason is None else item.deferred_reason.value
                 ),
                 "next_attempt_at": item.next_attempt_at,
+                "failure_class": (
+                    None if item.failure_class is None else item.failure_class.value
+                ),
             }
             for item in items
         ],

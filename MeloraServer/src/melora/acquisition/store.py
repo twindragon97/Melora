@@ -664,6 +664,9 @@ _MARK_REQUESTER_CANCELLED_SQL = text(
     "WHERE jr.job_id = :job_id AND jr.user_id = :user_id "
     "  AND jr.state IN ('active', 'paused') "
     "  AND j.id = jr.job_id "
+    # M14 §3.3: cancelar un lote solo retira las solicitudes que el propio lote
+    # hizo (`origin = download_all`). `NULL` = sin filtro (la retirada suelta).
+    "  AND (CAST(:only_origin AS text) IS NULL OR jr.origin = CAST(:only_origin AS text)) "
     # Solo se excluye `available`, no los otros dos terminales: un job
     # `available` ya tiene su audio en la pool (D-03), así que "cancelar" ahí
     # sería mentir -- no hay nada que cancelar, la descarga terminó bien. En
@@ -679,7 +682,11 @@ _MARK_REQUESTER_CANCELLED_SQL = text(
 
 
 async def mark_requester_cancelled(
-    connection: AsyncConnection, *, job_id: uuid.UUID, user_id: uuid.UUID
+    connection: AsyncConnection,
+    *,
+    job_id: uuid.UUID,
+    user_id: uuid.UUID,
+    only_origin: RequesterOrigin | None = None,
 ) -> bool:
     """Marca `cancelled` la relación viva de este usuario con el job, si hay una.
 
@@ -725,7 +732,12 @@ async def mark_requester_cancelled(
     """
     row = (
         await connection.execute(
-            _MARK_REQUESTER_CANCELLED_SQL, {"job_id": job_id, "user_id": user_id}
+            _MARK_REQUESTER_CANCELLED_SQL,
+            {
+                "job_id": job_id,
+                "user_id": user_id,
+                "only_origin": None if only_origin is None else only_origin.value,
+            },
         )
     ).one_or_none()
     return row is not None

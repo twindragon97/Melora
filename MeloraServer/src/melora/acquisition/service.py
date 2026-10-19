@@ -58,7 +58,7 @@ from enum import StrEnum
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.acquisition import store
+from melora.acquisition import bulk_store, store
 from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
@@ -251,6 +251,47 @@ _UNCLAIMED_JOB_STATES = frozenset(
         JobState.PAUSED,
     }
 )
+
+
+async def close_job_if_no_requesters(
+    connection: AsyncConnection, locked_job: store.LockedJob
+) -> None:
+    """Reglas 2 y 3 de ADR-0005 §7, tras retirar a un solicitante.
+
+    Quien llama tiene la fila del job bloqueada (`store.lock_job`) y acaba de
+    marcar `cancelled` a un solicitante. La comparten `withdraw_request` y la
+    cancelación de un lote (`bulk_service`): la regla de qué hacer con un job
+    sin solicitantes es una sola.
+    """
+    job_id = locked_job.id
+    if await store.has_live_requesters(connection, job_id=job_id):
+        # Regla 2: queda alguien más. El job sigue para ellos.
+        return
+
+    # Regla 3: no queda nadie. Tres ramas sobre el estado que vimos al
+    # bloquear la fila -- no puede haber cambiado bajo nuestros pies, porque
+    # lo tenemos bloqueado desde entonces.
+    if locked_job.state in _UNCLAIMED_JOB_STATES:
+        await store.cancel_unclaimed_job(connection, job_id=job_id)
+        await store.record_job_event(
+            connection,
+            job_id=job_id,
+            kind="withdrawn_unclaimed",
+            from_state=locked_job.state,
+            to_state=JobState.CANCELLED,
+        )
+    elif locked_job.state is JobState.DOWNLOADING:
+        await store.request_job_cancellation(connection, job_id=job_id)
+        await store.record_job_event(
+            connection,
+            job_id=job_id,
+            kind="withdrawn_cancel_requested",
+            from_state=locked_job.state,
+            to_state=locked_job.state,
+        )
+    # `validating` y los tres terminales: deliberadamente sin tocar.
+    # `validating` lo cierra el worker al terminar (regla 3); un terminal ya
+    # está cerrado y no hay nada que hacer.
 
 
 class AcquisitionService:
@@ -613,11 +654,24 @@ class AcquisitionService:
         """
         try:
             async with self._engine.begin() as connection:
+                # Clave 5 primero, como la cancelación de un lote (M14 §3.3):
+                # las dos tocan los items del usuario y las filas de job, y
+                # sin un orden común (usuario -> job -> items) podrían
+                # bloquearse entre sí.
+                await store.lock_active_request_quota(connection, user_id=user_id)
                 locked_job = await store.lock_job(connection, job_id=job_id)
                 if locked_job is None:
                     # D-83: un job inexistente se trata exactamente igual que
                     # uno ajeno -- ver más abajo, la misma rama de salida.
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
+
+                # M14 §3.3: los items vivos del propio usuario sobre este job
+                # se cierran en la misma transacción, para que la proyección
+                # y los items no se contradigan. Filtra por usuario, así que
+                # un job ajeno no cambia nada observable (D-83).
+                await bulk_store.cancel_live_items_for_job(
+                    connection, user_id=user_id, job_id=job_id
+                )
 
                 withdrew = await store.mark_requester_cancelled(
                     connection, job_id=job_id, user_id=user_id
@@ -628,36 +682,7 @@ class AcquisitionService:
                     # resultado que un job inexistente (D-83).
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
 
-                if await store.has_live_requesters(connection, job_id=job_id):
-                    # Regla 2: queda alguien más. El job sigue para ellos; el
-                    # que retiró simplemente deja de verlo.
-                    return WithdrawOutcome.WITHDRAWN
-
-                # Regla 3: no queda nadie. Tres ramas sobre el estado que
-                # vimos al bloquear la fila -- no puede haber cambiado bajo
-                # nuestros pies, porque lo tenemos bloqueado desde entonces.
-                if locked_job.state in _UNCLAIMED_JOB_STATES:
-                    await store.cancel_unclaimed_job(connection, job_id=job_id)
-                    await store.record_job_event(
-                        connection,
-                        job_id=job_id,
-                        kind="withdrawn_unclaimed",
-                        from_state=locked_job.state,
-                        to_state=JobState.CANCELLED,
-                    )
-                elif locked_job.state is JobState.DOWNLOADING:
-                    await store.request_job_cancellation(connection, job_id=job_id)
-                    await store.record_job_event(
-                        connection,
-                        job_id=job_id,
-                        kind="withdrawn_cancel_requested",
-                        from_state=locked_job.state,
-                        to_state=locked_job.state,
-                    )
-                # `validating` y los tres terminales: deliberadamente sin
-                # tocar. `validating` lo cierra el worker al terminar (regla
-                # 3); un terminal ya está cerrado y no hay nada que hacer.
-
+                await close_job_if_no_requesters(connection, locked_job)
                 return WithdrawOutcome.WITHDRAWN
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(

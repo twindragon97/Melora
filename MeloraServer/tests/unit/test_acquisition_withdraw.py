@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from melora.acquisition import store
+from melora.acquisition import bulk_store, store
 from melora.acquisition.models import TERMINAL_STATES, JobState
 from melora.acquisition.service import (
     AcquisitionService,
@@ -62,6 +62,15 @@ def _service() -> AcquisitionService:
     return AcquisitionService(
         engine=_FakeEngine(), settings=AcquisitionSettings()
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_database_side_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La clave 5 y el cierre de items del lote (M14) corren siempre antes que
+    la lógica que prueban estos casos; contra la conexión centinela no hacen nada.
+    """
+    monkeypatch.setattr(store, "lock_active_request_quota", AsyncMock())
+    monkeypatch.setattr(bulk_store, "cancel_live_items_for_job", AsyncMock())
 
 
 def _patch_store(monkeypatch: pytest.MonkeyPatch, **doubles: Any) -> None:
@@ -313,3 +322,24 @@ async def test_un_error_de_sqlalchemy_se_traduce_a_database_unavailable(
 
     with pytest.raises(DatabaseUnavailableError):
         await _service().withdraw_request(job_id=_job_id(), user_id=_user_id())
+
+
+# --- M14 3.3: la retirada suelta cierra tambien los items del lote ---
+
+
+@pytest.mark.asyncio
+async def test_retirar_un_job_cierra_los_items_vivos_del_usuario_sobre_el(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    locked = store.LockedJob(id=_job_id(), state=JobState.QUEUED)
+    user_id = _user_id()
+    _patch_store(
+        monkeypatch, lock_job=locked, mark_requester_cancelled=True, has_live_requesters=True
+    )
+    cancel_items = AsyncMock(return_value=1)
+    monkeypatch.setattr(bulk_store, "cancel_live_items_for_job", cancel_items)
+
+    await _service().withdraw_request(job_id=locked.id, user_id=user_id)
+
+    cancel_items.assert_awaited_once()
+    assert cancel_items.await_args.kwargs == {"user_id": user_id, "job_id": locked.id}
