@@ -290,239 +290,273 @@ class AcquisitionService:
                 # para que contar-comparar-insertar sea atómico de verdad
                 # bajo `READ COMMITTED`.
                 await store.lock_active_request_quota(connection, user_id=user_id)
-
-                # Comprobación de coherencia de argumentos, no una etapa del
-                # pipeline (ni E1 ni ninguna otra): que el `track_id` exista y
-                # que el `variant_key` que mandó la llamada sea el suyo. Antes
-                # el docstring de arriba la llamaba "E1 (validación)", y esa
-                # etiqueta es justo lo que tapaba que la E1 real -- la de
-                # abajo -- no existiera.
-                existing_variant_key = await store.track_variant_key(
-                    connection, track_id
-                )
-                if existing_variant_key is None:
-                    raise TrackNotFoundError(f"No existe la pista {track_id}.")
-                if existing_variant_key != variant_key:
-                    raise VariantKeyMismatchError(
-                        f"La variante pedida ({variant_key!r}) no es la de la "
-                        f"pista ({existing_variant_key!r})."
-                    )
-
-                # E1 (ADR-0005 §3): identidad confirmada y vigente, antes de
-                # tocar la pool o la cuota. Primero "vigente" (seguir
-                # `merged_into_id` hasta la superviviente), luego
-                # "confirmada" sobre esa identidad -- en ese orden, porque
-                # preguntar por la confirmación de una pista ya retirada
-                # contestaría sobre la identidad equivocada.
-                effective_track_id = await store.resolve_live_track_id(
-                    connection, track_id
-                )
-                if effective_track_id == track_id:
-                    effective_variant_key = existing_variant_key
-                else:
-                    effective_variant_key = await store.track_variant_key(
-                        connection, effective_track_id
-                    )
-                    if effective_variant_key is None:
-                        # No debería poder pasar: `merged_into_id` es clave
-                        # ajena a `track.id` sin `ON DELETE`, así que la
-                        # superviviente existe mientras haya una fila que la
-                        # señale. Mismo criterio que el resto del módulo para
-                        # "no debería poder pasar" (ver más abajo,
-                        # `concurrent_job is None`).
-                        raise DatabaseUnavailableError(
-                            f"La pista superviviente {effective_track_id} "
-                            f"(fusión de {track_id}) no existe."
-                        )
-
-                confirmed_identity = await matching_store.confirmed_identity_of(
-                    connection, effective_track_id
-                )
-                if confirmed_identity is None:
-                    raise TrackIdentityNotConfirmedError(
-                        f"La pista {effective_track_id} no tiene todavía un "
-                        "mapeo confirmado a un video_id; no se admite la "
-                        "descarga."
-                    )
-
-                # Paso 2 (E2): la pool primero, antes que la cuota (D-84).
-                # Sobre la identidad **vigente**: si `track_id` venía
-                # fusionado, es la pool de la superviviente la que decide si
-                # ya hay audio disponible, no la de la pista retirada.
-                availability = await load_track_availability(
-                    connection, [effective_track_id]
-                )
-                if availability[effective_track_id] is TrackAvailability.AVAILABLE:
-                    return EnsuredAvailability(
-                        outcome=EnsureOutcome.ALREADY_IN_POOL,
-                        track_id=effective_track_id,
-                        job_id=None,
-                        job_state=None,
-                        created=False,
-                    )
-
-                live_job = await store.find_live_job(
+                return await self.ensure_playable_on(
                     connection,
-                    track_id=effective_track_id,
-                    variant_key=effective_variant_key,
-                )
-
-                live_requester_state = (
-                    await store.find_live_requester_state(
-                        connection, job_id=live_job.id, user_id=user_id
-                    )
-                    if live_job is not None
-                    else None
-                )
-
-                if live_requester_state is RequesterState.ACTIVE:
-                    # Idempotencia: la misma petición, otra vez. Ni cuota ni
-                    # política de fallo ni escritura -- no hay nada nuevo que
-                    # admitir. Se queda tal cual la aprobó la revisión.
-                    #
-                    # H5: `paused` queda **fuera** a propósito de este atajo,
-                    # aunque también es "solicitante vivo". Un usuario
-                    # `paused` que repite la petición está reanudando, no
-                    # repitiendo algo ya concedido -- tiene que atravesar la
-                    # cuota y llegar a `attach_requester`, que es quien sabe
-                    # reactivarlo (`DO UPDATE SET state = 'active'`). Hoy esta
-                    # distinción es latente: nada escribe todavía `paused`
-                    # (la pausa es M15/M24c), así que esta rama nunca se
-                    # ejercita en producción, pero el código ya no promete lo
-                    # que no hace.
-                    return EnsuredAvailability(
-                        outcome=EnsureOutcome.ACCEPTED,
-                        track_id=effective_track_id,
-                        job_id=live_job.id,
-                        job_state=live_job.state,
-                        created=False,
-                    )
-
-                # Paso 4, antes que el paso 5 de convergencia (ADR-0005 §3):
-                # la política ante un `failed` previo de *este* usuario se
-                # decide haya o no un job vivo de otro usuario para la misma
-                # variante. Un job vivo ajeno no exime a este usuario de su
-                # propia política de `on_failed` -- si lo hiciera, pedir con
-                # `skip` reintentaría en silencio justo cuando otro ya había
-                # reencolado la variante, que es el defecto que esta regla
-                # corrige.
-                previous_failure = await store.find_previous_failure(
-                    connection,
-                    track_id=effective_track_id,
-                    variant_key=effective_variant_key,
+                    track_id=track_id,
+                    variant_key=variant_key,
                     user_id=user_id,
-                )
-                if (
-                    previous_failure is not None
-                    and on_failed is OnFailedPolicy.SKIP
-                ):
-                    return EnsuredAvailability(
-                        outcome=EnsureOutcome.PREVIOUS_FAILURE_SKIPPED,
-                        track_id=effective_track_id,
-                        job_id=previous_failure.job_id,
-                        job_state=JobState.FAILED,
-                        created=False,
-                    )
-
-                # A partir de aquí se admite una solicitud nueva de verdad:
-                # cuota primero, como pide el paso 3, y antes de escribir nada.
-                await self._enforce_quota(connection, user_id=user_id)
-
-                if live_job is not None:
-                    # Convergencia (paso 5): el job ajeno ya vivo es el
-                    # destino, tanto si no había `failed` previo como si había
-                    # uno y la política es `retry` -- no hay nada que
-                    # reencolar, el job vivo ya representa el intento en
-                    # curso.
-                    await store.attach_requester(
-                        connection,
-                        job_id=live_job.id,
-                        user_id=user_id,
-                        origin=origin,
-                    )
-                    return EnsuredAvailability(
-                        outcome=EnsureOutcome.ACCEPTED,
-                        track_id=effective_track_id,
-                        job_id=live_job.id,
-                        job_state=live_job.state,
-                        created=False,
-                    )
-
-                if previous_failure is not None:
-                    # on_failed = RETRY: se reencola el mismo job (§8), no se
-                    # crea uno nuevo. Solo se llega aquí sin job vivo (si lo
-                    # hubiera, la rama de arriba ya habría convergido en él).
-                    #
-                    # `created = True` es una decisión de este implementador
-                    # (m13-download.md §6.1), no una propiedad obvia del
-                    # código: el job ya existía como fila, pero era
-                    # **terminal**, así que "había un job activo al que
-                    # unirse" es falso -- no había ninguno vivo antes de esta
-                    # llamada --, y de las dos respuestas HTTP disponibles
-                    # (`200 joined` / `201 created`), `201` es la honesta.
-                    await store.retry_failed_job(
-                        connection, job_id=previous_failure.job_id
-                    )
-                    job_id = previous_failure.job_id
-                    job_state = JobState.QUEUED
-                    created = True
-                else:
-                    created_id = await store.create_job_if_absent(
-                        connection,
-                        track_id=effective_track_id,
-                        variant_key=effective_variant_key,
-                    )
-                    if created_id is not None:
-                        job_id = created_id
-                        # El job nace en `queued`, no en `requested`
-                        # (m13-download.md §2.2): informar lo que la fila
-                        # recién insertada dice de verdad.
-                        job_state = JobState.QUEUED
-                        created = True
-                    else:
-                        # Perdimos la carrera: otra petición concurrente creó
-                        # el job entre nuestra lectura y el INSERT. Es la
-                        # convergencia bajo contención real de ADR-0005 §15
-                        # (I1): nos adjuntamos al que ganó, no reintentamos
-                        # la creación.
-                        concurrent_job = await store.find_live_job(
-                            connection,
-                            track_id=effective_track_id,
-                            variant_key=effective_variant_key,
-                        )
-                        if concurrent_job is None:
-                            # No debería poder pasar: el índice único parcial
-                            # garantiza que, si nuestro INSERT chocó, hay una
-                            # fila viva que chocó con él. Si no está, algo
-                            # ajeno a este pipeline la movió a un terminal en
-                            # el instante exacto entre el choque y esta
-                            # lectura -- una ventana real pero sin camino
-                            # conocido en M13 (no hay worker todavía). Un
-                            # error explícito es más honesto que inventar un
-                            # job.
-                            raise DatabaseUnavailableError(
-                                "La convergencia perdió la carrera sin dejar "
-                                "un job vivo al que adjuntarse; vuelve a "
-                                "intentarlo."
-                            )
-                        job_id = concurrent_job.id
-                        job_state = concurrent_job.state
-                        created = False
-
-                await store.attach_requester(
-                    connection, job_id=job_id, user_id=user_id, origin=origin
-                )
-                return EnsuredAvailability(
-                    outcome=EnsureOutcome.ACCEPTED,
-                    track_id=effective_track_id,
-                    job_id=job_id,
-                    job_state=job_state,
-                    created=created,
+                    origin=origin,
+                    on_failed=on_failed,
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar la admisión de la descarga."
             ) from exc
+
+    async def ensure_playable_on(
+        self,
+        connection: AsyncConnection,
+        *,
+        track_id: uuid.UUID,
+        variant_key: str,
+        user_id: uuid.UUID,
+        origin: RequesterOrigin,
+        on_failed: OnFailedPolicy = OnFailedPolicy.SKIP,
+    ) -> EnsuredAvailability:
+        """Núcleo de `ensure_playable` sobre una conexión ya abierta.
+
+        **Precondición:** quien llama ya está dentro de una transacción en
+        `connection` y ya tiene el advisory lock por usuario
+        (`store.lock_active_request_quota`, clave 5) para `user_id`. Este
+        método ni abre transacción ni toma el lock: existe para que el alta
+        de un lote admita muchas pistas en una sola transacción sin abrir una
+        segunda conexión que se bloquearía contra la clave 5 que ya tiene.
+
+        Lanza las mismas excepciones de dominio que `ensure_playable`
+        (`TrackNotFoundError`, `VariantKeyMismatchError`,
+        `TrackIdentityNotConfirmedError`, la de cuota, `DatabaseUnavailableError`
+        por estados imposibles) sin tragarlas. Los `SQLAlchemyError` se dejan
+        pasar: traducirlos es cosa del envoltorio, que es quien posee la
+        transacción y decide si abortarla.
+        """
+        # Comprobación de coherencia de argumentos, no una etapa del
+        # pipeline (ni E1 ni ninguna otra): que el `track_id` exista y
+        # que el `variant_key` que mandó la llamada sea el suyo. Antes
+        # el docstring de arriba la llamaba "E1 (validación)", y esa
+        # etiqueta es justo lo que tapaba que la E1 real -- la de
+        # abajo -- no existiera.
+        existing_variant_key = await store.track_variant_key(
+            connection, track_id
+        )
+        if existing_variant_key is None:
+            raise TrackNotFoundError(f"No existe la pista {track_id}.")
+        if existing_variant_key != variant_key:
+            raise VariantKeyMismatchError(
+                f"La variante pedida ({variant_key!r}) no es la de la "
+                f"pista ({existing_variant_key!r})."
+            )
+
+        # E1 (ADR-0005 §3): identidad confirmada y vigente, antes de
+        # tocar la pool o la cuota. Primero "vigente" (seguir
+        # `merged_into_id` hasta la superviviente), luego
+        # "confirmada" sobre esa identidad -- en ese orden, porque
+        # preguntar por la confirmación de una pista ya retirada
+        # contestaría sobre la identidad equivocada.
+        effective_track_id = await store.resolve_live_track_id(
+            connection, track_id
+        )
+        if effective_track_id == track_id:
+            effective_variant_key = existing_variant_key
+        else:
+            effective_variant_key = await store.track_variant_key(
+                connection, effective_track_id
+            )
+            if effective_variant_key is None:
+                # No debería poder pasar: `merged_into_id` es clave
+                # ajena a `track.id` sin `ON DELETE`, así que la
+                # superviviente existe mientras haya una fila que la
+                # señale. Mismo criterio que el resto del módulo para
+                # "no debería poder pasar" (ver más abajo,
+                # `concurrent_job is None`).
+                raise DatabaseUnavailableError(
+                    f"La pista superviviente {effective_track_id} "
+                    f"(fusión de {track_id}) no existe."
+                )
+
+        confirmed_identity = await matching_store.confirmed_identity_of(
+            connection, effective_track_id
+        )
+        if confirmed_identity is None:
+            raise TrackIdentityNotConfirmedError(
+                f"La pista {effective_track_id} no tiene todavía un "
+                "mapeo confirmado a un video_id; no se admite la "
+                "descarga."
+            )
+
+        # Paso 2 (E2): la pool primero, antes que la cuota (D-84).
+        # Sobre la identidad **vigente**: si `track_id` venía
+        # fusionado, es la pool de la superviviente la que decide si
+        # ya hay audio disponible, no la de la pista retirada.
+        availability = await load_track_availability(
+            connection, [effective_track_id]
+        )
+        if availability[effective_track_id] is TrackAvailability.AVAILABLE:
+            return EnsuredAvailability(
+                outcome=EnsureOutcome.ALREADY_IN_POOL,
+                track_id=effective_track_id,
+                job_id=None,
+                job_state=None,
+                created=False,
+            )
+
+        live_job = await store.find_live_job(
+            connection,
+            track_id=effective_track_id,
+            variant_key=effective_variant_key,
+        )
+
+        live_requester_state = (
+            await store.find_live_requester_state(
+                connection, job_id=live_job.id, user_id=user_id
+            )
+            if live_job is not None
+            else None
+        )
+
+        if live_requester_state is RequesterState.ACTIVE:
+            # Idempotencia: la misma petición, otra vez. Ni cuota ni
+            # política de fallo ni escritura -- no hay nada nuevo que
+            # admitir. Se queda tal cual la aprobó la revisión.
+            #
+            # H5: `paused` queda **fuera** a propósito de este atajo,
+            # aunque también es "solicitante vivo". Un usuario
+            # `paused` que repite la petición está reanudando, no
+            # repitiendo algo ya concedido -- tiene que atravesar la
+            # cuota y llegar a `attach_requester`, que es quien sabe
+            # reactivarlo (`DO UPDATE SET state = 'active'`). Hoy esta
+            # distinción es latente: nada escribe todavía `paused`
+            # (la pausa es M15/M24c), así que esta rama nunca se
+            # ejercita en producción, pero el código ya no promete lo
+            # que no hace.
+            return EnsuredAvailability(
+                outcome=EnsureOutcome.ACCEPTED,
+                track_id=effective_track_id,
+                job_id=live_job.id,
+                job_state=live_job.state,
+                created=False,
+            )
+
+        # Paso 4, antes que el paso 5 de convergencia (ADR-0005 §3):
+        # la política ante un `failed` previo de *este* usuario se
+        # decide haya o no un job vivo de otro usuario para la misma
+        # variante. Un job vivo ajeno no exime a este usuario de su
+        # propia política de `on_failed` -- si lo hiciera, pedir con
+        # `skip` reintentaría en silencio justo cuando otro ya había
+        # reencolado la variante, que es el defecto que esta regla
+        # corrige.
+        previous_failure = await store.find_previous_failure(
+            connection,
+            track_id=effective_track_id,
+            variant_key=effective_variant_key,
+            user_id=user_id,
+        )
+        if (
+            previous_failure is not None
+            and on_failed is OnFailedPolicy.SKIP
+        ):
+            return EnsuredAvailability(
+                outcome=EnsureOutcome.PREVIOUS_FAILURE_SKIPPED,
+                track_id=effective_track_id,
+                job_id=previous_failure.job_id,
+                job_state=JobState.FAILED,
+                created=False,
+            )
+
+        # A partir de aquí se admite una solicitud nueva de verdad:
+        # cuota primero, como pide el paso 3, y antes de escribir nada.
+        await self._enforce_quota(connection, user_id=user_id)
+
+        if live_job is not None:
+            # Convergencia (paso 5): el job ajeno ya vivo es el
+            # destino, tanto si no había `failed` previo como si había
+            # uno y la política es `retry` -- no hay nada que
+            # reencolar, el job vivo ya representa el intento en
+            # curso.
+            await store.attach_requester(
+                connection,
+                job_id=live_job.id,
+                user_id=user_id,
+                origin=origin,
+            )
+            return EnsuredAvailability(
+                outcome=EnsureOutcome.ACCEPTED,
+                track_id=effective_track_id,
+                job_id=live_job.id,
+                job_state=live_job.state,
+                created=False,
+            )
+
+        if previous_failure is not None:
+            # on_failed = RETRY: se reencola el mismo job (§8), no se
+            # crea uno nuevo. Solo se llega aquí sin job vivo (si lo
+            # hubiera, la rama de arriba ya habría convergido en él).
+            #
+            # `created = True` es una decisión de este implementador
+            # (m13-download.md §6.1), no una propiedad obvia del
+            # código: el job ya existía como fila, pero era
+            # **terminal**, así que "había un job activo al que
+            # unirse" es falso -- no había ninguno vivo antes de esta
+            # llamada --, y de las dos respuestas HTTP disponibles
+            # (`200 joined` / `201 created`), `201` es la honesta.
+            await store.retry_failed_job(
+                connection, job_id=previous_failure.job_id
+            )
+            job_id = previous_failure.job_id
+            job_state = JobState.QUEUED
+            created = True
+        else:
+            created_id = await store.create_job_if_absent(
+                connection,
+                track_id=effective_track_id,
+                variant_key=effective_variant_key,
+            )
+            if created_id is not None:
+                job_id = created_id
+                # El job nace en `queued`, no en `requested`
+                # (m13-download.md §2.2): informar lo que la fila
+                # recién insertada dice de verdad.
+                job_state = JobState.QUEUED
+                created = True
+            else:
+                # Perdimos la carrera: otra petición concurrente creó
+                # el job entre nuestra lectura y el INSERT. Es la
+                # convergencia bajo contención real de ADR-0005 §15
+                # (I1): nos adjuntamos al que ganó, no reintentamos
+                # la creación.
+                concurrent_job = await store.find_live_job(
+                    connection,
+                    track_id=effective_track_id,
+                    variant_key=effective_variant_key,
+                )
+                if concurrent_job is None:
+                    # No debería poder pasar: el índice único parcial
+                    # garantiza que, si nuestro INSERT chocó, hay una
+                    # fila viva que chocó con él. Si no está, algo
+                    # ajeno a este pipeline la movió a un terminal en
+                    # el instante exacto entre el choque y esta
+                    # lectura -- una ventana real pero sin camino
+                    # conocido en M13 (no hay worker todavía). Un
+                    # error explícito es más honesto que inventar un
+                    # job.
+                    raise DatabaseUnavailableError(
+                        "La convergencia perdió la carrera sin dejar "
+                        "un job vivo al que adjuntarse; vuelve a "
+                        "intentarlo."
+                    )
+                job_id = concurrent_job.id
+                job_state = concurrent_job.state
+                created = False
+
+        await store.attach_requester(
+            connection, job_id=job_id, user_id=user_id, origin=origin
+        )
+        return EnsuredAvailability(
+            outcome=EnsureOutcome.ACCEPTED,
+            track_id=effective_track_id,
+            job_id=job_id,
+            job_state=job_state,
+            created=created,
+        )
 
     async def ensure_quota_available(self, *, user_id: uuid.UUID) -> None:
         """Lectura de la cuota de solicitudes activas (D-57), sin escribir nada.
