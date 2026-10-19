@@ -2173,3 +2173,18 @@ aleatorio que vaciaba la cola.
 
 **Restos aceptados:** `docs/improvements.md` §26; «Download all» de cualquier
 lista, pendiente decidido en `docs/roadmap.md` (D-210).
+
+## Arreglo tras M10 — Volumen de Windows (2026-10-19)
+
+**APROBADO del owner el 2026-10-19** sobre `6aaf585`. La barra de volumen de
+escritorio sólo cambiaba lo dibujado (resto de M0). Ahora, en Windows, la barra y
+el silencio son el control de la sesión de audio de Melora en el mezclador, en los
+dos sentidos (ADR-0026, `win32` como dependencia directa), con el reproductor al
+100 % (sin la curva cúbica de mpv), relocalización si cambia la salida de audio e
+identidad real de sesión; el mezclador muestra «Melora» (`Runner.rc`). En el resto
+de plataformas, volumen del reproductor. Cliente 1823 verdes; revisado en cuatro
+rondas (bloqueos: estado que sobrevivía al cerrar sesión e identidad por dirección
+de memoria).
+
+**Lección:** que el owner describa el comportamiento esperado («la barra *es* la
+del mezclador») vale más que suponerlo; el primer arreglo resolvía otro problema.
