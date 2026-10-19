@@ -14,10 +14,12 @@ import 'package:flutter/foundation.dart';
 import 'package:win32/win32.dart';
 
 import 'locate_backoff.dart';
+import 'session_holder.dart';
 import 'session_volume.dart';
 
 class WindowsSessionVolume implements SessionVolume {
-  ISimpleAudioVolume? _volume;
+  final SessionHolder<ISimpleAudioVolume> _holder =
+      SessionHolder<ISimpleAudioVolume>();
   final LocateBackoff _backoff = LocateBackoff();
   bool _failureReported = false;
 
@@ -73,7 +75,7 @@ class WindowsSessionVolume implements SessionVolume {
   }
 
   ISimpleAudioVolume? _locate() {
-    final ISimpleAudioVolume? cached = _volume;
+    final ISimpleAudioVolume? cached = _holder.handle;
     if (cached != null) {
       return cached;
     }
@@ -81,39 +83,47 @@ class WindowsSessionVolume implements SessionVolume {
     if (!_backoff.shouldAttempt(now)) {
       return null;
     }
-    final ISimpleAudioVolume? found = _findSession();
+    final LocatedSession<ISimpleAudioVolume>? found = _findSession();
     if (found == null) {
       _backoff.recordMiss(now);
-    } else {
-      _backoff.recordFound();
+      return null;
     }
-    return _volume = found;
+    _backoff.recordFound();
+    _holder.adopt(found);
+    return found.handle;
   }
 
+  /// Compara por identidad (dispositivo + instancia de sesión), no por la
+  /// dirección del objeto COM, que puede cambiar en cada enumeración sin que
+  /// la sesión sea otra. Si no había sesión y aparece, la adopta y devuelve
+  /// `true` para que quien llama aplique el valor deseado ya.
   @override
   bool relocate() {
     return _guarded<bool>(() {
-      final ISimpleAudioVolume? previous = _volume;
-      final ISimpleAudioVolume? found = _findSession();
-      if (found == null || previous == null) {
-        // Sin sesión previa no hay nada que comparar: lo resuelve `_locate`.
-        found?.release();
-        return false;
+      final String? previousIdentity = _holder.identity;
+      final bool changed = _holder.replaceIfDifferent(
+        _findSession(),
+        (ISimpleAudioVolume handle) => handle.release(),
+      );
+      if (changed) {
+        _backoff.recordFound();
+        debugPrint(
+          'session volume: relocate swapped '
+          '${_shortHash(previousIdentity)} -> ${_shortHash(_holder.identity)}',
+        );
       }
-      if (found.ptr.address == previous.ptr.address) {
-        found.release();
-        return false;
-      }
-      previous.release();
-      _volume = found;
-      return true;
+      return changed;
     }, false);
   }
 
+  static String _shortHash(String? identity) => identity == null
+      ? 'none'
+      : (identity.hashCode & 0xffff).toRadixString(16);
+
   /// Enumera las sesiones del dispositivo predeterminado y devuelve la de este
-  /// proceso (una nueva referencia), o `null`. Se asume una sola sesión por
-  /// proceso: libmpv usa la sesión predeterminada (ADR-0026).
-  ISimpleAudioVolume? _findSession() {
+  /// proceso (una nueva referencia) con su identidad, o `null`. Se asume una
+  /// sola sesión por proceso: libmpv usa la sesión predeterminada (ADR-0026).
+  LocatedSession<ISimpleAudioVolume>? _findSession() {
     final int ownProcessId = GetCurrentProcessId();
     final IMMDeviceEnumerator enumerator = createInstance<IMMDeviceEnumerator>(
       MMDeviceEnumerator,
@@ -125,6 +135,7 @@ class WindowsSessionVolume implements SessionVolume {
       device = enumerator.getDefaultAudioEndpoint(eRender, eMultimedia);
       manager = device?.activate<IAudioSessionManager2>(CLSCTX_ALL, null);
       sessions = manager?.getSessionEnumerator();
+      final String deviceId = device == null ? '' : _takeString(device.getId());
       if (sessions == null) {
         return null;
       }
@@ -137,15 +148,24 @@ class WindowsSessionVolume implements SessionVolume {
           final IAudioSessionControl2 control2 = control
               .queryInterface<IAudioSessionControl2>();
           final int processId;
+          String? sessionInstance;
           try {
             processId = control2.getProcessId();
+            if (processId == ownProcessId) {
+              sessionInstance = _takeString(
+                control2.getSessionInstanceIdentifier(),
+              );
+            }
           } finally {
             control2.release();
           }
           if (processId == ownProcessId) {
             // El `ISimpleAudioVolume` es una referencia propia: sobrevive a
             // liberar el `control` del que sale.
-            return control.queryInterface<ISimpleAudioVolume>();
+            return LocatedSession<ISimpleAudioVolume>(
+              handle: control.queryInterface<ISimpleAudioVolume>(),
+              identity: '$deviceId|$sessionInstance',
+            );
           }
         } finally {
           control.release();
@@ -161,10 +181,18 @@ class WindowsSessionVolume implements SessionVolume {
   }
 
   void _releaseVolume() {
-    _volume?.release();
-    _volume = null;
+    _holder.clear((ISimpleAudioVolume handle) => handle.release());
   }
 
   @override
   void dispose() => _releaseVolume();
+}
+
+/// Copia a Dart una cadena que COM reservó con `CoTaskMemAlloc` y la libera.
+String _takeString(PWSTR text) {
+  try {
+    return text.toDartString();
+  } finally {
+    CoTaskMemFree(text);
+  }
 }
