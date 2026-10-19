@@ -207,3 +207,49 @@ FAILURE_CATALOG_MESSAGES: dict[FailureClass, str] = {
         "La descarga falló repetidamente sin completarse; requiere revisión manual."
     ),
 }
+
+
+class BulkSourceKind(StrEnum):
+    """De dónde sale un lote de «Download all» (migración `0032`, m14 §2)."""
+
+    PLAYLIST = "playlist"
+    ALBUM = "album"
+    ARTIST = "artist"
+    MIX = "mix"
+    LIKED = "liked"
+    SEARCH_RESULT = "search_result"
+    MANUAL_SELECTION = "manual_selection"
+    PLAYLIST_IMPORT = "playlist_import"
+    EXTERNAL_ALBUM = "external_album"
+
+
+class BulkState(StrEnum):
+    ACTIVE = "active"
+    FINISHED = "finished"
+    CANCELLED = "cancelled"
+
+
+class BulkItemState(StrEnum):
+    DEFERRED = "deferred"
+    ACTIVE = "active"
+    NEEDS_PICK = "needs_pick"
+    FAILED = "failed"
+    FULFILLED = "fulfilled"
+    CANCELLED = "cancelled"
+
+
+class BulkDeferredReason(StrEnum):
+    QUOTA = "quota"
+    IDENTITY = "identity"
+    MATERIALIZATION = "materialization"
+    DAILY_CAP = "daily_cap"
+
+
+class BulkFailureClass(StrEnum):
+    PREVIOUS_FAILURE = "previous_failure"
+    NO_MATCH = "no_match"
+    PICK_DISMISSED = "pick_dismissed"
+    MATERIALIZATION_REJECTED = "materialization_rejected"
+    PROVIDER_EXHAUSTED = "provider_exhausted"
+    #: m14 §13.1: el usuario perdió `downloads.request` mientras el item esperaba.
+    PERMISSION_REVOKED = "permission_revoked"

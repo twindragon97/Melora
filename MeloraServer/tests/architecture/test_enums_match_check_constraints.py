@@ -49,6 +49,11 @@ import ast
 import pytest
 
 from melora.acquisition.models import (
+    BulkDeferredReason,
+    BulkFailureClass,
+    BulkItemState,
+    BulkSourceKind,
+    BulkState,
     FailureClass,
     JobPhase,
     JobState,
@@ -92,6 +97,12 @@ _PINNED = (
     (FailureClass, "_FAILURE_CLASSES"),
     # M8 S2. Los contextos de una escucha (`0023`, `0025`, `0028`).
     (ListenContextKind, "_LISTEN_CONTEXT_KINDS"),
+    # M14 S2. Descargas masivas (`0032`).
+    (BulkSourceKind, "_BULK_SOURCE_KINDS"),
+    (BulkState, "_BULK_STATES"),
+    (BulkItemState, "_BULK_ITEM_STATES"),
+    (BulkDeferredReason, "_BULK_DEFERRED_REASONS"),
+    (BulkFailureClass, "_BULK_FAILURE_CLASSES"),
 )
 
 
