@@ -60,4 +60,8 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # M10 S14 (ADR-0024 §9): los artistas externos que un usuario sigue son dato privado suyo.
     "followed_external_artist": "user_id",
     "saved_external_album": "user_id",
+    # M14 S1 (m14-download-all §2): lo que un usuario pidió descargar en bloque es
+    # atribución privada suya. `bulk_download_item` no entra: no tiene `user_id`,
+    # le llega por la cascada `app_user -> bulk_download_request -> item`.
+    "bulk_download_request": "user_id",
 }

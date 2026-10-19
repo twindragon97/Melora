@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 from melora.platform.config import Settings
 
 TABLAS_DE_CATALOGO = (
-    "playlist_item, playlist, track_like, saved_album, followed_artist, followed_external_artist, saved_external_album, listen, job_event, job_attempt, job_requester, acquisition_job, "
+    "playlist_item, playlist, track_like, saved_album, followed_artist, followed_external_artist, saved_external_album, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
     "match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, "
     "track_artist, artist_provider_ref, musicbrainz_lookup, album_track, track, album, artist"

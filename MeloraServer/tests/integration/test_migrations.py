@@ -1540,3 +1540,210 @@ async def test_0031_external_album_coherencia_formato_y_downgrade_falla_con_escu
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0031_listen_external_album")
+    for table in ("bulk_download_request", "bulk_download_item"):
+        assert not await _table_exists(test_db_env, table)
+    await apply_migrations()  # ejecuta el upgrade de 0032
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0032"
+            )
+        try:
+            # FK: el lote cae con el usuario; los items con el lote y la pista; job y
+            # expediente se ponen a NULL (`n`) si se purgan.
+            assert await _foreign_key_actions(engine, "bulk_download_request") == {"user_id": "c"}
+            assert await _foreign_key_actions(engine, "bulk_download_item") == {
+                "bulk_id": "c",
+                "track_id": "c",
+                "job_id": "n",
+                "resolution_id": "n",
+            }
+            async with engine.begin() as connection:
+                indexes = {
+                    row.indexname: row.indexdef
+                    for row in await connection.execute(
+                        text(
+                            "SELECT indexname, indexdef FROM pg_indexes "
+                            "WHERE tablename IN ('bulk_download_request', 'bulk_download_item')"
+                        )
+                    )
+                }
+            assert "WHERE (state = 'active'" in indexes["ux_bulk_download_request_one_active"]
+            assert "WHERE (track_id IS NOT NULL)" in indexes["ux_bulk_download_item_track"]
+            assert "WHERE (track_id IS NULL)" in indexes["ux_bulk_download_item_external"]
+            assert "(state, next_attempt_at)" in indexes["ix_bulk_download_item_drain"]
+            assert "(job_id)" in indexes["ix_bulk_download_item_job"]
+
+            insert_request = (
+                "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, "
+                "state, item_count) VALUES (:id, :u, :k, :r, :s, :n)"
+            )
+            ok_request = {
+                "u": user_id,
+                "k": "external_album",
+                "r": "ytmusic:MPREb_abc",
+                "s": "active",
+                "n": 3,
+            }
+
+            async def new_request(**override: object) -> uuid.UUID:
+                request_id = uuid.uuid4()
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_request), ok_request | {"id": request_id} | override
+                    )
+                return request_id
+
+            async def request_rejected_by(constraint: str, **override: object) -> None:
+                with pytest.raises(IntegrityError) as raised:
+                    await new_request(**override)
+                assert constraint in str(raised.value)
+
+            bulk_id = await new_request()
+            # D-217 / I12: un solo lote activo por (usuario, tipo, referencia).
+            await request_rejected_by("ux_bulk_download_request_one_active")
+            await new_request(k="liked", r="liked")  # otra lista
+            await new_request(r="ytmusic:MPREb_otro")
+            await new_request(s="finished")  # los terminados no cuentan...
+            await new_request(s="cancelled")
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("UPDATE bulk_download_request SET state = 'finished' WHERE id = :i"),
+                    {"i": bulk_id},
+                )
+            await new_request()  # ...y cuando termina se puede crear uno nuevo
+            await request_rejected_by("ck_bulk_download_request_source_kind", k="single", r="x1")
+            await request_rejected_by("ck_bulk_download_request_state", s="weird", r="x2")
+            await request_rejected_by("ck_bulk_download_request_item_count", n=-1, r="x3")
+            await request_rejected_by("ck_bulk_download_request_source_ref", r="", k="liked")
+
+            bulk_id = await new_request(r="ytmusic:MPREb_items")
+            insert_item = (
+                "INSERT INTO bulk_download_item (id, bulk_id, position, track_id, variant_key, "
+                "external_video_id, state, deferred_reason, failure_class, attempts) "
+                "VALUES (:id, :b, :p, :t, :v, :e, :s, :d, :f, :a)"
+            )
+            ok_item = {
+                "b": bulk_id,
+                "p": 0,
+                "t": track_id,
+                "v": "standard",
+                "e": None,
+                "s": "active",
+                "d": None,
+                "f": None,
+                "a": 0,
+            }
+
+            async def new_item(**override: object) -> None:
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_item), ok_item | {"id": uuid.uuid4()} | override
+                    )
+
+            async def item_rejected_by(constraint: str, **override: object) -> None:
+                with pytest.raises(IntegrityError) as raised:
+                    await new_item(**override)
+                assert constraint in str(raised.value)
+
+            await new_item()
+            async with engine.begin() as connection:
+                defaults = (
+                    await connection.execute(
+                        text(
+                            "SELECT display_snapshot::text AS snap, "
+                            "created_at IS NOT NULL AS stamped, next_attempt_at, job_id "
+                            "FROM bulk_download_item WHERE bulk_id = :b"
+                        ),
+                        {"b": bulk_id},
+                    )
+                ).one()
+            assert (defaults.snap, defaults.stamped) == ("{}", True)
+            assert (defaults.next_attempt_at, defaults.job_id) == (None, None)
+            # Misma pista y variante en el mismo lote: no; otra variante o posicion libre, si.
+            await item_rejected_by("ux_bulk_download_item_track", p=1)
+            await new_item(v="clean", p=1)
+            # Item externo (sin pista): unico por (lote, external_video_id).
+            external = {"t": None, "v": None, "e": "vid00000001", "s": "needs_pick"}
+            await new_item(p=2, **external)
+            await item_rejected_by("ux_bulk_download_item_external", p=3, **external)
+            await new_item(p=3, **(external | {"e": "vid00000002"}))
+            # Identidad: pista o video externo, al menos uno; con pista, variante.
+            await item_rejected_by("ck_bulk_download_item_identity", t=None, v=None, e=None)
+            await item_rejected_by("ck_bulk_download_item_variant_key", v=None, p=9)
+            # Estado y motivo de aplazamiento van a la par.
+            await item_rejected_by(
+                "ck_bulk_download_item_deferred_reason", s="deferred", d=None, p=4
+            )
+            await item_rejected_by(
+                "ck_bulk_download_item_deferred_reason", s="active", d="quota", p=5
+            )
+            await new_item(s="deferred", d="daily_cap", v="deferred-1", p=6)
+            for bad in (
+                {"s": "weird"},
+                {"s": "deferred", "d": "mood"},
+                {"f": "boom"},
+                {"a": -1},
+                {"p": -1},
+            ):
+                with pytest.raises(IntegrityError) as raised:
+                    await new_item(v="bad-" + uuid.uuid4().hex[:6], **({"p": 7} | bad))
+                assert "ck_bulk_download_item" in str(raised.value)
+            await new_item(s="failed", f="permission_revoked", v="failed-1", p=8)
+
+            # Privilegios: la aplicacion lee, escribe, actualiza y borra; el worker nada
+            # (ADR-0003 frontera 7: el drenador vive en la API).
+            for table in ("bulk_download_request", "bulk_download_item"):
+                await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
+                await _assert_worker_permission_denied(
+                    test_db_env, f"SELECT 1 FROM {table} LIMIT 1"
+                )
+            await _as_app(
+                test_db_env,
+                "UPDATE bulk_download_item SET attempts = attempts + 1 WHERE bulk_id = :b",
+                {"b": bulk_id},
+            )
+            await _as_app(
+                test_db_env,
+                insert_item,
+                ok_item | {"id": uuid.uuid4(), "v": "app-1", "p": 20},
+            )
+            await _as_app(test_db_env, insert_request, ok_request | {"id": uuid.uuid4(), "r": "app"})
+            await _assert_worker_permission_denied(
+                test_db_env, "DELETE FROM bulk_download_item WHERE bulk_id = :b", {"b": bulk_id}
+            )
+            await _as_app(
+                test_db_env, "DELETE FROM bulk_download_item WHERE position = 20 AND bulk_id = :b",
+                {"b": bulk_id},
+            )
+
+            # Borrar el usuario arrastra lotes e items (D-24).
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                for table in ("bulk_download_item", "bulk_download_request"):
+                    assert await connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+
+            await downgrade_to("0031_listen_external_album")
+            for table in ("bulk_download_request", "bulk_download_item"):
+                assert not await _table_exists(test_db_env, table)
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+    finally:
+        await engine.dispose()

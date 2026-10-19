@@ -190,3 +190,38 @@ def test_listen_context_kinds_es_tupla_literal_con_los_ocho_contextos() -> None:
         "external_album",
         "other",
     )
+
+
+def test_tuplas_de_descarga_masiva_son_literales_con_los_valores_de_m14() -> None:
+    """M14 S1 (`0032`, m14-download-all §2 y §13.1).
+
+    Todavía no hay enums de dominio (los trae el store, S2): hasta entonces esta
+    prueba fija los valores exactos, y S2 los añade a `_PINNED`. Los nombres son
+    distintos de `_FAILURE_CLASSES` (`0016`) a propósito: `_literal_tuple` toma la
+    definición más reciente de cada nombre.
+    """
+    assert _literal_tuple("_BULK_STATES") == ("active", "finished", "cancelled")
+    assert _literal_tuple("_BULK_ITEM_STATES") == (
+        "deferred",
+        "active",
+        "needs_pick",
+        "failed",
+        "fulfilled",
+        "cancelled",
+    )
+    assert _literal_tuple("_BULK_DEFERRED_REASONS") == (
+        "quota",
+        "identity",
+        "materialization",
+        "daily_cap",
+    )
+    assert _literal_tuple("_BULK_FAILURE_CLASSES") == (
+        "previous_failure",
+        "no_match",
+        "pick_dismissed",
+        "materialization_rejected",
+        "provider_exhausted",
+        "permission_revoked",
+    )
+    assert "external_album" in _literal_tuple("_BULK_SOURCE_KINDS")
+    assert "liked" in _literal_tuple("_BULK_SOURCE_KINDS")
