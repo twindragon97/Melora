@@ -1066,6 +1066,19 @@ bloquean y se dejan para el final:
     lista y `playNext`/`addToQueue` insertan en ella. Lo añadido a mano sobrevive
     al quitar el aleatorio (hay prueba), pero la garantía completa pide el modelo
     de dos listas. Visto al arreglar el aleatorio de Liked (M10 v3, 2026-10-19).
+    Consecuencias visibles hoy: lo puesto con «Play next» pierde la prioridad al
+    activar o quitar el aleatorio (va barajado o al final).
+28. **Un mismo id añadido dos veces a la cola** pierde la copia al quitar el
+    aleatorio (`queue_controller.dart`, se restaura con un conjunto). Contar
+    apariciones en vez de un `Set`.
+29. **Una excepción que se repite en el sondeo de Liked** se reintenta y se
+    informa sin fin (acotado a una vez cada 2 min) mientras la pantalla esté
+    visible; cortar tras N excepciones seguidas o informar sólo la primera.
+30. **Un 403 persistente en Liked** sigue sondeando cada 2 min mientras haya filas
+    vivas; marcar las filas como paradas tras K 403 seguidos si se quiere.
+31. **La rama «empieza por la pista pulsada» de `setQueue` con aleatorio** no tiene
+    llamador en producción (sólo `playList`, sin `startIndex`); queda cubierta por
+    pruebas para cuando las filas reproduzcan con contexto.
 
 ## Dudosos, que el owner decida si son mejoras
 
