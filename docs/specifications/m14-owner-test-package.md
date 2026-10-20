@@ -54,7 +54,7 @@ cierres la app, y la pantalla Downloads enseña lo que de verdad está pasando.
 | 5 | Pulsa **Download all** en una lista que ya está entera en tu servidor | aviso «Everything here is already on your server» y no pasa nada más |
 | 6 | Haz lo mismo en **Liked Songs** (tras darle like a algo nuevo) | igual que 1-2 |
 | 7 | Haz lo mismo en un **álbum de tu catálogo** | igual que 1-2 |
-| 8 | Abre un **álbum de YouTube Music** con canciones que no tengas y pulsa **Download all** | si caben en tu tope diario, empieza sin preguntar; las filas del proveedor muestran su estado |
+| 8 | Abre un **álbum de YouTube Music** con canciones que no tengas y pulsa **Download all** | si caben en tu tope diario, empieza sin preguntar y el botón pasa a **Cancel download**; las filas se van actualizando **una a una** según cada canción entra en tu servidor (al menos 6 s entre una y otra, por el ritmo con YouTube Music) |
 | 9 | En un álbum de YouTube Music que **no quepa** en lo que te queda de tope hoy (si te ves cerca del tope tras varias descargas) | diálogo **«Daily download limit»**: «N songs will download now. The other M will start automatically as your daily limit frees up.» Con **Download** empiezan las de hoy; con **Cancel** no pasa nada |
 | 10 | Pulsa **Download all** dos veces muy rápido | una sola petición: un solo aviso (y en álbum externo, un solo diálogo) |
 | 11 | Abre **Downloads** con un lote en marcha | grupos *Downloading*, *Queued* (incluye las que se están identificando), *Needs your pick* y *Failed*; los números cuadran con las filas |
@@ -100,6 +100,10 @@ te convence.
 - **El servidor ejecuta una sola réplica de `api`**: el ritmo con YouTube Music y el freno
   ante un 429 viven en su memoria (documentado; compartirlo es una mejora).
 - Un lote creado y terminado se borra a los **30 días**.
+- En un **álbum de YouTube Music**, las filas que aún esperan **no** cambian a «Matching»
+  al pulsar Download all: la página no se vuelve a pedir al proveedor (para no gastar su
+  cupo) y cada fila se actualiza cuando su canción entra en tu servidor. Las que esperan
+  al tope diario siguen igual en esa página hasta que les toca. En Downloads sí se ven.
 
 ## 7. Antes de probar
 
