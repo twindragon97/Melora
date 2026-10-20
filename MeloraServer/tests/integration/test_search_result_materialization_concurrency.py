@@ -322,6 +322,8 @@ async def test_el_exceso_del_tope_esta_acotado_y_cada_clic_que_pasa_tiene_su_aud
     audit = await _audit_counts(test_db_env, user)
 
     print(f"\nT5.4: cap={cap} clics={clicks} pasan={passed} rechazados={rejected}")
-    assert cap <= passed <= clicks
+    # La clave 5 serializa los clics del mismo usuario: cada uno cuenta tras el
+    # commit del anterior, así que pasan exactamente `cap` (antes, `cap <= passed`).
+    assert passed == cap
     assert sum(audit.values()) == passed
     assert await _count(test_db_env, "track") == passed
