@@ -511,60 +511,14 @@ class BulkDownloadService:
         track_id: uuid.UUID,
         variant_key: str,
     ) -> NewBulkItem | None:
-        def item(
-            state: BulkItemState,
-            *,
-            deferred_reason: BulkDeferredReason | None = None,
-            job_id: uuid.UUID | None = None,
-            resolution_id: uuid.UUID | None = None,
-        ) -> NewBulkItem:
-            return NewBulkItem(
-                position=position,
-                track_id=track_id,
-                variant_key=variant_key,
-                external_video_id=None,
-                display_snapshot={},
-                state=state,
-                deferred_reason=deferred_reason,
-                job_id=job_id,
-                resolution_id=resolution_id,
-            )
-
-        try:
-            ensured = await self._acquisition.ensure_playable_on(
-                connection,
-                track_id=track_id,
-                variant_key=variant_key,
-                user_id=user_id,
-                origin=RequesterOrigin.DOWNLOAD_ALL,
-                on_failed=OnFailedPolicy.SKIP,
-            )
-        except ActiveRequestQuotaExceededError:
-            return item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
-        except TrackIdentityNotConfirmedError:
-            resolution_id = await matching_store.find_pending_for_track(
-                connection, track_id=track_id, requested_by_user_id=user_id
-            )
-            if resolution_id is not None:
-                return item(BulkItemState.NEEDS_PICK, resolution_id=resolution_id)
-            return item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)
-        except (TrackNotFoundError, VariantKeyMismatchError):
-            return None
-
-        if ensured.outcome is EnsureOutcome.ALREADY_IN_POOL:
-            return None
-        if ensured.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
-            return NewBulkItem(
-                position=position,
-                track_id=track_id,
-                variant_key=variant_key,
-                external_video_id=None,
-                display_snapshot={},
-                state=BulkItemState.FAILED,
-                failure_class=BulkFailureClass.PREVIOUS_FAILURE,
-                job_id=ensured.job_id,
-            )
-        return item(BulkItemState.ACTIVE, job_id=ensured.job_id)
+        return await admit_track(
+            self._acquisition,
+            connection,
+            user_id=user_id,
+            position=position,
+            track_id=track_id,
+            variant_key=variant_key,
+        )
 
     async def _load_album_if_needed(
         self, source_kind: BulkSourceKind, source_ref: str
@@ -640,6 +594,75 @@ class BulkDownloadService:
         ordered = sorted(playlist.items, key=lambda record: record.position)
         return _dedupe(_SnapshotEntry(record.track_id, None) for record in ordered)
 
+
+async def admit_track(
+    acquisition: AcquisitionService,
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    position: int,
+    track_id: uuid.UUID,
+    variant_key: str,
+) -> NewBulkItem | None:
+    """Una decisión de admisión de una pista (m14 §3.1 paso 4), con la clave 5
+    del usuario ya tomada en `connection`. La comparten la creación del lote y
+    el drenador (S5). `None` si no hay nada que esperar: ya está en la pool, o
+    la pista o su variante ya no existen.
+    """
+    def item(
+        state: BulkItemState,
+        *,
+        deferred_reason: BulkDeferredReason | None = None,
+        job_id: uuid.UUID | None = None,
+        resolution_id: uuid.UUID | None = None,
+    ) -> NewBulkItem:
+        return NewBulkItem(
+            position=position,
+            track_id=track_id,
+            variant_key=variant_key,
+            external_video_id=None,
+            display_snapshot={},
+            state=state,
+            deferred_reason=deferred_reason,
+            job_id=job_id,
+            resolution_id=resolution_id,
+        )
+
+    try:
+        ensured = await acquisition.ensure_playable_on(
+            connection,
+            track_id=track_id,
+            variant_key=variant_key,
+            user_id=user_id,
+            origin=RequesterOrigin.DOWNLOAD_ALL,
+            on_failed=OnFailedPolicy.SKIP,
+        )
+    except ActiveRequestQuotaExceededError:
+        return item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
+    except TrackIdentityNotConfirmedError:
+        resolution_id = await matching_store.find_pending_for_track(
+            connection, track_id=track_id, requested_by_user_id=user_id
+        )
+        if resolution_id is not None:
+            return item(BulkItemState.NEEDS_PICK, resolution_id=resolution_id)
+        return item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)
+    except (TrackNotFoundError, VariantKeyMismatchError):
+        return None
+
+    if ensured.outcome is EnsureOutcome.ALREADY_IN_POOL:
+        return None
+    if ensured.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
+        return NewBulkItem(
+            position=position,
+            track_id=track_id,
+            variant_key=variant_key,
+            external_video_id=None,
+            display_snapshot={},
+            state=BulkItemState.FAILED,
+            failure_class=BulkFailureClass.PREVIOUS_FAILURE,
+            job_id=ensured.job_id,
+        )
+    return item(BulkItemState.ACTIVE, job_id=ensured.job_id)
 
 def _validate_request(
     source_kind: BulkSourceKind,

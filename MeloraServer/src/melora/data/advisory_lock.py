@@ -59,6 +59,9 @@ PLAYLIST_CREATE_LOCK_CLASSID = 7
 MUSICBRAINZ_CONSUMER_LOCK_CLASSID = 8
 MUSICBRAINZ_CONSUMER_LOCK_OBJID = 0
 
+BULK_DRAINER_LOCK_CLASSID = 9
+BULK_DRAINER_LOCK_OBJID = 0
+
 logger = logging.getLogger(__name__)
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
@@ -256,3 +259,17 @@ async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> 
     )
     return bool(row.scalar_one())
 
+
+async def try_acquire_bulk_drainer_lock(connection: AsyncConnection) -> bool:
+    """Clave 9, transaccional y no bloqueante: un solo drenador de descargas
+    masivas por turno (m14 §3.4). Quien no la obtiene se salta el turno.
+
+    Se pide en una conexión **dedicada** cuya transacción dura todo el turno y
+    no escribe nada; las escrituras de cada item van en otras conexiones, con la
+    clave 5 del dueño. Nunca se pide desde una transacción que tenga la 5.
+    """
+    row = await connection.execute(
+        text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"),
+        {"classid": BULK_DRAINER_LOCK_CLASSID, "objid": BULK_DRAINER_LOCK_OBJID},
+    )
+    return bool(row.scalar_one())
