@@ -94,6 +94,59 @@ def own_job_phase(state: JobState | None) -> OwnJobPhase | None:
     return _OWN_JOB_PHASE_BY_STATE.get(state)
 
 
+class OwnBatchItemPhase(StrEnum):
+    """Qué cuenta, para la fila, el ítem **propio y vivo** de un lote (M14 §3.5).
+
+    Es la proyección de `bulk_download_item.state` (+ `deferred_reason`) a lo
+    que la escalera entiende. `fulfilled` y `cancelled` no tienen fase: no
+    aportan nada a la fila. `active` tampoco: ya tiene job, y el paso del job
+    lo cubre.
+    """
+
+    QUEUED = "queued"
+    MATCHING = "matching"
+    NEEDS_PICK = "needs_pick"
+    FAILED = "failed"
+
+
+# Un ítem deferred espera por cupo (cola) o por identificar/materializar.
+_BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
+    "quota": OwnBatchItemPhase.QUEUED,
+    "daily_cap": OwnBatchItemPhase.QUEUED,
+    "identity": OwnBatchItemPhase.MATCHING,
+    "materialization": OwnBatchItemPhase.MATCHING,
+}
+
+# Si una pista tiene ítems vivos en varios lotes del mismo usuario, gana la
+# fase que más pide su atención: elegir > esperando > fallo.
+_BATCH_PHASE_PRIORITY: tuple[OwnBatchItemPhase, ...] = (
+    OwnBatchItemPhase.NEEDS_PICK,
+    OwnBatchItemPhase.MATCHING,
+    OwnBatchItemPhase.QUEUED,
+    OwnBatchItemPhase.FAILED,
+)
+
+
+def own_batch_item_phase(state: str, deferred_reason: str | None) -> OwnBatchItemPhase | None:
+    """`None` para `active`/`fulfilled`/`cancelled` o un `deferred` desconocido."""
+    if state == "deferred":
+        return _BATCH_PHASE_BY_DEFERRED_REASON.get(deferred_reason or "")
+    if state == "needs_pick":
+        return OwnBatchItemPhase.NEEDS_PICK
+    if state == "failed":
+        return OwnBatchItemPhase.FAILED
+    return None
+
+
+def strongest_batch_item_phase(
+    phases: Sequence[OwnBatchItemPhase],
+) -> OwnBatchItemPhase | None:
+    for phase in _BATCH_PHASE_PRIORITY:
+        if phase in phases:
+            return phase
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class RowAvailabilityInputs:
     """Todo lo que exige la escalera de cinco pasos de ADR-0011 §10.2.
@@ -127,6 +180,10 @@ class RowAvailabilityInputs:
     #: solicitud propia activa (ADR-0011 §10.2, fila `failed`).
     own_last_attempt_failed: bool
 
+    #: Ítem **propio** y vivo de un lote de descarga sobre esta pista (M14
+    #: §3.5). Nunca el de otro usuario: quien lo carga filtra por `user_id`.
+    own_batch_item_phase: OwnBatchItemPhase | None = None
+
 
 def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     """La precedencia de cinco pasos de ADR-0011 §10.2, en orden y sin excepciones.
@@ -139,11 +196,14 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     """
     if inputs.shared_availability is TrackAvailability.AVAILABLE:
         return RowAvailability.AVAILABLE
-    if inputs.has_own_pending_pick:
+    batch_phase = inputs.own_batch_item_phase
+    if inputs.has_own_pending_pick or batch_phase is OwnBatchItemPhase.NEEDS_PICK:
         return RowAvailability.NEEDS_PICK
     if inputs.own_active_job_phase is not None:
         return RowAvailability(inputs.own_active_job_phase.value)
-    if inputs.own_last_attempt_failed:
+    if batch_phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING):
+        return RowAvailability(batch_phase.value)
+    if inputs.own_last_attempt_failed or batch_phase is OwnBatchItemPhase.FAILED:
         return RowAvailability.FAILED
     return RowAvailability.NOT_AVAILABLE
 
@@ -400,7 +460,7 @@ def track_list_item_body(
     }
 
 
-def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:
+def download_summary(rows: Sequence[RowAvailability], *, cancelled: int = 0) -> dict[str, int]:
     """`TrackListDownloadSummary` de ADR-0011 §10.5, sobre la lista entera.
 
     Se calcula **sobre la proyección ya enmascarada del usuario** (los
@@ -409,22 +469,20 @@ def download_summary(rows: Sequence[RowAvailability]) -> dict[str, int]:
     cumpla en un único punto -- si la fila es correcta, el resumen no puede
     filtrar, porque no tiene otra fuente (rationale de ADR-0011).
 
-    `matching` no tiene contador propio en v1 (§10.5: "ninguna pantalla lo
-    pide"), igual que `not_available`, que solo suma en `total`.
+    `matching` no tiene contador propio (§10.5, m14 §14 Q1): lo que se está
+    identificando cuenta en `queued`. `not_available` solo suma en `total`.
 
-    `cancelled` siempre vale `0` aquí: es bookkeeping del `BulkDownloadRequest`
-    de M14 ("ítems cuya solicitud en el bulk vigente fue cancelada"), un dato
-    que no existe en `RowAvailability` y que en M6 no tiene ninguna fuente --
-    no hay bulk todavía. El día que exista, esta función necesitará una
-    entrada más; no se puede derivar de la disponibilidad de la fila.
+    `cancelled` no se deriva de la disponibilidad de la fila: es el número de
+    filas de la lista cuyo ítem está `cancelled` en el lote del usuario para
+    esa lista, y lo calcula quien compone la lista (M14 S7b).
     """
     counts = Counter(rows)
     return {
         "total": len(rows),
         "available": counts[RowAvailability.AVAILABLE],
         "downloading": counts[RowAvailability.DOWNLOADING],
-        "queued": counts[RowAvailability.QUEUED],
+        "queued": counts[RowAvailability.QUEUED] + counts[RowAvailability.MATCHING],
         "needs_pick": counts[RowAvailability.NEEDS_PICK],
         "failed": counts[RowAvailability.FAILED],
-        "cancelled": 0,
+        "cancelled": cancelled,
     }

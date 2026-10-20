@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -810,3 +810,34 @@ async def read_user_standing(
     )
     row = result.first()
     return None if row is None else (row.role, row.status)
+
+
+_FIND_OWN_LIVE_ITEMS_SQL = text(
+    "SELECT i.track_id, i.state, i.deferred_reason "
+    "FROM bulk_download_item i JOIN bulk_download_request b ON b.id = i.bulk_id "
+    "WHERE i.track_id IN :track_ids AND b.user_id = :user_id AND b.state <> 'cancelled' "
+    "  AND i.state IN ('deferred', 'needs_pick', 'failed')"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+async def find_own_live_items_by_track(
+    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[str, str | None]]]:
+    """`(state, deferred_reason)` de los ítems **propios** vivos, por pista (M14 §3.5).
+
+    Una sola consulta para N pistas. El filtro `b.user_id = :user_id` es la
+    frontera de D-83: el lote de otro usuario sobre la misma pista no produce
+    fila. Una pista puede estar en varios lotes propios, de ahí la lista.
+    `fulfilled`, `cancelled` y `active` no se traen: no aportan a la fila.
+    """
+    if not track_ids:
+        return {}
+    rows = (
+        await connection.execute(
+            _FIND_OWN_LIVE_ITEMS_SQL, {"user_id": user_id, "track_ids": list(track_ids)}
+        )
+    ).all()
+    by_track: dict[uuid.UUID, list[tuple[str, str | None]]] = {}
+    for row in rows:
+        by_track.setdefault(row.track_id, []).append((row.state, row.deferred_reason))
+    return by_track

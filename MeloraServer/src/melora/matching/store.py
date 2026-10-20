@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -564,3 +565,28 @@ async def read_dossier(
         "resolution": dict(header),
         "candidates": [dict(row) for row in candidates],
     }
+
+
+_SELECT_PENDING_TRACK_IDS_SQL = text(
+    "SELECT DISTINCT track_id FROM match_resolution "
+    "WHERE track_id IN :track_ids AND requested_by_user_id = :user_id AND state = :pending"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+async def find_pending_track_ids(
+    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+) -> frozenset[uuid.UUID]:
+    """Versión por lote de `find_pending_for_track`: qué pistas tienen un pick de
+    identidad abierto **pedido por este usuario** (nunca el de otro, D-83).
+    """
+    if not track_ids:
+        return frozenset()
+    rows = await connection.execute(
+        _SELECT_PENDING_TRACK_IDS_SQL,
+        {
+            "user_id": user_id,
+            "track_ids": list(track_ids),
+            "pending": ResolutionState.NEEDS_CHOICE.value,
+        },
+    )
+    return frozenset(row.track_id for row in rows)

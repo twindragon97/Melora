@@ -43,6 +43,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.store import (
     find_own_active_job_states,
     find_own_previous_failures,
@@ -56,11 +57,15 @@ from melora.catalog.availability import (
 )
 from melora.catalog.normalization import normalize_v1
 from melora.interfaces.http.track_row import (
+    OwnBatchItemPhase,
     RowAvailability,
     RowAvailabilityInputs,
     derive_row_availability,
+    own_batch_item_phase,
     own_job_phase,
+    strongest_batch_item_phase,
 )
+from melora.matching.store import find_pending_track_ids
 
 MAX_LOCAL_TRACK_LIMIT = 20
 
@@ -159,6 +164,11 @@ class TrackProjection:
     audio: PlayableAsset | None
 
 
+def _strongest_item_phase(items: list[tuple[str, str | None]]) -> OwnBatchItemPhase | None:
+    phases = [own_batch_item_phase(state, reason) for state, reason in items]
+    return strongest_batch_item_phase([phase for phase in phases if phase is not None])
+
+
 async def load_track_projections(
     connection: AsyncConnection, *, user_id: UUID, track_ids: list[UUID]
 ) -> dict[UUID, TrackProjection]:
@@ -173,6 +183,13 @@ async def load_track_projections(
     previously_failed = await find_own_previous_failures(
         connection, user_id=user_id, track_ids=track_ids
     )
+    # Pick de identidad abierto y ítem de lote vivos, **solo del usuario** (D-83).
+    pending_pick_track_ids = await find_pending_track_ids(
+        connection, user_id=user_id, track_ids=track_ids
+    )
+    own_items = await find_own_live_items_by_track(
+        connection, user_id=user_id, track_ids=track_ids
+    )
     return {
         track_id: TrackProjection(
             availability=derive_row_availability(
@@ -180,11 +197,10 @@ async def load_track_projections(
                     shared_availability=availability_by_track.get(
                         track_id, TrackAvailability.METADATA_ONLY
                     ),
-                    # Fijo en `False` también en la biblioteca (`routes/catalog.py`):
-                    # el pick pendiente es del matching y aún no tiene fuente.
-                    has_own_pending_pick=False,
+                    has_own_pending_pick=track_id in pending_pick_track_ids,
                     own_active_job_phase=own_job_phase(own_states.get(track_id)),
                     own_last_attempt_failed=track_id in previously_failed,
+                    own_batch_item_phase=_strongest_item_phase(own_items.get(track_id, [])),
                 )
             ),
             audio=playable_by_track.get(track_id),

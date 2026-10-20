@@ -15,12 +15,15 @@ from melora.catalog.availability import TrackAvailability
 from melora.identity.permissions import Permission
 from melora.interfaces.http import track_row
 from melora.interfaces.http.track_row import (
+    OwnBatchItemPhase,
     OwnJobPhase,
     RowAvailability,
     RowAvailabilityInputs,
     available_actions,
     derive_row_availability,
     download_summary,
+    own_batch_item_phase,
+    strongest_batch_item_phase,
 )
 
 _NADA = RowAvailabilityInputs(
@@ -121,6 +124,98 @@ def test_sin_solicitud_propia_y_sin_audio_es_not_available_pase_lo_que_pase_glob
     job de otro: no hay ningún campo por el que colarlo.
     """
     assert derive_row_availability(_NADA) is RowAvailability.NOT_AVAILABLE
+
+
+# --- Ítem propio de un lote (M14 §3.5) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fase", "esperado"),
+    [
+        (OwnBatchItemPhase.QUEUED, RowAvailability.QUEUED),
+        (OwnBatchItemPhase.MATCHING, RowAvailability.MATCHING),
+        (OwnBatchItemPhase.NEEDS_PICK, RowAvailability.NEEDS_PICK),
+        (OwnBatchItemPhase.FAILED, RowAvailability.FAILED),
+    ],
+)
+def test_item_de_lote_propio_solo_proyecta_su_estado(
+    fase: OwnBatchItemPhase, esperado: RowAvailability
+) -> None:
+    assert derive_row_availability(_con(own_batch_item_phase=fase)) is esperado
+
+
+@pytest.mark.parametrize("fase", list(OwnBatchItemPhase) + [None])
+def test_audio_disponible_domina_sobre_cualquier_item_de_lote(
+    fase: OwnBatchItemPhase | None,
+) -> None:
+    entradas = _con(shared_availability=TrackAvailability.AVAILABLE, own_batch_item_phase=fase)
+    assert derive_row_availability(entradas) is RowAvailability.AVAILABLE
+
+
+def test_item_needs_pick_domina_sobre_un_job_activo() -> None:
+    entradas = _con(
+        own_batch_item_phase=OwnBatchItemPhase.NEEDS_PICK,
+        own_active_job_phase=OwnJobPhase.DOWNLOADING,
+    )
+    assert derive_row_availability(entradas) is RowAvailability.NEEDS_PICK
+
+
+def test_pick_abierto_domina_sobre_un_item_deferred() -> None:
+    entradas = _con(has_own_pending_pick=True, own_batch_item_phase=OwnBatchItemPhase.QUEUED)
+    assert derive_row_availability(entradas) is RowAvailability.NEEDS_PICK
+
+
+def test_job_activo_domina_sobre_un_item_deferred() -> None:
+    entradas = _con(
+        own_active_job_phase=OwnJobPhase.DOWNLOADING,
+        own_batch_item_phase=OwnBatchItemPhase.MATCHING,
+    )
+    assert derive_row_availability(entradas) is RowAvailability.DOWNLOADING
+
+
+def test_item_deferred_domina_sobre_un_fallo_previo() -> None:
+    entradas = _con(own_batch_item_phase=OwnBatchItemPhase.QUEUED, own_last_attempt_failed=True)
+    assert derive_row_availability(entradas) is RowAvailability.QUEUED
+
+
+def test_job_activo_domina_sobre_un_item_failed() -> None:
+    entradas = _con(
+        own_active_job_phase=OwnJobPhase.QUEUED, own_batch_item_phase=OwnBatchItemPhase.FAILED
+    )
+    assert derive_row_availability(entradas) is RowAvailability.QUEUED
+
+
+@pytest.mark.parametrize(
+    ("estado", "motivo", "esperada"),
+    [
+        ("deferred", "quota", OwnBatchItemPhase.QUEUED),
+        ("deferred", "daily_cap", OwnBatchItemPhase.QUEUED),
+        ("deferred", "identity", OwnBatchItemPhase.MATCHING),
+        ("deferred", "materialization", OwnBatchItemPhase.MATCHING),
+        ("needs_pick", None, OwnBatchItemPhase.NEEDS_PICK),
+        ("failed", None, OwnBatchItemPhase.FAILED),
+        ("active", None, None),
+        ("fulfilled", None, None),
+        ("cancelled", None, None),
+    ],
+)
+def test_estado_del_item_a_fase(
+    estado: str, motivo: str | None, esperada: OwnBatchItemPhase | None
+) -> None:
+    assert own_batch_item_phase(estado, motivo) is esperada
+
+
+def test_varios_items_propios_sobre_la_misma_pista_gana_el_que_pide_atencion() -> None:
+    todas = [OwnBatchItemPhase.FAILED, OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.NEEDS_PICK]
+    assert strongest_batch_item_phase(todas) is OwnBatchItemPhase.NEEDS_PICK
+    assert strongest_batch_item_phase(todas[:2]) is OwnBatchItemPhase.QUEUED
+    assert strongest_batch_item_phase([]) is None
+
+
+def test_un_item_deferred_anuncia_cancelar_aunque_no_haya_job() -> None:
+    permisos = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
+    assert "cancel_own_request" in available_actions(RowAvailability.QUEUED, permissions=permisos)
+    assert "cancel_own_request" in available_actions(RowAvailability.MATCHING, permissions=permisos)
 
 
 # --- `available_actions[]` ---------------------------------------------------
@@ -228,10 +323,23 @@ def test_una_fila_not_available_solo_suma_en_total() -> None:
     assert resumen["cancelled"] == 0
 
 
-def test_matching_tampoco_tiene_contador_propio() -> None:
+def test_matching_cuenta_en_queued_sin_clave_propia() -> None:
+    """m14 §14 Q1: lo que se está identificando cuenta en `queued`."""
     resumen = download_summary([RowAvailability.MATCHING, RowAvailability.MATCHING])
     assert resumen["total"] == 2
-    assert sum(v for k, v in resumen.items() if k != "total") == 0
+    assert resumen["queued"] == 2
+    assert "matching" not in resumen
+    assert sum(v for k, v in resumen.items() if k not in ("total", "queued")) == 0
+
+
+def test_el_resumen_conserva_exactamente_las_siete_claves() -> None:
+    assert set(download_summary([], cancelled=3)) == {
+        "total", "available", "downloading", "queued", "needs_pick", "failed", "cancelled",
+    }
+
+
+def test_cancelled_del_resumen_es_el_que_pasa_quien_compone_la_lista() -> None:
+    assert download_summary([RowAvailability.AVAILABLE], cancelled=4)["cancelled"] == 4
 
 
 def test_resumen_cuenta_cada_estado_con_su_propia_clave() -> None:
@@ -250,7 +358,7 @@ def test_resumen_cuenta_cada_estado_con_su_propia_clave() -> None:
         "total": 8,
         "available": 2,
         "downloading": 1,
-        "queued": 1,
+        "queued": 2,
         "needs_pick": 1,
         "failed": 1,
         "cancelled": 0,
