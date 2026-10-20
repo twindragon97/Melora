@@ -154,10 +154,14 @@ usuario sobre ese job, para que proyección e items no se contradigan.
 ### 3.4 Drenador (`melora-api`, tarea de *lifespan*)
 
 **Exclusión entre procesos `api`.** Cada `bulk_drain_interval_seconds` (5) se abre una
-**conexión dedicada** y, en una transacción que dura **todo el turno** (llamadas al
-proveedor incluidas), `pg_try_advisory_xact_lock(9, 0)`; si otro proceso lo tiene, se
-salta el turno. Es el patrón de la clave 8, que también sostiene su lock durante la
-petición HTTP. Esa transacción no escribe nada; cada llamada al proveedor lleva
+**conexión dedicada** (`AUTOCOMMIT`) y se toma `pg_try_advisory_lock(9, 0)`, **de
+sesión**, sostenido **todo el turno** (llamadas al proveedor incluidas); si otro proceso
+lo tiene, se salta el turno. *Desviación del patrón de la clave 8 (transacción que dura el
+turno), decidida en la revisión R1b-M2:* un turno dura hasta ~420 s, y una transacción así
+retiene `AccessShareLock` sobre muchas tablas (un `ALTER` de migración se encola detrás y
+todo lo demás detrás del `ALTER`) con la conexión *idle in transaction*. Se suelta con
+`pg_advisory_unlock` en un `finally`; si falla, `connection.invalidate()` (como la clave 6),
+para que la 9 no vuelva al pool puesta. Esa conexión no escribe nada; cada llamada al proveedor lleva
 **plazo duro** (`bulk_provider_call_timeout_seconds`, 15) para que el turno esté
 acotado. Las escrituras de cada item van en **transacciones cortas aparte**, cada una
 con la clave 5 del dueño (orden ascendente 5 → 9 no aplica: son conexiones distintas y

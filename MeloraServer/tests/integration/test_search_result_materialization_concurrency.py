@@ -243,12 +243,14 @@ async def test_altas_concurrentes_de_un_artista_nuevo_pueden_crear_homonimos_sin
     test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR-0020 §4.3, aceptado: dos videos distintos, mismo artista nuevo, dos artistas."""
-    user = await _make_user(test_db_env)
+    # Dos usuarios: la clave 5 serializa los clics de uno mismo (R1b-H2) y la
+    # barrera, dentro de la transaccion, no se podria cruzar entre ellos.
+    users = [await _make_user(test_db_env) for _ in range(2)]
     _Gate(monkeypatch, parties=2)
 
     outcomes = await _gather(
         app_engine,
-        [(user, _details(video_id=_video_id("newa", n))) for n in range(2)],
+        [(user, _details(video_id=_video_id("newa", n))) for n, user in enumerate(users)],
         _BIG_CAP,
     )
 
@@ -261,14 +263,11 @@ async def test_altas_concurrentes_de_un_artista_nuevo_pueden_crear_homonimos_sin
     assert len(primary) == 2
 
 
-@pytest.mark.parametrize("gated", [False, True], ids=["natural", "con-barrera"])
 async def test_el_tope_cuenta_una_sola_fila_por_clic_con_videos_distintos(
-    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, gated: bool
+    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = await _make_user(test_db_env)
     clicks = 10
-    if gated:
-        _Gate(monkeypatch, parties=clicks)
 
     outcomes = await _gather(
         app_engine,
@@ -280,14 +279,11 @@ async def test_el_tope_cuenta_una_sola_fila_por_clic_con_videos_distintos(
     assert await _audit_counts(test_db_env, user) == Counter({_CONFIRMED: clicks})
 
 
-@pytest.mark.parametrize("gated", [False, True], ids=["natural", "con-barrera"])
 async def test_el_tope_cuenta_una_sola_fila_por_clic_con_el_mismo_video(
-    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, gated: bool
+    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = await _make_user(test_db_env)
     clicks = 8
-    if gated:
-        _Gate(monkeypatch, parties=clicks)
 
     outcomes = await _gather(
         app_engine, [(user, _details(video_id=_video_id("same", 0))) for _ in range(clicks)], _BIG_CAP
@@ -302,15 +298,12 @@ async def test_el_tope_cuenta_una_sola_fila_por_clic_con_el_mismo_video(
     )
 
 
-@pytest.mark.parametrize("gated", [False, True], ids=["natural", "con-barrera"])
 async def test_el_exceso_del_tope_esta_acotado_y_cada_clic_que_pasa_tiene_su_auditoria(
-    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, gated: bool
+    test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR-0020 §6.2: contar y escribir no son atomicos; el exceso esta acotado por `m`."""
     user = await _make_user(test_db_env)
     cap, clicks = 3, 10
-    if gated:
-        _Gate(monkeypatch, parties=clicks)
 
     outcomes = await _gather(
         app_engine,
@@ -328,9 +321,7 @@ async def test_el_exceso_del_tope_esta_acotado_y_cada_clic_que_pasa_tiene_su_aud
     rejected = clicks - passed
     audit = await _audit_counts(test_db_env, user)
 
-    print(f"\nT5.4 {'gated' if gated else 'natural'}: cap={cap} clics={clicks} pasan={passed} rechazados={rejected}")
+    print(f"\nT5.4: cap={cap} clics={clicks} pasan={passed} rechazados={rejected}")
     assert cap <= passed <= clicks
     assert sum(audit.values()) == passed
     assert await _count(test_db_env, "track") == passed
-    if gated:
-        assert passed == clicks

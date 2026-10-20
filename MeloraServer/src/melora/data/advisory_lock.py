@@ -18,6 +18,9 @@ aquí:
   la pasada dura minutos (pip, PyPI) y no puede sostener una transacción.
   Es no bloqueante: quien no la obtiene se salta la pasada. Si el proceso
   muere, PostgreSQL la libera al cerrarse la conexión.
+- **Clave 9** (un solo drenador de descargas masivas): también de **sesión**,
+  por la misma razón (un turno dura minutos); misma regla de invalidar la
+  conexión si soltarla falla.
 - **Clave 5** (cuota de solicitudes activas por usuario, ADR-0005 §5.7/§5.10):
   `acquisition/store.py`, que deriva el `objid` a partir del `user_id` --
   ver su docstring -- porque esta clave serializa *por usuario*, no para
@@ -236,7 +239,10 @@ async def _release_session_lock(connection: AsyncConnection, params: dict[str, i
     try:
         await connection.execute(text("SELECT pg_advisory_unlock(:classid, :objid)"), params)
     except Exception:  # noqa: BLE001 -- se invalida la conexión y se registra; no se oculta el error original.
-        logger.error("No se pudo soltar el advisory lock del actualizador de yt-dlp; se invalida la conexión")
+        logger.error(
+            "No se pudo soltar el advisory lock de sesión (classid=%s); se invalida la conexión",
+            params["classid"],
+        )
         await connection.invalidate()
 
 
@@ -260,16 +266,32 @@ async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> 
     return bool(row.scalar_one())
 
 
-async def try_acquire_bulk_drainer_lock(connection: AsyncConnection) -> bool:
-    """Clave 9, transaccional y no bloqueante: un solo drenador de descargas
-    masivas por turno (m14 §3.4). Quien no la obtiene se salta el turno.
+@asynccontextmanager
+async def try_hold_bulk_drainer_lock(engine: AsyncEngine) -> AsyncIterator[AsyncConnection | None]:
+    """Clave 9, **de sesión** y no bloqueante: un solo drenador de descargas
+    masivas por turno (m14 §3.4). Entrega la conexión dedicada que la sostiene,
+    o `None` si otro drenador la tiene (quien no la obtiene se salta el turno).
 
-    Se pide en una conexión **dedicada** cuya transacción dura todo el turno y
-    no escribe nada; las escrituras de cada item van en otras conexiones, con la
-    clave 5 del dueño. Nunca se pide desde una transacción que tenga la 5.
+    De sesión y no transaccional porque un turno dura minutos (dos llamadas al
+    proveedor con ritmo por item): una transacción así retendría
+    `AccessShareLock` sobre muchas tablas (un `ALTER` de migración se
+    encolaría detrás y todo lo demás detrás del `ALTER`) y la conexión estaría
+    *idle in transaction*. La conexión va en `AUTOCOMMIT`: cada lectura del
+    turno es su propia transacción corta. Solo lee; las escrituras de cada item
+    van en otras conexiones, con la clave 5 del dueño. Nunca se pide desde una
+    transacción que tenga la 5.
+
+    Si soltarla falla, la conexión se invalida (mismo patrón que la clave 6):
+    devolverla al pool con la clave 9 puesta dejaría sin drenador a todos los
+    procesos para siempre.
     """
-    row = await connection.execute(
-        text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"),
-        {"classid": BULK_DRAINER_LOCK_CLASSID, "objid": BULK_DRAINER_LOCK_OBJID},
-    )
-    return bool(row.scalar_one())
+    params = {"classid": BULK_DRAINER_LOCK_CLASSID, "objid": BULK_DRAINER_LOCK_OBJID}
+    async with engine.connect() as connection:
+        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        row = await connection.execute(text("SELECT pg_try_advisory_lock(:classid, :objid)"), params)
+        acquired = bool(row.scalar_one())
+        try:
+            yield connection if acquired else None
+        finally:
+            if acquired:
+                await _release_session_lock(connection, params)

@@ -8,8 +8,9 @@ MusicBrainz; el bucle es `run_forever` y lo arranca el *lifespan* (S5c).
 
 Dos conexiones, a propósito (m14 §3.4):
 
-- una **dedicada** cuya transacción dura todo el turno, toma la clave 9 y no
-  escribe nada (solo lee, para decidir qué hacer);
+- una **dedicada** que sostiene la clave 9 **de sesión** durante todo el turno
+  (en `AUTOCOMMIT`: ninguna transacción larga) y no escribe nada (solo lee,
+  para decidir qué hacer);
 - cada escritura de un item va en su **propia transacción corta**, con la
   clave 5 del dueño cuando admite. La 9 nunca se pide desde una transacción que
   tenga la 5.
@@ -61,7 +62,7 @@ from melora.catalog.search_result_materialization import (
     materialize_planned_on,
     prepare_materialization_plan,
 )
-from melora.data.advisory_lock import try_acquire_bulk_drainer_lock
+from melora.data.advisory_lock import try_hold_bulk_drainer_lock
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role, has_permission
 from melora.matching import store as matching_store
@@ -220,25 +221,24 @@ class BulkDrainer:
         purgar los viejos.
         """
         result = DrainTurnResult()
-        async with self._engine.connect() as lock_connection:
-            async with lock_connection.begin():
-                if not await try_acquire_bulk_drainer_lock(lock_connection):
-                    result.lock_skipped = True
-                    return result
-                await self._settle_finished_jobs(lock_connection, result)
-                ready_picks = await self._review_needs_pick(lock_connection, result)
-                due = await bulk_store.list_due_deferred_items(
-                    lock_connection, now=self._clock(), per_user_limit=self._settings.batch
-                )
-                needing_provider = await bulk_store.list_due_provider_items(
-                    lock_connection, now=self._clock(), per_user_limit=self._settings.batch
-                )
-                await self._drain_round_robin(
-                    lock_connection, [*ready_picks, *due, *needing_provider], result
-                )
-                result.provider_halted = self._is_provider_halted()
-                await self._finish_idle_bulks(lock_connection, result)
-                await self._purge_old_bulks(result)
+        async with try_hold_bulk_drainer_lock(self._engine) as lock_connection:
+            if lock_connection is None:
+                result.lock_skipped = True
+                return result
+            await self._settle_finished_jobs(lock_connection, result)
+            ready_picks = await self._review_needs_pick(lock_connection, result)
+            due = await bulk_store.list_due_deferred_items(
+                lock_connection, now=self._clock(), per_user_limit=self._settings.batch
+            )
+            needing_provider = await bulk_store.list_due_provider_items(
+                lock_connection, now=self._clock(), per_user_limit=self._settings.batch
+            )
+            await self._drain_round_robin(
+                lock_connection, [*ready_picks, *due, *needing_provider], result
+            )
+            result.provider_halted = self._is_provider_halted()
+            await self._finish_idle_bulks(lock_connection, result)
+            await self._purge_old_bulks(result)
         return result
 
     async def _settle_finished_jobs(

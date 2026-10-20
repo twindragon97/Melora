@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.acquisition import store
 from melora.acquisition.store import resolve_live_track_id
 from melora.audit.search_result_audit import (
     ensure_under_search_result_cap,
@@ -94,6 +95,11 @@ async def materialize_search_result(
     try:
         plan = await prepare_materialization_plan(engine, provider, details)
         async with engine.begin() as connection:
+            # Clave 5 como primera sentencia: el drenador cuenta el mismo tope
+            # bajo ella, y sin ella un clic y el drenador a cap-1 insertarían
+            # los dos (cap+1). `DatabaseUnavailableError` por `lock_timeout`
+            # sale tal cual y la ruta la traduce al mismo 503 que cualquier fallo de BD.
+            await store.lock_active_request_quota(connection, user_id=user_id)
             return await materialize_planned_on(
                 connection, plan, user_id=user_id, session_id=session_id, cap=cap
             )

@@ -199,10 +199,13 @@ async def test_clave_9_ocupada_el_turno_se_salta_sin_tocar_nada(
     try:
         async with holder.connect() as held:
             async with held.begin():
-                await held.execute(text("SELECT pg_advisory_xact_lock(9, 0)"))
-                skipped = await drainer.run_turn()
-                assert skipped.lock_skipped is True
-                assert await _items(test_db_env, bulk_id) == before
+                await held.execute(text("SELECT pg_advisory_lock(9, 0)"))
+                try:
+                    skipped = await drainer.run_turn()
+                    assert skipped.lock_skipped is True
+                    assert await _items(test_db_env, bulk_id) == before
+                finally:
+                    await held.execute(text("SELECT pg_advisory_unlock(9, 0)"))
     finally:
         await holder.dispose()
 

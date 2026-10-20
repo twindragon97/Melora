@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -134,6 +136,7 @@ class _World:
         self.purge_cutoffs: list[datetime] = []
         self.finished: list[uuid.UUID] = []
         self.lock_attempts = 0
+        self.lock_releases = 0
         self.due_query: dict[str, Any] = {}
         # S5b: proveedor, ritmo y tope diario.
         self.now = NOW
@@ -168,9 +171,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     world = _World()
     items_by_id: dict[uuid.UUID, BulkItemSnapshot] = {}
 
-    async def try_lock(connection: Any) -> bool:
+    @asynccontextmanager
+    async def hold_lock(engine: Any) -> AsyncIterator[Any]:
         world.lock_attempts += 1
-        return world.lock_acquired
+        try:
+            yield engine.connection if world.lock_acquired else None
+        finally:
+            world.lock_releases += 1
 
     async def list_settleable_items(connection: Any, *, limit: int) -> list[SettleCandidate]:
         return world.settleable
@@ -277,7 +284,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return world.admission[track_id]
 
     world.items_by_id = items_by_id  # type: ignore[attr-defined]
-    monkeypatch.setattr(module, "try_acquire_bulk_drainer_lock", try_lock)
+    monkeypatch.setattr(module, "try_hold_bulk_drainer_lock", hold_lock)
     monkeypatch.setattr(module, "admit_track", admit_track)
     monkeypatch.setattr(module, "find_visible_catalog_tracks", find_visible)
     monkeypatch.setattr(module, "count_search_result_downloads", count_downloads)
@@ -428,6 +435,20 @@ async def test_lock_skipped_does_nothing(world: _World) -> None:
     assert result.lock_skipped is True
     assert (world.transitions, world.finished, world.purge_cutoffs) == ([], [], [])
     assert world.quota_locks == []
+
+
+async def test_session_lock_is_released_even_when_the_turn_raises(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def explode(connection: Any, *, limit: int) -> list[SettleCandidate]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(module.bulk_store, "list_settleable_items", explode)
+
+    with pytest.raises(RuntimeError):
+        await _drainer(world).run_turn()
+
+    assert (world.lock_attempts, world.lock_releases) == (1, 1)
 
 
 async def test_settle_maps_job_state_to_item_state(world: _World) -> None:
