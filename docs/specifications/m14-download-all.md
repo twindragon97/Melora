@@ -521,3 +521,16 @@ S3 se parte en dos encargos por presupuesto de turnos:
   cancelación suelta (§3.1 pasos 1-5, §3.3).
 - **S3b**: fuente `external_album` (foto del proveedor fuera de transacción, §3.1 paso
   4 rama externa), D-219 (§3.1 paso 6) y `preview_bulk` (§3.2). Depende de S3 y S4.
+
+## 17. Reparto de S5 (orquestador, 2026-10-20)
+
+El drenador se parte en tres encargos:
+- **S5a**: `acquisition/bulk_drainer.py` con `run_turn()` (clave 9 en conexión dedicada,
+  lote de 10, round-robin, `next_attempt_at`), paso **asentar** (incluida la purga de
+  30 días y `needs_pick` → admisión o `failed(pick_dismissed)`), reintento de admisión
+  `quota`/`daily_cap`, y re-comprobación de permiso por item (§13.1). Sin proveedor.
+- **S5b**: pasos **identity** y **materialization** (proveedor con plazo duro, ritmo
+  global de 6 s, `RateLimited` frena el turno, backoff y `provider_exhausted` a los 5,
+  tope diario bajo la clave 5 ⇒ `daily_cap` con `next_attempt_at`).
+- **S5c**: ajustes, arranque/parada en el *lifespan* de `api` y variables en
+  `docker-compose.yml`.
