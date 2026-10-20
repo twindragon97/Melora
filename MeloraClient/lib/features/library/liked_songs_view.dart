@@ -26,6 +26,8 @@ import '../../ui/ghost_button.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../data/api/bulk_downloads_repository.dart' show BulkSource;
+import '../detail/bulk_download_action.dart';
 import '../detail/detail_scaffold.dart'
     show HeroSquareButton, PlayButton, playList;
 
@@ -151,7 +153,8 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
             title: AppStrings.playingFromLikedSongs,
             items: items,
             summary: TrackListDownloadSummary.from(items),
-            supportsBulkDownload: false,
+            bulkSource: const BulkSource.liked(),
+            activeBulk: liked.activeBulk,
           ),
         ),
         widget.rowsBuilder(items),
@@ -197,6 +200,10 @@ class _Toolbar extends ConsumerWidget {
               ),
               const SizedBox(width: 10),
               shuffle,
+              if (showsBulkDownloadButton(ref, list)) ...<Widget>[
+                const SizedBox(width: 10),
+                BulkDownloadButton(list: list),
+              ],
             ],
           )
         : Wrap(
@@ -212,6 +219,8 @@ class _Toolbar extends ConsumerWidget {
                 ),
               ),
               shuffle,
+              if (showsBulkDownloadButton(ref, list))
+                BulkDownloadButton(list: list),
             ],
           );
     return Padding(

@@ -217,7 +217,7 @@ Future<_Harness> _pump(
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('${shell.name}:', () {
-      testWidgets('Play y Shuffle están, y Download all sale deshabilitado', (
+      testWidgets('Play, Shuffle y Download all habilitado (C4b)', (
         tester,
       ) async {
         await _pump(tester, shell, <Map<String, dynamic>>[
@@ -230,7 +230,7 @@ void main() {
         expect(find.byIcon(Icons.download_rounded), findsOneWidget);
         expect(
           find.byTooltip(AppStrings.catalogDownloadAllDisabledHint),
-          findsOneWidget,
+          findsNothing,
         );
       });
 

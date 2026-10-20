@@ -3,6 +3,7 @@ import 'dart:async';
 // Doble en memoria de `LibrarySavesRepository` para las pruebas de los
 // controladores y pantallas de M10 (C2 y siguientes).
 
+import 'package:melora_client/data/api/active_bulk.dart' show ActiveBulk;
 import 'package:melora_client/data/api/library_saves_repository.dart';
 
 class FakeLibrarySavesRepository implements LibrarySavesRepository {
@@ -30,6 +31,9 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// Lo que devuelven los listados, tal cual y en este orden. Las escrituras
   /// no los tocan: una prueba que quiera un listado distinto lo reasigna.
   List<LikedTrackEntry> likedEntries;
+
+  /// El `active_bulk` que `likedTracks` repite en cada página (M14 C4b).
+  ActiveBulk? likedActiveBulk;
   List<SavedAlbumEntry> albumEntries;
   List<FollowedArtistEntry> artistEntries;
   List<ExternalFollowedArtistEntry> externalArtistEntries =
@@ -106,7 +110,18 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
         ? const LibrarySavesFailure<LibraryPage<LikedTrackEntry>>(
             LibrarySavesErrorCode.network,
           )
-        : _failureOr(() => _slice(likedEntries, cursor, limit));
+        : _failureOr(() {
+            final LibraryPage<LikedTrackEntry> page = _slice(
+              likedEntries,
+              cursor,
+              limit,
+            );
+            return LibraryPage<LikedTrackEntry>(
+              items: page.items,
+              nextCursor: page.nextCursor,
+              activeBulk: likedActiveBulk,
+            );
+          });
     final Completer<void>? hold = holdNextLikedRead;
     holdNextLikedRead = null;
     await hold?.future;

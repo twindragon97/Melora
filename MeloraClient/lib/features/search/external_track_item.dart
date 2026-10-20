@@ -36,10 +36,15 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
       variantKey: '',
     ),
     artwork: Artwork(id: row.videoId),
-    availability: Availability.notAvailable,
+    availability: row.downloadState,
     playbackState: PlaybackState.idle,
     duration: duration,
-    availableActions: const <TrackAction>[TrackAction.download],
+    availableActions: switch (row.downloadState) {
+      Availability.notAvailable || Availability.failed => const <TrackAction>[
+        TrackAction.download,
+      ],
+      _ => const <TrackAction>[],
+    },
   );
 }
 

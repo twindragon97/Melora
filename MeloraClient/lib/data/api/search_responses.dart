@@ -19,6 +19,7 @@
 /// `duration_ms`, `year`) se lee como `null` si falta o no encaja.
 library;
 
+import '../../domain/track.dart' show Availability;
 import 'active_bulk.dart';
 import 'catalog_responses.dart';
 
@@ -64,6 +65,7 @@ class ExternalTrackRow {
     required this.albumTitle,
     required this.durationMs,
     required this.explicit,
+    this.downloadState = Availability.notAvailable,
   });
 
   factory ExternalTrackRow.fromJson(Map<String, dynamic> json) {
@@ -75,6 +77,7 @@ class ExternalTrackRow {
       // D-112: puede ser `null`.
       durationMs: _optionalWholeNumber(json['duration_ms']),
       explicit: json['explicit'] == true,
+      downloadState: _providerRowDownloadState(json['download_state']),
     );
   }
 
@@ -84,6 +87,11 @@ class ExternalTrackRow {
   final String? albumTitle;
   final int? durationMs;
   final bool explicit;
+
+  /// `download_state` de las filas del álbum externo (M14 §4): `queued`,
+  /// `matching`, `needs_pick`, `failed` o `not_available`. Ausente o
+  /// desconocido es `not_available`.
+  final Availability downloadState;
 }
 
 class ExternalArtistRow {
@@ -689,4 +697,18 @@ List<Row> _pageRows<Row>(
         return parse(row);
       })
       .toList(growable: false);
+}
+
+/// Solo los estados que una fila del proveedor puede traer; `available` y
+/// `downloading` no existen aquí (la fila ya sería del catálogo) y, como
+/// cualquier valor desconocido, caen a `not_available`.
+Availability _providerRowDownloadState(Object? raw) {
+  final Availability? parsed = raw is String ? Availability.fromWire(raw) : null;
+  return switch (parsed) {
+    Availability.queued ||
+    Availability.matching ||
+    Availability.needsPick ||
+    Availability.failed => parsed!,
+    _ => Availability.notAvailable,
+  };
 }

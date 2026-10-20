@@ -24,6 +24,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/active_bulk.dart' show ActiveBulk;
 import '../data/api/downloads_responses.dart';
 import '../data/api/library_saves_repository.dart';
 import '../domain/track_list.dart';
@@ -44,6 +45,7 @@ class LikedSongsState {
     this.hasLoaded = false,
     this.isLoading = false,
     this.error,
+    this.activeBulk,
   });
 
   /// En el orden recibido; nunca se reordena aquí.
@@ -55,6 +57,10 @@ class LikedSongsState {
   /// Quedan páginas por pedir.
   final bool isLoading;
   final LibrarySavesErrorCode? error;
+
+  /// Lote de "Download all" en curso de la lista entera (M14 C4b). El servidor
+  /// lo repite en cada página; aquí se guarda el de la primera.
+  final ActiveBulk? activeBulk;
 }
 
 /// Dónde cayó una página en [LikedSongsState.entries] y con qué cursor se
@@ -165,6 +171,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       entries: state.entries,
       hasLoaded: state.hasLoaded,
       isLoading: true,
+      activeBulk: state.activeBulk,
     );
     String? cursor;
     bool isFirstPage = true;
@@ -193,6 +200,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
                 : state.entries,
             hasLoaded: state.hasLoaded,
             error: code,
+            activeBulk: state.activeBulk,
           );
           _scheduleNextPollIfNeeded();
           return;
@@ -222,6 +230,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             hasLoaded: true,
             isLoading: cursor != null,
             error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
+            activeBulk: isFirstPage ? value.activeBulk : state.activeBulk,
           );
           isFirstPage = false;
       }
@@ -316,6 +325,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       hasLoaded: state.hasLoaded,
       isLoading: state.isLoading,
       error: state.error,
+      activeBulk: state.activeBulk,
     );
   }
 
@@ -355,7 +365,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       return;
     }
     _pollingPaused = false;
-    if (_watchers > 0 && _pagesWithLiveRows().isNotEmpty) {
+    if (_watchers > 0 && _pagesToPoll().isNotEmpty) {
       unawaited(_pollLivePages());
     }
   }
@@ -377,10 +387,24 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     ];
   }
 
+  /// Las páginas que el sondeo vuelve a pedir: las de filas vivas o, con un lote
+  /// activo y ninguna fila viva todavía, la primera, que es la que avisa de que
+  /// `active_bulk` cayó (mismo criterio que `PlaylistsController._hasLiveRows`).
+  List<_LoadedPage> _pagesToPoll() {
+    final List<_LoadedPage> live = _pagesWithLiveRows();
+    if (live.isNotEmpty) {
+      return live;
+    }
+    final bool hasActiveBulk = state.activeBulk?.state.isActive ?? false;
+    return hasActiveBulk && _pages.isNotEmpty
+        ? <_LoadedPage>[_pages.first]
+        : const <_LoadedPage>[];
+  }
+
   /// Sin filas vivas no hay temporizador; y nunca más de un tick vivo, porque
   /// [_schedulePollTick] invalida el anterior.
   void _scheduleNextPollIfNeeded() {
-    if (!_isPolling || _pagesWithLiveRows().isEmpty) {
+    if (!_isPolling || _pagesToPoll().isEmpty) {
       return;
     }
     final Duration delay = pollRampUpDelay(_pollRampUpIndex);
@@ -391,7 +415,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un
   /// error de lectura no resucita un sondeo ya parado), con espaciado creciente.
   void _scheduleNextPollAfterError() {
-    if (!_isPolling || _pagesWithLiveRows().isEmpty) {
+    if (!_isPolling || _pagesToPoll().isEmpty) {
       return;
     }
     _consecutivePollErrors++;
@@ -455,7 +479,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       librarySavesRepositoryProvider,
     );
     final int generation = _generation;
-    for (final _LoadedPage page in _pagesWithLiveRows()) {
+    for (final _LoadedPage page in _pagesToPoll()) {
       final int epochWhenSent = _downloadEpoch;
       final ServerReadTicket ticket = _saves.beginServerRead();
       final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
@@ -473,7 +497,14 @@ class LikedSongsController extends Notifier<LikedSongsState> {
           return;
         case LibrarySavesSuccess(:final value):
           _adoptLikes(value.items, ticket);
-          _refreshPage(page, _withDownloadsSince(epochWhenSent, value.items));
+          _refreshPage(
+            page,
+            _withDownloadsSince(epochWhenSent, value.items),
+            // Todas las páginas repiten `active_bulk`; la ausencia en la
+            // primera significa que el lote terminó.
+            firstPageBulk: page.cursor == null ? value.activeBulk : null,
+            isFirstPage: page.cursor == null,
+          );
       }
     }
     _consecutivePollErrors = 0;
@@ -483,7 +514,12 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// Sustituye, por `item_id`, las filas que ya había en [page]: ni reordena ni
   /// añade. Una fila que el servidor ya no devuelve se anota en
   /// [_vanishedItemIds].
-  void _refreshPage(_LoadedPage page, List<LikedTrackEntry> fresh) {
+  void _refreshPage(
+    _LoadedPage page,
+    List<LikedTrackEntry> fresh, {
+    required ActiveBulk? firstPageBulk,
+    required bool isFirstPage,
+  }) {
     final Map<String, LikedTrackEntry> freshByItemId =
         <String, LikedTrackEntry>{
           for (final LikedTrackEntry entry in fresh) entry.row.itemId: entry,
@@ -503,7 +539,13 @@ class LikedSongsController extends Notifier<LikedSongsState> {
         );
       }
     }
-    state = _withEntries(entries);
+    state = LikedSongsState(
+      entries: entries,
+      hasLoaded: state.hasLoaded,
+      isLoading: state.isLoading,
+      error: state.error,
+      activeBulk: isFirstPage ? firstPageBulk : state.activeBulk,
+    );
   }
 }
 

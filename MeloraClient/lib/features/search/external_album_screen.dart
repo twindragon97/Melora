@@ -17,11 +17,13 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/bulk_downloads_repository.dart' show BulkSource, BulkSourceKind;
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
+import '../../state/external_album_bulk.dart';
 import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
@@ -156,6 +158,7 @@ class _Loaded extends ConsumerStatefulWidget {
 
 class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ExternalAlbumLiveRows _liveRows;
+  late final ExternalAlbumBulk _bulk;
 
   ExternalAlbumHeader get header => widget.header;
   ExternalAlbumPage get page => widget.page;
@@ -166,6 +169,8 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _liveRows = ref.read(
       externalAlbumLiveRowsProvider(header.browseId).notifier,
     );
+    _bulk = ref.read(externalAlbumBulkProvider(header.browseId).notifier);
+    _bulk.track(page.activeBulk);
     _watchRows();
     WidgetsBinding.instance.addObserver(this);
   }
@@ -183,6 +188,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         if (track is ExternalPageTrackOnServer && track.row.videoId != null)
           track.row.videoId!: track.row.track.id,
     },
+    pageBulkIsActive: page.activeBulk?.state.isActive ?? false,
     liveCatalogVideoIds: <String>{
       for (final ExternalPageTrack track in page.tracks)
         if (track is ExternalPageTrackOnServer &&
@@ -201,8 +207,14 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     applyPollingLifecycle(
       state,
       ref.read(meloraShellProvider),
-      pause: _liveRows.pause,
-      resume: _liveRows.resume,
+      pause: () {
+        _liveRows.pause();
+        _bulk.pause();
+      },
+      resume: () {
+        _liveRows.resume();
+        _bulk.resume();
+      },
     );
   }
 
@@ -257,7 +269,15 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       // Las filas del proveedor son `notAvailable`, así que el resumen de
       // siempre cuenta cuántas faltan en el servidor (M10 v2 A.4).
       summary: TrackListDownloadSummary.from(items),
-      supportsBulkDownload: false,
+      supportsBulkDownload: true,
+      bulkSource: BulkSource(
+        kind: BulkSourceKind.externalAlbum,
+        id: header.browseId,
+      ),
+      // El lote adoptado o sondeado manda sobre el de la página, que es la
+      // foto del momento de abrirla.
+      activeBulk: ref.watch(externalAlbumBulkProvider(header.browseId)) ??
+          page.activeBulk,
     );
 
     return DetailScaffold(

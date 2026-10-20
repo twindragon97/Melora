@@ -26,6 +26,8 @@ import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/external_page_repository.dart';
 import '../domain/track.dart' show Availability;
 import '../domain/track_list.dart';
+import '../data/api/active_bulk.dart' show ActiveBulk;
+import 'external_album_bulk.dart';
 import 'external_download_controller.dart';
 import 'server_catalog_controller.dart'
     show
@@ -74,6 +76,10 @@ class ExternalAlbumLiveRows
   /// hasta que el sondeo las sustituye por su estado real, así un primer
   /// fallo no deja el sondeo parado.
   Set<String> _liveCatalogVideoIds = const <String>{};
+
+  /// Lote que la página trajo activo (M14 C4b): hasta que el sondeo del lote lo
+  /// sustituye, cuenta como vivo para seguir buscando las pistas que materializa.
+  bool _pageBulkIsActive = false;
 
   /// Sube al salir de la pantalla o cambiar de sesión: una respuesta en vuelo
   /// de antes ya no es de quien mira.
@@ -124,6 +130,21 @@ class ExternalAlbumLiveRows
         unawaited(_lookup());
       }
     });
+    ref.listen<ActiveBulk?>(externalAlbumBulkProvider(browseId), (
+      ActiveBulk? previous,
+      ActiveBulk? next,
+    ) {
+      // Un lote nuevo materializa pistas y uno que acaba merece una última
+      // consulta: se reinicia la rampa solo cuando cambia el lote o su vigencia.
+      final bool changed =
+          previous?.id != next?.id ||
+          (previous?.state.isActive ?? false) != (next?.state.isActive ?? false);
+      if (next != null && changed) {
+        _pollsWaiting = 0;
+        _rampUpIndex = 0;
+        unawaited(_lookup());
+      }
+    });
     ref.listen<CatalogDownloadRequest?>(catalogDownloadRequestedProvider, (
       CatalogDownloadRequest? previous,
       CatalogDownloadRequest? next,
@@ -151,6 +172,7 @@ class ExternalAlbumLiveRows
     List<String> providerVideoIds, {
     Map<String, String> catalogRows = const <String, String>{},
     Set<String> liveCatalogVideoIds = const <String>{},
+    bool pageBulkIsActive = false,
   }) {
     _videoIds = List<String>.unmodifiable(<String>[
       ...providerVideoIds,
@@ -158,10 +180,13 @@ class ExternalAlbumLiveRows
     ]);
     _catalogTrackIds = Set<String>.unmodifiable(catalogRows.values);
     _liveCatalogVideoIds = liveCatalogVideoIds;
+    _pageBulkIsActive = pageBulkIsActive;
     if (_hasStartedPolling || _isPaused) {
       return;
     }
-    if (liveCatalogVideoIds.isNotEmpty || _hasRequestedDownloadInProgress()) {
+    if (liveCatalogVideoIds.isNotEmpty ||
+        pageBulkIsActive ||
+        _hasRequestedDownloadInProgress()) {
       _hasStartedPolling = true;
       _pollsWaiting = 0;
       _rampUpIndex = 0;
@@ -218,7 +243,10 @@ class ExternalAlbumLiveRows
               requested.availabilityByVideoId.containsKey(id) &&
               !state.containsKey(id),
         );
+    final ActiveBulk? bulk = ref.read(externalAlbumBulkProvider(browseId));
+    final bool hasActiveBulk = bulk?.state.isActive ?? _pageBulkIsActive;
     return isWaitingForMaterialization ||
+        (hasActiveBulk && _pollsWaiting < maxPollsWaitingForMaterialization) ||
         (_pollsWaiting < maxPollsWaitingForMaterialization &&
             _liveCatalogVideoIds.any((String id) => !state.containsKey(id))) ||
         hasLiveAcquisitionRows(<TrackListItem>[

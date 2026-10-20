@@ -2,7 +2,7 @@
 /// (M14 C4a, `m14-download-all.md` §5). Un solo sitio para las dos pantallas:
 /// el hero móvil y el de escritorio pintan el mismo [BulkDownloadButton].
 ///
-/// Cubre playlist y álbum del catálogo. Liked y álbum externo son C4b.
+/// Cubre playlist, álbum del catálogo, Liked y álbum externo (C4b).
 library;
 
 import 'package:flutter/material.dart';
@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api/bulk_downloads_repository.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
+import '../../state/external_album_bulk.dart';
+import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
@@ -62,11 +64,16 @@ class BulkDownloadButton extends ConsumerWidget {
 
 /// Pide al servidor descargar lo que falta de [list] y refresca la lista para
 /// que `active_bulk` y las filas se actualicen.
-Future<void> startBulkDownload(WidgetRef ref, TrackList list) async {
+///
+/// Devuelve el resultado para el aviso del tope diario (D-219, C5): un
+/// [BulkDownloadsFailure] con `deferral` hoy solo saca el toast genérico, y C5
+/// enseñará el diálogo y reintentará con `acknowledgeDeferral`. `null` si no
+/// había nada que pedir.
+Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(WidgetRef ref, TrackList list) async {
   final BulkSource? source = list.bulkSource;
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
   if (source == null || baseUrl == null) {
-    return;
+    return null;
   }
   final ToastController toast = ref.read(toastControllerProvider.notifier);
   final BulkDownloadsResult<StartBulkOutcome> result = await ref
@@ -78,10 +85,16 @@ Future<void> startBulkDownload(WidgetRef ref, TrackList list) async {
         BulkCreated() || BulkJoined() => AppStrings.downloadAllRequested,
         BulkNothingMissing() => AppStrings.downloadAllNothingMissing,
       });
+      switch (value) {
+        case BulkCreated(:final bulk) || BulkJoined(:final bulk):
+          _adoptExternalBulk(ref, source, bulk);
+        case BulkNothingMissing():
+      }
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
   }
   await _refreshList(ref, source);
+  return result;
 }
 
 /// Cancela el lote activo de [list] y refresca la lista.
@@ -97,12 +110,21 @@ Future<void> cancelBulkDownload(WidgetRef ref, TrackList list) async {
       .read(bulkDownloadsRepositoryProvider)
       .cancel(baseUrl: baseUrl, bulkId: active.id);
   switch (result) {
-    case BulkDownloadsSuccess():
+    case BulkDownloadsSuccess(:final value):
       toast.show(AppStrings.downloadCancelled);
+      _adoptExternalBulk(ref, source, value);
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
   }
   await _refreshList(ref, source);
+}
+
+/// La página externa no se vuelve a pedir, así que su lote se toma de la
+/// respuesta de crear o cancelar.
+void _adoptExternalBulk(WidgetRef ref, BulkSource source, BulkSummary bulk) {
+  if (source.kind == BulkSourceKind.externalAlbum) {
+    ref.read(externalAlbumBulkProvider(source.id).notifier).adopt(bulk);
+  }
 }
 
 String _failureMessage(BulkDownloadsErrorCode code) => switch (code) {
@@ -124,7 +146,10 @@ Future<void> _refreshList(WidgetRef ref, BulkSource source) {
           .read(serverCatalogControllerProvider.notifier)
           .loadAlbum(source.id);
     case BulkSourceKind.liked:
+      return ref.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:
+      // La página del proveedor no se vuelve a pedir (gasta cupo): el lote se
+      // adopta de la respuesta de crear o cancelar y se sondea aparte.
     case BulkSourceKind.unknown:
       return Future<void>.value();
   }

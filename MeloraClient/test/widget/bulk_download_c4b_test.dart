@@ -1,0 +1,403 @@
+// M14 C4b: «Download all» <-> «Cancel download» contra el servidor real en
+// Liked Songs y en el álbum externo, en las dos shells.
+//
+// El doble del repositorio de lotes apunta cada llamada con su fuente y su id:
+// una prueba que acepte cualquier argumento no demostraría que el botón pide la
+// lista correcta.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/bulk_downloads_repository.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/data/api/search_responses.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/track.dart' show Availability;
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/library/liked_songs_view.dart';
+import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_external_page_repository.dart';
+import '../support/fake_library_saves_repository.dart';
+import '../support/playlist_download_fakes.dart';
+import '../support/playlist_rows.dart';
+
+const String _browseId = 'MPREb_abc';
+
+class _Session extends SessionController {
+  _Session(this.permissions);
+
+  final Set<Permission> permissions;
+
+  @override
+  SessionState build() => SessionState(
+    phase: ConnectionPhase.authenticated,
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+    permissions: permissions,
+    rememberDevice: false,
+    activeSessions: const <Session>[],
+  );
+}
+
+/// Apunta cada llamada; [activeBulk] es la verdad del "servidor" y [onChange]
+/// la publica a la lista fingida que la lee al recargar.
+class _FakeBulkRepository implements BulkDownloadsRepository {
+  _FakeBulkRepository(this.onChange);
+
+  final void Function(ActiveBulk?) onChange;
+  final List<BulkSource> started = <BulkSource>[];
+  final List<String> cancelled = <String>[];
+  final List<String> gets = <String>[];
+  BulkState? stateAfterGet;
+
+  void _set(ActiveBulk? bulk) => onChange(bulk);
+
+  @override
+  Future<BulkDownloadsResult<StartBulkOutcome>> start({
+    required String baseUrl,
+    required BulkSource source,
+    bool acknowledgeDeferral = false,
+  }) async {
+    started.add(source);
+    _set(const ActiveBulk(id: 'bulk-1', state: BulkState.inProgress));
+    return BulkDownloadsSuccess<StartBulkOutcome>(
+      BulkCreated(_summary('bulk-1', source, BulkState.inProgress)),
+    );
+  }
+
+  @override
+  Future<BulkDownloadsResult<BulkSummary>> cancel({
+    required String baseUrl,
+    required String bulkId,
+  }) async {
+    cancelled.add(bulkId);
+    _set(null);
+    return BulkDownloadsSuccess<BulkSummary>(
+      _summary(
+        bulkId,
+        const BulkSource(kind: BulkSourceKind.unknown, id: ''),
+        BulkState.cancelled,
+      ),
+    );
+  }
+
+  @override
+  Future<BulkDownloadsResult<BulkSummary>> get({
+    required String baseUrl,
+    required String bulkId,
+  }) async {
+    gets.add(bulkId);
+    return BulkDownloadsSuccess<BulkSummary>(
+      _summary(
+        bulkId,
+        const BulkSource(kind: BulkSourceKind.unknown, id: ''),
+        stateAfterGet ?? BulkState.inProgress,
+      ),
+    );
+  }
+
+  @override
+  Future<BulkDownloadsResult<BulkPreview>> preview({
+    required String baseUrl,
+    required BulkSource source,
+    bool acknowledgeDeferral = false,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<BulkDownloadsResult<List<BulkSummary>>> list({
+    required String baseUrl,
+  }) => throw UnimplementedError();
+}
+
+BulkSummary _summary(String id, BulkSource source, BulkState state) =>
+    BulkSummary(
+      id: id,
+      source: source,
+      state: state,
+      createdAt: null,
+      itemCount: 1,
+      downloadSummary: null,
+      revision: null,
+    );
+
+enum _Kind { liked, externalAlbum }
+
+class _Harness {
+  _Harness(this.container, this.bulk, this.polls, this.library);
+
+  final ProviderContainer container;
+  final _FakeBulkRepository bulk;
+  final ManualPollScheduler polls;
+  final FakeLibrarySavesRepository library;
+
+  String? get toast => container.read(toastControllerProvider).message;
+}
+
+Map<String, dynamic> _providerRow(
+  String videoId,
+  String title,
+  String? state,
+) => <String, dynamic>{
+  'video_id': videoId,
+  'title': title,
+  'artists': <dynamic>['AC/DC'],
+  'album_title': 'Live Album',
+  'duration_ms': 200000,
+  'explicit': false,
+  'download_state': ?state,
+};
+
+ExternalAlbumPage _albumPage({ActiveBulk? activeBulk, String? stateOfNine}) =>
+    ExternalAlbumPage.fromJson(<String, dynamic>{
+      'album': <String, dynamic>{
+        'browse_id': _browseId,
+        'title': 'Live Album',
+        'artists': <dynamic>['AC/DC'],
+        'year': 1992,
+      },
+      'tracks': <dynamic>[
+        _providerRow('vid-9aaaaaa', 'Nine', stateOfNine),
+        _providerRow('vid-10bbbbb', 'Ten', null),
+      ],
+      'external': <String, dynamic>{'status': 'ok'},
+      if (activeBulk != null)
+        'active_bulk': <String, dynamic>{
+          'id': activeBulk.id,
+          'state': activeBulk.state.wire,
+        },
+    });
+
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  required MeloraShell shell,
+  required _Kind kind,
+  Set<Permission> permissions = const <Permission>{Permission.downloadsRequest},
+  ActiveBulk? initialBulk,
+  String? stateOfNine,
+}) async {
+  tester.view.physicalSize = shell == MeloraShell.desktop
+      ? const Size(1440, 4000)
+      : const Size(412, 4000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final ManualPollScheduler polls = ManualPollScheduler();
+  final FakeLibrarySavesRepository library = FakeLibrarySavesRepository(
+    likedEntries: <LikedTrackEntry>[
+      LikedTrackEntry(
+        addedAt: DateTime.utc(2026, 10, 18),
+        row: buildPlaylistEntry('i1', 't1').row,
+      ),
+    ],
+  )..likedActiveBulk = initialBulk;
+  final _FakeBulkRepository bulk = _FakeBulkRepository(
+    (ActiveBulk? bulk) => library.likedActiveBulk = bulk,
+  );
+  final FakeExternalPageRepository pages = FakeExternalPageRepository(
+    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
+      _albumPage(activeBulk: initialBulk, stateOfNine: stateOfNine),
+    ),
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        platformOverrideProvider.overrideWithValue(shell),
+        sessionControllerProvider.overrideWith(() => _Session(permissions)),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
+        toastSchedulerProvider.overrideWithValue((_, _) {}),
+        albumPollSchedulerProvider.overrideWithValue(polls.call),
+        librarySavesRepositoryProvider.overrideWithValue(library),
+        bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
+        externalPageRepositoryProvider.overrideWithValue(pages),
+      ],
+      child: MaterialApp(
+        theme: shell == MeloraShell.desktop
+            ? MeloraTheme.desktop()
+            : MeloraTheme.mobile(),
+        home: Scaffold(
+          body: kind == _Kind.liked
+              ? SingleChildScrollView(
+                  child: LikedSongsView(
+                    shell: shell,
+                    empty: const Text('empty'),
+                    rowsBuilder: (items) => Column(
+                      children: <Widget>[
+                        for (final item in items) Text(item.track.id),
+                      ],
+                    ),
+                  ),
+                )
+              : const ExternalAlbumScreen(browseId: _browseId),
+        ),
+      ),
+    ),
+  );
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return _Harness(
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
+    bulk,
+    polls,
+    library,
+  );
+}
+
+Finder _button(MeloraShell shell, String label) =>
+    shell == MeloraShell.desktop ? find.text(label) : find.byTooltip(label);
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await _settle(tester);
+}
+
+void main() {
+  for (final MeloraShell shell in MeloraShell.values) {
+    for (final _Kind kind in _Kind.values) {
+      group('${shell.name} ${kind.name}:', () {
+        final BulkSourceKind expectedKind = kind == _Kind.liked
+            ? BulkSourceKind.liked
+            : BulkSourceKind.externalAlbum;
+        final String expectedId = kind == _Kind.liked ? 'liked' : _browseId;
+
+        testWidgets(
+          'Download all pide la lista y pasa a Cancel download, que cancela '
+          'por el id del lote',
+          (WidgetTester tester) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+            );
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsNothing,
+            );
+
+            await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+            expect(harness.bulk.started, hasLength(1));
+            expect(harness.bulk.started.single.kind, expectedKind);
+            expect(harness.bulk.started.single.id, expectedId);
+            expect(harness.toast, AppStrings.downloadAllRequested);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsOneWidget,
+            );
+            expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+
+            await _tap(tester, _button(shell, AppStrings.albumCancelDownload));
+
+            expect(harness.bulk.cancelled, <String>['bulk-1']);
+            expect(harness.toast, AppStrings.downloadCancelled);
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsNothing,
+            );
+          },
+        );
+
+        testWidgets('sin downloads.request no hay Download all', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+            permissions: const <Permission>{},
+          );
+
+          expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+        });
+
+        testWidgets(
+          'con lote activo sondea aunque ninguna fila esté viva, y deja de '
+          'sondear cuando el lote termina',
+          (WidgetTester tester) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+              initialBulk: const ActiveBulk(
+                id: 'bulk-9',
+                state: BulkState.inProgress,
+              ),
+            );
+
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsOneWidget,
+            );
+            expect(harness.polls.scheduled, isNotEmpty);
+
+            // El lote termina en el servidor: el siguiente sondeo lo ve caído.
+            harness.library.likedActiveBulk = null;
+            harness.bulk.stateAfterGet = BulkState.completed;
+            for (int i = 0; i < 4; i++) {
+              harness.polls.fireAll();
+              await _settle(tester);
+            }
+            final int ticksAfterEnd = harness.polls.scheduled.length;
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsNothing,
+            );
+            if (kind == _Kind.externalAlbum) {
+              expect(harness.bulk.gets, everyElement('bulk-9'));
+              expect(harness.bulk.gets, isNotEmpty);
+            }
+
+            // Ya sin lote, disparar los ticks viejos no programa ninguno más.
+            harness.polls.fireAll();
+            await _settle(tester);
+            expect(harness.polls.scheduled.length, ticksAfterEnd);
+          },
+        );
+      });
+    }
+
+    testWidgets('${shell.name}: la fila del proveedor enseña su download_state', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        shell: shell,
+        kind: _Kind.externalAlbum,
+        stateOfNine: 'queued',
+      );
+
+      expect(
+        find.text(
+          '1 ${AppStrings.availabilityLabel(Availability.queued, MeloraShell.mobile)}',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+}
