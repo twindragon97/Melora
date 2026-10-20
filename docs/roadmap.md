@@ -84,9 +84,10 @@ para **playlists, álbumes, Liked y álbumes de YouTube Music guardados**; cada
 canción externa cuenta contra el tope diario de descargas desde búsqueda.
 Contexto: `docs/specifications/m10-owner-findings-v2.md` §1.
 
-## Siguiente milestone tras M14: actualizaciones en tiempo real (M19 adelantado, D-222)
+## Siguiente milestone tras M14: M19, actualizaciones en tiempo real (D-222)
 
-Decisión del owner (2026-10-20): justo después de cerrar M14, el canal en tiempo real
+Decisión del owner (2026-10-20): **M19 es el siguiente milestone tras M14**, para que los
+fallos de sincronización cliente/servidor no se confundan con errores de otras piezas. El canal en tiempo real
 como milestone propio y con su ADR. Lo decidido y los requisitos ya fijados:
 
 - **Transporte (D-223):** SSE; al conectar, foto de las descargas propias y después el
