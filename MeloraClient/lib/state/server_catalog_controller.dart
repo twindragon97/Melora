@@ -164,6 +164,7 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     availableActions: item.availableActions,
     // `user_state` viaja junto al objeto de catálogo, no dentro (§6.5).
     userState: TrackUserState(isLiked: item.userState.isLiked),
+    acquisitionJob: item.acquisitionJob,
   );
 }
 
@@ -488,6 +489,7 @@ TrackListItemResponse rowAfterDownload(
     duration: current.duration,
     availableActions: current.availableActions,
     userState: current.userState,
+    acquisitionJob: response.hasAcquisitionJob,
   );
   return TrackListItemResponse(
     itemId: row.itemId,
@@ -497,6 +499,7 @@ TrackListItemResponse rowAfterDownload(
     availability: provisional.availability,
     playbackState: row.playbackState,
     availableActions: servedActionsFor(provisional, permissions),
+    acquisitionJob: provisional.acquisitionJob,
     assetId: row.assetId,
     measuredDurationMs: row.measuredDurationMs,
   );
@@ -980,6 +983,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
       duration: current.duration,
       availableActions: current.availableActions,
       userState: current.userState,
+      acquisitionJob: response.hasAcquisitionJob,
     );
     final TrackListItem updated = provisional.copyWith(
       availableActions: servedActionsFor(provisional, permissions),

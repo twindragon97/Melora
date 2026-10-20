@@ -53,16 +53,12 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
   );
 
   /// Casa [rows] con las filas del proveedor [providerVideoIds]. Lo que no
-  /// aparece en [rows] conserva su último estado como no vigente sólo mientras
-  /// el lote ([isBatchActive]) o alguna fila vigente siguen vivos: es el relevo
-  /// hasta que `track-rows/lookup` materializa la pista. Pasado eso (un lote
-  /// cancelado, una fila que el servidor descartó) se olvida, para no pintar
-  /// "En cola" o "Descargando 95 %" hasta cerrar la página.
-  void absorb(
-    List<DownloadListRow> rows,
-    Set<String> providerVideoIds, {
-    required bool isBatchActive,
-  }) {
+  /// aparece en [rows] conserva su último estado como no vigente: es el relevo
+  /// hasta que `track-rows/lookup` materializa la pista. Quién lo olvida es
+  /// [dropLeftovers], no esta función: olvidarlo al acabar el lote, antes de que
+  /// la última consulta de filas llegue, hacía parpadear la fila como "no
+  /// disponible".
+  void absorb(List<DownloadListRow> rows, Set<String> providerVideoIds) {
     final Map<String, ExternalRowOverlay> next = <String, ExternalRowOverlay>{
       for (final MapEntry<String, ExternalRowOverlay> entry in state.entries)
         entry.key: (row: entry.value.row, isCurrent: false),
@@ -73,16 +69,26 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
         next[videoId] = (row: row, isCurrent: true);
       }
     }
-    final bool hasCurrentLive = next.values.any(
-      (ExternalRowOverlay entry) =>
-          entry.isCurrent && _isLive(entry.row.rowState),
-    );
-    if (!isBatchActive && !hasCurrentLive) {
-      next.removeWhere(
-        (String _, ExternalRowOverlay entry) => !entry.isCurrent,
-      );
-    }
     state = next;
+  }
+
+  /// Olvida lo que el servidor dejó de mencionar (un lote cancelado, una fila
+  /// descartada), para no pintar "En cola" o "Descargando 95 %" hasta cerrar la
+  /// página. Se llama una vez que una consulta de filas posterior al fin del
+  /// lote tuvo éxito: hasta entonces esas entradas tapan el hueco.
+  void dropLeftovers() {
+    if (hasLiveRows) {
+      return;
+    }
+    final bool hasLeftovers = state.values.any(
+      (ExternalRowOverlay entry) => !entry.isCurrent,
+    );
+    if (hasLeftovers) {
+      state = <String, ExternalRowOverlay>{
+        for (final MapEntry<String, ExternalRowOverlay> entry in state.entries)
+          if (entry.value.isCurrent) entry.key: entry.value,
+      };
+    }
   }
 
   static bool _isLive(DownloadRowState rowState) =>

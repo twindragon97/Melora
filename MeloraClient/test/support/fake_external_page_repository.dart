@@ -2,6 +2,8 @@
 // llamadas y devuelve lo que la prueba le dé. Sirve a los proveedores y,
 // después, a las pantallas de C10 mientras no exista el servidor (S21/S22).
 
+import 'dart:async';
+
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/search_responses.dart';
@@ -39,6 +41,10 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   List<ExternalPageResult<Map<String, TrackListItemResponse?>>> lookupResults =
       <ExternalPageResult<Map<String, TrackListItemResponse?>>>[];
 
+  /// Si no es null, `lookupTrackRows` espera a que se complete antes de
+  /// responder: simula una consulta de filas que aún no ha vuelto.
+  Completer<void>? lookupGate;
+
   /// Índices (desde 0) de las consultas que lanzan en vez de responder.
   Set<int> lookupThrowsOnCalls = <int>{};
 
@@ -53,6 +59,7 @@ class FakeExternalPageRepository implements ExternalPageRepository {
   }) async {
     final int index = lookupCalls.length;
     lookupCalls.add(videoIds);
+    await lookupGate?.future;
     if (lookupThrowsOnCalls.contains(index)) {
       throw StateError('lookup caído');
     }

@@ -161,6 +161,12 @@ class RequestDownloadResponse {
   /// Presente en los otros tres casos.
   final DownloadInfoResponse? download;
 
+  /// La respuesta trae un job de este usuario (`created`, `joined` o
+  /// `accepted`): un worker lo hace o está a punto de tomarlo, así que la fila
+  /// optimista se sondea a 2 s. Si no hay job no hay nada que seguir de cerca.
+  bool get hasAcquisitionJob =>
+      download != null && result != DownloadResult.previousFailureSkipped;
+
   /// La `Availability` que la fila de esta pista debe pintar **en el
   /// instante en que el servidor respondió**, sin pedir nada más (hallazgo
   /// del owner, M13): antes de esto la fila se quedaba en `notAvailable`

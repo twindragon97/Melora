@@ -191,7 +191,7 @@ void main() {
       sessionGeneration: controller.sessionGeneration,
     );
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     server.availabilityOf['t1'] = Availability.downloading;
     scheduler.fireLast();
@@ -232,6 +232,16 @@ void main() {
     expect(scheduler.scheduled.last.delay, kLivePollInterval);
   });
 
+  test('(c4) una petición sin job se sondea despacio desde el primer tick', () {
+    controller.setPollingTarget(_id);
+    controller.applyDownloadResult(
+      't1',
+      queuedWithoutJobResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+  });
+
   test('(c3) una fila que sigue en cola se sondea despacio, no cada 2 s para '
       'siempre', () async {
     controller.setPollingTarget(_id);
@@ -240,7 +250,11 @@ void main() {
       queuedDownloadResponse,
       sessionGeneration: controller.sessionGeneration,
     );
+    // Recién pedida, con job: 2 s hasta la primera lectura.
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
     server.availabilityOf['t1'] = Availability.queued;
+    scheduler.fireLast();
+    await pumpEventQueue();
     for (int tick = 0; tick < 6; tick++) {
       expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
       scheduler.fireLast();

@@ -90,7 +90,12 @@ class TrackListItem {
     required this.duration,
     required this.availableActions,
     this.userState = const TrackUserState(),
+    this.acquisitionJob = false,
   });
+
+  /// Un job del propio usuario tiene la fila en curso (M14 QF3). Distingue una
+  /// `queued` que un worker va a tomar de una diferida por cuota o tope diario.
+  final bool acquisitionJob;
 
   final Track track;
   final Artwork artwork;
@@ -156,8 +161,10 @@ class TrackListItem {
     Duration? duration,
     List<TrackAction>? availableActions,
     TrackUserState? userState,
+    bool? acquisitionJob,
   }) {
     return TrackListItem(
+      acquisitionJob: acquisitionJob ?? this.acquisitionJob,
       track: track ?? this.track,
       artwork: artwork ?? this.artwork,
       availability: availability ?? this.availability,
@@ -182,6 +189,7 @@ class TrackListItem {
         other.playbackState == playbackState &&
         other.duration == duration &&
         other.userState == userState &&
+        other.acquisitionJob == acquisitionJob &&
         _listEquals(other.availableActions, availableActions);
   }
 
@@ -194,6 +202,7 @@ class TrackListItem {
     playbackState,
     duration,
     userState,
+    acquisitionJob,
     Object.hashAll(availableActions),
   );
 
@@ -519,13 +528,17 @@ bool hasLiveAcquisitionRows(List<TrackListItem> items) {
   return false;
 }
 
-/// Hay alguna fila que un worker ya está haciendo (`matching` o `downloading`).
-/// Es lo único que justifica el sondeo rápido (2 s): una fila `queued` puede
-/// esperar horas (tope diario) y se sondea a la cadencia lenta.
+/// Hay alguna fila que un worker ya hace o está a punto de hacer: `matching`,
+/// `downloading`, o `queued` con job propio ([TrackListItem.acquisitionJob]).
+/// Es lo único que justifica el sondeo rápido (2 s): una `queued` diferida por
+/// cuota o tope diario puede esperar horas y se sondea a la cadencia lenta. Una
+/// descarga recién pedida es `queued` con job y dura pocos segundos; sin esta
+/// rama pasaría de `queued` a `available` sin que se viera avanzar.
 bool hasRunningAcquisitionRows(List<TrackListItem> items) => items.any(
   (TrackListItem item) =>
       item.availability == Availability.matching ||
-      item.availability == Availability.downloading,
+      item.availability == Availability.downloading ||
+      (item.availability == Availability.queued && item.acquisitionJob),
 );
 
 Availability projectAvailabilityForUser({

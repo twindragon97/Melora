@@ -191,6 +191,8 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ExternalAlbumLiveRows _liveRows;
 
   /// Cada programación sube éste: un tick con otro número ya no es el vigente.
+  /// Todo cambio de éste debe ir acompañado de limpiar [_isOverlayTickPending]:
+  /// un tick invalidado ya no llegará a hacerlo él mismo.
   int _overlayTick = 0;
   bool _isPaused = false;
 
@@ -290,7 +292,6 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _overlayNotifier.absorb(
       downloads.rows,
       _providerVideoIds().toSet(),
-      isBatchActive: _isBulkActive,
     );
     if (!_isOverlayTickPending) {
       _scheduleOverlayRefresh();
@@ -350,13 +351,6 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Una entrada que el servidor dejó de mencionar sólo se pinta mientras el
-  /// lote sigue activo (el relevo hasta la materialización).
-  ExternalRowOverlay? _currentOverlay(
-    ExternalRowOverlay? entry,
-    bool isBulkActive,
-  ) => entry != null && (entry.isCurrent || isBulkActive) ? entry : null;
-
   List<String> _providerVideoIds() => <String>[
     for (final ExternalPageTrack track in page.tracks)
       if (track is ExternalPageTrackFromProvider) track.row.videoId,
@@ -373,7 +367,6 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final Map<String, ExternalRowOverlay> overlay = ref.watch(
       externalAlbumOverlayProvider(header.browseId),
     );
-    final bool isBulkActive = _isBulkActive;
     if (_isBatchLive) {
       _requestFirstOverlayRead();
       // Solo mientras haya trabajo: el provider es `autoDispose` y sondea solo
@@ -383,6 +376,9 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         (ServerDownloadsState? _, ServerDownloadsState next) =>
             _onDownloads(next),
       );
+    } else {
+      // Un lote posterior en esta misma página necesita su primera lectura.
+      _hasRequestedFirstOverlayRead = false;
     }
     final bool isSaved = ref.watch(
       librarySavesControllerProvider.select(
@@ -399,7 +395,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
           ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,
             found,
-            _currentOverlay(overlay[row.videoId], isBulkActive),
+            overlay[row.videoId],
           ),
         },
     ];

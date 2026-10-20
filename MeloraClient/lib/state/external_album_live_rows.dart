@@ -48,6 +48,10 @@ import 'session_controller.dart';
 /// el mismo margen de tiempo (unos 5 min) en un álbum largo.
 const int maxPollsWaitingForMaterialization = 150;
 
+/// Consultas fallidas tras acabar un lote antes de rendirse y dejar de
+/// reintentar: la superposición se queda como está en vez de sondear sin fin.
+const int maxLeftoverLookupFailures = 5;
+
 /// Una descarga por el camino del catálogo aceptada por el servidor. El número
 /// distingue dos peticiones seguidas de la misma pista.
 typedef CatalogDownloadRequest = ({int sequence, String trackId});
@@ -102,6 +106,12 @@ class ExternalAlbumLiveRows
   bool _isLookupInFlight = false;
   bool _isLookupQueued = false;
 
+  /// El lote acabó y aún no ha llegado una consulta de filas lanzada después:
+  /// hasta entonces la superposición de la página tapa el hueco entre "el lote
+  /// terminó" y "la pista ya está en el catálogo".
+  bool _isAwaitingLookupAfterBatchEnd = false;
+  int _leftoverLookupFailures = 0;
+
   /// El arranque al abrir la página ocurre una vez: después mandan las
   /// escuchas y la programación del propio sondeo.
   bool _hasStartedPolling = false;
@@ -146,6 +156,15 @@ class ExternalAlbumLiveRows
       final bool changed =
           previous?.id != next?.id ||
           (previous?.state.isActive ?? false) != (next?.state.isActive ?? false);
+      // Sin lote anterior en el provider, el vigente es el que trajo la página.
+      if ((previous?.state.isActive ?? _pageBulkIsActive) &&
+          !(next?.state.isActive ?? false)) {
+        _isAwaitingLookupAfterBatchEnd = true;
+        _leftoverLookupFailures = 0;
+        if (next == null) {
+          unawaited(_lookup());
+        }
+      }
       if (next != null && changed) {
         _pollsWaiting = 0;
         _rampUpIndex = 0;
@@ -255,6 +274,8 @@ class ExternalAlbumLiveRows
               !state.containsKey(id),
         );
     return isWaitingForMaterialization ||
+        (_isAwaitingLookupAfterBatchEnd &&
+            _leftoverLookupFailures < maxLeftoverLookupFailures) ||
         (_hasActiveBulk && _pollsWaiting < maxPollsWaitingForMaterialization) ||
         (_pollsWaiting < maxPollsWaitingForMaterialization &&
             ref
@@ -278,6 +299,7 @@ class ExternalAlbumLiveRows
       return;
     }
     _isLookupInFlight = true;
+    final bool coversBatchEnd = _isAwaitingLookupAfterBatchEnd;
     final int generation = _sessionGeneration;
     final ExternalPageResult<Map<String, TrackListItemResponse?>> result;
     try {
@@ -319,9 +341,18 @@ class ExternalAlbumLiveRows
         };
         _consecutiveErrors = 0;
         _pollsWaiting++;
+        if (coversBatchEnd && !_hasActiveBulk) {
+          _isAwaitingLookupAfterBatchEnd = false;
+          ref
+              .read(externalAlbumOverlayProvider(browseId).notifier)
+              .dropLeftovers();
+        }
         _scheduleNext(afterError: false);
       case ExternalPageFailure():
         _consecutiveErrors++;
+        if (coversBatchEnd) {
+          _leftoverLookupFailures++;
+        }
         _scheduleNext(afterError: true);
     }
     if (_isLookupQueued) {

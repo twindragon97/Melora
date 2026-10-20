@@ -2,6 +2,8 @@
 // estado que el servidor da a su descarga en `GET /me/downloads?view=rows`,
 // casadas por `external_video_id`, sin volver a pedir la página al proveedor.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,8 @@ import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/state/external_album_bulk.dart'
+    show externalAlbumBulkProvider;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider, kAlbumPollInterval, kLivePollInterval;
@@ -96,7 +100,6 @@ class _FakeBulk implements BulkDownloadsRepository {
     required String baseUrl,
     required String bulkId,
   }) async {
-    expect(bulkId, 'bulk-1');
     return BulkDownloadsSuccess<BulkSummary>(
       BulkSummary(
         id: bulkId,
@@ -471,6 +474,88 @@ void main() {
         expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
         expect(find.text(_chip(1, Availability.downloading)), findsNothing);
         _expectNoProgress();
+      });
+
+      testWidgets('al acabar el lote la fila no parpadea como no disponible '
+          'mientras la última consulta de filas no vuelve', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.downloading, percent: 60),
+          ],
+        );
+        expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+
+        // El lote acaba, el servidor ya no menciona la fila y la consulta de
+        // filas que la materializa todavía no ha respondido.
+        final Completer<void> gate = Completer<void>();
+        harness.pages.lookupGate = gate;
+        harness.pages.lookupResults = [
+          ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+            <String, TrackListItemResponse?>{
+              _videoNine: _catalogRow('t-9', 'Nine', 'available'),
+            },
+          ),
+        ];
+        harness.bulk.state = BulkState.completed;
+        harness.downloads.rows = <DownloadListRow>[];
+        await harness.fire(tester);
+        await harness.fire(tester);
+
+        expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+
+        gate.complete();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text(_chip(1, Availability.available)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.downloading)), findsNothing);
+        expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+      });
+
+      testWidgets('un segundo lote en la misma página hace su primera lectura '
+          'sin esperar al pulso', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.downloading, percent: 60),
+          ],
+        );
+        harness.bulk.state = BulkState.completed;
+        harness.downloads.rows = <DownloadListRow>[];
+        for (int i = 0; i < 4; i++) {
+          await harness.fire(tester);
+        }
+        expect(harness.polls.scheduled, isEmpty);
+        final int readsBeforeSecondBatch = harness.downloads.reads;
+
+        harness.bulk.state = BulkState.inProgress;
+        harness.downloads.rows = <DownloadListRow>[
+          _row(_videoTen, DownloadRowState.matching),
+        ];
+        ProviderScope.containerOf(
+          tester.element(find.byType(ExternalAlbumScreen)),
+        ).read(externalAlbumBulkProvider(_browseId).notifier).adopt(
+          const BulkSummary(
+            id: 'bulk-2',
+            source: BulkSource(kind: BulkSourceKind.unknown, id: ''),
+            state: BulkState.inProgress,
+            createdAt: null,
+            itemCount: 1,
+            downloadSummary: null,
+            revision: null,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(harness.downloads.reads, greaterThan(readsBeforeSecondBatch));
+        expect(find.text(_matchingLabel), findsOneWidget);
       });
 
       testWidgets('en segundo plano no se lee y al volver se reengancha', (

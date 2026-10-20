@@ -103,6 +103,22 @@ class ManualPollScheduler {
   }
 }
 
+/// Una `queued` que no corresponde a un job vivo del usuario (p. ej. un
+/// intento omitido por un fallo anterior): no justifica el sondeo de 2 s.
+const RequestDownloadResponse queuedWithoutJobResponse = RequestDownloadResponse(
+  result: DownloadResult.previousFailureSkipped,
+  download: DownloadInfoResponse(
+    jobId: 'job-0',
+    trackId: 't1',
+    state: 'queued',
+    bytesDone: null,
+    bytesTotal: null,
+    percent: null,
+    speedBps: null,
+    etaS: null,
+  ),
+);
+
 const RequestDownloadResponse queuedDownloadResponse = RequestDownloadResponse(
   result: DownloadResult.created,
   download: DownloadInfoResponse(

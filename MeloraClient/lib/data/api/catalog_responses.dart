@@ -486,6 +486,7 @@ class TrackListItemResponse {
     this.assetId,
     this.measuredDurationMs,
     this.videoId,
+    this.acquisitionJob = false,
   });
 
   factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
@@ -532,11 +533,18 @@ class TrackListItemResponse {
       // Aditivo (M10 v2 S1b): sólo lo mandan las páginas externas y la
       // consulta de filas; en el resto de pantallas queda `null`.
       videoId: _nonEmptyString(json['video_id']),
+      // Aditivo (M14 QF3): un servidor anterior no lo manda, y entonces vale
+      // `false` (la fila no se sondea rápido por una cola que no sabemos propia).
+      acquisitionJob: json['acquisition_job'] == true,
     );
   }
 
   final String itemId;
   final int position;
+
+  /// La fila está en curso por un job del propio usuario (un worker la hace o
+  /// está a punto de tomarla); `false` si la difirió la cuota o el tope diario.
+  final bool acquisitionJob;
   final TrackResponse track;
   final UserStateResponse userState;
   final Availability availability;

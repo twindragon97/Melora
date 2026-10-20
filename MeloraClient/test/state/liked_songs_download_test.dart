@@ -175,6 +175,19 @@ void main() {
     expect(rowOf('track-55'), Availability.downloading);
   });
 
+  test('un Download cuya respuesta no trae job se sondea despacio', () {
+    controller.attachPolling();
+
+    controller.applyDownloadResult(
+      'track-55',
+      queuedWithoutJobResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+
+    expect(rowOf('track-55'), Availability.queued);
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+  });
+
   test('con filas vivas hay tick hasta `available`; el sondeo pide sólo la '
       'página viva, sin reordenar ni duplicar, y después no hay más', () async {
     controller.attachPolling();
@@ -187,7 +200,9 @@ void main() {
 
     download('track-55');
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+    // La respuesta trae job: un worker lo toma en segundos y la descarga dura
+    // 5-8 s, así que el primer sondeo no puede esperar 10 s.
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     availabilityOf['track-55'] = Availability.downloading;
     publish();
