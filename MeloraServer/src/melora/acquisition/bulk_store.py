@@ -894,6 +894,34 @@ async def read_job_states(
     return {row.id: JobState(row.state) for row in rows}
 
 
+_LIST_OWN_DOWNLOAD_ITEMS_SQL = text(
+    f"SELECT {_ITEM_COLUMNS} "
+    "FROM bulk_download_item item JOIN bulk_download_request b ON b.id = item.bulk_id "
+    "WHERE b.user_id = :user_id AND b.state <> 'cancelled' "
+    "  AND item.state IN ('deferred', 'needs_pick', 'failed') "
+    # Un fallo ya no se lista si la pista es reproducible (misma cota que los
+    # jobs fallidos, `store._LIST_OWN_FAILED_JOBS_SQL`); un item externo aún
+    # sin pista no puede estarlo.
+    "  AND NOT (item.state = 'failed' AND item.track_id IS NOT NULL AND EXISTS ("
+    "    SELECT 1 FROM track_asset ta JOIN audio_asset a ON a.id = ta.asset_id "
+    "    WHERE ta.track_id = item.track_id AND a.state = 'available')) "
+    "ORDER BY b.created_at, item.position, item.id"
+)
+
+
+async def list_own_download_items(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> list[BulkItemSnapshot]:
+    """Items **propios** diferidos, a la espera de pick o fallidos (M14 S8).
+
+    El filtro `b.user_id = :user_id` es la frontera de D-83: el lote de otro
+    usuario no produce fila. Los lotes cancelados no cuentan; los terminados
+    sí mientras no se purguen (§19.3).
+    """
+    rows = (await connection.execute(_LIST_OWN_DOWNLOAD_ITEMS_SQL, {"user_id": user_id})).all()
+    return [_item_snapshot(row) for row in rows]
+
+
 _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(
     "SELECT i.external_video_id, i.state, i.deferred_reason "
     "FROM bulk_download_item i JOIN bulk_download_request b ON b.id = i.bulk_id "

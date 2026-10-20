@@ -208,6 +208,19 @@ class EnsuredAvailability:
 
 
 @dataclass(frozen=True, slots=True)
+class OwnDownloadSources:
+    """Las cuatro fuentes de `GET /me/downloads` (M14 S8), todas filtradas por
+    el usuario que pregunta. Quien las fusiona es
+    `interfaces/http/download_rows.py::merge_download_rows`.
+    """
+
+    live_jobs: list[store.OwnDownloadSnapshot]
+    batch_items: list[bulk_store.BulkItemSnapshot]
+    open_picks: list[matching_store.OpenPick]
+    failed_jobs: list[store.FailedJob]
+
+
+@dataclass(frozen=True, slots=True)
 class OwnTrackAcquisitionStates:
     """Lo que `routes/catalog.py` necesita de adquisición, por pista, para
     proyectar un `TrackList` entero (ADR-0011 §10.2, pasos 3 y 4) en **una
@@ -722,6 +735,23 @@ class AcquisitionService:
             raise DatabaseUnavailableError(
                 "No se pudo leer las descargas."
             ) from exc
+
+    async def read_own_download_sources(self, *, user_id: uuid.UUID) -> OwnDownloadSources:
+        """Las cuatro lecturas de la pantalla Downloads sobre una sola conexión."""
+        try:
+            async with self._engine.connect() as connection:
+                return OwnDownloadSources(
+                    live_jobs=await store.list_own_downloads(connection, user_id=user_id),
+                    batch_items=await bulk_store.list_own_download_items(
+                        connection, user_id=user_id
+                    ),
+                    open_picks=await matching_store.list_own_open_picks(
+                        connection, user_id=user_id
+                    ),
+                    failed_jobs=await store.list_own_failed_jobs(connection, user_id=user_id),
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer las descargas.") from exc
 
     async def read_own_track_acquisition_states(
         self, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]

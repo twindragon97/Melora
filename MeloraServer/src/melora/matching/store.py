@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
@@ -565,6 +566,41 @@ async def read_dossier(
         "resolution": dict(header),
         "candidates": [dict(row) for row in candidates],
     }
+
+
+@dataclass(frozen=True, slots=True)
+class OpenPick:
+    """Un pick de identidad abierto que este usuario pidió sobre una pista."""
+
+    track_id: uuid.UUID
+    variant_key: str
+    resolution_id: uuid.UUID
+
+
+_LIST_OWN_OPEN_PICKS_SQL = text(
+    "SELECT DISTINCT ON (r.track_id) r.id AS resolution_id, r.track_id, t.variant_key "
+    "FROM match_resolution r JOIN track t ON t.id = r.track_id "
+    "WHERE r.requested_by_user_id = :user_id AND r.state = :pending "
+    "ORDER BY r.track_id, r.id"
+)
+
+
+async def list_own_open_picks(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> list[OpenPick]:
+    """Los picks de identidad abiertos **pedidos por este usuario** (D-83), con
+    su `resolution_id`; versión sin acotar por pista de `find_pending_track_ids`.
+    """
+    rows = await connection.execute(
+        _LIST_OWN_OPEN_PICKS_SQL,
+        {"user_id": user_id, "pending": ResolutionState.NEEDS_CHOICE.value},
+    )
+    return [
+        OpenPick(
+            track_id=row.track_id, variant_key=row.variant_key, resolution_id=row.resolution_id
+        )
+        for row in rows
+    ]
 
 
 _SELECT_PENDING_TRACK_IDS_SQL = text(

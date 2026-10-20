@@ -30,12 +30,15 @@ from melora.acquisition.service import (
     EnsuredAvailability,
     EnsureOutcome,
     OnFailedPolicy,
+    OwnDownloadSources,
     TrackIdentityNotConfirmedError,
     TrackNotFoundError,
     VariantKeyMismatchError,
     WithdrawOutcome,
 )
-from melora.acquisition.store import OwnDownloadSnapshot
+from melora.acquisition.bulk_store import BulkItemSnapshot
+from melora.acquisition.store import FailedJob, OwnDownloadSnapshot
+from melora.matching.store import OpenPick
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -77,6 +80,9 @@ class _FakeAcquisitionService:
     ensure_playable_result: EnsuredAvailability | Exception | None = None
     read_own_download_result: OwnDownloadSnapshot | None = None
     list_own_downloads_result: list[OwnDownloadSnapshot] = field(default_factory=list)
+    batch_items: list[BulkItemSnapshot] = field(default_factory=list)
+    open_picks: list[OpenPick] = field(default_factory=list)
+    failed_jobs: list[FailedJob] = field(default_factory=list)
     withdraw_request_result: WithdrawOutcome = WithdrawOutcome.WITHDRAWN
     ensure_playable_calls: list[dict[str, object]] = field(default_factory=list)
     withdraw_request_calls: list[dict[str, object]] = field(default_factory=list)
@@ -93,8 +99,13 @@ class _FakeAcquisitionService:
     ) -> OwnDownloadSnapshot | None:
         return self.read_own_download_result
 
-    async def list_own_downloads(self, *, user_id: UUID) -> list[OwnDownloadSnapshot]:
-        return self.list_own_downloads_result
+    async def read_own_download_sources(self, *, user_id: UUID) -> OwnDownloadSources:
+        return OwnDownloadSources(
+            live_jobs=self.list_own_downloads_result,
+            batch_items=self.batch_items,
+            open_picks=self.open_picks,
+            failed_jobs=self.failed_jobs,
+        )
 
     async def withdraw_request(
         self, *, job_id: UUID, user_id: UUID
@@ -431,7 +442,7 @@ async def test_lista_las_propias_con_percent_null_sin_bytes_total() -> None:
     service = _FakeAcquisitionService(
         list_own_downloads_result=[
             _snapshot(bytes_done=100, bytes_total=None),
-            _snapshot(job_id=uuid.uuid4(), bytes_done=0, bytes_total=0),
+            _snapshot(job_id=uuid.uuid4(), track_id=uuid.uuid4(), bytes_done=0, bytes_total=0),
         ]
     )
     async with _client(_app(service)) as client:

@@ -58,6 +58,7 @@ from melora.acquisition.service import (
 )
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.identity.permissions import Permission
+from melora.interfaces.http.download_rows import DownloadRow, merge_download_rows
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
@@ -153,6 +154,39 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
         "eta_s": None,
         "failure_reason": snapshot.failure_reason,
     }
+
+
+def _download_list_row_body(row: DownloadRow) -> dict[str, object]:
+    """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
+
+    Las once claves heredadas conservan su nombre y significado: `state` sigue
+    siendo el `JobState` crudo (en filas sin job, el más parecido, para no
+    mandar `null` a un parser que espera cadena). La proyección de cinco
+    valores va en `row_state`. Las filas externas sin pista llevan
+    `display_snapshot` y **nunca** `track`.
+    """
+    if row.job is not None:
+        body = _download_body(row.job)
+    else:
+        body = {
+            "job_id": None,
+            "track_id": None if row.track_id is None else str(row.track_id),
+            "variant_key": row.variant_key,
+            "state": row.legacy_state,
+            "phase": None,
+            "bytes_done": 0,
+            "bytes_total": None,
+            "percent": None,
+            "speed_bps": None,
+            "eta_s": None,
+            "failure_reason": None,
+        }
+    body["row_state"] = row.row_state.value
+    body["resolution_id"] = None if row.resolution_id is None else str(row.resolution_id)
+    body["failure_reason"] = row.failure_reason
+    body["external_video_id"] = row.external_video_id
+    body["display_snapshot"] = row.display_snapshot
+    return body
 
 
 def _download_body_from_ensured(result: EnsuredAvailability) -> dict[str, object]:
@@ -415,7 +449,7 @@ def build_downloads_router(
     ) -> JSONResponse:
         request_id = _request_id(request)
         try:
-            snapshots = await service.list_own_downloads(user_id=session.user_id)
+            sources = await service.read_own_download_sources(user_id=session.user_id)
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.list: base de datos no disponible (request_id=%s)",
@@ -426,9 +460,14 @@ def build_downloads_router(
         # Sin posición de cola: §16.6/M15 es quien la deriva (equidad entre
         # usuarios), y en M13 no hay de qué derivarla. `items` y no
         # `downloads` por el mismo criterio que ya usa `GET /me/sessions`.
+        rows = merge_download_rows(
+            live_jobs=sources.live_jobs,
+            batch_items=sources.batch_items,
+            open_picks=sources.open_picks,
+            failed_jobs=sources.failed_jobs,
+        )
         return JSONResponse(
-            status_code=200,
-            content={"items": [_download_body(snapshot) for snapshot in snapshots]},
+            status_code=200, content={"items": [_download_list_row_body(row) for row in rows]}
         )
 
     @router.get(

@@ -955,6 +955,51 @@ async def list_own_downloads(
     return [_own_download_snapshot(row) for row in rows]
 
 
+@dataclass(frozen=True, slots=True)
+class FailedJob:
+    """Un job `failed` visto por uno de sus solicitantes no cancelados."""
+
+    snapshot: OwnDownloadSnapshot
+    failure_class: str | None
+
+
+# Misma relación que `_FIND_OWN_PREVIOUS_FAILURES_SQL` (`jr.state <> 'cancelled'`,
+# `j.state = 'failed'`): lo que ya cuenta como «fallo previo» de este usuario.
+# Un "Try again" reencola el mismo job, que deja de estar `failed` y sale solo.
+# La cota es: no se lista un fallo si la pista ya es reproducible
+# (`audio_asset.state = 'available'`, la misma regla de
+# `catalog/availability.py`); sin cota de tiempo propia -- un job `failed`
+# vive lo que viva el job, y los items fallidos caen con la purga de su lote.
+# `DISTINCT ON` deja el fallo más reciente por `(track, variant)`.
+_LIST_OWN_FAILED_JOBS_SQL = text(
+    f"SELECT DISTINCT ON (j.track_id, j.variant_key) {_JOB_SNAPSHOT_COLUMNS_SQL}, "
+    "j.failure_class "
+    "FROM job_requester jr "
+    "JOIN acquisition_job j ON j.id = jr.job_id "
+    "WHERE jr.user_id = :user_id AND jr.state <> 'cancelled' AND j.state = 'failed' "
+    "  AND NOT EXISTS ("
+    "    SELECT 1 FROM track_asset ta JOIN audio_asset a ON a.id = ta.asset_id "
+    "    WHERE ta.track_id = j.track_id AND a.state = 'available') "
+    "ORDER BY j.track_id, j.variant_key, j.created_at DESC, j.id"
+)
+
+
+async def list_own_failed_jobs(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> list[FailedJob]:
+    """Los fallos propios de este usuario que `list_own_downloads` no trae.
+
+    El filtro `jr.user_id = :user_id` es la frontera de D-83, igual que allí.
+    """
+    rows = (
+        await connection.execute(_LIST_OWN_FAILED_JOBS_SQL, {"user_id": user_id})
+    ).all()
+    return [
+        FailedJob(snapshot=_own_download_snapshot(row), failure_class=row.failure_class)
+        for row in rows
+    ]
+
+
 # --- Lecturas por lote para la proyección de catálogo (M13, ADR-0011 §10.2) -
 #
 # `routes/catalog.py::_track_list_item_body` necesita, por pista, el paso 3
