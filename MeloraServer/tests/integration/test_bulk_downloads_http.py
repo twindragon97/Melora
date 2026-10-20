@@ -111,7 +111,7 @@ async def _post(
 
 
 async def _rows(app: object, headers: dict[str, str]) -> list[dict]:
-    response = await _get(app, headers, _DOWNLOADS)
+    response = await _get(app, headers, f"{_DOWNLOADS}?view=rows")
     assert response.status_code == 200, response.text
     return response.json()["items"]
 

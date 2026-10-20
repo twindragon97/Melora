@@ -39,10 +39,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -59,7 +59,11 @@ from melora.acquisition.service import (
 )
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.identity.permissions import Permission
-from melora.interfaces.http.download_rows import DownloadRow, merge_download_rows
+from melora.interfaces.http.download_rows import (
+    DownloadRow,
+    DownloadRowState,
+    merge_download_rows,
+)
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -213,6 +217,14 @@ def _download_list_row_body(
             None if metadata is None else _internal_display_snapshot(metadata)
         )
     return body
+
+
+def _summary_body(rows: Sequence[DownloadRow]) -> dict[str, int]:
+    """Conteos por `row_state` de las mismas filas deduplicadas de `view=rows`."""
+    counts = {state: 0 for state in DownloadRowState}
+    for row in rows:
+        counts[row.row_state] += 1
+    return {state.value: counts[state] for state in DownloadRowState}
 
 
 def _download_body_from_ensured(result: EnsuredAvailability) -> dict[str, object]:
@@ -477,10 +489,25 @@ def build_downloads_router(
     )
     async def list_downloads(
         request: Request,
+        view: Annotated[Literal["rows", "summary"] | None, Query()] = None,
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
+        """Tres vistas (M14 fix F0, review R1c-B1). Sin `view`, el cuerpo de
+        siempre: sólo los jobs vivos propios con las once claves heredadas,
+        que es lo único que el cliente ya instalado sabe parsear (`job_id` y
+        `track_id` son cadenas obligatorias). `view=rows` es la lista de M14
+        (cuatro fuentes, filas sin job o sin pista incluidas) y `view=summary`
+        sus conteos, sin cargar metadatos de catálogo. Un `view` desconocido
+        da 422 por validación.
+        """
         request_id = _request_id(request)
         try:
+            if view is None:
+                snapshots = await service.list_own_downloads(user_id=session.user_id)
+                return JSONResponse(
+                    status_code=200,
+                    content={"items": [_download_body(snapshot) for snapshot in snapshots]},
+                )
             sources = await service.read_own_download_sources(user_id=session.user_id)
             rows = merge_download_rows(
                 live_jobs=sources.live_jobs,
@@ -488,6 +515,8 @@ def build_downloads_router(
                 open_picks=sources.open_picks,
                 failed_jobs=sources.failed_jobs,
             )
+            if view == "summary":
+                return JSONResponse(status_code=200, content=_summary_body(rows))
             track_metadata = await load_track_metadata(
                 sorted({row.track_id for row in rows if row.track_id is not None}, key=str)
             )
@@ -498,9 +527,6 @@ def build_downloads_router(
             )
             return _database_unavailable_response(request_id)
 
-        # Sin posición de cola: §16.6/M15 es quien la deriva (equidad entre
-        # usuarios), y en M13 no hay de qué derivarla. `items` y no
-        # `downloads` por el mismo criterio que ya usa `GET /me/sessions`.
         return JSONResponse(
             status_code=200,
             content={"items": [_download_list_row_body(row, track_metadata) for row in rows]},

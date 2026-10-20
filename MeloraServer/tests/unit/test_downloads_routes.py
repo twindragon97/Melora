@@ -16,6 +16,7 @@ de verdad -- es un encargo aparte.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -23,7 +24,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from melora.acquisition.models import JobPhase, JobState, RequesterOrigin
+from melora.acquisition.models import (
+    BulkDeferredReason,
+    BulkItemState,
+    JobPhase,
+    JobState,
+    RequesterOrigin,
+)
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     AcquisitionService,
@@ -100,6 +107,9 @@ class _FakeAcquisitionService:
         self, *, job_id: UUID, user_id: UUID
     ) -> OwnDownloadSnapshot | None:
         return self.read_own_download_result
+
+    async def list_own_downloads(self, *, user_id: UUID) -> list[OwnDownloadSnapshot]:
+        return self.list_own_downloads_result
 
     async def read_own_download_sources(self, *, user_id: UUID) -> OwnDownloadSources:
         return OwnDownloadSources(
@@ -453,7 +463,7 @@ async def test_lista_las_propias_con_percent_null_sin_bytes_total() -> None:
     service = _FakeAcquisitionService(
         list_own_downloads_result=[
             _snapshot(bytes_done=100, bytes_total=None),
-            _snapshot(job_id=uuid.uuid4(), track_id=uuid.uuid4(), bytes_done=0, bytes_total=0),
+            _snapshot(job_id=uuid.uuid4(), bytes_done=0, bytes_total=0),
         ]
     )
     async with _client(_app(service)) as client:
@@ -486,7 +496,7 @@ async def test_filas_internas_llevan_display_snapshot_del_catalogo_sin_track() -
     )
     try:
         async with _client(_app(service)) as client:
-            response = await client.get("/api/v1/me/downloads")
+            response = await client.get("/api/v1/me/downloads?view=rows")
     finally:
         _METADATA.clear()
 
@@ -496,6 +506,81 @@ async def test_filas_internas_llevan_display_snapshot_del_catalogo_sin_track() -
     }
     assert second["display_snapshot"] is None
     assert "track" not in first and "track" not in second
+
+
+_LEGACY_KEYS = {
+    "job_id", "track_id", "variant_key", "state", "phase", "bytes_done",
+    "bytes_total", "percent", "speed_bps", "eta_s", "failure_reason",
+}
+
+
+def _multi_source_service() -> _FakeAcquisitionService:
+    """Un job vivo, un item externo diferido, un pick abierto y un job fallido
+    de pistas distintas: cuatro filas en `view=rows`, una sola en la vista por defecto.
+    """
+    now = datetime.now(UTC)
+    external = BulkItemSnapshot(
+        id=uuid.uuid4(), bulk_id=uuid.uuid4(), position=0, track_id=None, variant_key=None,
+        external_video_id="vid1", display_snapshot={"title": "X"}, job_id=None,
+        resolution_id=None, state=BulkItemState.DEFERRED,
+        deferred_reason=BulkDeferredReason.QUOTA, failure_class=None, attempts=0,
+        next_attempt_at=None, created_at=now, resolved_at=None,
+    )
+    return _FakeAcquisitionService(
+        list_own_downloads_result=[_snapshot(state=JobState.DOWNLOADING)],
+        batch_items=[external],
+        open_picks=[
+            OpenPick(track_id=uuid.uuid4(), variant_key="studio", resolution_id=uuid.uuid4())
+        ],
+        failed_jobs=[
+            FailedJob(
+                snapshot=_snapshot(
+                    job_id=uuid.uuid4(), track_id=uuid.uuid4(), state=JobState.FAILED
+                ),
+                failure_class="no_match",
+            )
+        ],
+    )
+
+
+async def test_vista_por_defecto_solo_jobs_vivos_con_las_once_claves() -> None:
+    async with _client(_app(_multi_source_service())) as client:
+        response = await client.get("/api/v1/me/downloads")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert set(items[0]) == _LEGACY_KEYS
+    assert all(isinstance(item["job_id"], str) and isinstance(item["track_id"], str) for item in items)
+
+
+async def test_view_rows_trae_las_cuatro_fuentes_con_claves_nuevas() -> None:
+    async with _client(_app(_multi_source_service())) as client:
+        response = await client.get("/api/v1/me/downloads?view=rows")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 4
+    assert all(_LEGACY_KEYS < set(item) for item in items)
+    assert any(item["job_id"] is None for item in items)
+    assert any(item["track_id"] is None for item in items)
+
+
+async def test_view_summary_cuenta_las_filas_deduplicadas() -> None:
+    async with _client(_app(_multi_source_service())) as client:
+        response = await client.get("/api/v1/me/downloads?view=summary")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "downloading": 1, "queued": 1, "matching": 0, "needs_pick": 1, "failed": 1,
+    }
+
+
+async def test_view_desconocida_da_422() -> None:
+    async with _client(_app(_multi_source_service())) as client:
+        response = await client.get("/api/v1/me/downloads?view=nope")
+
+    assert response.status_code == 422
 
 
 async def test_lista_vacia_responde_200() -> None:
