@@ -44,10 +44,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.store import (
-    TERMINAL_STATES_SQL,
     find_own_active_job_states,
     find_own_previous_failures,
 )
+from melora.acquisition.visible_tracks import ON_YOUR_SERVER_CONDITION_SQL
 from melora.catalog.availability import (
     PlayableAsset,
     TrackAvailability,
@@ -68,20 +68,6 @@ MAX_LOCAL_TRACK_LIMIT = 20
 # para decidir qué pista del catálogo se pinta como local. Espera el alias `t`
 # para `track` y el parámetro `:user_id`.
 NOT_MERGED_CONDITION_SQL = "t.merged_into_id IS NULL"
-
-ON_YOUR_SERVER_CONDITION_SQL = (
-    "("
-    "  EXISTS ("
-    "    SELECT 1 FROM track_asset tas JOIN audio_asset aas ON aas.id = tas.asset_id "
-    "    WHERE tas.track_id = t.id AND aas.state = 'available'"
-    "  ) OR EXISTS ("
-    "    SELECT 1 FROM acquisition_job j JOIN job_requester jr ON jr.job_id = j.id "
-    "    WHERE j.track_id = t.id AND jr.user_id = :user_id "
-    "      AND jr.state IN ('active', 'paused') "
-    f"      AND j.state NOT IN ({TERMINAL_STATES_SQL})"
-    "  )"
-    ")"
-)
 
 # Candidatos por las tres columnas con índice GIN (`0018`); `max` por pista
 # porque una misma pista puede casar por título y por artista a la vez. El

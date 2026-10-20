@@ -211,7 +211,10 @@ class _Services:
             settings=AcquisitionSettings(max_active_requests_per_user=self._quota),
         )
         bulk = BulkDownloadService(
-            engine=engine, acquisition=acquisition, catalog=CatalogStore(engine)
+            engine=engine,
+            acquisition=acquisition,
+            catalog=CatalogStore(engine),
+            search_result_daily_cap=100,
         )
         return bulk, acquisition
 

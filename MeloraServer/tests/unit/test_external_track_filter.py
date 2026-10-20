@@ -6,12 +6,12 @@ import uuid
 
 import pytest
 
-from melora.interfaces.http import external_track_filter
+from melora.acquisition import visible_tracks
 from melora.interfaces.http.external_track_filter import split_external_tracks
 from melora.providers.catalog import ArtistRef, CandidateTrack
 
 _USER = uuid.uuid4()
-_SQL = str(external_track_filter._CONFIRMED_VISIBLE_TRACKS_SQL)
+_SQL = str(visible_tracks._CONFIRMED_VISIBLE_TRACKS_SQL)
 
 
 class _Row:

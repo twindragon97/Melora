@@ -26,18 +26,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.interfaces.http.local_track_search import ON_YOUR_SERVER_CONDITION_SQL
+from melora.acquisition.visible_tracks import find_visible_catalog_tracks
 from melora.providers.catalog import ALLOWED_VIDEO_TYPES, CandidateTrack
-
-_CONFIRMED_VISIBLE_TRACKS_SQL = text(
-    "SELECT tr.video_id AS video_id, t.id AS track_id "
-    "FROM track_recording tr JOIN track t ON t.id = tr.track_id "
-    "WHERE tr.video_id = ANY(:video_ids) AND t.merged_into_id IS NULL "
-    f"AND {ON_YOUR_SERVER_CONDITION_SQL}"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,22 +56,6 @@ class ExternalTrackRow:
 class SplitTracks:
     catalog: tuple[CatalogTrackMatch, ...]
     external: tuple[ExternalTrackRow, ...]
-
-
-async def find_visible_catalog_tracks(
-    connection: AsyncConnection, *, user_id: UUID, video_ids: Sequence[str]
-) -> dict[str, UUID]:
-    """`video_id` -> `track_id` de las pistas del catálogo visibles para el usuario.
-
-    Es la regla 2 del filtro (identidad confirmada y visible), sin la regla del
-    `videoType`, que necesita datos del proveedor.
-    """
-    rows = (
-        await connection.execute(
-            _CONFIRMED_VISIBLE_TRACKS_SQL, {"video_ids": list(video_ids), "user_id": user_id}
-        )
-    ).all()
-    return {row.video_id: row.track_id for row in rows}
 
 
 async def split_external_tracks(

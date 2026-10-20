@@ -35,6 +35,7 @@ from melora.acquisition.models import (
     JobState,
     RequesterOrigin,
 )
+from melora.catalog.availability import TrackAvailability
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     EnsuredAvailability,
@@ -44,16 +45,25 @@ from melora.acquisition.service import (
 
 
 class _Tx:
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
     async def __aenter__(self) -> Any:
-        return "connection"
+        return self._connection
 
     async def __aexit__(self, *args: object) -> bool:
         return False
 
 
 class _Engine:
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
     def begin(self) -> _Tx:
-        return _Tx()
+        return _Tx(self._connection)
+
+
+DAILY_CAP = 5
 
 
 def _ensured(
@@ -91,8 +101,16 @@ class _World:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tracks: list[uuid.UUID]) -> None:
         self.user_id = uuid.uuid4()
         self.acquisition = SimpleNamespace(ensure_playable_on=AsyncMock())
+        # `execute` solo lo usa la previsualización (`SET TRANSACTION READ ONLY`);
+        # `scalar` es el `SELECT now()` del tope.
+        self.connection = SimpleNamespace(
+            execute=AsyncMock(), scalar=AsyncMock(return_value=datetime.now(UTC))
+        )
         self.service = BulkDownloadService(
-            engine=_Engine(), acquisition=self.acquisition, catalog=SimpleNamespace()
+            engine=_Engine(self.connection),
+            acquisition=self.acquisition,
+            catalog=SimpleNamespace(),
+            search_result_daily_cap=DAILY_CAP,
         )
         liked = [SimpleNamespace(track_id=t) for t in tracks]
         self.created_bulk = _bulk(self.user_id)
@@ -104,6 +122,9 @@ class _World:
             (module.like_store, "count_liked_tracks"): len(tracks),
             (module.like_store, "list_liked_tracks"): liked,
             (module.matching_store, "find_pending_for_track"): None,
+            (module, "find_visible_catalog_tracks"): {},
+            (module, "count_search_result_downloads"): 0,
+            (module, "load_track_availability"): {},
             (bulk_store, "find_active_bulk"): None,
             (bulk_store, "bulk_is_in_progress"): False,
             (bulk_store, "mark_bulk_finished"): True,
@@ -425,3 +446,219 @@ async def test_cancelar_un_lote_ajeno_o_inexistente_es_not_found(
         await world.service.cancel_bulk(user_id=world.user_id, bulk_id=uuid.uuid4())
 
     world.patched["cancel_bulk_items"].assert_not_awaited()
+
+
+# --- external_album (S3b) ----------------------------------------------------
+
+EXTERNAL_REF = "ytmusic:MPREb_abc"
+
+
+def _external(*video_ids: str) -> list[module.ExternalBulkTrack]:
+    return [
+        module.ExternalBulkTrack(video_id=v, display_snapshot={"title": f"titulo {v}"})
+        for v in video_ids
+    ]
+
+
+async def _create_external(
+    world: _World, tracks: list[module.ExternalBulkTrack], *, acknowledge: bool = False
+) -> module.CreateBulkResult:
+    return await world.service.create_bulk(
+        user_id=world.user_id,
+        session_id=None,
+        source_kind=BulkSourceKind.EXTERNAL_ALBUM,
+        source_ref=EXTERNAL_REF,
+        external_tracks=tracks,
+        acknowledge_deferral=acknowledge,
+    )
+
+
+def _assert_no_writes(world: _World) -> None:
+    for name in ("insert_bulk", "insert_items", "mark_bulk_finished"):
+        world.patched[name].assert_not_awaited()
+    world.acquisition.ensure_playable_on.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_externa_mapeada_se_admite_como_pista_y_la_no_mapeada_queda_diferida(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    mapped, pooled, job = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    world.patched["find_visible_catalog_tracks"].return_value = {"v1": mapped, "v3": pooled}
+    _ensure_by_track(
+        world,
+        {
+            mapped: _ensured(EnsureOutcome.ACCEPTED, mapped, job),
+            pooled: _ensured(EnsureOutcome.ALREADY_IN_POOL, pooled, None),
+        },
+    )
+
+    result = await _create_external(world, _external("v1", "v2", "v3"))
+
+    assert result.outcome is CreateBulkOutcome.CREATED
+    assert (result.counts.total, result.counts.available, result.counts.deferred) == (3, 1, 1)
+    first, second = world.inserted_items()
+    assert (first.position, first.track_id, first.state) == (0, mapped, BulkItemState.ACTIVE)
+    assert first.external_video_id is None
+    assert (second.position, second.track_id, second.variant_key) == (1, None, None)
+    assert (second.state, second.deferred_reason) == (
+        BulkItemState.DEFERRED,
+        BulkDeferredReason.MATERIALIZATION,
+    )
+    assert second.external_video_id == "v2"
+    assert second.display_snapshot == {"title": "titulo v2"}
+    assert world.acquisition.ensure_playable_on.await_count == 2
+    assert world.patched["insert_bulk"].await_args.kwargs["source_ref"] == EXTERNAL_REF
+    assert world.patched["insert_bulk"].await_args.kwargs["item_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_d219_lanza_sin_escribir_nada_si_las_sin_mapear_no_caben_hoy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    world.patched["count_search_result_downloads"].return_value = 1  # quedan 4 de 5
+    world.patched["find_active_bulk"].return_value = _bulk(world.user_id)  # terminado
+
+    with pytest.raises(module.BulkDeferralNotAcknowledgedError) as raised:
+        await _create_external(world, _external(*[f"v{n}" for n in range(7)]))
+
+    assert (raised.value.fits_today, raised.value.later) == (4, 3)
+    _assert_no_writes(world)
+
+
+@pytest.mark.asyncio
+async def test_d219_con_acknowledge_crea_el_lote_con_todas_diferidas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    world.patched["count_search_result_downloads"].return_value = 1
+
+    result = await _create_external(
+        world, _external(*[f"v{n}" for n in range(7)]), acknowledge=True
+    )
+
+    assert result.outcome is CreateBulkOutcome.CREATED
+    assert result.counts.deferred == 7
+    assert {i.deferred_reason for i in world.inserted_items()} == {
+        BulkDeferredReason.MATERIALIZATION
+    }
+    world.acquisition.ensure_playable_on.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_d219_no_cuenta_las_mapeadas_ni_se_dispara_si_caben(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    world.patched["count_search_result_downloads"].return_value = 1  # quedan 4
+    mapped = {f"v{n}": uuid.uuid4() for n in range(3)}  # 3 mapeadas + 4 sin mapear
+    world.patched["find_visible_catalog_tracks"].return_value = mapped
+    _ensure_by_track(
+        world, {t: _ensured(EnsureOutcome.ALREADY_IN_POOL, t, None) for t in mapped.values()}
+    )
+
+    result = await _create_external(world, _external(*[f"v{n}" for n in range(7)]))
+
+    assert result.outcome is CreateBulkOutcome.CREATED
+    assert result.counts.deferred == 4
+
+
+@pytest.mark.asyncio
+async def test_d219_no_aplica_si_te_unes_a_un_lote_en_curso(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    world.patched["count_search_result_downloads"].return_value = DAILY_CAP
+    world.patched["find_active_bulk"].return_value = _bulk(world.user_id)
+    world.patched["bulk_is_in_progress"].return_value = True
+
+    result = await _create_external(world, _external("v1", "v2"))
+
+    assert result.outcome is CreateBulkOutcome.JOINED
+
+
+@pytest.mark.asyncio
+async def test_externa_exige_la_foto_y_las_internas_la_rechazan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    with pytest.raises(ValueError):
+        await world.service.create_bulk(
+            user_id=world.user_id,
+            session_id=None,
+            source_kind=BulkSourceKind.EXTERNAL_ALBUM,
+            source_ref=EXTERNAL_REF,
+        )
+    with pytest.raises(ValueError):
+        await world.service.create_bulk(
+            user_id=world.user_id,
+            session_id=None,
+            source_kind=BulkSourceKind.LIKED,
+            source_ref="liked",
+            external_tracks=[],
+        )
+    with pytest.raises(BulkListNotFoundError):
+        await world.service.create_bulk(
+            user_id=world.user_id,
+            session_id=None,
+            source_kind=BulkSourceKind.EXTERNAL_ALBUM,
+            source_ref="MPREb_sin_prefijo",
+            external_tracks=[],
+        )
+
+
+# --- preview (S3b) -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_preview_externa_no_escribe_y_reparte_hoy_y_despues(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    ready, absent = uuid.uuid4(), uuid.uuid4()
+    world.patched["find_visible_catalog_tracks"].return_value = {"v1": ready, "v2": absent}
+    world.patched["load_track_availability"].return_value = {
+        ready: TrackAvailability.AVAILABLE,
+        absent: TrackAvailability.METADATA_ONLY,
+    }
+    world.patched["count_search_result_downloads"].return_value = 3  # quedan 2
+
+    preview = await world.service.preview_bulk(
+        user_id=world.user_id,
+        source_kind=BulkSourceKind.EXTERNAL_ALBUM,
+        source_ref=EXTERNAL_REF,
+        external_tracks=_external("v1", "v2", "v3", "v4", "v5"),
+    )
+
+    assert preview == module.BulkPreview(
+        would_join=False, total=5, missing=4, external_missing=3, fits_today=2, later=1
+    )
+    _assert_no_writes(world)
+    world.patched["lock_active_request_quota"].assert_not_awaited()
+    first_statement = world.connection.execute.await_args_list[0].args[0]
+    assert "READ ONLY" in str(first_statement)
+
+
+@pytest.mark.asyncio
+async def test_preview_de_lista_interna_no_da_hoy_ni_despues_y_detecta_unirse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = uuid.uuid4()
+    world = _World(monkeypatch, [track])
+    world.patched["load_track_availability"].return_value = {
+        track: TrackAvailability.UNAVAILABLE
+    }
+    world.patched["find_active_bulk"].return_value = _bulk(world.user_id)
+    world.patched["bulk_is_in_progress"].return_value = True
+
+    preview = await world.service.preview_bulk(
+        user_id=world.user_id, source_kind=BulkSourceKind.LIKED, source_ref="liked"
+    )
+
+    assert preview == module.BulkPreview(
+        would_join=True, total=1, missing=1, external_missing=0, fits_today=None, later=None
+    )
+    _assert_no_writes(world)
+    world.patched["count_search_result_downloads"].assert_not_awaited()

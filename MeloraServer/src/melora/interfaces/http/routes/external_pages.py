@@ -80,9 +80,9 @@ from melora.interfaces.http.external_search import (
 )
 from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
-    find_visible_catalog_tracks,
     split_external_tracks,
 )
+from melora.acquisition.visible_tracks import find_visible_catalog_tracks
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.problem_json import problem_response
