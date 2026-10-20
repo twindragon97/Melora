@@ -158,7 +158,9 @@ class _Loaded extends ConsumerStatefulWidget {
 
 class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ExternalAlbumLiveRows _liveRows;
-  late final ExternalAlbumBulk _bulk;
+
+  ExternalAlbumBulk get _bulkNotifier =>
+      ref.read(externalAlbumBulkProvider(header.browseId).notifier);
 
   ExternalAlbumHeader get header => widget.header;
   ExternalAlbumPage get page => widget.page;
@@ -169,8 +171,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _liveRows = ref.read(
       externalAlbumLiveRowsProvider(header.browseId).notifier,
     );
-    _bulk = ref.read(externalAlbumBulkProvider(header.browseId).notifier);
-    _bulk.track(page.activeBulk);
+    _bulkNotifier.track(page.activeBulk);
     _watchRows();
     WidgetsBinding.instance.addObserver(this);
   }
@@ -209,11 +210,11 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       ref.read(meloraShellProvider),
       pause: () {
         _liveRows.pause();
-        _bulk.pause();
+        _bulkNotifier.pause();
       },
       resume: () {
         _liveRows.resume();
-        _bulk.resume();
+        _bulkNotifier.resume();
       },
     );
   }

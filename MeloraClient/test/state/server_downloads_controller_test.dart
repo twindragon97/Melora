@@ -1,6 +1,8 @@
 // Controlador real de descargas (M14 C2): sondeo con visibilidad y ciclo de
 // vida, reinicio por sesion, insignia y acciones.
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,7 +47,10 @@ class _FakeDownloads
         DownloadRetryRepository {
   List<DownloadListRow> rows = <DownloadListRow>[];
   DownloadListResult? forced;
-  DownloadSummaryResponse summary = const DownloadSummaryResponse();
+
+  /// Si no es null, cada lectura de filas espera a que la prueba la complete.
+  List<Completer<DownloadListResult>>? held;
+  DownloadRowsSummary summary = const DownloadRowsSummary();
   final List<String> rowReads = <String>[];
   final List<String> summaryReads = <String>[];
   final List<String> cancelled = <String>[];
@@ -54,6 +59,13 @@ class _FakeDownloads
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     rowReads.add(baseUrl);
+    final List<Completer<DownloadListResult>>? gate = held;
+    if (gate != null) {
+      final Completer<DownloadListResult> pending =
+          Completer<DownloadListResult>();
+      gate.add(pending);
+      return pending.future;
+    }
     return forced ??
         DownloadListSuccess(
           DownloadListResponse(
@@ -183,7 +195,7 @@ void main() {
   test(
     'insignia sola: pide view=summary, nunca las filas; cifra = descargando + cola + matching',
     () async {
-      repo.summary = const DownloadSummaryResponse(
+      repo.summary = const DownloadRowsSummary(
         downloading: 2,
         queued: 3,
         matching: 4,
@@ -347,6 +359,38 @@ void main() {
   });
 
   test(
+    'refresh con una lectura en vuelo: la lectura vieja que termina despues '
+    'no pisa la nueva (R1d-L1)',
+    () async {
+      repo.held = <Completer<DownloadListResult>>[];
+      final ProviderContainer container = build();
+      showRows(container);
+      await pumpEventQueue();
+      expect(repo.held, hasLength(1), reason: 'sondeo A en vuelo');
+
+      final Future<void> refreshed = container
+          .read(serverDownloadsProvider.notifier)
+          .refresh();
+      await pumpEventQueue();
+      expect(repo.held, hasLength(2), reason: 'lectura B tras refresh');
+
+      DownloadListSuccess listing(List<DownloadListRow> rows) =>
+          DownloadListSuccess(
+            DownloadListResponse(items: const <DownloadInfoResponse>[], rows: rows),
+          );
+      // B (la nueva) ve la fila cancelada ausente; A (la vieja) aun la trae.
+      repo.held![1].complete(listing(<DownloadListRow>[]));
+      await refreshed;
+      repo.held![0].complete(
+        listing(<DownloadListRow>[_row('j1', DownloadRowState.downloading)]),
+      );
+      await pumpEventQueue();
+
+      expect(container.read(serverDownloadsProvider).rows, isEmpty);
+    },
+  );
+
+  test(
     'cambio de sesion: el segundo usuario no ve las filas del primero',
     () async {
       repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.downloading)];
@@ -355,7 +399,7 @@ void main() {
       final ProviderSubscription<ServerDownloadsState> rows = showRows(
         container,
       );
-      repo.summary = const DownloadSummaryResponse(downloading: 1);
+      repo.summary = const DownloadRowsSummary(downloading: 1);
       await pumpEventQueue();
       expect(badge.read(), 1);
       expect(rows.read().rows, hasLength(1));
@@ -364,7 +408,7 @@ void main() {
           container.read(sessionControllerProvider.notifier)
               as FakeSignedInSession;
       repo.rows = <DownloadListRow>[];
-      repo.summary = const DownloadSummaryResponse();
+      repo.summary = const DownloadRowsSummary();
       container.invalidate(serverDownloadsProvider);
       container.invalidate(serverDownloadsSummaryProvider);
       session.signInAs('user-b');

@@ -243,8 +243,8 @@ class DownloadListResponse {
 
 /// Cuerpo de `GET /me/downloads?view=summary`: contadores tras deduplicar,
 /// con las mismas reglas que `view=rows`. Una clave ausente cuenta 0.
-class DownloadSummaryResponse {
-  const DownloadSummaryResponse({
+class DownloadRowsSummary {
+  const DownloadRowsSummary({
     this.downloading = 0,
     this.queued = 0,
     this.matching = 0,
@@ -252,13 +252,13 @@ class DownloadSummaryResponse {
     this.failed = 0,
   });
 
-  factory DownloadSummaryResponse.fromJson(Map<String, dynamic> json) {
+  factory DownloadRowsSummary.fromJson(Map<String, dynamic> json) {
     int count(String key) {
       final int? value = _optionalInt(json[key]);
       return value == null || value < 0 ? 0 : value;
     }
 
-    return DownloadSummaryResponse(
+    return DownloadRowsSummary(
       downloading: count('downloading'),
       queued: count('queued'),
       matching: count('matching'),

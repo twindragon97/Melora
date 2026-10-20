@@ -228,7 +228,7 @@ class _NoRows implements DownloadRowsRepository {
   @override
   Future<DownloadSummaryResult> listDownloadSummary({
     required String baseUrl,
-  }) async => const DownloadSummarySuccess(DownloadSummaryResponse());
+  }) async => const DownloadSummarySuccess(DownloadRowsSummary());
 
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async =>

@@ -39,7 +39,17 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
 
   @override
   ActiveBulk? build() {
-    ref.onDispose(() => _tickGeneration++);
+    // Registrado primero, antes de cualquier `watch`: al cambiar de usuario
+    // Riverpod reconstruye esta misma instancia, así que los campos no se
+    // reinician solos y el lote del usuario anterior seguiría "conocido".
+    ref.onDispose(() {
+      _tickGeneration++;
+      _known = null;
+      _isPaused = false;
+      _rampUpIndex = 0;
+      _consecutiveErrors = 0;
+    });
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
     return null;
   }
 

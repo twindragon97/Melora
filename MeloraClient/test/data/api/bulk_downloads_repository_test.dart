@@ -424,6 +424,24 @@ void main() {
       expect(bulks.map((BulkSummary b) => b.id), <String>['a', 'b']);
     });
 
+    test(
+      'list salta un lote ilegible y devuelve los buenos (R1d-L4)',
+      () async {
+        final r = _repo(200, <String, dynamic>{
+          'items': <Object?>[
+            _bulkJson(id: 'a'),
+            'no soy un objeto',
+            <String, dynamic>{'state': 'in_progress'},
+            _bulkJson(id: 'b'),
+          ],
+        });
+        final result = await r.repository.list(baseUrl: _base);
+        final List<BulkSummary> bulks =
+            (result as BulkDownloadsSuccess<List<BulkSummary>>).value;
+        expect(bulks.map((BulkSummary b) => b.id), <String>['a', 'b']);
+      },
+    );
+
     test('list sin items es invalidResponse', () async {
       final r = _repo(200, <String, dynamic>{});
       final result = await r.repository.list(baseUrl: _base);

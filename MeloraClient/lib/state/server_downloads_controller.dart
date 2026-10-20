@@ -94,12 +94,12 @@ class ServerDownloadsState {
 
 class ServerDownloadsSummaryState {
   const ServerDownloadsSummaryState({
-    this.summary = const DownloadSummaryResponse(),
+    this.summary = const DownloadRowsSummary(),
     this.isLoaded = false,
     this.hasError = false,
   });
 
-  final DownloadSummaryResponse summary;
+  final DownloadRowsSummary summary;
   final bool isLoaded;
   final bool hasError;
 
@@ -132,6 +132,12 @@ abstract class _PollingController<S> extends Notifier<S> {
 
   bool _isPaused = false;
   bool _isReading = false;
+
+  /// Número de la última lectura lanzada y de la última aplicada: `refresh()`
+  /// lanza otra con la anterior aún en vuelo, y la más vieja no debe pisar el
+  /// resultado de la más nueva si termina después.
+  int _readSequence = 0;
+  int _appliedReadSequence = 0;
   int _consecutiveErrors = 0;
   _LifecycleObserver? _observer;
 
@@ -220,10 +226,14 @@ abstract class _PollingController<S> extends Notifier<S> {
       return;
     }
     _isReading = true;
+    final int readSequence = ++_readSequence;
     final S? next = await fetch(baseUrl);
-    if (!ref.mounted || generation != _generation) {
+    if (!ref.mounted ||
+        generation != _generation ||
+        readSequence < _appliedReadSequence) {
       return;
     }
+    _appliedReadSequence = readSequence;
     _isReading = false;
     if (next == null) {
       _consecutiveErrors++;

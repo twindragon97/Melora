@@ -154,7 +154,7 @@ sealed class DownloadSummaryResult {
 class DownloadSummarySuccess extends DownloadSummaryResult {
   const DownloadSummarySuccess(this.summary);
 
-  final DownloadSummaryResponse summary;
+  final DownloadRowsSummary summary;
 }
 
 class DownloadSummaryFailure extends DownloadSummaryResult {
@@ -193,7 +193,7 @@ class DioDownloadsRepository
       if (body == null) {
         return const DownloadSummaryFailure(DownloadsErrorCode.invalidResponse);
       }
-      return DownloadSummarySuccess(DownloadSummaryResponse.fromJson(body));
+      return DownloadSummarySuccess(DownloadRowsSummary.fromJson(body));
     } on DioException catch (exception) {
       return DownloadSummaryFailure(_translate(exception));
     } catch (_) {
@@ -264,7 +264,7 @@ class DioDownloadsRepository
   }) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
-        '${_trim(baseUrl)}/api/v1/me/downloads/$jobId/cancel',
+        '${_trim(baseUrl)}/api/v1/me/downloads/${Uri.encodeComponent(jobId)}/cancel',
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {

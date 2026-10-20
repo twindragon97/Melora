@@ -86,7 +86,7 @@ class _FakeDownloads
   @override
   Future<DownloadSummaryResult> listDownloadSummary({
     required String baseUrl,
-  }) async => const DownloadSummarySuccess(DownloadSummaryResponse());
+  }) async => const DownloadSummarySuccess(DownloadRowsSummary());
 
   @override
   Future<DownloadListResult> listDownloads({required String baseUrl}) =>

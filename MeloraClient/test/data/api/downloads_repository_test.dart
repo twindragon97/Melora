@@ -428,6 +428,21 @@ void main() {
       expect(request.method, 'POST');
     });
 
+    test('cancelDownload codifica un job_id con "/" en la ruta (R2b-L1)', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'result': 'cancelled'});
+
+      await built.repository.cancelDownload(
+        baseUrl: 'http://melora.test',
+        jobId: 'a/b',
+      );
+
+      expect(
+        built.adapter.lastRequest!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads/a%2Fb/cancel',
+      );
+    });
+
     test('listDownloads: GET /api/v1/me/downloads', () async {
       final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
           _repoCapturing(200, <String, dynamic>{'items': <dynamic>[]});
@@ -476,7 +491,7 @@ void main() {
         built.adapter.lastRequest!.uri.toString(),
         'http://melora.test/api/v1/me/downloads?view=summary',
       );
-      final DownloadSummaryResponse summary =
+      final DownloadRowsSummary summary =
           (result as DownloadSummarySuccess).summary;
       expect(summary.downloading, 2);
       expect(summary.queued, 3);
@@ -487,7 +502,7 @@ void main() {
     });
 
     test('resumen: claves ausentes o negativas cuentan 0', () {
-      final DownloadSummaryResponse summary = DownloadSummaryResponse.fromJson(
+      final DownloadRowsSummary summary = DownloadRowsSummary.fromJson(
         <String, dynamic>{'downloading': -1, 'queued': 'x'},
       );
       expect(summary.activeCount, 0);

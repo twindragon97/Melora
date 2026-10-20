@@ -17,63 +17,12 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'active_bulk.dart';
+import '../../domain/bulk.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_responses.dart' show DownloadSummaryResponse;
 
+export '../../domain/bulk.dart';
 export 'active_bulk.dart';
-
-/// Tipo de lista que se descarga entera (§4).
-enum BulkSourceKind {
-  playlist('playlist'),
-  album('album'),
-
-  /// Canciones que te gustan; el id es el literal `liked`.
-  liked('liked'),
-
-  /// Álbum del proveedor; el id es el `browseId` de YouTube Music.
-  externalAlbum('external_album'),
-
-  /// Un `kind` que este cliente no conoce. Solo se lee, nunca se envía.
-  unknown('');
-
-  const BulkSourceKind(this.wire);
-
-  final String wire;
-
-  static BulkSourceKind fromWire(Object? value) {
-    for (final BulkSourceKind kind in values) {
-      if (kind != unknown && kind.wire == value) {
-        return kind;
-      }
-    }
-    return unknown;
-  }
-}
-
-/// Origen de un lote: `{kind, id}`.
-class BulkSource {
-  const BulkSource({required this.kind, required this.id});
-
-  /// La fuente de "Canciones que te gustan": `id` es el literal `liked`.
-  const BulkSource.liked() : kind = BulkSourceKind.liked, id = 'liked';
-
-  factory BulkSource.fromJson(Map<String, dynamic> json) {
-    final Object? id = json['id'];
-    return BulkSource(
-      kind: BulkSourceKind.fromWire(json['kind']),
-      id: id is String ? id : '',
-    );
-  }
-
-  final BulkSourceKind kind;
-  final String id;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'kind': kind.wire,
-    'id': id,
-  };
-}
 
 /// `bulk = {id, source, state, created_at, item_count, download_summary,
 /// revision}` (§4).
@@ -340,10 +289,17 @@ class DioBulkDownloadsRepository implements BulkDownloadsRepository {
       if (rawItems is! List<dynamic>) {
         throw const FormatException('BulkDownloads: falta items');
       }
-      return <BulkSummary>[
-        for (final Object? raw in rawItems)
-          BulkSummary.fromJson(_map(raw, 'lote')),
-      ];
+      // Un lote ilegible se salta: que uno solo estropeado no deje sin lista
+      // (y sin poder cancelar) a los demás.
+      final List<BulkSummary> readable = <BulkSummary>[];
+      for (final Object? raw in rawItems) {
+        try {
+          readable.add(BulkSummary.fromJson(_map(raw, 'lote')));
+        } on FormatException {
+          continue;
+        }
+      }
+      return readable;
     });
   }
 

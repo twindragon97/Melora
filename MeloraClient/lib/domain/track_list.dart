@@ -2,9 +2,8 @@
 /// Dart puro: prohibido importar Flutter en `domain/`.
 library;
 
-import '../data/api/active_bulk.dart' show ActiveBulk;
-import '../data/api/bulk_downloads_repository.dart' show BulkSource;
 import 'artwork.dart';
+import 'bulk.dart' show ActiveBulk, BulkSource;
 import 'track.dart';
 import 'user.dart';
 import 'user_state.dart';
