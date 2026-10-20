@@ -54,6 +54,13 @@ _COUNT_SQL = text(
     "AND occurred_at > :window_start"
 )
 
+_OLDEST_COUNTED_SQL = text(
+    "SELECT min(occurred_at) FROM audit_event "
+    "WHERE actor_user_id = :user_id "
+    "AND action IN (:confirmed, :reused) "
+    "AND occurred_at > :window_start"
+)
+
 
 class SearchResultDailyCapReachedError(MeloraError):
     """El usuario ya hizo `limit` Downloads sobre resultados externos en 24 h.
@@ -83,6 +90,25 @@ async def count_search_result_downloads(
         },
     )
     return int(result.scalar_one())
+
+
+async def next_search_result_slot_at(
+    connection: AsyncConnection, user_id: UUID, now: datetime
+) -> datetime | None:
+    """Cuándo caduca la fila contada más antigua de la ventana (= cuándo queda un
+    hueco). `None` si no hay ninguna fila en la ventana.
+    """
+    result = await connection.execute(
+        _OLDEST_COUNTED_SQL,
+        {
+            "user_id": user_id,
+            "confirmed": _COUNTED_ACTIONS[0],
+            "reused": _COUNTED_ACTIONS[1],
+            "window_start": now - SEARCH_RESULT_CAP_WINDOW,
+        },
+    )
+    oldest = result.scalar_one()
+    return None if oldest is None else oldest + SEARCH_RESULT_CAP_WINDOW
 
 
 async def ensure_under_search_result_cap(

@@ -258,13 +258,15 @@ class ResolutionService:
             self._provider = None
 
     async def request(
-        self, *, track_id: uuid.UUID, user_id: uuid.UUID, session_id: uuid.UUID
+        self, *, track_id: uuid.UUID, user_id: uuid.UUID, session_id: uuid.UUID | None
     ) -> RequestedResolution:
         """Identifica la pista, guarda el expediente y dice en qué quedó.
 
         `session_id` se pide porque la afirmación automática también se audita
         (F1), y una entrada de auditoría sin sesión no permitiría saber desde
-        qué dispositivo se escribió en la pool compartida.
+        qué dispositivo se escribió en la pool compartida. Solo es `None` para
+        el drenador de lotes (M14), cuyo lote puede haberse creado sin sesión
+        (`audit_event.actor_session_id` admite NULL).
         """
         # Fase 1: ¿ya hay una pregunta abierta? Conexión corta, sin transacción.
         try:

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.models import (
@@ -578,6 +579,106 @@ async def list_due_deferred_items(
         {"now": now, "per_user_limit": per_user_limit},
     )
     return [_drain_candidate(row) for row in result]
+
+
+async def list_due_provider_items(
+    connection: AsyncConnection, *, now: datetime, per_user_limit: int
+) -> list[DrainCandidate]:
+    """Items `deferred` que necesitan al proveedor (S5b): `identity` con pista, y
+    `materialization`/`daily_cap` **sin** pista (externas sin mapear). Mismo
+    reparto y criterio de vencimiento que `list_due_deferred_items`, que se queda
+    con los que solo esperan admisión.
+    """
+    result = await connection.execute(
+        text(
+            f"""
+            SELECT * FROM (
+                SELECT {_ITEM_COLUMNS}, {_DRAIN_EXTRA_COLUMNS},
+                       row_number() OVER (
+                           PARTITION BY bulk.user_id
+                           ORDER BY bulk.created_at, item.position
+                       ) AS user_rank
+                FROM bulk_download_item AS item
+                JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
+                WHERE bulk.state = 'active'
+                  AND item.state = 'deferred'
+                  AND (
+                        (item.deferred_reason = 'identity' AND item.track_id IS NOT NULL)
+                     OR (item.deferred_reason IN ('materialization', 'daily_cap')
+                         AND item.track_id IS NULL)
+                  )
+                  AND (item.next_attempt_at IS NULL OR item.next_attempt_at <= :now)
+            ) AS ranked
+            WHERE user_rank <= :per_user_limit
+            """
+        ),
+        {"now": now, "per_user_limit": per_user_limit},
+    )
+    return [_drain_candidate(row) for row in result]
+
+
+async def postpone_item(
+    connection: AsyncConnection,
+    *,
+    item_id: uuid.UUID,
+    from_state: BulkItemState,
+    next_attempt_at: datetime,
+    deferred_reason: BulkDeferredReason | None = None,
+    count_attempt: bool = False,
+) -> bool:
+    """Deja el item `deferred` hasta `next_attempt_at` (comparar y cambiar sobre
+    `from_state`). `count_attempt` suma un intento (fallo transitorio del
+    proveedor); esperar al tope diario no es un intento. `deferred_reason` nulo
+    conserva el motivo actual.
+    """
+    result = await connection.execute(
+        text(
+            """
+            UPDATE bulk_download_item
+            SET next_attempt_at = :next_attempt_at,
+                attempts = attempts + CASE WHEN CAST(:count_attempt AS boolean) THEN 1 ELSE 0 END,
+                deferred_reason = COALESCE(CAST(:deferred_reason AS text), deferred_reason)
+            WHERE id = :item_id AND state = :from_state AND state = 'deferred'
+            RETURNING id
+            """
+        ),
+        {
+            "item_id": item_id,
+            "from_state": from_state.value,
+            "next_attempt_at": next_attempt_at,
+            "count_attempt": count_attempt,
+            "deferred_reason": None if deferred_reason is None else deferred_reason.value,
+        },
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def assign_track(
+    connection: AsyncConnection,
+    *,
+    item_id: uuid.UUID,
+    track_id: uuid.UUID,
+    variant_key: str,
+) -> bool:
+    """Da pista a una externa ya materializada. Falso si otro item del mismo lote
+    ya tiene esa pista (`ux_bulk_download_item_track`): el SAVEPOINT deja la
+    transacción del llamante utilizable.
+    """
+    try:
+        async with connection.begin_nested():
+            await connection.execute(
+                text(
+                    """
+                    UPDATE bulk_download_item
+                    SET track_id = :track_id, variant_key = :variant_key
+                    WHERE id = :item_id AND track_id IS NULL
+                    """
+                ),
+                {"item_id": item_id, "track_id": track_id, "variant_key": variant_key},
+            )
+    except IntegrityError:
+        return False
+    return True
 
 
 async def lock_item(connection: AsyncConnection, *, item_id: uuid.UUID) -> BulkItemSnapshot | None:

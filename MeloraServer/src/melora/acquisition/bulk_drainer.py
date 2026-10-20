@@ -1,10 +1,10 @@
 """El drenador de descargas masivas, un turno (m14 §3.4 y §13; S5a).
 
-Esta pieza es el núcleo **sin proveedor**: asentar lo que ya terminó, purgar
-lotes viejos y reintentar la admisión de lo que esperaba cupo. Los pasos
-`identity` y `materialization` (S5b) y el bucle de *lifespan* (S5c) se añaden
-encima; `run_turn` no tiene bucle ni espera, para que una prueba de integración
-lo accione igual que accionó el worker de MusicBrainz.
+Asentar lo que ya terminó, purgar lotes viejos, reintentar la admisión de lo
+que esperaba cupo (S5a) y los dos pasos que hablan con el proveedor, `identity`
+y `materialization` (S5b). El bucle de *lifespan* es S5c; `run_turn` no tiene
+bucle ni espera entre turnos, para que una prueba de integración lo accione
+igual que accionó el worker de MusicBrainz.
 
 Dos conexiones, a propósito (m14 §3.4):
 
@@ -20,17 +20,21 @@ y el resto del turno sigue; el siguiente turno lo recoge.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import TypeVar
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import bulk_store, store
 from melora.acquisition.bulk_service import admit_track
-from melora.acquisition.bulk_store import DrainCandidate
+from melora.acquisition.bulk_store import BulkItemSnapshot, DrainCandidate
 from melora.acquisition.models import (
     BulkDeferredReason,
     BulkFailureClass,
@@ -38,14 +42,38 @@ from melora.acquisition.models import (
     JobState,
 )
 from melora.acquisition.service import AcquisitionService
+from melora.acquisition.visible_tracks import find_visible_catalog_tracks
+from melora.audit.search_result_audit import (
+    SEARCH_RESULT_CAP_WINDOW,
+    SearchResultDailyCapReachedError,
+    count_search_result_downloads,
+    next_search_result_slot_at,
+)
+from melora.catalog.materialization import (
+    IncompleteVideoDetailsError,
+    MaterializationPlan,
+    MissingDurationError,
+    NotOfficialVideoError,
+    VideoNotAudioError,
+    plan_materialization,
+)
+from melora.catalog.search_result_materialization import (
+    materialize_planned_on,
+    prepare_materialization_plan,
+)
 from melora.data.advisory_lock import try_acquire_bulk_drainer_lock
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role, has_permission
 from melora.matching import store as matching_store
 from melora.matching.models import ResolutionState
+from melora.matching.service import ResolutionService
 from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.catalog import MusicCatalogProvider
+from melora.providers.errors import ProviderError, RateLimited
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 #: Cuántos items `active` con job terminal se asientan por turno. Asentar es
 #: barato y no gasta el presupuesto de admisiones (`batch`), pero tiene tope
@@ -53,6 +81,25 @@ logger = logging.getLogger(__name__)
 _SETTLE_LIMIT = 200
 
 _ACTIVE_ACCOUNT_STATUS = "active"
+
+#: Tras 5 fallos transitorios del proveedor el item pasa a `failed` (m14 §3.4).
+_MAX_PROVIDER_ATTEMPTS = 5
+
+#: Primer reintento a 60 s y luego se duplica (60, 120, 240, 480): diez veces el
+#: ritmo mínimo entre llamadas (6 s), para no volver a una caída del proveedor
+#: antes de que haya tenido tiempo de recuperarse, y con 5 intentos el item se
+#: rinde en unos quince minutos en vez de reintentar para siempre.
+_RETRY_BACKOFF_BASE_SECONDS = 60
+
+#: Rechazos de D-153: el vídeo no es descargable, y reintentar no lo cambia.
+_MATERIALIZATION_REJECTIONS = (
+    NotOfficialVideoError,
+    VideoNotAudioError,
+    MissingDurationError,
+    IncompleteVideoDetailsError,
+)
+
+_DATABASE_NOW_SQL = text("SELECT now()")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +127,10 @@ class DrainTurnResult:
     still_deferred: int = 0
     needs_pick: int = 0
     cancelled_permission_revoked: int = 0
+    #: Fallos transitorios del proveedor que quedaron programados para reintento.
+    retry_scheduled: int = 0
+    #: Verdadero si el proveedor limitó el ritmo: no se le llamó más este turno.
+    provider_halted: bool = False
     bulks_finished: int = 0
     bulks_purged: int = 0
     #: Items que no se pudieron tratar por un fallo de base de datos; se
@@ -96,18 +147,35 @@ class BulkDrainer:
         permission_store: PermissionStore,
         settings: BulkDrainSettings,
         clock: Callable[[], datetime],
+        resolution: ResolutionService,
+        catalog_provider: Callable[[], MusicCatalogProvider],
+        search_result_daily_cap: int,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """`catalog_provider` es una fábrica, como en `ResolutionService`: el
+        proveedor real no se construye hasta que se necesita. `sleep` y `clock`
+        se inyectan para que las pruebas midan el ritmo sin esperar.
+        """
         self._engine = engine
         self._acquisition = acquisition
         self._permission_store = permission_store
         self._settings = settings
         self._clock = clock
+        self._resolution = resolution
+        self._catalog_provider = catalog_provider
+        self._search_result_daily_cap = search_result_daily_cap
+        self._sleep = sleep
+        #: Ritmo global del drenador: sobrevive de un turno a otro.
+        self._last_provider_call_at: datetime | None = None
+        self._provider_halted = False
 
     async def run_turn(self) -> DrainTurnResult:
-        """Un turno completo: asentar, revisar `needs_pick`, reintentar la
-        admisión, cerrar lotes sin nada en curso y purgar los viejos.
+        """Un turno completo: asentar, revisar `needs_pick`, admitir e
+        identificar/materializar lo que toca, cerrar lotes sin nada en curso y
+        purgar los viejos.
         """
         result = DrainTurnResult()
+        self._provider_halted = False
         async with self._engine.connect() as lock_connection:
             async with lock_connection.begin():
                 if not await try_acquire_bulk_drainer_lock(lock_connection):
@@ -118,7 +186,13 @@ class BulkDrainer:
                 due = await bulk_store.list_due_deferred_items(
                     lock_connection, now=self._clock(), per_user_limit=self._settings.batch
                 )
-                await self._admit_round_robin(lock_connection, [*ready_picks, *due], result)
+                needing_provider = await bulk_store.list_due_provider_items(
+                    lock_connection, now=self._clock(), per_user_limit=self._settings.batch
+                )
+                await self._drain_round_robin(
+                    lock_connection, [*ready_picks, *due, *needing_provider], result
+                )
+                result.provider_halted = self._provider_halted
                 await self._finish_idle_bulks(lock_connection, result)
                 await self._purge_old_bulks(result)
         return result
@@ -173,13 +247,21 @@ class BulkDrainer:
                     result.failed += 1
         return ready
 
-    async def _admit_round_robin(
+    async def _drain_round_robin(
         self, lock_connection: AsyncConnection, candidates: list[DrainCandidate], result: DrainTurnResult
     ) -> None:
-        """Hasta `batch` admisiones por turno, **un item por usuario y vuelta**
+        """Hasta `batch` items por turno, **un item por usuario y vuelta**
         (reparto barato; la equidad de verdad es M15). Cada usuario va por lote
         más antiguo y `position`. Si la cuota de un usuario sigue llena, el
         resto de sus items no se intenta este turno: seguirían igual de llenos.
+
+        Un solo presupuesto para admisión, identidad y materialización: un item
+        cuesta una unidad sea cual sea su paso. Separarlos dejaría a un lote
+        de externas sin mapear (todo proveedor, 6 s por llamada) sin turno
+        mientras haya admisiones, o al revés; así cada usuario avanza por su
+        orden de posición y el turno queda acotado en tiempo por
+        `batch * (ritmo + plazo)`. Los items que necesitan al proveedor, una vez
+        que este limitó el ritmo, se saltan **sin gastar presupuesto**.
         """
         queues: dict[uuid.UUID, list[DrainCandidate]] = {}
         for candidate in sorted(candidates, key=_drain_order):
@@ -195,14 +277,16 @@ class BulkDrainer:
                 if user_id in quota_full or not queue:
                     continue
                 candidate = queue.pop(0)
-                budget -= 1
                 took_any = True
-                if await self._admit_one(lock_connection, candidate, result):
+                if self._provider_halted and _needs_provider(candidate.item):
+                    continue
+                budget -= 1
+                if await self._drain_one(lock_connection, candidate, result):
                     quota_full.add(user_id)
             if not took_any:
                 break
 
-    async def _admit_one(
+    async def _drain_one(
         self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
     ) -> bool:
         """Devuelve verdadero si la cuota del usuario sigue llena."""
@@ -218,8 +302,12 @@ class BulkDrainer:
                 if changed:
                     result.cancelled_permission_revoked += 1
                 return False
-            return await self._admit_in_own_transaction(candidate, result)
-        except DatabaseUnavailableError:
+            if not _needs_provider(item):
+                return await self._admit_in_own_transaction(candidate, result)
+            if item.track_id is None:
+                return await self._materialize(lock_connection, candidate, result)
+            return await self._identify(lock_connection, candidate, result)
+        except (DatabaseUnavailableError, SQLAlchemyError):
             logger.warning(
                 "El drenador no pudo tratar el item %s de un lote; se reintenta en el "
                 "siguiente turno (item_id=%s)",
@@ -258,15 +346,224 @@ class BulkDrainer:
                 or current.variant_key is None
             ):
                 return False
-            admitted = await admit_track(
-                self._acquisition,
+            return await self._admit_locked(connection, candidate, current, result)
+
+    async def _admit_locked(
+        self,
+        connection: AsyncConnection,
+        candidate: DrainCandidate,
+        current: BulkItemSnapshot,
+        result: DrainTurnResult,
+    ) -> bool:
+        """Admisión con la clave 5 y el item ya bloqueados en `connection`;
+        `current` tiene `track_id` y `variant_key`.
+        """
+        assert current.track_id is not None and current.variant_key is not None
+        admitted = await admit_track(
+            self._acquisition,
+            connection,
+            user_id=candidate.user_id,
+            position=current.position,
+            track_id=current.track_id,
+            variant_key=current.variant_key,
+        )
+        if admitted is None:
+            await bulk_store.transition_item(
                 connection,
-                user_id=candidate.user_id,
-                position=current.position,
-                track_id=current.track_id,
-                variant_key=current.variant_key,
+                item_id=current.id,
+                from_state=current.state,
+                to_state=BulkItemState.FULFILLED,
             )
-            if admitted is None:
+            result.fulfilled += 1
+            return False
+        unchanged = (
+            admitted.state is current.state
+            and admitted.deferred_reason is current.deferred_reason
+        )
+        if not unchanged:
+            await bulk_store.transition_item(
+                connection,
+                item_id=current.id,
+                from_state=current.state,
+                to_state=admitted.state,
+                deferred_reason=admitted.deferred_reason,
+                failure_class=admitted.failure_class,
+                job_id=admitted.job_id,
+                resolution_id=admitted.resolution_id,
+            )
+        _count_admission(result, admitted.state)
+        return admitted.deferred_reason is BulkDeferredReason.QUOTA
+
+    async def _identify(
+        self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
+    ) -> bool:
+        """Paso `identity` (m14 §3.4 punto 2). Devuelve verdadero si la cuota del
+        usuario sigue llena.
+        """
+        item = candidate.item
+        assert item.track_id is not None
+        track_id = item.track_id
+        # Otro usuario pudo confirmarla (la pool es compartida): sin llamada.
+        if await matching_store.confirmed_identity_of(lock_connection, track_id) is not None:
+            return await self._admit_in_own_transaction(candidate, result)
+        try:
+            requested = await self._call_provider(
+                lambda: self._resolution.request(
+                    track_id=track_id,
+                    user_id=candidate.user_id,
+                    session_id=candidate.created_session_id,
+                )
+            )
+        except RateLimited:
+            self._halt_provider()
+            return False
+        except (ProviderError, TimeoutError):
+            await self._schedule_retry(candidate, result)
+            return False
+
+        state = requested.state
+        if state in (ResolutionState.RESOLVED_AUTO, ResolutionState.RESOLVED_MANUAL):
+            return await self._admit_in_own_transaction(candidate, result)
+        if state is ResolutionState.NEEDS_CHOICE:
+            changed = await self._transition(
+                item.id,
+                item.state,
+                BulkItemState.NEEDS_PICK,
+                None,
+                resolution_id=requested.resolution_id,
+            )
+            if changed:
+                result.needs_pick += 1
+        elif state in (ResolutionState.NO_CANDIDATES, ResolutionState.INSUFFICIENT_METADATA):
+            if await self._transition(
+                item.id, item.state, BulkItemState.FAILED, BulkFailureClass.NO_MATCH
+            ):
+                result.failed += 1
+        else:
+            # TRANSIENT_FAILURE, y cualquier estado que `request` no debería
+            # devolver: se trata como transitorio, que acota por intentos.
+            if state is not ResolutionState.TRANSIENT_FAILURE:
+                logger.warning(
+                    "ResolutionService.request devolvió un estado inesperado (state=%s)",
+                    state.value,
+                )
+            await self._schedule_retry(candidate, result)
+        return False
+
+    async def _materialize(
+        self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
+    ) -> bool:
+        """Paso `materialization` (m14 §3.4 punto 3) de una externa sin pista.
+        Devuelve verdadero si la cuota del usuario sigue llena.
+        """
+        item = candidate.item
+        video_id = item.external_video_id
+        assert video_id is not None  # `ck_bulk_download_item_identity`
+        user_id = candidate.user_id
+
+        # Quizá otro usuario (o este) ya la dio de alta: sin proveedor ni tope.
+        mapped = await find_visible_catalog_tracks(
+            lock_connection, user_id=user_id, video_ids=[video_id]
+        )
+        if video_id in mapped:
+            return await self._finish_materialization(candidate, result, mapped[video_id], None)
+
+        # Lectura previa del tope para no gastar una llamada al proveedor que la
+        # transacción del item rechazaría; el tope de verdad se repite dentro.
+        database_now = await lock_connection.scalar(_DATABASE_NOW_SQL)
+        used = await count_search_result_downloads(lock_connection, user_id, database_now)
+        if used >= self._search_result_daily_cap:
+            wake_at = await self._cap_release_at(lock_connection, user_id, database_now)
+            await self._postpone_for_daily_cap(candidate, wake_at, result)
+            return False
+
+        provider = self._catalog_provider()
+        try:
+            details = await self._call_provider(lambda: provider.get_song_details(video_id))
+            # Validación pura (D-153) antes de la segunda llamada, que se
+            # esperaría 6 s de ritmo por un vídeo que se va a rechazar.
+            plan_materialization(details)
+            plan = await self._call_provider(
+                lambda: prepare_materialization_plan(self._engine, provider, details)
+            )
+        except RateLimited:
+            self._halt_provider()
+            return False
+        except _MATERIALIZATION_REJECTIONS:
+            if await self._transition(
+                item.id,
+                item.state,
+                BulkItemState.FAILED,
+                BulkFailureClass.MATERIALIZATION_REJECTED,
+            ):
+                result.failed += 1
+            return False
+        except (ProviderError, TimeoutError):
+            await self._schedule_retry(candidate, result)
+            return False
+        return await self._finish_materialization(candidate, result, None, plan)
+
+    async def _finish_materialization(
+        self,
+        candidate: DrainCandidate,
+        result: DrainTurnResult,
+        mapped_track_id: uuid.UUID | None,
+        plan: MaterializationPlan | None,
+    ) -> bool:
+        """La transacción del item (m14 §3.4 punto 3): clave 5, item, permiso,
+        alta (que cuenta el tope y **audita con el evento del clic**), pista del
+        item y admisión. La admisión va **después** de la auditoría para que el
+        tope ya cuente esta alta.
+        """
+        user_id = candidate.user_id
+        async with self._engine.begin() as connection:
+            await store.lock_active_request_quota(connection, user_id=user_id)
+            current = await bulk_store.lock_item(connection, item_id=candidate.item.id)
+            if (
+                current is None
+                or current.state is not candidate.item.state
+                or current.track_id is not None
+            ):
+                return False
+            # Hubo llamadas al proveedor entre la comprobación del drenador y
+            # aquí: el permiso se repite justo antes de gastar el tope.
+            if not await self._may_request_downloads(connection, user_id):
+                await bulk_store.transition_item(
+                    connection,
+                    item_id=current.id,
+                    from_state=current.state,
+                    to_state=BulkItemState.CANCELLED,
+                    failure_class=BulkFailureClass.PERMISSION_REVOKED,
+                )
+                result.cancelled_permission_revoked += 1
+                return False
+
+            if plan is None:
+                assert mapped_track_id is not None
+                track_id = mapped_track_id
+            else:
+                try:
+                    materialized = await materialize_planned_on(
+                        connection,
+                        plan,
+                        user_id=user_id,
+                        session_id=candidate.created_session_id,
+                        cap=self._search_result_daily_cap,
+                    )
+                except SearchResultDailyCapReachedError:
+                    database_now = await connection.scalar(_DATABASE_NOW_SQL)
+                    wake_at = await self._cap_release_at(connection, user_id, database_now)
+                    await self._postpone_for_daily_cap(candidate, wake_at, result, connection)
+                    return False
+                track_id = materialized.track_id
+
+            variant_key = await store.track_variant_key(connection, track_id)
+            if variant_key is None:
+                raise DatabaseUnavailableError("La pista recién dada de alta no se puede leer.")
+            if not await bulk_store.assign_track(
+                connection, item_id=current.id, track_id=track_id, variant_key=variant_key
+            ):
+                # Otro item del mismo lote ya tiene esa pista: este sobra.
                 await bulk_store.transition_item(
                     connection,
                     item_id=current.id,
@@ -275,23 +572,93 @@ class BulkDrainer:
                 )
                 result.fulfilled += 1
                 return False
-            unchanged = (
-                admitted.state is current.state
-                and admitted.deferred_reason is current.deferred_reason
+            current = replace(current, track_id=track_id, variant_key=variant_key)
+            return await self._admit_locked(connection, candidate, current, result)
+
+    async def _cap_release_at(
+        self, connection: AsyncConnection, user_id: uuid.UUID, database_now: datetime
+    ) -> datetime:
+        """Cuándo caduca la fila más antigua de la ventana del tope. Sin filas en
+        ella (tope 0 o a punto de caducar) se vuelve a mirar dentro de una
+        ventana entera.
+        """
+        slot = await next_search_result_slot_at(connection, user_id, database_now)
+        return slot if slot is not None else self._clock() + SEARCH_RESULT_CAP_WINDOW
+
+    async def _postpone_for_daily_cap(
+        self,
+        candidate: DrainCandidate,
+        wake_at: datetime,
+        result: DrainTurnResult,
+        connection: AsyncConnection | None = None,
+    ) -> None:
+        """`deferred(daily_cap)` hasta `wake_at`. No suma intento: esperar al
+        tope no es un fallo del proveedor.
+        """
+        item = candidate.item
+        if connection is None:
+            async with self._engine.begin() as own:
+                await self._postpone_for_daily_cap(candidate, wake_at, result, own)
+            return
+        await bulk_store.postpone_item(
+            connection,
+            item_id=item.id,
+            from_state=item.state,
+            next_attempt_at=wake_at,
+            deferred_reason=BulkDeferredReason.DAILY_CAP,
+        )
+        result.still_deferred += 1
+
+    async def _call_provider(self, call: Callable[[], Awaitable[_T]]) -> _T:
+        """Una llamada al proveedor con el ritmo global y el plazo duro. El ritmo
+        se mide desde que acabó la anterior (aunque fallara) hasta que empieza
+        esta, así que nunca hay dos llamadas más juntas que el mínimo.
+        """
+        if self._last_provider_call_at is not None:
+            elapsed = (self._clock() - self._last_provider_call_at).total_seconds()
+            wait = self._settings.provider_min_interval_seconds - elapsed
+            if wait > 0:
+                await self._sleep(wait)
+        try:
+            return await asyncio.wait_for(
+                call(), timeout=self._settings.provider_call_timeout_seconds
             )
-            if not unchanged:
-                await bulk_store.transition_item(
+        finally:
+            self._last_provider_call_at = self._clock()
+
+    def _halt_provider(self) -> None:
+        logger.warning("El proveedor limita el ritmo: el drenador no lo llama más este turno")
+        self._provider_halted = True
+
+    async def _schedule_retry(self, candidate: DrainCandidate, result: DrainTurnResult) -> None:
+        """Fallo transitorio: un intento más y vuelta a intentarlo con backoff
+        exponencial; al quinto, `failed(provider_exhausted)`. Solo el drenador
+        (clave 9) escribe `attempts`, así que el valor del candidato vale.
+        """
+        item = candidate.item
+        attempts = item.attempts + 1
+        async with self._engine.begin() as connection:
+            if attempts >= _MAX_PROVIDER_ATTEMPTS:
+                changed = await bulk_store.transition_item(
                     connection,
-                    item_id=current.id,
-                    from_state=current.state,
-                    to_state=admitted.state,
-                    deferred_reason=admitted.deferred_reason,
-                    failure_class=admitted.failure_class,
-                    job_id=admitted.job_id,
-                    resolution_id=admitted.resolution_id,
+                    item_id=item.id,
+                    from_state=item.state,
+                    to_state=BulkItemState.FAILED,
+                    failure_class=BulkFailureClass.PROVIDER_EXHAUSTED,
                 )
-            _count_admission(result, admitted.state)
-            return admitted.deferred_reason is BulkDeferredReason.QUOTA
+                if changed:
+                    result.failed += 1
+                return
+            delay = timedelta(seconds=_RETRY_BACKOFF_BASE_SECONDS * 2 ** (attempts - 1))
+            changed = await bulk_store.postpone_item(
+                connection,
+                item_id=item.id,
+                from_state=item.state,
+                next_attempt_at=self._clock() + delay,
+                count_attempt=True,
+            )
+            if changed:
+                result.retry_scheduled += 1
 
     async def _finish_idle_bulks(self, lock_connection: AsyncConnection, result: DrainTurnResult) -> None:
         for bulk_id in await bulk_store.list_idle_active_bulk_ids(lock_connection):
@@ -310,6 +677,8 @@ class BulkDrainer:
         from_state: BulkItemState,
         to_state: BulkItemState,
         failure_class: BulkFailureClass | None,
+        *,
+        resolution_id: uuid.UUID | None = None,
     ) -> bool:
         """Transición simple en su propia transacción, sin clave 5: no admite
         nada, y el comparar-y-cambiar deja ganar a una cancelación concurrente.
@@ -321,7 +690,17 @@ class BulkDrainer:
                 from_state=from_state,
                 to_state=to_state,
                 failure_class=failure_class,
+                resolution_id=resolution_id,
             )
+
+
+def _needs_provider(item: BulkItemSnapshot) -> bool:
+    """`deferred(identity)` con pista, o una externa aún sin pista: lo demás solo
+    espera admisión.
+    """
+    return item.state is BulkItemState.DEFERRED and (
+        item.track_id is None or item.deferred_reason is BulkDeferredReason.IDENTITY
+    )
 
 
 def _drain_order(candidate: DrainCandidate) -> tuple[datetime, int]:

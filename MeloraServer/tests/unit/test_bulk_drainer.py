@@ -7,7 +7,9 @@ prueba en integración (S5-IT).
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -32,7 +34,11 @@ from melora.acquisition.models import (
 )
 from melora.identity.permission_store import EffectivePermissions, UnknownUserError
 from melora.identity.permissions import Permission
+from melora.audit.search_result_audit import SearchResultDailyCapReachedError
+from melora.catalog.materialization import NotOfficialVideoError
 from melora.matching.models import ResolutionState
+from melora.matching.service import RequestedResolution
+from melora.providers.errors import RateLimited, UpstreamUnavailable
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 
@@ -51,6 +57,9 @@ class _Begin:
 class _Connection:
     def begin(self) -> _Begin:
         return _Begin(self)
+
+    async def scalar(self, statement: object, params: object = None) -> datetime:
+        return NOW  # el `SELECT now()` de la base
 
 
 class _Engine:
@@ -125,6 +134,23 @@ class _World:
         self.finished: list[uuid.UUID] = []
         self.lock_attempts = 0
         self.due_query: dict[str, Any] = {}
+        # S5b: proveedor, ritmo y tope diario.
+        self.now = NOW
+        self.sleeps: list[float] = []
+        self.events: list[str] = []
+        self.provider_due: list[DrainCandidate] = []
+        self.postponed: list[dict[str, Any]] = []
+        self.provider_call_times: list[datetime] = []
+        self.resolutions: dict[uuid.UUID, Any] = {}
+        self.song_details: dict[str, Any] = {}
+        self.rejections: dict[str, Exception] = {}
+        self.mapped_videos: dict[str, uuid.UUID] = {}
+        self.materialized_track = uuid.uuid4()
+        self.materialize_error: Exception | None = None
+        self.cap_used = 0
+        self.cap_slot: datetime | None = NOW + timedelta(hours=5)
+        self.assign_ok = True
+        self.assigned: list[dict[str, Any]] = []
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
         user_id = uuid.uuid4()
@@ -155,6 +181,51 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     ) -> list[DrainCandidate]:
         world.due_query = {"now": now, "per_user_limit": per_user_limit}
         return world.due
+
+    async def list_due_provider_items(
+        connection: Any, *, now: datetime, per_user_limit: int
+    ) -> list[DrainCandidate]:
+        return world.provider_due
+
+    async def postpone_item(connection: Any, **kwargs: Any) -> bool:
+        world.postponed.append(kwargs)
+        return True
+
+    async def assign_track(connection: Any, **kwargs: Any) -> bool:
+        world.events.append("assign")
+        world.assigned.append(kwargs)
+        return world.assign_ok
+
+    async def track_variant_key(connection: Any, track_id: uuid.UUID) -> str | None:
+        return "variant"
+
+    async def find_visible(
+        connection: Any, *, user_id: uuid.UUID, video_ids: list[str]
+    ) -> dict[str, uuid.UUID]:
+        return {v: world.mapped_videos[v] for v in video_ids if v in world.mapped_videos}
+
+    async def count_downloads(connection: Any, user_id: uuid.UUID, now: datetime) -> int:
+        return world.cap_used
+
+    async def next_slot(connection: Any, user_id: uuid.UUID, now: datetime) -> datetime | None:
+        return world.cap_slot
+
+    def plan(details: Any) -> object:
+        rejection = world.rejections.get(details.video_id)
+        if rejection is not None:
+            raise rejection
+        return details
+
+    async def prepare(engine: Any, provider: Any, details: Any) -> object:
+        world.provider_call_times.append(world.now)
+        world.events.append("prepare")
+        return details
+
+    async def materialize(connection: Any, plan: Any, **kwargs: Any) -> object:
+        world.events.append("materialize")
+        if world.materialize_error is not None:
+            raise world.materialize_error
+        return SimpleNamespace(track_id=world.materialized_track)
 
     async def list_idle_active_bulk_ids(connection: Any) -> list[uuid.UUID]:
         return world.idle_bulks
@@ -195,11 +266,18 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         variant_key: str,
     ) -> NewBulkItem | None:
         world.admitted_item_positions.append(track_id)
+        world.events.append("admit")
         return world.admission[track_id]
 
     world.items_by_id = items_by_id  # type: ignore[attr-defined]
     monkeypatch.setattr(module, "try_acquire_bulk_drainer_lock", try_lock)
     monkeypatch.setattr(module, "admit_track", admit_track)
+    monkeypatch.setattr(module, "find_visible_catalog_tracks", find_visible)
+    monkeypatch.setattr(module, "count_search_result_downloads", count_downloads)
+    monkeypatch.setattr(module, "next_search_result_slot_at", next_slot)
+    monkeypatch.setattr(module, "plan_materialization", plan)
+    monkeypatch.setattr(module, "prepare_materialization_plan", prepare)
+    monkeypatch.setattr(module, "materialize_planned_on", materialize)
     monkeypatch.setattr(
         module,
         "bulk_store",
@@ -207,6 +285,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             list_settleable_items=list_settleable_items,
             list_needs_pick_items=list_needs_pick_items,
             list_due_deferred_items=list_due_deferred_items,
+            list_due_provider_items=list_due_provider_items,
+            postpone_item=postpone_item,
+            assign_track=assign_track,
             list_idle_active_bulk_ids=list_idle_active_bulk_ids,
             mark_bulk_finished=mark_bulk_finished,
             purge_closed_bulks=purge_closed_bulks,
@@ -215,14 +296,55 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             lock_item=lock_item,
         ),
     )
-    monkeypatch.setattr(module, "store", SimpleNamespace(lock_active_request_quota=lock_quota))
+    monkeypatch.setattr(
+        module,
+        "store",
+        SimpleNamespace(lock_active_request_quota=lock_quota, track_variant_key=track_variant_key),
+    )
     monkeypatch.setattr(
         module, "matching_store", SimpleNamespace(confirmed_identity_of=confirmed_identity_of)
     )
     return world
 
 
-def _drainer(world: _World, *, batch: int = 10, purge_after_days: int = 30) -> BulkDrainer:
+class _Resolution:
+    def __init__(self, world: _World) -> None:
+        self._world = world
+
+    async def request(
+        self, *, track_id: uuid.UUID, user_id: uuid.UUID, session_id: uuid.UUID | None
+    ) -> RequestedResolution:
+        self._world.provider_call_times.append(self._world.now)
+        self._world.events.append("identify")
+        outcome = self._world.resolutions[track_id]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+class _Provider:
+    def __init__(self, world: _World) -> None:
+        self._world = world
+
+    async def get_song_details(self, video_id: str) -> Any:
+        self._world.provider_call_times.append(self._world.now)
+        self._world.events.append("details")
+        outcome = self._world.song_details[video_id]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if callable(outcome):
+            return await outcome()
+        return outcome
+
+
+def _drainer(
+    world: _World,
+    *,
+    batch: int = 10,
+    purge_after_days: int = 30,
+    cap: int = 100,
+    call_timeout: float = 15,
+) -> BulkDrainer:
     permission_store = AsyncMock()
 
     async def load(user_id: uuid.UUID, role: object) -> EffectivePermissions:
@@ -231,12 +353,26 @@ def _drainer(world: _World, *, batch: int = 10, purge_after_days: int = 30) -> B
         return EffectivePermissions(permissions=world.permissions[user_id], version=1)
 
     permission_store.load = load
+
+    async def sleep(seconds: float) -> None:
+        world.sleeps.append(seconds)
+        world.now += timedelta(seconds=seconds)
+
     return BulkDrainer(
         engine=_Engine(),  # type: ignore[arg-type]
         acquisition=AsyncMock(),
         permission_store=permission_store,
-        settings=BulkDrainSettings(batch=batch, purge_after_days=purge_after_days),
-        clock=lambda: NOW,
+        settings=BulkDrainSettings(
+            batch=batch,
+            purge_after_days=purge_after_days,
+            provider_min_interval_seconds=6,
+            provider_call_timeout_seconds=call_timeout,
+        ),
+        clock=lambda: world.now,
+        resolution=_Resolution(world),  # type: ignore[arg-type]
+        catalog_provider=lambda: _Provider(world),  # type: ignore[arg-type,return-value]
+        search_result_daily_cap=cap,
+        sleep=sleep,
     )
 
 
@@ -451,3 +587,303 @@ async def test_item_cancelled_meanwhile_is_not_admitted(world: _World) -> None:
     assert world.admitted_item_positions == []
     assert world.transitions == []
     assert result.admitted == 0
+
+
+# ---------------------------------------------------------------------------
+# S5b: pasos con proveedor (identidad y materialización)
+# ---------------------------------------------------------------------------
+
+
+def _identity_candidate(user_id: uuid.UUID, *, attempts: int = 0, position: int = 0) -> DrainCandidate:
+    item = replace(
+        _item(reason=BulkDeferredReason.IDENTITY, position=position), attempts=attempts
+    )
+    return DrainCandidate(item=item, user_id=user_id, bulk_created_at=NOW, created_session_id=None)
+
+
+def _external_candidate(user_id: uuid.UUID, video_id: str = "vid") -> DrainCandidate:
+    item = replace(
+        _item(reason=BulkDeferredReason.MATERIALIZATION),
+        track_id=None,
+        variant_key=None,
+        external_video_id=video_id,
+    )
+    return DrainCandidate(item=item, user_id=user_id, bulk_created_at=NOW, created_session_id=None)
+
+
+def _requested(state: ResolutionState) -> RequestedResolution:
+    return RequestedResolution(resolution_id=uuid.uuid4(), state=state, already_open=False)
+
+
+def _provider_item(world: _World, candidate: DrainCandidate) -> DrainCandidate:
+    world.provider_due.append(candidate)
+    world.items_by_id[candidate.item.id] = candidate.item  # type: ignore[attr-defined]
+    return candidate
+
+
+def _identify_setup(
+    world: _World, outcome: Any, *, attempts: int = 0
+) -> tuple[uuid.UUID, DrainCandidate]:
+    user = world.register_user()
+    candidate = _provider_item(world, _identity_candidate(user, attempts=attempts))
+    assert candidate.item.track_id is not None
+    world.resolutions[candidate.item.track_id] = outcome
+    world.admission[candidate.item.track_id] = _active_job(uuid.uuid4())
+    return user, candidate
+
+
+@pytest.mark.parametrize("state", [ResolutionState.RESOLVED_AUTO, ResolutionState.RESOLVED_MANUAL])
+async def test_identity_resolved_is_admitted(world: _World, state: ResolutionState) -> None:
+    _, candidate = _identify_setup(world, _requested(state))
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events == ["identify", "admit"]
+    (transition,) = world.transitions
+    assert transition["from_state"] is BulkItemState.DEFERRED
+    assert transition["to_state"] is BulkItemState.ACTIVE
+    assert transition["item_id"] == candidate.item.id
+    assert result.admitted == 1
+
+
+async def test_identity_already_confirmed_does_not_call_the_provider(world: _World) -> None:
+    _, candidate = _identify_setup(world, _requested(ResolutionState.RESOLVED_AUTO))
+    assert candidate.item.track_id is not None
+    world.identity_confirmed = {candidate.item.track_id}
+
+    await _drainer(world).run_turn()
+
+    assert world.events == ["admit"]
+
+
+async def test_identity_needs_choice_moves_to_needs_pick_with_the_resolution(
+    world: _World,
+) -> None:
+    requested = _requested(ResolutionState.NEEDS_CHOICE)
+    _identify_setup(world, requested)
+
+    result = await _drainer(world).run_turn()
+
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.NEEDS_PICK
+    assert transition["resolution_id"] == requested.resolution_id
+    assert world.admitted_item_positions == []
+    assert result.needs_pick == 1
+
+
+@pytest.mark.parametrize(
+    "state", [ResolutionState.NO_CANDIDATES, ResolutionState.INSUFFICIENT_METADATA]
+)
+async def test_identity_without_match_fails_with_no_match(
+    world: _World, state: ResolutionState
+) -> None:
+    _identify_setup(world, _requested(state))
+
+    result = await _drainer(world).run_turn()
+
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.NO_MATCH
+    assert result.failed == 1
+
+
+async def test_identity_transient_failure_backs_off_and_counts_an_attempt(
+    world: _World,
+) -> None:
+    _identify_setup(world, _requested(ResolutionState.TRANSIENT_FAILURE), attempts=1)
+
+    result = await _drainer(world).run_turn()
+
+    (postponed,) = world.postponed
+    assert postponed["count_attempt"] is True
+    # Segundo fallo: 60 s * 2.
+    assert postponed["next_attempt_at"] == NOW + timedelta(seconds=120)
+    assert world.transitions == []
+    assert result.retry_scheduled == 1
+
+
+async def test_provider_error_is_transient(world: _World) -> None:
+    _identify_setup(world, UpstreamUnavailable("caído"))
+
+    result = await _drainer(world).run_turn()
+
+    (postponed,) = world.postponed
+    assert postponed["count_attempt"] is True
+    assert postponed["next_attempt_at"] == NOW + timedelta(seconds=60)
+    assert result.retry_scheduled == 1
+
+
+async def test_call_timeout_is_transient(world: _World) -> None:
+    class _Hangs:
+        async def request(self, **kwargs: Any) -> RequestedResolution:
+            await asyncio.sleep(5)
+            raise AssertionError("el plazo duro debía cortar la llamada")
+
+    _identify_setup(world, None)
+    drainer = _drainer(world, call_timeout=0.01)
+    drainer._resolution = _Hangs()  # type: ignore[assignment]
+
+    result = await drainer.run_turn()
+
+    (postponed,) = world.postponed
+    assert postponed["count_attempt"] is True
+    assert result.retry_scheduled == 1
+
+
+async def test_fifth_transient_failure_exhausts_the_item(world: _World) -> None:
+    _identify_setup(world, UpstreamUnavailable("caído"), attempts=4)
+
+    result = await _drainer(world).run_turn()
+
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.PROVIDER_EXHAUSTED
+    assert world.postponed == []
+    assert result.failed == 1
+
+
+async def test_rate_limited_stops_the_provider_phase_but_not_admission(world: _World) -> None:
+    alice, bob, carol = (world.register_user() for _ in range(3))
+    first = _provider_item(world, _identity_candidate(alice))
+    second = _provider_item(world, _identity_candidate(bob))
+    assert first.item.track_id is not None and second.item.track_id is not None
+    world.resolutions[first.item.track_id] = RateLimited("429")
+    world.resolutions[second.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+    waiting = _candidate(carol)
+    world.due = [waiting]
+    _track_with_admission(world, waiting, _active_job(uuid.uuid4()))
+
+    # batch=2: lo saltado por el freno no gasta presupuesto.
+    result = await _drainer(world, batch=2).run_turn()
+
+    assert world.events.count("identify") == 1
+    assert world.admitted_item_positions == [waiting.item.track_id]
+    assert result.provider_halted is True
+    assert world.postponed == [] and result.retry_scheduled == 0
+
+
+async def test_provider_calls_are_spaced_at_least_the_minimum_interval(world: _World) -> None:
+    for _ in range(3):
+        user = world.register_user()
+        candidate = _provider_item(world, _identity_candidate(user))
+        assert candidate.item.track_id is not None
+        world.resolutions[candidate.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+        world.admission[candidate.item.track_id] = _active_job(uuid.uuid4())
+
+    await _drainer(world).run_turn()
+
+    times = world.provider_call_times
+    assert len(times) == 3
+    gaps = [(later - earlier).total_seconds() for earlier, later in zip(times, times[1:])]
+    assert all(gap >= 6 for gap in gaps)
+    assert world.sleeps == [6, 6]
+
+
+async def test_item_of_a_revoked_user_does_not_reach_the_provider(world: _World) -> None:
+    user = world.register_user(can_download=False)
+    candidate = _provider_item(world, _identity_candidate(user))
+    assert candidate.item.track_id is not None
+    world.resolutions[candidate.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events == []
+    assert result.cancelled_permission_revoked == 1
+
+
+def _materializable(world: _World, video_id: str = "vid") -> DrainCandidate:
+    user = world.register_user()
+    candidate = _provider_item(world, _external_candidate(user, video_id))
+    world.song_details[video_id] = SimpleNamespace(video_id=video_id)
+    world.admission[world.materialized_track] = _active_job(uuid.uuid4())
+    return candidate
+
+
+async def test_materialization_audits_and_assigns_before_admitting(world: _World) -> None:
+    candidate = _materializable(world)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events == ["details", "prepare", "materialize", "assign", "admit"]
+    (assigned,) = world.assigned
+    assert assigned["track_id"] == world.materialized_track
+    assert assigned["variant_key"] == "variant"
+    (transition,) = world.transitions
+    assert transition["item_id"] == candidate.item.id
+    assert transition["to_state"] is BulkItemState.ACTIVE
+    assert result.admitted == 1
+
+
+async def test_materialization_of_a_video_mapped_meanwhile_skips_provider_and_cap(
+    world: _World,
+) -> None:
+    _materializable(world)
+    mapped_track = uuid.uuid4()
+    world.mapped_videos["vid"] = mapped_track
+    world.admission[mapped_track] = _active_job(uuid.uuid4())
+    world.cap_used = 10_000  # el tope no importa: no se gasta
+
+    await _drainer(world).run_turn()
+
+    assert world.events == ["assign", "admit"]
+    assert world.assigned[0]["track_id"] == mapped_track
+    assert world.postponed == []
+
+
+async def test_materialization_rejected_by_d153_fails_the_item(world: _World) -> None:
+    _materializable(world)
+    world.rejections["vid"] = NotOfficialVideoError()
+
+    result = await _drainer(world).run_turn()
+
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.MATERIALIZATION_REJECTED
+    # Rechazado antes de la segunda llamada al proveedor.
+    assert world.events == ["details"]
+    assert result.failed == 1
+
+
+async def test_cap_full_defers_until_the_oldest_row_expires_without_calling(
+    world: _World,
+) -> None:
+    _materializable(world)
+    world.cap_used = 100
+    world.cap_slot = NOW + timedelta(hours=3, minutes=7)
+
+    result = await _drainer(world, cap=100).run_turn()
+
+    assert world.events == []
+    (postponed,) = world.postponed
+    assert postponed["deferred_reason"] is BulkDeferredReason.DAILY_CAP
+    assert postponed["next_attempt_at"] == NOW + timedelta(hours=3, minutes=7)
+    assert "count_attempt" not in postponed  # esperar al tope no es un intento
+    assert result.still_deferred == 1
+
+
+async def test_cap_reached_inside_the_transaction_defers_too(world: _World) -> None:
+    _materializable(world)
+    world.materialize_error = SearchResultDailyCapReachedError(limit=100)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events == ["details", "prepare", "materialize"]
+    (postponed,) = world.postponed
+    assert postponed["deferred_reason"] is BulkDeferredReason.DAILY_CAP
+    assert postponed["next_attempt_at"] == world.cap_slot
+    assert world.assigned == []
+    assert result.still_deferred == 1
+
+
+async def test_materialization_track_already_in_the_bulk_fulfils_the_item(
+    world: _World,
+) -> None:
+    _materializable(world)
+    world.assign_ok = False
+
+    result = await _drainer(world).run_turn()
+
+    assert "admit" not in world.events
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FULFILLED
+    assert result.fulfilled == 1
