@@ -97,7 +97,7 @@ async def record_search_result_confirmed(
     connection: AsyncConnection,
     *,
     user_id: UUID,
-    session_id: UUID,
+    session_id: UUID | None,
     track_id: UUID,
     video_id: str,
 ) -> None:
@@ -116,7 +116,7 @@ async def record_search_result_reused(
     connection: AsyncConnection,
     *,
     user_id: UUID,
-    session_id: UUID,
+    session_id: UUID | None,
     track_id: UUID,
     video_id: str,
 ) -> None:
@@ -136,7 +136,7 @@ async def _record(
     action: AuditAction,
     *,
     user_id: UUID,
-    session_id: UUID,
+    session_id: UUID | None,
     track_id: UUID,
     video_id: str,
 ) -> None:

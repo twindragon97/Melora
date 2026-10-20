@@ -3,9 +3,9 @@
 ADR-0020 §4.2 punto 2: una transacción, después de leer al proveedor y **sin
 ninguna E/S de red dentro**. Orden: tope diario, R0 (el `video_id` ya tiene
 grabación), artista, pista, `track_artist`, `track_recording` y auditoría de
-alta. Si otra petición ganó la inserción de `track_recording`, la transacción
-entera se deshace (sin huérfanos y sin `DELETE`) y el clic pasa a ser un R0 en
-una transacción corta nueva, que repite el tope.
+alta. Si otra petición ganó la inserción de `track_recording`, el alta se
+deshace con un SAVEPOINT (sin huérfanos y sin `DELETE`) y el clic pasa a ser un
+R0 en la misma transacción, que repite el tope.
 
 R0 no toca la identidad existente; RS escribe `matched_manual` sin
 `resolution_id` sobre una pista creada en el mismo acto (ADR-0020 §1).
@@ -75,10 +75,10 @@ class MaterializationResult:
 
 
 class _LostTheRace(Exception):
-    """Señal interna: otra petición ganó `track_recording`; hay que deshacer todo.
+    """Señal interna: otra petición ganó `track_recording`; hay que deshacer el alta.
 
-    Una excepción y no un `return` porque tiene que abortar `engine.begin()`:
-    salir con un valor haría `COMMIT` de la pista y el artista recién creados.
+    Una excepción y no un `return` porque tiene que abortar el SAVEPOINT:
+    salir con un valor lo liberaría y dejaría la pista y el artista recién creados.
     """
 
 
@@ -91,21 +91,75 @@ async def materialize_search_result(
     cap: int,
     provider: MusicCatalogProvider,
 ) -> MaterializationResult:
-    plan = plan_materialization(details)
     try:
-        plan = await _plan_with_artist_credit(engine, provider, plan)
-        try:
-            async with engine.begin() as connection:
-                return await _materialize(
-                    connection, plan, user_id=user_id, session_id=session_id, cap=cap
-                )
-        except _LostTheRace:
-            async with engine.begin() as connection:
-                return await _reuse_winner(
-                    connection, plan.video_id, user_id=user_id, session_id=session_id, cap=cap
-                )
+        plan = await prepare_materialization_plan(engine, provider, details)
+        async with engine.begin() as connection:
+            return await materialize_planned_on(
+                connection, plan, user_id=user_id, session_id=session_id, cap=cap
+            )
     except SQLAlchemyError as exc:
         raise DatabaseUnavailableError("No se pudo dar de alta la pista.") from exc
+
+
+async def prepare_materialization_plan(
+    engine: AsyncEngine, provider: MusicCatalogProvider, details: SongDetails
+) -> MaterializationPlan:
+    """El plan con el crédito del artista, **fuera de toda transacción de escritura**.
+
+    Puede llamar al proveedor; por eso va antes de abrir la transacción que
+    llama a `materialize_planned_on`.
+    """
+    return await _plan_with_artist_credit(engine, provider, plan_materialization(details))
+
+
+async def materialize_planned_on(
+    connection: AsyncConnection,
+    plan: MaterializationPlan,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID | None,
+    cap: int,
+) -> MaterializationResult:
+    """Da de alta (o reutiliza) la pista del plan sobre la conexión del llamante.
+
+    Precondiciones: el llamante ya está dentro de una transacción (la abre y la
+    cierra él) y, si necesita serializar al usuario, ya tiene su cerrojo
+    consultivo. Esta función no abre transacciones desde un motor, no hace
+    E/S de red y no hace `COMMIT`.
+
+    La carrera perdida sobre `track_recording` se deshace con un SAVEPOINT, no
+    con la transacción entera: la del llamante sigue siendo utilizable y el
+    trabajo previo (p. ej. el recuento del tope o altas anteriores) se conserva.
+
+    `SearchResultDailyCapReachedError` sale tal cual para que el llamante la
+    atienda; los `SQLAlchemyError` también, y los traduce quien posee la
+    transacción. `session_id` puede ser `None` (`audit_event.actor_session_id`
+    es nullable).
+    """
+    await _ensure_under_cap(connection, user_id, cap)
+
+    existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
+    if existing is not None:
+        return await _record_reuse(
+            connection, existing, plan.video_id, user_id=user_id, session_id=session_id
+        )
+
+    try:
+        async with connection.begin_nested():
+            track_id = await _create_track_and_recording(connection, plan)
+    except _LostTheRace:
+        return await _reuse_winner(
+            connection, plan.video_id, user_id=user_id, session_id=session_id, cap=cap
+        )
+
+    await record_search_result_confirmed(
+        connection,
+        user_id=user_id,
+        session_id=session_id,
+        track_id=track_id,
+        video_id=plan.video_id,
+    )
+    return MaterializationResult(track_id=track_id, kind="created")
 
 
 async def _plan_with_artist_credit(
@@ -130,22 +184,10 @@ async def _plan_with_artist_credit(
     return apply_artist_credit(plan, credit)
 
 
-async def _materialize(
-    connection: AsyncConnection,
-    plan: MaterializationPlan,
-    *,
-    user_id: uuid.UUID,
-    session_id: uuid.UUID,
-    cap: int,
-) -> MaterializationResult:
-    await _ensure_under_cap(connection, user_id, cap)
-
-    existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
-    if existing is not None:
-        return await _record_reuse(
-            connection, existing, plan.video_id, user_id=user_id, session_id=session_id
-        )
-
+async def _create_track_and_recording(
+    connection: AsyncConnection, plan: MaterializationPlan
+) -> uuid.UUID:
+    """Artista, pista, `track_artist` y grabación; `_LostTheRace` si la grabación ya existe."""
     artist_id = await resolve_artist_for_insert(
         connection,
         youtube_music_id=plan.youtube_music_artist_id,
@@ -193,15 +235,7 @@ async def _materialize(
     )
     if inserted is None:
         raise _LostTheRace
-
-    await record_search_result_confirmed(
-        connection,
-        user_id=user_id,
-        session_id=session_id,
-        track_id=track_id,
-        video_id=plan.video_id,
-    )
-    return MaterializationResult(track_id=track_id, kind="created")
+    return track_id
 
 
 async def _reuse_winner(
@@ -209,7 +243,7 @@ async def _reuse_winner(
     video_id: str,
     *,
     user_id: uuid.UUID,
-    session_id: uuid.UUID,
+    session_id: uuid.UUID | None,
     cap: int,
 ) -> MaterializationResult:
     """El clic que perdió la carrera, ya como R0: tope repetido y auditoría de reutilización."""
@@ -231,7 +265,7 @@ async def _record_reuse(
     video_id: str,
     *,
     user_id: uuid.UUID,
-    session_id: uuid.UUID,
+    session_id: uuid.UUID | None,
 ) -> MaterializationResult:
     track_id = await resolve_live_track_id(connection, recorded_track_id)
     await record_search_result_reused(

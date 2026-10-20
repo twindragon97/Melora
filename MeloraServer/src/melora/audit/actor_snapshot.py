@@ -19,7 +19,7 @@ _SELECT_ACTOR_SNAPSHOT_SQL = text("SELECT display_name, role FROM app_user WHERE
 
 
 async def load_audit_actor(
-    connection: AsyncConnection, *, user_id: UUID, session_id: UUID
+    connection: AsyncConnection, *, user_id: UUID, session_id: UUID | None
 ) -> AuditActor:
     snapshot = (
         await connection.execute(_SELECT_ACTOR_SNAPSHOT_SQL, {"user_id": user_id})
