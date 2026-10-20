@@ -1,5 +1,21 @@
 # M14 — Paquete de prueba del owner («Download all»)
 
+> **Versión 2 (2026-10-20, tarde).** Arregla lo que encontraste en la primera prueba: la
+> barra de progreso no se veía nunca y los estados saltaban (D-222, D-224). Las pruebas
+> nuevas son las **20-27** (§4.2). El canal en tiempo real (SSE) es el **milestone
+> siguiente**; esto es lo que se podía arreglar ya, con el sondeo.
+>
+> Lo que cambió, medido antes de tocar nada:
+> - las filas de lista mandaban el progreso **siempre vacío**: ahora llevan el de tu
+>   descarga, y el worker lo publica **cada 0,5 s o cada 1 %**;
+> - la app preguntaba cada 10 s y una canción tarda 5-8 s: ahora pregunta **cada 2 s**
+>   mientras algo se está bajando o va a empezar, y vuelve a 10 s si sólo hay cosas
+>   esperando al tope diario;
+> - las filas de un álbum de YouTube Music no recibían el estado del lote: ahora sí.
+>
+> Revisado y auditado entero también lo nuevo (Q1-Q3 y los arreglos QF1-QF4); servidor
+> reconstruido y apps recompiladas y abiertas.
+
 > Preparado el 2026-10-20. El árbol que pruebas está **revisado y auditado entero**,
 > incluidos todos los arreglos posteriores a cada revisión (detalle en
 > `docs/quality/m14-review.md`; restos menores en `docs/improvements.md` §27).
@@ -67,6 +83,19 @@ cierres la app, y la pantalla Downloads enseña lo que de verdad está pasando.
 | 18 | Inicia un lote y vete enseguida a otra pantalla | el aviso sale igual y, al volver, la lista está al día |
 | 19 | Cierra sesión y entra con otro usuario (si tienes uno de prueba) | no ves nada del lote ni de las descargas del otro |
 
+### 4.2 Versión 2: progreso y estados
+
+| # | Haz esto | Deberías ver |
+|---|---|---|
+| 20 | Pulsa **Download** en una sola canción de una lista | *Queued* un instante, luego **Downloading con la barra avanzando** (y el %), luego disponible |
+| 21 | Pulsa **Download all** en una lista con varias canciones sin descargar | las canciones van de una en una: la que baja muestra la **barra moviéndose**, las demás *Queued*, y cada una pasa a disponible al acabar |
+| 22 | Mira la pantalla **Downloads** durante 21 | la canción que baja tiene su barra y su %; los números de los grupos cambian según avanzan |
+| 23 | **Download all** en un **álbum de YouTube Music** | las filas muestran *Matching* mientras se identifican, después *Downloading* con barra y por último disponibles; ninguna pasa de «nada» a disponible |
+| 24 | En 23, pulsa **Cancel download** a mitad | las filas que esperaban dejan de mostrar su estado (vuelven a «no está en tu servidor» con su botón); las ya bajadas se quedan |
+| 25 | Baja el tope diario a 2 (§7) y haz **Download all** en un álbum de YouTube Music con 3 o más canciones nuevas | tras el diálogo, las que caben bajan con barra; la que espera al tope se queda en *Queued* sin que la app se ponga a preguntar sin parar |
+| 26 | Con una descarga en marcha, manda la app a segundo plano (móvil) o minimiza (escritorio) y vuelve | al volver, el estado está al día enseguida |
+| 27 | Abre la misma lista en el escritorio y en el móvil a la vez | ambos muestran la misma canción bajando con su barra |
+
 ## 5. Desviaciones que decides tú
 
 Son decisiones mías, tomadas mirando primero cómo lo hace Spotify; dime si alguna no
@@ -100,6 +129,10 @@ te convence.
 - **El servidor ejecuta una sola réplica de `api`**: el ritmo con YouTube Music y el freno
   ante un 429 viven en su memoria (documentado; compartirlo es una mejora).
 - Un lote creado y terminado se borra a los **30 días**.
+- **Hasta el canal en tiempo real**, la barra avanza a saltos de ~2 s (lo que tarda la
+  app en volver a preguntar), no de forma continua.
+- Una app **antigua** (la de antes de hoy) pintaría porcentajes absurdos («4200 %») en
+  las filas que bajan: usa las recién compiladas.
 - En un **álbum de YouTube Music**, las filas que aún esperan **no** cambian a «Matching»
   al pulsar Download all: la página no se vuelve a pedir al proveedor (para no gastar su
   cupo) y cada fila se actualiza cuando su canción entra en tu servidor. Las que esperan

@@ -1112,6 +1112,14 @@ bloquean y se dejan para el final:
    `dispose`). Revisión de CF5.
 7. **Falta una prueba** de la re-comprobación de usuario en `openDownloadRowPick`
    (cambiar de usuario con la hoja abierta ⇒ sin `refresh()`). Revisión de CF5.
+8. **Sincronización por sondeo (Q1-QF4b), restos menores** que el canal SSE hará
+   innecesarios: un parpadeo de un intervalo si una fila se materializa mientras está
+   en vuelo la consulta de fin de lote; restos del lote que se quedan si fallan los 5
+   reintentos (se curan en la siguiente consulta buena); el registro de cada fallo de
+   escritura de progreso no está limitado; `has_own_active_job` vale `True` por defecto
+   en `local_track_row`/`LocalTrackHit`/`TrackProjection` (todos los llamadores lo pasan
+   hoy; mejor sin defecto); el usuario que pausa sigue viendo el progreso del job
+   compartido. Revisiones y auditorías de Q1-QF4b, 2026-10-20.
 
 ## Dudosos, que el owner decida si son mejoras
 

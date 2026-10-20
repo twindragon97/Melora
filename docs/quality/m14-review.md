@@ -125,3 +125,14 @@ regla del proyecto deja las mejoras para el final.
 hallazgos. Dos bajos a `docs/improvements.md` §27 (6-7). `dc8ef5b..79bf1ff --
 MeloraServer/tests`: revisión **PASS**, nada debilitado. Con esto todo el código que se
 entrega está revisado y auditado.
+
+# Sincronización por sondeo, D-222 (Q1-Q3, QF1-QF4b; 2026-10-20)
+
+Tras la primera prueba del owner (progreso nunca visible, estados que saltan). Piezas:
+Q1 progreso real en filas y cadencia 0,5 s / 1 %; Q2 estado del lote en filas de YouTube
+Music; Q3 barra y sondeo de 2 s; QF1 escritor de progreso; QF2 sondeo acotado y overlay;
+QF3 campo `acquisition_job`; QF4/QF4b cola con job a 2 s y fin de lote. Cada pieza con
+revisión y auditoría: todas **PASS** al final; los medios encontrados por el camino (el
+«vivo» demasiado amplio, el backoff saltado, estados congelados, la cola con job a 10 s,
+restos de un lote cancelado) se arreglaron y re-revisaron. Bajos en `docs/improvements.md`
+§27.8.
