@@ -290,10 +290,23 @@ async def list_bulks(connection: AsyncConnection, *, user_id: uuid.UUID) -> list
     return [_bulk_snapshot(row) for row in result]
 
 
+#: Definición única de «item vivo» de un lote (la comparten `bulk_is_in_progress`
+#: y `list_idle_active_bulk_ids`; `bulk_state.derive_bulk_state` dice lo mismo
+#: en Python): `deferred`, `needs_pick`, o `active` con un job no terminal. Un
+#: `needs_pick` mantiene el lote vivo hasta que se resuelve o caduca. Un `active`
+#: cuyo job se purgó (`job_id` NULL) no espera nada. Requiere `LEFT JOIN
+#: acquisition_job AS job` y el alias `item`.
+_LIVE_BULK_ITEM_SQL = f"""(
+                    item.state IN ('deferred', 'needs_pick')
+                    OR (item.state = 'active'
+                        AND job.id IS NOT NULL
+                        AND job.state NOT IN ({TERMINAL_STATES_SQL}))
+                  )"""
+
+
 async def bulk_is_in_progress(connection: AsyncConnection, *, bulk_id: uuid.UUID) -> bool:
-    """Verdadero si queda algo por hacer: algún item `deferred`, o `active` con
-    un job no terminal. Un item `active` cuyo job se purgó (`job_id` NULL) no
-    cuenta: no hay nada que espere.
+    """Verdadero si el lote sigue vivo (`_LIVE_BULK_ITEM_SQL`): hay algo por
+    hacer o algo que elegir.
     """
     result = await connection.execute(
         text(
@@ -303,12 +316,7 @@ async def bulk_is_in_progress(connection: AsyncConnection, *, bulk_id: uuid.UUID
                 FROM bulk_download_item AS item
                 LEFT JOIN acquisition_job AS job ON job.id = item.job_id
                 WHERE item.bulk_id = :bulk_id
-                  AND (
-                    item.state = 'deferred'
-                    OR (item.state = 'active'
-                        AND job.id IS NOT NULL
-                        AND job.state NOT IN ({TERMINAL_STATES_SQL}))
-                  )
+                  AND {_LIVE_BULK_ITEM_SQL}
             )
             """
         ),
@@ -401,7 +409,7 @@ async def user_has_other_live_item_on_job(
 ) -> bool:
     """Verdadero si el usuario tiene otro item vivo (`active` o `needs_pick`) en
     ese job. Sirve para no retirar su petición del job mientras otro lote suyo
-    lo sigue esperando. Se llama **antes** de cancelar los items del lote.
+    lo sigue esperando. Se llama **después** de cancelar los items del lote, así que no cuenta los que se acaban de cancelar.
     """
     result = await connection.execute(
         text(
@@ -422,9 +430,12 @@ async def user_has_other_live_item_on_job(
 
 
 async def mark_bulk_finished(connection: AsyncConnection, *, bulk_id: uuid.UUID) -> bool:
-    """Pasa un lote `active` a `finished`. Falso si ya no estaba activo (por
-    ejemplo, cancelado entre medias). Lo llama el drenador sin usuario de
-    petición.
+    """Pasa un lote `active` a `finished` y, en la misma transacción, asienta sus
+    items `active` que ya no esperan nada: con job terminal pasan a `fulfilled`
+    (job `available`) o `failed(previous_failure)`, y con `job_id` NULL (job
+    purgado) a `failed(previous_failure)`. Sin esto, un lote cerrado dejaría
+    items `active` para siempre. Falso si ya no estaba activo (por ejemplo,
+    cancelado entre medias). Lo llaman el drenador y `create_bulk`.
     """
     result = await connection.execute(
         text(
@@ -437,7 +448,27 @@ async def mark_bulk_finished(connection: AsyncConnection, *, bulk_id: uuid.UUID)
         ),
         {"bulk_id": bulk_id},
     )
-    return result.scalar_one_or_none() is not None
+    if result.scalar_one_or_none() is None:
+        return False
+    await connection.execute(
+        text(
+            f"""
+            UPDATE bulk_download_item AS item
+            SET state = CASE WHEN job.state = 'available' THEN 'fulfilled' ELSE 'failed' END,
+                failure_class = CASE WHEN job.state = 'available'
+                                     THEN NULL ELSE 'previous_failure' END,
+                resolved_at = now()
+            FROM bulk_download_item AS same_item
+            LEFT JOIN acquisition_job AS job ON job.id = same_item.job_id
+            WHERE same_item.id = item.id
+              AND item.bulk_id = :bulk_id
+              AND item.state = 'active'
+              AND (job.id IS NULL OR job.state IN ({TERMINAL_STATES_SQL}))
+            """
+        ),
+        {"bulk_id": bulk_id},
+    )
+    return True
 
 
 async def list_bulk_items(
@@ -481,7 +512,8 @@ class SettleCandidate:
     """Un item `active` cuyo job ya es terminal."""
 
     item_id: uuid.UUID
-    job_state: str
+    #: `None` si el job se purgó (`job_id` NULL): ya no espera nada.
+    job_state: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -509,17 +541,19 @@ def _drain_candidate(row: object) -> DrainCandidate:
 async def list_settleable_items(
     connection: AsyncConnection, *, limit: int
 ) -> list[SettleCandidate]:
-    """Items `active` de un lote activo cuyo job ya es terminal."""
+    """Items `active` de un lote no cancelado cuyo job ya es terminal o se purgó.
+    Se mira también en lotes `finished` para no dejar atrás lo que quedó varado.
+    """
     result = await connection.execute(
         text(
             f"""
             SELECT item.id AS item_id, job.state AS job_state
             FROM bulk_download_item AS item
             JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
-            JOIN acquisition_job AS job ON job.id = item.job_id
-            WHERE bulk.state = 'active'
+            LEFT JOIN acquisition_job AS job ON job.id = item.job_id
+            WHERE bulk.state <> 'cancelled'
               AND item.state = 'active'
-              AND job.state IN ({TERMINAL_STATES_SQL})
+              AND (job.id IS NULL OR job.state IN ({TERMINAL_STATES_SQL}))
             ORDER BY bulk.created_at, item.position
             LIMIT :limit
             """
@@ -529,22 +563,36 @@ async def list_settleable_items(
     return [SettleCandidate(item_id=row.item_id, job_state=row.job_state) for row in result]
 
 
-async def list_needs_pick_items(connection: AsyncConnection) -> list[NeedsPickCandidate]:
-    """Todos los items `needs_pick` de lotes no cancelados, también los de lotes
-    ya `finished`: un `needs_pick` no mantiene el lote en curso (m14 §8) y aun
-    así el drenador tiene que verlo resuelto.
+async def list_needs_pick_items(
+    connection: AsyncConnection, *, per_user_limit: int, limit: int
+) -> list[NeedsPickCandidate]:
+    """Items `needs_pick` de lotes no cancelados (también los de lotes ya
+    `finished`, por si quedó alguno varado), como mucho `per_user_limit` por
+    usuario y `limit` en total, por lote más antiguo y `position`. Un
+    `needs_pick` mantiene el lote vivo, así que el drenador tiene que verlo
+    resuelto o caducado.
     """
     result = await connection.execute(
         text(
             f"""
-            SELECT {_ITEM_COLUMNS}, {_DRAIN_EXTRA_COLUMNS}, resolution.state AS resolution_state
-            FROM bulk_download_item AS item
-            JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
-            LEFT JOIN match_resolution AS resolution ON resolution.id = item.resolution_id
-            WHERE item.state = 'needs_pick' AND bulk.state <> 'cancelled'
-            ORDER BY bulk.created_at, item.position
+            SELECT * FROM (
+                SELECT {_ITEM_COLUMNS}, {_DRAIN_EXTRA_COLUMNS},
+                       resolution.state AS resolution_state,
+                       row_number() OVER (
+                           PARTITION BY bulk.user_id
+                           ORDER BY bulk.created_at, item.position
+                       ) AS user_rank
+                FROM bulk_download_item AS item
+                JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
+                LEFT JOIN match_resolution AS resolution ON resolution.id = item.resolution_id
+                WHERE item.state = 'needs_pick' AND bulk.state <> 'cancelled'
+            ) AS ranked
+            WHERE user_rank <= :per_user_limit
+            ORDER BY bulk_created_at, position
+            LIMIT :limit
             """
-        )
+        ),
+        {"per_user_limit": per_user_limit, "limit": limit},
     )
     return [NeedsPickCandidate(_drain_candidate(row), row.resolution_state) for row in result]
 
@@ -754,8 +802,8 @@ async def transition_item(
 
 
 async def list_idle_active_bulk_ids(connection: AsyncConnection) -> list[uuid.UUID]:
-    """Lotes activos sin nada en curso: el mismo criterio que
-    `bulk_is_in_progress`, para todos a la vez.
+    """Lotes activos que ya no están vivos: el mismo criterio que
+    `bulk_is_in_progress` (`_LIVE_BULK_ITEM_SQL`), para todos a la vez.
     """
     result = await connection.execute(
         text(
@@ -768,12 +816,7 @@ async def list_idle_active_bulk_ids(connection: AsyncConnection) -> list[uuid.UU
                 FROM bulk_download_item AS item
                 LEFT JOIN acquisition_job AS job ON job.id = item.job_id
                 WHERE item.bulk_id = bulk.id
-                  AND (
-                    item.state = 'deferred'
-                    OR (item.state = 'active'
-                        AND job.id IS NOT NULL
-                        AND job.state NOT IN ({TERMINAL_STATES_SQL}))
-                  )
+                  AND {_LIVE_BULK_ITEM_SQL}
               )
             ORDER BY bulk.created_at
             """

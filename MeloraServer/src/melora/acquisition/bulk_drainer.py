@@ -80,6 +80,10 @@ _T = TypeVar("_T")
 #: para que un lote enorme recién terminado no alargue un turno sin límite.
 _SETTLE_LIMIT = 200
 
+#: Tope de `needs_pick` que se revisan por turno: por usuario y en total.
+_NEEDS_PICK_PER_USER_LIMIT = 100
+_NEEDS_PICK_REVIEW_LIMIT = 500
+
 _ACTIVE_ACCOUNT_STATUS = "active"
 
 #: Tras 5 fallos transitorios del proveedor el item pasa a `failed` (m14 §3.4).
@@ -250,7 +254,11 @@ class BulkDrainer:
         (la pool es compartida) mientras el expediente de este seguía abierto.
         """
         ready: list[DrainCandidate] = []
-        for entry in await bulk_store.list_needs_pick_items(lock_connection):
+        for entry in await bulk_store.list_needs_pick_items(
+            lock_connection,
+            per_user_limit=_NEEDS_PICK_PER_USER_LIMIT,
+            limit=_NEEDS_PICK_REVIEW_LIMIT,
+        ):
             item = entry.candidate.item
             if item.track_id is None:
                 continue

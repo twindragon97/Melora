@@ -232,7 +232,9 @@ async def test_cancel_bulk_items_filtra_por_usuario_y_devuelve_los_jobs() -> Non
 
 
 async def test_mark_bulk_cancelled_y_finished_informan_si_cambiaron_algo() -> None:
-    connection = _Connection(_Result(scalar=_BULK), _Result(scalar=None), _Result(scalar=_BULK))
+    connection = _Connection(
+        _Result(scalar=_BULK), _Result(scalar=None), _Result(scalar=_BULK), _Result()
+    )
 
     assert await bulk_store.mark_bulk_cancelled(connection, user_id=_USER, bulk_id=_BULK)  # type: ignore[arg-type]
     assert not await bulk_store.mark_bulk_cancelled(connection, user_id=_USER, bulk_id=_BULK)  # type: ignore[arg-type]
@@ -265,6 +267,58 @@ async def test_bulk_is_in_progress_usa_los_estados_terminales_del_job() -> None:
 
     assert await bulk_store.bulk_is_in_progress(connection, bulk_id=_BULK)  # type: ignore[arg-type]
     sql = connection.executed[0][0]
-    assert "item.state = 'deferred'" in sql
+    assert "'deferred'" in sql
     for state in TERMINAL_STATES:
         assert f"'{state.value}'" in sql
+
+
+async def test_bulk_is_in_progress_cuenta_needs_pick_como_vivo() -> None:
+    connection = _Connection(_Result(scalar=True))
+
+    await bulk_store.bulk_is_in_progress(connection, bulk_id=_BULK)  # type: ignore[arg-type]
+    assert "item.state IN ('deferred', 'needs_pick')" in connection.executed[0][0]
+
+
+async def test_list_idle_active_bulk_ids_usa_la_misma_definicion_de_vivo() -> None:
+    connection = _Connection(_Result(rows=[SimpleNamespace(id=_BULK)]))
+
+    assert await bulk_store.list_idle_active_bulk_ids(connection) == [_BULK]  # type: ignore[arg-type]
+    assert bulk_store._LIVE_BULK_ITEM_SQL in connection.executed[0][0]
+    assert "needs_pick" in connection.executed[0][0]
+
+
+async def test_mark_bulk_finished_asienta_items_activos_en_la_misma_conexion() -> None:
+    connection = _Connection(_Result(scalar=_BULK), _Result())
+
+    assert await bulk_store.mark_bulk_finished(connection, bulk_id=_BULK)  # type: ignore[arg-type]
+    settle_sql, params = connection.executed[1]
+    assert "'previous_failure'" in settle_sql
+    assert "'fulfilled'" in settle_sql
+    assert "job.id IS NULL" in settle_sql
+    assert params == {"bulk_id": _BULK}
+
+
+async def test_mark_bulk_finished_sin_cambio_no_asienta_nada() -> None:
+    connection = _Connection(_Result(scalar=None))
+
+    assert not await bulk_store.mark_bulk_finished(connection, bulk_id=_BULK)  # type: ignore[arg-type]
+    assert len(connection.executed) == 1
+
+
+async def test_list_settleable_items_mira_lotes_no_cancelados_y_jobs_purgados() -> None:
+    connection = _Connection(_Result(rows=[SimpleNamespace(item_id=1, job_state=None)]))
+
+    result = await bulk_store.list_settleable_items(connection, limit=5)  # type: ignore[arg-type]
+    assert result[0].job_state is None
+    sql = connection.executed[0][0]
+    assert "bulk.state <> 'cancelled'" in sql
+    assert "job.id IS NULL" in sql
+
+
+async def test_list_needs_pick_items_tiene_tope_total_y_por_usuario() -> None:
+    connection = _Connection(_Result())
+
+    await bulk_store.list_needs_pick_items(connection, per_user_limit=3, limit=9)  # type: ignore[arg-type]
+    sql, params = connection.executed[0]
+    assert "row_number()" in sql
+    assert params == {"per_user_limit": 3, "limit": 9}

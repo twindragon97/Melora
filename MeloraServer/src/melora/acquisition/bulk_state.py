@@ -62,7 +62,8 @@ def derive_bulk_state(
 
     `job_states` mapea `job_id` al estado del job para los items `active`; un
     job ausente del mapa se trata como purgado (mismo criterio que
-    `bulk_store.bulk_is_in_progress`).
+    `bulk_store._LIVE_BULK_ITEM_SQL`). `needs_pick` mantiene vivo el lote
+    (`waiting_for_choices`); no depende del estado guardado salvo `cancelled`.
     """
     states = [effective_item_state(item, job_states) for item in items]
     if any(state in (BulkItemState.DEFERRED, BulkItemState.ACTIVE) for state in states):

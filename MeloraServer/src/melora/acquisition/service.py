@@ -678,14 +678,6 @@ class AcquisitionService:
                     # uno ajeno -- ver más abajo, la misma rama de salida.
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
 
-                # M14 §3.3: los items vivos del propio usuario sobre este job
-                # se cierran en la misma transacción, para que la proyección
-                # y los items no se contradigan. Filtra por usuario, así que
-                # un job ajeno no cambia nada observable (D-83).
-                await bulk_store.cancel_live_items_for_job(
-                    connection, user_id=user_id, job_id=job_id
-                )
-
                 withdrew = await store.mark_requester_cancelled(
                     connection, job_id=job_id, user_id=user_id
                 )
@@ -695,6 +687,13 @@ class AcquisitionService:
                     # resultado que un job inexistente (D-83).
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
 
+                # M14 §3.3: los items vivos del propio usuario sobre este job
+                # se cierran en la misma transacción, para que la proyección
+                # y los items no se contradigan. Solo si de verdad se retiró
+                # su petición; filtra por usuario (D-83).
+                await bulk_store.cancel_live_items_for_job(
+                    connection, user_id=user_id, job_id=job_id
+                )
                 await close_job_if_no_requesters(connection, locked_job)
                 return WithdrawOutcome.WITHDRAWN
         except SQLAlchemyError as exc:

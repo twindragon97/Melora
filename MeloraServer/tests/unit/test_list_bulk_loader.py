@@ -55,6 +55,13 @@ async def test_lote_activo_con_pick_pendiente_espera_elecciones(monkeypatch) -> 
     assert info.active_bulk == {"id": str(bulk.id), "state": "waiting_for_choices"}
 
 
+async def test_lote_solo_con_picks_pendientes_se_anuncia_aunque_conste_finished(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    bulk = _bulk(BulkState.FINISHED)
+    _install(monkeypatch, active=None, latest=bulk, items=[_item(BulkItemState.NEEDS_PICK)])
+    info = await list_bulk.load_list_bulk_info(object(), user_id=_USER, source=_SOURCE)  # type: ignore[arg-type]
+    assert info.active_bulk == {"id": str(bulk.id), "state": "waiting_for_choices"}
+
+
 async def test_lote_activo_que_ya_solo_tiene_fallos_no_se_anuncia(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     _install(monkeypatch, active=_bulk(), latest=None, items=[_item(BulkItemState.FAILED)])
     info = await list_bulk.load_list_bulk_info(object(), user_id=_USER, source=_SOURCE)  # type: ignore[arg-type]

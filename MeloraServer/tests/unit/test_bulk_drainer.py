@@ -173,7 +173,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def list_settleable_items(connection: Any, *, limit: int) -> list[SettleCandidate]:
         return world.settleable
 
-    async def list_needs_pick_items(connection: Any) -> list[NeedsPickCandidate]:
+    async def list_needs_pick_items(
+        connection: Any, *, per_user_limit: int, limit: int
+    ) -> list[NeedsPickCandidate]:
         return world.needs_pick
 
     async def list_due_deferred_items(
