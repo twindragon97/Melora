@@ -203,7 +203,10 @@ def liked_tracks_body(
         # cubre todas las pistas likeadas.
         "download_summary": download_summary(
             [projections[track_id].availability for track_id in all_liked_track_ids],
-            cancelled=bulk_info.count_cancelled((track_id, None) for track_id in all_liked_track_ids),
+            cancelled=bulk_info.count_cancelled(
+                (track_id, None, projections[track_id].availability)
+                for track_id in all_liked_track_ids
+            ),
         ),
         "items": items,
         "next_cursor": next_cursor,

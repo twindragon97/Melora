@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
@@ -49,9 +49,9 @@ _AVAILABILITY_BY_TRACK_SQL = text(
     "FROM track t "
     "LEFT JOIN track_asset ta ON ta.track_id = t.id "
     "LEFT JOIN audio_asset a ON a.id = ta.asset_id "
-    "WHERE t.id IN :track_ids "
+    "WHERE t.id = ANY(:track_ids) "
     "GROUP BY t.id"
-).bindparams(bindparam("track_ids", expanding=True))
+)
 
 
 async def load_track_availability(
@@ -113,9 +113,9 @@ _PLAYABLE_ASSET_BY_TRACK_SQL = text(
     "a.duration_ms_measured "
     "FROM track_asset ta "
     "JOIN audio_asset a ON a.id = ta.asset_id "
-    "WHERE ta.track_id IN :track_ids AND a.state = 'available' "
+    "WHERE ta.track_id = ANY(:track_ids) AND a.state = 'available' "
     "ORDER BY ta.track_id, ta.is_primary DESC, ta.bound_at DESC, a.id"
-).bindparams(bindparam("track_ids", expanding=True))
+)
 
 
 async def load_playable_assets(

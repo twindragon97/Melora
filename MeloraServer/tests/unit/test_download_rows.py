@@ -24,7 +24,16 @@ from melora.interfaces.http.download_rows import (
     DownloadRowState,
     merge_download_rows,
 )
+from melora.catalog.availability import TrackAvailability
 from melora.interfaces.http.routes.downloads import _download_list_row_body
+from melora.interfaces.http.track_row import (
+    RowAvailability,
+    RowAvailabilityInputs,
+    derive_row_availability,
+    own_batch_item_phase,
+    own_job_phase,
+    strongest_batch_item_phase,
+)
 from melora.matching.store import OpenPick
 
 _TRACK = uuid.uuid4()
@@ -148,26 +157,128 @@ def test_fallo_de_item_lleva_failure_class() -> None:
 # --- precedencia y deduplicado ---------------------------------------------
 
 
-def test_precedencia_downloading_queued_matching_pick_failed() -> None:
-    sources = {
-        DownloadRowState.DOWNLOADING: dict(live_jobs=[_job(JobState.DOWNLOADING)]),
-        DownloadRowState.QUEUED: dict(
-            batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)]
+def test_precedencia_unica_de_las_listas_pick_job_diferido_fallo() -> None:
+    """Misma precedencia que `derive_row_availability` (F5 R1c-H2, m14 §19.2)."""
+    ladder = [
+        ("needs_pick", dict(open_picks=[OpenPick(_TRACK, "studio", _RESOLUTION)])),
+        ("downloading", dict(live_jobs=[_job(JobState.DOWNLOADING)])),
+        ("queued_job", dict(live_jobs=[_job(JobState.QUEUED)])),
+        ("matching_job", dict(live_jobs=[_job(JobState.RESOLVING)])),
+        (
+            "matching_deferred",
+            dict(
+                batch_items=[
+                    _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)
+                ]
+            ),
         ),
-        DownloadRowState.MATCHING: dict(
-            batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)]
+        (
+            "queued_deferred",
+            dict(
+                batch_items=[
+                    _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
+                ]
+            ),
         ),
-        DownloadRowState.NEEDS_PICK: dict(open_picks=[OpenPick(_TRACK, "studio", _RESOLUTION)]),
-        DownloadRowState.FAILED: dict(failed_jobs=[FailedJob(_job(JobState.FAILED), "poison")]),
+        ("failed", dict(failed_jobs=[FailedJob(_job(JobState.FAILED), "poison")])),
+    ]
+    expected_state = {
+        "needs_pick": DownloadRowState.NEEDS_PICK,
+        "downloading": DownloadRowState.DOWNLOADING,
+        "queued_job": DownloadRowState.QUEUED,
+        "matching_job": DownloadRowState.MATCHING,
+        "matching_deferred": DownloadRowState.MATCHING,
+        "queued_deferred": DownloadRowState.QUEUED,
+        "failed": DownloadRowState.FAILED,
     }
-    order = list(sources)
-    for position, winner in enumerate(order):
+    for position, (winner, _) in enumerate(ladder):
         combined: dict[str, list] = {}
-        for state in order[position:]:
-            for name, values in sources[state].items():
+        for _, values_by_name in ladder[position:]:
+            for name, values in values_by_name.items():
                 combined.setdefault(name, []).extend(values)
         (row,) = _merge(**combined)
-        assert row.row_state is winner
+        assert row.row_state is expected_state[winner], winner
+
+
+def test_el_job_vivo_gana_al_diferido_aunque_el_diferido_sea_matching() -> None:
+    """Job en cola frente a un diferido `identity` de otro lote: la lista decía
+    `queued` y Downloads, que ordenaba por estado, `queued` también; pero un job
+    `matching` frente a un diferido `quota` daba `queued` en Downloads y
+    `matching` en la lista."""
+    (row,) = _merge(
+        live_jobs=[_job(JobState.RESOLVING)],
+        batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)],
+    )
+    assert row.row_state is DownloadRowState.MATCHING
+    assert row.job is not None
+
+
+def test_needs_pick_gana_a_un_job_vivo_o_a_un_diferido_de_otro_lote() -> None:
+    """Antes Downloads decía `queued`/`downloading` donde la lista decía `needs_pick`."""
+    pick = _item(BulkItemState.NEEDS_PICK, resolution_id=_RESOLUTION)
+    quota = _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
+    for sources in (
+        dict(live_jobs=[_job(JobState.DOWNLOADING)], batch_items=[pick]),
+        dict(batch_items=[quota, pick]),
+    ):
+        (row,) = _merge(**sources)
+        assert row.row_state is DownloadRowState.NEEDS_PICK
+
+
+def test_awaiting_pick_es_needs_pick_en_downloads_y_en_la_lista() -> None:
+    (row,) = _merge(live_jobs=[_job(JobState.AWAITING_PICK)])
+    assert row.row_state is DownloadRowState.NEEDS_PICK
+    assert row.job is not None
+    inputs = RowAvailabilityInputs(
+        shared_availability=TrackAvailability.METADATA_ONLY,
+        has_own_pending_pick=False,
+        own_active_job_phase=own_job_phase(JobState.AWAITING_PICK),
+        own_last_attempt_failed=False,
+    )
+    assert derive_row_availability(inputs) is RowAvailability.NEEDS_PICK
+    # El job sigue vivo: la fila conserva `cancel_own_request` (m14 §19.1).
+    assert own_job_phase(JobState.AWAITING_PICK) is not None
+
+
+def test_las_dos_proyecciones_coinciden_en_las_combinaciones_en_conflicto() -> None:
+    """Mismas entradas, mismo estado en `derive_row_availability` y en `merge_download_rows`."""
+    deferred_identity = _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)
+    deferred_quota = _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
+    needs_pick = _item(BulkItemState.NEEDS_PICK, resolution_id=_RESOLUTION)
+    failed = _item(BulkItemState.FAILED, failure_class=BulkFailureClass.NO_MATCH)
+    cases = [
+        (JobState.DOWNLOADING, [needs_pick]),
+        (JobState.QUEUED, [needs_pick]),
+        (JobState.QUEUED, [deferred_identity]),
+        (JobState.REQUESTED, [deferred_quota]),
+        (JobState.AWAITING_PICK, [deferred_quota]),
+        (JobState.PAUSED, [failed]),
+        (None, [deferred_quota, deferred_identity]),
+        (None, [failed, deferred_quota]),
+        (None, [needs_pick, failed, deferred_quota]),
+        (None, [failed]),
+    ]
+    for job_state, items in cases:
+        phases = [own_batch_item_phase(i.state.value, _reason(i)) for i in items]
+        list_state = derive_row_availability(
+            RowAvailabilityInputs(
+                shared_availability=TrackAvailability.METADATA_ONLY,
+                has_own_pending_pick=False,
+                own_active_job_phase=own_job_phase(job_state),
+                own_last_attempt_failed=False,
+                own_batch_item_phase=strongest_batch_item_phase(
+                    [phase for phase in phases if phase is not None]
+                ),
+            )
+        )
+        (row,) = _merge(
+            live_jobs=[] if job_state is None else [_job(job_state)], batch_items=items
+        )
+        assert row.row_state.value == list_state.value, (job_state, items)
+
+
+def _reason(item: BulkItemSnapshot) -> str | None:
+    return None if item.deferred_reason is None else item.deferred_reason.value
 
 
 def test_una_pista_distinta_o_variante_distinta_no_se_funde() -> None:

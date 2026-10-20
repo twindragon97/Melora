@@ -470,7 +470,9 @@ async def test_la_misma_pista_en_dos_lotes_y_una_peticion_da_una_fila_con_el_est
         for bulk_id in (first, second):
             await _insert_item(test_db_env, bulk_id, 0, state="deferred",
                                deferred_reason="quota", track_id=strong, variant_key="v0")
-        # `mid`: queued (cuota) en un lote, matching (identidad) en otro -> queued.
+        # `mid`: queued (cuota) en un lote, matching (identidad) en otro -> matching: la
+        # precedencia única (F5 R1c-H2) pone el diferido matching sobre el queued, igual
+        # que la fila de la lista (antes Downloads decía queued).
         await _insert_item(test_db_env, first, 1, state="deferred", deferred_reason="identity",
                            track_id=mid, variant_key="v1")
         await _insert_item(test_db_env, second, 1, state="deferred", deferred_reason="quota",
@@ -493,7 +495,7 @@ async def test_la_misma_pista_en_dos_lotes_y_una_peticion_da_una_fila_con_el_est
         by_track = _by_track(rows)
         assert by_track[str(strong)]["row_state"] == "downloading"
         assert by_track[str(strong)]["job_id"] == str(job)
-        assert by_track[str(mid)]["row_state"] == "queued"
+        assert by_track[str(mid)]["row_state"] == "matching"
         assert by_track[str(weak)]["row_state"] == "needs_pick"
         assert by_track[str(weak)]["resolution_id"] == str(resolution)
         assert [r for r in rows if r["track_id"] is None][0]["external_video_id"] == "vidrepetido"

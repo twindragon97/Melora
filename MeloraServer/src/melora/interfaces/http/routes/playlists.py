@@ -326,7 +326,9 @@ def playlist_detail_body(
         # Una fila por ítem: una pista repetida en la playlist cuenta dos veces.
         "download_summary": download_summary(
             [projections[track_id].availability for track_id in row_track_ids],
-            cancelled=bulk_info.count_cancelled((track_id, None) for track_id in row_track_ids),
+            cancelled=bulk_info.count_cancelled(
+                (track_id, None, projections[track_id].availability) for track_id in row_track_ids
+            ),
         ),
         "items": items,
     }

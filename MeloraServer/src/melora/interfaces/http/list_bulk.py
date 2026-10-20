@@ -24,6 +24,7 @@ from melora.acquisition import bulk_store
 from melora.acquisition.bulk_service import EXTERNAL_ALBUM_REF_PREFIX, LIKED_SOURCE_REF
 from melora.acquisition.bulk_state import ACTIVE_BULK_STATES, derive_bulk_state
 from melora.acquisition.models import BulkItemState, BulkSourceKind, BulkState
+from melora.interfaces.http.track_row import RowAvailability
 
 
 def playlist_source(playlist_id: UUID) -> tuple[BulkSourceKind, str]:
@@ -50,12 +51,21 @@ class ListBulkInfo:
     cancelled_track_ids: frozenset[UUID]
     cancelled_video_ids: frozenset[str]
 
-    def count_cancelled(self, rows: Iterable[tuple[UUID | None, str | None]]) -> int:
-        """Filas `(track_id, video_id)` de la lista cuyo item propio está cancelado."""
+    def count_cancelled(
+        self, rows: Iterable[tuple[UUID | None, str | None, RowAvailability]]
+    ) -> int:
+        """Filas `(track_id, video_id, availability)` cuyo item propio está
+        cancelado **y** que siguen `not_available`.
+
+        Una fila cancelada que ya está disponible, en cola o descargando cuenta
+        en su propio contador: contarla también aquí haría que el resumen sumase
+        más que `total` (F5 R1c-M2).
+        """
         return sum(
             1
-            for track_id, video_id in rows
-            if track_id in self.cancelled_track_ids or video_id in self.cancelled_video_ids
+            for track_id, video_id, availability in rows
+            if availability is RowAvailability.NOT_AVAILABLE
+            and (track_id in self.cancelled_track_ids or video_id in self.cancelled_video_ids)
         )
 
 

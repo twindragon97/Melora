@@ -385,7 +385,10 @@ def _album_detail_body(
         "active_bulk": bulk_info.active_bulk,
         "download_summary": download_summary(
             [row.availability for row in rows],
-            cancelled=bulk_info.count_cancelled((track.id, None) for track in detail.tracks),
+            cancelled=bulk_info.count_cancelled(
+                (track.id, None, row.availability)
+                for track, row in zip(detail.tracks, rows, strict=True)
+            ),
         ),
     }
 

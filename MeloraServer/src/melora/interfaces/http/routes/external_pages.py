@@ -410,8 +410,8 @@ def external_album_list_blocks(
         for row in tracks
     ]
     keys = [
-        (UUID(str(row["track_id"])) if "track_id" in row else None, str(row["video_id"]))
-        for row in tracks
+        (UUID(str(row["track_id"])) if "track_id" in row else None, str(row["video_id"]), state)
+        for row, state in zip(tracks, states, strict=True)
     ]
     return {
         "track_list": {

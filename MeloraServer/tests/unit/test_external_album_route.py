@@ -868,5 +868,23 @@ async def test_resumen_del_album_externo_cuenta_cancelados_de_filas_externas_y_d
         body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
 
     assert body["active_bulk"] is None
-    # La externa `bbb...` y la del catálogo `aaa...`; `zzz...` no está en la lista.
-    assert body["download_summary"]["cancelled"] == 2
+    # La externa `bbb...`; `zzz...` no está en la lista. La del catálogo `aaa...` tiene el
+    # item cancelado pero está `available`: cuenta en `available` y no otra vez aquí
+    # (F5 R1c-M2; antes: 2).
+    assert body["download_summary"]["cancelled"] == 1
+    assert body["download_summary"]["available"] == 1
+
+
+async def test_resumen_del_album_externo_cuenta_la_cancelada_del_catalogo_si_no_esta_disponible(
+    engine: _CountingEngine, crossing: _StateProbe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_available(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+        return {t: TrackProjection(RowAvailability.NOT_AVAILABLE, None) for t in track_ids}
+
+    monkeypatch.setattr(rows_module, "load_track_projections", not_available)
+    crossing.bulk_info = ListBulkInfo(None, frozenset({_CATALOG_TRACK_ID}), frozenset())
+    provider = _Provider(engine, _album(_track("aaaaaaaaaaa"), _track("ccccccccccc")))
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+
+    assert body["download_summary"]["cancelled"] == 1

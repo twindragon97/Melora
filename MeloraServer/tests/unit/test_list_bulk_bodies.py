@@ -19,6 +19,7 @@ from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
     RowAvailability,
     available_actions,
+    download_summary,
 )
 from melora.identity.permissions import Permission
 
@@ -37,9 +38,31 @@ def test_las_fuentes_de_cada_lista_usan_el_ref_del_servicio() -> None:
 def test_count_cancelled_cuenta_por_pista_o_por_video() -> None:
     track_id = uuid.uuid4()
     info = ListBulkInfo(None, frozenset({track_id}), frozenset({"vid"}))
-    rows = [(track_id, None), (uuid.uuid4(), "vid"), (None, "otro"), (uuid.uuid4(), None)]
+    sin = RowAvailability.NOT_AVAILABLE
+    rows = [
+        (track_id, None, sin),
+        (uuid.uuid4(), "vid", sin),
+        (None, "otro", sin),
+        (uuid.uuid4(), None, sin),
+    ]
     assert info.count_cancelled(rows) == 2
     assert NO_BULK.count_cancelled(rows) == 0
+
+
+def test_count_cancelled_no_se_solapa_con_otro_contador() -> None:
+    """F5 R1c-M2: una fila cancelada que ya no es `not_available` cuenta en su
+    contador, no otra vez en `cancelled`."""
+    track_id = uuid.uuid4()
+    info = ListBulkInfo(None, frozenset({track_id}), frozenset({"vid"}))
+    for availability in RowAvailability:
+        expected = 1 if availability is RowAvailability.NOT_AVAILABLE else 0
+        assert info.count_cancelled([(track_id, None, availability)]) == expected
+        assert info.count_cancelled([(None, "vid", availability)]) == expected
+    states = [RowAvailability.AVAILABLE, RowAvailability.QUEUED, RowAvailability.NOT_AVAILABLE]
+    cancelled = info.count_cancelled([(track_id, None, state) for state in states])
+    summary = download_summary(states, cancelled=cancelled)
+    others = ("available", "downloading", "queued", "needs_pick", "failed")
+    assert sum(summary[key] for key in others) + summary["cancelled"] <= summary["total"]
 
 
 def test_fila_solo_de_lote_no_anuncia_cancel_own_request() -> None:
@@ -99,7 +122,9 @@ def test_la_playlist_lleva_active_bulk_y_resumen_con_una_fila_por_item() -> None
     assert set(body["download_summary"]) == _SUMMARY_KEYS
     assert body["download_summary"]["total"] == 2
     assert body["download_summary"]["queued"] == 2
-    assert body["download_summary"]["cancelled"] == 2
+    # F5 R1c-M2: las dos filas cancelaron un item pero hoy están `queued`: cuentan en
+    # `queued` y no otra vez en `cancelled` (antes: 2).
+    assert body["download_summary"]["cancelled"] == 0
     # §19.1: estado sólo de lote, sin job propio: la fila no anuncia cancelar.
     assert "cancel_own_request" not in body["items"][0]["row"]["available_actions"]
 

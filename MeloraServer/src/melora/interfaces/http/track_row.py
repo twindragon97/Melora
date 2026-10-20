@@ -64,6 +64,8 @@ class OwnJobPhase(StrEnum):
     MATCHING = "matching"
     QUEUED = "queued"
     DOWNLOADING = "downloading"
+    #: `awaiting_pick`: pick de fuente de un job propio vivo (m14 §19.2).
+    NEEDS_PICK = "needs_pick"
 
 
 # Paso 3 de la escalera (ADR-0011 §10.2): a qué `OwnJobPhase` se proyecta cada
@@ -71,9 +73,9 @@ class OwnJobPhase(StrEnum):
 # valores coinciden a propósito con los de `OwnJobPhase` -- ver su docstring
 # en `track_row.py` sobre por qué `requested`/`resolving` son `matching`,
 # `queued`/`paused` son `queued` y `downloading`/`validating` son
-# `downloading`. `awaiting_pick` queda sin entrada: en M13 ningún camino lo
-# produce (D-70, una sola fuente), y `.get()` devolviendo `None` para un
-# estado inalcanzable es más honesto que inventarle una fase.
+# `downloading`. `awaiting_pick` es `needs_pick`: el job sigue vivo (y se puede
+# cancelar), pero lo que pide al usuario es elegir (la lista y Downloads lo
+# dicen igual, F5 R1c-H2).
 _OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
     JobState.REQUESTED: OwnJobPhase.MATCHING,
     JobState.RESOLVING: OwnJobPhase.MATCHING,
@@ -81,6 +83,7 @@ _OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
     JobState.PAUSED: OwnJobPhase.QUEUED,
     JobState.DOWNLOADING: OwnJobPhase.DOWNLOADING,
     JobState.VALIDATING: OwnJobPhase.DOWNLOADING,
+    JobState.AWAITING_PICK: OwnJobPhase.NEEDS_PICK,
 }
 
 
@@ -117,14 +120,69 @@ _BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
     "materialization": OwnBatchItemPhase.MATCHING,
 }
 
-# Si una pista tiene ítems vivos en varios lotes del mismo usuario, gana la
-# fase que más pide su atención: elegir > esperando > fallo.
-_BATCH_PHASE_PRIORITY: tuple[OwnBatchItemPhase, ...] = (
-    OwnBatchItemPhase.NEEDS_PICK,
-    OwnBatchItemPhase.MATCHING,
-    OwnBatchItemPhase.QUEUED,
-    OwnBatchItemPhase.FAILED,
-)
+
+class RowRung(StrEnum):
+    """Un peldaño de la precedencia de fila, en el orden en que se declaran.
+
+    **Única definición de la precedencia** (m14 §19.2): la usan la escalera de
+    las listas (`derive_row_availability`) y la fusión de `GET /me/downloads`
+    (`download_rows.merge_download_rows`). Distingue la *fuente* además del
+    estado -- un job `queued` pesa más que un item diferido `queued` --, que es
+    lo que `RowAvailability` solo no puede expresar.
+    """
+
+    NEEDS_PICK = "needs_pick"
+    JOB_DOWNLOADING = "job_downloading"
+    JOB_QUEUED = "job_queued"
+    JOB_MATCHING = "job_matching"
+    DEFERRED_MATCHING = "deferred_matching"
+    DEFERRED_QUEUED = "deferred_queued"
+    FAILED = "failed"
+
+
+#: Mayor prioridad primero. Es el orden de declaración de `RowRung`.
+ROW_PRECEDENCE: tuple[RowRung, ...] = tuple(RowRung)
+
+_AVAILABILITY_BY_RUNG: dict[RowRung, RowAvailability] = {
+    RowRung.NEEDS_PICK: RowAvailability.NEEDS_PICK,
+    RowRung.JOB_DOWNLOADING: RowAvailability.DOWNLOADING,
+    RowRung.JOB_QUEUED: RowAvailability.QUEUED,
+    RowRung.JOB_MATCHING: RowAvailability.MATCHING,
+    RowRung.DEFERRED_MATCHING: RowAvailability.MATCHING,
+    RowRung.DEFERRED_QUEUED: RowAvailability.QUEUED,
+    RowRung.FAILED: RowAvailability.FAILED,
+}
+
+_RUNG_BY_JOB_PHASE: dict[OwnJobPhase, RowRung] = {
+    OwnJobPhase.NEEDS_PICK: RowRung.NEEDS_PICK,
+    OwnJobPhase.DOWNLOADING: RowRung.JOB_DOWNLOADING,
+    OwnJobPhase.QUEUED: RowRung.JOB_QUEUED,
+    OwnJobPhase.MATCHING: RowRung.JOB_MATCHING,
+}
+
+_RUNG_BY_BATCH_PHASE: dict[OwnBatchItemPhase, RowRung] = {
+    OwnBatchItemPhase.NEEDS_PICK: RowRung.NEEDS_PICK,
+    OwnBatchItemPhase.MATCHING: RowRung.DEFERRED_MATCHING,
+    OwnBatchItemPhase.QUEUED: RowRung.DEFERRED_QUEUED,
+    OwnBatchItemPhase.FAILED: RowRung.FAILED,
+}
+
+
+def rung_of_job_phase(phase: OwnJobPhase) -> RowRung:
+    return _RUNG_BY_JOB_PHASE[phase]
+
+
+def rung_of_batch_phase(phase: OwnBatchItemPhase) -> RowRung:
+    return _RUNG_BY_BATCH_PHASE[phase]
+
+
+def rung_availability(rung: RowRung) -> RowAvailability:
+    return _AVAILABILITY_BY_RUNG[rung]
+
+
+def rung_rank(rung: RowRung) -> int:
+    """Menor número = gana."""
+    return ROW_PRECEDENCE.index(rung)
 
 
 def own_batch_item_phase(state: str, deferred_reason: str | None) -> OwnBatchItemPhase | None:
@@ -141,10 +199,9 @@ def own_batch_item_phase(state: str, deferred_reason: str | None) -> OwnBatchIte
 def strongest_batch_item_phase(
     phases: Sequence[OwnBatchItemPhase],
 ) -> OwnBatchItemPhase | None:
-    for phase in _BATCH_PHASE_PRIORITY:
-        if phase in phases:
-            return phase
-    return None
+    """Si una pista tiene ítems vivos en varios lotes propios, gana el de la
+    fila más alta de `ROW_PRECEDENCE`: elegir > esperando > fallo."""
+    return min(phases, key=lambda phase: rung_rank(rung_of_batch_phase(phase)), default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,16 +253,18 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     """
     if inputs.shared_availability is TrackAvailability.AVAILABLE:
         return RowAvailability.AVAILABLE
-    batch_phase = inputs.own_batch_item_phase
-    if inputs.has_own_pending_pick or batch_phase is OwnBatchItemPhase.NEEDS_PICK:
-        return RowAvailability.NEEDS_PICK
+    rungs: list[RowRung] = []
+    if inputs.has_own_pending_pick:
+        rungs.append(RowRung.NEEDS_PICK)
     if inputs.own_active_job_phase is not None:
-        return RowAvailability(inputs.own_active_job_phase.value)
-    if batch_phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING):
-        return RowAvailability(batch_phase.value)
-    if inputs.own_last_attempt_failed or batch_phase is OwnBatchItemPhase.FAILED:
-        return RowAvailability.FAILED
-    return RowAvailability.NOT_AVAILABLE
+        rungs.append(rung_of_job_phase(inputs.own_active_job_phase))
+    if inputs.own_batch_item_phase is not None:
+        rungs.append(rung_of_batch_phase(inputs.own_batch_item_phase))
+    if inputs.own_last_attempt_failed:
+        rungs.append(RowRung.FAILED)
+    if not rungs:
+        return RowAvailability.NOT_AVAILABLE
+    return rung_availability(min(rungs, key=rung_rank))
 
 
 #: Acciones que **este servidor puede servir de verdad hoy**. La tabla de
@@ -483,9 +542,9 @@ def download_summary(rows: Sequence[RowAvailability], *, cancelled: int = 0) -> 
     `matching` no tiene contador propio (§10.5, m14 §14 Q1): lo que se está
     identificando cuenta en `queued`. `not_available` solo suma en `total`.
 
-    `cancelled` no se deriva de la disponibilidad de la fila: es el número de
-    filas de la lista cuyo ítem está `cancelled` en el lote del usuario para
-    esa lista, y lo calcula quien compone la lista (M14 S7b).
+    `cancelled` lo calcula quien compone la lista (`ListBulkInfo.count_cancelled`,
+    M14 S7b) y cuenta sólo filas `not_available`: nunca se solapa con otro
+    contador, así que `cancelled` más el resto no supera `total`.
     """
     counts = Counter(rows)
     return {

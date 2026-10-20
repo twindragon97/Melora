@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -605,8 +605,8 @@ async def list_own_open_picks(
 
 _SELECT_PENDING_TRACK_IDS_SQL = text(
     "SELECT DISTINCT track_id FROM match_resolution "
-    "WHERE track_id IN :track_ids AND requested_by_user_id = :user_id AND state = :pending"
-).bindparams(bindparam("track_ids", expanding=True))
+    "WHERE track_id = ANY(:track_ids) AND requested_by_user_id = :user_id AND state = :pending"
+)
 
 
 async def find_pending_track_ids(

@@ -887,9 +887,9 @@ async def read_user_standing(
 _FIND_OWN_LIVE_ITEMS_SQL = text(
     "SELECT i.track_id, i.state, i.deferred_reason "
     "FROM bulk_download_item i JOIN bulk_download_request b ON b.id = i.bulk_id "
-    "WHERE i.track_id IN :track_ids AND b.user_id = :user_id AND b.state <> 'cancelled' "
+    "WHERE i.track_id = ANY(:track_ids) AND b.user_id = :user_id AND b.state <> 'cancelled' "
     "  AND i.state IN ('deferred', 'needs_pick', 'failed')"
-).bindparams(bindparam("track_ids", expanding=True))
+)
 
 
 async def find_own_live_items_by_track(
@@ -951,8 +951,8 @@ async def find_latest_bulk(
 
 
 _READ_JOB_STATES_SQL = text(
-    "SELECT id, state FROM acquisition_job WHERE id IN :job_ids"
-).bindparams(bindparam("job_ids", expanding=True))
+    "SELECT id, state FROM acquisition_job WHERE id = ANY(:job_ids)"
+)
 
 
 async def read_job_states(

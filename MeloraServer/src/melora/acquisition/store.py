@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.models import JobPhase, JobState, RequesterOrigin, RequesterState
@@ -1015,9 +1015,9 @@ _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
     "SELECT j.track_id, j.state FROM acquisition_job j "
     "JOIN job_requester jr ON jr.job_id = j.id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
-    "  AND j.track_id IN :track_ids "
+    "  AND j.track_id = ANY(:track_ids) "
     f"  AND j.state NOT IN ({TERMINAL_STATES_SQL})"
-).bindparams(bindparam("track_ids", expanding=True))
+)
 
 
 async def find_own_active_job_states(
@@ -1064,9 +1064,9 @@ async def find_own_active_job_states(
 _FIND_OWN_PREVIOUS_FAILURES_SQL = text(
     "SELECT DISTINCT j.track_id FROM acquisition_job j "
     "JOIN job_requester jr ON jr.job_id = j.id "
-    "WHERE j.track_id IN :track_ids AND j.state = 'failed' "
+    "WHERE j.track_id = ANY(:track_ids) AND j.state = 'failed' "
     "  AND jr.user_id = :user_id AND jr.state <> 'cancelled'"
-).bindparams(bindparam("track_ids", expanding=True))
+)
 
 
 async def find_own_previous_failures(
