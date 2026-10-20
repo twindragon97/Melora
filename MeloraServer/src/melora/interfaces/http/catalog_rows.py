@@ -87,6 +87,7 @@ def catalog_row(
         position=position,
         # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
         user_state=inputs.user_states[track_id],
+        has_own_active_job=projection.has_own_active_job,
     )
     row["video_id"] = video_id
     return row

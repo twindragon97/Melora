@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.catalog.queries import (
@@ -64,9 +65,12 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.catalog_rows import load_catalog_row_inputs, on_server_track_rows
 from melora.interfaces.http.follow_identity import followed_at_of_identity
+from melora.interfaces.http.list_bulk import ListBulkInfo, album_source, load_list_bulk_info
+from melora.interfaces.http.local_track_search import strongest_own_item_phase
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
+from melora.matching.store import find_pending_track_ids
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
@@ -278,26 +282,28 @@ def _track_list_item_body(
     position: int,
     permissions: frozenset[Permission],
     own_acquisition_states: OwnTrackAcquisitionStates,
+    pending_pick_track_ids: frozenset[UUID],
+    own_batch_items: dict[UUID, list[tuple[str, str | None]]],
     user_state: TrackUserState,
 ) -> _BuiltRow:
+    own_active_job_phase = own_job_phase(own_acquisition_states.active_job_state_for(track.id))
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
-        # `has_own_pending_pick` queda fijo en `False`: es del subsistema de
-        # matching (M11/M12, pick de identidad), no del de adquisición (M13),
-        # y no tiene fuente todavía en esta ruta -- mezclarlo aquí duplicaría
-        # trabajo de otro milestone en vez de resolver el suyo. Ver el
-        # informe de este arreglo.
-        has_own_pending_pick=False,
-        own_active_job_phase=own_job_phase(
-            own_acquisition_states.active_job_state_for(track.id)
-        ),
+        # Mismas fuentes que `load_track_projections` (pick de identidad abierto e
+        # item de lote propios, M14 S7a), cargadas una vez por petición.
+        has_own_pending_pick=track.id in pending_pick_track_ids,
+        own_active_job_phase=own_active_job_phase,
         own_last_attempt_failed=own_acquisition_states.previous_attempt_failed_for(
             track.id
         ),
+        own_batch_item_phase=strongest_own_item_phase(own_batch_items.get(track.id, [])),
     )
     row_availability = derive_row_availability(row_inputs)
     actions = available_actions(
-        row_availability, permissions=permissions, served_actions=SERVED_ACTIONS
+        row_availability,
+        permissions=permissions,
+        served_actions=SERVED_ACTIONS,
+        has_own_active_job=own_active_job_phase is not None,
     )
     body = track_list_item_body(
         # ADR-0011 §10.1 dice literalmente "posición estable, **no el
@@ -329,6 +335,9 @@ def _album_detail_body(
     *,
     permissions: frozenset[Permission],
     own_acquisition_states: OwnTrackAcquisitionStates,
+    pending_pick_track_ids: frozenset[UUID],
+    own_batch_items: dict[UUID, list[tuple[str, str | None]]],
+    bulk_info: ListBulkInfo,
     user_states: dict[UUID, TrackUserState],
     saved_at: datetime | None,
 ) -> dict[str, object]:
@@ -339,6 +348,8 @@ def _album_detail_body(
             position=position,
             permissions=permissions,
             own_acquisition_states=own_acquisition_states,
+            pending_pick_track_ids=pending_pick_track_ids,
+            own_batch_items=own_batch_items,
             # Indexado, no `.get`: `load_user_states` devuelve toda pista pedida,
             # y una que falte es un fallo que debe verse, no un `false` mudo.
             user_state=user_states[track.id],
@@ -368,11 +379,14 @@ def _album_detail_body(
         "track_list": {
             "kind": "album",
             "id": str(detail.id),
-            # M14 (§10.8 ADR-0011): la descarga masiva no existe todavía.
-            "supports_bulk_download": False,
+            "supports_bulk_download": True,
             "revision": None,
         },
-        "download_summary": download_summary([row.availability for row in rows]),
+        "active_bulk": bulk_info.active_bulk,
+        "download_summary": download_summary(
+            [row.availability for row in rows],
+            cancelled=bulk_info.count_cancelled((track.id, None) for track in detail.tracks),
+        ),
     }
 
 
@@ -586,6 +600,18 @@ def build_catalog_router(
                     connection, session.user_id, [track.id for track in detail.tracks]
                 )
                 saved_at = await saved_at_of_album(connection, session.user_id, album_id)
+                # M14: pick de identidad e items de lote propios de las pistas del
+                # álbum, y el lote del usuario sobre este álbum.
+                album_track_ids = [track.id for track in detail.tracks]
+                pending_pick_track_ids = await find_pending_track_ids(
+                    connection, user_id=session.user_id, track_ids=album_track_ids
+                )
+                own_batch_items = await find_own_live_items_by_track(
+                    connection, user_id=session.user_id, track_ids=album_track_ids
+                )
+                bulk_info = await load_list_bulk_info(
+                    connection, user_id=session.user_id, source=album_source(album_id)
+                )
         except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.album.get: base de datos no disponible al leer "
@@ -600,6 +626,9 @@ def build_catalog_router(
                 detail,
                 permissions=effective.permissions,
                 own_acquisition_states=own_acquisition_states,
+                pending_pick_track_ids=pending_pick_track_ids,
+                own_batch_items=own_batch_items,
+                bulk_info=bulk_info,
                 user_states=user_states,
                 saved_at=saved_at,
             ),

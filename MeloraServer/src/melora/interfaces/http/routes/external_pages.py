@@ -82,9 +82,23 @@ from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
     split_external_tracks,
 )
+from melora.acquisition.bulk_store import find_own_live_items_by_video_id
 from melora.acquisition.visible_tracks import find_visible_catalog_tracks
+from melora.catalog.availability import TrackAvailability
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
+from melora.interfaces.http.list_bulk import (
+    ListBulkInfo,
+    external_album_source,
+    load_list_bulk_info,
+)
+from melora.interfaces.http.local_track_search import strongest_own_item_phase
+from melora.interfaces.http.track_row import (
+    RowAvailability,
+    RowAvailabilityInputs,
+    derive_row_availability,
+    download_summary,
+)
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -108,8 +122,30 @@ logger = logging.getLogger(__name__)
 _LANGUAGE_PATTERN = r"^[a-z]{2}(-[A-Z]{2})?$"
 
 
-def _external_track_body(track: ExternalTrackRow) -> dict[str, object]:
+def _external_download_state(items: list[tuple[str, str | None]]) -> RowAvailability:
+    """Estado de una fila del proveedor (sin pista del catálogo) según el item
+    de lote **propio** que la cubre; sin item, `not_available` (m14 §3.5).
+    """
+    return derive_row_availability(
+        RowAvailabilityInputs(
+            shared_availability=TrackAvailability.METADATA_ONLY,
+            has_own_pending_pick=False,
+            own_active_job_phase=None,
+            own_last_attempt_failed=False,
+            own_batch_item_phase=strongest_own_item_phase(items),
+        )
+    )
+
+
+def _external_track_body(
+    track: ExternalTrackRow, download_state: RowAvailability
+) -> dict[str, object]:
+    """Fila del proveedor. **Nunca lleva la clave `track`**: los clientes
+    instalados distinguen filas externas de filas del catálogo por esa clave.
+    `download_state` es aditivo (m14 §14 Q2).
+    """
     return {
+        "download_state": download_state.value,
         "video_id": track.video_id,
         "title": track.title,
         "artists": list(track.artists),
@@ -205,6 +241,11 @@ async def _compose_tracks(
         catalog = await load_catalog_row_inputs(
             connection, session, [match.track_id for match in split.catalog]
         )
+        own_items_by_video_id = await find_own_live_items_by_video_id(
+            connection,
+            user_id=session.user_id,
+            video_ids=[row.video_id for row in split.external],
+        )
     permissions = await row_permissions(permission_store, session, catalog)
 
     catalog_by_video_id = {match.video_id: match.track_id for match in split.catalog}
@@ -230,7 +271,12 @@ async def _compose_tracks(
                 continue
             rows.append(row)
         elif video_id in external_by_video_id:
-            rows.append(_external_track_body(external_by_video_id[video_id]))
+            rows.append(
+                _external_track_body(
+                    external_by_video_id[video_id],
+                    _external_download_state(own_items_by_video_id.get(video_id, [])),
+                )
+            )
         else:
             continue
         seen.add(video_id)
@@ -334,11 +380,51 @@ async def _album_user_state(
     return user_state, actions
 
 
+async def _album_bulk_info(
+    engine: AsyncEngine, session: AuthenticatedSession, browse_id: str
+) -> ListBulkInfo:
+    async with engine.connect() as connection:
+        return await load_list_bulk_info(
+            connection, user_id=session.user_id, source=external_album_source(browse_id)
+        )
+
+
 async def _user_state_or_problem(
     load_state: Callable[[], Awaitable[tuple[dict[str, object], list[str]]]],
     request_id: str | None,
 ) -> tuple[dict[str, object], list[str]] | JSONResponse:
     return await _lookup_or_problem(load_state, request_id)
+
+
+def external_album_list_blocks(
+    browse_id: str, tracks: list[dict[str, object]], bulk_info: ListBulkInfo
+) -> dict[str, object]:
+    """`track_list`, `active_bulk` y `download_summary` de la página del álbum externo.
+
+    El resumen se calcula sobre las filas ya compuestas (catálogo y proveedor): el
+    estado de una fila del catálogo es su `availability`, el de una del proveedor
+    su `download_state`.
+    """
+    states = [
+        RowAvailability(str(row["availability"] if "track" in row else row["download_state"]))
+        for row in tracks
+    ]
+    keys = [
+        (UUID(str(row["track_id"])) if "track_id" in row else None, str(row["video_id"]))
+        for row in tracks
+    ]
+    return {
+        "track_list": {
+            "kind": "external_album",
+            "id": browse_id,
+            "supports_bulk_download": True,
+            "revision": None,
+        },
+        "active_bulk": bulk_info.active_bulk,
+        "download_summary": download_summary(
+            states, cancelled=bulk_info.count_cancelled(keys)
+        ),
+    }
 
 
 async def _lookup_or_problem[T](
@@ -438,6 +524,11 @@ def build_external_pages_router(
         if isinstance(state, JSONResponse):
             return state
         user_state, actions = state
+        bulk_info = await _lookup_or_problem(
+            lambda: _album_bulk_info(engine, session, browse_id), request_id
+        )
+        if isinstance(bulk_info, JSONResponse):
+            return bulk_info
         return JSONResponse(
             status_code=200,
             content={
@@ -450,6 +541,7 @@ def build_external_pages_router(
                     "year": album.year,
                 },
                 "tracks": tracks,
+                **external_album_list_blocks(browse_id, tracks, bulk_info),
                 "external": {"status": fetched.status.value},
             },
         )

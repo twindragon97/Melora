@@ -65,6 +65,8 @@ def _row(track: AlbumTrack) -> dict[str, object]:
         own_acquisition_states=OwnTrackAcquisitionStates(
             active_job_states={}, previously_failed_track_ids=frozenset()
         ),
+        pending_pick_track_ids=frozenset(),
+        own_batch_items={},
         user_state=EMPTY_USER_STATE,
     )
     return built.body

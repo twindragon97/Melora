@@ -293,11 +293,15 @@ _ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | str] = {
 }
 
 
+_CANCEL_OWN_REQUEST = "cancel_own_request"
+
+
 def available_actions(
     availability: RowAvailability,
     *,
     permissions: frozenset[Permission],
     served_actions: frozenset[str] = SERVED_ACTIONS,
+    has_own_active_job: bool = True,
 ) -> tuple[str, ...]:
     """`available_actions[]` de ADR-0011 §10.6: estado + permisos + lo servible.
 
@@ -314,8 +318,15 @@ def available_actions(
     Es el cambio que la auditoría de M6 pidió: el valor por defecto de "nadie
     ha decidido qué permiso exige esto" tiene que ser no anunciarla, no
     anunciarla a todo el mundo.
+
+    `has_own_active_job=False` marca una fila cuyo estado viene **sólo** de un
+    item de lote (diferido o `needs_pick`), sin `job_requester` propio vivo: no
+    anuncia `cancel_own_request`, porque no hay job que retirar y la descarga se
+    cancela con «Cancel download» de la lista (m14 §19.1, como Spotify).
     """
     candidates = _ACTIONS_BY_AVAILABILITY.get(availability, ())
+    if not has_own_active_job:
+        candidates = tuple(action for action in candidates if action != _CANCEL_OWN_REQUEST)
     return tuple(
         action
         for action in candidates

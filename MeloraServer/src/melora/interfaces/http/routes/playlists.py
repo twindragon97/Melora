@@ -41,7 +41,9 @@ from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
 )
+from melora.interfaces.http.list_bulk import ListBulkInfo, load_list_bulk_info, playlist_source
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
+from melora.interfaces.http.track_row import download_summary
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -289,16 +291,19 @@ def playlist_detail_body(
     projections: dict[UUID, TrackProjection],
     permissions: frozenset[Permission],
     user_states: dict[UUID, TrackUserState],
+    bulk_info: ListBulkInfo,
 ) -> dict[str, object]:
     """Detalle de §2.2.2. Un ítem cuya pista no tiene metadatos se omite (FK
     `RESTRICT` lo hace imposible salvo carrera), mejor que un 500."""
     items: list[dict[str, object]] = []
+    row_track_ids: list[UUID] = []
     total_duration_ms = 0
     for record in detail.items:
         track = metadata.get(record.track_id)
         if track is None:
             continue
         total_duration_ms += track.duration_ms
+        row_track_ids.append(record.track_id)
         items.append(
             _item_body(
                 record,
@@ -314,9 +319,15 @@ def playlist_detail_body(
         "track_list": {
             "kind": "playlist",
             "id": str(summary.id),
-            "supports_bulk_download": False,
+            "supports_bulk_download": True,
             "revision": summary.revision,
         },
+        "active_bulk": bulk_info.active_bulk,
+        # Una fila por ítem: una pista repetida en la playlist cuenta dos veces.
+        "download_summary": download_summary(
+            [projections[track_id].availability for track_id in row_track_ids],
+            cancelled=bulk_info.count_cancelled((track_id, None) for track_id in row_track_ids),
+        ),
         "items": items,
     }
 
@@ -340,6 +351,7 @@ def _item_body(
             # La fila común es un ordinal 1-based (catálogo, búsqueda, historial); el índice 0-based es solo de `to_index`.
             position=record.position + 1,
             user_state=user_state,
+            has_own_active_job=projection.has_own_active_job,
         ),
     }
 
@@ -403,6 +415,9 @@ def build_playlists_router(
                 )
                 # Una consulta por página; una pista repetida en la playlist cuenta una vez.
                 user_states = await load_user_states(connection, session.user_id, track_ids)
+                bulk_info = await load_list_bulk_info(
+                    connection, user_id=session.user_id, source=playlist_source(playlist_id)
+                )
             permissions: frozenset[Permission] = frozenset()
             if metadata:
                 permissions = (
@@ -421,7 +436,9 @@ def build_playlists_router(
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
-        body = playlist_detail_body(detail, metadata, projections, permissions, user_states)
+        body = playlist_detail_body(
+            detail, metadata, projections, permissions, user_states, bulk_info
+        )
         return JSONResponse(
             status_code=200,
             content=body,

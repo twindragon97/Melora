@@ -66,7 +66,9 @@ from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
 )
+from melora.interfaces.http.list_bulk import ListBulkInfo, liked_source, load_list_bulk_info
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
+from melora.interfaces.http.track_row import download_summary
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -89,6 +91,7 @@ from melora.library.like_store import (
     MAX_LIKED_LIMIT,
     LikedTrack,
     count_liked_tracks,
+    list_all_liked_track_ids,
     delete_like,
     liked_among,
     list_liked_tracks,
@@ -160,6 +163,8 @@ def liked_tracks_body(
     projections: dict[UUID, TrackProjection],
     permissions: frozenset[Permission],
     user_states: dict[UUID, TrackUserState],
+    bulk_info: ListBulkInfo,
+    all_liked_track_ids: list[UUID],
 ) -> dict[str, object]:
     """Sobre de Liked Songs (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
     items: list[dict[str, object]] = []
@@ -181,6 +186,7 @@ def liked_tracks_body(
                     position=len(items) + 1,
                     # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                     user_state=user_states[liked.track_id],
+                    has_own_active_job=projection.has_own_active_job,
                 ),
             }
         )
@@ -188,9 +194,17 @@ def liked_tracks_body(
         "track_list": {
             "kind": "liked_songs",
             "id": None,
-            "supports_bulk_download": False,
+            "supports_bulk_download": True,
             "revision": None,
         },
+        "active_bulk": bulk_info.active_bulk,
+        # De toda la lista Liked, no de la página: el cliente decide «Download all»
+        # y cuenta «N canciones sin descargar» con este resumen. `projections`
+        # cubre todas las pistas likeadas.
+        "download_summary": download_summary(
+            [projections[track_id].availability for track_id in all_liked_track_ids],
+            cancelled=bulk_info.count_cancelled((track_id, None) for track_id in all_liked_track_ids),
+        ),
         "items": items,
         "next_cursor": next_cursor,
     }
@@ -337,10 +351,18 @@ def build_library_router(
                 page = fetched[:limit]
                 track_ids = [liked.track_id for liked in page]
                 metadata = await load_local_track_metadata(connection, track_ids)
+                # Una sola proyección por lotes sobre todas las pistas likeadas: sirve
+                # a las filas de la página y al resumen de toda la lista.
+                all_liked_track_ids = await list_all_liked_track_ids(connection, session.user_id)
                 projections = await load_track_projections(
-                    connection, user_id=session.user_id, track_ids=track_ids
+                    connection,
+                    user_id=session.user_id,
+                    track_ids=list(dict.fromkeys([*track_ids, *all_liked_track_ids])),
                 )
                 user_states = await load_user_states(connection, session.user_id, track_ids)
+                bulk_info = await load_list_bulk_info(
+                    connection, user_id=session.user_id, source=liked_source()
+                )
             permissions: frozenset[Permission] = frozenset()
             if metadata:
                 permissions = (
@@ -364,7 +386,16 @@ def build_library_router(
         next_cursor = (
             encode_cursor(page[-1].liked_at, page[-1].track_id) if len(fetched) > limit else None
         )
-        body = liked_tracks_body(page, next_cursor, metadata, projections, permissions, user_states)
+        body = liked_tracks_body(
+            page,
+            next_cursor,
+            metadata,
+            projections,
+            permissions,
+            user_states,
+            bulk_info,
+            all_liked_track_ids,
+        )
         return JSONResponse(status_code=200, content=body)
 
     @router.get(_CONTAINS_PATH, include_in_schema=False, **requires_session_only())

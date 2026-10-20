@@ -11,11 +11,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from melora.acquisition.models import BulkSourceKind
 from melora.catalog.availability import TrackAvailability
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.list_bulk import NO_BULK, ListBulkInfo
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -63,6 +65,8 @@ class _Store:
         self.user_ids: list[uuid.UUID] = []
         self.state_calls: list[list[uuid.UUID]] = []
         self.permissions = _PermissionStore()
+        self.liked_bulk_info: ListBulkInfo = NO_BULK
+        self.bulk_sources: list[tuple[uuid.UUID, tuple[BulkSourceKind, str]]] = []
 
     async def list_liked(self, connection, user_id, *, cursor, limit):  # type: ignore[no-untyped-def]
         self.user_ids.append(user_id)
@@ -107,6 +111,13 @@ class _Store:
             for track_id in track_ids
         }
 
+    async def all_ids(self, connection, user_id):  # type: ignore[no-untyped-def]
+        return [item.track_id for item in self.likes]
+
+    async def bulk_info(self, connection, *, user_id, source):  # type: ignore[no-untyped-def]
+        self.bulk_sources.append((user_id, source))
+        return self.liked_bulk_info
+
     async def among(self, connection, user_id, track_ids):  # type: ignore[no-untyped-def]
         self.user_ids.append(user_id)
         liked = {item.track_id for item in self.likes}
@@ -121,6 +132,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     monkeypatch.setattr(module, "load_track_projections", fake.projections)
     monkeypatch.setattr(module, "load_user_states", fake.user_states)
     monkeypatch.setattr(module, "liked_among", fake.among)
+    monkeypatch.setattr(module, "load_list_bulk_info", fake.bulk_info)
+    monkeypatch.setattr(module, "list_all_liked_track_ids", fake.all_ids)
     return fake
 
 
@@ -156,7 +169,7 @@ async def test_sobre_de_liked_songs_item_id_y_fecha(store: _Store) -> None:
     assert body["track_list"] == {
         "kind": "liked_songs",
         "id": None,
-        "supports_bulk_download": False,
+        "supports_bulk_download": True,
         "revision": None,
     }
     assert body["next_cursor"] is None
@@ -318,3 +331,51 @@ async def test_contains_sin_ids_422(store: _Store) -> None:
         response = await client.get(_CONTAINS)
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
+
+
+async def test_liked_lleva_active_bulk_resumen_de_siete_claves_y_la_fuente_liked(
+    store: _Store,
+) -> None:
+    first, second = _liked(30), _liked(5)
+    store.likes = [first, second]
+    store.liked_bulk_info = ListBulkInfo(
+        {"id": "b-1", "state": "waiting_for_choices"}, frozenset({first.track_id}), frozenset()
+    )
+    async with _client(store) as client:
+        body = (await client.get(_PATH)).json()
+
+    assert body["active_bulk"] == {"id": "b-1", "state": "waiting_for_choices"}
+    assert body["download_summary"] == {
+        "total": 2,
+        "available": 0,
+        "downloading": 0,
+        "queued": 0,
+        "needs_pick": 0,
+        "failed": 0,
+        "cancelled": 1,
+    }
+    assert store.bulk_sources == [(_USER_ID, (BulkSourceKind.LIKED, "liked"))]
+
+
+async def test_liked_sin_lote_lleva_active_bulk_nulo(store: _Store) -> None:
+    store.likes = [_liked(5)]
+    async with _client(store) as client:
+        body = (await client.get(_PATH)).json()
+
+    assert body["active_bulk"] is None
+    assert body["download_summary"]["cancelled"] == 0
+
+
+async def test_el_resumen_de_liked_cuenta_toda_la_lista_y_no_la_pagina(store: _Store) -> None:
+    likes = [_liked(minutes) for minutes in range(1, 6)]
+    store.likes = likes
+    # El más antiguo queda fuera de la primera página de 2 y está cancelado.
+    oldest = min(likes, key=lambda item: item.liked_at)
+    store.liked_bulk_info = ListBulkInfo(None, frozenset({oldest.track_id}), frozenset())
+    async with _client(store) as client:
+        body = (await client.get(_PATH, params={"limit": 2})).json()
+
+    assert len(body["items"]) == 2
+    assert body["next_cursor"] is not None
+    assert body["download_summary"]["total"] == 5
+    assert body["download_summary"]["cancelled"] == 1

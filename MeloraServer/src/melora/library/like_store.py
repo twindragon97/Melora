@@ -46,6 +46,8 @@ _SELECT_AFTER_CURSOR = text(
     "ORDER BY liked_at DESC, track_id DESC LIMIT :limit"
 )
 
+_SELECT_ALL_LIKED_IDS = text("SELECT track_id FROM track_like WHERE user_id = :user_id")
+
 _SELECT_LIKED_AMONG = text(
     "SELECT track_id FROM track_like WHERE user_id = :user_id AND track_id = ANY(:track_ids)"
 )
@@ -134,6 +136,14 @@ async def list_liked_tracks(
             },
         )
     return [LikedTrack(track_id=row.track_id, liked_at=row.liked_at) for row in result]
+
+
+async def list_all_liked_track_ids(
+    connection: AsyncConnection, user_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Todas las pistas likeadas del usuario, sin orden: base del resumen de descarga de Liked."""
+    result = await connection.execute(_SELECT_ALL_LIKED_IDS, {"user_id": user_id})
+    return [row.track_id for row in result]
 
 
 async def liked_among(

@@ -149,6 +149,7 @@ def local_track_row(
     item_id: str,
     position: int,
     user_state: TrackUserState,
+    has_own_active_job: bool = True,
 ) -> dict[str, object]:
     """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
     row = track_list_item_body(
@@ -169,7 +170,10 @@ def local_track_row(
         row_availability=availability,
         playable_asset=audio,
         actions=available_actions(
-            availability, permissions=permissions, served_actions=SERVED_ACTIONS
+            availability,
+            permissions=permissions,
+            served_actions=SERVED_ACTIONS,
+            has_own_active_job=has_own_active_job,
         ),
         user_state=user_state,
     )
@@ -200,6 +204,7 @@ def _local_track_rows(
                 position=position,
                 # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                 user_state=user_states[hit.track_id],
+                has_own_active_job=hit.has_own_active_job,
             )
         )
     return rows
@@ -371,6 +376,7 @@ def build_search_router(
                                     similarity=0.0,
                                     availability=projections[track_id].availability,
                                     audio=projections[track_id].audio,
+                                    has_own_active_job=projections[track_id].has_own_active_job,
                                 )
                                 for track_id in missing_ids
                             ),

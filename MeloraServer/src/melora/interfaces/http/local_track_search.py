@@ -118,6 +118,9 @@ class LocalTrackHit:
     similarity: float
     availability: RowAvailability
     audio: PlayableAsset | None
+    #: Falso si el estado de la fila viene sólo de un item de lote: sin job propio
+    #: no hay `cancel_own_request` que anunciar (m14 §19.1).
+    has_own_active_job: bool = True
 
 
 async def search_local_tracks(
@@ -151,6 +154,7 @@ async def search_local_tracks(
             similarity=float(row.similarity),
             availability=projections[row.track_id].availability,
             audio=projections[row.track_id].audio,
+            has_own_active_job=projections[row.track_id].has_own_active_job,
         )
         for row in rows
     ]
@@ -162,9 +166,10 @@ class TrackProjection:
 
     availability: RowAvailability
     audio: PlayableAsset | None
+    has_own_active_job: bool = True
 
 
-def _strongest_item_phase(items: list[tuple[str, str | None]]) -> OwnBatchItemPhase | None:
+def strongest_own_item_phase(items: list[tuple[str, str | None]]) -> OwnBatchItemPhase | None:
     phases = [own_batch_item_phase(state, reason) for state, reason in items]
     return strongest_batch_item_phase([phase for phase in phases if phase is not None])
 
@@ -200,10 +205,11 @@ async def load_track_projections(
                     has_own_pending_pick=track_id in pending_pick_track_ids,
                     own_active_job_phase=own_job_phase(own_states.get(track_id)),
                     own_last_attempt_failed=track_id in previously_failed,
-                    own_batch_item_phase=_strongest_item_phase(own_items.get(track_id, [])),
+                    own_batch_item_phase=strongest_own_item_phase(own_items.get(track_id, [])),
                 )
             ),
             audio=playable_by_track.get(track_id),
+            has_own_active_job=own_job_phase(own_states.get(track_id)) is not None,
         )
         for track_id in track_ids
     }

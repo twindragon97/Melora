@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from melora.interfaces.http.list_bulk import NO_BULK
 from melora.catalog.availability import TrackAvailability
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
@@ -125,6 +126,15 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
     monkeypatch.setattr(rows_module, "load_user_states", fake_states)
+
+    async def fake_own_items(connection: object, *, user_id: UUID, video_ids: list[str]):  # type: ignore[no-untyped-def]
+        return {}
+
+    async def fake_bulk_info(connection: object, *, user_id: UUID, source):  # type: ignore[no-untyped-def]
+        return NO_BULK
+
+    monkeypatch.setattr(pages_module, "find_own_live_items_by_video_id", fake_own_items)
+    monkeypatch.setattr(pages_module, "load_list_bulk_info", fake_bulk_info)
 
 
 def _client(

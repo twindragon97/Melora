@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from melora.interfaces.http.list_bulk import NO_BULK
 from melora.acquisition.service import OwnTrackAcquisitionStates
 from melora.catalog.availability import TrackAvailability
 from melora.catalog.queries import AlbumDetail, AlbumTrack, VariantFields
@@ -113,6 +114,9 @@ def test_cada_fila_del_album_lleva_el_estado_de_su_pista() -> None:
         own_acquisition_states=OwnTrackAcquisitionStates(
             active_job_states={}, previously_failed_track_ids=frozenset()
         ),
+        pending_pick_track_ids=frozenset(),
+        own_batch_items={},
+        bulk_info=NO_BULK,
         user_states={
             liked.id: TrackUserState(is_liked=True, added_at=_LIKED_AT, in_library=True),
             bare.id: EMPTY_USER_STATE,
@@ -146,6 +150,9 @@ def test_una_pista_sin_estado_cargado_hace_fallar_el_album() -> None:
             own_acquisition_states=OwnTrackAcquisitionStates(
                 active_job_states={}, previously_failed_track_ids=frozenset()
             ),
+            pending_pick_track_ids=frozenset(),
+            own_batch_items={},
+            bulk_info=NO_BULK,
             user_states={},
             saved_at=None,
         )

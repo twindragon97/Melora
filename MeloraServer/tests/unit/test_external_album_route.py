@@ -37,7 +37,9 @@ from melora.interfaces.http.external_track_filter import (
 )
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
+from melora.acquisition.models import BulkSourceKind
 from melora.interfaces.http import catalog_rows as rows_module
+from melora.interfaces.http.list_bulk import NO_BULK, ListBulkInfo
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
@@ -124,6 +126,10 @@ class _StateProbe:
     def __init__(self) -> None:
         self.likers: set[UUID] = set()
         self.calls: list[tuple[UUID, list[UUID]]] = []
+        # M14 S7b: items de lote propios por vídeo y el lote de la lista.
+        self.own_items_by_video: dict[str, list[tuple[str, str | None]]] = {}
+        self.bulk_info: ListBulkInfo = NO_BULK
+        self.bulk_sources: list[tuple[UUID, tuple[BulkSourceKind, str]]] = []
 
     async def load(
         self, connection: object, user_id: UUID, track_ids: list[UUID]
@@ -181,6 +187,16 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _State
     monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
     monkeypatch.setattr(rows_module, "load_user_states", probe.load)
+
+    async def fake_own_items(connection: object, *, user_id: UUID, video_ids: list[str]):  # type: ignore[no-untyped-def]
+        return {v: probe.own_items_by_video[v] for v in video_ids if v in probe.own_items_by_video}
+
+    async def fake_bulk_info(connection: object, *, user_id: UUID, source):  # type: ignore[no-untyped-def]
+        probe.bulk_sources.append((user_id, source))
+        return probe.bulk_info
+
+    monkeypatch.setattr(pages_module, "find_own_live_items_by_video_id", fake_own_items)
+    monkeypatch.setattr(pages_module, "load_list_bulk_info", fake_bulk_info)
     return probe
 
 
@@ -341,7 +357,7 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 
     assert response.status_code == 200
     assert provider.open_during_calls == [0]
-    assert engine.opened == 2  # pistas + estado del usuario, ambas tras el proveedor
+    assert engine.opened == 3  # pistas, estado del usuario y lote, todas tras el proveedor
     assert engine.open_now == 0
 
 
@@ -775,3 +791,82 @@ async def test_idioma_mal_formado_es_422_sin_llamar_al_proveedor(
         response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}{query}")
     assert response.status_code == 422
     assert provider.calls == []
+
+
+_SUMMARY_KEYS = {"total", "available", "downloading", "queued", "needs_pick", "failed", "cancelled"}
+
+
+async def test_album_externo_lleva_track_list_active_bulk_y_resumen(
+    engine: _CountingEngine, crossing: _StateProbe
+) -> None:
+    crossing.bulk_info = ListBulkInfo({"id": "b-1", "state": "in_progress"}, frozenset(), frozenset())
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa")))
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+
+    assert body["track_list"] == {
+        "kind": "external_album",
+        "id": _BROWSE_ID,
+        "supports_bulk_download": True,
+        "revision": None,
+    }
+    assert body["active_bulk"] == {"id": "b-1", "state": "in_progress"}
+    assert set(body["download_summary"]) == _SUMMARY_KEYS
+    # Una fila del catálogo `available` y una externa sin item: total 2, available 1.
+    assert body["download_summary"]["total"] == 2
+    assert body["download_summary"]["available"] == 1
+    assert crossing.bulk_sources == [
+        (_SESSION.user_id, (BulkSourceKind.EXTERNAL_ALBUM, f"ytmusic:{_BROWSE_ID}"))
+    ]
+
+
+async def test_fila_externa_proyecta_el_item_propio_y_nunca_lleva_la_clave_track(
+    engine: _CountingEngine, crossing: _StateProbe
+) -> None:
+    crossing.own_items_by_video = {
+        "bbbbbbbbbbb": [("deferred", "daily_cap")],
+        "ccccccccccc": [("deferred", "materialization")],
+        "ddddddddddd": [("needs_pick", None)],
+        "eeeeeeeeeee": [("failed", None)],
+    }
+    provider = _Provider(
+        engine,
+        _album(*(_track(v) for v in ("bbbbbbbbbbb", "ccccccccccc", "ddddddddddd", "eeeeeeeeeee", "fffffffffff"))),
+    )
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+
+    states = {row["video_id"]: row["download_state"] for row in body["tracks"]}
+    assert states == {
+        "bbbbbbbbbbb": "queued",
+        "ccccccccccc": "matching",
+        "ddddddddddd": "needs_pick",
+        "eeeeeeeeeee": "failed",
+        "fffffffffff": "not_available",
+    }
+    assert all("track" not in row for row in body["tracks"])
+    # `matching` cuenta como `queued` en el resumen (m14 §14 Q1).
+    assert body["download_summary"] == {
+        "total": 5,
+        "available": 0,
+        "downloading": 0,
+        "queued": 2,
+        "needs_pick": 1,
+        "failed": 1,
+        "cancelled": 0,
+    }
+
+
+async def test_resumen_del_album_externo_cuenta_cancelados_de_filas_externas_y_de_catalogo(
+    engine: _CountingEngine, crossing: _StateProbe
+) -> None:
+    crossing.bulk_info = ListBulkInfo(
+        None, frozenset({_CATALOG_TRACK_ID}), frozenset({"bbbbbbbbbbb", "zzzzzzzzzzz"})
+    )
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa"), _track("ccccccccccc")))
+    async with _client(engine, provider) as client:
+        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+
+    assert body["active_bulk"] is None
+    # La externa `bbb...` y la del catálogo `aaa...`; `zzz...` no está en la lista.
+    assert body["download_summary"]["cancelled"] == 2

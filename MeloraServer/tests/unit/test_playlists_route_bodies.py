@@ -8,6 +8,7 @@ import pytest
 from datetime import UTC, datetime
 from uuid import UUID
 
+from melora.interfaces.http.list_bulk import NO_BULK
 from melora.catalog.availability import TrackAvailability
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
@@ -63,13 +64,13 @@ def test_list_keeps_the_order_it_receives() -> None:
 
 
 def test_empty_detail_has_envelope_and_zero_duration() -> None:
-    body = playlist_detail_body(PlaylistDetail(_SUMMARY, []), {}, {}, frozenset(), {})
+    body = playlist_detail_body(PlaylistDetail(_SUMMARY, []), {}, {}, frozenset(), {}, NO_BULK)
     assert body["items"] == []
     assert body["playlist"]["total_duration_ms"] == 0
     assert body["track_list"] == {
         "kind": "playlist",
         "id": "00000000-0000-4000-8000-000000000001",
-        "supports_bulk_download": False,
+        "supports_bulk_download": True,
         "revision": 7,
     }
 
@@ -107,6 +108,7 @@ def test_first_row_has_position_one_while_store_index_is_zero() -> None:
         {track_id: projection},
         frozenset(),
         {track_id: state},
+        NO_BULK,
     )
     row = body["items"][0]["row"]
     assert row["position"] == 1
@@ -147,6 +149,7 @@ def test_pista_sin_estado_cargado_falla_en_vez_de_emitir_false() -> None:
             {track_id: projection},
             frozenset(),
             {},
+            NO_BULK,
         )
 
 

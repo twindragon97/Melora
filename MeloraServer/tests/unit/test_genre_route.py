@@ -144,6 +144,11 @@ def crossing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
     monkeypatch.setattr(rows_module, "load_user_states", fake_user_states)
 
+    async def fake_own_items(connection: object, *, user_id: UUID, video_ids: list[str]):  # type: ignore[no-untyped-def]
+        return {}
+
+    monkeypatch.setattr(pages_module, "find_own_live_items_by_video_id", fake_own_items)
+
 
 def _client(
     engine: _CountingEngine, provider: _Provider, *, rate_limit: int = 60

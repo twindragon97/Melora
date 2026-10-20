@@ -567,7 +567,7 @@ def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
         duration_ms = 1
         explicit = False
 
-    cuerpo = _external_track_body(_Externa())  # type: ignore[arg-type]
+    cuerpo = _external_track_body(_Externa(), RowAvailability.NOT_AVAILABLE)  # type: ignore[arg-type]
     assert "available_actions" not in cuerpo
     assert "add_to_playlist" not in str(cuerpo)
 
@@ -609,6 +609,6 @@ def test_una_fila_externa_nunca_anuncia_like() -> None:
         duration_ms = 1
         explicit = False
 
-    cuerpo = _external_track_body(_Externa())  # type: ignore[arg-type]
+    cuerpo = _external_track_body(_Externa(), RowAvailability.NOT_AVAILABLE)  # type: ignore[arg-type]
     assert "available_actions" not in cuerpo
     assert "like" not in str(cuerpo)

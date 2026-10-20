@@ -31,6 +31,7 @@ from melora.acquisition.models import (
     BulkItemState,
     BulkSourceKind,
     BulkState,
+    JobState,
 )
 from melora.acquisition.store import TERMINAL_STATES_SQL
 
@@ -841,3 +842,79 @@ async def find_own_live_items_by_track(
     for row in rows:
         by_track.setdefault(row.track_id, []).append((row.state, row.deferred_reason))
     return by_track
+
+
+# ---------------------------------------------------------------------------
+# Lecturas de las listas (M14 S7b): `active_bulk`, `cancelled` y el estado de
+# las filas externas. Todas filtran por `user_id` (D-83).
+# ---------------------------------------------------------------------------
+
+
+async def find_latest_bulk(
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    source_kind: BulkSourceKind,
+    source_ref: str,
+) -> BulkSnapshot | None:
+    """La solicitud más reciente del usuario para esa lista, en cualquier estado.
+
+    «Más reciente» es `created_at` descendente (`id` desempata).
+    """
+    result = await connection.execute(
+        text(
+            f"""
+            SELECT {_BULK_COLUMNS}
+            FROM bulk_download_request
+            WHERE user_id = :user_id
+              AND source_kind = :source_kind
+              AND source_ref = :source_ref
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """
+        ),
+        {"user_id": user_id, "source_kind": source_kind.value, "source_ref": source_ref},
+    )
+    row = result.first()
+    return None if row is None else _bulk_snapshot(row)
+
+
+_READ_JOB_STATES_SQL = text(
+    "SELECT id, state FROM acquisition_job WHERE id IN :job_ids"
+).bindparams(bindparam("job_ids", expanding=True))
+
+
+async def read_job_states(
+    connection: AsyncConnection, *, job_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, JobState]:
+    """Estado de cada job pedido; un job purgado no aparece."""
+    if not job_ids:
+        return {}
+    rows = (await connection.execute(_READ_JOB_STATES_SQL, {"job_ids": list(job_ids)})).all()
+    return {row.id: JobState(row.state) for row in rows}
+
+
+_FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(
+    "SELECT i.external_video_id, i.state, i.deferred_reason "
+    "FROM bulk_download_item i JOIN bulk_download_request b ON b.id = i.bulk_id "
+    "WHERE i.external_video_id IN :video_ids AND b.user_id = :user_id "
+    "  AND b.state <> 'cancelled' "
+    "  AND i.state IN ('deferred', 'needs_pick', 'failed')"
+).bindparams(bindparam("video_ids", expanding=True))
+
+
+async def find_own_live_items_by_video_id(
+    connection: AsyncConnection, *, user_id: uuid.UUID, video_ids: Sequence[str]
+) -> dict[str, list[tuple[str, str | None]]]:
+    """Como `find_own_live_items_by_track`, para filas externas sin pista (m14 §3.5)."""
+    if not video_ids:
+        return {}
+    rows = (
+        await connection.execute(
+            _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL, {"user_id": user_id, "video_ids": list(video_ids)}
+        )
+    ).all()
+    by_video: dict[str, list[tuple[str, str | None]]] = {}
+    for row in rows:
+        by_video.setdefault(row.external_video_id, []).append((row.state, row.deferred_reason))
+    return by_video

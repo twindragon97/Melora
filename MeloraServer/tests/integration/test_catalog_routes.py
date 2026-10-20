@@ -406,7 +406,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert cuerpo["track_list"] == {
         "kind": "album",
         "id": str(album_id),
-        "supports_bulk_download": False,
+        "supports_bulk_download": True,
         "revision": None,
     }
     assert cuerpo["download_summary"] == {
