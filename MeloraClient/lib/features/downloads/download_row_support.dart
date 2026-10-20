@@ -56,24 +56,32 @@ String downloadRowIdentity(DownloadListRow row) =>
 /// Un segundo toque sobre la misma fila mientras la primera no ha terminado no
 /// hace nada, y el control se pinta deshabilitado.
 class DownloadRowActionsInFlight extends Notifier<Set<String>> {
+  /// Cambia con cada usuario: un `end` de una petición anterior no puede
+  /// liberar la clave idéntica que el usuario nuevo tiene en vuelo.
+  int _generation = 0;
+
   @override
   Set<String> build() {
     // Las claves en vuelo son del usuario que pulsó: con otro usuario la fila
     // no puede quedar deshabilitada por una petición ajena.
     ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    _generation++;
     return const <String>{};
   }
 
-  /// `false` si ya había una igual en vuelo.
-  bool begin(String key) {
+  /// La generación a pasar a [end], o `null` si ya había una igual en vuelo.
+  int? begin(String key) {
     if (state.contains(key)) {
-      return false;
+      return null;
     }
     state = <String>{...state, key};
-    return true;
+    return _generation;
   }
 
-  void end(String key) {
+  void end(String key, int generation) {
+    if (generation != _generation) {
+      return;
+    }
     state = <String>{...state}..remove(key);
   }
 }
@@ -113,7 +121,8 @@ Future<void> runDownloadRowAction(
   );
   final String? requesterId = ref.read(sessionControllerProvider).user?.id;
   final String key = downloadRowIdentity(row);
-  if (!inFlight.begin(key)) {
+  final int? generation = inFlight.begin(key);
+  if (generation == null) {
     return;
   }
   try {
@@ -124,7 +133,7 @@ Future<void> runDownloadRowAction(
       toast.show(AppStrings.downloadRequestFailed);
     }
   } finally {
-    inFlight.end(key);
+    inFlight.end(key, generation);
   }
 }
 
@@ -147,7 +156,8 @@ Future<void> openDownloadRowPick(
     serverDownloadsProvider.notifier,
   );
   final String key = 'pick:${downloadRowIdentity(row)}';
-  if (!inFlight.begin(key)) {
+  final int? generation = inFlight.begin(key);
+  if (generation == null) {
     return;
   }
   try {
@@ -163,6 +173,6 @@ Future<void> openDownloadRowPick(
     }
     await controller.refresh();
   } finally {
-    inFlight.end(key);
+    inFlight.end(key, generation);
   }
 }

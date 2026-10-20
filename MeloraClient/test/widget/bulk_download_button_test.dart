@@ -468,6 +468,58 @@ void main() {
           expect(harness.loads.length, greaterThan(loadsBefore));
         });
 
+        if (kind == _Kind.album) {
+          testWidgets('abrir otro álbum antes de la respuesta: el hueco '
+              'compartido sigue siendo el nuevo y no se recarga el viejo', (
+            WidgetTester tester,
+          ) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+            );
+            harness.bulk.gate = Completer<void>();
+
+            await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+            await tester.pump();
+            unawaited(
+              Navigator.of(
+                tester.element(find.byType(Scaffold).first),
+              ).pushReplacement(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const Scaffold(body: CatalogAlbumScreen(albumId: 'album-B')),
+                ),
+              ),
+            );
+            for (int i = 0; i < 10; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            expect(harness.loads, contains('album-B'));
+            final int loadsOfAAfterOpeningB = harness.loads
+                .where((String id) => id == 'album-A')
+                .length;
+            harness.bulk.gate!.complete();
+            for (int i = 0; i < 6; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+
+            expect(tester.takeException(), isNull);
+            expect(
+              harness.loads.where((String id) => id == 'album-A').length,
+              loadsOfAAfterOpeningB,
+            );
+            expect(
+              harness.container
+                  .read(serverCatalogControllerProvider)
+                  .albumDetailAlbum
+                  ?.id,
+              'album-B',
+            );
+            expect(harness.toast, AppStrings.downloadAllRequested);
+          });
+        }
+
         testWidgets('doble toque en Cancel download: una sola cancelación', (
           WidgetTester tester,
         ) async {

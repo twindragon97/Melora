@@ -73,6 +73,30 @@ void main() {
     expect(container.read(downloadRowActionsInFlightProvider), isEmpty);
   });
 
+  test('el end de otro usuario no libera la clave idéntica del nuevo', () {
+    final ProviderContainer container = ProviderContainer(
+      overrides: [sessionControllerProvider.overrideWith(_Session.new)],
+    );
+    addTearDown(container.dispose);
+    container.listen(downloadRowActionsInFlightProvider, (_, _) {});
+    final DownloadRowActionsInFlight inFlight = container.read(
+      downloadRowActionsInFlightProvider.notifier,
+    );
+
+    final int? tokenOfA = inFlight.begin('job-1');
+    (container.read(sessionControllerProvider.notifier) as _Session).changeUser(
+      _user('b'),
+    );
+    final int? tokenOfB = inFlight.begin('job-1');
+    inFlight.end('job-1', tokenOfA!);
+
+    expect(container.read(downloadRowActionsInFlightProvider), <String>{
+      'job-1',
+    });
+    inFlight.end('job-1', tokenOfB!);
+    expect(container.read(downloadRowActionsInFlightProvider), isEmpty);
+  });
+
   test(
     'la página del álbum externo se pide de nuevo para el usuario nuevo',
     () async {

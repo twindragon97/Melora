@@ -278,8 +278,15 @@ Future<void> cancelBulkDownload(
 
 /// La página externa no se vuelve a pedir, así que su lote se toma de la
 /// respuesta de crear o cancelar.
-void _adoptExternalBulk(ProviderContainer container, BulkSource source, BulkSummary bulk) {
-  if (source.kind == BulkSourceKind.externalAlbum) {
+void _adoptExternalBulk(
+  ProviderContainer container,
+  BulkSource source,
+  BulkSummary bulk,
+) {
+  // Con la pantalla ya cerrada no hay quien lo lea: crearlo solo para que se
+  // destruya al instante no sirve de nada.
+  if (source.kind == BulkSourceKind.externalAlbum &&
+      container.exists(externalAlbumBulkProvider(source.id))) {
     container.read(externalAlbumBulkProvider(source.id).notifier).adopt(bulk);
   }
 }
@@ -299,6 +306,16 @@ Future<void> _refreshList(ProviderContainer container, BulkSource source) {
           .read(playlistsControllerProvider.notifier)
           .openDetail(source.id);
     case BulkSourceKind.album:
+      // `loadAlbum` escribe en un hueco compartido que la pantalla pinta sin
+      // mirar su id: con otro álbum abierto mientras tanto, recargar este lo
+      // sustituiría. Al abrir el álbum ya se pide de nuevo.
+      final String? shownAlbumId = container
+          .read(serverCatalogControllerProvider)
+          .albumDetailAlbum
+          ?.id;
+      if (shownAlbumId != source.id) {
+        return Future<void>.value();
+      }
       return container
           .read(serverCatalogControllerProvider.notifier)
           .loadAlbum(source.id);
