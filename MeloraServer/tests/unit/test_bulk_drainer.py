@@ -151,6 +151,7 @@ class _World:
         self.cap_used = 0
         self.cap_slot: datetime | None = NOW + timedelta(hours=5)
         self.assign_ok = True
+        self.sibling_state: BulkItemState | None = BulkItemState.ACTIVE
         self.assigned: list[dict[str, Any]] = []
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
@@ -198,6 +199,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         world.events.append("assign")
         world.assigned.append(kwargs)
         return world.assign_ok
+
+    async def sibling_state_for_track(connection: Any, **kwargs: Any) -> BulkItemState | None:
+        return world.sibling_state
 
     async def track_variant_key(connection: Any, track_id: uuid.UUID) -> str | None:
         return "variant"
@@ -291,6 +295,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             list_due_provider_items=list_due_provider_items,
             postpone_item=postpone_item,
             assign_track=assign_track,
+            sibling_state_for_track=sibling_state_for_track,
             list_idle_active_bulk_ids=list_idle_active_bulk_ids,
             mark_bulk_finished=mark_bulk_finished,
             purge_closed_bulks=purge_closed_bulks,
@@ -1027,3 +1032,156 @@ async def test_start_user_rotates_across_turns(world: _World) -> None:
 
     expected = [firsts[0], firsts[1], firsts[2], firsts[0]]
     assert world.admitted_item_positions == [c.item.track_id for c in expected]
+
+
+# ---------------------------------------------------------------------------
+# F2b: freno entre turnos, permiso tras identidad, choque de pista, attempts
+# ---------------------------------------------------------------------------
+
+
+async def test_rate_limit_cooldown_persists_across_turns_grows_and_resets_on_success(
+    world: _World,
+) -> None:
+    _, candidate = _identify_setup(world, RateLimited("429"))
+    assert candidate.item.track_id is not None
+    track = candidate.item.track_id
+    drainer = _drainer(world)
+    start = world.now
+
+    await drainer.run_turn()  # 429: freno de 60 s
+    assert world.events.count("identify") == 1
+
+    world.now = start + timedelta(seconds=30)
+    skipped = await drainer.run_turn()
+    assert world.events.count("identify") == 1  # sigue frenado
+    assert skipped.provider_halted is True
+
+    world.now = start + timedelta(seconds=61)
+    await drainer.run_turn()  # segundo 429: ahora 120 s
+    assert world.events.count("identify") == 2
+
+    world.now = start + timedelta(seconds=61 + 100)
+    await drainer.run_turn()
+    assert world.events.count("identify") == 2  # 100 s < 120 s: el freno creció
+
+    world.resolutions[track] = _requested(ResolutionState.RESOLVED_AUTO)
+    world.now = start + timedelta(seconds=61 + 121)
+    resumed = await drainer.run_turn()
+    assert world.events.count("identify") == 3
+    assert resumed.provider_halted is False
+
+    world.resolutions[track] = RateLimited("429")
+    world.now += timedelta(seconds=10)
+    await drainer.run_turn()  # tras el éxito, el freno vuelve a empezar en 60 s
+    world.now += timedelta(seconds=61)
+    after_reset = await drainer.run_turn()
+    assert world.events.count("identify") == 5
+    assert after_reset.provider_halted is True
+
+
+async def test_permission_revoked_between_identify_and_admit_cancels_without_admitting(
+    world: _World,
+) -> None:
+    user, _ = _identify_setup(world, _requested(ResolutionState.RESOLVED_AUTO))
+    drainer = _drainer(world)
+
+    class _RevokesDuringCall:
+        async def request(self, **kwargs: Any) -> RequestedResolution:
+            world.permissions[user] = frozenset()
+            return _requested(ResolutionState.RESOLVED_AUTO)
+
+    drainer._resolution = _RevokesDuringCall()  # type: ignore[assignment]
+
+    result = await drainer.run_turn()
+
+    assert "admit" not in world.events
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.CANCELLED
+    assert transition["failure_class"] is BulkFailureClass.PERMISSION_REVOKED
+    assert result.cancelled_permission_revoked == 1
+
+
+async def test_collision_with_a_failed_sibling_still_admits_the_track(world: _World) -> None:
+    _materializable(world)
+    world.assign_ok = False
+    world.sibling_state = BulkItemState.FAILED
+    job_id = uuid.uuid4()
+    world.admission[world.materialized_track] = _active_job(job_id)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events[-1] == "admit"
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.ACTIVE
+    assert transition["job_id"] == job_id
+    assert result.admitted == 1 and result.fulfilled == 0
+
+
+async def test_collision_with_a_failed_sibling_that_must_wait_is_postponed(
+    world: _World,
+) -> None:
+    _materializable(world)
+    world.assign_ok = False
+    world.sibling_state = BulkItemState.CANCELLED
+    world.admission[world.materialized_track] = _still_quota()
+
+    result = await _drainer(world).run_turn()
+
+    assert world.transitions == []
+    (postponed,) = world.postponed
+    assert postponed["next_attempt_at"] > world.now
+    assert result.still_deferred == 1
+
+
+@pytest.mark.parametrize(
+    "sibling",
+    [
+        BulkItemState.DEFERRED,
+        BulkItemState.NEEDS_PICK,
+        BulkItemState.ACTIVE,
+        BulkItemState.FULFILLED,
+    ],
+)
+async def test_collision_with_a_live_or_fulfilled_sibling_fulfils_the_item(
+    world: _World, sibling: BulkItemState
+) -> None:
+    _materializable(world)
+    world.assign_ok = False
+    world.sibling_state = sibling
+
+    result = await _drainer(world).run_turn()
+
+    assert "admit" not in world.events
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FULFILLED
+    assert result.fulfilled == 1
+
+
+async def test_assign_track_resets_attempts() -> None:
+    executed: list[str] = []
+
+    class _Nested:
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *args: object) -> bool:
+            return False
+
+    class _RecordingConnection:
+        def begin_nested(self) -> _Nested:
+            return _Nested()
+
+        async def execute(self, statement: Any, params: Any = None) -> None:
+            executed.append(str(statement))
+
+    from melora.acquisition import bulk_store as real_bulk_store
+
+    assigned = await real_bulk_store.assign_track(
+        _RecordingConnection(),  # type: ignore[arg-type]
+        item_id=uuid.uuid4(),
+        track_id=uuid.uuid4(),
+        variant_key="v",
+    )
+
+    assert assigned is True
+    assert "attempts = 0" in executed[0]

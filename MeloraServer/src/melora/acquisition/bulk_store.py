@@ -719,7 +719,7 @@ async def assign_track(
                 text(
                     """
                     UPDATE bulk_download_item
-                    SET track_id = :track_id, variant_key = :variant_key
+                    SET track_id = :track_id, variant_key = :variant_key, attempts = 0
                     WHERE id = :item_id AND track_id IS NULL
                     """
                 ),
@@ -728,6 +728,34 @@ async def assign_track(
     except IntegrityError:
         return False
     return True
+
+
+async def sibling_state_for_track(
+    connection: AsyncConnection,
+    *,
+    item_id: uuid.UUID,
+    track_id: uuid.UUID,
+    variant_key: str,
+) -> BulkItemState | None:
+    """Estado del otro item del mismo lote que tiene esa pista (el que hizo
+    chocar a `assign_track`), o `None` si ya no hay ninguno.
+    """
+    result = await connection.execute(
+        text(
+            """
+            SELECT sibling.state
+            FROM bulk_download_item AS sibling
+            JOIN bulk_download_item AS mine ON mine.bulk_id = sibling.bulk_id
+            WHERE mine.id = :item_id
+              AND sibling.id <> mine.id
+              AND sibling.track_id = :track_id
+              AND sibling.variant_key = :variant_key
+            """
+        ),
+        {"item_id": item_id, "track_id": track_id, "variant_key": variant_key},
+    )
+    state = result.scalar_one_or_none()
+    return None if state is None else BulkItemState(state)
 
 
 async def lock_item(connection: AsyncConnection, *, item_id: uuid.UUID) -> BulkItemSnapshot | None:

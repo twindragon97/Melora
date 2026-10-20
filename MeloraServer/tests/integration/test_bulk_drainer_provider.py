@@ -401,6 +401,12 @@ async def test_rate_limited_corta_la_fase_de_proveedor_y_el_siguiente_turno_sigu
     assert all(i["attempts"] == 0 and i["next_attempt_at"] is None for i in before)
 
     world.provider.error = None
+    # El freno de 60 s sobrevive al turno (R1b-M3): hasta que vence no se llama.
+    still_halted = await drainer.run_turn()
+    assert still_halted.provider_halted is True
+    assert len(world.provider.detail_calls) == 1
+    world.clock.now += timedelta(seconds=61)
+
     proceeded = await drainer.run_turn()
 
     assert proceeded.provider_halted is False
