@@ -14,6 +14,8 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
@@ -26,6 +28,8 @@ import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/external_album_bulk.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/server_downloads_controller.dart'
+    show serverDownloadsPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/primary_button.dart';
@@ -308,6 +312,10 @@ Future<_Harness> _pump(
         librarySavesRepositoryProvider.overrideWithValue(library),
         likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
         bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
+        // La página de álbum externo lee las filas de descargas mientras hay
+        // lote (Q2); aquí no interesan y no deben dejar temporizadores.
+        downloadRowsRepositoryProvider.overrideWithValue(_NoDownloadRows()),
+        serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
         externalPageRepositoryProvider.overrideWithValue(pages),
       ],
       child: MaterialApp(
@@ -657,4 +665,18 @@ void main() {
       );
     });
   }
+}
+
+class _NoDownloadRows implements DownloadRowsRepository {
+  @override
+  Future<DownloadListResult> listDownloadRows({
+    required String baseUrl,
+  }) async => const DownloadListSuccess(
+    DownloadListResponse(items: <DownloadInfoResponse>[], rows: []),
+  );
+
+  @override
+  Future<DownloadSummaryResult> listDownloadSummary({
+    required String baseUrl,
+  }) => throw UnimplementedError();
 }

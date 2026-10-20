@@ -1,0 +1,68 @@
+/// Estado de descarga de las filas del proveedor de un álbum externo mientras
+/// hay un "Download all" en marcha (M14 Q2).
+///
+/// La página del proveedor no se vuelve a pedir (gasta cupo), así que sus filas
+/// conservarían el `download_state` de cuando se abrió. Lo que sí sabe el
+/// servidor de cada pista del lote es `GET /me/downloads?view=rows`: las filas
+/// aún sin materializar traen `external_video_id`, y es por esa clave por la que
+/// se casan con las filas del proveedor.
+///
+/// Una pista que el lote ya materializó sale de esa lista por `external_video_id`
+/// (pasa a ir por `track_id`), y hasta que `track-rows/lookup` la sustituya por
+/// la fila del catálogo conserva su último estado en vez de volver a "nada".
+/// Esas entradas quedan marcadas como no vigentes: se siguen pintando pero ya
+/// no cuentan como trabajo vivo, para que nada sondee por una fila que el
+/// servidor dejó de mencionar.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/downloads_responses.dart';
+import 'session_controller.dart';
+
+typedef ExternalRowOverlay = ({DownloadListRow row, bool isCurrent});
+
+class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
+  ExternalAlbumOverlay(this.browseId);
+
+  final String browseId;
+
+  @override
+  Map<String, ExternalRowOverlay> build() {
+    // Lo visto de un usuario no se enseña a otro.
+    ref.watch(sessionControllerProvider.select((SessionState s) => s.user?.id));
+    return const <String, ExternalRowOverlay>{};
+  }
+
+  /// Algo que el servidor, en su última lectura, sigue haciendo con una fila.
+  bool get hasLiveRows => state.values.any(
+    (ExternalRowOverlay entry) =>
+        entry.isCurrent && _isLive(entry.row.rowState),
+  );
+
+  /// Casa [rows] con las filas del proveedor [providerVideoIds]. Lo que no
+  /// aparece en [rows] conserva su último estado como no vigente.
+  void absorb(List<DownloadListRow> rows, Set<String> providerVideoIds) {
+    final Map<String, ExternalRowOverlay> next = <String, ExternalRowOverlay>{
+      for (final MapEntry<String, ExternalRowOverlay> entry in state.entries)
+        entry.key: (row: entry.value.row, isCurrent: false),
+    };
+    for (final DownloadListRow row in rows) {
+      final String? videoId = row.externalVideoId;
+      if (videoId != null && providerVideoIds.contains(videoId)) {
+        next[videoId] = (row: row, isCurrent: true);
+      }
+    }
+    state = next;
+  }
+
+  static bool _isLive(DownloadRowState rowState) =>
+      rowState == DownloadRowState.matching ||
+      rowState == DownloadRowState.queued ||
+      rowState == DownloadRowState.downloading;
+}
+
+final externalAlbumOverlayProvider = NotifierProvider.autoDispose
+    .family<ExternalAlbumOverlay, Map<String, ExternalRowOverlay>, String>(
+      ExternalAlbumOverlay.new,
+    );

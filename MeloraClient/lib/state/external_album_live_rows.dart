@@ -28,10 +28,12 @@ import '../domain/track.dart' show Availability;
 import '../domain/track_list.dart';
 import '../data/api/active_bulk.dart' show ActiveBulk;
 import 'external_album_bulk.dart';
+import 'external_album_overlay.dart';
 import 'external_download_controller.dart';
 import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
+        kLivePollInterval,
         pollBackoffDelay,
         pollRampUpDelay,
         trackListItemFromResponse;
@@ -39,7 +41,11 @@ import 'session_controller.dart';
 
 /// Pulsos seguidos sin ver aparecer la pista pedida antes de rendirse: una
 /// descarga que nunca llega a materializarse no puede sondear para siempre.
-const int maxPollsWaitingForMaterialization = 40;
+///
+/// Con un lote activo el sondeo va cada [kLivePollInterval] (2 s) y no por la
+/// rampa 2/4/8/10 s, así que el tope pasó de 40 a 150 pulsos para conservar
+/// el mismo margen de tiempo (unos 5 min) en un álbum largo.
+const int maxPollsWaitingForMaterialization = 150;
 
 /// Una descarga por el camino del catálogo aceptada por el servidor. El número
 /// distingue dos peticiones seguidas de la misma pista.
@@ -230,6 +236,10 @@ class ExternalAlbumLiveRows
     }
   }
 
+  bool get _hasActiveBulk =>
+      ref.read(externalAlbumBulkProvider(browseId))?.state.isActive ??
+      _pageBulkIsActive;
+
   /// Hay algo que esperar: una fila en marcha, o una descarga pedida cuya
   /// pista todavía no apareció en el catálogo.
   bool _isLive() {
@@ -243,10 +253,9 @@ class ExternalAlbumLiveRows
               requested.availabilityByVideoId.containsKey(id) &&
               !state.containsKey(id),
         );
-    final ActiveBulk? bulk = ref.read(externalAlbumBulkProvider(browseId));
-    final bool hasActiveBulk = bulk?.state.isActive ?? _pageBulkIsActive;
     return isWaitingForMaterialization ||
-        (hasActiveBulk && _pollsWaiting < maxPollsWaitingForMaterialization) ||
+        (_hasActiveBulk && _pollsWaiting < maxPollsWaitingForMaterialization) ||
+        ref.read(externalAlbumOverlayProvider(browseId).notifier).hasLiveRows ||
         (_pollsWaiting < maxPollsWaitingForMaterialization &&
             _liveCatalogVideoIds.any((String id) => !state.containsKey(id))) ||
         hasLiveAcquisitionRows(<TrackListItem>[
@@ -321,8 +330,15 @@ class ExternalAlbumLiveRows
     if (_isPaused || !_isLive()) {
       return;
     }
+    // Con un lote en marcha, el espaciado fijo de las demás listas (D-222): a
+    // 10 s casi todas las filas saltaban de "en cola" a disponible.
+    final bool isBatchLive =
+        _hasActiveBulk ||
+        ref.read(externalAlbumOverlayProvider(browseId).notifier).hasLiveRows;
     final Duration delay = afterError
         ? pollBackoffDelay(_consecutiveErrors)
+        : isBatchLive
+        ? kLivePollInterval
         : pollRampUpDelay(_rampUpIndex++);
     _tickGeneration++;
     final int tickGeneration = _tickGeneration;

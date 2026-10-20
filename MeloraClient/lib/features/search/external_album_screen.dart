@@ -19,21 +19,27 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/bulk_downloads_repository.dart' show BulkSource, BulkSourceKind;
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
+import '../../data/api/downloads_responses.dart'
+    show DownloadListRow, DownloadRowState;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/playback_context.dart';
+import '../../domain/track.dart' show Availability, DownloadProgress;
 import '../../domain/track_list.dart';
 import '../../state/external_album_bulk.dart';
 import '../../state/external_album_live_rows.dart';
+import '../../state/external_album_overlay.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
+import '../../state/server_downloads_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_meta.dart';
+import '../downloads/download_row_support.dart' show availabilityOfRow;
 import '../detail/detail_scaffold.dart';
 import 'external_track_item.dart';
 
@@ -135,15 +141,40 @@ class ExternalPageStateView extends ConsumerWidget {
   }
 }
 
-/// La fila del catálogo que el sondeo halló para [row], o la del proveedor.
+/// La fila del catálogo que el sondeo halló para [row]; si no, la del proveedor
+/// con el estado que el servidor da a su descarga en `?view=rows` ([overlay]).
 TrackListItem _providerItem(
   ExternalTrackRow row,
   Map<String, TrackListItemResponse> found,
+  ExternalRowOverlay? overlay,
 ) {
   final TrackListItemResponse? materialized = found[row.videoId];
-  return materialized == null
-      ? externalTrackListItem(row)
-      : trackListItemFromResponse(materialized);
+  if (materialized != null) {
+    return trackListItemFromResponse(materialized);
+  }
+  final TrackListItem fromProvider = externalTrackListItem(row);
+  if (overlay == null) {
+    return fromProvider;
+  }
+  final DownloadListRow download = overlay.row;
+  final Availability availability = availabilityOfRow(download);
+  final double? percent = download.percent;
+  return fromProvider.copyWith(
+    availability: availability,
+    // El servidor manda 0-100 y el dominio trabaja en 0-1.
+    downloadProgress: download.rowState == DownloadRowState.downloading
+        ? DownloadProgress(
+            percent: percent == null ? null : percent / 100,
+            downloadedBytes: download.bytesDone,
+            totalBytes: download.bytesTotal,
+            bytesPerSecond: download.speedBps,
+            etaSeconds: download.etaS,
+          )
+        : null,
+    availableActions: availability == Availability.failed
+        ? const <TrackAction>[TrackAction.download]
+        : const <TrackAction>[],
+  );
 }
 
 class _Loaded extends ConsumerStatefulWidget {
@@ -158,6 +189,10 @@ class _Loaded extends ConsumerStatefulWidget {
 
 class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ExternalAlbumLiveRows _liveRows;
+
+  /// Cada programación sube éste: un tick con otro número ya no es el vigente.
+  int _overlayTick = 0;
+  bool _isPaused = false;
 
   ExternalAlbumBulk get _bulkNotifier =>
       ref.read(externalAlbumBulkProvider(header.browseId).notifier);
@@ -209,14 +244,57 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       state,
       ref.read(meloraShellProvider),
       pause: () {
+        _isPaused = true;
+        _overlayTick++;
         _liveRows.pause();
         _bulkNotifier.pause();
       },
       resume: () {
+        _isPaused = false;
         _liveRows.resume();
         _bulkNotifier.resume();
+        // La lista de descargas se pausa y reanuda por su cuenta: su lectura
+        // al volver reengancha el sondeo de [_onDownloads].
       },
     );
+  }
+
+  /// Lote en marcha o filas que el servidor aún trabaja: lo que mantiene vivo
+  /// el estado de las filas del proveedor.
+  bool get _isBatchLive =>
+      (ref.read(externalAlbumBulkProvider(header.browseId)) ?? page.activeBulk)
+              ?.state
+              .isActive ==
+          true ||
+      ref
+          .read(externalAlbumOverlayProvider(header.browseId).notifier)
+          .hasLiveRows;
+
+  /// Cada lectura de `?view=rows` actualiza las filas y pide la siguiente a
+  /// [kLivePollInterval], en vez de los 4 s de la pantalla de Descargas. Sin
+  /// lote ni filas vivas no se programa nada y el sondeo muere con el provider.
+  void _onDownloads(ServerDownloadsState downloads) {
+    if (!downloads.isLoaded || downloads.hasError) {
+      _scheduleOverlayRefresh(delay: kAlbumPollInterval);
+      return;
+    }
+    ref
+        .read(externalAlbumOverlayProvider(header.browseId).notifier)
+        .absorb(downloads.rows, _providerVideoIds().toSet());
+    _scheduleOverlayRefresh(delay: kLivePollInterval);
+  }
+
+  void _scheduleOverlayRefresh({required Duration delay}) {
+    if (_isPaused || !_isBatchLive) {
+      return;
+    }
+    final int tick = ++_overlayTick;
+    ref.read(albumPollSchedulerProvider)(delay, () {
+      if (!mounted || _isPaused || tick != _overlayTick) {
+        return;
+      }
+      unawaited(ref.read(serverDownloadsProvider.notifier).refresh());
+    });
   }
 
   @override
@@ -238,6 +316,18 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final Map<String, TrackListItemResponse> found = ref.watch(
       externalAlbumLiveRowsProvider(header.browseId),
     );
+    final Map<String, ExternalRowOverlay> overlay = ref.watch(
+      externalAlbumOverlayProvider(header.browseId),
+    );
+    if (_isBatchLive) {
+      // Solo mientras haya trabajo: el provider es `autoDispose` y sondea solo
+      // mientras alguien lo escucha.
+      ref.listen<ServerDownloadsState>(
+        serverDownloadsProvider,
+        (ServerDownloadsState? _, ServerDownloadsState next) =>
+            _onDownloads(next),
+      );
+    }
     final bool isSaved = ref.watch(
       librarySavesControllerProvider.select(
         (LibrarySavesState saves) =>
@@ -253,6 +343,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
           ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,
             found,
+            overlay[row.videoId],
           ),
         },
     ];
