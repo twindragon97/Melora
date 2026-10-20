@@ -212,3 +212,19 @@ queda como opción si hiciera falta.
 - python-plexapi, AlertListener: https://python-plexapi.readthedocs.io/en/latest/modules/alert.html
 - Bazarr, changelog (socket.io, avalancha de eventos): https://newreleases.io/project/github/linuxserver/docker-bazarr/release/v0.9.6-ls123
 - SSE detrás de nginx: https://oneuptime.com/blog/post/2025-12-16-server-sent-events-nginx/view · lista de correo de nginx (el búfer persiste): https://mailman.nginx.org/pipermail/nginx/2019-May/057864.html
+
+## Requisito añadido por el owner tras la prueba de M14 v2 (2026-10-20)
+
+Cancelar un «Download all» dejaba filas en «Matching»: una lectura en vuelo antes de la
+cancelación llegaba después con datos viejos y la app la aceptaba. El owner pide que «el
+cliente se quede a la espera de lo que le conteste el servidor». Decisión técnica para el
+ADR del canal en tiempo real (no bloquear la UI, sino ordenar las verdades):
+
+1. **El servidor es la única fuente de verdad del estado**; tras una acción, la respuesta
+   de esa acción manda y se descarta toda lectura que empezó antes de ella.
+2. **Versión monótona por entidad** (job, item, lote): cada evento SSE y cada lectura REST
+   lleva su revisión; el cliente guarda la mayor vista y descarta lo anterior. El orden de
+   llegada deja de importar (como `rid` en qBittorrent; foto completa al reconectar como
+   MeTube).
+3. En M14 se aplica sólo el punto 1 a la página del álbum externo (QF5); el punto 2 es
+   requisito del milestone del canal.
