@@ -19,7 +19,7 @@ import 'package:melora_client/features/profile/profile_screen.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
 import 'package:melora_client/features/spotify_import/spotify_import_screen.dart';
 import 'package:melora_client/state/catalog_controller.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';

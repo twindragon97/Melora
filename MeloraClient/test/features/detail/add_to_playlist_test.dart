@@ -18,7 +18,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';

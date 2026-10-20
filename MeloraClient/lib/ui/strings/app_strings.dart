@@ -1049,7 +1049,6 @@ abstract final class AppStrings {
   static const String demoHomeTitle = 'Force Home state';
   static const String demoSearchTitle = 'Force Search state';
   static const String demoLibraryTitle = 'Force Library state';
-  static const String demoDownloadsTitle = 'Force Downloads state';
   static const String demoActive = 'Active';
   static const String demoReset = 'Reset all demo states';
   static const String settingsDownloads = 'Downloads';
@@ -1405,7 +1404,6 @@ abstract final class AppStrings {
       '$fitsToday songs will download now. The other $later will start '
       'automatically as your daily limit frees up.';
   static const String bulkDeferralConfirm = 'Download';
-  static const String downloadRetrying = 'Trying that download again';
 
   /// Cuando `GET /me/downloads` no lista ninguna solicitud propia para esta
   /// pista: no hay nada que cancelar (ya terminó, falló, se canceló antes, o
@@ -1489,8 +1487,6 @@ abstract final class AppStrings {
   static const String desktopMute = 'Mute';
   static const String desktopSettingsAccount = 'Account';
 
-  static const String desktopDownloadsSpeed = 'Speed';
-  static String desktopQueuePosition(int position) => '#$position in queue';
 
   /// Línea bajo la barra de la pantalla de descargas: tamaño, velocidad y
   /// ETA, solo los que traiga el progreso.

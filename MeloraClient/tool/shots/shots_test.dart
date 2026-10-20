@@ -39,7 +39,7 @@ import 'package:melora_client/app/routing/mobile_router.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/lastfm.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';

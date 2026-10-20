@@ -17,7 +17,7 @@ class DownloadRequest {
   final String requestedByUserId;
   final DateTime requestedAt;
 
-  /// Si la solicitud forma parte de un [BulkDownloadRequest], su id.
+  /// Id del lote al que pertenece la solicitud, si lo hay.
   final String? bulkId;
 
   DownloadRequest copyWith({
@@ -55,71 +55,6 @@ class DownloadRequest {
 
   @override
   String toString() => 'DownloadRequest(id: $id, trackId: $trackId)';
-}
-
-/// Solicitud de descarga de varias pistas a la vez (por ejemplo, "Download
-/// all" sobre un álbum o una playlist).
-///
-/// [orderedTrackIds] fija el orden relativo **visible** en el que este bulk
-/// pide las pistas; no es la cola global de descarga del servidor, que
-/// puede intercalar otras solicitudes de otros usuarios.
-class BulkDownloadRequest {
-  const BulkDownloadRequest({
-    required this.id,
-    required this.sourceListId,
-    required this.sourceListTitle,
-    required this.orderedTrackIds,
-    required this.createdAt,
-  });
-
-  final String id;
-  final String sourceListId;
-  final String sourceListTitle;
-  final List<String> orderedTrackIds;
-  final DateTime createdAt;
-
-  BulkDownloadRequest copyWith({
-    String? id,
-    String? sourceListId,
-    String? sourceListTitle,
-    List<String>? orderedTrackIds,
-    DateTime? createdAt,
-  }) {
-    return BulkDownloadRequest(
-      id: id ?? this.id,
-      sourceListId: sourceListId ?? this.sourceListId,
-      sourceListTitle: sourceListTitle ?? this.sourceListTitle,
-      orderedTrackIds: orderedTrackIds ?? this.orderedTrackIds,
-      createdAt: createdAt ?? this.createdAt,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is BulkDownloadRequest &&
-        other.id == id &&
-        other.sourceListId == sourceListId &&
-        other.sourceListTitle == sourceListTitle &&
-        _listEquals(other.orderedTrackIds, orderedTrackIds) &&
-        other.createdAt == createdAt;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    id,
-    sourceListId,
-    sourceListTitle,
-    Object.hashAll(orderedTrackIds),
-    createdAt,
-  );
-
-  @override
-  String toString() =>
-      'BulkDownloadRequest(id: $id, '
-      'sourceListTitle: $sourceListTitle)';
 }
 
 /// Confianza de una coincidencia de adquisición. Nunca un porcentaje
@@ -183,16 +118,4 @@ class MatchCandidate {
   @override
   String toString() =>
       'MatchCandidate(id: $id, title: $title, confidence: $confidence)';
-}
-
-bool _listEquals<T>(List<T> a, List<T> b) {
-  if (a.length != b.length) {
-    return false;
-  }
-  for (int i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
-    }
-  }
-  return true;
 }

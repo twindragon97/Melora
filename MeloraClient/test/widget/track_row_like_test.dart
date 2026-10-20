@@ -17,7 +17,7 @@ import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user_state.dart';
 import 'package:melora_client/features/detail/desktop_track_menu.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';

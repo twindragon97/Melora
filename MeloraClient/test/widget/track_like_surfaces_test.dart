@@ -18,7 +18,7 @@ import 'package:melora_client/domain/user_state.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/player/queue_screen.dart';
 import 'package:melora_client/state/catalog_controller.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/session_controller.dart';

@@ -418,15 +418,9 @@ class CatalogController extends Notifier<CatalogState> {
   bool isSpotifyPlaylistUrl(String query) =>
       domain_spotify.isSpotifyPlaylistUrl(query);
 
-  // ---------------------------------------------------------------------
-  // Mutadores del trabajo global de adquisición (bloque B3c,
-  // `DownloadsController`). `CatalogController` sigue siendo la única
-  // fuente de verdad de `globalAvailability`, `requestersByTrackId` y
-  // `progressByTrackId`: estos son los únicos puntos donde algo externo
-  // los toca, y solo `DownloadsController` los llama. `DownloadsController`
-  // decide CUÁNDO llamarlos (idempotencia, concurrencia, equidad); estos
-  // métodos solo aplican el cambio.
-  // ---------------------------------------------------------------------
+  // Lecturas del trabajo global de adquisición. Las escrituras las hacía la
+  // simulación de descargas, retirada en M14 C3b: el estado real vive en
+  // `ServerDownloadsController`.
 
   /// Disponibilidad global actual de [trackId] (`notAvailable` si no hay
   /// entrada). Lectura sin proyectar por usuario: solo debe usarla quien ya
@@ -449,130 +443,6 @@ class CatalogController extends Notifier<CatalogState> {
       List<MatchCandidate>.unmodifiable(
         state.candidatesByTrackId[trackId] ?? const <MatchCandidate>[],
       );
-
-  /// Añade a [userId] como solicitante del trabajo global de [trackId]
-  /// (`D-82` §1, regla de idempotencia).
-  ///
-  /// - Si el estado global era `notAvailable`, no hay trabajo: se crea uno
-  ///   nuevo dejando la pista en `queued`. La progresión posterior
-  ///   (`queued` → `downloading` → `available`) la conduce quien llama, no
-  ///   este método.
-  /// - Si ya había un trabajo activo (`matching`, `needsPick`, `queued`,
-  ///   `downloading` o `failed`), NO se crea uno nuevo: [userId] se añade
-  ///   al `Set` de solicitantes existente, que ya deduplica por sí mismo.
-  /// - Sobre `available` no hace nada: el audio ya está en la pool
-  ///   compartida y no necesita solicitante.
-  void addJobRequester({required String trackId, required String userId}) {
-    final Availability current = globalAvailabilityOf(trackId);
-    if (current == Availability.available) {
-      return;
-    }
-
-    final Map<String, Availability> availability = Map<String, Availability>.of(
-      state.globalAvailability,
-    );
-    if (current == Availability.notAvailable) {
-      availability[trackId] = Availability.queued;
-    }
-
-    final Map<String, Set<String>> requesters = <String, Set<String>>{
-      for (final MapEntry<String, Set<String>> entry
-          in state.requestersByTrackId.entries)
-        entry.key: Set<String>.of(entry.value),
-    };
-    requesters.putIfAbsent(trackId, () => <String>{}).add(userId);
-
-    state = state.copyWith(
-      globalAvailability: availability,
-      requestersByTrackId: requesters,
-    );
-  }
-
-  /// Quita a [userId] de los solicitantes de [trackId]. Si no queda ningún
-  /// solicitante y el trabajo seguía activo, se cancela: la pista vuelve a
-  /// `notAvailable` y se limpia su progreso. Un trabajo ya `available` no
-  /// se toca: el audio compartido no desaparece porque un solicitante
-  /// pierda el interés (`D-82` §7).
-  void removeJobRequester({required String trackId, required String userId}) {
-    final Set<String> updated = Set<String>.of(
-      state.requestersByTrackId[trackId] ?? const <String>{},
-    );
-    if (!updated.remove(userId)) {
-      return;
-    }
-
-    final Map<String, Set<String>> requesters = <String, Set<String>>{
-      for (final MapEntry<String, Set<String>> entry
-          in state.requestersByTrackId.entries)
-        entry.key: Set<String>.of(entry.value),
-    }..[trackId] = updated;
-
-    final Availability current = globalAvailabilityOf(trackId);
-    final bool jobWasActive =
-        current != Availability.available &&
-        current != Availability.notAvailable;
-
-    Map<String, Availability> availability = state.globalAvailability;
-    Map<String, DownloadProgress> progress = state.progressByTrackId;
-    if (updated.isEmpty && jobWasActive) {
-      availability = Map<String, Availability>.of(state.globalAvailability)
-        ..[trackId] = Availability.notAvailable;
-      progress = Map<String, DownloadProgress>.of(state.progressByTrackId)
-        ..remove(trackId);
-    }
-
-    state = state.copyWith(
-      globalAvailability: availability,
-      requestersByTrackId: requesters,
-      progressByTrackId: progress,
-    );
-  }
-
-  /// Fuerza la disponibilidad global de [trackId]. Mutador de bajo nivel:
-  /// quien decide CUÁNDO llamarlo (progresión simulada, reintento, elección
-  /// de candidato) es el llamador; este método solo aplica el cambio.
-  void setJobAvailability(String trackId, Availability availability) {
-    final Map<String, Availability> updated = Map<String, Availability>.of(
-      state.globalAvailability,
-    )..[trackId] = availability;
-    state = state.copyWith(globalAvailability: updated);
-  }
-
-  /// Sustituye el progreso de [trackId]. `null` lo borra.
-  void setJobProgress(String trackId, DownloadProgress? progress) {
-    final Map<String, DownloadProgress> updated =
-        Map<String, DownloadProgress>.of(state.progressByTrackId);
-    if (progress == null) {
-      updated.remove(trackId);
-    } else {
-      updated[trackId] = progress;
-    }
-    state = state.copyWith(progressByTrackId: updated);
-  }
-
-  /// Marca [trackId] como terminado: pasa a `available`, borra su progreso
-  /// y sus solicitantes (`available` no se protege por privacidad, `D-83`
-  /// §1, así que no hace falta seguir llevando la cuenta de quién lo
-  /// pidió).
-  void completeJob(String trackId) {
-    final Map<String, Availability> availability = Map<String, Availability>.of(
-      state.globalAvailability,
-    )..[trackId] = Availability.available;
-    final Map<String, DownloadProgress> progress =
-        Map<String, DownloadProgress>.of(state.progressByTrackId)
-          ..remove(trackId);
-    final Map<String, Set<String>> requesters = <String, Set<String>>{
-      for (final MapEntry<String, Set<String>> entry
-          in state.requestersByTrackId.entries)
-        entry.key: Set<String>.of(entry.value),
-    }..remove(trackId);
-
-    state = state.copyWith(
-      globalAvailability: availability,
-      progressByTrackId: progress,
-      requestersByTrackId: requesters,
-    );
-  }
 }
 
 final NotifierProvider<CatalogController, CatalogState>

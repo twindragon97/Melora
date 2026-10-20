@@ -20,10 +20,24 @@ import '../data/api/external_download_repository.dart';
 import '../domain/session.dart';
 import '../domain/track.dart';
 import '../ui/strings/app_strings.dart';
-import 'downloads_controller.dart'
-    show DownloadTickScheduler, downloadTickSchedulerProvider;
 import 'session_controller.dart';
 import 'toast_controller.dart';
+
+/// Planifica el sondeo periódico y devuelve cómo pararlo. En producción se
+/// apoya en un `Timer`; los tests lo sustituyen para avanzar a mano.
+typedef DownloadTickScheduler =
+    void Function() Function(Duration interval, void Function() onTick);
+
+void Function() realDownloadTickScheduler(
+  Duration interval,
+  void Function() onTick,
+) {
+  final Timer timer = Timer.periodic(interval, (_) => onTick());
+  return timer.cancel;
+}
+
+final Provider<DownloadTickScheduler> downloadTickSchedulerProvider =
+    Provider<DownloadTickScheduler>((Ref ref) => realDownloadTickScheduler);
 
 /// Cada cuánto se pregunta por el estado de una descarga pedida.
 const Duration externalDownloadPollInterval = Duration(seconds: 2);

@@ -9,7 +9,6 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
-import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';

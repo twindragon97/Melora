@@ -11,7 +11,7 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/features/home/home_screen.dart';
 import 'package:melora_client/features/shell/desktop_title_bar.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/private_session_controller.dart';
 import 'package:melora_client/state/recently_played_controller.dart';

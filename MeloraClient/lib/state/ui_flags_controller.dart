@@ -26,7 +26,6 @@ class UiFlagsState {
     this.homeState = SectionLoadState.normal,
     this.searchState = SectionLoadState.normal,
     this.libraryState = SectionLoadState.normal,
-    this.downloadsState = SectionLoadState.normal,
   });
 
   final LastFmLinkState? forcedLastFmState;
@@ -34,7 +33,6 @@ class UiFlagsState {
   final SectionLoadState homeState;
   final SectionLoadState searchState;
   final SectionLoadState libraryState;
-  final SectionLoadState downloadsState;
 
   @override
   bool operator ==(Object other) {
@@ -46,8 +44,7 @@ class UiFlagsState {
         other.forcedReadiness == forcedReadiness &&
         other.homeState == homeState &&
         other.searchState == searchState &&
-        other.libraryState == libraryState &&
-        other.downloadsState == downloadsState;
+        other.libraryState == libraryState;
   }
 
   @override
@@ -57,7 +54,6 @@ class UiFlagsState {
     homeState,
     searchState,
     libraryState,
-    downloadsState,
   );
 
   @override
@@ -89,8 +85,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
   void setLibraryState(SectionLoadState value) =>
       state = _replace(libraryState: value);
 
-  void setDownloadsState(SectionLoadState value) =>
-      state = _replace(downloadsState: value);
 
   /// Limpia todos los interruptores de demostración a la vez.
   void resetAll() => state = const UiFlagsState();
@@ -103,7 +97,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
     SectionLoadState? homeState,
     SectionLoadState? searchState,
     SectionLoadState? libraryState,
-    SectionLoadState? downloadsState,
   }) {
     return UiFlagsState(
       forcedLastFmState: clearLastFmState
@@ -115,7 +108,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
       homeState: homeState ?? state.homeState,
       searchState: searchState ?? state.searchState,
       libraryState: libraryState ?? state.libraryState,
-      downloadsState: downloadsState ?? state.downloadsState,
     );
   }
 }

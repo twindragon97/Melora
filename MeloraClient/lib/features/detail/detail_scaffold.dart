@@ -35,7 +35,6 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
-import '../../state/downloads_controller.dart';
 import '../../state/external_album_live_rows.dart'
     show catalogDownloadRequestedProvider;
 import '../../state/library_saves_controller.dart';
@@ -815,9 +814,6 @@ void handleTrackAction(
   TrackAction action, {
   PlaybackContext playbackContext = PlaybackContext.other,
 }) {
-  final DownloadsController downloads = ref.read(
-    downloadsControllerProvider.notifier,
-  );
   final ToastController toast = ref.read(toastControllerProvider.notifier);
   final String trackId = item.track.id;
 
@@ -897,8 +893,18 @@ void handleTrackAction(
       // real es el mismo patrón que `requestRealDownload`, más abajo.
       _cancelRealDownload(context, ref, trackId: trackId);
     case TrackAction.retryDownload:
-      downloads.retry(trackId);
-      toast.show(AppStrings.downloadRetrying);
+      // Mismo `POST /me/downloads` que el "Try again" de la pantalla de
+      // Descargas (`on_failed: retry`); el toast lo decide la respuesta real.
+      unawaited(
+        requestRealDownload(
+          context,
+          ref,
+          trackId: trackId,
+          variantKey: item.track.variantKey,
+          title: item.track.title,
+          retryFailed: true,
+        ),
+      );
     case TrackAction.choosePick:
       showNeedsPickSheet(
         context,
@@ -1016,6 +1022,7 @@ Future<void> requestRealDownload(
   required String trackId,
   required String variantKey,
   required String title,
+  bool retryFailed = false,
 }) async {
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
   final ToastController toast = ref.read(toastControllerProvider.notifier);
@@ -1033,14 +1040,23 @@ Future<void> requestRealDownload(
   final int likedGeneration = ref
       .read(likedSongsControllerProvider.notifier)
       .sessionGeneration;
-  final RequestDownloadResult result = await ref
-      .read(downloadsRepositoryProvider)
-      .requestDownload(
-        baseUrl: baseUrl,
-        trackId: trackId,
-        variantKey: variantKey,
-        origin: explicitDownloadOrigin,
-      );
+  final RequestDownloadResult result = retryFailed
+      ? await ref
+            .read(downloadRetryRepositoryProvider)
+            .retryFailedDownload(
+              baseUrl: baseUrl,
+              trackId: trackId,
+              variantKey: variantKey,
+              origin: explicitDownloadOrigin,
+            )
+      : await ref
+            .read(downloadsRepositoryProvider)
+            .requestDownload(
+              baseUrl: baseUrl,
+              trackId: trackId,
+              variantKey: variantKey,
+              origin: explicitDownloadOrigin,
+            );
   if (!context.mounted ||
       ref.read(sessionControllerProvider).user?.id != requesterId) {
     return;

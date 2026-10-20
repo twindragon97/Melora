@@ -22,7 +22,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/external_album_screen.dart';
-import 'package:melora_client/state/downloads_controller.dart'
+import 'package:melora_client/state/external_download_controller.dart'
     show downloadTickSchedulerProvider;
 import 'package:melora_client/state/external_album_live_rows.dart'
     show catalogDownloadRequestedProvider;

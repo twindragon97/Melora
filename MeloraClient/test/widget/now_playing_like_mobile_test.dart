@@ -20,7 +20,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/features/player/player_screen.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';

@@ -1,9 +1,9 @@
 /// El estado de "Needs your pick" contra el servidor real (M12).
 ///
-/// Sustituye a los mocks de `CatalogController.candidatesOf` y
-/// `DownloadsController.choosePick`, que M0 construyó para que la pantalla
-/// existiera antes que el backend. Esos siguen vivos para el resto del prop;
-/// esta pantalla ya no los usa.
+/// Sustituye a los mocks de `CatalogController.candidatesOf` y al
+/// `choosePick` simulado de M0 (retirado en M14 C3b), que M0 construyó para
+/// que la pantalla existiera antes que el backend. `candidatesOf` sigue vivo
+/// para el resto del prop; esta pantalla ya no lo usa.
 ///
 /// `D-33` y `D-110` punto 1: la confianza se enseña en banda, nunca como
 /// porcentaje. Este controlador no calcula ninguna: la banda la decide el

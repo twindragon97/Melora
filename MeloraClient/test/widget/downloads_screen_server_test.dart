@@ -292,7 +292,6 @@ void main() {
         expect(find.text('Clear finished'), findsNothing);
         expect(find.textContaining('Drag to reprioritise'), findsNothing);
         expect(find.textContaining('free space'), findsNothing);
-        expect(find.text(AppStrings.desktopDownloadsSpeed), findsNothing);
       });
 
       testWidgets('Cancel solo en filas con job y llama a cancel', (

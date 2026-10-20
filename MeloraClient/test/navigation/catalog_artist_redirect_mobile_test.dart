@@ -26,7 +26,7 @@ import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
 import 'package:melora_client/features/shell/mobile_shell.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';

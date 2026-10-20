@@ -588,11 +588,6 @@ class DemoStatesScreen extends ConsumerWidget {
           flags.libraryState,
           controller.setLibraryState,
         ),
-        _sectionStateGroup(
-          AppStrings.demoDownloadsTitle,
-          flags.downloadsState,
-          controller.setDownloadsState,
-        ),
         SubPageAction(
           label: AppStrings.demoReset,
           style: SubPageActionStyle.destructiveSoft,

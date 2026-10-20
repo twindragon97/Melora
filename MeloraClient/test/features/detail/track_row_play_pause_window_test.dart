@@ -25,7 +25,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
-import 'package:melora_client/state/downloads_controller.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/session_controller.dart';

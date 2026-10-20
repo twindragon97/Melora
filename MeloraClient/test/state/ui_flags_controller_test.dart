@@ -24,7 +24,6 @@ void main() {
     expect(state.homeState, SectionLoadState.normal);
     expect(state.searchState, SectionLoadState.normal);
     expect(state.libraryState, SectionLoadState.normal);
-    expect(state.downloadsState, SectionLoadState.normal);
   });
 
   test('fijar y limpiar el estado de Last.fm forzado', () {
@@ -53,13 +52,11 @@ void main() {
     controller().setHomeState(SectionLoadState.loading);
     controller().setSearchState(SectionLoadState.empty);
     controller().setLibraryState(SectionLoadState.error);
-    controller().setDownloadsState(SectionLoadState.loading);
 
     final UiFlagsState state = container.read(uiFlagsControllerProvider);
     expect(state.homeState, SectionLoadState.loading);
     expect(state.searchState, SectionLoadState.empty);
     expect(state.libraryState, SectionLoadState.error);
-    expect(state.downloadsState, SectionLoadState.loading);
   });
 
   test('resetAll limpia todos los interruptores a la vez', () {
@@ -68,7 +65,6 @@ void main() {
     controller().setHomeState(SectionLoadState.error);
     controller().setSearchState(SectionLoadState.loading);
     controller().setLibraryState(SectionLoadState.empty);
-    controller().setDownloadsState(SectionLoadState.error);
 
     controller().resetAll();
 

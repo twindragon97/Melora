@@ -1,8 +1,8 @@
 /// Descargas reales del usuario (M14 C2): lo que dice `GET /me/downloads`,
 /// sondeado mientras alguien lo está mirando.
 ///
-/// Sustituye a la simulación de `downloads_controller.dart`, que C3 retira
-/// cuando las pantallas pasen a este controlador. No hay catálogo simulado.
+/// Sustituyó a la simulación de `downloads_controller.dart`, retirada en C3b.
+/// No hay catálogo simulado.
 ///
 /// **Dos sondeos, dos pesos.** Una lista de 10k filas no viaja en cada pulso:
 /// - [serverDownloadsSummaryProvider] pide `?view=summary` (cinco contadores)
