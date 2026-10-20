@@ -211,6 +211,7 @@ class DownloadListResponse {
   const DownloadListResponse({
     required this.items,
     this.rows = const <DownloadListRow>[],
+    this.version,
   });
 
   factory DownloadListResponse.fromJson(Map<String, dynamic> json) {
@@ -235,6 +236,7 @@ class DownloadListResponse {
           if (row.asJobInfo() case final DownloadInfoResponse info) info,
       ],
       rows: rows,
+      version: _optionalInt(json['version']),
     );
   }
 
@@ -245,6 +247,10 @@ class DownloadListResponse {
 
   /// Todas las filas del servidor, con ids anulables (M14 S8).
   final List<DownloadListRow> rows;
+
+  /// Versión por usuario del estado de descargas (M19 §2); `null` si el
+  /// servidor no la manda: el almacén la trata como desconocida.
+  final int? version;
 }
 
 /// Cuerpo de `GET /me/downloads?view=summary`: contadores tras deduplicar,
@@ -357,6 +363,8 @@ class DownloadListRow {
     required this.resolutionId,
     required this.externalVideoId,
     required this.displaySnapshot,
+    this.attempt,
+    this.progressSeq,
   });
 
   factory DownloadListRow.fromJson(Map<String, dynamic> json) {
@@ -379,6 +387,8 @@ class DownloadListRow {
       displaySnapshot: DownloadDisplaySnapshot.tryParse(
         json['display_snapshot'],
       ),
+      attempt: _optionalInt(json['attempt']),
+      progressSeq: _optionalInt(json['progress_seq']),
     );
   }
 
@@ -398,6 +408,48 @@ class DownloadListRow {
   final String? resolutionId;
   final String? externalVideoId;
   final DownloadDisplaySnapshot? displaySnapshot;
+
+  /// Con `progressSeq` ordenan el progreso de un job (M19 §3, regla 5).
+  final int? attempt;
+  final int? progressSeq;
+
+  /// La misma fila con el avance de un `download.progress`.
+  DownloadListRow withProgress({
+    required int? attempt,
+    required int? progressSeq,
+    required String? phase,
+    required int? bytesDone,
+    required int? bytesTotal,
+    required double? percent,
+  }) {
+    return DownloadListRow(
+      jobId: jobId,
+      trackId: trackId,
+      variantKey: variantKey,
+      state: state,
+      rowState: rowState,
+      phase: phase,
+      bytesDone: bytesDone,
+      bytesTotal: bytesTotal,
+      percent: percent,
+      speedBps: speedBps,
+      etaS: etaS,
+      failureReason: failureReason,
+      failureClass: failureClass,
+      resolutionId: resolutionId,
+      externalVideoId: externalVideoId,
+      displaySnapshot: displaySnapshot,
+      attempt: attempt,
+      progressSeq: progressSeq,
+    );
+  }
+
+  /// Clave de fila del servidor (`merge_download_rows._key`).
+  String get key => downloadRowKey(
+    trackId: trackId,
+    variantKey: variantKey,
+    externalVideoId: externalVideoId,
+  );
 
   /// Spec §19.1: una fila sin job no ofrece Cancel propio; se cancela desde
   /// el "Cancel download" de la lista.
@@ -426,6 +478,47 @@ class DownloadListRow {
       etaS: etaS,
     );
   }
+}
+
+/// La clave con la que el servidor fusiona filas (`download_rows.py _key`):
+/// `(track, track_id, variant_key)` si hay pista, si no `(external, id)`.
+String downloadRowKey({
+  required String? trackId,
+  required String? variantKey,
+  required String? externalVideoId,
+}) => trackId != null
+    ? 'track|$trackId|${variantKey ?? ''}'
+    : 'external|${externalVideoId ?? ''}';
+
+/// Una entrada de `removed` (M19 §2): la fila ya no está, y [rowState] es el
+/// estado final que dice el servidor (p. ej. `available`), no uno calculado.
+class RemovedDownloadRow {
+  const RemovedDownloadRow({
+    required this.trackId,
+    required this.variantKey,
+    required this.externalVideoId,
+    required this.rowState,
+  });
+
+  factory RemovedDownloadRow.fromJson(Map<String, dynamic> json) {
+    return RemovedDownloadRow(
+      trackId: _optionalString(json['track_id']),
+      variantKey: _optionalString(json['variant_key']),
+      externalVideoId: _optionalString(json['external_video_id']),
+      rowState: _optionalString(json['row_state']) ?? '',
+    );
+  }
+
+  final String? trackId;
+  final String? variantKey;
+  final String? externalVideoId;
+  final String rowState;
+
+  String get key => downloadRowKey(
+    trackId: trackId,
+    variantKey: variantKey,
+    externalVideoId: externalVideoId,
+  );
 }
 
 // --- Helpers de parseo, igual de estrictos que los de `catalog_responses.dart` ---

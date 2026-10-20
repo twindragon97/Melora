@@ -31,6 +31,7 @@ import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
+import 'download_sync_store.dart';
 import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
 import 'external_download_controller.dart';
@@ -794,6 +795,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(serverDownloadsProvider)
       ..invalidate(serverDownloadsSummaryProvider)
       ..invalidate(realtimeChannelControllerProvider)
+      ..invalidate(downloadSyncStoreProvider)
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)
       ..invalidate(lastFmControllerProvider)
