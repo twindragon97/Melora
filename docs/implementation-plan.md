@@ -148,6 +148,13 @@ Owner approval
 5. **M24 dividido en tres slices.** "Administración" era demasiado amplia para la filosofía incremental. Cada una tiene implementación, tests automáticos, Owner Test Package y aprobación **antes** de pasar a la siguiente.
 6. **Infraestructura de proveedores ≠ UI de administración de proveedores.** La configuración mínima que necesite una feature anterior —YouTube Music, yt-dlp, adquisición de audio, credenciales de proveedor, Last.fm— **se implementa en su propio milestone** (M13 para la adquisición, M21 para Last.fm) y **no espera artificialmente a M24b**. **M24b es la capacidad administrativa end-to-end** para consultar y modificar esa configuración **desde MeloraClient**, reutilizando la infraestructura ya creada. Por eso M24b depende de M13 y M21, y **ninguna feature anterior depende de M24b**: la dependencia va en un solo sentido y el grafo no tiene ciclos.
 
+7. **M19 adelantado a justo después de M14 (owner, 2026-10-20, D-222).** La prueba de M14
+   mostró que el *polling* no basta para ver estados y progreso con fidelidad, y el owner
+   quiere que los fallos de sincronización no se confundan con los de M15/M16. Al hacerse
+   antes, M19 deja de depender de M16: M16 (progreso de lote) se construirá ya sobre el
+   canal en tiempo real, y el *polling* que queda es el modo degradado de ADR-0009 (lo
+   dejó M14). El progreso por pista ya se entregó en M14 (D-224).
+
 ### Grafo de dependencias
 
 ```
