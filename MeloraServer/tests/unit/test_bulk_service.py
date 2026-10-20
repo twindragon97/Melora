@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from melora.acquisition import bulk_service as module
 from melora.acquisition import bulk_store, store
@@ -36,11 +37,13 @@ from melora.acquisition.models import (
     RequesterOrigin,
 )
 from melora.catalog.availability import TrackAvailability
+from melora.platform.errors import DatabaseUnavailableError
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     EnsuredAvailability,
     EnsureOutcome,
     TrackIdentityNotConfirmedError,
+    TrackNotFoundError,
 )
 
 
@@ -366,7 +369,9 @@ async def test_tipos_no_admitidos_y_referencias_invalidas(
 @pytest.mark.asyncio
 async def test_playlist_ajena_o_inexistente_es_404(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _World(monkeypatch, [])
-    monkeypatch.setattr(module.playlist_store, "get_playlist", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        module.playlist_store, "read_owned_track_ids", AsyncMock(return_value=None)
+    )
     with pytest.raises(BulkListNotFoundError):
         await world.service.create_bulk(
             user_id=world.user_id,
@@ -662,3 +667,235 @@ async def test_preview_de_lista_interna_no_da_hoy_ni_despues_y_detecta_unirse(
     )
     _assert_no_writes(world)
     world.patched["count_search_result_downloads"].assert_not_awaited()
+
+
+# --- F4: orden de admision, tope, foto de playlist, item_count ---------------
+
+
+@pytest.mark.asyncio
+async def test_se_admite_en_el_orden_de_la_lista(monkeypatch: pytest.MonkeyPatch) -> None:
+    low, mid, high = sorted(uuid.uuid4() for _ in range(3))
+    visible = [high, low, mid]
+    world = _World(monkeypatch, visible)
+    _ensure_by_track(
+        world, {t: _ensured(EnsureOutcome.ACCEPTED, t, uuid.uuid4()) for t in visible}
+    )
+
+    await world.create()
+
+    admitted = [c.kwargs["track_id"] for c in world.acquisition.ensure_playable_on.await_args_list]
+    assert admitted == visible
+    assert [(i.track_id, i.position) for i in world.inserted_items()] == [
+        (high, 0),
+        (low, 1),
+        (mid, 2),
+    ]
+
+
+class _Deadlock(DBAPIError):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__("stmt", {}, SimpleNamespace(sqlstate=sqlstate))
+
+
+def _failing_first(world: _World, failures: list[Exception]) -> list[float]:
+    """Hace que `lock_active_request_quota` lance `failures` en orden y luego
+    funcione; devuelve la lista donde se anotan las esperas del reintento.
+    """
+    pending = list(failures)
+
+    async def lock(*_a: Any, **_k: Any) -> None:
+        if pending:
+            raise pending.pop(0)
+
+    world.patched["lock_active_request_quota"].side_effect = lock
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    world.service._retry_sleep = sleep
+    return slept
+
+
+@pytest.mark.asyncio
+async def test_un_interbloqueo_se_reintenta_y_crea_un_solo_lote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = uuid.uuid4()
+    world = _World(monkeypatch, [track])
+    _ensure_by_track(world, {track: _ensured(EnsureOutcome.ACCEPTED, track, uuid.uuid4())})
+    slept = _failing_first(world, [_Deadlock("40P01")])
+
+    result = await world.create()
+
+    assert result.outcome is CreateBulkOutcome.CREATED
+    assert world.patched["insert_bulk"].await_count == 1
+    assert len(slept) == 1 and 0.05 <= slept[0] <= 0.2
+
+
+@pytest.mark.asyncio
+async def test_tres_interbloqueos_seguidos_son_database_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [uuid.uuid4()])
+    slept = _failing_first(world, [_Deadlock("40P01") for _ in range(3)])
+
+    with pytest.raises(DatabaseUnavailableError):
+        await world.create()
+
+    assert len(slept) == 2
+    assert world.patched["lock_active_request_quota"].await_count == 3
+    world.patched["insert_bulk"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_un_error_de_base_que_no_es_interbloqueo_no_se_reintenta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [uuid.uuid4()])
+    slept = _failing_first(world, [_Deadlock("55P03")])
+
+    with pytest.raises(DatabaseUnavailableError):
+        await world.create()
+
+    assert slept == []
+    assert world.patched["lock_active_request_quota"].await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_liked_por_encima_del_tope_toma_las_mas_recientes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "MAX_BULK_ITEMS", 2)
+    tracks = [uuid.uuid4() for _ in range(5)]
+    world = _World(monkeypatch, tracks)
+    world.patched["list_liked_tracks"].side_effect = lambda _c, _u, *, cursor, limit: [
+        SimpleNamespace(track_id=t) for t in tracks[:limit]
+    ]
+    _ensure_by_track(
+        world, {t: _ensured(EnsureOutcome.ACCEPTED, t, uuid.uuid4()) for t in tracks}
+    )
+
+    result = await world.create()
+
+    assert world.patched["list_liked_tracks"].await_args.kwargs["limit"] == 2
+    assert result.counts.total == 2
+    assert {i.track_id for i in world.inserted_items()} == set(tracks[:2])
+
+
+@pytest.mark.asyncio
+async def test_el_tope_se_aplica_tambien_a_una_playlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "MAX_BULK_ITEMS", 2)
+    tracks = [uuid.uuid4() for _ in range(4)]
+    world = _World(monkeypatch, [])
+    monkeypatch.setattr(
+        module.playlist_store, "read_owned_track_ids", AsyncMock(return_value=tracks)
+    )
+    _ensure_by_track(
+        world, {t: _ensured(EnsureOutcome.ACCEPTED, t, uuid.uuid4()) for t in tracks}
+    )
+
+    result = await world.service.create_bulk(
+        user_id=world.user_id,
+        session_id=None,
+        source_kind=BulkSourceKind.PLAYLIST,
+        source_ref=str(uuid.uuid4()),
+    )
+
+    assert result.counts.total == 2
+
+
+class _TracingEngine:
+    """Anota cada `begin` y cada salida de transaccion, para ver el orden."""
+
+    def __init__(self, connection: Any, events: list[str]) -> None:
+        self._connection = connection
+        self._events = events
+
+    def begin(self) -> Any:
+        events, connection = self._events, self._connection
+
+        class _Traced:
+            async def __aenter__(self) -> Any:
+                events.append("begin")
+                return connection
+
+            async def __aexit__(self, *args: object) -> bool:
+                events.append("end")
+                return False
+
+        return _Traced()
+
+
+@pytest.mark.asyncio
+async def test_la_foto_de_la_playlist_se_lee_en_su_propia_transaccion_antes_del_lote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = uuid.uuid4()
+    world = _World(monkeypatch, [])
+    events: list[str] = []
+    world.service._engine = _TracingEngine(world.connection, events)
+    monkeypatch.setattr(
+        module.playlist_store,
+        "read_owned_track_ids",
+        AsyncMock(side_effect=lambda *a, **k: events.append("read") or [track]),
+    )
+    world.patched["lock_active_request_quota"].side_effect = lambda *a, **k: events.append("lock")
+    _ensure_by_track(world, {track: _ensured(EnsureOutcome.ACCEPTED, track, uuid.uuid4())})
+
+    await world.service.create_bulk(
+        user_id=world.user_id,
+        session_id=None,
+        source_kind=BulkSourceKind.PLAYLIST,
+        source_ref=str(uuid.uuid4()),
+    )
+
+    assert events[:5] == ["begin", "read", "end", "begin", "lock"]
+
+
+@pytest.mark.asyncio
+async def test_preview_de_playlist_no_usa_la_lectura_con_bloqueo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = uuid.uuid4()
+    world = _World(monkeypatch, [])
+    locking = AsyncMock(side_effect=AssertionError("get_playlist toma FOR SHARE"))
+    monkeypatch.setattr(module.playlist_store, "get_playlist", locking)
+    monkeypatch.setattr(
+        module.playlist_store, "read_owned_track_ids", AsyncMock(return_value=[track])
+    )
+    world.patched["load_track_availability"].return_value = {
+        track: TrackAvailability.UNAVAILABLE
+    }
+
+    preview = await world.service.preview_bulk(
+        user_id=world.user_id,
+        source_kind=BulkSourceKind.PLAYLIST,
+        source_ref=str(uuid.uuid4()),
+    )
+
+    assert (preview.total, preview.missing) == (1, 1)
+    locking.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_item_count_no_cuenta_las_pistas_borradas_antes_de_la_admision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pooled, gone, queued = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    world = _World(monkeypatch, [pooled, gone, queued])
+    _ensure_by_track(
+        world,
+        {
+            pooled: _ensured(EnsureOutcome.ALREADY_IN_POOL, pooled, None),
+            gone: TrackNotFoundError("borrada"),
+            queued: _ensured(EnsureOutcome.ACCEPTED, queued, uuid.uuid4()),
+        },
+    )
+
+    result = await world.create()
+
+    assert world.patched["insert_bulk"].await_args.kwargs["item_count"] == 2
+    assert (result.counts.total, result.counts.available) == (2, 1)

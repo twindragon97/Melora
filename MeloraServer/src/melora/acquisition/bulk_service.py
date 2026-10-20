@@ -22,13 +22,15 @@ verdad para la misma regla.
 
 from __future__ import annotations
 
+import asyncio
+import random
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import bulk_store, store
@@ -55,9 +57,20 @@ from melora.acquisition.visible_tracks import find_visible_catalog_tracks
 from melora.audit.search_result_audit import count_search_result_downloads
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.catalog.queries import CatalogStore, UnknownAlbumError
+from melora.data.advisory_lock import is_deadlock_detected
 from melora.library import like_store, playlist_store
+from melora.library.rules import MAX_ITEMS_PER_PLAYLIST
 from melora.matching import store as matching_store
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
+
+#: Tope de pistas de una foto, para cualquier fuente: el de una playlist. Liked
+#: no tiene tope propio, y sin este una lista enorme haría un lote enorme.
+MAX_BULK_ITEMS = MAX_ITEMS_PER_PLAYLIST
+
+#: Reintentos de `create_bulk` tras un interbloqueo (`40P01`) entre lotes de dos
+#: usuarios, con una espera aleatoria para que no vuelvan a chocar a la vez.
+DEADLOCK_RETRIES = 2
+DEADLOCK_JITTER_SECONDS = (0.05, 0.2)
 
 #: `source_ref` de la lista Liked, que es una por usuario (m14 §2).
 LIKED_SOURCE_REF = "liked"
@@ -202,6 +215,7 @@ class BulkDownloadService:
         acquisition: AcquisitionService,
         catalog: CatalogStore,
         search_result_daily_cap: int,
+        retry_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._engine = engine
         self._acquisition = acquisition
@@ -210,6 +224,7 @@ class BulkDownloadService:
         #: (`load_search_result_daily_cap()`); lo inyecta quien construye el
         #: servicio para que el dominio no lea ajustes.
         self._search_result_daily_cap = search_result_daily_cap
+        self._retry_sleep = retry_sleep
 
     async def create_bulk(
         self,
@@ -237,30 +252,38 @@ class BulkDownloadService:
         """
         normalized_ref = _validate_request(source_kind, source_ref, external_tracks)
 
-        # Fuera de la transacción: el catálogo abre su propia conexión.
-        album_entries = await self._load_album_if_needed(source_kind, normalized_ref)
-        try:
-            async with self._engine.begin() as connection:
-                await store.lock_active_request_quota(connection, user_id=user_id)
-                entries = await self._collect_entries(
-                    connection,
-                    user_id=user_id,
-                    source_kind=source_kind,
-                    source_ref=normalized_ref,
-                    album_entries=album_entries,
-                    external_tracks=external_tracks,
-                )
-                return await self._create_or_join(
-                    connection,
-                    user_id=user_id,
-                    session_id=session_id,
-                    source_kind=source_kind,
-                    source_ref=normalized_ref,
-                    entries=entries,
-                    acknowledge_deferral=acknowledge_deferral,
-                )
-        except SQLAlchemyError as exc:
-            raise DatabaseUnavailableError("No se pudo crear la descarga masiva.") from exc
+        # Fuera de la transacción del lote: el álbum y la playlist abren la suya.
+        preloaded = await self._load_preloaded_snapshot(user_id, source_kind, normalized_ref)
+        for attempt in range(DEADLOCK_RETRIES + 1):
+            try:
+                async with self._engine.begin() as connection:
+                    await store.lock_active_request_quota(connection, user_id=user_id)
+                    entries = await self._collect_entries(
+                        connection,
+                        user_id=user_id,
+                        source_kind=source_kind,
+                        preloaded=preloaded,
+                        external_tracks=external_tracks,
+                    )
+                    return await self._create_or_join(
+                        connection,
+                        user_id=user_id,
+                        session_id=session_id,
+                        source_kind=source_kind,
+                        source_ref=normalized_ref,
+                        entries=entries,
+                        acknowledge_deferral=acknowledge_deferral,
+                    )
+            except DBAPIError as exc:
+                # La transacción se deshizo y la foto externa está en memoria:
+                # repetirla entera es seguro.
+                if is_deadlock_detected(exc) and attempt < DEADLOCK_RETRIES:
+                    await self._retry_sleep(random.uniform(*DEADLOCK_JITTER_SECONDS))
+                    continue
+                raise DatabaseUnavailableError("No se pudo crear la descarga masiva.") from exc
+            except SQLAlchemyError as exc:
+                raise DatabaseUnavailableError("No se pudo crear la descarga masiva.") from exc
+        raise AssertionError("unreachable")
 
     async def preview_bulk(
         self,
@@ -287,7 +310,7 @@ class BulkDownloadService:
         `DatabaseUnavailableError`.
         """
         normalized_ref = _validate_request(source_kind, source_ref, external_tracks)
-        album_entries = await self._load_album_if_needed(source_kind, normalized_ref)
+        preloaded = await self._load_preloaded_snapshot(user_id, source_kind, normalized_ref)
         try:
             async with self._engine.begin() as connection:
                 await connection.execute(_READ_ONLY_SQL)
@@ -295,8 +318,7 @@ class BulkDownloadService:
                     connection,
                     user_id=user_id,
                     source_kind=source_kind,
-                    source_ref=normalized_ref,
-                    album_entries=album_entries,
+                    preloaded=preloaded,
                     external_tracks=external_tracks,
                 )
                 existing = await bulk_store.find_active_bulk(
@@ -421,8 +443,11 @@ class BulkDownloadService:
             # fuente de verdad (§3.1 paso 2).
             await bulk_store.mark_bulk_finished(connection, bulk_id=existing.id)
 
-        items = await self._admit_entries(connection, user_id=user_id, entries=entries)
-        counts = _count(len(entries), items)
+        admission = await self._admit_entries(connection, user_id=user_id, entries=entries)
+        items = admission.items
+        # Las pistas borradas entre la foto y la admisión no cuentan como
+        # disponibles: `item_count` y `total` salen de las que sobrevivieron.
+        counts = _count(admission.survivors, items)
         if not any(item.state in _LIVE_ITEM_STATES for item in items):
             return CreateBulkResult(CreateBulkOutcome.NOTHING_MISSING, None, counts)
 
@@ -432,7 +457,7 @@ class BulkDownloadService:
             source_kind=source_kind,
             source_ref=source_ref,
             created_session_id=session_id,
-            item_count=len(entries),
+            item_count=admission.survivors,
         )
         if bulk_id is None:
             # Con la clave 5 tomada y el lote anterior asentado no hay otro
@@ -466,14 +491,22 @@ class BulkDownloadService:
 
     async def _admit_entries(
         self, connection: AsyncConnection, *, user_id: uuid.UUID, entries: list[_BulkEntry]
-    ) -> list[NewBulkItem]:
-        """Una decisión por pista (§3.1 paso 4). Las ya disponibles no dan item.
-        Una externa sin mapear siempre queda `deferred(materialization)`: gastar
-        el tope diario es cosa del drenador (S5), no de la creación.
+    ) -> _Admission:
+        """Una decisión por pista, **en el orden de la lista** (§3.1 paso 4, §3.6:
+        con cuota, las primeras posiciones son las que se descargan). Las ya
+        disponibles no dan item. Una externa sin mapear siempre queda
+        `deferred(materialization)`: gastar el tope diario es cosa del drenador
+        (S5), no de la creación.
+
+        Dos usuarios con las mismas pistas en orden cruzado pueden interbloquearse
+        en el índice único de jobs vivos; lo resuelve el reintento de
+        `create_bulk`, no un orden de admisión distinto.
         """
         items: list[NewBulkItem] = []
+        survivors = 0
         for position, entry in enumerate(entries):
             if isinstance(entry, ExternalBulkTrack):
+                survivors += 1
                 items.append(
                     NewBulkItem(
                         position=position,
@@ -491,41 +524,32 @@ class BulkDownloadService:
                 variant_key = await store.track_variant_key(connection, entry.track_id)
                 if variant_key is None:
                     continue
-            item = await self._admit_track(
+            admission = await _admit(
+                self._acquisition,
                 connection,
                 user_id=user_id,
                 position=position,
                 track_id=entry.track_id,
                 variant_key=variant_key,
             )
-            if item is not None:
-                items.append(item)
-        return items
+            if admission.vanished:
+                continue
+            survivors += 1
+            if admission.item is not None:
+                items.append(admission.item)
+        return _Admission(items=items, survivors=survivors)
 
-    async def _admit_track(
-        self,
-        connection: AsyncConnection,
-        *,
-        user_id: uuid.UUID,
-        position: int,
-        track_id: uuid.UUID,
-        variant_key: str,
-    ) -> NewBulkItem | None:
-        return await admit_track(
-            self._acquisition,
-            connection,
-            user_id=user_id,
-            position=position,
-            track_id=track_id,
-            variant_key=variant_key,
-        )
-
-    async def _load_album_if_needed(
-        self, source_kind: BulkSourceKind, source_ref: str
+    async def _load_preloaded_snapshot(
+        self, user_id: uuid.UUID, source_kind: BulkSourceKind, source_ref: str
     ) -> list[_BulkEntry] | None:
-        if source_kind is not BulkSourceKind.ALBUM:
-            return None
-        return await self._load_album(uuid.UUID(source_ref))
+        """Las fuentes que se leen **fuera** de la transacción del lote: el álbum
+        (el catálogo abre su conexión) y la playlist (transacción corta propia).
+        """
+        if source_kind is BulkSourceKind.ALBUM:
+            return await self._load_album(uuid.UUID(source_ref))
+        if source_kind is BulkSourceKind.PLAYLIST:
+            return await self._load_playlist(user_id, uuid.UUID(source_ref))
+        return None
 
     async def _collect_entries(
         self,
@@ -533,16 +557,19 @@ class BulkDownloadService:
         *,
         user_id: uuid.UUID,
         source_kind: BulkSourceKind,
-        source_ref: str,
-        album_entries: list[_BulkEntry] | None,
+        preloaded: list[_BulkEntry] | None,
         external_tracks: Sequence[ExternalBulkTrack] | None,
     ) -> list[_BulkEntry]:
-        """Foto de la lista en su orden visible (§3.1 paso 3)."""
-        if album_entries is not None:
-            return album_entries
-        if source_kind is BulkSourceKind.EXTERNAL_ALBUM:
-            return await self._map_external_album(connection, user_id, external_tracks or [])
-        return await self._load_own_list(connection, user_id, source_kind, source_ref)
+        """Foto de la lista en su orden visible (§3.1 paso 3), con el tope de
+        `MAX_BULK_ITEMS` pistas para cualquier fuente.
+        """
+        if preloaded is not None:
+            entries = preloaded
+        elif source_kind is BulkSourceKind.EXTERNAL_ALBUM:
+            entries = await self._map_external_album(connection, user_id, external_tracks or [])
+        else:
+            entries = await self._load_liked(connection, user_id)
+        return entries[:MAX_BULK_ITEMS]
 
     async def _map_external_album(
         self,
@@ -574,25 +601,50 @@ class BulkDownloadService:
             _SnapshotEntry(track.id, track.variant_key) for track in detail.tracks
         )
 
-    async def _load_own_list(
-        self,
-        connection: AsyncConnection,
-        user_id: uuid.UUID,
-        source_kind: BulkSourceKind,
-        source_ref: str,
+    async def _load_liked(
+        self, connection: AsyncConnection, user_id: uuid.UUID
     ) -> list[_BulkEntry]:
-        if source_kind is BulkSourceKind.LIKED:
-            liked_count = await like_store.count_liked_tracks(connection, user_id)
-            liked = await like_store.list_liked_tracks(
-                connection, user_id, cursor=None, limit=liked_count
-            )
-            return _dedupe(_SnapshotEntry(row.track_id, None) for row in liked)
+        # `list_liked_tracks` va del más reciente al más antiguo: por encima del
+        # tope, la foto se queda con los más recientes.
+        liked_count = await like_store.count_liked_tracks(connection, user_id)
+        liked = await like_store.list_liked_tracks(
+            connection, user_id, cursor=None, limit=min(liked_count, MAX_BULK_ITEMS)
+        )
+        return _dedupe(_SnapshotEntry(row.track_id, None) for row in liked)
 
-        playlist = await playlist_store.get_playlist(connection, user_id, uuid.UUID(source_ref))
-        if playlist is None:
-            raise BulkListNotFoundError(f"No existe la playlist {source_ref}.")
-        ordered = sorted(playlist.items, key=lambda record: record.position)
-        return _dedupe(_SnapshotEntry(record.track_id, None) for record in ordered)
+    async def _load_playlist(self, user_id: uuid.UUID, playlist_id: uuid.UUID) -> list[_BulkEntry]:
+        """Foto de la playlist en **su propia transacción corta**, antes de la del
+        lote: así el lote no hereda el `lock_timeout` ni el `FOR SHARE` de
+        `get_playlist`, y la lectura vale también para la previsualización.
+        Propiedad y visibilidad las impone la propia lectura.
+        """
+        try:
+            async with self._engine.begin() as connection:
+                track_ids = await playlist_store.read_owned_track_ids(
+                    connection, user_id, playlist_id
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la playlist.") from exc
+        if track_ids is None:
+            raise BulkListNotFoundError(f"No existe la playlist {playlist_id}.")
+        return _dedupe(_SnapshotEntry(track_id, None) for track_id in track_ids)
+
+
+@dataclass(frozen=True, slots=True)
+class _Admission:
+    """Resultado de admitir una lista: los items y cuántas posiciones de la foto
+    siguen existiendo (`survivors`, con las ya disponibles).
+    """
+
+    items: list[NewBulkItem]
+    survivors: int
+
+
+@dataclass(frozen=True, slots=True)
+class _TrackAdmission:
+    item: NewBulkItem | None
+    #: La pista o su variante ya no existen: no cuenta en el lote.
+    vanished: bool
 
 
 async def admit_track(
@@ -609,23 +661,46 @@ async def admit_track(
     el drenador (S5). `None` si no hay nada que esperar: ya está en la pool, o
     la pista o su variante ya no existen.
     """
+    admission = await _admit(
+        acquisition,
+        connection,
+        user_id=user_id,
+        position=position,
+        track_id=track_id,
+        variant_key=variant_key,
+    )
+    return admission.item
+
+
+async def _admit(
+    acquisition: AcquisitionService,
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    position: int,
+    track_id: uuid.UUID,
+    variant_key: str,
+) -> _TrackAdmission:
     def item(
         state: BulkItemState,
         *,
         deferred_reason: BulkDeferredReason | None = None,
         job_id: uuid.UUID | None = None,
         resolution_id: uuid.UUID | None = None,
-    ) -> NewBulkItem:
-        return NewBulkItem(
-            position=position,
-            track_id=track_id,
-            variant_key=variant_key,
-            external_video_id=None,
-            display_snapshot={},
-            state=state,
-            deferred_reason=deferred_reason,
-            job_id=job_id,
-            resolution_id=resolution_id,
+    ) -> _TrackAdmission:
+        return _TrackAdmission(
+            NewBulkItem(
+                position=position,
+                track_id=track_id,
+                variant_key=variant_key,
+                external_video_id=None,
+                display_snapshot={},
+                state=state,
+                deferred_reason=deferred_reason,
+                job_id=job_id,
+                resolution_id=resolution_id,
+            ),
+            vanished=False,
         )
 
     try:
@@ -647,22 +722,27 @@ async def admit_track(
             return item(BulkItemState.NEEDS_PICK, resolution_id=resolution_id)
         return item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY)
     except (TrackNotFoundError, VariantKeyMismatchError):
-        return None
+        return _TrackAdmission(None, vanished=True)
 
     if ensured.outcome is EnsureOutcome.ALREADY_IN_POOL:
-        return None
+        return _TrackAdmission(None, vanished=False)
     if ensured.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
-        return NewBulkItem(
-            position=position,
-            track_id=track_id,
-            variant_key=variant_key,
-            external_video_id=None,
-            display_snapshot={},
-            state=BulkItemState.FAILED,
-            failure_class=BulkFailureClass.PREVIOUS_FAILURE,
-            job_id=ensured.job_id,
+        return _TrackAdmission(
+            NewBulkItem(
+                position=position,
+                track_id=track_id,
+                variant_key=variant_key,
+                external_video_id=None,
+                display_snapshot={},
+                state=BulkItemState.FAILED,
+                failure_class=BulkFailureClass.PREVIOUS_FAILURE,
+                job_id=ensured.job_id,
+            ),
+            vanished=False,
         )
     return item(BulkItemState.ACTIVE, job_id=ensured.job_id)
+
+
 
 def _validate_request(
     source_kind: BulkSourceKind,

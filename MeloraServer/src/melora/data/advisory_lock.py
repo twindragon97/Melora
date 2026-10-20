@@ -70,6 +70,7 @@ logger = logging.getLogger(__name__)
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
 # `lock_timeout` esperando un lock.
 _LOCK_NOT_AVAILABLE = "55P03"
+_DEADLOCK_DETECTED = "40P01"
 
 # Techo por sentencia mientras se migra. Generoso para un `ALTER TABLE` real,
 # pero finito: una espera infinita no es un modo de fallo aceptable.
@@ -111,6 +112,11 @@ async def _acquire_advisory_xact_lock(
 def is_lock_timeout(exc: DBAPIError) -> bool:
     """True si PostgreSQL abortó la sentencia por vencer `lock_timeout` (`55P03`)."""
     return getattr(getattr(exc.orig, "sqlstate", None), "upper", lambda: "")() == _LOCK_NOT_AVAILABLE
+
+
+def is_deadlock_detected(exc: DBAPIError) -> bool:
+    """True si PostgreSQL abortó la transacción por un interbloqueo (`40P01`)."""
+    return getattr(getattr(exc.orig, "sqlstate", None), "upper", lambda: "")() == _DEADLOCK_DETECTED
 
 
 async def acquire_migrations_lock(connection: AsyncConnection, lock_timeout_ms: int) -> None:

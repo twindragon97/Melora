@@ -312,6 +312,24 @@ async def get_playlist(
     return PlaylistDetail(_summary_from_row(row), items)
 
 
+async def read_owned_track_ids(
+    connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
+) -> list[uuid.UUID] | None:
+    """Los `track_id` de una playlist viva del usuario, en orden visible, o None
+    si no lo es. **Sin bloqueo** (ni `FOR SHARE` ni `lock_timeout`): sirve a una
+    foto que se toma en una transacción corta, incluida una de solo lectura,
+    donde `get_playlist` no puede ejecutarse. No hay `revision` que cuadrar con
+    los ítems, así que no hace falta la lectura estable.
+    """
+    owned = (
+        await connection.execute(_GET, {"playlist_id": playlist_id, "user_id": user_id})
+    ).first()
+    if owned is None:
+        return None
+    rows = (await connection.execute(_ITEMS, {"playlist_id": playlist_id})).all()
+    return [row.track_id for row in rows]
+
+
 async def update_playlist(
     connection: AsyncConnection,
     user_id: uuid.UUID,
