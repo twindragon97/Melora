@@ -157,6 +157,9 @@ class _World:
         self.sibling_state: BulkItemState | None = BulkItemState.ACTIVE
         self.sibling_failure_class: BulkFailureClass | None = None
         self.assigned: list[dict[str, Any]] = []
+        # F6b: reabrir el lote `finished` de un pick que se admite.
+        self.can_reopen = True
+        self.reopened: list[uuid.UUID] = []
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
         user_id = uuid.uuid4()
@@ -253,6 +256,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         world.finished.append(bulk_id)
         return True
 
+    async def reopen_finished_bulk(connection: Any, *, bulk_id: uuid.UUID) -> bool:
+        world.reopened.append(bulk_id)
+        return world.can_reopen
+
     async def purge_closed_bulks(connection: Any, *, cutoff: datetime) -> int:
         world.purge_cutoffs.append(cutoff)
         return 3
@@ -310,6 +317,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             sibling_for_track=sibling_for_track,
             list_idle_active_bulk_ids=list_idle_active_bulk_ids,
             mark_bulk_finished=mark_bulk_finished,
+            reopen_finished_bulk=reopen_finished_bulk,
             purge_closed_bulks=purge_closed_bulks,
             read_user_standing=read_user_standing,
             transition_item=transition_item,
@@ -514,6 +522,44 @@ async def test_needs_pick_confirmed_is_admitted(world: _World) -> None:
     (transition,) = world.transitions
     assert transition["from_state"] is BulkItemState.NEEDS_PICK
     assert transition["to_state"] is BulkItemState.ACTIVE
+    assert world.reopened == [candidate.item.bulk_id]
+
+
+async def test_admitting_a_pick_of_a_finished_bulk_with_another_active_one_closes_the_pick(
+    world: _World,
+) -> None:
+    user = world.register_user()
+    candidate = _candidate(user, item=_item(state=BulkItemState.NEEDS_PICK))
+    assert candidate.item.track_id is not None
+    world.needs_pick = [NeedsPickCandidate(candidate, ResolutionState.RESOLVED_MANUAL.value)]
+    world.identity_confirmed = {candidate.item.track_id}
+    world.can_reopen = False  # el usuario ya tiene otro lote activo para esa lista
+    _track_with_admission(world, candidate, _active_job(uuid.uuid4()))
+
+    result = await _drainer(world).run_turn()
+
+    assert world.admitted_item_positions == []
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.PICK_DISMISSED
+    assert (result.admitted, result.failed) == (0, 1)
+
+
+async def test_the_cursor_rotates_past_a_user_that_has_no_candidates_any_more(
+    world: _World,
+) -> None:
+    first, second, third = (world.register_user() for _ in range(3))
+    drainer = _drainer(world)
+
+    def queues_of(*users: uuid.UUID) -> dict[uuid.UUID, list[DrainCandidate]]:
+        return {user: [_candidate(user)] for user in users}
+
+    drainer._rotated_after_last_served(queues_of(first, second, third))
+    drainer._last_served_user_id = second
+    # `second` se quedó sin nada: el siguiente es `third`, no la cabeza.
+    rotated = drainer._rotated_after_last_served(queues_of(first, third))
+
+    assert list(rotated) == [third, first]
 
 
 async def test_needs_pick_dismissed_fails_and_open_is_left(world: _World) -> None:

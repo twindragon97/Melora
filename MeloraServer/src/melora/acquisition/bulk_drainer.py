@@ -206,14 +206,19 @@ class BulkDrainer:
         self._catalog_provider = catalog_provider
         self._search_result_daily_cap = search_result_daily_cap
         self._sleep = sleep
-        #: Ritmo global del drenador: sobrevive de un turno a otro.
+        #: Ritmo global del drenador: sobrevive de un turno a otro (en memoria).
         self._last_provider_call_at: datetime | None = None
-        #: Freno por `RateLimited`: sobrevive de un turno a otro (la clave 9
-        #: hace al drenador único) y se alarga con cada 429 seguido.
+        #: Freno por `RateLimited`: sobrevive de un turno a otro y se alarga con
+        #: cada 429 seguido. Como el ritmo y el cursor, vive en la memoria de
+        #: este proceso: la clave 9 solo impide dos drenadores a la vez, no los
+        #: comparte; Melora despliega UNA réplica de `api` (m14 §3.4).
         self._halted_until: datetime | None = None
         self._consecutive_rate_limits = 0
         #: Último usuario que gastó presupuesto: de ahí arranca el siguiente turno.
         self._last_served_user_id: uuid.UUID | None = None
+        #: Orden en que se recorrieron los usuarios el turno anterior, para
+        #: rotar bien cuando el último servido ya no tiene candidatos.
+        self._previous_turn_user_order: list[uuid.UUID] = []
 
     async def run_turn(self) -> DrainTurnResult:
         """Un turno completo: asentar, revisar `needs_pick`, admitir e
@@ -363,13 +368,31 @@ class BulkDrainer:
     ) -> dict[uuid.UUID, list[DrainCandidate]]:
         """Empieza por el usuario siguiente al último que gastó presupuesto en el
         turno anterior, para que el orden por lote más antiguo no deje siempre
-        al final a los demás. En memoria: la clave 9 hace al drenador único.
+        al final a los demás. Si ese usuario ya no tiene candidatos, el
+        siguiente es el primero que le seguía **en el orden del turno anterior**
+        y sigue presente; sin eso volvería a la cabeza y los de siempre
+        acapararían. Vive en memoria del proceso (m14 §3.4: una sola réplica).
         """
         user_ids = list(queues)
-        if self._last_served_user_id not in queues:
+        previous_order = self._previous_turn_user_order
+        self._previous_turn_user_order = user_ids
+        last_served = self._last_served_user_id
+        if last_served is None:
             return queues
-        start = user_ids.index(self._last_served_user_id) + 1
-        return {user_id: queues[user_id] for user_id in user_ids[start:] + user_ids[:start]}
+        if last_served in queues:
+            start = user_ids.index(last_served) + 1
+        elif last_served in previous_order:
+            position = previous_order.index(last_served)
+            following = previous_order[position + 1 :] + previous_order[:position]
+            first_present = next((user_id for user_id in following if user_id in queues), None)
+            if first_present is None:
+                return queues
+            start = user_ids.index(first_present)
+        else:
+            return queues
+        rotated = user_ids[start:] + user_ids[:start]
+        self._previous_turn_user_order = rotated
+        return {user_id: queues[user_id] for user_id in rotated}
 
     async def _drain_one(
         self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
@@ -462,6 +485,25 @@ class BulkDrainer:
                     failure_class=BulkFailureClass.PERMISSION_REVOKED,
                 )
                 result.cancelled_permission_revoked += 1
+                return False
+            # Un `needs_pick` puede colgar de un lote `finished` (resto de datos
+            # viejos o carrera). Admitirlo lo vuelve vivo, y el drenador solo
+            # recorre lotes activos: se reabre en esta misma transacción. Si el
+            # usuario ya tiene otro lote activo para esa lista no se puede
+            # (índice único): el nuevo cubre la lista y este pick, que nadie
+            # volvería a mirar, se cierra como `failed(pick_dismissed)`.
+            if current.state is BulkItemState.NEEDS_PICK and not await bulk_store.reopen_finished_bulk(
+                connection, bulk_id=current.bulk_id
+            ):
+                changed = await bulk_store.transition_item(
+                    connection,
+                    item_id=current.id,
+                    from_state=current.state,
+                    to_state=BulkItemState.FAILED,
+                    failure_class=BulkFailureClass.PICK_DISMISSED,
+                )
+                if changed:
+                    result.failed += 1
                 return False
             return await self._admit_locked(connection, candidate, current, result)
 

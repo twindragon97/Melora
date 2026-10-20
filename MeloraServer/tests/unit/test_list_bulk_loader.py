@@ -55,11 +55,14 @@ async def test_lote_activo_con_pick_pendiente_espera_elecciones(monkeypatch) -> 
     assert info.active_bulk == {"id": str(bulk.id), "state": "waiting_for_choices"}
 
 
-async def test_lote_solo_con_picks_pendientes_se_anuncia_aunque_conste_finished(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+async def test_lote_guardado_finished_no_se_anuncia_aunque_tenga_picks_pendientes(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # F6b (R1'b-M1): sustituye a la regla de F1. `cancel_bulk` y `create_bulk`
+    # solo ven lotes guardados `active`; anunciar uno `finished` ofrecería algo
+    # que no se puede cancelar. El drenador reabre el lote al admitir el pick.
     bulk = _bulk(BulkState.FINISHED)
     _install(monkeypatch, active=None, latest=bulk, items=[_item(BulkItemState.NEEDS_PICK)])
     info = await list_bulk.load_list_bulk_info(object(), user_id=_USER, source=_SOURCE)  # type: ignore[arg-type]
-    assert info.active_bulk == {"id": str(bulk.id), "state": "waiting_for_choices"}
+    assert info.active_bulk is None
 
 
 async def test_lote_activo_que_ya_solo_tiene_fallos_no_se_anuncia(monkeypatch) -> None:  # type: ignore[no-untyped-def]

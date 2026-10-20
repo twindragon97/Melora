@@ -13,7 +13,11 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
+from melora.acquisition import bulk_store
 from melora.acquisition.bulk_service import CreateBulkOutcome
 from melora.acquisition.models import BulkSourceKind
 from melora.data.migrate import apply_migrations
@@ -209,6 +213,138 @@ async def test_r1a_l3_item_activo_con_job_purgado_se_asienta_como_fallido(
 
     item = await _item(test_db_env, bulk_id)
     assert (item["state"], item["failure_class"]) == ("failed", "previous_failure")
+    assert await _bulk_state(test_db_env, bulk_id) == "finished"
+
+
+_OLD_PICKS_PER_USER = 120
+# 6 x 100 (el tope por usuario) = 600 > 500 (el tope total): con 3 usuarios la
+# ventana cabría entera y la prueba no detectaría la inanición.
+_OLD_PICK_USERS = 6
+
+
+async def _seed_old_unresolved_picks(
+    settings: Settings, user: uuid.UUID, tracks: list[uuid.UUID]
+) -> None:
+    """Un lote viejo con un `needs_pick` por pista, todos con expediente abierto
+    y sin identidad confirmada: nada que el drenador pueda hacer con ellos.
+    """
+    bulk_id = uuid.uuid4()
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM track_recording WHERE track_id = ANY(CAST(:t AS uuid[]))"),
+                {"t": tracks},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, "
+                    "state, created_at, item_count) "
+                    "VALUES (:b, :u, 'playlist', :ref, 'active', now() - interval '3 days', :n)"
+                ),
+                {"b": bulk_id, "u": user, "ref": str(uuid.uuid4()), "n": len(tracks)},
+            )
+            resolutions = [uuid.uuid4() for _ in tracks]
+            await connection.execute(
+                text(
+                    "INSERT INTO match_resolution (id, target_title, target_artists, "
+                    "request_kind, requested_by_user_id, state, track_id) "
+                    "VALUES (:id, 'T', '[]'::jsonb, 'user_play', :u, 'needs_choice', :t)"
+                ),
+                [
+                    {"id": resolution, "u": user, "t": track}
+                    for resolution, track in zip(resolutions, tracks)
+                ],
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO bulk_download_item (id, bulk_id, position, track_id, "
+                    "variant_key, resolution_id, state) "
+                    "VALUES (gen_random_uuid(), :b, :p, :t, "
+                    "(SELECT variant_key FROM track WHERE id = :t), :r, 'needs_pick')"
+                ),
+                [
+                    {"b": bulk_id, "p": position, "t": track, "r": resolution}
+                    for position, (track, resolution) in enumerate(zip(tracks, resolutions))
+                ],
+            )
+    finally:
+        await engine.dispose()
+
+
+async def test_r2a_n1_los_picks_viejos_sin_resolver_no_tapan_al_que_ya_tiene_identidad(
+    test_db_env: Settings, world: _World
+) -> None:
+    pool = await _insert_tracks(test_db_env, _OLD_PICK_USERS * _OLD_PICKS_PER_USER)
+    for index in range(_OLD_PICK_USERS):
+        user, _ = await _user(test_db_env)
+        start = index * _OLD_PICKS_PER_USER
+        await _seed_old_unresolved_picks(
+            test_db_env, user, pool[start : start + _OLD_PICKS_PER_USER]
+        )
+    # Cuarto usuario, lote más reciente: su única pista conserva la identidad
+    # confirmada, así que su pick es el único accionable de toda la tabla.
+    fourth, _ = await _user(test_db_env)
+    (track, _, bulk_id) = await _one_track_bulk(test_db_env, world, fourth)
+    await _make_needs_pick(test_db_env, fourth, track, bulk_id)
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+        "VALUES (gen_random_uuid(), :t, :v, 'matched_manual')",
+        {"t": track, "v": f"video-{track}"},
+    )
+
+    await world.drainer().run_turn()
+
+    assert (await _item(test_db_env, bulk_id))["state"] == "active"
+
+
+async def test_r1b_m1_mark_bulk_finished_no_cierra_un_lote_vivo(
+    test_db_env: Settings, world: _World
+) -> None:
+    user, _ = await _user(test_db_env)
+    track, _, bulk_id = await _one_track_bulk(test_db_env, world, user)
+    await _make_needs_pick(test_db_env, user, track, bulk_id)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            assert await bulk_store.mark_bulk_finished(connection, bulk_id=bulk_id) is False
+    finally:
+        await engine.dispose()
+
+    assert await _bulk_state(test_db_env, bulk_id) == "active"
+
+
+async def test_r1b_m1_pick_confirmado_de_lote_finished_con_otro_activo_se_cierra_sin_reabrir(
+    test_db_env: Settings, world: _World
+) -> None:
+    user, _ = await _user(test_db_env)
+    track, playlist, bulk_id = await _one_track_bulk(test_db_env, world, user)
+    await _make_needs_pick(test_db_env, user, track, bulk_id)
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+        "VALUES (gen_random_uuid(), :t, :v, 'matched_manual')",
+        {"t": track, "v": f"video-{track}"},
+    )
+    await _owner_execute(
+        test_db_env,
+        "UPDATE bulk_download_request SET state = 'finished', finished_at = now() WHERE id = :b",
+        {"b": bulk_id},
+    )
+    other_bulk = uuid.uuid4()
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, state, item_count) "
+        "SELECT :o, user_id, source_kind, source_ref, 'active', 0 "
+        "FROM bulk_download_request WHERE id = :b",
+        {"o": other_bulk, "b": bulk_id},
+    )
+
+    await world.drainer().run_turn()
+
+    item = await _item(test_db_env, bulk_id)
+    assert (item["state"], item["failure_class"]) == ("failed", "pick_dismissed")
     assert await _bulk_state(test_db_env, bulk_id) == "finished"
 
 

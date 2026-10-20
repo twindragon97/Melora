@@ -435,14 +435,24 @@ async def mark_bulk_finished(connection: AsyncConnection, *, bulk_id: uuid.UUID)
     (job `available`) o `failed(previous_failure)`, y con `job_id` NULL (job
     purgado) a `failed(previous_failure)`. Sin esto, un lote cerrado dejaría
     items `active` para siempre. Falso si ya no estaba activo (por ejemplo,
-    cancelado entre medias). Lo llaman el drenador y `create_bulk`.
+    cancelado entre medias) **o si el lote sigue vivo** (`_LIVE_BULK_ITEM_SQL`):
+    la vivacidad se mira en el propio `WHERE`, así que una carrera con una
+    admisión o un `needs_pick` nuevo no puede cerrar un lote con algo por hacer.
+    Lo llaman el drenador y `create_bulk`.
     """
     result = await connection.execute(
         text(
-            """
+            f"""
             UPDATE bulk_download_request
             SET state = 'finished', finished_at = now()
             WHERE id = :bulk_id AND state = 'active'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM bulk_download_item AS item
+                  LEFT JOIN acquisition_job AS job ON job.id = item.job_id
+                  WHERE item.bulk_id = bulk_download_request.id
+                    AND {_LIVE_BULK_ITEM_SQL}
+              )
             RETURNING id
             """
         ),
@@ -469,6 +479,43 @@ async def mark_bulk_finished(connection: AsyncConnection, *, bulk_id: uuid.UUID)
         {"bulk_id": bulk_id},
     )
     return True
+
+
+async def reopen_finished_bulk(connection: AsyncConnection, *, bulk_id: uuid.UUID) -> bool:
+    """Deja el lote `active` para que el drenador pueda seguir con sus items.
+    Verdadero si ya estaba activo o se reabrió; falso si no se puede: está
+    `cancelled`, o `finished` y el usuario ya tiene otro lote activo para esa
+    lista (`ux_bulk_download_request_one_active` solo admite uno).
+
+    Un `finished` con un item vivo es un resto (datos viejos o una carrera);
+    sin reabrirlo, un item `deferred` que salga de aquí no volvería a ser
+    elegido por el drenador, que solo recorre lotes activos.
+    """
+    reopened = await connection.execute(
+        text(
+            """
+            UPDATE bulk_download_request AS bulk
+            SET state = 'active', finished_at = NULL
+            WHERE bulk.id = :bulk_id AND bulk.state = 'finished'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM bulk_download_request AS other
+                  WHERE other.user_id = bulk.user_id
+                    AND other.source_kind = bulk.source_kind
+                    AND other.source_ref = bulk.source_ref
+                    AND other.state = 'active'
+              )
+            RETURNING bulk.id
+            """
+        ),
+        {"bulk_id": bulk_id},
+    )
+    if reopened.scalar_one_or_none() is not None:
+        return True
+    state = await connection.scalar(
+        text("SELECT state FROM bulk_download_request WHERE id = :bulk_id"), {"bulk_id": bulk_id}
+    )
+    return state == "active"
 
 
 async def list_bulk_items(
@@ -566,11 +613,18 @@ async def list_settleable_items(
 async def list_needs_pick_items(
     connection: AsyncConnection, *, per_user_limit: int, limit: int
 ) -> list[NeedsPickCandidate]:
-    """Items `needs_pick` de lotes no cancelados (también los de lotes ya
-    `finished`, por si quedó alguno varado), como mucho `per_user_limit` por
-    usuario y `limit` en total, por lote más antiguo y `position`. Un
-    `needs_pick` mantiene el lote vivo, así que el drenador tiene que verlo
-    resuelto o caducado.
+    """Items `needs_pick` **accionables** de lotes no cancelados (también los de
+    lotes ya `finished`, por si quedó alguno varado), como mucho `per_user_limit`
+    por usuario y `limit` en total, por lote más antiguo y `position`.
+
+    Accionable: el expediente ya no espera elección (resuelto, caducado o
+    ausente: el drenador lo cierra) o la pista ya tiene identidad confirmada
+    (el drenador lo admite). Un `needs_pick` con expediente abierto y sin
+    identidad no hay nada que hacerle, y si entrara en la ventana, los de
+    muchos usuarios con elecciones viejas sin resolver (que mantienen su lote
+    vivo) llenarían los topes cada turno y dejarían sin revisar a los demás.
+    La identidad se mira con la misma definición que
+    `matching.store.confirmed_identity_of`: una fila en `track_recording`.
     """
     result = await connection.execute(
         text(
@@ -586,6 +640,13 @@ async def list_needs_pick_items(
                 JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
                 LEFT JOIN match_resolution AS resolution ON resolution.id = item.resolution_id
                 WHERE item.state = 'needs_pick' AND bulk.state <> 'cancelled'
+                  AND (
+                      resolution.state IS DISTINCT FROM 'needs_choice'
+                      OR EXISTS (
+                          SELECT 1 FROM track_recording AS recording
+                          WHERE recording.track_id = item.track_id
+                      )
+                  )
             ) AS ranked
             WHERE user_rank <= :per_user_limit
             ORDER BY bulk_created_at, position

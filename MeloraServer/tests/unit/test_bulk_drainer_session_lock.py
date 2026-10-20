@@ -6,6 +6,7 @@ falla, la conexión se invalida para no devolver al pool una conexión con la 9.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -22,9 +23,18 @@ class _FakeResult:
 
 
 class _FakeConnection:
-    def __init__(self, *, acquired: bool, unlock_fails: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        acquired: bool,
+        unlock_fails: bool = False,
+        unlock_error: BaseException | None = None,
+        acquire_error: BaseException | None = None,
+    ) -> None:
         self._acquired = acquired
         self._unlock_fails = unlock_fails
+        self._unlock_error = unlock_error
+        self._acquire_error = acquire_error
         self.statements: list[str] = []
         self.options: dict[str, Any] = {}
         self.invalidated = False
@@ -36,6 +46,10 @@ class _FakeConnection:
     async def execute(self, statement: Any, _params: Any = None) -> _FakeResult:
         sql = str(statement)
         self.statements.append(sql)
+        if "pg_advisory_unlock" in sql and self._unlock_error is not None:
+            raise self._unlock_error
+        if "pg_try_advisory_lock" in sql and self._acquire_error is not None:
+            raise self._acquire_error
         if "pg_advisory_unlock" in sql and self._unlock_fails:
             raise RuntimeError("conexion rota")
         return _FakeResult(self._acquired)
@@ -81,6 +95,22 @@ async def test_a_failing_unlock_invalidates_the_connection() -> None:
     connection = _FakeConnection(acquired=True, unlock_fails=True)
     async with try_hold_bulk_drainer_lock(_FakeEngine(connection)):  # type: ignore[arg-type]
         pass
+    assert connection.invalidated is True
+
+
+async def test_a_cancellation_during_unlock_invalidates_the_connection_and_propagates() -> None:
+    connection = _FakeConnection(acquired=True, unlock_error=asyncio.CancelledError())
+    with pytest.raises(asyncio.CancelledError):
+        async with try_hold_bulk_drainer_lock(_FakeEngine(connection)):  # type: ignore[arg-type]
+            pass
+    assert connection.invalidated is True
+
+
+async def test_a_cancellation_while_acquiring_invalidates_the_connection() -> None:
+    connection = _FakeConnection(acquired=True, acquire_error=asyncio.CancelledError())
+    with pytest.raises(asyncio.CancelledError):
+        async with try_hold_bulk_drainer_lock(_FakeEngine(connection)):  # type: ignore[arg-type]
+            pass
     assert connection.invalidated is True
 
 

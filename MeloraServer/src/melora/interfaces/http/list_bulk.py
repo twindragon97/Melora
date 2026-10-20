@@ -88,7 +88,10 @@ async def load_list_bulk_info(
     items = await bulk_store.list_bulk_items(connection, user_id=user_id, bulk_id=bulk.id)
     cancelled = [item for item in items if item.state is BulkItemState.CANCELLED]
     active_bulk: dict[str, str] | None = None
-    if bulk.state is not BulkState.CANCELLED:
+    # Solo un lote guardado `active` se anuncia: `cancel_bulk` y `create_bulk`
+    # solo ven esos, así que anunciar uno `finished` ofrecería un botón que no
+    # puede cancelar nada. El drenador reabre un `finished` con picks vivos.
+    if bulk.state is BulkState.ACTIVE:
         job_states = await bulk_store.read_job_states(
             connection,
             job_ids=[item.job_id for item in items if item.job_id is not None],

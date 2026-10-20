@@ -193,6 +193,33 @@ Ritmo: llamadas al proveedor (pasos 2 y 3) con separación global mínima
 drenador entero** (ADR-0005 §13). Error transitorio ⇒ `attempts++`, backoff, y tras 5
 ⇒ `failed(provider_exhausted)`. `failed` nunca se reintenta solo (D-220).
 
+**Estado en memoria y una sola réplica `api`.** El ritmo entre llamadas, el freno por 429
+y el cursor de reparto viven en la **memoria del proceso** del drenador. La clave 9 solo
+garantiza que no corran dos drenadores a la vez, no que compartan ese estado. Melora
+despliega **una** réplica de `api` (es lo que define `MeloraServer/docker-compose.yml`);
+con varias, habría que llevarlos a la base de datos (mejora 27.1 de `docs/improvements.md`).
+
+- **Freno por 429**: 60 s y se duplica en cada 429 seguido hasta 30 min; una respuesta
+  buena lo reinicia. Un 429 al identificar **no cuenta intento** del item (no es culpa
+  suya). Los items que necesitan proveedor se saltan sin gastar presupuesto mientras dura.
+- **Reembolso de presupuesto**: una admisión rechazada por cupo (transacción barata, sin
+  proveedor) devuelve su unidad al presupuesto del turno, para que no deje sin turno a los
+  usuarios de detrás; si gastó proveedor, no se devuelve.
+- **El captador general** (`_drain_one`) cuenta como intento el fallo de base de datos y
+  cualquier excepción inesperada al tratar un item: programa reintento con backoff y tras
+  5 pasa a `failed(provider_exhausted)`. Sin eso, un item que falla siempre se repetiría
+  cada turno.
+- **`needs_pick` accionables**: el drenador solo revisa los `needs_pick` cuyo expediente ya
+  no espera elección o cuya pista ya tiene identidad confirmada; los que siguen esperando
+  no entran en la ventana de revisión (si no, muchos picks viejos sin resolver taparían
+  los resueltos de los demás).
+- **Estado guardado y derivado**: `mark_bulk_finished` no cierra un lote vivo (lo
+  comprueba en su propio `WHERE`); las listas anuncian `active_bulk` solo para un lote
+  guardado `active` y derivado vivo; al admitir un `needs_pick` de un lote `finished` el
+  drenador lo **reabre** en la misma transacción, salvo que el usuario ya tenga otro lote
+  activo para esa lista (índice único): entonces ese pick se cierra como
+  `failed(pick_dismissed)`, porque el lote nuevo cubre la lista.
+
 Disparadores en línea: crear y cancelar ya actúan en la petición; lo demás lo recoge
 el siguiente turno (ADR-0005 §5.7(c) como único camino, que ya era el de respaldo).
 

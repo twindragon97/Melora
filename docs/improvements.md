@@ -1080,6 +1080,16 @@ bloquean y se dejan para el final:
     llamador en producción (sólo `playList`, sin `startIndex`); queda cubierta por
     pruebas para cuando las filas reproduzcan con contexto.
 
+## 27. Restos del drenador de lotes (M14 F6b, 2026-10-20)
+
+1. **Ritmo, freno por 429 y cursor en la base de datos, para varias réplicas de
+   `api`.** Hoy viven en la memoria del proceso (`BulkDrainer._last_provider_call_at`,
+   `_halted_until`, `_last_served_user_id`) y Melora despliega UNA réplica de
+   `api` (`MeloraServer/docker-compose.yml`). La clave 9 solo impide dos drenadores
+   a la vez; con varias réplicas, cada turno podría caer en un proceso distinto y
+   cada uno empezaría sin el ritmo ni el freno del anterior. Compartirlos exige una
+   tabla o fila de estado del drenador. Ver `m14-download-all.md` §3.4.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

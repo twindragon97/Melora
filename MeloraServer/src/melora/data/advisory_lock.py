@@ -232,8 +232,7 @@ async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool
     """
     params = {"classid": YTDLP_UPDATER_LOCK_CLASSID, "objid": YTDLP_UPDATER_LOCK_OBJID}
     async with engine.connect() as connection:
-        row = await connection.execute(text("SELECT pg_try_advisory_lock(:classid, :objid)"), params)
-        acquired = bool(row.scalar_one())
+        acquired = await _try_acquire_session_lock(connection, params)
         try:
             yield acquired
         finally:
@@ -241,15 +240,34 @@ async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool
                 await _release_session_lock(connection, params)
 
 
+async def _try_acquire_session_lock(connection: AsyncConnection, params: dict[str, int]) -> bool:
+    """`pg_try_advisory_lock` de sesión. Si lo interrumpen (`CancelledError`) no
+    se sabe si el servidor llegó a tomar la clave: la conexión se invalida, para
+    que no vuelva al pool con ella puesta, y la interrupción sigue su camino.
+    """
+    try:
+        row = await connection.execute(
+            text("SELECT pg_try_advisory_lock(:classid, :objid)"), params
+        )
+        return bool(row.scalar_one())
+    except BaseException:
+        await connection.invalidate()
+        raise
+
+
 async def _release_session_lock(connection: AsyncConnection, params: dict[str, int]) -> None:
     try:
         await connection.execute(text("SELECT pg_advisory_unlock(:classid, :objid)"), params)
-    except Exception:  # noqa: BLE001 -- se invalida la conexión y se registra; no se oculta el error original.
+    except BaseException as error:
         logger.error(
             "No se pudo soltar el advisory lock de sesión (classid=%s); se invalida la conexión",
             params["classid"],
         )
         await connection.invalidate()
+        # Un fallo ordinario no oculta el error original del cuerpo; una
+        # cancelación o salida sí tiene que seguir subiendo.
+        if not isinstance(error, Exception):
+            raise
 
 
 async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> bool:
@@ -294,8 +312,7 @@ async def try_hold_bulk_drainer_lock(engine: AsyncEngine) -> AsyncIterator[Async
     params = {"classid": BULK_DRAINER_LOCK_CLASSID, "objid": BULK_DRAINER_LOCK_OBJID}
     async with engine.connect() as connection:
         connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
-        row = await connection.execute(text("SELECT pg_try_advisory_lock(:classid, :objid)"), params)
-        acquired = bool(row.scalar_one())
+        acquired = await _try_acquire_session_lock(connection, params)
         try:
             yield connection if acquired else None
         finally:
