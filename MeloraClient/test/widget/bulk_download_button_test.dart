@@ -37,10 +37,29 @@ import '../support/fake_record_store.dart';
 import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
 
+final User _testUser = User(
+  id: 'u1',
+  username: 'u1',
+  displayName: 'U1',
+  email: 'u1@melora.test',
+  role: Role.listener,
+  permissions: const <Permission>{},
+  avatarArtworkId: null,
+  memberSince: DateTime.utc(2026, 1, 1),
+  trackCount: 0,
+);
+
 class _Session extends SessionController {
   _Session(this.permissions);
 
   final Set<Permission> permissions;
+  User? _user = _testUser;
+
+  /// Cierra sesión (`null`) o cambia de usuario a mitad de una petición.
+  void changeUser(User? user) {
+    _user = user;
+    state = build();
+  }
 
   @override
   SessionState build() => SessionState(
@@ -55,6 +74,7 @@ class _Session extends SessionController {
       serverVersion: '1.4.0',
       serverFeatures: <String>[],
     ),
+    user: _user,
     permissions: permissions,
     rememberDevice: false,
     activeSessions: const <Session>[],
@@ -69,6 +89,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   ActiveBulk? activeBulk;
   BulkDownloadsResult<StartBulkOutcome>? startOverride;
 
+  /// Si es `true`, `start` y `cancel` lanzan tras la espera.
+  bool throwOnCall = false;
+
   /// Si no es `null`, `start` y `cancel` esperan a que se complete.
   Completer<void>? gate;
 
@@ -80,6 +103,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   }) async {
     started.add(source);
     await gate?.future;
+    if (throwOnCall) {
+      throw StateError('start fallido');
+    }
     final BulkDownloadsResult<StartBulkOutcome>? scripted = startOverride;
     if (scripted != null) {
       return scripted;
@@ -97,6 +123,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   }) async {
     cancelled.add(bulkId);
     await gate?.future;
+    if (throwOnCall) {
+      throw StateError('cancel fallido');
+    }
     activeBulk = null;
     return BulkDownloadsSuccess<BulkSummary>(
       _summary(
@@ -141,9 +170,10 @@ BulkSummary _summary(
 );
 
 class _DetailPlaylists extends FakePlaylistsRepository {
-  _DetailPlaylists(this.bulk, {required this.supportsBulk});
+  _DetailPlaylists(this.bulk, this.loads, {required this.supportsBulk});
 
   final _FakeBulkRepository bulk;
+  final List<String> loads;
   final bool supportsBulk;
 
   @override
@@ -151,6 +181,7 @@ class _DetailPlaylists extends FakePlaylistsRepository {
     required String baseUrl,
     required String playlistId,
   }) async {
+    loads.add(playlistId);
     final PlaylistSummary summary = FakePlaylistsRepository.summary(
       playlistId,
       name: 'Gym mix',
@@ -171,9 +202,10 @@ class _DetailPlaylists extends FakePlaylistsRepository {
 enum _Kind { album, playlist }
 
 class _Harness {
-  _Harness(this.container, this.bulk, this.polls);
+  _Harness(this.container, this.bulk, this.polls, this.loads);
 
   final ProviderContainer container;
+  final List<String> loads;
   final _FakeBulkRepository bulk;
   final ManualPollScheduler polls;
 
@@ -196,6 +228,7 @@ Future<_Harness> _pump(
   final _FakeBulkRepository bulk = _FakeBulkRepository()
     ..activeBulk = initialBulk;
   final ManualPollScheduler polls = ManualPollScheduler();
+  final List<String> loads = <String>[];
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -213,12 +246,13 @@ Future<_Harness> _pump(
         ),
         bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
         playlistsRepositoryProvider.overrideWithValue(
-          _DetailPlaylists(bulk, supportsBulk: supportsBulk),
+          _DetailPlaylists(bulk, loads, supportsBulk: supportsBulk),
         ),
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(
             getAlbumHandler:
                 ({required String baseUrl, required String albumId}) async {
+                  loads.add(albumId);
                   return AlbumDetailSuccess(
                     buildAlbumDetailResponse(
                       id: albumId,
@@ -249,6 +283,7 @@ Future<_Harness> _pump(
     ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
     bulk,
     polls,
+    loads,
   );
 }
 
@@ -260,6 +295,19 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   for (int i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+/// Pulsa y recoge los errores asíncronos sin tratar que escapan del toque (el
+/// botón no los captura): la prueba afirma que, aun así, el botón se reactiva.
+Future<List<Object>> _tapCollectingErrors(
+  WidgetTester tester,
+  Finder finder,
+) async {
+  final List<Object> errors = <Object>[];
+  await runZonedGuarded(() => _tap(tester, finder), (Object error, _) {
+    errors.add(error);
+  });
+  return errors;
 }
 
 void main() {
@@ -296,6 +344,128 @@ void main() {
           expect(harness.bulk.started, hasLength(1));
           expect(harness.bulk.started.single.id, expectedId);
           expect(harness.toast, AppStrings.downloadAllRequested);
+        });
+
+        testWidgets('una excepción en start reactiva el botón', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.throwOnCall = true;
+
+          final List<Object> errors = <Object>[
+            ...await _tapCollectingErrors(
+              tester,
+              _button(shell, AppStrings.albumDownloadAll),
+            ),
+            ...await _tapCollectingErrors(
+              tester,
+              _button(shell, AppStrings.albumDownloadAll),
+            ),
+          ];
+
+          expect(errors, everyElement(isA<StateError>()));
+          expect(errors, hasLength(2));
+
+          expect(harness.bulk.started, hasLength(2));
+        });
+
+        testWidgets('una excepción en cancel reactiva el botón', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+            initialBulk: const ActiveBulk(
+              id: 'bulk-9',
+              state: BulkState.inProgress,
+            ),
+          );
+          harness.bulk.throwOnCall = true;
+          final List<Object> errors = <Object>[
+            ...await _tapCollectingErrors(
+              tester,
+              _button(shell, AppStrings.albumCancelDownload),
+            ),
+            ...await _tapCollectingErrors(
+              tester,
+              _button(shell, AppStrings.albumCancelDownload),
+            ),
+          ];
+          expect(errors, everyElement(isA<StateError>()));
+          expect(errors, hasLength(2));
+
+          expect(harness.bulk.cancelled, <String>['bulk-9', 'bulk-9']);
+        });
+
+        testWidgets('cerrar sesión entre cancelar y la respuesta: ni toast '
+            'ni refresco', (WidgetTester tester) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+            initialBulk: const ActiveBulk(
+              id: 'bulk-9',
+              state: BulkState.inProgress,
+            ),
+          );
+          final int loadsBefore = harness.loads.length;
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumCancelDownload));
+          await tester.pump();
+          (harness.container.read(sessionControllerProvider.notifier)
+                  as _Session)
+              .changeUser(null);
+          harness.bulk.gate!.complete();
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          expect(harness.bulk.cancelled, <String>['bulk-9']);
+          expect(harness.toast, isNull);
+          expect(harness.loads.length, loadsBefore);
+        });
+
+        testWidgets('salir de la pantalla entre pedir y la respuesta: el '
+            'aviso y el refresco siguen', (WidgetTester tester) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          final int loadsBefore = harness.loads.length;
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+          await tester.pump();
+          // Sustituye la ruta: la pantalla del botón se desmonta.
+          unawaited(
+            Navigator.of(
+              tester.element(find.byType(Scaffold).first),
+            ).pushReplacement(
+              MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: SizedBox()),
+              ),
+            ),
+          );
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+          harness.bulk.gate!.complete();
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          expect(tester.takeException(), isNull);
+          expect(harness.bulk.started, hasLength(1));
+          expect(harness.toast, AppStrings.downloadAllRequested);
+          expect(harness.loads.length, greaterThan(loadsBefore));
         });
 
         testWidgets('doble toque en Cancel download: una sola cancelación', (

@@ -44,6 +44,9 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   bool Function(PageT page) isUsable, {
   bool refreshOnDownloadCompletion = true,
 }) async {
+  // La página trae datos por usuario (`active_bulk`): con otro usuario se pide
+  // de nuevo en vez de enseñarle los del anterior.
+  ref.watch(sessionControllerProvider.select((s) => s.user?.id));
   final _PrefetchedPage prefetched = ref.watch(_prefetchedPageProvider(key));
   if (refreshOnDownloadCompletion) {
     ref.listen<int>(externalDownloadCompletionsProvider, (

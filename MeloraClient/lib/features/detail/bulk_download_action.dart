@@ -103,9 +103,10 @@ class _BulkDownloadButtonState extends ConsumerState<BulkDownloadButton> {
 /// Un 409 al pedir (los números cambiaron, o se pidió sin vista previa) vuelve a
 /// enseñar el aviso con los números del 409.
 ///
-/// Devuelve `null` si no se pidió nada (sin fuente, aviso cancelado, contexto
-/// ya desmontado o sesión cambiada mientras el servidor contestaba); si el
-/// `preview` falla, el fallo, tras su toast.
+/// Devuelve `null` si no se pidió nada (sin fuente, aviso cancelado o imposible
+/// de enseñar por contexto desmontado, o sesión cambiada mientras el servidor
+/// contestaba). Salir de la pantalla no impide el aviso ni el refresco, solo el
+/// diálogo. Si el `preview` falla, el fallo, tras su toast.
 Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
   BuildContext context,
   WidgetRef ref,
@@ -124,17 +125,22 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
   // La respuesta es del usuario que pulsó: si la sesión cambia mientras el
   // servidor contesta, ni se avisa ni se adopta el lote (mismo patrón que
   // `requestRealDownload`).
+  // `ref` deja de ser válido al desmontarse el botón; el contenedor no. Tras un
+  // `await` solo se lee por él (salir de la pantalla no anula la petición).
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
   final String? requesterId = ref.read(sessionControllerProvider).user?.id;
-  bool sessionChanged() =>
-      !context.mounted ||
-      ref.read(sessionControllerProvider).user?.id != requesterId;
+  bool userChanged() =>
+      container.read(sessionControllerProvider).user?.id != requesterId;
   bool acknowledgeDeferral = false;
   if (source.kind == BulkSourceKind.externalAlbum) {
     final BulkDownloadsResult<BulkPreview> preview = await repository.preview(
       baseUrl: baseUrl,
       source: source,
     );
-    if (sessionChanged()) {
+    if (userChanged()) {
       return null;
     }
     switch (preview) {
@@ -151,7 +157,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
                 value.fitsToday ?? 0,
                 later,
               ) ||
-              sessionChanged()) {
+              userChanged()) {
             return null;
           }
           acknowledgeDeferral = true;
@@ -163,7 +169,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
     source: source,
     acknowledgeDeferral: acknowledgeDeferral,
   );
-  if (sessionChanged()) {
+  if (userChanged()) {
     return null;
   }
   if (!acknowledgeDeferral &&
@@ -178,7 +184,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
           deferral.fitsToday,
           deferral.later,
         ) ||
-        sessionChanged()) {
+        userChanged()) {
       return null;
     }
     result = await repository.start(
@@ -186,7 +192,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
       source: source,
       acknowledgeDeferral: true,
     );
-    if (sessionChanged()) {
+    if (userChanged()) {
       return null;
     }
   }
@@ -198,13 +204,13 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
       });
       switch (value) {
         case BulkCreated(:final bulk) || BulkJoined(:final bulk):
-          _adoptExternalBulk(ref, source, bulk);
+          _adoptExternalBulk(container, source, bulk);
         case BulkNothingMissing():
       }
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
   }
-  await _refreshList(ref, source);
+  await _refreshList(container, source);
   return result;
 }
 
@@ -248,28 +254,33 @@ Future<void> cancelBulkDownload(
   }
   final ToastController toast = ref.read(toastControllerProvider.notifier);
   final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
   final BulkDownloadsResult<BulkSummary> result = await ref
       .read(bulkDownloadsRepositoryProvider)
       .cancel(baseUrl: baseUrl, bulkId: active.id);
-  if (!context.mounted ||
-      ref.read(sessionControllerProvider).user?.id != requesterId) {
+  // Salir de la pantalla no invalida el resultado: el lote ya se canceló en el
+  // servidor y la lista debe enterarse. Solo cuenta el cambio de usuario.
+  if (container.read(sessionControllerProvider).user?.id != requesterId) {
     return;
   }
   switch (result) {
     case BulkDownloadsSuccess(:final value):
       toast.show(AppStrings.downloadCancelled);
-      _adoptExternalBulk(ref, source, value);
+      _adoptExternalBulk(container, source, value);
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
   }
-  await _refreshList(ref, source);
+  await _refreshList(container, source);
 }
 
 /// La página externa no se vuelve a pedir, así que su lote se toma de la
 /// respuesta de crear o cancelar.
-void _adoptExternalBulk(WidgetRef ref, BulkSource source, BulkSummary bulk) {
+void _adoptExternalBulk(ProviderContainer container, BulkSource source, BulkSummary bulk) {
   if (source.kind == BulkSourceKind.externalAlbum) {
-    ref.read(externalAlbumBulkProvider(source.id).notifier).adopt(bulk);
+    container.read(externalAlbumBulkProvider(source.id).notifier).adopt(bulk);
   }
 }
 
@@ -281,18 +292,18 @@ String _failureMessage(BulkDownloadsErrorCode code) => switch (code) {
 
 /// Vuelve a pedir la lista a su controlador. Un 404 también la refresca: la
 /// pantalla se entera de que la lista ya no existe.
-Future<void> _refreshList(WidgetRef ref, BulkSource source) {
+Future<void> _refreshList(ProviderContainer container, BulkSource source) {
   switch (source.kind) {
     case BulkSourceKind.playlist:
-      return ref
+      return container
           .read(playlistsControllerProvider.notifier)
           .openDetail(source.id);
     case BulkSourceKind.album:
-      return ref
+      return container
           .read(serverCatalogControllerProvider.notifier)
           .loadAlbum(source.id);
     case BulkSourceKind.liked:
-      return ref.read(likedSongsControllerProvider.notifier).reload();
+      return container.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:
     // La página del proveedor no se vuelve a pedir (gasta cupo): el lote se
     // adopta de la respuesta de crear o cancelar y se sondea aparte.

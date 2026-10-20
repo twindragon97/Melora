@@ -57,7 +57,12 @@ String downloadRowIdentity(DownloadListRow row) =>
 /// hace nada, y el control se pinta deshabilitado.
 class DownloadRowActionsInFlight extends Notifier<Set<String>> {
   @override
-  Set<String> build() => const <String>{};
+  Set<String> build() {
+    // Las claves en vuelo son del usuario que pulsó: con otro usuario la fila
+    // no puede quedar deshabilitada por una petición ajena.
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    return const <String>{};
+  }
 
   /// `false` si ya había una igual en vuelo.
   bool begin(String key) {
