@@ -191,7 +191,7 @@ void main() {
       sessionGeneration: controller.sessionGeneration,
     );
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp.first);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     server.availabilityOf['t1'] = Availability.downloading;
     scheduler.fireLast();
@@ -199,7 +199,7 @@ void main() {
     expect(server.detailReads, 1);
     expect(rows().first, Availability.downloading);
     expect(scheduler.scheduled, hasLength(2));
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp[1]);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     server.availabilityOf['t1'] = Availability.available;
     scheduler.fireLast();
@@ -211,6 +211,22 @@ void main() {
       Availability.available,
     ]);
     expect(scheduler.scheduled, hasLength(2), reason: 'ya no hay filas vivas');
+  });
+
+  test('(c2) con la fila viva el sondeo se queda en 2 s, tick tras tick '
+      '(D-222)', () async {
+    controller.setPollingTarget(_id);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+    for (int tick = 0; tick < 6; tick++) {
+      expect(scheduler.scheduled.last.delay, kLivePollInterval);
+      scheduler.fireLast();
+      await pumpEventQueue();
+    }
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
   });
 
   test('(c) los ticks viejos no hacen red: sólo cuenta el último', () async {
@@ -277,7 +293,7 @@ void main() {
     await pumpEventQueue();
     expect(server.detailReads, 1);
     expect(rows().first, Availability.downloading);
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp[1]);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
   });
 
   test('un fallo del sondeo no tira la pantalla y se reintenta con espera '

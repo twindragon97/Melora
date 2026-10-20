@@ -239,4 +239,25 @@ void main() {
     expect(find.text('AC/DC'), findsOneWidget);
     expect(find.text('null'), findsNothing);
   });
+
+  testWidgets('downloading con progreso: la barra de la tabla llena la mitad '
+      'con 0.5', (WidgetTester tester) async {
+    final TrackListItem base = _item(availability: Availability.downloading);
+    await tester.pumpWidget(
+      _wrap(
+        TrackTableRow(
+          index: 1,
+          item: base.copyWith(
+            downloadProgress: const DownloadProgress(percent: 0.5),
+          ),
+          isNowPlaying: false,
+        ),
+      ),
+    );
+
+    final FractionallySizedBox fill = tester.widget<FractionallySizedBox>(
+      find.byType(FractionallySizedBox),
+    );
+    expect(fill.widthFactor, 0.5);
+  });
 }

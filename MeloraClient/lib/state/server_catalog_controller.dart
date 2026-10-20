@@ -383,6 +383,17 @@ const List<Duration> kAlbumPollRampUp = <Duration>[
   Duration(seconds: 8),
 ];
 
+/// Espaciado fijo del sondeo mientras una lista tiene un "Download all" activo
+/// o alguna fila viva (en cola, emparejando o descargando). Es un cambio
+/// deliberado y acotado a M14 (D-222): una descarga dura 5-8 s y a 10 s casi
+/// todas las filas saltaban de `Queued` a disponible entre dos sondeos. El
+/// canal en tiempo real (SSE, hito propio) sustituirá a este sondeo rápido.
+///
+/// Como el sondeo solo se programa cuando hay algo vivo, este es el único
+/// espaciado del camino feliz de álbum, playlist y Liked; [kAlbumPollInterval]
+/// queda como base del backoff de error y de la página de álbum externo.
+const Duration kLivePollInterval = Duration(seconds: 2);
+
 /// Techo del espaciado entre sondeos tras errores consecutivos (regla de
 /// higiene "ante error, no machaques" del encargo de sondeo). Sin tope, un
 /// fallo persistente duplicaría el intervalo sin límite hasta minutos
@@ -534,18 +545,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// higiene 6: "ante error, no machaques"). Se reinicia a 0 en cuanto un
   /// sondeo tiene éxito.
   int _consecutiveAlbumPollErrors = 0;
-
-  /// Cuántos ticks del camino feliz ya se han programado para el álbum
-  /// vigente, para avanzar por [kAlbumPollRampUp] y no repetir el primer
-  /// escalón en cada sondeo. Es independiente de
-  /// `_consecutiveAlbumPollErrors`: esto es la cadencia de "todo va bien",
-  /// aquello es el backoff de "el servidor está fallando" -- dos ejes
-  /// distintos que no deben mezclarse (ver docstring de
-  /// [_scheduleNextAlbumPollAfterError]). Se reinicia a 0 solo cuando cambia
-  /// el álbum sondeado ([setAlbumPollingTarget]): mientras sea el mismo
-  /// álbum, la rampa sigue avanzando aunque de por medio haya habido un
-  /// pulso de Download ([applyDownloadResult]) o un error puntual.
-  int _albumPollRampUpIndex = 0;
 
   /// Reloj lógico de escrituras sobre `albumDetailTrackList`: cada
   /// `loadAlbum` reserva el siguiente número antes de pedir al servidor, y
@@ -708,9 +707,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     }
     _polledAlbumId = albumId;
     _consecutiveAlbumPollErrors = 0;
-    // Álbum distinto, ventana de observación distinta: la rampa de
-    // kAlbumPollRampUp vuelve a empezar por el escalón rápido.
-    _albumPollRampUpIndex = 0;
     // Invalida cualquier tick ya programado para el álbum que se deja de
     // mirar: sin esto, cambiar de álbum y volver no detendría el sondeo
     // del anterior.
@@ -845,17 +841,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     if (!trackList.hasActiveBulk && !hasLiveAcquisitionRows(trackList.items)) {
       return;
     }
-    _scheduleAlbumPollTick(albumId, _nextAlbumPollDelay());
-  }
-
-  /// Siguiente espaciado del camino feliz: el escalón que toque de
-  /// [kAlbumPollRampUp], o [kAlbumPollInterval] en cuanto la rampa se agota.
-  /// Cada llamada avanza el escalón -- este método solo lo invoca
-  /// [_scheduleNextAlbumPollIfNeeded], una vez por tick programado.
-  Duration _nextAlbumPollDelay() {
-    final Duration delay = pollRampUpDelay(_albumPollRampUpIndex);
-    _albumPollRampUpIndex++;
-    return delay;
+    _scheduleAlbumPollTick(albumId, kLivePollInterval);
   }
 
   /// Igual que [_scheduleNextAlbumPollIfNeeded] pero tras un fallo: solo

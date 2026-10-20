@@ -122,6 +122,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   bool isLiked = false,
   bool supportsBulkDownload = false,
   ActiveBulk? activeBulk,
+  DownloadProgress? downloadProgress,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -173,7 +174,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
         ),
         availability: availability,
         playbackState: PlaybackState.idle,
-        downloadProgress: null,
+        downloadProgress: downloadProgress,
         pickRef: null,
         failure: null,
         availableActions: availableActions,

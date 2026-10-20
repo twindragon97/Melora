@@ -446,7 +446,8 @@ void main() {
       final DownloadProgress? progreso = album.items.first.downloadProgress;
 
       expect(progreso, isNotNull);
-      expect(progreso!.percent, 42.5);
+      // El contrato manda 0-100; el dominio guarda la fracción 0-1.
+      expect(progreso!.percent, closeTo(0.425, 1e-9));
       expect(progreso.downloadedBytes, 1234567);
       expect(progreso.totalBytes, 2930000);
       expect(progreso.bytesPerSecond, 180000);
@@ -468,6 +469,18 @@ void main() {
       expect(progreso, isNotNull, reason: 'el objeto existe aunque esté vacío');
       expect(progreso!.percent, isNull);
       expect(progreso.bytesPerSecond, isNull);
+    });
+
+    test('la escala del contrato es 0-100: 50 se guarda como la mitad', () {
+      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(
+        <String, dynamic>{'progress_percent': 50, 'downloaded_bytes': 5},
+      );
+
+      final DownloadProgress? progreso = AlbumDetailResponse.fromJson(
+        cuerpo,
+      ).items.first.downloadProgress;
+
+      expect(progreso!.percent, 0.5);
     });
   });
 

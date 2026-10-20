@@ -34,7 +34,7 @@ import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
         pollBackoffDelay,
-        pollRampUpDelay,
+        kLivePollInterval,
         rowAfterDownload,
         trackListItemFromResponse;
 import 'session_controller.dart';
@@ -111,7 +111,6 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// es subir la generación, y un tick con una vieja se ignora al llegar.
   int _pollGeneration = 0;
   int _consecutivePollErrors = 0;
-  int _pollRampUpIndex = 0;
 
   @override
   LikedSongsState build() {
@@ -140,7 +139,6 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     _pollGeneration++;
     _pollingPaused = false;
     _consecutivePollErrors = 0;
-    _pollRampUpIndex = 0;
     _pages = <_LoadedPage>[];
     _appliedDownloads.clear();
     _vanishedItemIds.clear();
@@ -344,7 +342,6 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   void attachPolling() {
     if (_watchers == 0) {
       _consecutivePollErrors = 0;
-      _pollRampUpIndex = 0;
     }
     _watchers++;
     // Una pantalla abriéndose prueba que hay algo en primer plano.
@@ -417,9 +414,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     if (!_isPolling || _pagesToPoll().isEmpty) {
       return;
     }
-    final Duration delay = pollRampUpDelay(_pollRampUpIndex);
-    _pollRampUpIndex++;
-    _schedulePollTick(delay);
+    _schedulePollTick(kLivePollInterval);
   }
 
   /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un

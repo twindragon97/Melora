@@ -32,7 +32,7 @@ import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
         pollBackoffDelay,
-        pollRampUpDelay,
+        kLivePollInterval,
         rowAfterDownload,
         trackListItemFromResponse;
 import 'library_saves_controller.dart';
@@ -186,7 +186,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// es subir la generación, y un tick con una vieja se ignora al llegar.
   int _pollGeneration = 0;
   int _consecutivePollErrors = 0;
-  int _pollRampUpIndex = 0;
 
   @override
   PlaylistsState build() {
@@ -229,7 +228,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     _polledPlaylistId = null;
     _pollingPaused = false;
     _consecutivePollErrors = 0;
-    _pollRampUpIndex = 0;
     _failures.clear();
     _unresolvedConflicts.clear();
     _refetchOnDrain.clear();
@@ -366,7 +364,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     _polledPlaylistId = playlistId;
     _consecutivePollErrors = 0;
-    _pollRampUpIndex = 0;
     // Invalida el tick que esperaba para la playlist que se deja de mirar.
     _pollGeneration++;
     if (playlistId != null) {
@@ -417,9 +414,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         !_hasLiveRows(playlistId)) {
       return;
     }
-    final Duration delay = pollRampUpDelay(_pollRampUpIndex);
-    _pollRampUpIndex++;
-    _schedulePollTick(playlistId, delay);
+    _schedulePollTick(playlistId, kLivePollInterval);
   }
 
   /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un

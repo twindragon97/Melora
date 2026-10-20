@@ -18,6 +18,7 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/domain/bulk.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
@@ -919,10 +920,10 @@ void main() {
       expect(rowOf(container).availability, Availability.queued);
       expect(
         scheduler.delays,
-        <Duration>[kAlbumPollRampUp.first],
+        <Duration>[kLivePollInterval],
         reason:
-            'ADR-0009 §1 + calibración M14: el primer sondeo usa el '
-            'escalón rápido de la rampa, no el tope de 10 s directamente',
+            'D-222: el sondeo con algo vivo va a 2 s, no al tope de 10 s '
+            'directamente',
       );
 
       await scheduler.fireOldest();
@@ -1160,10 +1161,8 @@ void main() {
     );
 
     test(
-      'la cadencia sube por la rampa hasta el tope de 10 s y se queda ahí '
-      '-- no sigue rápida para siempre (un álbum largo, p. ej. "The '
-      'Scarecrow" de ~11 min, no puede recibir un sondeo cada 2 s todo el '
-      'tiempo)',
+      'mientras la fila siga viva el sondeo se queda en 2 s fijos (D-222), no '
+      'sube a 10 s; y la rampa 2-4-8 s ya no se usa',
       () async {
         final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
         final ProviderContainer container = _containerWith(
@@ -1183,21 +1182,138 @@ void main() {
         await controller.loadAlbum('album-1');
 
         final List<Duration> observed = <Duration>[scheduler.delays.single];
-        for (int i = 0; i < kAlbumPollRampUp.length + 1; i++) {
+        for (int i = 0; i < 5; i++) {
           await scheduler.fireOldest();
           observed.add(scheduler.delays.single);
         }
 
-        expect(
-          observed,
-          <Duration>[...kAlbumPollRampUp, kAlbumPollInterval, kAlbumPollInterval],
-          reason:
-              'agotada la rampa, converge al tope de ADR-0009 §1 (10 s) y '
-              'se queda ahí -- dos ticks seguidos en el tope, no uno solo, '
-              'para que una rampa que solo llegara a 10 s una vez y '
-              'volviera a bajar también falle aquí',
-        );
+        expect(observed, everyElement(kLivePollInterval));
+        expect(kLivePollInterval, const Duration(seconds: 2));
       },
     );
+
+    test('sin nada vivo no se programa ningún sondeo (vuelve a la normalidad '
+        'cuando la fila deja de estar viva)', () async {
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          return AlbumDetailSuccess(
+            buildAlbumDetailResponse(
+              availability: calls == 1
+                  ? Availability.downloading
+                  : Availability.available,
+            ),
+          );
+        },
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      expect(scheduler.delays, <Duration>[kLivePollInterval]);
+
+      await scheduler.fireOldest();
+
+      expect(calls, 2);
+      expect(scheduler.pendingCount, 0);
+    });
+
+    test('el progreso que trae el sondeo llega a la fila (no se borra)', () async {
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          return AlbumDetailSuccess(
+            buildAlbumDetailResponse(
+              availability: Availability.downloading,
+              downloadProgress: calls == 1
+                  ? null
+                  : const DownloadProgress(percent: 0.5, totalBytes: 100),
+            ),
+          );
+        },
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      expect(rowOf(container).downloadProgress, isNull);
+
+      await scheduler.fireOldest();
+
+      expect(rowOf(container).downloadProgress?.percent, 0.5);
+    });
+
+    test('con un lote activo y ninguna fila viva el sondeo también va a 2 s '
+        '(Download all recién pulsado)', () async {
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async =>
+            AlbumDetailSuccess(
+              buildAlbumDetailResponse(
+                availability: Availability.notAvailable,
+                activeBulk: const ActiveBulk(
+                  id: 'bulk-1',
+                  state: BulkState.inProgress,
+                ),
+              ),
+            ),
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      for (int i = 0; i < 4; i++) {
+        await scheduler.fireOldest();
+      }
+
+      expect(scheduler.delays.single, kLivePollInterval);
+    });
+
+    test('un fallo del sondeo sigue el backoff de error, no los 2 s', () async {
+      final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+      int calls = 0;
+      final ProviderContainer container = _containerWith(
+        getAlbumHandler: ({required baseUrl, required albumId}) async {
+          calls++;
+          return calls == 1
+              ? AlbumDetailSuccess(
+                  buildAlbumDetailResponse(availability: Availability.queued),
+                )
+              : const AlbumDetailFailure(CatalogErrorCode.network);
+        },
+        albumPollScheduler: scheduler.call,
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      controller.setAlbumPollingTarget('album-1');
+      await controller.loadAlbum('album-1');
+      await scheduler.fireOldest();
+
+      expect(scheduler.delays.single, pollBackoffDelay(1));
+      expect(scheduler.delays.single, greaterThan(kLivePollInterval));
+    });
   });
 }

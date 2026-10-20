@@ -455,7 +455,9 @@ DownloadProgress? _downloadProgressFromJson(Object? value) {
   final Object? bytesPerSecond = value['speed_bytes_per_second'];
   final Object? etaSeconds = value['eta_seconds'];
   return DownloadProgress(
-    percent: percent is num ? percent.toDouble() : null,
+    // El servidor manda 0-100 (como `percent` de `/me/downloads`); el modelo de
+    // dominio, `DownloadBar` y las cadenas trabajan en 0-1.
+    percent: percent is num ? percent.toDouble() / 100 : null,
     downloadedBytes: downloadedBytes is int ? downloadedBytes : null,
     totalBytes: totalBytes is int ? totalBytes : null,
     bytesPerSecond: bytesPerSecond is num ? bytesPerSecond.toDouble() : null,

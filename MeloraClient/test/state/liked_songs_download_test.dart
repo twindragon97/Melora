@@ -187,7 +187,7 @@ void main() {
 
     download('track-55');
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp.first);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     availabilityOf['track-55'] = Availability.downloading;
     publish();
@@ -196,7 +196,7 @@ void main() {
     expect(server.likedTracksCursors, <String?>[_secondPageCursor]);
     expect(rowOf('track-55'), Availability.downloading);
     expect(scheduler.scheduled, hasLength(2));
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp[1]);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     availabilityOf['track-55'] = Availability.available;
     publish();
@@ -235,7 +235,7 @@ void main() {
         reason: 'sigue en cola en el tick $tick: debe haber otro',
       );
     }
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
 
     availabilityOf['track-55'] = Availability.available;
     publish();
@@ -364,7 +364,7 @@ void main() {
 
     expect(server.likedTracksCursors, <String?>[_secondPageCursor]);
     expect(rowOf('track-55'), Availability.downloading);
-    expect(scheduler.scheduled.last.delay, kAlbumPollRampUp[1]);
+    expect(scheduler.scheduled.last.delay, kLivePollInterval);
   });
 
   test('un fallo del sondeo no tira la lista y se reintenta con espera '

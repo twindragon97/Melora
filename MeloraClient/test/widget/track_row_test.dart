@@ -189,6 +189,31 @@ void main() {
     expect(find.text('40%'), findsOneWidget);
   });
 
+  testWidgets('el relleno de la barra es la fracción recibida (0.5 = mitad)', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        TrackRow(
+          item: _item(
+            availability: Availability.downloading,
+            progress: const DownloadProgress(percent: 0.5),
+          ),
+          isNowPlaying: false,
+        ),
+      ),
+    );
+
+    final FractionallySizedBox fill = tester.widget<FractionallySizedBox>(
+      find.descendant(
+        of: find.byType(DownloadBar),
+        matching: find.byType(FractionallySizedBox),
+      ),
+    );
+    expect(fill.widthFactor, 0.5);
+    expect(find.text('50%'), findsOneWidget);
+  });
+
   testWidgets('la pista en reproducción muestra el ecualizador', (
     WidgetTester tester,
   ) async {
