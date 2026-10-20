@@ -31,6 +31,7 @@ import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
+import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
 import 'external_download_controller.dart';
 import 'followed_artists_controller.dart';
@@ -206,6 +207,19 @@ class SessionController extends Notifier<SessionState>
   /// un `401 auth.invalid_credentials` de una contraseña equivocada dispare
   /// `onSessionEnded()` (paso 7 lo dejó pendiente a propósito). Vive en
   /// `build()`, que Riverpod llama una sola vez por contenedor.
+  SessionInterceptor? _interceptor;
+
+  /// Renueva el par de tokens ahora, por el mismo camino compartido que los
+  /// `401` (un solo `POST /auth/refresh` aunque coincidan). `true` si hay
+  /// token nuevo; `false` si la sesion termino o el servidor no respondio.
+  Future<bool> refreshAccessToken() async {
+    final SessionInterceptor? interceptor = _interceptor;
+    if (interceptor == null) {
+      return false;
+    }
+    return await interceptor.refreshNow() is RefreshSuccess;
+  }
+
   void _installSessionInterceptor() {
     final dio = ref.read(sessionDioProvider);
     final SessionInterceptor interceptor = SessionInterceptor(
@@ -214,6 +228,7 @@ class SessionController extends Notifier<SessionState>
       authRepository: ref.read(authRepositoryProvider),
       refreshBaseUrl: () => state.server?.url ?? '',
     );
+    _interceptor = interceptor;
     dio.interceptors.add(interceptor);
     // El `Dio` sobrevive al notifier: si alguien invalida este provider, sin
     // esta retirada se acumularía un segundo interceptor sobre el mismo
@@ -221,7 +236,10 @@ class SessionController extends Notifier<SessionState>
     // R-C1 existe para impedir, saltándoselo por fuera. Hoy nadie lo
     // invalida; el día que alguien lo haga, no debería tener que acordarse
     // de esto.
-    ref.onDispose(() => dio.interceptors.remove(interceptor));
+    ref.onDispose(() {
+      _interceptor = null;
+      dio.interceptors.remove(interceptor);
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -775,6 +793,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(followedArtistsViewProvider)
       ..invalidate(serverDownloadsProvider)
       ..invalidate(serverDownloadsSummaryProvider)
+      ..invalidate(realtimeChannelControllerProvider)
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)
       ..invalidate(lastFmControllerProvider)

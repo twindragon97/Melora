@@ -1,0 +1,636 @@
+// RealtimeChannel (M19 C1, docs/specifications/m19-realtime.md §1.6 y §3):
+// transporte SSE simulado, tiempo manual, sin servidor.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/api_client.dart';
+import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/data/api/refresh_response.dart';
+import 'package:melora_client/data/api/session_interceptor.dart';
+import 'package:melora_client/data/api/sse_parser.dart';
+
+import '../../support/realtime_fakes.dart';
+
+const String _baseUrl = 'https://music.melora.io';
+
+class _FakeAuthenticator implements SessionAuthenticator {
+  _FakeAuthenticator();
+
+  @override
+  String? accessToken = 'old-token';
+  int refreshed = 0;
+  int ended = 0;
+
+  @override
+  Future<String?> currentRefreshToken() async => 'refresh-token';
+
+  @override
+  Future<void> onTokensRefreshed(RefreshResponse tokens) async {
+    refreshed++;
+    accessToken = tokens.accessToken;
+  }
+
+  @override
+  Future<void> onSessionEnded() async {
+    ended++;
+    accessToken = null;
+  }
+}
+
+ResponseBody _json(int status, Map<String, Object?> body) =>
+    ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>['application/problem+json'],
+      },
+    );
+
+class _Rig {
+  _Rig({this.refreshResult = true, double jitter = 0}) {
+    dio = createMeloraDio(platformName: 'windows')..httpClientAdapter = adapter;
+    dio.interceptors.add(
+      SessionInterceptor(
+        dio: dio,
+        authenticator: auth,
+        authRepository: DioAuthRepository(dio),
+        refreshBaseUrl: () => _baseUrl,
+      ),
+    );
+    channel = RealtimeChannel(
+      dio: dio,
+      baseUrl: () => _baseUrl,
+      refreshTokens: () async {
+        refreshCalls++;
+        return refreshResult;
+      },
+      scheduler: scheduler.call,
+      random: () => jitter,
+      now: () => clock,
+    );
+    channel.events.listen(received.add);
+    channel.stateChanges.listen(states.add);
+  }
+
+  final SseAdapter adapter = SseAdapter();
+  final ManualRealtimeScheduler scheduler = ManualRealtimeScheduler();
+  final _FakeAuthenticator auth = _FakeAuthenticator();
+  final List<RealtimeEvent> received = <RealtimeEvent>[];
+  final List<RealtimeConnectionState> states = <RealtimeConnectionState>[];
+  final bool refreshResult;
+  DateTime clock = DateTime.utc(2026, 10, 20, 18);
+  int refreshCalls = 0;
+  late final Dio dio;
+  late final RealtimeChannel channel;
+
+  Future<void> start() async {
+    channel.start();
+    await pumpEventQueue();
+  }
+
+  Future<void> hello({int ttl = 840}) async {
+    adapter.connections.last.send(helloEvent(ttl: ttl));
+    await pumpEventQueue();
+  }
+
+  Future<void> dropLast() async {
+    await adapter.connections.last.drop();
+    await pumpEventQueue();
+  }
+
+  Future<void> fire(Duration delay) async {
+    scheduler.fire(delay);
+    await pumpEventQueue();
+  }
+}
+
+Future<List<SseMessage>> _parse(
+  List<String> chunks, {
+  void Function()? onActivity,
+}) => parseSse(
+  Stream<List<int>>.fromIterable(chunks.map(bytes)),
+  onActivity: onActivity,
+).toList();
+
+void main() {
+  group('analizador SSE', () {
+    test('un evento partido en mitad de una línea y de un carácter', () async {
+      final List<int> all = utf8.encode('event: a\ndata: ñandú\n\n');
+      final int cut = all.indexOf(0xC3) + 1; // en medio de la "ñ"
+      final List<SseMessage> out = await parseSse(
+        Stream<List<int>>.fromIterable(<List<int>>[
+          all.sublist(0, cut),
+          all.sublist(cut),
+        ]),
+      ).toList();
+      expect(out.single.event, 'a');
+      expect(out.single.data, 'ñandú');
+    });
+
+    test('CRLF, CR solo, y CRLF partido entre dos trozos', () async {
+      final List<SseMessage> out = await _parse(<String>[
+        'event: a\r\ndata: 1\r\n\r\n',
+        'event: b\rdata: 2\r\r',
+        'event: c\r',
+        '\ndata: 3\r',
+        '\n\r',
+        '\n',
+      ]);
+      expect(out.map((SseMessage m) => '${m.event}:${m.data}'), <String>[
+        'a:1',
+        'b:2',
+        'c:3',
+      ]);
+    });
+
+    test('varias líneas data se unen con salto; comentarios e id', () async {
+      final List<SseMessage> out = await _parse(<String>[
+        ': latido\n',
+        'id: 7\nevent: x\ndata: uno\ndata: dos\ndata:\n\n',
+      ]);
+      expect(out.single.data, 'uno\ndos\n');
+      expect(out.single.id, '7');
+    });
+
+    test('sin event: es "message"; sin data no se entrega; EOF sin línea en '
+        'blanco no entrega el evento a medias', () async {
+      final List<SseMessage> out = await _parse(<String>[
+        'data: hola\n\n',
+        'event: vacio\n\n',
+        'event: roto\ndata: x',
+      ]);
+      expect(out, hasLength(1));
+      expect(out.single.event, 'message');
+    });
+
+    test('onActivity cuenta cada trozo, también el que solo trae un '
+        'comentario', () async {
+      int activity = 0;
+      await _parse(<String>[
+        ': a\n',
+        ': b\n',
+        'data: x\n\n',
+      ], onActivity: () => activity++);
+      expect(activity, 3);
+    });
+  });
+
+  group('interpretación de eventos', () {
+    String envelope(Map<String, Object?> data) =>
+        jsonEncode(<String, Object?>{'v': 1, 'type': 't', 'data': data});
+
+    test('los siete tipos', () {
+      expect(
+        parseRealtimeEvent(
+          'hello',
+          envelope(<String, Object?>{
+            'session_id': 's',
+            'heartbeat_s': 15,
+            'stream_ttl_s': 840,
+          }),
+        ),
+        isA<RealtimeHello>().having(
+          (RealtimeHello e) => e.streamTtlSeconds,
+          'ttl',
+          840,
+        ),
+      );
+      final RealtimeEvent? snapshot = parseRealtimeEvent(
+        'downloads.snapshot',
+        envelope(<String, Object?>{
+          'version': 412,
+          'rows': <Object?>[
+            <String, Object?>{'job_id': 'j', 'attempt': 1, 'progress_seq': 7},
+          ],
+          'summary': <String, Object?>{'queued': 3},
+          'bulks': <Object?>[],
+        }),
+      );
+      expect(snapshot, isA<DownloadsSnapshotEvent>());
+      expect(
+        (snapshot! as DownloadsSnapshotEvent).rows.single['progress_seq'],
+        7,
+      );
+
+      final RealtimeEvent? changed = parseRealtimeEvent(
+        'downloads.changed',
+        envelope(<String, Object?>{
+          'version': 415,
+          'upserts': <Object?>[],
+          'removed': <Object?>[
+            <String, Object?>{'track_id': 't', 'row_state': 'available'},
+          ],
+          'bulks': <Object?>[],
+          'summary': <String, Object?>{},
+        }),
+      );
+      expect((changed! as DownloadsChangedEvent).removed, hasLength(1));
+
+      final RealtimeEvent? progress = parseRealtimeEvent(
+        'download.progress',
+        envelope(<String, Object?>{
+          'job_id': 'j',
+          'track_id': null,
+          'attempt': 1,
+          'progress_seq': 8,
+          'percent': 30,
+        }),
+      );
+      expect((progress! as DownloadProgressEvent).percent, 30.0);
+
+      expect(
+        (parseRealtimeEvent(
+                  'reauthorize_required',
+                  envelope(<String, Object?>{'reason': 'session_invalid'}),
+                )!
+                as ReauthorizeRequiredEvent)
+            .reason,
+        ReauthorizeReason.sessionInvalid,
+      );
+      final StreamClosingEvent closing =
+          parseRealtimeEvent(
+                'stream_closing',
+                envelope(<String, Object?>{
+                  'reason': 'superseded',
+                  'retryable': false,
+                }),
+              )!
+              as StreamClosingEvent;
+      expect(closing.isSuperseded, isTrue);
+      expect(closing.retryable, isFalse);
+    });
+
+    test('tipo desconocido (incluido ping) se ignora', () {
+      expect(parseRealtimeEvent('ping', envelope(<String, Object?>{})), isNull);
+      expect(
+        parseRealtimeEvent('algo.nuevo', envelope(<String, Object?>{})),
+        isNull,
+      );
+    });
+
+    test('JSON roto, sobre sin data o campo ausente: se descartan', () {
+      expect(parseRealtimeEvent('hello', '{no es json'), isNull);
+      expect(parseRealtimeEvent('hello', '[1,2]'), isNull);
+      expect(parseRealtimeEvent('hello', '{"v":1}'), isNull);
+      expect(
+        parseRealtimeEvent(
+          'hello',
+          envelope(<String, Object?>{'session_id': 's'}),
+        ),
+        isNull,
+      );
+      expect(
+        parseRealtimeEvent(
+          'reauthorize_required',
+          envelope(<String, Object?>{'reason': 'otra'}),
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('canal', () {
+    test(
+      'la petición lleva el token en la cabecera y nunca en la URL',
+      () async {
+        final _Rig rig = _Rig();
+        await rig.start();
+
+        final RequestOptions request = rig.adapter.requests.single;
+        expect(request.uri.path, '/api/v1/events');
+        expect(request.uri.hasQuery, isFalse);
+        expect(request.uri.toString(), isNot(contains('old-token')));
+        expect(rig.adapter.authorizationHeaders.single, 'Bearer old-token');
+        expect(request.responseType, ResponseType.stream);
+        expect(request.receiveTimeout, Duration.zero);
+        expect(rig.channel.state, isA<RealtimeConnecting>());
+      },
+    );
+
+    test('hello abre el canal; los eventos salen en orden; un evento roto no '
+        'lo tumba', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      rig.adapter.connections.last
+        ..send(helloEvent())
+        ..send('event: downloads.snapshot\ndata: {roto\n\n')
+        ..send(': latido\n\n')
+        ..send(sseEvent('ping', <String, Object?>{}))
+        ..send(
+          sseEvent('download.progress', <String, Object?>{
+            'job_id': 'j',
+            'attempt': 1,
+            'progress_seq': 1,
+          }),
+        );
+      await pumpEventQueue();
+
+      expect(rig.channel.state, isA<RealtimeOpen>());
+      expect(rig.received.map((RealtimeEvent e) => e.runtimeType), <Type>[
+        RealtimeHello,
+        DownloadProgressEvent,
+      ]);
+    });
+
+    test('backoff 1, 2, 4, 8, 10, 10 s y se reinicia con hello', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+
+      for (final int seconds in <int>[1, 2, 4, 8, 10, 10]) {
+        await rig.dropLast();
+        expect(
+          rig.channel.state,
+          RealtimeRetrying(
+            attempt: rig.states.whereType<RealtimeRetrying>().length,
+            nextDelay: Duration(seconds: seconds),
+          ),
+        );
+        await rig.fire(Duration(seconds: seconds));
+      }
+      expect(rig.adapter.opened, 7);
+
+      await rig.hello();
+      await rig.dropLast();
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 1)),
+      );
+    });
+
+    test('el jitter solo acorta: nunca supera el tope', () async {
+      final _Rig rig = _Rig(jitter: 1);
+      await rig.start();
+      await rig.dropLast();
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(
+          attempt: 1,
+          nextDelay: Duration(milliseconds: 800),
+        ),
+      );
+    });
+
+    test('503 con Retry-After: 10 espera al menos eso', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) => ResponseBody.fromString(
+        '{}',
+        503,
+        headers: <String, List<String>>{
+          'retry-after': <String>['10'],
+        },
+      );
+      await rig.start();
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 10)),
+      );
+    });
+
+    for (final int status in <int>[404, 403, 400]) {
+      test('$status: el canal queda no disponible, sin temporizadores; start '
+          'lo intenta una vez', () async {
+        final _Rig rig = _Rig();
+        rig.adapter.respondWith = (RequestOptions o) =>
+            ResponseBody.fromString('{}', status);
+        await rig.start();
+
+        expect(rig.channel.state, RealtimeUnavailable(status));
+        expect(rig.scheduler.pendingDelays, isEmpty);
+        expect(rig.adapter.requests, hasLength(1));
+        rig.scheduler.fireAllPending();
+        await pumpEventQueue();
+        expect(rig.adapter.requests, hasLength(1));
+
+        await rig.start();
+        expect(rig.adapter.requests, hasLength(2));
+        expect(rig.channel.state, RealtimeUnavailable(status));
+      });
+    }
+
+    test('500 y los errores de red siguen con backoff', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('{}', 500);
+      await rig.start();
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 1)),
+      );
+    });
+
+    test('401 token_expired con respuesta en flujo: un solo refresco, un '
+        'reintento, la sesión sigue viva y el canal abre', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) {
+        if (o.path.contains('/auth/refresh')) {
+          return _json(200, <String, Object?>{
+            'access_token': 'new-token',
+            'token_type': 'Bearer',
+            'expires_in': 900,
+            'refresh_token': 'new-refresh',
+            'refresh_expires_in': 7776000,
+            'session_id': 's',
+          });
+        }
+        if (o.headers['Authorization'] == 'Bearer old-token') {
+          return _json(401, <String, Object?>{'code': 'auth.token_expired'});
+        }
+        return null;
+      };
+      await rig.start();
+      await rig.hello();
+
+      expect(rig.auth.refreshed, 1);
+      expect(rig.auth.ended, 0);
+      expect(
+        rig.adapter.requests.where(
+          (RequestOptions r) => r.path.contains('/auth/refresh'),
+        ),
+        hasLength(1),
+      );
+      expect(rig.adapter.authorizationHeaders.last, 'Bearer new-token');
+      expect(rig.channel.state, isA<RealtimeOpen>());
+    });
+
+    test(
+      'stream_closing reintentable: backoff y sin renovar el token',
+      () async {
+        final _Rig rig = _Rig();
+        await rig.start();
+        await rig.hello();
+        rig.adapter.connections.last.send(
+          sseEvent('stream_closing', <String, Object?>{
+            'reason': 'server_unavailable',
+            'retryable': true,
+          }),
+        );
+        await pumpEventQueue();
+
+        expect(
+          rig.channel.state,
+          const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 1)),
+        );
+        expect(rig.adapter.connections.last.wasCancelled, isTrue);
+        expect(rig.refreshCalls, 0);
+        await rig.fire(const Duration(seconds: 1));
+        expect(rig.adapter.opened, 2);
+        expect(rig.refreshCalls, 0);
+      },
+    );
+
+    test(
+      'superseded: no reconecta aunque venza todo; start() lo reintenta',
+      () async {
+        final _Rig rig = _Rig();
+        await rig.start();
+        await rig.hello();
+        rig.adapter.connections.last.send(
+          sseEvent('stream_closing', <String, Object?>{
+            'reason': 'superseded',
+            'retryable': false,
+          }),
+        );
+        await pumpEventQueue();
+
+        expect(rig.channel.state, isA<RealtimeDisplaced>());
+        expect(rig.states.whereType<RealtimeRetrying>(), isEmpty);
+        rig.scheduler.fireAllPending();
+        await pumpEventQueue();
+        expect(rig.adapter.opened, 1);
+        expect(rig.scheduler.pendingDelays, isEmpty);
+
+        await rig.start();
+        expect(rig.adapter.opened, 2);
+        expect(rig.channel.state, isA<RealtimeConnecting>());
+      },
+    );
+
+    test('45 s de silencio reconectan; cualquier byte, comentario incluido, '
+        'rearma el vigilante', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello();
+      expect(rig.scheduler.pendingCount(kRealtimeSilenceTimeout), 1);
+
+      rig.adapter.connections.last.send(': latido\n\n');
+      await pumpEventQueue();
+      expect(rig.scheduler.pendingCount(kRealtimeSilenceTimeout), 1);
+      expect(rig.channel.state, isA<RealtimeOpen>());
+
+      await rig.fire(kRealtimeSilenceTimeout);
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 1)),
+      );
+      expect(rig.adapter.connections.last.wasCancelled, isTrue);
+    });
+
+    test('reauthorize_required: renueva y reabre en el acto si el canal era '
+        'sano', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello();
+      rig.clock = rig.clock.add(const Duration(minutes: 5));
+      rig.adapter.connections.last.send(
+        sseEvent('reauthorize_required', <String, Object?>{
+          'reason': 'token_expired',
+        }),
+      );
+      await pumpEventQueue();
+
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.opened, 2);
+      expect(rig.states.whereType<RealtimeRetrying>(), isEmpty);
+    });
+
+    test('reauthorize_required nada más abrir: renueva pero espera el '
+        'backoff', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello();
+      rig.adapter.connections.last.send(
+        sseEvent('reauthorize_required', <String, Object?>{
+          'reason': 'session_invalid',
+        }),
+      );
+      await pumpEventQueue();
+
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.opened, 1);
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
+    test(
+      'si no se puede renovar el token, backoff en vez de reabrir',
+      () async {
+        final _Rig rig = _Rig(refreshResult: false);
+        await rig.start();
+        await rig.hello();
+        rig.clock = rig.clock.add(const Duration(minutes: 5));
+        rig.adapter.connections.last.send(
+          sseEvent('reauthorize_required', <String, Object?>{
+            'reason': 'token_expired',
+          }),
+        );
+        await pumpEventQueue();
+
+        expect(rig.adapter.opened, 1);
+        expect(rig.channel.state, isA<RealtimeRetrying>());
+      },
+    );
+
+    test('stream_ttl_s: renueva y reabre 30 s antes de que caduque', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello(ttl: 840);
+      expect(rig.scheduler.pendingCount(const Duration(seconds: 810)), 1);
+
+      rig.clock = rig.clock.add(const Duration(seconds: 810));
+      await rig.fire(const Duration(seconds: 810));
+
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.opened, 2);
+      expect(rig.adapter.connections.first.wasCancelled, isTrue);
+    });
+
+    test('un ttl diminuto no renueva en bucle cerrado', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello(ttl: 10);
+      expect(rig.scheduler.pendingCount(kRealtimeMinimumTokenWait), 1);
+    });
+
+    test(
+      'pause cierra la conexión y no deja temporizadores; start reabre',
+      () async {
+        final _Rig rig = _Rig();
+        await rig.start();
+        await rig.hello();
+
+        rig.channel.pause();
+        await pumpEventQueue();
+        expect(rig.channel.state, isA<RealtimeStopped>());
+        expect(rig.adapter.connections.single.wasCancelled, isTrue);
+        expect(rig.scheduler.pendingDelays, isEmpty);
+
+        await rig.start();
+        expect(rig.adapter.opened, 2);
+      },
+    );
+
+    test('close es definitivo', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      rig.channel.close();
+      rig.channel.start();
+      await pumpEventQueue();
+      expect(rig.adapter.opened, 1);
+      expect(rig.adapter.connections.single.wasCancelled, isTrue);
+    });
+  });
+}

@@ -14,6 +14,8 @@
 /// decide **cuándo** la sesión ha muerto y **cuándo** hay que reintentar.
 library;
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'auth_repository.dart';
@@ -166,7 +168,7 @@ class SessionInterceptor extends Interceptor {
     }
 
     final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
-    final String? code = _errorCode(errorResponse);
+    final String? code = await _errorCode(errorResponse);
     if (alreadyRetried || !_refreshableCodes.contains(code)) {
       // R-C3: como mucho un reintento por petición. Y un `401` que no habla
       // del access token -- `auth.session_revoked`, `auth.token_missing` --
@@ -209,6 +211,11 @@ class SessionInterceptor extends Interceptor {
     }
   }
 
+  /// Refresco proactivo para quien no espera a un `401` (el canal de eventos,
+  /// antes de que caduque su token). Es la misma entrada compartida que usan
+  /// los `401`: si ya hay un refresco en vuelo se une a el (R-C1).
+  Future<RefreshResult> refreshNow() => _refreshOnce();
+
   Future<RefreshResult> _refreshOnce() {
     return _refreshInFlight ??= _performRefresh().whenComplete(() {
       _refreshInFlight = null;
@@ -248,8 +255,14 @@ class SessionInterceptor extends Interceptor {
     return result;
   }
 
-  String? _errorCode(Response<dynamic> response) {
-    final Object? data = response.data;
+  Future<String?> _errorCode(Response<dynamic> response) async {
+    Object? data = response.data;
+    if (data is ResponseBody) {
+      // Una peticion con `ResponseType.stream` (el canal de eventos) no pasa por
+      // el transformador: el cuerpo del `401` llega sin decodificar. Sin esto
+      // el codigo seria `null` y un token caducado se tomaria por sesion muerta.
+      data = await _decodeErrorBody(data);
+    }
     if (data is Map<String, dynamic>) {
       final Object? code = data['code'];
       if (code is String) {
@@ -257,5 +270,17 @@ class SessionInterceptor extends Interceptor {
       }
     }
     return null;
+  }
+
+  Future<Object?> _decodeErrorBody(ResponseBody body) async {
+    try {
+      final List<int> bytes = <int>[];
+      await for (final List<int> chunk in body.stream) {
+        bytes.addAll(chunk);
+      }
+      return jsonDecode(utf8.decode(bytes));
+    } on Object {
+      return null;
+    }
   }
 }

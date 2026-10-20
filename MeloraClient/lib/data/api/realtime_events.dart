@@ -1,0 +1,185 @@
+/// Eventos del canal `GET /api/v1/events` (`docs/specifications/m19-realtime.md`
+/// §2), ya interpretados.
+///
+/// Las filas y los lotes se entregan como mapas JSON sin tipar: convertirlos
+/// en `DownloadListRow` es el trabajo del almacén (C2), que además tiene que
+/// leer `attempt` y `progress_seq`, que el modelo REST no conoce. Mantenerlos
+/// aquí como mapas evita tocar los parsers REST (un campo nuevo ya rompió una
+/// vez al cliente instalado).
+library;
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+sealed class RealtimeEvent {
+  const RealtimeEvent();
+}
+
+class RealtimeHello extends RealtimeEvent {
+  const RealtimeHello({
+    required this.sessionId,
+    required this.heartbeatSeconds,
+    required this.streamTtlSeconds,
+  });
+
+  final String sessionId;
+  final int heartbeatSeconds;
+
+  /// Vida restante del access token con el que se abrió el canal (tope 3600).
+  final int streamTtlSeconds;
+}
+
+class DownloadsSnapshotEvent extends RealtimeEvent {
+  const DownloadsSnapshotEvent({
+    required this.version,
+    required this.rows,
+    required this.summary,
+    required this.bulks,
+  });
+
+  final int version;
+  final List<Map<String, Object?>> rows;
+  final Map<String, Object?> summary;
+  final List<Map<String, Object?>> bulks;
+}
+
+class DownloadsChangedEvent extends RealtimeEvent {
+  const DownloadsChangedEvent({
+    required this.version,
+    required this.upserts,
+    required this.removed,
+    required this.bulks,
+    required this.summary,
+  });
+
+  final int version;
+  final List<Map<String, Object?>> upserts;
+
+  /// Se aplica **antes** que [upserts].
+  final List<Map<String, Object?>> removed;
+  final List<Map<String, Object?>> bulks;
+  final Map<String, Object?> summary;
+}
+
+/// No lleva `version`: va fuera del suelo (§3, regla 5).
+class DownloadProgressEvent extends RealtimeEvent {
+  const DownloadProgressEvent({
+    required this.jobId,
+    required this.trackId,
+    required this.externalVideoId,
+    required this.variantKey,
+    required this.attempt,
+    required this.progressSeq,
+    required this.phase,
+    required this.bytesDone,
+    required this.bytesTotal,
+    required this.percent,
+  });
+
+  final String jobId;
+  final String? trackId;
+  final String? externalVideoId;
+  final String? variantKey;
+  final int? attempt;
+  final int? progressSeq;
+  final String? phase;
+  final int? bytesDone;
+  final int? bytesTotal;
+  final double? percent;
+}
+
+enum ReauthorizeReason { tokenExpired, sessionInvalid }
+
+class ReauthorizeRequiredEvent extends RealtimeEvent {
+  const ReauthorizeRequiredEvent(this.reason);
+
+  final ReauthorizeReason reason;
+}
+
+class StreamClosingEvent extends RealtimeEvent {
+  const StreamClosingEvent({required this.reason, required this.retryable});
+
+  final String reason;
+  final bool retryable;
+
+  bool get isSuperseded => reason == 'superseded';
+}
+
+/// Interpreta un mensaje SSE. Devuelve `null` para un tipo desconocido (los
+/// servidores nuevos pueden añadir eventos) y para un cuerpo mal formado,
+/// que se anota y se descarta sin romper el canal.
+RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
+  try {
+    final Object? decoded = jsonDecode(rawData);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('el sobre no es un objeto');
+    }
+    final Object? payloadRaw = decoded['data'];
+    if (payloadRaw is! Map<String, dynamic>) {
+      throw const FormatException('falta el objeto data');
+    }
+    final Map<String, dynamic> payload = payloadRaw;
+    switch (eventName) {
+      case 'hello':
+        return RealtimeHello(
+          sessionId: payload['session_id'] as String,
+          heartbeatSeconds: payload['heartbeat_s'] as int,
+          streamTtlSeconds: payload['stream_ttl_s'] as int,
+        );
+      case 'downloads.snapshot':
+        return DownloadsSnapshotEvent(
+          version: payload['version'] as int,
+          rows: _maps(payload['rows']),
+          summary: _map(payload['summary']),
+          bulks: _maps(payload['bulks']),
+        );
+      case 'downloads.changed':
+        return DownloadsChangedEvent(
+          version: payload['version'] as int,
+          upserts: _maps(payload['upserts']),
+          removed: _maps(payload['removed']),
+          bulks: _maps(payload['bulks']),
+          summary: _map(payload['summary']),
+        );
+      case 'download.progress':
+        return DownloadProgressEvent(
+          jobId: payload['job_id'] as String,
+          trackId: payload['track_id'] as String?,
+          externalVideoId: payload['external_video_id'] as String?,
+          variantKey: payload['variant_key'] as String?,
+          attempt: payload['attempt'] as int?,
+          progressSeq: payload['progress_seq'] as int?,
+          phase: payload['phase'] as String?,
+          bytesDone: payload['bytes_done'] as int?,
+          bytesTotal: payload['bytes_total'] as int?,
+          percent: (payload['percent'] as num?)?.toDouble(),
+        );
+      case 'reauthorize_required':
+        return ReauthorizeRequiredEvent(switch (payload['reason']) {
+          'token_expired' => ReauthorizeReason.tokenExpired,
+          'session_invalid' => ReauthorizeReason.sessionInvalid,
+          _ => throw const FormatException('reason desconocido'),
+        });
+      case 'stream_closing':
+        return StreamClosingEvent(
+          reason: payload['reason'] as String,
+          retryable: payload['retryable'] as bool,
+        );
+      default:
+        return null;
+    }
+  } on Object catch (error) {
+    // Un evento roto no debe tirar el canal, pero tampoco pasar en silencio.
+    debugPrint('RealtimeChannel: evento "$eventName" descartado: $error');
+    return null;
+  }
+}
+
+Map<String, Object?> _map(Object? value) =>
+    Map<String, Object?>.from(value! as Map<dynamic, dynamic>);
+
+List<Map<String, Object?>> _maps(Object? value) => <Map<String, Object?>>[
+  for (final Object? item in value! as List<dynamic>)
+    Map<String, Object?>.from(item! as Map<dynamic, dynamic>),
+];
