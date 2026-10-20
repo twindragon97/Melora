@@ -47,6 +47,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
+from melora.acquisition.bulk_service import BulkDownloadService
 from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
 from melora.audit.retention_setting import AuditRetentionSetting
@@ -86,6 +87,8 @@ from melora.interfaces.http.routes.playlists import (
 from melora.interfaces.http.routes.recently_played import build_recently_played_router
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
+from melora.interfaces.http.bulk_reader import BulkReader
+from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.search_result_download import (
     build_search_result_download_router,
@@ -334,6 +337,11 @@ _RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
 #: del ADR.
 _DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
 
+#: `POST /me/bulk-downloads` y su `preview` (M14 S6, m14 §4), compartidos, por
+#: usuario y por minuto; `cancel` tiene el suyo.
+_BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE = 10
+_BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE = 30
+
 
 def _lazy_keyring() -> Callable[[], Keyring]:
     """Carga el llavero al primer ticket, no al construir la app.
@@ -561,6 +569,21 @@ def create_app(
                 ),
             ),
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
+        )
+    )
+    # M14 S6. El mismo servicio que usa el drenador de abajo comparte tope diario.
+    app.include_router(
+        build_bulk_downloads_router(
+            BulkDownloadService(
+                engine=app_engine,
+                acquisition=acquisition_service,
+                catalog=catalog_store,
+                search_result_daily_cap=search_result_daily_cap,
+            ),
+            BulkReader(app_engine),
+            external_search_service,
+            RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE),
+            RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE),
         )
     )
     # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas

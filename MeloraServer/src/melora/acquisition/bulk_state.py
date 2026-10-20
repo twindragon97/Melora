@@ -76,3 +76,45 @@ def derive_bulk_state(
     if BulkItemState.CANCELLED in states:
         return DerivedBulkState.PARTIALLY_COMPLETED
     return DerivedBulkState.COMPLETED
+
+
+#: Estados de job que cuentan como «descargando» en el resumen; el resto de los
+#: no terminales (en cola, pausado, identificando) cuenta como «en cola», igual
+#: que la fila de una lista (`track_row._JOB_PHASE`).
+_DOWNLOADING_JOB_STATES = frozenset({JobState.DOWNLOADING, JobState.VALIDATING})
+
+
+def bulk_download_summary(
+    bulk: BulkSnapshot,
+    items: Sequence[BulkItemSnapshot],
+    job_states: Mapping[uuid.UUID, JobState],
+) -> dict[str, int]:
+    """`download_summary` de un lote, con las siete claves de `TrackListDownloadSummary`.
+
+    `total` es `item_count`; las pistas que ya estaban disponibles al hacer la
+    foto no tienen item y entran en `available` (`item_count - len(items)`). Un
+    item `deferred` cuenta en `queued`. Un item `active` cuyo job se purgó no
+    consta en ninguna clave salvo `total` (mismo criterio que `effective_item_state`).
+    """
+    summary = {
+        "total": bulk.item_count,
+        "available": bulk.item_count - len(items),
+        "downloading": 0,
+        "queued": 0,
+        "needs_pick": 0,
+        "failed": 0,
+        "cancelled": 0,
+    }
+    for item in items:
+        state = effective_item_state(item, job_states)
+        if state is BulkItemState.FULFILLED:
+            summary["available"] += 1
+        elif state is BulkItemState.DEFERRED:
+            summary["queued"] += 1
+        elif state is BulkItemState.ACTIVE:
+            job_state = job_states[item.job_id] if item.job_id is not None else None
+            downloading = job_state in _DOWNLOADING_JOB_STATES
+            summary["downloading" if downloading else "queued"] += 1
+        elif state is not None:
+            summary[state.value] += 1
+    return summary
