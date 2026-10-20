@@ -31,7 +31,7 @@ El cliente se revisa y audita aparte, cuando C2/C3 estén hechos.
 | R1b-M2 / R2a-L2 | La transacción de la clave 9 dura el turno entero (minutos): bloquea migraciones y es *idle in transaction*. | Clave 9 como lock **de sesión** (`pg_try_advisory_lock`) en la conexión dedicada, lecturas cortas, desbloqueo en `finally`. Se actualiza `advisory-lock-keys.md`. |
 | R1b-M3 | `RateLimited` no enfría entre turnos. | `halted_until` con enfriamiento exponencial; los items de proveedor se saltan hasta entonces. |
 | R2a-M2 | Liked sin techo de tamaño; `list_needs_pick_items` sin `LIMIT`. | Techo de lote **10 000** (igual que `MAX_ITEMS_PER_PLAYLIST` y que el límite de descargas por dispositivo de Spotify). Liked por encima: la foto toma las 10 000 más recientes (orden visible). Decisión propia, revisable; desviación del paquete. `list_needs_pick_items` con `LIMIT` y reparto por usuario. |
-| R1a-M1 | Dos `create_bulk` de usuarios distintos con órdenes cruzados se interbloquean al crear jobs. | Admitir en orden global estable (`track_id`), conservando `position` en el item. |
+| R1a-M1 | Dos `create_bulk` de usuarios distintos con órdenes cruzados se interbloquean al crear jobs. | **Reintento** de la transacción entera ante SQLSTATE 40P01 (2 reintentos con espera aleatoria). Se descartó admitir por `track_id` porque rompe el orden visible de admisión bajo cuota (§3.6). |
 | R1a-M2 | `preview` de una playlist falla (`FOR SHARE` en transacción de sólo lectura). | Lectura de la playlist sin bloqueo en `preview`. |
 | R1a-M3 | El `SET LOCAL lock_timeout` de `get_playlist` se arrastra al lote entero y el `FOR SHARE` bloquea editar la playlist durante el lote. | La foto de la playlist en su propia transacción corta, como el álbum. |
 | R1c-M2 | `cancelled` del resumen se suma encima del estado de la fila (puede pasar de `total`). | `cancelled` sólo cuenta filas que hoy están `not_available`. |
@@ -91,3 +91,22 @@ R2b **PASS** (sólo bajos).
 | R1d-L3 / R2b-L4 | `ExternalAlbumBulk` no está atado al usuario. | CF2. |
 | R1d-L4 | Una lista de lotes falla entera por un item ilegible. | CF2: se salta el item. |
 | R2b-L1 | `jobId` sin codificar en la ruta de cancelar. | CF2: `Uri.encodeComponent`. |
+
+# Re-revisión y re-auditoría de los arreglos del servidor (F0–F5; 2026-10-20)
+
+R1'a (drenador y locks) **BLOCK**; R1'b (servicio y proyección) **PASS**; R2'a **PASS con
+hallazgos**. Todos los ids de la primera ronda quedan arreglados salvo los que siguen.
+
+| id | hallazgo | decisión / pieza |
+|---|---|---|
+| R1'a-N1 (alto) | Un 429 en el camino de identidad no frena el drenador: `resolver.py` convierte `RateLimited` en `TRANSIENT_FAILURE`, se cuenta como intento y además **reinicia** el enfriamiento. | F6a: `RequestedResolution` lleva la señal de límite; `_identify` llama a `_halt_provider()`; los contadores sólo se reinician con éxito real. |
+| R1'a-N2 (alto) | El aplazamiento por colisión con un hermano fallido se repite cada 60 s para siempre (no cuenta intento, nunca llega a identidad) y el lote no termina. | F6a: si el hermano está fallido y la admisión difiere por identidad o pide elección, el item hereda el fallo del hermano; sólo `deferred(quota)` sigue esperando sin contar. |
+| R1'a-N3 (medio) | `_schedule_retry` no cuenta intentos de un `needs_pick` listo que falla siempre. | F6a: se cuentan también desde `needs_pick`. |
+| R2'a-N1 (medio) | La ventana de `list_needs_pick_items` (500, 100 por usuario) se llena de elecciones pendientes antiguas y las ya resueltas de otros no se revisan nunca. | F6b: la consulta sólo trae items accionables (resolución ≠ `needs_choice` o identidad ya confirmada). |
+| R1'b-M1 (medio) | `active_bulk` puede apuntar a un lote guardado `finished` que cancelar y crear no tratan como vivo. | F6b: `active_bulk` sólo para lotes guardados `active` y vivos; `mark_bulk_finished` re-comprueba la vida en su `WHERE`; admitir un `needs_pick` de un lote terminado lo **reabre**. |
+| R1'a-N5 (bajo) | El cursor rotatorio vuelve a la cabeza si el último servido no tiene candidatos. | F6b. |
+| R1'a-N6 (bajo) | Una cancelación durante el unlock de la clave 9 se salta `invalidate()`. | F6b: `except BaseException`, invalidar y relanzar. |
+| R1'a-N4 / R2'a-N2 | Ritmo, enfriamiento y cursor viven en memoria del proceso: con varias réplicas de `api` no se comparten. | **Decisión**: Melora despliega **una sola réplica de `api`** (compose actual). Se documenta como restricción en §3.4 y en los comentarios; compartirlo en BD queda en `improvements.md`. |
+| R2'a-N3 | Un lote grande sostiene bloqueos y el reintento lo repite hasta 3 veces. | Aceptado: acotado por el techo de 10 000 y el limitador. |
+| R1'a-N7 / R2'a-N4 / R1'b-L2 | Etiqueta `provider_exhausted` para errores de BD; foto de playlist fuera de la transacción; cancelación al apagar. | Aceptados y documentados. |
+| R1'b-L1 | La fila de R1a-M1 decía «orden por `track_id`». | Corregida arriba. |
