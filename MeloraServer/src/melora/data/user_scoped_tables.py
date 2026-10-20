@@ -64,4 +64,6 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # atribución privada suya. `bulk_download_item` no entra: no tiene `user_id`,
     # le llega por la cascada `app_user -> bulk_download_request -> item`.
     "bulk_download_request": "user_id",
+    # M19 S1a (ADR-0027 §2): el contador de versión de las descargas de un usuario.
+    "user_download_version": "user_id",
 }

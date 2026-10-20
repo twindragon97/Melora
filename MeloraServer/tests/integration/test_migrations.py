@@ -1747,3 +1747,201 @@ async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_do
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
     finally:
         await engine.dispose()
+
+
+_INSERT_USER_SQL = (
+    "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+    "created_at, updated_at) VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+)
+
+
+async def _owner_scalar(settings: Settings, statement: str, params: dict | None = None):
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return await connection.scalar(text(statement), params or {})
+    finally:
+        await engine.dispose()
+
+
+async def test_0033_contador_de_version_alta_relleno_permisos_funciones_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0032_bulk_download")
+    assert not await _table_exists(test_db_env, "user_download_version")
+
+    # Un usuario anterior a la migracion: lo cubre el relleno.
+    old_user, app_user, owner_user = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(_INSERT_USER_SQL), {"id": old_user, "n": "u33old"})
+        try:
+            await apply_migrations()  # ejecuta el upgrade de 0033
+            assert await _alembic_version(test_db_env) == code_head_revision()
+
+            count = "SELECT count(*) FROM user_download_version WHERE user_id = :u"
+            assert await _owner_scalar(test_db_env, count, {"u": old_user}) == 1
+            assert (
+                await _owner_scalar(
+                    test_db_env,
+                    "SELECT version FROM user_download_version WHERE user_id = :u",
+                    {"u": old_user},
+                )
+                == 0
+            )
+
+            # Alta como `melora_app` (bootstrap): la funcion del disparador es definer.
+            await _as_app(test_db_env, _INSERT_USER_SQL, {"id": app_user, "n": "u33app"})
+            assert await _owner_scalar(test_db_env, count, {"u": app_user}) == 1
+            # Alta como propietario (`create_user`).
+            async with engine.begin() as connection:
+                await connection.execute(text(_INSERT_USER_SQL), {"id": owner_user, "n": "u33own"})
+            assert await _owner_scalar(test_db_env, count, {"u": owner_user}) == 1
+
+            # La app lee y borra, pero no inserta ni actualiza; el worker no toca nada.
+            await _as_app(test_db_env, "SELECT 1 FROM user_download_version LIMIT 1")
+            await _assert_permission_denied(
+                test_db_env,
+                "INSERT INTO user_download_version (user_id) VALUES (:u)",
+                {"u": uuid.uuid4()},
+            )
+            await _assert_permission_denied(
+                test_db_env, "UPDATE user_download_version SET version = version + 1"
+            )
+            await _assert_worker_permission_denied(
+                test_db_env, "SELECT 1 FROM user_download_version LIMIT 1"
+            )
+            await _assert_worker_permission_denied(
+                test_db_env, "DELETE FROM user_download_version"
+            )
+            await _as_app(
+                test_db_env, "DELETE FROM user_download_version WHERE user_id = :u", {"u": app_user}
+            )
+            assert await _owner_scalar(test_db_env, count, {"u": app_user}) == 0
+
+            # El ayudante no es invocable ni por la app ni por el worker.
+            call = "SELECT public.melora_bump_download_version(:u)"
+            await _assert_permission_denied(test_db_env, call, {"u": old_user})
+            await _assert_worker_permission_denied(test_db_env, call, {"u": old_user})
+
+            # Como propietario el ayudante sube una vez por transaccion (memo), no
+            # hace nada si no hay fila, y avisa por el canal.
+            async with engine.begin() as connection:
+                for _ in range(2):
+                    await connection.execute(
+                        text("SELECT public.melora_bump_download_version(:u)"), {"u": old_user}
+                    )
+                await connection.execute(
+                    text("SELECT public.melora_bump_download_version(:u)"), {"u": uuid.uuid4()}
+                )
+            assert (
+                await _owner_scalar(
+                    test_db_env,
+                    "SELECT version FROM user_download_version WHERE user_id = :u",
+                    {"u": old_user},
+                )
+                == 1
+            )
+
+            # El UPDATE de `job_requester` a `fulfilled` lo confirma `melora_app` (el
+            # drenador vive en la API; `melora_worker` no tiene ningun privilegio sobre
+            # esa tabla, 0016): el disparador definer sube el contador de ese usuario al
+            # commit aunque la app no tenga UPDATE sobre `user_download_version`.
+            async with engine.begin() as connection:
+                _, job_artist, job_track, job_album = await _seed_user_artist_track_album(
+                    connection, "t0033"
+                )
+                job_id = uuid.uuid4()
+                await connection.execute(
+                    text(
+                        "INSERT INTO acquisition_job (id, track_id, variant_key, state, "
+                        "created_at, first_eligible_at) "
+                        "VALUES (:j, :t, 'v1', 'queued', now(), now())"
+                    ),
+                    {"j": job_id, "t": job_track},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+                        "VALUES (:i, :j, :u, 'explicit_download', 'active')"
+                    ),
+                    {"i": uuid.uuid4(), "j": job_id, "u": old_user},
+                )
+            before = await _owner_scalar(
+                test_db_env,
+                "SELECT version FROM user_download_version WHERE user_id = :u",
+                {"u": old_user},
+            )
+            await _as_app(
+                test_db_env,
+                "UPDATE job_requester SET state = 'fulfilled', resolved_at = now() "
+                "WHERE job_id = :j",
+                {"j": job_id},
+            )
+            after = await _owner_scalar(
+                test_db_env,
+                "SELECT version FROM user_download_version WHERE user_id = :u",
+                {"u": old_user},
+            )
+            assert after == before + 1
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM job_requester WHERE job_id = :j"), {"j": job_id})
+                await connection.execute(text("DELETE FROM acquisition_job WHERE id = :j"), {"j": job_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": job_album})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": job_artist}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": job_artist})
+
+            # Funciones: propietario, definer y search_path fijo.
+            rows = await _owner_functions(test_db_env)
+            assert set(rows) == {
+                "melora_dv_create_counter_row",
+                "melora_bump_download_version",
+                "melora_dv_job_requester_changed",
+            }
+            for name, (owner, is_definer, config) in rows.items():
+                assert owner == test_db_env.db_owner.user
+                assert "search_path=pg_catalog, pg_temp" in config
+                assert is_definer == (name != "melora_bump_download_version")
+            assert "lock_timeout=5s" in rows["melora_bump_download_version"][2]
+
+            await downgrade_to("0032_bulk_download")
+            assert not await _table_exists(test_db_env, "user_download_version")
+            assert await _owner_functions(test_db_env) == {}
+            assert (
+                await _owner_scalar(
+                    test_db_env,
+                    "SELECT count(*) FROM pg_trigger WHERE tgname IN "
+                    "('trg_app_user_download_version', 'trg_job_requester_download_version')",
+                )
+                == 0
+            )
+        finally:
+            await apply_migrations()
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("DELETE FROM app_user WHERE id IN (:a, :b, :c)"),
+                    {"a": old_user, "b": app_user, "c": owner_user},
+                )
+    finally:
+        await engine.dispose()
+
+
+async def _owner_functions(settings: Settings) -> dict[str, tuple[str, bool, list[str]]]:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text(
+                    "SELECT p.proname, pg_get_userbyid(p.proowner), p.prosecdef, "
+                    "coalesce(p.proconfig, ARRAY[]::text[]) FROM pg_proc p "
+                    "WHERE p.pronamespace = 'public'::regnamespace "
+                    "AND (p.proname LIKE 'melora\_dv\_%' OR p.proname = 'melora_bump_download_version')"
+                )
+            )
+            return {row[0]: (row[1], row[2], list(row[3])) for row in result}
+    finally:
+        await engine.dispose()
