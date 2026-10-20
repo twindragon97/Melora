@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme/melora_shell.dart';
 import '../../data/api/bulk_downloads_repository.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
@@ -17,6 +18,9 @@ import '../../state/playlists_controller.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/button_size.dart';
+import '../../ui/melora_sheet.dart';
+import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import 'detail_scaffold.dart';
 
@@ -54,7 +58,7 @@ class BulkDownloadButton extends ConsumerWidget {
     return HeroSquareButton(
       icon: Icons.download_rounded,
       tooltip: AppStrings.albumDownloadAll,
-      onPressed: canStart ? () => startBulkDownload(ref, list) : null,
+      onPressed: canStart ? () => startBulkDownload(context, ref, list) : null,
       disabledReason: canStart
           ? null
           : AppStrings.catalogDownloadAllDisabledHint,
@@ -65,20 +69,69 @@ class BulkDownloadButton extends ConsumerWidget {
 /// Pide al servidor descargar lo que falta de [list] y refresca la lista para
 /// que `active_bulk` y las filas se actualicen.
 ///
-/// Devuelve el resultado para el aviso del tope diario (D-219, C5): un
-/// [BulkDownloadsFailure] con `deferral` hoy solo saca el toast genérico, y C5
-/// enseñará el diálogo y reintentará con `acknowledgeDeferral`. `null` si no
-/// había nada que pedir.
-Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(WidgetRef ref, TrackList list) async {
+/// Solo el álbum externo tiene tope diario (D-219, `m14-download-all.md` §5):
+/// antes de pedir consulta el `preview` y, si parte de las canciones quedaría
+/// para después, enseña el aviso y pide con `acknowledgeDeferral` al confirmar.
+/// Un 409 al pedir (los números cambiaron, o se pidió sin vista previa) vuelve a
+/// enseñar el aviso con los números del 409.
+///
+/// Devuelve `null` si no se pidió nada (sin fuente, aviso cancelado o contexto
+/// ya desmontado); si el `preview` falla, el fallo, tras su toast.
+Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
+  BuildContext context,
+  WidgetRef ref,
+  TrackList list,
+) async {
   final BulkSource? source = list.bulkSource;
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
   if (source == null || baseUrl == null) {
     return null;
   }
   final ToastController toast = ref.read(toastControllerProvider.notifier);
-  final BulkDownloadsResult<StartBulkOutcome> result = await ref
-      .read(bulkDownloadsRepositoryProvider)
-      .start(baseUrl: baseUrl, source: source);
+  final BulkDownloadsRepository repository = ref.read(
+    bulkDownloadsRepositoryProvider,
+  );
+  bool acknowledgeDeferral = false;
+  if (source.kind == BulkSourceKind.externalAlbum) {
+    final BulkDownloadsResult<BulkPreview> preview = await repository.preview(
+      baseUrl: baseUrl,
+      source: source,
+    );
+    switch (preview) {
+      case BulkDownloadsFailure(:final code):
+        toast.show(_failureMessage(code));
+        return BulkDownloadsFailure<StartBulkOutcome>(code);
+      case BulkDownloadsSuccess(:final value):
+        final int later = value.later ?? 0;
+        if (!value.wouldJoin && later > 0) {
+          if (!context.mounted ||
+              !await _confirmDeferral(context, value.fitsToday ?? 0, later)) {
+            return null;
+          }
+          acknowledgeDeferral = true;
+        }
+    }
+  }
+  BulkDownloadsResult<StartBulkOutcome> result = await repository.start(
+    baseUrl: baseUrl,
+    source: source,
+    acknowledgeDeferral: acknowledgeDeferral,
+  );
+  if (!acknowledgeDeferral &&
+      result is BulkDownloadsFailure<StartBulkOutcome> &&
+      result.code == BulkDownloadsErrorCode.deferralNotAcknowledged &&
+      result.deferral != null) {
+    final BulkDeferral deferral = result.deferral!;
+    if (!context.mounted ||
+        !await _confirmDeferral(context, deferral.fitsToday, deferral.later)) {
+      return null;
+    }
+    result = await repository.start(
+      baseUrl: baseUrl,
+      source: source,
+      acknowledgeDeferral: true,
+    );
+  }
   switch (result) {
     case BulkDownloadsSuccess(:final value):
       toast.show(switch (value) {
@@ -95,6 +148,30 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(WidgetRef ref, 
   }
   await _refreshList(ref, source);
   return result;
+}
+
+/// Aviso del tope diario (D-219) con la hoja de confirmación de la app: en
+/// móvil hoja inferior con "Cancel", en escritorio el modal, que trae el suyo.
+Future<bool> _confirmDeferral(
+  BuildContext context,
+  int fitsToday,
+  int later,
+) async {
+  final bool? confirmed = await showMeloraSheet<bool>(
+    context: context,
+    title: AppStrings.bulkDeferralTitle,
+    subtitle: AppStrings.bulkDeferralMessage(fitsToday, later),
+    cancelOnMobile: true,
+    children: <Widget>[
+      PrimaryButton(
+        label: AppStrings.bulkDeferralConfirm,
+        size: ButtonSize.medium,
+        shell: MeloraShell.mobile,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+      ),
+    ],
+  );
+  return confirmed ?? false;
 }
 
 /// Cancela el lote activo de [list] y refresca la lista.
@@ -148,8 +225,8 @@ Future<void> _refreshList(WidgetRef ref, BulkSource source) {
     case BulkSourceKind.liked:
       return ref.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:
-      // La página del proveedor no se vuelve a pedir (gasta cupo): el lote se
-      // adopta de la respuesta de crear o cancelar y se sondea aparte.
+    // La página del proveedor no se vuelve a pedir (gasta cupo): el lote se
+    // adopta de la respuesta de crear o cancelar y se sondea aparte.
     case BulkSourceKind.unknown:
       return Future<void>.value();
   }

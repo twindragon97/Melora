@@ -24,6 +24,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/primary_button.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_page_repository.dart';
@@ -66,6 +67,13 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   final List<BulkSource> started = <BulkSource>[];
   final List<String> cancelled = <String>[];
   final List<String> gets = <String>[];
+  final List<BulkSource> previewed = <BulkSource>[];
+  final List<bool> acknowledgements = <bool>[];
+
+  /// Respuestas de `start` que se sirven antes de la normal, en orden.
+  final List<BulkDownloadsResult<StartBulkOutcome>> startScript =
+      <BulkDownloadsResult<StartBulkOutcome>>[];
+  BulkDownloadsResult<BulkPreview> previewResult = _preview();
   BulkState? stateAfterGet;
 
   void _set(ActiveBulk? bulk) => onChange(bulk);
@@ -77,6 +85,10 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     bool acknowledgeDeferral = false,
   }) async {
     started.add(source);
+    acknowledgements.add(acknowledgeDeferral);
+    if (startScript.isNotEmpty) {
+      return startScript.removeAt(0);
+    }
     _set(const ActiveBulk(id: 'bulk-1', state: BulkState.inProgress));
     return BulkDownloadsSuccess<StartBulkOutcome>(
       BulkCreated(_summary('bulk-1', source, BulkState.inProgress)),
@@ -119,13 +131,37 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     required String baseUrl,
     required BulkSource source,
     bool acknowledgeDeferral = false,
-  }) => throw UnimplementedError();
+  }) async {
+    previewed.add(source);
+    return previewResult;
+  }
 
   @override
   Future<BulkDownloadsResult<List<BulkSummary>>> list({
     required String baseUrl,
   }) => throw UnimplementedError();
 }
+
+BulkDownloadsResult<BulkPreview> _preview({
+  bool wouldJoin = false,
+  int? fitsToday,
+  int? later,
+}) => BulkDownloadsSuccess<BulkPreview>(
+  BulkPreview(
+    wouldJoin: wouldJoin,
+    total: 12,
+    missing: 12,
+    externalMissing: 12,
+    fitsToday: fitsToday,
+    later: later,
+  ),
+);
+
+BulkDownloadsResult<StartBulkOutcome> _deferral409(int fitsToday, int later) =>
+    BulkDownloadsFailure<StartBulkOutcome>(
+      BulkDownloadsErrorCode.deferralNotAcknowledged,
+      deferral: BulkDeferral(fitsToday: fitsToday, later: later),
+    );
 
 BulkSummary _summary(String id, BulkSource source, BulkState state) =>
     BulkSummary(
@@ -303,6 +339,12 @@ void main() {
             expect(harness.bulk.started, hasLength(1));
             expect(harness.bulk.started.single.kind, expectedKind);
             expect(harness.bulk.started.single.id, expectedId);
+            expect(harness.bulk.acknowledgements, <bool>[false]);
+            // Solo el álbum externo tiene tope diario y consulta el preview.
+            expect(
+              harness.bulk.previewed.map((BulkSource s) => s.id),
+              kind == _Kind.externalAlbum ? <String>[_browseId] : isEmpty,
+            );
             expect(harness.toast, AppStrings.downloadAllRequested);
             expect(
               _button(shell, AppStrings.albumCancelDownload),
@@ -381,6 +423,114 @@ void main() {
         );
       });
     }
+
+    group('${shell.name} aviso del tope diario (C5):', () {
+      final Finder dialogTitle = find.text(AppStrings.bulkDeferralTitle);
+      final Finder confirm = find.widgetWithText(
+        PrimaryButton,
+        AppStrings.bulkDeferralConfirm,
+      );
+      final Finder cancel = find.text(AppStrings.cancel);
+
+      Future<_Harness> pumpExternal(WidgetTester tester) =>
+          _pump(tester, shell: shell, kind: _Kind.externalAlbum);
+
+      testWidgets('con later > 0 enseña los números del preview y Download '
+          'pide con acknowledgeDeferral', (WidgetTester tester) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = _preview(fitsToday: 7, later: 5);
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+        expect(dialogTitle, findsOneWidget);
+        expect(find.text(AppStrings.bulkDeferralMessage(7, 5)), findsOneWidget);
+        expect(harness.bulk.started, isEmpty);
+
+        await _tap(tester, confirm);
+
+        expect(dialogTitle, findsNothing);
+        expect(harness.bulk.started.single.id, _browseId);
+        expect(harness.bulk.acknowledgements, <bool>[true]);
+        expect(harness.toast, AppStrings.downloadAllRequested);
+      });
+
+      testWidgets('Cancel no llama a start', (WidgetTester tester) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = _preview(fitsToday: 7, later: 5);
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+        await _tap(tester, cancel);
+
+        expect(dialogTitle, findsNothing);
+        expect(harness.bulk.previewed, hasLength(1));
+        expect(harness.bulk.started, isEmpty);
+        expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+      });
+
+      testWidgets('con later = 0 pide directo, sin aviso', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = _preview(fitsToday: 12, later: 0);
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+        expect(dialogTitle, findsNothing);
+        expect(harness.bulk.acknowledgements, <bool>[false]);
+      });
+
+      testWidgets('con wouldJoin pide directo aunque later > 0', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = _preview(
+          wouldJoin: true,
+          fitsToday: 7,
+          later: 5,
+        );
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+        expect(dialogTitle, findsNothing);
+        expect(harness.bulk.acknowledgements, <bool>[false]);
+      });
+
+      testWidgets('un 409 al pedir vuelve a enseñar el aviso con los números '
+          'del 409 y reintenta con acknowledgeDeferral', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = _preview(fitsToday: 12, later: 0);
+        harness.bulk.startScript.add(_deferral409(3, 9));
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+        expect(dialogTitle, findsOneWidget);
+        expect(find.text(AppStrings.bulkDeferralMessage(3, 9)), findsOneWidget);
+        expect(harness.bulk.acknowledgements, <bool>[false]);
+        expect(harness.toast, isNull);
+
+        await _tap(tester, confirm);
+
+        expect(harness.bulk.acknowledgements, <bool>[false, true]);
+        expect(harness.toast, AppStrings.downloadAllRequested);
+      });
+
+      testWidgets('si el preview falla, toast y no se pide nada', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await pumpExternal(tester);
+        harness.bulk.previewResult = const BulkDownloadsFailure<BulkPreview>(
+          BulkDownloadsErrorCode.network,
+        );
+
+        await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+        expect(harness.toast, AppStrings.downloadRequestFailed);
+        expect(harness.bulk.started, isEmpty);
+        expect(dialogTitle, findsNothing);
+      });
+    });
 
     testWidgets('${shell.name}: la fila del proveedor enseña su download_state', (
       WidgetTester tester,

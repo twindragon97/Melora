@@ -1391,6 +1391,13 @@ abstract final class AppStrings {
   static const String downloadAllNothingMissing =
       'Everything here is already on your server';
   static const String downloadCancelled = 'Download request cancelled';
+
+  // Aviso del tope diario en el álbum externo (D-219, m14-download-all.md §13.5).
+  static const String bulkDeferralTitle = 'Daily download limit';
+  static String bulkDeferralMessage(int fitsToday, int later) =>
+      '$fitsToday songs will download now. The other $later will start '
+      'automatically as your daily limit frees up.';
+  static const String bulkDeferralConfirm = 'Download';
   static const String downloadRetrying = 'Trying that download again';
 
   /// Cuando `GET /me/downloads` no lista ninguna solicitud propia para esta
