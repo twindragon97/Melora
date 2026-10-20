@@ -75,3 +75,12 @@ las filas del catálogo de las páginas externas, `youtube_music_browse_id` y
 `catalog_artist_id` en los artistas de búsqueda, contexto de escucha
 `external_album` y el ajuste `MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE`.
 Detalle: `docs/specifications/m10-v2-as-built.md`.
+
+Último cambio de contrato: **M14 (2026-10-20)** — `POST/GET /api/v1/me/bulk-downloads`,
+`/preview`, `GET /me/bulk-downloads/{id}` y `/cancel`; en las cuatro listas
+`track_list.supports_bulk_download`, `active_bulk` en raíz, `download_summary` de 7 claves
+(con `cancelled` real) y, en cada fila, `download_progress` real y `acquisition_job`;
+filas de proveedor del álbum externo con `download_state`; `GET /me/downloads` igual que
+antes por defecto, con `?view=rows` (filas de M14) y `?view=summary` (recuento). Ajustes
+nuevos `MELORA_BULK_DRAIN_*`. Detalle: `docs/specifications/m14-download-all.md` §4, §15,
+§19 y ADR-0011 §10.7-10.8.
