@@ -2188,3 +2188,47 @@ de memoria).
 
 **Lección:** que el owner describa el comportamiento esperado («la barra *es* la
 del mezclador») vale más que suponerlo; el primer arreglo resolvía otro problema.
+
+## Cierre de M14 — «Download all» (2026-10-20)
+
+**APROBADO del owner con matices el 2026-10-20** sobre `d0d08c0`. «Download all» en
+playlists, álbumes, Liked y álbumes de YouTube Music: lote en el servidor
+(`bulk_download_request`/`bulk_download_item`, migración 0032), drenador en `api`
+(clave 9 de sesión, ritmo con YouTube Music, enfriamiento ante 429, reintentos
+acotados, reparto entre usuarios), unirse al lote en curso (D-217), cancelar en la
+propia lista (D-218), aviso de tope diario en álbumes externos (D-219), grupo «Needs
+your pick» y pantalla Downloads real (D-220), sin botón en artista y género (D-221).
+Servidor 2562 unitarias y la batería completa de integración en verde (1128 en la
+última pasada completa); cliente 2040.
+
+**Gates:** tres rondas de revisión y auditoría sobre el servidor y dos sobre el cliente,
+más una por cada arreglo posterior. La primera bloqueó por fallos reales (el más grave:
+el `GET /me/downloads` nuevo rompía la app instalada; se restauró y la vista nueva va en
+`?view=rows`). Detalle completo en `docs/quality/m14-review.md`.
+
+**Lo que encontró el owner probando:** el progreso no se veía y los estados saltaban.
+Medido: las filas de lista mandaban el progreso vacío y el sondeo (10 s) era más lento
+que una descarga (5-8 s). Se arregló por sondeo dentro de M14 (D-222, D-224: progreso
+cada 0,5 s o 1 %, sondeo de 2 s mientras algo se baja, marca `acquisition_job`, estado
+del lote en filas de YouTube Music) y cancelar dejaba filas en «Matching» (QF5/QF5b).
+
+**Matices del APROBADO (pasan a M19):**
+- la barra de progreso **no es progresiva**: algunas avanzan un poco y otras pasan de
+  0 % a descargadas;
+- tras cancelar, el estado **vuelve a quedarse en «Matching»** en este recorrido:
+  descargar todo un álbum de YouTube Music → ir a Downloads → volver por buscador →
+  artista → álbum → cancelar (la primera cancelación, sin salir, sí quedó bien).
+
+Ambos son sincronización en tiempo real cliente/servidor, que es exactamente M19
+(siguiente milestone, D-222/D-223, con el requisito de servidor como verdad y versión
+monótona por entidad).
+
+**No probado por el owner** (se arreglará si falla en el futuro): las descargas que
+piden elegir versión (**Needs your pick** desde Downloads) y **Try again** de una
+descarga fallida.
+
+**Restos aceptados:** `docs/improvements.md` §27.
+
+**Lección:** el sondeo calibrado no sustituye a un canal de eventos; las tres rondas de
+arreglos por sondeo (Q1-QF5b) mejoraron mucho la experiencia pero cada una encontró una
+carrera nueva. El owner lo vio antes que nosotros y adelantó M19.
