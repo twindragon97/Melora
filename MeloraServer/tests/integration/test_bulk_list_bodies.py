@@ -65,7 +65,7 @@ def _client(app: object) -> httpx.AsyncClient:
 
 
 async def _user(settings: Settings, app: object) -> tuple[uuid.UUID, dict[str, str]]:
-    username = f"bulk-it-lb-{uuid.uuid4().hex[:10]}"
+    username = f"bulklist-it-{uuid.uuid4().hex[:10]}"
     account = NewUser(
         username=username, email=f"{username}@example.test", password=_PASSWORD, role=Role.LISTENER
     )
