@@ -19,6 +19,7 @@ from sqlalchemy.engine import URL
 from melora.platform.errors import ConfigurationError
 
 if TYPE_CHECKING:
+    from melora.acquisition.bulk_drainer import BulkDrainSettings
     from melora.playback.rules import ListenWindow
 
 _ENV_FILE_NAME = ".env"
@@ -1248,6 +1249,54 @@ def load_external_search_settings() -> "ExternalSearchSettings":
             EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV,
             _optional(EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV, str(defaults.results_per_type)),
             minimum=1,
+        ),
+    )
+
+
+# --- Drenador de lotes en el proceso api (M14 S5c) ---------------------------
+BULK_DRAIN_ENABLED_ENV = f"{_ENV_PREFIX}BULK_DRAIN_ENABLED"
+BULK_DRAIN_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}BULK_DRAIN_INTERVAL_SECONDS"
+BULK_DRAIN_BATCH_ENV = f"{_ENV_PREFIX}BULK_DRAIN_BATCH"
+BULK_DRAIN_PROVIDER_MIN_INTERVAL_SECONDS_ENV = (
+    f"{_ENV_PREFIX}BULK_DRAIN_PROVIDER_MIN_INTERVAL_SECONDS"
+)
+BULK_DRAIN_PROVIDER_CALL_TIMEOUT_SECONDS_ENV = (
+    f"{_ENV_PREFIX}BULK_DRAIN_PROVIDER_CALL_TIMEOUT_SECONDS"
+)
+BULK_DRAIN_PURGE_AFTER_DAYS_ENV = f"{_ENV_PREFIX}BULK_DRAIN_PURGE_AFTER_DAYS"
+
+
+def load_bulk_drain_settings() -> "BulkDrainSettings":
+    """Ajustes del drenador; vacío o ausente = el defecto de `BulkDrainSettings`.
+
+    Importación perezosa, mismo motivo que `load_acquisition_settings`.
+    """
+    from melora.acquisition.bulk_drainer import BulkDrainSettings
+
+    load_dotenv_into_environ()
+    defaults = BulkDrainSettings()
+
+    def number(name: str, default: float, minimum: int) -> int:
+        return parse_int_env(name, _optional(name, str(int(default))), minimum=minimum)
+
+    return BulkDrainSettings(
+        enabled=_flag(BULK_DRAIN_ENABLED_ENV, default=defaults.enabled),
+        interval_seconds=number(
+            BULK_DRAIN_INTERVAL_SECONDS_ENV, defaults.interval_seconds, minimum=1
+        ),
+        batch=number(BULK_DRAIN_BATCH_ENV, defaults.batch, minimum=1),
+        provider_min_interval_seconds=number(
+            BULK_DRAIN_PROVIDER_MIN_INTERVAL_SECONDS_ENV,
+            defaults.provider_min_interval_seconds,
+            minimum=0,
+        ),
+        provider_call_timeout_seconds=number(
+            BULK_DRAIN_PROVIDER_CALL_TIMEOUT_SECONDS_ENV,
+            defaults.provider_call_timeout_seconds,
+            minimum=1,
+        ),
+        purge_after_days=number(
+            BULK_DRAIN_PURGE_AFTER_DAYS_ENV, defaults.purge_after_days, minimum=1
         ),
     )
 

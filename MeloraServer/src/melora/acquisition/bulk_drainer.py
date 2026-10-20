@@ -2,9 +2,9 @@
 
 Asentar lo que ya terminó, purgar lotes viejos, reintentar la admisión de lo
 que esperaba cupo (S5a) y los dos pasos que hablan con el proveedor, `identity`
-y `materialization` (S5b). El bucle de *lifespan* es S5c; `run_turn` no tiene
-bucle ni espera entre turnos, para que una prueba de integración lo accione
-igual que accionó el worker de MusicBrainz.
+y `materialization` (S5b). `run_turn` no tiene bucle ni espera entre turnos,
+para que una prueba de integración lo accione igual que accionó el worker de
+MusicBrainz; el bucle es `run_forever` y lo arranca el *lifespan* (S5c).
 
 Dos conexiones, a propósito (m14 §3.4):
 
@@ -136,6 +136,26 @@ class DrainTurnResult:
     #: Items que no se pudieron tratar por un fallo de base de datos; se
     #: reintentan en el siguiente turno.
     errors: int = 0
+
+
+async def run_forever(
+    drainer: "BulkDrainer",
+    settings: BulkDrainSettings,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """Un turno tras otro hasta que lo cancelen (S5c).
+
+    Un turno que falla se registra y el bucle sigue: un fallo transitorio de
+    base de datos no puede dejar el drenador muerto hasta el próximo reinicio.
+    `CancelledError` hereda de `BaseException`, así que `except Exception` no
+    la traga y el apagado funciona.
+    """
+    while True:
+        try:
+            await drainer.run_turn()
+        except Exception:
+            logging.getLogger(__name__).exception("Falló un turno del drenador de lotes.")
+        await sleep(settings.interval_seconds)
 
 
 class BulkDrainer:

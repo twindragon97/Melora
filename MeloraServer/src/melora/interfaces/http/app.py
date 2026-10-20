@@ -36,14 +36,17 @@ ruta y queda fuera de su alcance por diseño.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
 from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
 from melora.audit.retention_setting import AuditRetentionSetting
@@ -105,6 +108,7 @@ from melora.interfaces.http.routes.external_library import build_external_librar
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
+    load_bulk_drain_settings,
     load_external_search_settings,
     load_matching_settings,
     load_library_write_rate_limit_per_minute,
@@ -257,6 +261,29 @@ def _build_session_service(engine: AsyncEngine) -> SessionService:
     return SessionService(engine=engine)
 
 
+def _start_bulk_drainer(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el bucle del drenador (M14 S5c) si está activado.
+
+    Vive en el proceso `api` (m14 §3.4); la clave 9 evita que dos réplicas
+    drenen a la vez.
+    """
+    drainer = getattr(app.state, "bulk_drainer", None)
+    settings = getattr(app.state, "bulk_drain_settings", None)
+    if drainer is None or settings is None or not settings.enabled:
+        return None
+    return asyncio.create_task(run_forever(drainer, settings), name="bulk-drainer")
+
+
+async def _stop_bulk_drainer(task: "asyncio.Task[None] | None") -> None:
+    if task is None:
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
 @asynccontextmanager
 async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """Cierra al apagar lo que tiene hilos propios que haya que parar.
@@ -275,7 +302,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     Un fallo al cerrar **no** tumba el apagado: un proceso que no puede morir
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
-    yield
+    drain_task = _start_bulk_drainer(app)
+    try:
+        yield
+    finally:
+        # Antes de cerrar el proveedor: un turno en vuelo lo está usando.
+        await _stop_bulk_drainer(drain_task)
     service = getattr(app.state, "resolution_service", None)
     if service is None:
         return
@@ -530,6 +562,20 @@ def create_app(
             ),
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
         )
+    )
+    # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas
+    # `timestamptz`. Se arranca en el `lifespan` si `enabled`.
+    bulk_drain_settings = load_bulk_drain_settings()
+    app.state.bulk_drain_settings = bulk_drain_settings
+    app.state.bulk_drainer = BulkDrainer(
+        engine=app_engine,
+        acquisition=acquisition_service,
+        permission_store=permission_store,
+        settings=bulk_drain_settings,
+        clock=lambda: datetime.now(UTC),
+        resolution=resolution_service,
+        catalog_provider=shared_provider_factory,
+        search_result_daily_cap=search_result_daily_cap,
     )
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     app.include_router(build_media_tickets_router(PlayableAssets(app_engine), keyring_provider))

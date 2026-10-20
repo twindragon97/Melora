@@ -111,6 +111,19 @@ def test_db_env(
 
 
 @pytest.fixture(autouse=True)
+def _bulk_drainer_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ninguna prueba que monte `create_app` arranca el bucle del drenador (S5c).
+
+    Con `enabled`, el `lifespan` (que ejecuta `TestClient` usado como contexto)
+    lanzaría turnos reales contra la base de pruebas y el proveedor, en paralelo
+    a lo que la prueba comprueba. Se hace por entorno y no por parámetro de
+    `create_app` para no ensanchar su firma de producción; las pruebas del propio
+    drenador construyen `BulkDrainer` directamente y accionan `run_turn`.
+    """
+    monkeypatch.setenv("MELORA_BULK_DRAIN_ENABLED", "false")
+
+
+@pytest.fixture(autouse=True)
 async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
     """Cierra al terminar cada prueba los motores que `create_app_engine` creó.
 
