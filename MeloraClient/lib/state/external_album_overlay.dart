@@ -40,9 +40,29 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
         entry.isCurrent && _isLive(entry.row.rowState),
   );
 
+  /// Hay una fila que un worker ya hace o está a punto de hacer: sólo entonces
+  /// se sondea a 2 s. Una `queued` sin job espera (p. ej. al tope diario) y se
+  /// sondea despacio.
+  bool get hasRunningRows => state.values.any(
+    (ExternalRowOverlay entry) =>
+        entry.isCurrent &&
+        (entry.row.rowState == DownloadRowState.matching ||
+            entry.row.rowState == DownloadRowState.downloading ||
+            (entry.row.rowState == DownloadRowState.queued &&
+                entry.row.jobId != null)),
+  );
+
   /// Casa [rows] con las filas del proveedor [providerVideoIds]. Lo que no
-  /// aparece en [rows] conserva su último estado como no vigente.
-  void absorb(List<DownloadListRow> rows, Set<String> providerVideoIds) {
+  /// aparece en [rows] conserva su último estado como no vigente sólo mientras
+  /// el lote ([isBatchActive]) o alguna fila vigente siguen vivos: es el relevo
+  /// hasta que `track-rows/lookup` materializa la pista. Pasado eso (un lote
+  /// cancelado, una fila que el servidor descartó) se olvida, para no pintar
+  /// "En cola" o "Descargando 95 %" hasta cerrar la página.
+  void absorb(
+    List<DownloadListRow> rows,
+    Set<String> providerVideoIds, {
+    required bool isBatchActive,
+  }) {
     final Map<String, ExternalRowOverlay> next = <String, ExternalRowOverlay>{
       for (final MapEntry<String, ExternalRowOverlay> entry in state.entries)
         entry.key: (row: entry.value.row, isCurrent: false),
@@ -52,6 +72,15 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
       if (videoId != null && providerVideoIds.contains(videoId)) {
         next[videoId] = (row: row, isCurrent: true);
       }
+    }
+    final bool hasCurrentLive = next.values.any(
+      (ExternalRowOverlay entry) =>
+          entry.isCurrent && _isLive(entry.row.rowState),
+    );
+    if (!isBatchActive && !hasCurrentLive) {
+      next.removeWhere(
+        (String _, ExternalRowOverlay entry) => !entry.isCurrent,
+      );
     }
     state = next;
   }

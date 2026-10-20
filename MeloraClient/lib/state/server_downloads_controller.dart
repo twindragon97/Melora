@@ -133,6 +133,10 @@ abstract class _PollingController<S> extends Notifier<S> {
   bool _isPaused = false;
   bool _isReading = false;
 
+  /// La lectura más reciente en vuelo, para quien quiera esperarla en vez de
+  /// lanzar otra ([refreshUnlessReading]).
+  Future<void>? _readInFlight;
+
   /// Número de la última lectura lanzada y de la última aplicada: `refresh()`
   /// lanza otra con la anterior aún en vuelo, y la más vieja no debe pisar el
   /// resultado de la más nueva si termina después.
@@ -217,6 +221,11 @@ abstract class _PollingController<S> extends Notifier<S> {
     return _poll(_generation);
   }
 
+  /// Como [refresh], pero si ya hay una lectura en vuelo espera a ésa en vez de
+  /// lanzar otra ni tocar el temporizador: varias pantallas que piden a la vez
+  /// no multiplican las peticiones.
+  Future<void> refreshUnlessReading() => _readInFlight ?? refresh();
+
   Future<void> _poll(int generation) async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (generation != _generation ||
@@ -227,22 +236,31 @@ abstract class _PollingController<S> extends Notifier<S> {
     }
     _isReading = true;
     final int readSequence = ++_readSequence;
-    final S? next = await fetch(baseUrl);
-    if (!ref.mounted ||
-        generation != _generation ||
-        readSequence < _appliedReadSequence) {
-      return;
+    final Completer<void> done = Completer<void>();
+    _readInFlight = done.future;
+    try {
+      final S? next = await fetch(baseUrl);
+      if (!ref.mounted ||
+          generation != _generation ||
+          readSequence < _appliedReadSequence) {
+        return;
+      }
+      _appliedReadSequence = readSequence;
+      _isReading = false;
+      if (next == null) {
+        _consecutiveErrors++;
+        state = withError(state);
+      } else {
+        _consecutiveErrors = 0;
+        state = next;
+      }
+      _scheduleNext(generation);
+    } finally {
+      if (identical(_readInFlight, done.future)) {
+        _readInFlight = null;
+      }
+      done.complete();
     }
-    _appliedReadSequence = readSequence;
-    _isReading = false;
-    if (next == null) {
-      _consecutiveErrors++;
-      state = withError(state);
-    } else {
-      _consecutiveErrors = 0;
-      state = next;
-    }
-    _scheduleNext(generation);
   }
 
   Duration get _nextDelay {

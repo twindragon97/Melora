@@ -519,6 +519,15 @@ bool hasLiveAcquisitionRows(List<TrackListItem> items) {
   return false;
 }
 
+/// Hay alguna fila que un worker ya está haciendo (`matching` o `downloading`).
+/// Es lo único que justifica el sondeo rápido (2 s): una fila `queued` puede
+/// esperar horas (tope diario) y se sondea a la cadencia lenta.
+bool hasRunningAcquisitionRows(List<TrackListItem> items) => items.any(
+  (TrackListItem item) =>
+      item.availability == Availability.matching ||
+      item.availability == Availability.downloading,
+);
+
 Availability projectAvailabilityForUser({
   required Availability globalState,
   required bool userIsRequester,

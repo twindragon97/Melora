@@ -187,7 +187,7 @@ void main() {
 
     download('track-55');
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
 
     availabilityOf['track-55'] = Availability.downloading;
     publish();
@@ -234,8 +234,13 @@ void main() {
         hasLength(before + 1),
         reason: 'sigue en cola en el tick $tick: debe haber otro',
       );
+      expect(
+        scheduler.scheduled.last.delay,
+        kAlbumPollInterval,
+        reason: 'en cola no es en marcha: no se sondea cada 2 s para siempre',
+      );
     }
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
 
     availabilityOf['track-55'] = Availability.available;
     publish();

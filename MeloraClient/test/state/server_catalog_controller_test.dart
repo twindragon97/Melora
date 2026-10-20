@@ -900,7 +900,7 @@ void main() {
           return AlbumDetailSuccess(
             buildAlbumDetailResponse(
               availability: calls == 1
-                  ? Availability.queued
+                  ? Availability.downloading
                   : Availability.available,
             ),
           );
@@ -917,7 +917,7 @@ void main() {
       // `setAlbumPollingTarget('album-1')` en su `initState`.
       controller.setAlbumPollingTarget('album-1');
       await controller.loadAlbum('album-1');
-      expect(rowOf(container).availability, Availability.queued);
+      expect(rowOf(container).availability, Availability.downloading);
       expect(
         scheduler.delays,
         <Duration>[kLivePollInterval],
@@ -1135,7 +1135,7 @@ void main() {
         final ProviderContainer container = _containerWith(
           getAlbumHandler: ({required baseUrl, required albumId}) async =>
               AlbumDetailSuccess(
-                buildAlbumDetailResponse(availability: Availability.queued),
+                buildAlbumDetailResponse(availability: Availability.downloading),
               ),
           albumPollScheduler: scheduler.call,
         );
@@ -1168,7 +1168,7 @@ void main() {
         final ProviderContainer container = _containerWith(
           getAlbumHandler: ({required baseUrl, required albumId}) async =>
               AlbumDetailSuccess(
-                buildAlbumDetailResponse(availability: Availability.queued),
+                buildAlbumDetailResponse(availability: Availability.downloading),
               ),
           albumPollScheduler: scheduler.call,
         );
@@ -1189,6 +1189,37 @@ void main() {
 
         expect(observed, everyElement(kLivePollInterval));
         expect(kLivePollInterval, const Duration(seconds: 2));
+      },
+    );
+
+    test(
+      'una fila sólo en cola (p. ej. diferida por el tope diario) se sondea '
+      'despacio, no cada 2 s para siempre',
+      () async {
+        final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availability: Availability.queued),
+              ),
+          albumPollScheduler: scheduler.call,
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+
+        final ServerCatalogController controller = container.read(
+          serverCatalogControllerProvider.notifier,
+        );
+        controller.setAlbumPollingTarget('album-1');
+        await controller.loadAlbum('album-1');
+
+        final List<Duration> observed = <Duration>[scheduler.delays.single];
+        for (int i = 0; i < 5; i++) {
+          await scheduler.fireOldest();
+          observed.add(scheduler.delays.single);
+        }
+
+        expect(observed, everyElement(kAlbumPollInterval));
       },
     );
 
@@ -1257,8 +1288,8 @@ void main() {
       expect(rowOf(container).downloadProgress?.percent, 0.5);
     });
 
-    test('con un lote activo y ninguna fila viva el sondeo también va a 2 s '
-        '(Download all recién pulsado)', () async {
+    test('con un lote activo y ninguna fila en marcha el sondeo sigue, pero '
+        'a la cadencia lenta (Download all recién pulsado)', () async {
       final _ManualAlbumPollScheduler scheduler = _ManualAlbumPollScheduler();
       final ProviderContainer container = _containerWith(
         getAlbumHandler: ({required baseUrl, required albumId}) async =>
@@ -1285,7 +1316,7 @@ void main() {
         await scheduler.fireOldest();
       }
 
-      expect(scheduler.delays.single, kLivePollInterval);
+      expect(scheduler.delays.single, kAlbumPollInterval);
     });
 
     test('un fallo del sondeo sigue el backoff de error, no los 2 s', () async {

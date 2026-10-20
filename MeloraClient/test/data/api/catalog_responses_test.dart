@@ -482,6 +482,28 @@ void main() {
 
       expect(progreso!.percent, 0.5);
     });
+
+    test('un porcentaje no finito o fuera de rango no revienta ni se pinta', () {
+      // `1e400` llega de jsonDecode como infinito; `(percent * 100).round()` en
+      // la fila lanzaría.
+      final Map<String, dynamic> infinito = _albumBodyWithProgress(
+        <String, dynamic>{'progress_percent': double.infinity},
+      );
+      final Map<String, dynamic> pasado = _albumBodyWithProgress(
+        <String, dynamic>{'progress_percent': 250},
+      );
+
+      expect(
+        AlbumDetailResponse.fromJson(infinito).items.first.downloadProgress!
+            .percent,
+        isNull,
+      );
+      expect(
+        AlbumDetailResponse.fromJson(pasado).items.first.downloadProgress!
+            .percent,
+        1.0,
+      );
+    });
   });
 
   group('TrackListItemResponse.assetId (campo audio en la fila, ADR-0011 '

@@ -33,6 +33,7 @@ import 'external_download_controller.dart';
 import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
+        kAlbumPollInterval,
         kLivePollInterval,
         pollBackoffDelay,
         pollRampUpDelay,
@@ -255,7 +256,10 @@ class ExternalAlbumLiveRows
         );
     return isWaitingForMaterialization ||
         (_hasActiveBulk && _pollsWaiting < maxPollsWaitingForMaterialization) ||
-        ref.read(externalAlbumOverlayProvider(browseId).notifier).hasLiveRows ||
+        (_pollsWaiting < maxPollsWaitingForMaterialization &&
+            ref
+                .read(externalAlbumOverlayProvider(browseId).notifier)
+                .hasLiveRows) ||
         (_pollsWaiting < maxPollsWaitingForMaterialization &&
             _liveCatalogVideoIds.any((String id) => !state.containsKey(id))) ||
         hasLiveAcquisitionRows(<TrackListItem>[
@@ -330,15 +334,21 @@ class ExternalAlbumLiveRows
     if (_isPaused || !_isLive()) {
       return;
     }
-    // Con un lote en marcha, el espaciado fijo de las demás listas (D-222): a
-    // 10 s casi todas las filas saltaban de "en cola" a disponible.
+    // Con un lote en marcha, el espaciado de las demás listas (D-222): 2 s sólo
+    // mientras alguna fila se hace de verdad; con todo en cola, el lento.
     final bool isBatchLive =
         _hasActiveBulk ||
         ref.read(externalAlbumOverlayProvider(browseId).notifier).hasLiveRows;
+    final bool isRunning =
+        ref.read(externalAlbumOverlayProvider(browseId).notifier).hasRunningRows ||
+        hasRunningAcquisitionRows(<TrackListItem>[
+          for (final TrackListItemResponse row in state.values)
+            trackListItemFromResponse(row),
+        ]);
     final Duration delay = afterError
         ? pollBackoffDelay(_consecutiveErrors)
         : isBatchLive
-        ? kLivePollInterval
+        ? (isRunning ? kLivePollInterval : kAlbumPollInterval)
         : pollRampUpDelay(_rampUpIndex++);
     _tickGeneration++;
     final int tickGeneration = _tickGeneration;

@@ -112,7 +112,7 @@ class DownloadInfoResponse {
       state: _requireString(json, 'state', 'DownloadInfoResponse'),
       bytesDone: _optionalInt(json['bytes_done']),
       bytesTotal: _optionalInt(json['bytes_total']),
-      percent: _optionalDouble(json['percent']),
+      percent: _optionalPercent(json['percent']),
       speedBps: _optionalDouble(json['speed_bps']),
       etaS: _optionalInt(json['eta_s']),
     );
@@ -363,7 +363,7 @@ class DownloadListRow {
       phase: _optionalString(json['phase']),
       bytesDone: _optionalInt(json['bytes_done']),
       bytesTotal: _optionalInt(json['bytes_total']),
-      percent: _optionalDouble(json['percent']),
+      percent: _optionalPercent(json['percent']),
       speedBps: _optionalDouble(json['speed_bps']),
       etaS: _optionalInt(json['eta_s']),
       failureReason: _optionalString(json['failure_reason']),
@@ -436,4 +436,14 @@ String? _optionalString(Object? value) => value is String ? value : null;
 
 int? _optionalInt(Object? value) => value is int ? value : null;
 
-double? _optionalDouble(Object? value) => value is num ? value.toDouble() : null;
+/// Un valor no finito (`1e400` llega como infinito) se trata como ausente.
+double? _optionalDouble(Object? value) {
+  if (value is! num || !value.toDouble().isFinite) {
+    return null;
+  }
+  return value.toDouble();
+}
+
+/// El servidor manda 0-100; lo que se salga de ahí se recorta.
+double? _optionalPercent(Object? value) =>
+    _optionalDouble(value)?.clamp(0.0, 100.0);

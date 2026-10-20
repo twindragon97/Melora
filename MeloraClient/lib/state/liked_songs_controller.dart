@@ -34,6 +34,7 @@ import 'server_catalog_controller.dart'
     show
         albumPollSchedulerProvider,
         pollBackoffDelay,
+        kAlbumPollInterval,
         kLivePollInterval,
         rowAfterDownload,
         trackListItemFromResponse;
@@ -414,7 +415,17 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     if (!_isPolling || _pagesToPoll().isEmpty) {
       return;
     }
-    _schedulePollTick(kLivePollInterval);
+    final bool isRunning = _pagesWithLiveRows().any(
+      (_LoadedPage page) => hasRunningAcquisitionRows(<TrackListItem>[
+        for (final LikedTrackEntry entry in state.entries.sublist(
+          page.start,
+          page.end,
+        ))
+          if (!_vanishedItemIds.contains(entry.row.itemId))
+            trackListItemFromResponse(entry.row),
+      ]),
+    );
+    _schedulePollTick(isRunning ? kLivePollInterval : kAlbumPollInterval);
   }
 
   /// Tras un fallo sólo se reprograma si la última foto conocida seguía viva (un

@@ -841,7 +841,12 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     if (!trackList.hasActiveBulk && !hasLiveAcquisitionRows(trackList.items)) {
       return;
     }
-    _scheduleAlbumPollTick(albumId, kLivePollInterval);
+    _scheduleAlbumPollTick(
+      albumId,
+      hasRunningAcquisitionRows(trackList.items)
+          ? kLivePollInterval
+          : kAlbumPollInterval,
+    );
   }
 
   /// Igual que [_scheduleNextAlbumPollIfNeeded] pero tras un fallo: solo

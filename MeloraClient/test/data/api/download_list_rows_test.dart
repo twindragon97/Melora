@@ -1,6 +1,8 @@
 // Filas de `GET /me/downloads?view=rows` (M14 S8/S8b): ids anulables,
 // row_state y display_snapshot, sin romper `items` (la vista de M13).
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 
@@ -134,5 +136,22 @@ void main() {
       }),
       throwsFormatException,
     );
+  });
+  test('percent no finito (1e400) se lee como ausente y uno fuera de rango se '
+      'recorta a 0-100', () {
+    final DownloadListResponse response = DownloadListResponse.fromJson(
+      jsonDecode(
+            '{"items": [{"job_id": "j", "track_id": "t", "variant_key": "v", '
+            '"state": "downloading", "percent": 1e400, "speed_bps": 1e400, '
+            '"row_state": "downloading"}, '
+            '{"job_id": "j2", "track_id": "t2", "variant_key": "v", '
+            '"state": "downloading", "percent": 250, "row_state": "downloading"}]}',
+          )
+          as Map<String, dynamic>,
+    );
+
+    expect(response.rows[0].percent, isNull);
+    expect(response.rows[0].speedBps, isNull);
+    expect(response.rows[1].percent, 100.0);
   });
 }

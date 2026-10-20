@@ -191,7 +191,7 @@ void main() {
       sessionGeneration: controller.sessionGeneration,
     );
     expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
 
     server.availabilityOf['t1'] = Availability.downloading;
     scheduler.fireLast();
@@ -213,20 +213,40 @@ void main() {
     expect(scheduler.scheduled, hasLength(2), reason: 'ya no hay filas vivas');
   });
 
-  test('(c2) con la fila viva el sondeo se queda en 2 s, tick tras tick '
-      '(D-222)', () async {
+  test('(c2) con la fila descargándose el sondeo se queda en 2 s, tick tras '
+      'tick (D-222)', () async {
     controller.setPollingTarget(_id);
     controller.applyDownloadResult(
       't1',
       queuedDownloadResponse,
       sessionGeneration: controller.sessionGeneration,
     );
+    server.availabilityOf['t1'] = Availability.downloading;
+    scheduler.fireLast();
+    await pumpEventQueue();
     for (int tick = 0; tick < 6; tick++) {
       expect(scheduler.scheduled.last.delay, kLivePollInterval);
       scheduler.fireLast();
       await pumpEventQueue();
     }
     expect(scheduler.scheduled.last.delay, kLivePollInterval);
+  });
+
+  test('(c3) una fila que sigue en cola se sondea despacio, no cada 2 s para '
+      'siempre', () async {
+    controller.setPollingTarget(_id);
+    controller.applyDownloadResult(
+      't1',
+      queuedDownloadResponse,
+      sessionGeneration: controller.sessionGeneration,
+    );
+    server.availabilityOf['t1'] = Availability.queued;
+    for (int tick = 0; tick < 6; tick++) {
+      expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
+      scheduler.fireLast();
+      await pumpEventQueue();
+    }
+    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
   });
 
   test('(c) los ticks viejos no hacen red: sólo cuenta el último', () async {

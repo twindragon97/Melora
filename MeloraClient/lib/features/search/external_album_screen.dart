@@ -194,6 +194,12 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   int _overlayTick = 0;
   bool _isPaused = false;
 
+  /// Hay un tick de la página esperando: la escucha no abre una segunda cadena.
+  bool _isOverlayTickPending = false;
+
+  /// La primera lectura de filas de este lote ya se pidió (L2).
+  bool _hasRequestedFirstOverlayRead = false;
+
   ExternalAlbumBulk get _bulkNotifier =>
       ref.read(externalAlbumBulkProvider(header.browseId).notifier);
 
@@ -246,6 +252,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       pause: () {
         _isPaused = true;
         _overlayTick++;
+        _isOverlayTickPending = false;
         _liveRows.pause();
         _bulkNotifier.pause();
       },
@@ -261,39 +268,79 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
 
   /// Lote en marcha o filas que el servidor aún trabaja: lo que mantiene vivo
   /// el estado de las filas del proveedor.
-  bool get _isBatchLive =>
-      (ref.read(externalAlbumBulkProvider(header.browseId)) ?? page.activeBulk)
-              ?.state
-              .isActive ==
-          true ||
-      ref
-          .read(externalAlbumOverlayProvider(header.browseId).notifier)
-          .hasLiveRows;
+  bool get _isBatchLive => _isBulkActive || _overlayNotifier.hasLiveRows;
 
-  /// Cada lectura de `?view=rows` actualiza las filas y pide la siguiente a
-  /// [kLivePollInterval], en vez de los 4 s de la pantalla de Descargas. Sin
-  /// lote ni filas vivas no se programa nada y el sondeo muere con el provider.
+  bool get _isBulkActive =>
+      (ref.read(externalAlbumBulkProvider(header.browseId)) ?? page.activeBulk)
+          ?.state
+          .isActive ==
+      true;
+
+  ExternalAlbumOverlay get _overlayNotifier =>
+      ref.read(externalAlbumOverlayProvider(header.browseId).notifier);
+
+  /// Cada lectura buena de `?view=rows` actualiza las filas. El siguiente pulso
+  /// no sale de aquí sino de [_onOverlayTick], que espera a que acabe su
+  /// lectura; esta escucha sólo reengancha la cadena si se había parado, p. ej.
+  /// cuando el propio sondeo de Descargas se recupera tras un error.
   void _onDownloads(ServerDownloadsState downloads) {
     if (!downloads.isLoaded || downloads.hasError) {
-      _scheduleOverlayRefresh(delay: kAlbumPollInterval);
       return;
     }
-    ref
-        .read(externalAlbumOverlayProvider(header.browseId).notifier)
-        .absorb(downloads.rows, _providerVideoIds().toSet());
-    _scheduleOverlayRefresh(delay: kLivePollInterval);
+    _overlayNotifier.absorb(
+      downloads.rows,
+      _providerVideoIds().toSet(),
+      isBatchActive: _isBulkActive,
+    );
+    if (!_isOverlayTickPending) {
+      _scheduleOverlayRefresh();
+    }
   }
 
-  void _scheduleOverlayRefresh({required Duration delay}) {
+  /// 2 s sólo mientras alguna fila se hace de verdad; con todo en cola (o a la
+  /// espera del tope diario), [kAlbumPollInterval].
+  void _scheduleOverlayRefresh() {
     if (_isPaused || !_isBatchLive) {
       return;
     }
     final int tick = ++_overlayTick;
-    ref.read(albumPollSchedulerProvider)(delay, () {
-      if (!mounted || _isPaused || tick != _overlayTick) {
-        return;
+    _isOverlayTickPending = true;
+    final Duration delay = _overlayNotifier.hasRunningRows
+        ? kLivePollInterval
+        : kAlbumPollInterval;
+    ref.read(albumPollSchedulerProvider)(delay, () => _onOverlayTick(tick));
+  }
+
+  Future<void> _onOverlayTick(int tick) async {
+    if (!mounted || _isPaused || tick != _overlayTick) {
+      return;
+    }
+    _isOverlayTickPending = false;
+    await ref.read(serverDownloadsProvider.notifier).refreshUnlessReading();
+    if (!mounted || _isPaused || tick != _overlayTick) {
+      return;
+    }
+    // Tras un fallo no se reprograma: manda el retroceso creciente del propio
+    // sondeo de Descargas, y su próxima lectura buena reengancha la cadena.
+    final ServerDownloadsState downloads = ref.read(serverDownloadsProvider);
+    if (downloads.isLoaded && !downloads.hasError) {
+      _scheduleOverlayRefresh();
+    }
+  }
+
+  /// Una lectura al activarse el lote, para que las filas no esperen al primer
+  /// pulso (L2). Si el provider acaba de crearse ya está leyendo y no se duplica.
+  void _requestFirstOverlayRead() {
+    if (_hasRequestedFirstOverlayRead) {
+      return;
+    }
+    _hasRequestedFirstOverlayRead = true;
+    scheduleMicrotask(() {
+      if (mounted && !_isPaused) {
+        unawaited(
+          ref.read(serverDownloadsProvider.notifier).refreshUnlessReading(),
+        );
       }
-      unawaited(ref.read(serverDownloadsProvider.notifier).refresh());
     });
   }
 
@@ -302,6 +349,13 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
+
+  /// Una entrada que el servidor dejó de mencionar sólo se pinta mientras el
+  /// lote sigue activo (el relevo hasta la materialización).
+  ExternalRowOverlay? _currentOverlay(
+    ExternalRowOverlay? entry,
+    bool isBulkActive,
+  ) => entry != null && (entry.isCurrent || isBulkActive) ? entry : null;
 
   List<String> _providerVideoIds() => <String>[
     for (final ExternalPageTrack track in page.tracks)
@@ -319,7 +373,9 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final Map<String, ExternalRowOverlay> overlay = ref.watch(
       externalAlbumOverlayProvider(header.browseId),
     );
+    final bool isBulkActive = _isBulkActive;
     if (_isBatchLive) {
+      _requestFirstOverlayRead();
       // Solo mientras haya trabajo: el provider es `autoDispose` y sondea solo
       // mientras alguien lo escucha.
       ref.listen<ServerDownloadsState>(
@@ -343,7 +399,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
           ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,
             found,
-            overlay[row.videoId],
+            _currentOverlay(overlay[row.videoId], isBulkActive),
           ),
         },
     ];

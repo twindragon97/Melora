@@ -457,10 +457,14 @@ DownloadProgress? _downloadProgressFromJson(Object? value) {
   return DownloadProgress(
     // El servidor manda 0-100 (como `percent` de `/me/downloads`); el modelo de
     // dominio, `DownloadBar` y las cadenas trabajan en 0-1.
-    percent: percent is num ? percent.toDouble() / 100 : null,
+    percent: percent is num && percent.toDouble().isFinite
+        ? percent.toDouble().clamp(0.0, 100.0) / 100
+        : null,
     downloadedBytes: downloadedBytes is int ? downloadedBytes : null,
     totalBytes: totalBytes is int ? totalBytes : null,
-    bytesPerSecond: bytesPerSecond is num ? bytesPerSecond.toDouble() : null,
+    bytesPerSecond: bytesPerSecond is num && bytesPerSecond.toDouble().isFinite
+        ? bytesPerSecond.toDouble()
+        : null,
     etaSeconds: etaSeconds is int ? etaSeconds : null,
   );
 }

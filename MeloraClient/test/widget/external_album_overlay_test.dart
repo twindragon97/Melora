@@ -19,7 +19,7 @@ import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider, kLivePollInterval;
+    show albumPollSchedulerProvider, kAlbumPollInterval, kLivePollInterval;
 import 'package:melora_client/state/server_downloads_controller.dart'
     show serverDownloadsPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
@@ -42,8 +42,9 @@ DownloadListRow _row(
   DownloadRowState rowState, {
   String? trackId,
   double? percent,
+  String? jobId,
 }) => DownloadListRow(
-  jobId: null,
+  jobId: jobId,
   trackId: trackId,
   variantKey: null,
   state: rowState.name,
@@ -64,11 +65,15 @@ DownloadListRow _row(
 class _FakeDownloadRows implements DownloadRowsRepository {
   List<DownloadListRow> rows = <DownloadListRow>[];
   int reads = 0;
+  bool fails = false;
 
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     expect(baseUrl, 'http://melora.test');
     reads++;
+    if (fails) {
+      return const DownloadListFailure(DownloadsErrorCode.network);
+    }
     return DownloadListSuccess(
       DownloadListResponse(
         items: const <DownloadInfoResponse>[],
@@ -372,7 +377,7 @@ void main() {
           tester,
           shell,
           hasActiveBulk: true,
-          rows: <DownloadListRow>[_row(_videoNine, DownloadRowState.queued)],
+          rows: <DownloadListRow>[_row(_videoNine, DownloadRowState.downloading)],
         );
         expect(harness.hasPendingLiveTick, isTrue);
         final int firstReads = harness.downloads.reads;
@@ -395,6 +400,79 @@ void main() {
         expect(harness.pages.lookupCalls.length, lookupsAtStop);
       });
 
+      testWidgets('con todo en cola el sondeo es lento, y con job (un worker a '
+          'punto de cogerlo) vuelve a 2 s', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[_row(_videoNine, DownloadRowState.queued)],
+        );
+        // El primer tick del sondeo del lote sigue su rampa 2/4/8/10 s: no es de
+        // la página.
+        await harness.fire(tester);
+        for (int i = 0; i < 4; i++) {
+          expect(harness.hasPendingLiveTick, isFalse);
+          expect(
+            harness.polls.scheduled.any(
+              (tick) => tick.delay == kAlbumPollInterval,
+            ),
+            isTrue,
+          );
+          await harness.fire(tester);
+        }
+
+        harness.downloads.rows = <DownloadListRow>[
+          _row(_videoNine, DownloadRowState.queued, jobId: 'job-9'),
+        ];
+        await harness.fire(tester);
+        expect(harness.hasPendingLiveTick, isTrue);
+      });
+
+      testWidgets('dos fallos seguidos no los reprograma la página: manda el '
+          'retroceso del propio sondeo de Descargas', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.downloading, percent: 10),
+          ],
+        );
+        harness.downloads.fails = true;
+        await harness.fire(tester);
+        final int readsAfterFirstError = harness.downloads.reads;
+
+        await harness.fire(tester);
+        await harness.fire(tester);
+
+        expect(harness.downloads.reads, readsAfterFirstError);
+      });
+
+      testWidgets('un lote cancelado deja de pintar las filas que tenía en '
+          'marcha', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.downloading, percent: 95),
+            _row(_videoTen, DownloadRowState.queued),
+          ],
+        );
+        expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[];
+        for (int i = 0; i < 4; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.downloading)), findsNothing);
+        _expectNoProgress();
+      });
+
       testWidgets('en segundo plano no se lee y al volver se reengancha', (
         tester,
       ) async {
@@ -402,7 +480,7 @@ void main() {
           tester,
           shell,
           hasActiveBulk: true,
-          rows: <DownloadListRow>[_row(_videoNine, DownloadRowState.queued)],
+          rows: <DownloadListRow>[_row(_videoNine, DownloadRowState.downloading)],
         );
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         await tester.pump();
