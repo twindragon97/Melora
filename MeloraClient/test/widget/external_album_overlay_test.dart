@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show FlutterExceptionHandler;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -514,6 +515,63 @@ void main() {
         expect(find.text(_chip(1, Availability.available)), findsOneWidget);
         expect(find.text(_chip(1, Availability.downloading)), findsNothing);
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+      });
+
+      testWidgets('un lote cancelado mientras otra fila propia sigue viva deja '
+          'de pintar su fila en cola', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.queued),
+            _row(_videoTen, DownloadRowState.downloading, percent: 30),
+          ],
+        );
+        expect(find.text(_chip(1, Availability.queued)), findsOneWidget);
+
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[
+          _row(_videoTen, DownloadRowState.downloading, percent: 50),
+        ];
+        for (int i = 0; i < 4; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(1, Availability.queued)), findsNothing);
+        expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+      });
+
+      testWidgets('las consultas que lanzan tras acabar el lote también '
+          'cuentan para el tope de reintentos', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.downloading, percent: 60),
+          ],
+        );
+        final FlutterExceptionHandler? previousOnError = FlutterError.onError;
+        FlutterError.onError = (FlutterErrorDetails _) {};
+        addTearDown(() => FlutterError.onError = previousOnError);
+        harness.pages.lookupThrowsOnCalls = <int>{
+          for (int i = harness.pages.lookupCalls.length; i < 200; i++) i,
+        };
+        harness.bulk.state = BulkState.completed;
+        harness.downloads.rows = <DownloadListRow>[];
+        for (int i = 0; i < 20; i++) {
+          await harness.fire(tester);
+        }
+        final int callsAtCap = harness.pages.lookupCalls.length;
+        for (int i = 0; i < 5; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(harness.polls.scheduled, isEmpty);
+        expect(harness.pages.lookupCalls.length, callsAtCap);
+        expect(callsAtCap, lessThan(20));
       });
 
       testWidgets('un segundo lote en la misma página hace su primera lectura '

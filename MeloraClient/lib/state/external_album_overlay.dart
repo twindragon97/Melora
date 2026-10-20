@@ -75,11 +75,9 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
   /// Olvida lo que el servidor dejó de mencionar (un lote cancelado, una fila
   /// descartada), para no pintar "En cola" o "Descargando 95 %" hasta cerrar la
   /// página. Se llama una vez que una consulta de filas posterior al fin del
-  /// lote tuvo éxito: hasta entonces esas entradas tapan el hueco.
+  /// lote tuvo éxito: hasta entonces esas entradas tapan el hueco. Las entradas
+  /// vigentes (otra descarga propia aún viva) no se tocan.
   void dropLeftovers() {
-    if (hasLiveRows) {
-      return;
-    }
     final bool hasLeftovers = state.values.any(
       (ExternalRowOverlay entry) => !entry.isCurrent,
     );

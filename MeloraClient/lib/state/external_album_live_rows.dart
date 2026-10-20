@@ -322,6 +322,9 @@ class ExternalAlbumLiveRows
       if (ref.mounted && generation == _sessionGeneration) {
         _isLookupInFlight = false;
         _consecutiveErrors++;
+        if (coversBatchEnd) {
+          _leftoverLookupFailures++;
+        }
         _scheduleNext(afterError: true);
       }
       return;
