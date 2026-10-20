@@ -1,9 +1,9 @@
 # M19 · Actualizaciones en tiempo real de las descargas
 
 Fecha: 2026-10-20. Decisión de arquitectura: **ADR-0027** (canal, versión, progreso). Decisiones
-del owner: D-222, D-223, D-224 y el requisito «el servidor es la única verdad» (roadmap,
-sección M19). Investigación: `docs/discovery/m14-realtime-sync-research.md`. Este documento
-no repite el porqué: dice qué construir, con qué forma y cómo se prueba.
+del owner: D-222, D-223, D-224, D-225, D-226 y el requisito «el servidor es la única verdad»
+(roadmap, sección M19). Investigación: `docs/discovery/m14-realtime-sync-research.md`.
+**Revisión 2026-10-20 (b):** aplica todas las filas de `docs/quality/m19-design-review.md`.
 
 ## 0. Hechos de partida (medidos el 2026-10-20)
 
@@ -11,129 +11,146 @@ no repite el porqué: dice qué construir, con qué forma y cómo se prueba.
 - Cliente: `dio ^5.11.1`, `flutter_riverpod ^3.3.2`. **Sin dependencia nueva**: el SSE se lee
   con `ResponseType.stream` de dio y un parser propio.
 - Worker: `ProgressThrottle` (0,5 s / 1 %, ya D-224) + `LatestProgressWriter`, que hoy
-  **escribe** en `acquisition_job` (`_write_progress_without_dying`, `worker.py` ~894). El
-  último punto descartado se envía al terminar (`last_dropped`).
-- `GET /me/downloads` tiene tres vistas (`downloads.py` ~490): sin `view` (legada), `rows`
-  (lista de M14, cuerpo `_download_list_row_body`) y `summary` (conteos por `row_state`).
-- `bulk_reader.py:81` emite `"revision": None`.
-- Tablas: `acquisition_job`, `job_requester` (0016), `match_resolution` (0011),
-  `bulk_download_request`, `bulk_download_item` (0032). Siguiente migración: **0033**.
-- Claves advisory en uso: 5, 6, 8, 9. M19 añade la **10**.
-- El drenador corre en el *lifespan* de `api` (`interfaces/http/app.py`); una réplica de `api`.
+  **escribe** en `acquisition_job` (`_write_progress_without_dying`, `worker.py` ~894).
+- **El worker publica el asset y el estado `available` en la misma transacción**
+  (`worker.py:1023-1058`, verificado por el orquestador).
+- El worker se conecta como `melora_worker` (permisos mínimos); las funciones definer de
+  0007/0008 son el patrón para triggers que cruzan permisos.
+- **`bulk_download_item` no tiene `user_id`**: el usuario sale de su `bulk_download_request`.
+- **`match_resolution.requested_by_user_id` es nulable con `ON DELETE SET NULL`.**
+- `job_requester` tiene el índice parcial `ux_job_requester_live` (0016).
+- Funciones reales de la proyección: `merge_download_rows` (`download_rows.py`, clave
+  `("track", track_id, variant_key)` o `("external", external_video_id)`),
+  `derive_row_availability` (`track_row.py`), `load_track_projections`
+  (`local_track_search.py`), `load_list_bulk_info` (`list_bulk.py`).
+- `GET /me/downloads` tiene tres vistas (`downloads.py` ~490): legada, `rows`
+  (`_download_list_row_body`) y `summary`. `bulk_reader.py:81` emite `"revision": None`.
+- `get_playlist` lee con `FOR SHARE` + `lock_timeout` (incompatible con `READ ONLY`).
+- Revalidación de sesión existente: `MediaSessionLiveness` (`melora/media/session_liveness.py`).
+- Registro de tablas por usuario: `USER_SCOPED_TABLES` (`melora/data/user_scoped_tables.py`),
+  vigilado por `test_user_scoped_tables_registry`. Claves advisory:
+  `docs/specifications/advisory-lock-keys.md` (en uso 5, 6, 8, 9; M19 añade la 10).
+- Siguiente migración: **`0033_user_download_version`**.
 - Sondeo del cliente hoy: `kLivePollInterval` (2 s), `kAlbumPollInterval`, `pollRampUpDelay`,
-  `pollBackoffDelay`, épocas por controlador (`_downloadEpoch` en Liked y equivalentes) y la
-  reconciliación de fin de lote de `external_album_live_rows.dart` / `external_album_bulk.dart`
+  `pollBackoffDelay`, épocas por controlador y la reconciliación de fin de lote
   (`_isPostEndReadOwed`). Pausa por ciclo de vida: `polling_lifecycle.dart`.
 
 ## 1. Servidor: qué construir
 
-### 1.1 Migración 0033 — contador y triggers (ADR-0027 §2)
+### 1.1 Migración `0033_user_download_version` (ADR-0027 §2)
 
 - Tabla `user_download_version(user_id uuid PK REFERENCES app_user ON DELETE CASCADE,
-  version bigint NOT NULL DEFAULT 0)`. Añadirla al `TRUNCATE` de
-  `tests/integration/test_owner_bootstrap.py`.
-- Función `melora_touch_download_user(uid uuid)`, en este orden:
-  1. si el memo local `melora.dv_<uid sin guiones>` ya vale `'1'`, no hace nada;
-  2. si el usuario ya no existe en `app_user` (borrado en cascada), no hace nada;
-  3. si el memo `melora.dv_lock` no vale `'1'`: `pg_advisory_xact_lock(10, 0)` y lo marca;
-  4. `INSERT … ON CONFLICT (user_id) DO UPDATE SET version = user_download_version.version + 1`;
-  5. `pg_notify('melora_downloads', uid::text)` y marca el memo del usuario
-     (`set_config(…, '1', true)`).
-- *Constraint triggers* `AFTER … DEFERRABLE INITIALLY DEFERRED FOR EACH ROW`:
-  - `job_requester`, `bulk_download_request` (`INSERT OR UPDATE OR DELETE`): usuario de la fila
-    (`NEW` o `OLD`).
-  - `bulk_download_item` (ídem): usuario de la fila, o el de su `bulk_download_request` si la
-    fila no lo lleva (la pieza lo comprueba en 0032).
-  - `match_resolution`: el usuario propietario que usa `track_download_state` para el «pick
-    de identidad propio» (la pieza localiza la columna; si no hay propietario, no hay trigger
-    y se dice en el informe).
-  - `acquisition_job`: **dos triggers**, uno `AFTER INSERT` y otro `AFTER UPDATE` con
-    `WHEN ((OLD.state, OLD.phase, OLD.attempts, OLD.failure_class, OLD.failure_reason) IS
-    DISTINCT FROM (NEW.state, NEW.phase, NEW.attempts, NEW.failure_class, NEW.failure_reason))`
-    (`OLD` no existe en `INSERT`; nombres de columna a confirmar en 0016). Recorre
-    `SELECT user_id FROM job_requester WHERE job_id = NEW.id ORDER BY user_id` y toca a cada uno.
-- Nada de esto lo llama el código de aplicación: ningún escritor cambia.
-- **Hecho a verificar en esta pieza y decir en el informe**: que el worker escribe el asset y
-  el estado terminal del job **en la misma transacción** (`_finish_success`). Si no, la fila
-  de un solicitante podría proyectar `AVAILABLE` antes del incremento (ADR-0027 §8).
+  version bigint NOT NULL DEFAULT 0)`. **Relleno**: una fila por cada `app_user` existente.
+  **Alta**: trigger `AFTER INSERT ON app_user` que crea la fila.
+- Registro en `USER_SCOPED_TABLES` y en el `TRUNCATE` de `test_owner_bootstrap.py`.
+- Ayudante `public.melora_bump_download_version(uid uuid)` (**no** definer, `EXECUTE`
+  revocado a `PUBLIC`), en este orden:
+  1. si el memo local `melora.dv_<uid sin guiones>` vale `'1'`, nada;
+  2. si el memo `melora.dv_lock` no vale `'1'`: `pg_advisory_xact_lock(10, 0)` con
+     `lock_timeout` de **5 s** (cláusula `SET lock_timeout = '5s'` de la función) y lo marca;
+  3. `UPDATE public.user_download_version SET version = version + 1 WHERE user_id = uid`
+     (0 filas si el usuario ya no existe: sin FK, sin error);
+  4. `pg_notify('melora_downloads', uid::text)` y marca el memo del usuario.
+- Funciones de trigger **`SECURITY DEFINER`, propiedad de `melora_owner`, `SET search_path =
+  pg_catalog, pg_temp`**, nombres `public.…` cualificados, `REVOKE ALL … FROM PUBLIC`.
+  *Constraint triggers* `AFTER … DEFERRABLE INITIALLY DEFERRED FOR EACH ROW`:
+  - `job_requester`, `bulk_download_request` (`INSERT OR UPDATE OR DELETE`): usuario de la fila.
+  - `bulk_download_item` (ídem): usuario de su `bulk_download_request`.
+  - `match_resolution` (ídem): `requested_by_user_id`; nulo ⇒ nada.
+  - `acquisition_job`: dos triggers, `AFTER INSERT` y `AFTER UPDATE` con `WHEN ((OLD.state,
+    OLD.phase, OLD.attempts, OLD.failure_class, OLD.failure_reason) IS DISTINCT FROM (NEW.…))`.
+    Toca a los solicitantes **`active`** del job (por `ux_job_requester_live`) y, sólo si
+    `NEW.state` es terminal, también a los `paused`; nunca a `cancelled`/`fulfilled`.
+    Recorre en orden de `user_id`.
+- **Permisos**: app y worker **sin DML** sobre `user_download_version`; la app, `SELECT`.
+- **Invariante** (escrito en el docstring de la migración y en `advisory-lock-keys.md`):
+  ninguna transacción que tenga `app_user FOR UPDATE` escribe tablas de descargas de otro
+  usuario.
+- **Clave 10** registrada en `advisory-lock-keys.md` en esta pieza: propósito, `lock_timeout`
+  5 s y consecuencia (aborta la transacción del escritor, que lo trata como fallo transitorio
+  de base: API `503`, worker y drenador por su reintento).
+- **Bajada**: quita los triggers, las funciones y la tabla.
 
 ### 1.2 Lecturas con versión (ADR-0027 §4)
 
-- Función de datos `read_download_version(connection, user_id) -> int` (0 si no hay fila).
-- Las rutas de abajo leen **en una transacción `REPEATABLE READ, READ ONLY`**, versión
-  **primero**, datos después, en la misma conexión. Si hoy una ruta reparte su lectura en
-  varias sesiones, la pieza la junta en una.
-- `version` en la raíz de: `GET /me/downloads` (las tres vistas), `GET /me/bulk-downloads`,
-  `GET /me/bulk-downloads/{id}`, los `GET` de playlist, álbum de catálogo, Liked y álbum
-  externo.
-- Respuestas de acción: tras el `COMMIT`, una lectura nueva (misma regla) de lo que la
-  respuesta ya devuelve, más `version`: `POST /me/downloads`, `POST /me/downloads/{id}/cancel`,
-  `POST /me/bulk-downloads` (en S3); `POST /me/bulk-downloads/{id}/cancel`, resolver un pick
-  y «Try again» (en S4).
-- Las filas de `view=rows` y las filas de lista en `downloading` ganan `attempt` y
-  `progress_seq` (nulos si el progreso viene de la fila y no de memoria, §1.4).
+- Función de datos `read_download_version(connection, user_id) -> int`.
+- **Sólo la versión y las lecturas de estado de descarga** comparten una transacción
+  `REPEATABLE READ, READ ONLY` (versión primero). Cabecera y elementos de playlist, metadatos,
+  permisos y `user_state` van fuera. **La llamada al proveedor siempre antes** de abrirla.
 
-### 1.3 Worker — progreso por aviso (ADR-0027 §2, §5)
+| Ruta | Dentro de la transacción | Fuera |
+|---|---|---|
+| `GET /me/downloads` (legada, `rows`, `summary`) | versión + entradas de `merge_download_rows` (jobs vivos, items, picks, fallidos) | metadatos de catálogo para `display_snapshot` |
+| `GET /me/bulk-downloads`, `/{id}` | versión + lotes y su resumen derivado | — |
+| `GET` playlist | versión + `load_track_projections`/`derive_row_availability` + `load_list_bulk_info` | cabecera y elementos (`FOR SHARE` + `lock_timeout`), metadatos, permisos, `user_state` |
+| `GET` álbum de catálogo, Liked | ídem | ídem |
+| `GET /external/albums/{id}` | versión + proyecciones por `external_video_id` + `load_list_bulk_info` | proveedor (antes), metadatos |
+| `GET /external/artists/{id}` | versión + proyecciones de `top_tracks` | proveedor (antes), metadatos |
+| `POST /catalog/track-rows/lookup` | versión + proyecciones | — |
+| Relectura del hub (§1.5) | versión + `view=rows` + lotes + `row_state` de filas salidas | metadatos |
+| Respuestas de acción | tras el `COMMIT`, una transacción nueva: versión + estado de descarga de lo devuelto | — |
 
-- `LatestProgressWriter` conserva su forma (uno en vuelo, gana el último); su escritura pasa
-  a ser `SELECT pg_notify('melora_progress', :payload)` en una conexión **AUTOCOMMIT** propia.
-- Payload JSON compacto: `{"j":"<job_id>","a":<attempt_no>,"s":<seq>,"b":<bytes_done>,
-  "t":<bytes_total|null>,"p":"<phase>"}`; `seq` empieza en 1 por intento y sube en cada
-  `submit`.
-- Los bytes finales (`bytes_done`, `bytes_total`) se escriben **en la transacción del cambio de
-  estado** que cierra la descarga (paso a `validating` o terminal); se quita la escritura por
-  tick. El último punto descartado se sigue enviando (`last_dropped`).
-- Un fallo de `pg_notify` se registra **con límite** (una línea por job y minuto; resto
-  de §27.8) y no mata la descarga.
+- `version` en la raíz de todas esas respuestas. Acciones: `POST /me/downloads`,
+  `POST /me/downloads/{id}/cancel`, `POST /me/bulk-downloads` (S3b);
+  `POST /me/bulk-downloads/{id}/cancel`, elegir pick, «Try again» (S4).
+- Filas de `view=rows` y de lista en `downloading` ganan `attempt` y `progress_seq` (§1.4).
+
+### 1.3 Worker — progreso por aviso
+
+- `LatestProgressWriter` conserva su forma; su escritura pasa a
+  `SELECT pg_notify('melora_progress', :payload)` en una conexión **AUTOCOMMIT** propia.
+- Payload `{"j":"<job_id>","a":<attempt_no>,"s":<seq>,"b":<bytes_done>,"t":<bytes_total|null>,
+  "p":"<phase>"}` ≤ 300 B; `seq` se reinicia a 1 en cada intento.
+- Bytes finales en la transacción del cambio de estado que cierra la descarga; se quita la
+  escritura por tick; `last_dropped` se sigue enviando.
+- Fallo de `pg_notify`: registro limitado (una línea por job y minuto), no mata la descarga.
 
 ### 1.4 API — escucha y memoria de progreso
 
-Módulo nuevo `melora/realtime/` (ADR-0003, módulo 12):
-- `listener.py`: conexión **asyncpg dedicada** (DSN de la app, fuera del pool), `LISTEN
-  melora_downloads` y `LISTEN melora_progress`, `add_termination_listener` ⇒ reconexión con
-  backoff 1 → 30 s, nuevo `LISTEN` y `hub.mark_all_dirty()`. Arranque en el *lifespan*.
-- **Apagado** (S6 deja el gancho, S9 lo usa): el *lifespan* cierra primero todos los streams
-  (los hubs envían fin y sueltan sus tareas) y **después** cancela y espera la escucha. Sin
-  esto, los streams abiertos bloquean el apagado de uvicorn hasta su plazo de gracia.
-- `progress_cache.py`: `job_id → último punto`; acepta sólo `(attempt, seq)` mayor; se borra la
-  entrada cuando una lectura ve el job fuera de `downloading`.
-- La proyección de filas (la de `view=rows` y la de las listas) toma `bytes_done`,
-  `bytes_total`, `percent`, `phase`, `attempt`, `progress_seq` de la memoria si tiene un punto
-  del intento actual del job; si no, de la fila.
+Módulo nuevo `melora/realtime/`:
+- `listener.py`: conexión asyncpg **dedicada, fuera del pool, que nunca abre transacción**.
+  `LISTEN melora_downloads` y `melora_progress`. **Parseo estricto por mensaje**:
+  `melora_downloads` sólo un UUID; `melora_progress` JSON ≤ 300 B con `j` UUID, `a` y `s`
+  enteros ≥ 1 acotados, `b`/`t` enteros ≥ 0 o nulo, `p` de la enumeración de fases. Mensaje
+  inválido ⇒ se descarta, registro limitado **sin eco del payload**, el bucle sigue.
+  `add_termination_listener` ⇒ backoff 1 → 30 s, `LISTEN` otra vez, `hub.mark_all_dirty()`.
+  `pg_notification_queue_usage()` en el informe de salud.
+- `progress_cache.py`: `job_id → último punto`, gana el mayor `(attempt, seq)`; un nulo es
+  menor que cualquier valor. Se borra cuando una lectura ve el job fuera de `downloading`.
+- **Identidad del intento**: el `job_attempt` abierto del job, o `MAX(attempt_no)`. La
+  proyección toma bytes, `percent`, `phase`, `attempt`, `progress_seq` de memoria **sólo si**
+  el punto es de ese intento **y** el `row_state` propio es `downloading`; si no, de la fila.
 
-### 1.5 API — hub por usuario (ADR-0027 §3)
+### 1.5 API — hub por usuario
 
-- `UserHub` por usuario con stream: última foto enviada (filas por clave, lotes por `id`,
-  `summary`, `version`) y conjunto `job_id` de sus filas `downloading`.
-- Aviso `melora_downloads` ⇒ el hub queda sucio. Una tarea por hub: espera a estar sucio,
-  relee, compara y emite `downloads.changed`, y no relee antes de **250 ms** desde la anterior.
-- **Todo en una transacción `REPEATABLE READ`** (§1.2): versión, `view=rows`, lotes y el
-  estado final de las filas salidas. Si el estado final se leyera aparte podría ser más nuevo
-  que la versión que lleva.
-- **Lotes en la relectura**: sólo los activos más los que ya estaban en la última foto (para
-  ver su paso a terminal); no los terminales de los 30 días de retención.
-- Las filas que estaban y ya no están se emiten en `removed` con su estado final, usando
-  `track_download_state` para esas claves (`available` si la pista tiene asset, si no
-  `not_available`).
-- Aviso `melora_progress` ⇒ a la memoria (§1.4) y, a cada hub cuyo conjunto contenga ese
-  `job_id`, un `download.progress`.
-- Stream nuevo ⇒ el hub relee, envía `downloads.snapshot` al nuevo y `downloads.changed` a
-  los que ya tenía si hubo cambios.
-- **Clave de fila**: `(track_id, variant_key)` si `track_id`; si no,
-  `("ext:" + external_video_id, variant_key)`.
+- `UserHub` mientras el usuario tenga algún stream; **al cerrarse el último, se descartan el
+  hub y su último estado enviado**.
+- Aviso `melora_downloads` ⇒ sucio. Tarea del hub: espera a estar sucio, **limpia la marca**,
+  relee (transacción de §1.2), compara y emite `downloads.changed`; no relee antes de 250 ms.
+- Lotes en la relectura: los activos más los que estaban en la última foto.
+- Filas salidas ⇒ `removed` con su `row_state` calculado con `derive_row_availability` dentro
+  de la misma transacción.
+- Aviso `melora_progress` ⇒ memoria y `download.progress` a cada hub con una fila propia
+  `downloading` de ese job. **Cada foto reconstruye desde cero** ese conjunto de jobs.
+- Stream nuevo ⇒ relee, `downloads.snapshot` al nuevo, `downloads.changed` a los demás.
+- **Clave de fila**: la de `merge_download_rows`.
 
-### 1.6 Endpoint `GET /api/v1/events` (ADR-0027 §1)
+### 1.6 Endpoint `GET /api/v1/events`
 
 - `EventSourceResponse`; dependencia de auth y permiso de `GET /me/downloads`.
-- Orden: `hello`, `downloads.snapshot`, después eventos. Cola acotada por stream (100):
-  al llenarse se fusiona el progreso (último por `job_id`); si aún no cabe un
-  `downloads.changed`, se vacía la cola y se encola una foto nueva.
-- Cada 30 s revalida la sesión; inválida ⇒ cierra. A la expiración del access (tope 60 min)
-  ⇒ `reauthorize_required` y cierra.
-- Límites 1/sesión (desplaza con `superseded`), 4/usuario, 200/proceso ⇒ `503` +
-  `Retry-After: 10` en problem+json.
-- Se engancha al apagado del §1.4.
-- `pyproject.toml`: `fastapi>=0.135,<1.0`.
+- Orden: `hello`, `downloads.snapshot`, eventos. Cola acotada (100): se fusiona el progreso por
+  job; si no cabe un `downloads.changed`, se vacía y se encola una foto.
+- Al conectar se capturan `session_id` y la caducidad del access; a esa hora (tope 60 min)
+  ⇒ `reauthorize_required {"reason":"token_expired"}` y cierre.
+- Cada 30 s: revalidación **por `session_id`** (patrón `MediaSessionLiveness`: `revoked_at`,
+  `expires_at`, `app_user.status`) **y permiso de descargas**. Inválida ⇒
+  `reauthorize_required {"reason":"session_invalid"}` y cierre. **Base caída** ⇒
+  `stream_closing {"reason":"server_unavailable","retryable":true}` y cierre.
+- Límites 1/sesión (`superseded`), 4/usuario, 200/proceso ⇒ `503` + `Retry-After: 10`.
+- **Apagado**: el arranque usa `uvicorn.Server` con `handle_exit` que activa un evento de la
+  app (`app.state.shutting_down`); cada generador SSE lo vigila y termina;
+  `timeout_graceful_shutdown` = 10 s. Después el *lifespan* cancela y espera la escucha.
+- `pyproject.toml`: `fastapi>=0.135,<1.0`; **`uv lock`** y `uv.lock` en el mismo cambio.
 
 ## 2. Formas exactas
 
@@ -155,13 +172,11 @@ data: {"v":1,"type":"downloads.changed","ts":"2026-10-20T18:00:00.250Z","data":{
  "attempt":1,"progress_seq":7}
 ```
 
-**Lote** (el de `bulk_reader`, sin cambios de forma): `{"id","source":{"kind","id"},"state",
+**Lote** (el de `bulk_reader`, sin cambios): `{"id","source":{"kind","id"},"state",
 "created_at","item_count","download_summary":{…7 claves},"revision":null}`.
 
-`hello`:
-```json
-{"session_id":"…","server_time":"…","event_schema_version":1,"heartbeat_s":15,"stream_ttl_s":840}
-```
+`hello`: `{"session_id":"…","server_time":"…","event_schema_version":1,"heartbeat_s":15,
+"stream_ttl_s":840}`
 
 `downloads.snapshot`:
 ```json
@@ -176,8 +191,7 @@ data: {"v":1,"type":"downloads.changed","ts":"2026-10-20T18:00:00.250Z","data":{
              "row_state":"available"}],
  "bulks":[<lote>…],"summary":{…}}
 ```
-El cliente aplica **`removed` antes que `upserts`** (una fila externa que se materializa sale
-por su clave `ext:` y entra por su `track_id`).
+`removed` se aplica antes que `upserts`.
 
 `download.progress`:
 ```json
@@ -186,159 +200,166 @@ por su clave `ext:` y entra por su `track_id`).
  "bytes_done":1572864,"bytes_total":5242880,"percent":30.0}
 ```
 
-`reauthorize_required`: `{"reason":"token_expired"|"session_check"}`.
+`reauthorize_required`: `{"reason":"token_expired"|"session_invalid"}`.
+`stream_closing`: `{"reason":"server_unavailable","retryable":true}`.
 
-**REST**: las respuestas de §1.2 ganan `"version": <int>` en la raíz. Ejemplo:
-`GET /me/downloads?view=rows` ⇒ `{"version":415,"items":[<fila>…]}` (la clave de la lista
-es la que ya existe; sólo se añade `version`). `bulk.revision` sigue `null`: está reservado
-para el `If-Match` de M15 y `version` no lo sustituye.
+**REST**: `"version": <int>` en la raíz de las respuestas de §1.2, p. ej.
+`GET /me/downloads?view=rows` ⇒ `{"version":415,"items":[<fila>…]}`. `bulk.revision` sigue
+`null` (reservado para M15).
 
-**Compatibilidad** (lección de la memoria «aditivo no basta si el parser discrimina»): antes
-de añadir `version`, la pieza de servidor comprueba que ningún parser del cliente instalado
-elige tipo por presencia de clave en estas respuestas; si alguno lo hace, se dice en el informe.
+**Compatibilidad**: antes de añadir `version`, la pieza comprueba que ningún parser del
+cliente instalado elige tipo por presencia de clave en estas respuestas.
 
 ## 3. Cliente: qué construir
 
-- **`RealtimeChannel`** (`lib/data/realtime/`): abre `GET /api/v1/events` con el dio
-  autenticado y `ResponseType.stream`; parser SSE (líneas `event:`/`data:`, comentarios de
-  ping, eventos multilínea); vigilante de 45 s sin bytes; backoff 1, 2, 4, 8, 10 s con
-  jitter; `401` ⇒ renovar con `session_controller` y un reintento; `reauthorize_required` ⇒
-  renovar y reconectar ya; se cierra y reabre según `shouldPausePolling`.
-- **`DownloadSyncStore`** (provider único): filas por clave con su versión, entradas finales
-  (`available`/`not_available`) de las filas salidas, lotes por `id`, `summary`, estado del
-  canal. Reglas:
-  1. carga con `version` < guardada para esa clave o lote ⇒ se descarta; `>=` ⇒ se aplica;
-  2. foto ⇒ sustituye todo y fija `baseVersion`; las pantallas de lista visibles releen;
-  3. progreso ⇒ sólo si la fila guardada es `downloading` del mismo `job_id` y
-     `(attempt, progress_seq)` es mayor; la fila nueva de un cambio de estado lo sustituye;
-  4. respuestas de acción y lecturas REST pasan por las mismas reglas.
-- **Política de respaldo** (`SyncFallbackPolicy`): canal abierto ⇒ relectura de lo visible
-  cada 30 s y al volver a primer plano; sin canal ⇒ 2 s con algo en vuelo, 4 s si no, sólo
-  con pantalla de descargas visible.
-- **Consumidores**: Downloads y badge leen del almacén; las cuatro listas superponen el estado
-  del almacén sobre sus filas por `track_id` (y si no, `external_video_id`) cuando la versión
-  del almacén para esa clave es ≥ la de su propia lectura; su cabecera (`download_summary`,
-  `active_bulk`) se relee —con la regla de versión— cuando llega un lote de su `source` o una
-  fila de una clave suya (retardo de 1 s, sólo la última).
+- **`RealtimeChannel`** (`lib/data/realtime/`): `GET /api/v1/events` con el dio autenticado y
+  `ResponseType.stream`; parser SSE; vigilante de 45 s; backoff 1, 2, 4, 8, 10 s con jitter;
+  `401` ⇒ renovar y un reintento; `reauthorize_required` ⇒ renovar y reconectar;
+  `stream_closing` reintentable ⇒ backoff sin renovar; ciclo de vida por `shouldPausePolling`.
+- **`DownloadSyncStore`** (provider único): filas por clave de `merge_download_rows`, filas
+  salidas con su `row_state`, lotes, `summary`, estado del canal y **un suelo por usuario**
+  (`floor` = versión máxima vista). Reglas:
+  1. la **parte de estado de descarga** de cualquier respuesta o evento con `version < floor`
+     se descarta; con `>=` se aplica y `floor` sube;
+  2. **mapea, nunca recalcula**: estado de fila = `row_state` tal cual;
+  3. foto ⇒ sustituye todo; las listas visibles releen;
+  4. progreso ⇒ sólo sobre fila `downloading` del mismo `job_id`, con `(attempt, progress_seq)`
+     mayor (nulo es menor);
+  5. una respuesta de lista por debajo del suelo conserva su parte no descargas y programa una
+     relectura.
+- **`SyncFallbackPolicy`**: canal abierto ⇒ 30 s y al volver a primer plano; sin canal ⇒ 2 s con
+  algo en vuelo, 4 s si no, sólo con pantalla de descargas visible; **más de 3 min sin canal ⇒
+  indicador discreto «Live updates paused»** en Downloads (D-226; texto propio revisable).
+- **Fase sin progreso** (validando o sin `total`): barra indeterminada animada (D-225).
+- **Consumidores**: Downloads y badge leen del almacén; las cuatro listas superponen el
+  `row_state` del almacén sobre sus filas por la clave de `merge_download_rows`; su cabecera
+  (`download_summary`, `active_bulk`) se relee cuando llega un lote de su `source` o una fila
+  suya (retardo de 1 s, sólo la última).
 
 ## 4. Qué sustituye a cada pieza de sondeo de M14
 
 | Pieza de M14 | Fichero | Sustituto en M19 |
 |---|---|---|
-| Sondeo de `GET /me/downloads` mientras Downloads o el badge están visibles | `server_downloads_controller.dart` | foto + `downloads.changed` + respaldo |
+| Sondeo de `GET /me/downloads` con Downloads o badge visibles | `server_downloads_controller.dart` | foto + `downloads.changed` + respaldo |
 | Sondeo 2 s / álbum + épocas | `server_catalog_controller.dart` | superposición del almacén + relectura de cabecera |
 | Ídem playlists | `playlists_controller.dart` | ídem |
-| Ídem Liked, `_downloadEpoch`, `_appliedDownloads` | `liked_songs_controller.dart` | ídem; la versión sustituye a la época |
-| Filas vivas del álbum externo, `kLivePollInterval` | `external_album_live_rows.dart` | superposición por `external_video_id` |
-| Reconciliación de fin de lote, `_isPostEndReadOwed` (§27.9) | `external_album_bulk.dart`, `external_album_overlay.dart` | desaparece: la versión ordena y la foto repara |
+| Ídem Liked, `_downloadEpoch`, `_appliedDownloads` | `liked_songs_controller.dart` | ídem; el suelo sustituye a la época |
+| Filas vivas del álbum externo, `kLivePollInterval` | `external_album_live_rows.dart` | superposición por clave |
+| Reconciliación de fin de lote (§27.9) | `external_album_bulk.dart`, `external_album_overlay.dart` | desaparece |
 | Escritura de progreso por tick | `worker.py` | `pg_notify` en AUTOCOMMIT |
 | Registro sin límite del fallo de progreso (§27.8) | `worker.py` | registro limitado |
-| El que pausa ve el progreso compartido (§27.8) | proyección | progreso por pertenencia de fila propia `downloading` |
+| El que pausa ve el progreso compartido (§27.8) | proyección | progreso sólo a fila propia `downloading` |
 
-Las constantes `kLivePollInterval`, `kAlbumPollInterval`, `pollRampUpDelay` se borran cuando
-el último consumidor deja de usarlas (C8); `pollBackoffDelay` queda para el respaldo si sirve.
+`kLivePollInterval`, `kAlbumPollInterval`, `pollRampUpDelay` se borran en C8.
 
 ## 5. Pruebas
 
-**Unitarias y de arquitectura en cada pieza** (servidor: `tests/unit tests/architecture`
-juntas). Las de integración son piezas aparte (`agent-boundaries.md`). Toda prueba nueva se
-entrega **vista en rojo** con la mutación revertida (regla 7 de `agent-boundaries.md`).
+Unitarias y de arquitectura en cada pieza (servidor: `tests/unit tests/architecture`
+juntas). Integración en piezas aparte. Toda prueba nueva se entrega **vista en rojo** con la
+mutación revertida.
 
 **Integración de servidor**
-- **S1-IT** (triggers): cada tabla incrementa el contador **una vez** por transacción; el aviso
-  sale al confirmar y no antes; un *rollback* no incrementa ni avisa; el *heartbeat* del lease
-  no incrementa; un job compartido incrementa a sus dos solicitantes; cancelar un lote de 50
-  items produce un aviso; **borrar un usuario con solicitudes vivas** funciona; dos
-  transacciones concurrentes que tocan a X e Y en orden inverso (una por `job_requester` de Y y
-  después el job de X e Y; otra por el job primero) confirman las dos sin interbloqueo.
-- **S3-IT** (versión): una lectura empezada antes de una cancelación lleva versión menor que
-  la respuesta de la cancelación (dos conexiones, la primera en `REPEATABLE READ` abierta
-  antes del `COMMIT`).
-- **S5-IT** (progreso): con una fuente falsa que emite 20 puntos en 5 s, la conexión que escucha
-  recibe ≥ 8 avisos **repartidos en el tiempo** (no todos al final) y ninguna escritura de
-  progreso en la fila.
-- **S9-IT** (canal de punta a punta, con `httpx` en streaming): foto al conectar; cancelar ⇒
-  `downloads.changed` con la fila fuera; usuario B no recibe nada del job de A; job compartido
-  sólo a solicitantes vivos; el que pausó no recibe progreso; token caducado ⇒
-  `reauthorize_required`; sesión revocada ⇒ cierre en ≤ 30 s; límites ⇒ `503`; apagar la app
-  con un stream abierto termina sin esperar al plazo de gracia.
-- **S10-IT** (reconexión de la escucha): `pg_terminate_backend` sobre la conexión `LISTEN` ⇒
-  vuelve a escuchar y cada stream recibe una foto nueva.
+- **S1a-IT**: `job_requester`/`acquisition_job` suben el contador una vez por transacción; aviso
+  al confirmar, no antes; *rollback* sin efecto; *heartbeat* del lease no sube; job compartido
+  sube a sus dos solicitantes `active`; **el contador de un solicitante cancelado no se mueve**;
+  **un cambio de estado confirmado como `melora_worker`** funciona; **escritor bloqueado antes
+  del `COMMIT` → borrado del usuario confirmado → el escritor confirma sin error**; dos
+  transacciones que tocan a X e Y en orden inverso confirman sin interbloqueo; usuario nuevo
+  tiene fila; la app no puede escribir en la tabla.
+- **S1b-IT**: lotes e items (500 items cancelados = un aviso), `match_resolution` con y sin
+  `requested_by_user_id`.
+- **S2-IT** (coherencia): leer contador → otra conexión confirma un cambio del usuario → leer
+  filas en la misma transacción → las filas no lo reflejan y `version` cuadra.
+- **S3-IT** (versión): lectura empezada antes de una cancelación lleva versión menor que la
+  respuesta de la cancelación.
+- **S5-IT** (progreso): fuente falsa con 20 puntos en 5 s ⇒ ≥ 8 avisos repartidos en el tiempo
+  y ninguna escritura de progreso en la fila.
+- **S9-IT** (punta a punta, `httpx` en streaming): foto; cancelar ⇒ `downloads.changed`;
+  B no recibe nada de A; job compartido sólo a `active`; el que pausó no recibe progreso;
+  token caducado ⇒ `reauthorize_required` a la hora capturada; sesión revocada ⇒ cierre en
+  ≤ 30 s; permiso retirado ⇒ cierre; base caída ⇒ `stream_closing` reintentable; límites ⇒
+  `503`; **≥ N eventos `download.progress` por fila** contra el servidor real.
+- **S9c-IT** (apagado): con un `uvicorn.Server` real y un stream abierto, la salida termina
+  dentro de `timeout_graceful_shutdown`.
+- **S10-IT**: `pg_terminate_backend` sobre la conexión `LISTEN` ⇒ vuelve a escuchar y foto nueva.
 
-**Cliente**: parser (fragmentos partidos, multilínea, ping), backoff y 401, reglas del almacén
-(versión menor, igual, progreso desordenado, `removed` antes que `upserts`), política de
-respaldo, ciclo de vida.
+**Cliente**: parser, backoff, 401 y `stream_closing`, reglas del almacén (suelo, igual,
+progreso desordenado, `removed` antes que `upserts`, lista por debajo del suelo), respaldo e
+indicador a los 3 min, ciclo de vida.
 
-**Escenarios de punta a punta** (cliente con servidor falso en C-IT; con servidor real en el
-paquete del owner):
-- **E1 — criterio heredado 1, la barra avanza**: un lote de 3 pistas; para cada fila, mientras
-  está `downloading`, se ven ≥ 3 porcentajes crecientes distintos antes de `available`.
-  Hasta M15 el worker descarga de una en una: «todas las filas» significa cada una en su turno.
-- **E2 — criterio heredado 2, nada en «Matching» tras cancelar**: «Download all» de un álbum de
-  YouTube Music → Downloads → buscador → artista → álbum → Cancel download. El servidor falso
-  devuelve una lectura `view=rows` con versión 10 (filas `matching`) **después** de la respuesta
-  de cancelación con versión 11 y del `downloads.changed` 11: ninguna fila queda en
-  «Matching» en Downloads ni en la página del álbum. Variante: sin canal (respaldo 2 s).
-- **E3 — «Needs your pick» desde Downloads**: fila `needs_pick` → elegir → la fila pasa a
-  `matching`/`queued` sin volver a `needs_pick`.
-- **E4 — «Try again»**: fila `failed` → Try again → `queued`, luego `downloading` con progreso.
-- **E5 — reconexión**: cortar el stream con filas en vuelo; al volver, foto y estado correcto.
-- **E6 — móvil**: a segundo plano cierra el stream; al volver, foto.
+**Escenarios de punta a punta** (servidor falso en C-IT; real en el paquete del owner):
+- **E1 — la barra avanza**: lote de 3 pistas; cada fila, mientras está `downloading`, muestra
+  ≥ 3 porcentajes crecientes antes de `available`. El fichero de prueba tiene tamaño mínimo
+  suficiente para eso; si la fuente no da `total`, vale la barra indeterminada (D-225).
+- **E2 — nada en «Matching» tras cancelar**: «Download all» de un álbum de YouTube Music →
+  Downloads → buscador → artista → álbum → Cancel download. El servidor falso devuelve una
+  lectura con versión 10 (`matching`) después de la cancelación con versión 11: ninguna fila
+  queda en «Matching» en Downloads, la página de artista ni la del álbum. Variante sin canal.
+- **E3 — «Needs your pick» desde Downloads**: elegir ⇒ `matching`/`queued`, sin volver atrás.
+- **E4 — «Try again»**: `failed` ⇒ `queued` ⇒ `downloading` con progreso.
+- **E5 — reconexión**: cortar el stream con filas en vuelo ⇒ foto y estado correcto.
+- **E6 — móvil**: segundo plano cierra el stream; al volver, foto.
 
 ## 6. Seguridad
 
-- Token sólo en `Authorization`; nunca en URL ni en registros. Revalidación de sesión cada
-  30 s y TTL atado al access.
-- Filas de la misma proyección enmascarada que el REST (D-83); prueba de aislamiento en
-  S9-IT. Ningún campo nuevo revela a otros solicitantes; el contador es por usuario y no
-  cuenta actividad ajena.
-- El payload de `NOTIFY` lleva `user_id` y nunca sale del proceso.
-- Límites de streams por sesión, usuario y proceso; cola acotada que no frena al productor.
-- Los triggers corren con los permisos del rol de la app; la función no es `SECURITY DEFINER`.
-- Errores del stream en problem+json sin detalles internos.
+- Token sólo en `Authorization`; nunca en URL ni registros. Revalidación por `session_id` y
+  permiso cada 30 s; fin a la caducidad capturada del access.
+- Filas de la proyección enmascarada (D-83); el contador es por usuario; sólo solicitantes
+  `active` (y `paused` en terminales) reciben subidas.
+- Funciones de trigger **`SECURITY DEFINER`** propiedad de `melora_owner`, `search_path`
+  fijado a `pg_catalog, pg_temp`, nombres cualificados, `REVOKE ALL … FROM PUBLIC`; ayudante
+  no definer con `EXECUTE` revocado; app y worker sin DML sobre la tabla (app `SELECT`).
+- Escucha con parseo estricto, sin eco del payload; el payload de `NOTIFY` nunca sale del
+  proceso.
+- Límites de streams; cola acotada; errores en problem+json sin detalles internos.
 
 ## 7. Piezas (una por encargo)
 
-Orden de prioridad dentro de cada encargo: implementación → unitarias → informe. Las de
-integración se hacen después, con el código ya puesto. Cliente y servidor pueden solaparse
-(`model-policy.md` regla 7); dos del mismo lado, no.
+Prioridad dentro de cada encargo: implementación → unitarias → informe. Integración después.
+Cliente y servidor pueden solaparse; dos del mismo lado, no.
 
 | # | Lado | Pieza | Depende de | Prioridad interna |
 |---|---|---|---|---|
-| S1 | servidor | Migración 0033: tabla, función (clave 10, memo, usuario borrado) y triggers (§1.1) + `TRUNCATE` + verificar `_finish_success` | — | triggers de `job_requester`/`acquisition_job` → resto de tablas → memo |
-| S1-IT | servidor (test-verifier) | Integración de triggers (§5) | S1 | aviso al confirmar → una vez por tx → multiusuario e interbloqueo → borrado |
-| S2 | servidor | `read_download_version` + `version` y transacción `REPEATABLE READ` en `GET /me/downloads` y lotes | S1 | `view=rows` → `summary` → legada → lotes |
-| S3 | servidor | `version` en las cuatro listas y en `POST` de descarga, cancelación y lote | S2 | cancelaciones → listas → crear |
-| S4 | servidor | `version` en elegir pick, Try again y cancelación de lote | S2 | cancelar lote → pick → reintento |
-| S3-IT | servidor (test-verifier) | Lectura vieja frente a acción (§5) | S3, S4 | — |
-| S5 | servidor | Worker: progreso por `pg_notify` AUTOCOMMIT, bytes finales en el cambio de estado, registro limitado | — | notify → bytes finales → registro |
-| S5-IT | servidor (test-verifier) | Avisos repartidos, sin escrituras (§5) | S5 | — |
-| S6 | servidor | `realtime/listener.py` + `progress_cache.py` + *lifespan* (con gancho de apagado) | S5 | escucha → reconexión → caché |
-| S7 | servidor | Progreso de memoria en `view=rows` y listas (§1.4) | S6, S2 | `view=rows` → listas |
-| S8 | servidor | `UserHub`: suciedad, 250 ms, comparación en una transacción, `removed`, lotes acotados, enrutado de progreso | S6, S2 | comparación → `removed` → progreso |
-| S9 | servidor | `GET /api/v1/events`: auth, `hello`, foto, cola, sesión 30 s, TTL, límites, apagado, `fastapi>=0.135` | S8 | foto + cambios → auth/TTL → apagado → límites → cola |
-| S9-IT | servidor (test-verifier) | Canal de punta a punta y aislamiento (§5) | S9 | aislamiento → cancelación → TTL → apagado |
-| S10-IT | servidor (test-verifier) | Reconexión de la escucha (§5) | S9 | — |
-| C1 | cliente | `RealtimeChannel`: parser, vigilante, backoff, 401, ciclo de vida | contrato §2 | parser → reconexión → 401 → ciclo de vida |
-| C2 | cliente | Modelos con `version` (parser tolerante) + `DownloadSyncStore` y sus reglas | contrato §2 | reglas de versión → progreso → foto |
-| C3 | cliente | `SyncFallbackPolicy` (30 s / 2 s / 4 s) | C1, C2 | — |
-| C4 | cliente | Downloads y badge sobre el almacén (`server_downloads_controller`) | C2, C3 | Downloads → badge |
-| C5 | cliente | Playlists y Liked: superposición + relectura de cabecera; fuera épocas | C4 | Liked → playlists |
-| C6 | cliente | Álbum de catálogo (`server_catalog_controller`) | C4 | — |
-| C7 | cliente | Álbum externo: `live_rows`, `overlay`, `bulk`; fuera la reconciliación de §27.9 | C4 | filas → cabecera → borrar reconciliación |
-| C8 | cliente | Limpieza: constantes y código de sondeo sin uso | C5, C6, C7 | — |
-| C-IT1 | cliente (test-verifier) | E2 con el recorrido completo y servidor falso, con y sin canal | C7, C8 | con canal → sin canal |
-| C-IT2 | cliente (test-verifier) | E1, E3, E4, E5 con servidor falso | C8 | E1 → E3 → E4 → E5 |
-| D1 | docs (orquestador) | `overview.md` (realidad construida), guía de proxy, `server.md`, clave 10 junto a las demás | S9, C8 | — |
+| S1a | servidor | Migración `0033_user_download_version`: tabla, relleno, alta de usuario, ayudante, triggers de `job_requester` y `acquisition_job`, definer/GRANT, `USER_SCOPED_TABLES`, `TRUNCATE`, clave 10 en `advisory-lock-keys.md`, bajada | — | permisos y triggers → relleno y alta → registro → bajada |
+| S1b | servidor | Triggers de `bulk_download_request`, `bulk_download_item` y `match_resolution` | S1a | lotes → items → `match_resolution` |
+| S1a-IT | servidor (test-verifier) | §5 S1a-IT | S1a | `melora_worker` → borrado concurrente → sólo `active` → interbloqueo |
+| S1b-IT | servidor (test-verifier) | §5 S1b-IT | S1b | — |
+| S2 | servidor | `read_download_version` + transacción acotada y `version` en `/me/downloads` (tres vistas) y lotes | S1a | `rows` → `summary` → legada → lotes |
+| S2-IT | servidor (test-verifier) | Coherencia (§5) | S2 | — |
+| S3a | servidor | `version` en las cuatro listas, `track-rows/lookup` y artista externo (tabla §1.2) | S2 | playlist (fuera `FOR SHARE`) → álbum externo → artista → resto |
+| S3b | servidor | `version` en `POST` de descarga, cancelación y crear lote | S2 | cancelación → descarga → lote |
+| S4 | servidor | `version` en cancelar lote, elegir pick y Try again | S2 | cancelar lote → pick → reintento |
+| S3-IT | servidor (test-verifier) | Lectura vieja frente a acción (§5) | S3b, S4 | — |
+| S5 | servidor | Worker: `pg_notify` AUTOCOMMIT, `seq` por intento, bytes finales, registro limitado | — | notify → bytes finales → registro |
+| S5-IT | servidor (test-verifier) | §5 S5-IT | S5 | — |
+| S6 | servidor | `listener.py` (parseo estricto, sin transacción, reconexión, salud) + `progress_cache.py` + *lifespan* | S5 | escucha y parseo → reconexión → caché → salud |
+| S7 | servidor | Progreso de memoria en `view=rows` y listas (intento + `row_state`) | S6, S3a | `view=rows` → listas |
+| S8 | servidor | `UserHub`: ciclo de vida, sucio-antes-de-releer, 250 ms, comparación en una transacción, `removed`, lotes acotados, enrutado de progreso | S6, S2 | comparación → `removed` → progreso → ciclo de vida |
+| S9a | servidor | `GET /api/v1/events`: `hello`, foto, cambios, progreso; `fastapi>=0.135` + `uv lock` | S8 | foto → cambios → progreso |
+| S9b | servidor | Auth, caducidad capturada, revalidación por `session_id` y permiso, base caída reintentable, límites | S9a | caducidad → revalidación → base caída → límites |
+| S9c | servidor | Cola acotada y apagado por `uvicorn.Server.handle_exit` + `timeout_graceful_shutdown` | S9a | apagado → cola |
+| S9-IT | servidor (test-verifier) | §5 S9-IT | S9b, S9c | aislamiento → cancelación → sesión → progreso |
+| S9c-IT | servidor (test-verifier) | Apagado con `uvicorn.Server` real | S9c | — |
+| S10-IT | servidor (test-verifier) | Reconexión de la escucha | S9a | — |
+| C1 | cliente | `RealtimeChannel` | contrato §2 | parser → reconexión → 401/`stream_closing` → ciclo de vida |
+| C2 | cliente | Modelos con `version` + `DownloadSyncStore` (suelo, mapear) | contrato §2 | suelo → progreso → foto |
+| C3 | cliente | `SyncFallbackPolicy` + indicador a los 3 min (D-226) | C1, C2 | cadencias → indicador |
+| C4 | cliente | Downloads y badge sobre el almacén + barra indeterminada (D-225) | C2, C3 | Downloads → badge → barra |
+| C5 | cliente | Playlists y Liked; fuera épocas | C4 | Liked → playlists |
+| C6 | cliente | Álbum de catálogo | C4 | — |
+| C7 | cliente | Álbum externo y página de artista; fuera la reconciliación de §27.9 | C4 | filas → cabecera → borrar reconciliación |
+| C8 | cliente | Limpieza de constantes y sondeo sin uso | C5, C6, C7 | — |
+| C-IT1 | cliente (test-verifier) | E2 con y sin canal | C7, C8 | con canal → sin canal |
+| C-IT2 | cliente (test-verifier) | E1, E3, E4, E5 | C8 | E1 → E3 → E4 → E5 |
+| D1 | docs (orquestador) | `overview.md`, guía de proxy, `server.md` | S9c, C8 | — |
 
-Luego `code-reviewer` y `security-auditor` sobre el diff completo, y sólo después el paquete
-de prueba del owner con E1–E6 contra servidor real (imagen de Docker reconstruida).
+Después, `code-reviewer` y `security-auditor` sobre el diff completo, y sólo entonces el
+paquete del owner con E1–E6 contra servidor real (imagen de Docker reconstruida).
 
 ## 8. Fuera de M19
 
-Otros eventos del catálogo de ADR-0009 (Last.fm, sesiones, personalización, admin); despertar
-al worker por `NOTIFY`; varias réplicas de `api` (§27.1); progreso agregado del lote en la
-cabecera (M16); `speed_bps`/`eta_s` reales.
+Otros eventos del catálogo de ADR-0009; despertar al worker por `NOTIFY`; varias réplicas de
+`api` (§27.1); progreso agregado del lote en la cabecera (M16); `speed_bps`/`eta_s` reales.
 
 ## Preguntas para el owner
 
