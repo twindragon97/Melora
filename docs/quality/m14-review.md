@@ -110,3 +110,11 @@ hallazgos**. Todos los ids de la primera ronda quedan arreglados salvo los que s
 | R2'a-N3 | Un lote grande sostiene bloqueos y el reintento lo repite hasta 3 veces. | Aceptado: acotado por el techo de 10 000 y el limitador. |
 | R1'a-N7 / R2'a-N4 / R1'b-L2 | Etiqueta `provider_exhausted` para errores de BD; foto de playlist fuera de la transacción; cancelación al apagar. | Aceptados y documentados. |
 | R1'b-L1 | La fila de R1a-M1 decía «orden por `track_id`». | Corregida arriba. |
+
+# Revisión y auditoría de F6a+F6b (2026-10-20)
+
+Diff `12b28a1..44fcbad -- MeloraServer/src`. Revisión **PASS**, auditoría **PASS**: los siete
+ids de la tabla anterior quedan cerrados. Los bajos que aparecen (freno reiniciado por
+respuestas sin proveedor, backoff de `needs_pick`, carrera reabrir/crear, docstring de
+`mark_bulk_finished`) van a `docs/improvements.md` §27 (2-5): ninguno es bloqueante y la
+regla del proyecto deja las mejoras para el final.

@@ -1089,6 +1089,22 @@ bloquean y se dejan para el final:
    a la vez; con varias réplicas, cada turno podría caer en un proceso distinto y
    cada uno empezaría sin el ritmo ni el freno del anterior. Compartirlos exige una
    tabla o fila de estado del drenador. Ver `m14-download-all.md` §3.4.
+2. **El freno por 429 se reinicia con respuestas que no tocaron al proveedor**
+   (`bulk_drainer.py`, `_note_provider_success` tras `request`): `already_open`,
+   `INSUFFICIENT_METADATA` y el atajo de identidad ya confirmada no llaman al
+   proveedor pero reinician `_consecutive_rate_limits`, así que el siguiente 429
+   vuelve al enfriamiento base. `request` debería decir si llamó al proveedor.
+   (Revisión y auditoría de F6a/F6b.)
+3. **Un `needs_pick` que falla al admitirse ignora el backoff**: `list_needs_pick_items`
+   no filtra por `next_attempt_at`, así que agota sus 5 intentos en 5 turnos
+   seguidos. Acotado; añadir el filtro.
+4. **Carrera reabrir/crear** cuesta un intento al usuario si una inserción concurrente
+   choca con el índice de un lote activo; se corrige solo en el siguiente turno.
+   Capturar esa violación en `reopen_finished_bulk` y devolver `False`.
+5. **`mark_bulk_finished` exagera en su docstring** (bajo READ COMMITTED el
+   `NOT EXISTS` no ve una fila confirmada mientras esperaba) y `create_bulk` ignora
+   un `False` (acabaría en 503). Hoy inalcanzable salvo un job que vuelva de
+   terminal a vivo; suavizar el docstring y tratar `False` como `JOINED`.
 
 ## Dudosos, que el owner decida si son mejoras
 
