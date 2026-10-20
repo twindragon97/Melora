@@ -37,3 +37,16 @@ encarga hasta que el arquitecto corrija los dos documentos con estas decisiones.
 | R-L2 | Anotar en el ADR que, con el canal abierto, el paso a disponible por la descarga de **otro** usuario se ve en ≤ 30 s. |
 | R-L4 | `uv lock` y comitar `uv.lock` con el nuevo suelo de fastapi. |
 | R-L5 | Id de migración fijo (`0033_user_download_version`) y bajada que quita triggers, funciones y tabla. |
+
+## Re-auditoría del diseño corregido (`4347ce0`): PASS
+
+Bajos que se aplican en los encargos de cada pieza (no reabren el diseño):
+
+| id | se aplica en | qué |
+|---|---|---|
+| RA-L1 | S1a | La función del trigger `AFTER INSERT ON app_user` también es definer endurecida (propietario `melora_owner`, `search_path` fijo, `REVOKE ALL`), cuerpo sólo `INSERT … ON CONFLICT DO NOTHING`, no diferido; el trigger se crea antes del relleno, que usa `ON CONFLICT DO NOTHING`; la prueba crea el usuario como `melora_app`. |
+| RA-L2 | S1a | El ayudante lleva su propio `SET search_path = pg_catalog, pg_temp` y es de `melora_owner`; IT: `melora_app` y `melora_worker` reciben `permission denied` al llamarlo. |
+| RA-L3 | S6 | El uso de la cola de NOTIFY sólo a registros o métricas internas, nunca a `/healthz` ni a rutas sin autenticar. |
+| RA-L4 | S6 | Parseo estricto en Python: tipo exactamente `int` (sin `bool`), cotas explícitas (`a`,`s` ≤ 2^31-1; `b`,`t` ≤ 2^53), 300 B medidos en bytes antes de parsear, sin claves desconocidas, sin `NaN` ni duplicadas. |
+| RA-L5 | doc (D1) | NOTIFY no está autenticado: sus datos nunca deciden autorización ni visibilidad, sólo valores de progreso y relecturas; reformular «nunca sale del proceso» como «sólo salen campos validados y reserializados». |
+| RA-H (hipótesis) | S1a | **Decisión: el borrado de usuario toma `pg_advisory_xact_lock(10, 0)` antes del `DELETE`**, para no interbloquearse con un escritor que ya tiene la clave 10 y actualiza el contador de ese usuario; IT con las dos transacciones en su fase de confirmación. |
