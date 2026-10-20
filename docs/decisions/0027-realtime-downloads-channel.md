@@ -7,6 +7,11 @@
   apagado por la señal de uvicorn, transacción de lectura acotada al estado de descarga,
   sólo solicitantes `active`, regla de cliente de **un suelo por usuario**, revalidación por
   `session_id`, clave 10 con `lock_timeout`, identidad del intento, ciclo de vida del hub.
+- **Revisión 2026-10-20 (c):** aplica la ronda 2 de la re-revisión técnica (R2-*) y los bajos
+  RA-L1, RA-L2 y RA-L5 de la re-auditoría: el ayudante comprueba la fila de contador antes de
+  pedir la clave 10 (sustituye a RA-H: el borrado **no** toma la clave 10); búsqueda e
+  historial llevan `version`; la app sólo tiene `DELETE` además de `SELECT`; el arranque
+  construye la app; `download.progress` sin `version`; fin `superseded` sin reconexión.
 - Decisiones vinculantes: **D-222** (M19 justo después de M14), **D-223** (SSE, foto al conectar y
   estado completo al cambiar, como MeTube; `LISTEN/NOTIFY` del worker a la API; sondeo de
   respaldo a 30 s con canal y a 2-4 s sin él), **D-224** (progreso cada 0,5 s o 1 %, y en cada
@@ -36,7 +41,7 @@ cliente con dio 5.11 (lee en streaming); el worker limita el progreso a 0,5 s / 
 escribe en la fila; el worker publica el asset y el estado `available` en la misma
 transacción; la fila que ve el usuario es una proyección de varias tablas
 (`merge_download_rows`, `derive_row_availability`), no una entidad. El worker se conecta
-como `melora_worker`, con permisos mínimos.
+como `melora_worker`, con permisos mínimos. El arranque usa hoy `factory=True`.
 
 ## Decision
 
@@ -48,31 +53,37 @@ como `melora_worker`, con permisos mínimos.
 - **Auth**: `Authorization: Bearer <access>`, la misma dependencia de autenticación y el
   permiso de `GET /me/downloads`. **Nunca en la query string.**
 - **Vida del stream**: al conectar se capturan `session_id` y la **caducidad del access**; el
-  stream termina a esa hora (tope 60 min), nunca después, con `reauthorize_required`. Cada
-  **30 s** se revalida **por `session_id`** con el patrón de `MediaSessionLiveness`
-  (`revoked_at`, `expires_at`, `app_user.status`) **y el permiso de descargas**; si falla ⇒
-  cierre. Si la base no responde en la revalidación ⇒ final **reintentable** (el cliente
-  reconecta con backoff, sin renovar token).
-- **Límites** (ADR-0009 §3): 1 stream por sesión (el nuevo desplaza al viejo), 4 por usuario,
-  200 por proceso; superados ⇒ `503` + `Retry-After`.
+  stream termina a esa hora (tope 60 min), nunca después, con `reauthorize_required`
+  (`stream_ttl_s` = vida restante del token, tope 60 min). Cada **30 s** se revalida **por
+  `session_id`** con el patrón de `MediaSessionLiveness` (`revoked_at`, `expires_at`,
+  `app_user.status`) **y el permiso de descargas**; si falla ⇒ cierre. Si la base no responde
+  en la revalidación ⇒ final **reintentable** (el cliente reconecta con backoff, sin renovar
+  token).
+- **Límites** (ADR-0009 §3): 1 stream por sesión, 4 por usuario, 200 por proceso; superados ⇒
+  `503` + `Retry-After`. El stream desplazado recibe un fin con `reason: "superseded"` y el
+  cliente **no reconecta** ante él (si no, dos dispositivos de la misma sesión se echarían en
+  bucle).
 - **Heartbeat**: ping de 15 s; el cliente reconecta tras **45 s** sin bytes.
 - **Proxies**: `X-Accel-Buffering: no`, `Cache-Control: no-cache`; la guía de despliegue
   documenta `proxy_buffering off`, `proxy_read_timeout` > 15 s y la prueba con `curl -N`.
 - **Reconexión del cliente**: backoff 1, 2, 4, 8 s, techo 10 s, con jitter. `401` ⇒ renovar
   y un reintento; si la renovación falla, la sesión está muerta.
 - **Apagado**: uvicorn espera a que acaben las conexiones **antes** de llegar al *lifespan*,
-  así que el *lifespan* no puede cerrar los streams. El arranque usa **`uvicorn.Server` con
-  `handle_exit` que activa un evento de la app**; todo generador SSE lo vigila y termina, y
-  `timeout_graceful_shutdown` queda acotado. Después, el *lifespan* cancela y espera la
-  escucha del §2.
+  así que el *lifespan* no puede cerrar los streams. El arranque **construye la app él mismo**
+  (`create_app(shutdown_event=…)`) y la pasa a `uvicorn.Config` sin `factory`; una subclase de
+  `uvicorn.Server` con `handle_exit` activa ese evento; todo generador SSE lo vigila y
+  termina, y `timeout_graceful_shutdown` queda acotado. Se conservan `proxy_headers=False`,
+  `server_header=False` y el `log_config` sin tickets. Después, el *lifespan* cancela y
+  espera la escucha del §2.
 
 ### 2. Del worker (y de cualquier escritor) a la API
 
 - **Un contador por usuario**: `user_download_version(user_id PK → app_user ON DELETE CASCADE,
-  version bigint)`. La migración **siembra una fila por usuario existente** y un trigger en
-  `app_user` la crea en cada alta; los triggers de descargas **sólo hacen `UPDATE`** (0 filas
-  si el usuario ya no existe, sin comprobación de FK). Invariante: ninguna transacción que
-  tenga `app_user FOR UPDATE` escribe tablas de descargas de otro usuario.
+  version bigint)`. La migración crea primero un trigger `AFTER INSERT ON app_user` (no
+  diferido) que inserta la fila con `ON CONFLICT DO NOTHING`, y después **siembra una fila por
+  usuario existente** también con `ON CONFLICT DO NOTHING`. Los triggers de descargas **sólo
+  hacen `UPDATE`**. Invariante: ninguna transacción que tenga `app_user FOR UPDATE` escribe
+  tablas de descargas de otro usuario.
 - **Lo hace la base**: *constraint triggers* `DEFERRABLE INITIALLY DEFERRED` sobre
   `job_requester`, `bulk_download_item` (usuario por su `bulk_download_request`),
   `bulk_download_request`, `match_resolution` (`requested_by_user_id`, nulable: nulo ⇒ nada)
@@ -81,33 +92,43 @@ como `melora_worker`, con permisos mínimos.
   `paused` únicamente en transiciones terminales), nunca a `cancelled`/`fulfilled`, por el
   índice parcial `ux_job_requester_live`. Una vez por usuario y transacción (memo local con
   `set_config(..., true)`). Ningún escritor cambia: API, drenador y worker quedan cubiertos.
-- **Permisos** (patrón de 0007/0008): las funciones de trigger son **`SECURITY DEFINER`,
-  propiedad de `melora_owner`, con `SET search_path = pg_catalog, pg_temp`**, nombres
-  cualificados (`public.…`) y `REVOKE ALL … FROM PUBLIC`. El ayudante que incrementa **no**
-  es definer y tiene `EXECUTE` revocado a `PUBLIC`. App y worker **sin DML** sobre
-  `user_download_version`; la app sólo `SELECT`. Sin esto, el primer cambio de estado del
-  worker fallaría en el `COMMIT` por permisos y entraría en bucle.
+- **Permisos** (patrón de 0007/0008): todas las funciones de trigger —también la del alta de
+  usuario— son **`SECURITY DEFINER`, propiedad de `melora_owner`, con `SET search_path =
+  pg_catalog, pg_temp`**, nombres cualificados (`public.…`) y `REVOKE ALL … FROM PUBLIC`. El
+  ayudante que incrementa **no** es definer, es de `melora_owner`, lleva su propio
+  `search_path` fijo y tiene `EXECUTE` revocado: `melora_app` y `melora_worker` no pueden
+  llamarlo. Sobre `user_download_version` la app tiene **sólo `SELECT` y `DELETE`** (el
+  borrado de usuario recorre `USER_SCOPED_TABLES`); `INSERT`/`UPDATE` son exclusivos de los
+  triggers; el worker no tiene nada.
 - **Sin interbloqueos**: diferidos ⇒ corren en el `COMMIT`, después de los bloqueos de
   entidad. Entre contadores no basta (los diferidos se disparan en el orden de las filas), así
   que la **primera** invocación de cada transacción toma `pg_advisory_xact_lock(10, 0)`
   (**clave 10**, registrada en `advisory-lock-keys.md`) con **`lock_timeout` de 5 s** fijado en
   la propia función: todas las actualizaciones de contadores son una sección crítica que
   dura la fase de `COMMIT`. Si el plazo vence, **aborta la transacción del escritor**, que lo
-  trata como fallo transitorio de base (API `503`, worker y drenador por su camino de
-  reintento).
+  trata como fallo transitorio de base (API `503`, worker y drenador por su reintento).
+- **Borrado de usuario frente a un escritor**: el **primer paso del ayudante, antes de pedir
+  la clave 10, comprueba que existe la fila de contador** del usuario; si no, vuelve sin
+  hacer nada. La transacción que borra ve su propio borrado y nunca pide la clave 10; un
+  worker que ya tiene la clave 10 espera el cerrojo de fila, el borrado confirma y el worker
+  actualiza 0 filas. El borrado **no** toma la clave 10.
 - El mismo trigger hace `pg_notify('melora_downloads', '<user_id>')`: se entrega al confirmar
   y los idénticos de una transacción se fusionan (un «Cancel download» de 500 items = un aviso).
-- **Progreso sin escribir en la base** (D-224): el worker cambia la escritura de
-  `LatestProgressWriter` por `pg_notify('melora_progress', json)` en una conexión
-  **AUTOCOMMIT**. Payload ≤ 300 B: `job_id`, `attempt` (el `attempt_no` del intento), `seq`
-  (desde 1 en cada intento), `bytes_done`, `bytes_total`, `phase`. Los bytes finales se
-  escriben una vez, en la transacción del cambio de estado que cierra la descarga.
+- **Progreso sin escribir en la base** (D-224): el worker publica con
+  `pg_notify('melora_progress', json)` en una conexión **AUTOCOMMIT**. Payload ≤ 300 B:
+  `job_id`, `attempt` (el `attempt_no`), `seq` (desde 1 en cada intento), `bytes_done`,
+  `bytes_total`, `phase`. La escritura por tick en la fila se retira cuando el REST ya sirve
+  el progreso desde memoria; los bytes finales se escriben una vez, en la transacción del
+  cambio de estado que cierra la descarga.
 - **Escucha en la API**: conexión asyncpg **dedicada, fuera del pool**, que **nunca abre
   transacción**. Parseo **estricto por mensaje** (`melora_downloads`: sólo un UUID;
   `melora_progress`: JSON ≤ 300 B con campos acotados); un mensaje malo se descarta y se
   registra con límite, sin eco del payload, sin salir del bucle. `add_termination_listener` ⇒
   reconectar con backoff, `LISTEN` otra vez y foto nueva a todos los streams.
-  `pg_notification_queue_usage()` se expone en salud.
+  `pg_notification_queue_usage()` va sólo a registros o métricas internas, nunca a `/healthz` ni a rutas sin autenticar.
+- **`NOTIFY` no está autenticado**: sus datos nunca deciden autorización ni visibilidad; sólo
+  aportan valores de progreso y disparan relecturas, y la visibilidad sale siempre de la
+  proyección leída de la base.
 
 ### 3. Modelo de eventos
 
@@ -126,13 +147,14 @@ como `melora_worker`, con permisos mínimos.
 
 ### 4. La versión monótona
 
-- **Dónde vive**: el contador del §2. Toda carga —foto, evento, `GET` de descargas, lotes,
-  listas, `track-rows/lookup`, página de artista externo y respuesta de acción— lleva
-  `version` = contador leído en la **misma** transacción `REPEATABLE READ, READ ONLY` que sus
-  lecturas de **estado de descarga** (contador primero). Lo demás (cabecera y elementos de una
-  playlist con su `FOR SHARE`, metadatos, permisos, `user_state`) queda **fuera**, y la
-  llamada al proveedor siempre va **antes** de abrir esa transacción. Así se materializa la
-  «versión por entidad»: cada fila y lote heredan la versión de la carga.
+- **Dónde vive**: el contador del §2. Toda carga de estado —foto, `downloads.changed`, `GET`
+  de descargas, lotes, listas, `track-rows/lookup`, página de artista externo, búsqueda,
+  historial y respuesta de acción— lleva `version` = contador leído en la **misma**
+  transacción `REPEATABLE READ, READ ONLY` que sus lecturas de **estado de descarga**
+  (contador primero). Lo demás (cabecera y elementos de una playlist con su `FOR SHARE`,
+  metadatos, permisos, `user_state`) queda **fuera**, y la llamada al proveedor siempre va
+  **antes** de abrir esa transacción. Así se materializa la «versión por entidad»: cada fila
+  y lote heredan la versión de la carga.
 - **Por qué es exacta**: el contador sube bajo bloqueo al confirmar, en orden de
   confirmación. Una lectura con versión V ve todas las transacciones ≤ V de ese usuario y
   ninguna posterior.
@@ -142,16 +164,18 @@ como `melora_worker`, con permisos mínimos.
   job compartido revelaría por sus saltos la actividad de otro usuario (D-83).
 - **Regla del cliente: un suelo por usuario.** El cliente guarda la versión máxima vista; la
   **parte de estado de descarga** de cualquier respuesta o evento con `version` menor se
-  descarta, y con `>=` se aplica y sube el suelo. Más simple que por clave y cierra el hueco
-  de E2 sin canal.
+  descarta, y con `>=` se aplica y sube el suelo. El suelo se reinicia al cambiar de cuenta o
+  cerrar sesión.
 - **El cliente mapea, nunca recalcula**: la disponibilidad de una fila es su `row_state` tal
   cual; una fila salida toma el `row_state` que manda el servidor; la clave de fila es la de
   `merge_download_rows`.
 - **Tras una acción**: su respuesta lleva la versión leída después del `COMMIT`; una lectura
   vieja lleva una versión menor y se descarta. Las épocas de cliente de M14 se retiran.
-- **Progreso**: el intento es el `job_attempt` abierto del job (o `MAX(attempt_no)`); se ordena
-  por `(attempt, seq)` y un nulo cuenta como menor que cualquier valor. Sólo se aplica a filas
-  cuyo `row_state` propio sea `downloading`, en REST y en SSE.
+- **Progreso, fuera del suelo**: `download.progress` **no lleva `version`**. Se ordena sólo por
+  `(attempt, progress_seq)` —el intento es el `job_attempt` abierto del job (o
+  `MAX(attempt_no)`), y un nulo cuenta como menor que cualquier valor— y sólo se aplica sobre
+  una fila del almacén en `downloading` con el mismo `job_id`. En REST, el progreso de memoria
+  sólo se sirve a filas cuyo `row_state` propio sea `downloading`.
 
 ### 5. Progreso y reinicio de la API
 
@@ -163,9 +187,9 @@ indeterminado (D-225) hasta el siguiente tick (≤ 0,5 s). Sin `total`, indeterm
 
 Las filas salen de la misma proyección enmascarada que el REST (D-83): sólo las propias; un
 job compartido sólo llega a sus solicitantes `active`; nada lleva `requested_by` ni número de
-solicitantes. El payload de `NOTIFY` lleva `user_id` y nunca sale del proceso. El progreso se
-entrega por fila propia `downloading`, lo que cierra «el que pausa ve el progreso
-compartido» (§27.8).
+solicitantes. Del payload de `NOTIFY` **sólo salen campos validados y reserializados**
+(valores de progreso), nunca el payload tal cual ni el `user_id`. El progreso se entrega por
+fila propia `downloading`, lo que cierra «el que pausa ve el progreso compartido» (§27.8).
 
 ### 7. Sondeo de respaldo y retirada del de M14
 
@@ -174,14 +198,17 @@ compartido» (§27.8).
   descargas visible; se reintenta el stream con el backoff del §1. Tras **más de 3 min** sin
   canal, indicador discreto «Live updates paused» (D-226).
 - Se retiran `kLivePollInterval`, `kAlbumPollInterval`, `pollRampUpDelay`, las épocas por
-  controlador y la reconciliación de QF5/QF5b. Un único almacén alimenta Downloads, el badge
-  y las cuatro listas.
+  controlador y la reconciliación de QF5/QF5b. Un único almacén alimenta Downloads, el badge,
+  las cuatro listas, la búsqueda y el historial.
 
 ### 8. Límites aceptados
 
 - Una pista que el usuario **no** pidió y pasa a `available` (por la descarga de otro) no
   sube su contador: con el canal abierto se ve en **≤ 30 s** (la relectura de respaldo).
   Para los solicitantes no hay hueco: asset y `available` van en la misma transacción.
+- Por lo mismo, **dos respuestas con la misma versión pueden diferir en lo que el contador no
+  sigue** (la disponibilidad de pistas no pedidas); con `>=` gana la que llega después, y la
+  siguiente relectura lo corrige.
 - La comparación por usuario cuesta una lectura de `view=rows` por usuario sucio cada 250 ms
   como mucho; se revisa si una instancia real lo mide caro.
 
@@ -211,11 +238,11 @@ programático.
 
 **ADR-0009 (2026-10-20, D-223, este ADR):** §1, modo degradado a 30 s con canal y 2-4 s sin él.
 §4–§6, **sin outbox `user_event` ni `Last-Event-ID` en v1**: cada conexión recibe foto. §3,
-revalidación por `session_id` cada 30 s (no «menos de un segundo»), con permiso, y fin del
-stream a la caducidad del access, tope 60 min. §9, los eventos de descarga de v1 son
-`downloads.snapshot`, `downloads.changed` y `download.progress` (sustituyen
-`download.state_changed`, `download.request_closed`, `bulk_download.*`); el resto del
-catálogo sigue como diseño. §2 y §7 no cambian.
+revalidación por `session_id` cada 30 s (no «menos de un segundo»), con permiso, fin del
+stream a la caducidad del access (tope 60 min) y fin `superseded` sin reconexión. §9, los
+eventos de descarga de v1 son `downloads.snapshot`, `downloads.changed` y
+`download.progress` (sustituyen `download.state_changed`, `download.request_closed`,
+`bulk_download.*`); el resto del catálogo sigue como diseño. §2 y §7 no cambian.
 
 **ADR-0005 §11 (2026-10-20, D-224):** el progreso no se escribe en la fila por tick: viaja por
 `NOTIFY melora_progress` y vive en memoria de la API; la fila guarda los bytes en los cambios
@@ -224,10 +251,10 @@ El paso 8 de §5 (despertar al worker) sigue fuera de M19.
 
 **ADR-0011 (2026-10-20):** campo aditivo **`version`** (entero) en la raíz de
 `GET /me/downloads`, `GET /me/bulk-downloads[/{id}]`, los `GET` de playlist, álbum, Liked,
-álbum externo y artista externo, `POST /catalog/track-rows/lookup` y las respuestas de
-descarga, cancelación, lote, cancelación de lote, elección y reintento. **No es el
-`revision` de §3** (`If-Match`): `version` ordena lecturas. `bulk.revision` sigue reservado
-para el reordenado de M15 (§10.8); M19 lo deja `null`.
+álbum externo y artista externo, `POST /catalog/track-rows/lookup`, **la búsqueda y el
+historial**, y las respuestas de descarga, cancelación, lote, cancelación de lote, elección y
+reintento. **No es el `revision` de §3** (`If-Match`): `version` ordena lecturas.
+`bulk.revision` sigue reservado para el reordenado de M15 (§10.8); M19 lo deja `null`.
 
 ## Validation / revisit trigger
 
