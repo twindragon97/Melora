@@ -543,3 +543,20 @@ El drenador se parte en tres encargos:
 - **S7b**: cuerpos de las cuatro listas — `supports_bulk_download: true`,
   `active_bulk` en raíz, `cancelled` real en el resumen, bloque `track_list` del álbum
   externo y estado de las filas externas por `external_video_id`.
+
+## 19. Decisiones del orquestador tras S7a (2026-10-20)
+
+1. **Cancelar una fila que sólo está en un lote (sin job propio).** Spotify no tiene
+   cancelación por canción dentro de una lista que se descarga: se activa o desactiva
+   la descarga de la lista entera. Así que una fila cuyo estado viene **sólo** de un
+   item del lote (diferido o `needs_pick`, sin `job_requester` propio vivo) **no**
+   anuncia `cancel_own_request`; se cancela con «Cancel download» de la lista. Las filas
+   con job propio siguen anunciándolo como hoy. Desviación visible para el paquete.
+2. **Precedencia por fila**: se mantiene la existente (pick propio antes que job
+   propio) con los pasos del item insertados (S7a, `e9f99b3`). Sólo difiere de §3.5
+   literal si una pista tiene a la vez job vivo y pick abierto, que no debería ocurrir.
+3. **Un item `failed` de un lote terminado** proyecta `FAILED` hasta que el lote se
+   purga (30 días) o la pista vuelve a pedirse; igual que un `job_requester` fallido.
+4. **`active_bulk`** sólo se emite si el estado derivado (§4, ADR-0005 §16.10) es
+   `in_progress` o `waiting_for_choices`; una función de dominio única deriva el estado
+   y la usan las listas (S7b) y las rutas de lote (S6).
