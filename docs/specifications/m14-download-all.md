@@ -534,3 +534,12 @@ El drenador se parte en tres encargos:
   tope diario bajo la clave 5 ⇒ `daily_cap` con `next_attempt_at`).
 - **S5c**: ajustes, arranque/parada en el *lifespan* de `api` y variables en
   `docker-compose.yml`.
+
+## 18. Reparto de S7 (orquestador, 2026-10-20)
+
+- **S7a**: proyección por fila (§3.5) con el item propio del lote y el pick de
+  identidad propio abierto (`has_own_pending_pick` deja de ser fijo), cargados en lote
+  en `load_catalog_row_inputs`; `download_summary(..., cancelled=)` con 7 claves.
+- **S7b**: cuerpos de las cuatro listas — `supports_bulk_download: true`,
+  `active_bulk` en raíz, `cancelled` real en el resumen, bloque `track_list` del álbum
+  externo y estado de las filas externas por `external_video_id`.
