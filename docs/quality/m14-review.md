@@ -68,3 +68,26 @@ El cliente se revisa y audita aparte, cuando C2/C3 estén hechos.
 - **F5** proyección y `/me/downloads` (R1c-B1, R1c-H2, R1c-M2, R1c-M3, R1c-L1).
 - **F-IT** regresiones de integración de F1–F5.
 - **R1'/R2'** revisión y auditoría del diff de los arreglos.
+
+# Cliente (R1d datos/estado, R1e UI, R2b auditoría; 2026-10-20)
+
+Diff: `git diff 163d5b3..HEAD -- MeloraClient/lib`. R1d **PASS**, R1e **BLOCK** (dos medios),
+R2b **PASS** (sólo bajos).
+
+| id | hallazgo | decisión / pieza |
+|---|---|---|
+| R1e-M1 / R2b-L2 | Sin guarda en vuelo en «Download all»/«Cancel download»: doble toque ⇒ dos peticiones (dos diálogos D-219 en álbum externo). | CF1: botón con estado en vuelo. |
+| R1e-M2 | Artista de catálogo muestra un «Download all» deshabilitado (D-221 pide ninguno); el flag del servidor se ignora. | CF1: el botón exige `supportsBulkDownload` y `bulkSource`. |
+| R1e-L1 | Liked y álbum externo fijan el flag en el cliente. | CF1: se lee del servidor. |
+| R1e-L2 | El badge no cuenta `matching` y el grupo Queued sí. | **Decisión**: el badge suma `matching` (coherencia con la pantalla). CF1. |
+| R1e-L3 | Try again/Cancel de Downloads fallan en silencio. | CF1: toast y guarda. |
+| R1e-L4 | Píldora Choose sin `resolutionId` en móvil. | CF1. |
+| R1e-L5 | «0%» en escritorio sin porcentaje. | CF1. |
+| R2b-L3 | Start/cancel no comprueban el usuario tras los `await`. | CF1. |
+| R1e-6a | En móvil «Cancel download» es un ✕ (texto sólo en tooltip). | Aceptado: el prototipo móvil es un cuadrado de 50 px con ⤓; desviación del paquete. |
+| R1d-M1 | `domain/track_list.dart` importa `data/api` (y con él dio y Riverpod). | CF2: tipos de lote a `lib/domain/bulk.dart` + prueba de arquitectura. |
+| R1d-L1 / R2b-info | `refresh()` puede quedar pisado por un sondeo anterior. | CF2: número de lectura. |
+| R1d-L2 | Dos clases `DownloadSummaryResponse`. | CF2: renombrar la de `view=summary`. |
+| R1d-L3 / R2b-L4 | `ExternalAlbumBulk` no está atado al usuario. | CF2. |
+| R1d-L4 | Una lista de lotes falla entera por un item ilegible. | CF2: se salta el item. |
+| R2b-L1 | `jobId` sin codificar en la ruta de cancelar. | CF2: `Uri.encodeComponent`. |
