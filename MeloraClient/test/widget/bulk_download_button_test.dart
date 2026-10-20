@@ -1,0 +1,389 @@
+// M14 C4a: «Download all» <-> «Cancel download» contra el servidor real, en
+// playlist y álbum del catálogo, en las dos shells (`m14-download-all.md` §5).
+//
+// El doble del repositorio apunta cada llamada con su fuente y su id: una
+// prueba que acepte cualquier argumento no demostraría que el botón pide la
+// lista correcta.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/bulk_downloads_repository.dart';
+import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/data/api/playlists_repository.dart';
+import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/detail/playlist_screen.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_catalog_repository.dart';
+import '../support/fake_library_saves_repository.dart';
+import '../support/fake_playlist_view_sort_store.dart';
+import '../support/fake_playlists_repository.dart';
+import '../support/fake_record_store.dart';
+import '../support/playlist_download_fakes.dart';
+import '../support/playlist_rows.dart';
+
+class _Session extends SessionController {
+  _Session(this.permissions);
+
+  final Set<Permission> permissions;
+
+  @override
+  SessionState build() => SessionState(
+    phase: ConnectionPhase.authenticated,
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+    permissions: permissions,
+    rememberDevice: false,
+    activeSessions: const <Session>[],
+  );
+}
+
+/// Apunta cada llamada; `activeBulk` es la verdad del "servidor": `start` la
+/// pone y `cancel` la quita, y las listas la leen al recargar.
+class _FakeBulkRepository implements BulkDownloadsRepository {
+  final List<BulkSource> started = <BulkSource>[];
+  final List<String> cancelled = <String>[];
+  ActiveBulk? activeBulk;
+  BulkDownloadsResult<StartBulkOutcome>? startOverride;
+
+  @override
+  Future<BulkDownloadsResult<StartBulkOutcome>> start({
+    required String baseUrl,
+    required BulkSource source,
+    bool acknowledgeDeferral = false,
+  }) async {
+    started.add(source);
+    final BulkDownloadsResult<StartBulkOutcome>? scripted = startOverride;
+    if (scripted != null) {
+      return scripted;
+    }
+    activeBulk = const ActiveBulk(id: 'bulk-1', state: BulkState.inProgress);
+    return BulkDownloadsSuccess<StartBulkOutcome>(
+      BulkCreated(_summary('bulk-1', source)),
+    );
+  }
+
+  @override
+  Future<BulkDownloadsResult<BulkSummary>> cancel({
+    required String baseUrl,
+    required String bulkId,
+  }) async {
+    cancelled.add(bulkId);
+    activeBulk = null;
+    return BulkDownloadsSuccess<BulkSummary>(
+      _summary(
+        bulkId,
+        const BulkSource(kind: BulkSourceKind.unknown, id: ''),
+        BulkState.cancelled,
+      ),
+    );
+  }
+
+  @override
+  Future<BulkDownloadsResult<BulkPreview>> preview({
+    required String baseUrl,
+    required BulkSource source,
+    bool acknowledgeDeferral = false,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<BulkDownloadsResult<List<BulkSummary>>> list({
+    required String baseUrl,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<BulkDownloadsResult<BulkSummary>> get({
+    required String baseUrl,
+    required String bulkId,
+  }) => throw UnimplementedError();
+}
+
+BulkSummary _summary(
+  String id,
+  BulkSource source, [
+  BulkState state = BulkState.inProgress,
+]) => BulkSummary(
+  id: id,
+  source: source,
+  state: state,
+  createdAt: null,
+  itemCount: 1,
+  downloadSummary: null,
+  revision: null,
+);
+
+class _DetailPlaylists extends FakePlaylistsRepository {
+  _DetailPlaylists(this.bulk);
+
+  final _FakeBulkRepository bulk;
+
+  @override
+  Future<PlaylistsResult<PlaylistDetail>> get({
+    required String baseUrl,
+    required String playlistId,
+  }) async {
+    final PlaylistSummary summary = FakePlaylistsRepository.summary(
+      playlistId,
+      name: 'Gym mix',
+    );
+    return PlaylistsSuccess<PlaylistDetail>(
+      PlaylistDetail(
+        summary: summary,
+        totalDurationMs: 180000,
+        items: <PlaylistEntry>[buildPlaylistEntry('i1', 't1')],
+        activeBulk: bulk.activeBulk,
+        supportsBulkDownload: true,
+      ),
+      revision: summary.revision,
+    );
+  }
+}
+
+enum _Kind { album, playlist }
+
+class _Harness {
+  _Harness(this.container, this.bulk, this.polls);
+
+  final ProviderContainer container;
+  final _FakeBulkRepository bulk;
+  final ManualPollScheduler polls;
+
+  String? get toast => container.read(toastControllerProvider).message;
+}
+
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  required MeloraShell shell,
+  required _Kind kind,
+  Set<Permission> permissions = const <Permission>{Permission.downloadsRequest},
+  ActiveBulk? initialBulk,
+}) async {
+  tester.view.physicalSize = shell == MeloraShell.desktop
+      ? const Size(1440, 4000)
+      : const Size(412, 4000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final _FakeBulkRepository bulk = _FakeBulkRepository()
+    ..activeBulk = initialBulk;
+  final ManualPollScheduler polls = ManualPollScheduler();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        platformOverrideProvider.overrideWithValue(shell),
+        sessionControllerProvider.overrideWith(() => _Session(permissions)),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
+        toastSchedulerProvider.overrideWithValue((_, _) {}),
+        albumPollSchedulerProvider.overrideWithValue(polls.call),
+        librarySavesRepositoryProvider.overrideWithValue(
+          FakeLibrarySavesRepository(),
+        ),
+        listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
+        playlistViewSortStoreProvider.overrideWithValue(
+          FakePlaylistViewSortStore(),
+        ),
+        bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
+        playlistsRepositoryProvider.overrideWithValue(_DetailPlaylists(bulk)),
+        catalogRepositoryProvider.overrideWithValue(
+          FakeCatalogRepository(
+            getAlbumHandler:
+                ({required String baseUrl, required String albumId}) async {
+                  return AlbumDetailSuccess(
+                    buildAlbumDetailResponse(
+                      id: albumId,
+                      supportsBulkDownload: true,
+                      activeBulk: bulk.activeBulk,
+                    ),
+                  );
+                },
+          ),
+        ),
+      ],
+      child: MaterialApp(
+        theme: shell == MeloraShell.desktop
+            ? MeloraTheme.desktop()
+            : MeloraTheme.mobile(),
+        home: Scaffold(
+          body: kind == _Kind.album
+              ? const CatalogAlbumScreen(albumId: 'album-A')
+              : const PlaylistScreen(playlistId: 'pl-1'),
+        ),
+      ),
+    ),
+  );
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return _Harness(
+    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
+    bulk,
+    polls,
+  );
+}
+
+Finder _button(MeloraShell shell, String label) =>
+    shell == MeloraShell.desktop ? find.text(label) : find.byTooltip(label);
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  for (final MeloraShell shell in MeloraShell.values) {
+    for (final _Kind kind in _Kind.values) {
+      group('${shell.name} ${kind.name}:', () {
+        final BulkSourceKind expectedKind = kind == _Kind.album
+            ? BulkSourceKind.album
+            : BulkSourceKind.playlist;
+        final String expectedId = kind == _Kind.album ? 'album-A' : 'pl-1';
+
+        testWidgets(
+          'Download all pide la lista y pasa a Cancel download, que cancela '
+          'por el id del lote',
+          (WidgetTester tester) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+            );
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsNothing,
+            );
+
+            await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+            expect(harness.bulk.started, hasLength(1));
+            expect(harness.bulk.started.single.kind, expectedKind);
+            expect(harness.bulk.started.single.id, expectedId);
+            expect(harness.toast, AppStrings.downloadAllRequested);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsOneWidget,
+            );
+            expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+
+            await _tap(tester, _button(shell, AppStrings.albumCancelDownload));
+
+            expect(harness.bulk.cancelled, <String>['bulk-1']);
+            expect(harness.toast, AppStrings.downloadCancelled);
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsNothing,
+            );
+          },
+        );
+
+        testWidgets('nothing_missing avisa y no cambia el botón', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.startOverride =
+              const BulkDownloadsSuccess<StartBulkOutcome>(
+                BulkNothingMissing(null),
+              );
+
+          await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+          expect(harness.bulk.started.single.id, expectedId);
+          expect(harness.toast, AppStrings.downloadAllNothingMissing);
+          expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+        });
+
+        testWidgets('un fallo de red avisa con el texto de error', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.startOverride =
+              const BulkDownloadsFailure<StartBulkOutcome>(
+                BulkDownloadsErrorCode.network,
+              );
+
+          await _tap(tester, _button(shell, AppStrings.albumDownloadAll));
+
+          expect(harness.toast, AppStrings.downloadRequestFailed);
+          expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+        });
+
+        testWidgets('sin downloads.request no hay Download all', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+            permissions: const <Permission>{},
+          );
+
+          expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+        });
+
+        testWidgets(
+          'con lote activo sondea aunque ninguna fila esté viva, y deja de '
+          'sondear al caer active_bulk',
+          (WidgetTester tester) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+              initialBulk: const ActiveBulk(
+                id: 'bulk-9',
+                state: BulkState.inProgress,
+              ),
+            );
+
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsOneWidget,
+            );
+            expect(harness.polls.scheduled, isNotEmpty);
+
+            // El lote termina en el servidor: el siguiente sondeo lo ve caído.
+            harness.bulk.activeBulk = null;
+            final int ticksBefore = harness.polls.scheduled.length;
+            harness.polls.fireLast();
+            for (int i = 0; i < 6; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+
+            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
+            expect(harness.polls.scheduled.length, ticksBefore);
+          },
+        );
+      });
+    }
+  }
+}

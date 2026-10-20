@@ -3,6 +3,7 @@
 // nunca dependen de que haya un servidor levantado. Mismo patrón que
 // `FakeAuthRepository`.
 
+import 'package:melora_client/data/api/active_bulk.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
@@ -119,6 +120,8 @@ AlbumDetailResponse buildAlbumDetailResponse({
   bool isSaved = false,
   List<TrackAction> availableActions = const <TrackAction>[],
   bool isLiked = false,
+  bool supportsBulkDownload = false,
+  ActiveBulk? activeBulk,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -181,12 +184,13 @@ AlbumDetailResponse buildAlbumDetailResponse({
     trackList: TrackListDescriptorResponse(
       kind: 'album',
       id: id,
-      supportsBulkDownload: false,
+      supportsBulkDownload: supportsBulkDownload,
       revision: null,
     ),
     // El contador que mueve `availability` sigue a la misma fila: una
     // prueba que pida `availability: Availability.queued` no debe acabar
     // con un resumen que diga "0 queued".
+    activeBulk: activeBulk,
     canSaveAlbum: canSaveAlbum,
     isSaved: isSaved,
     downloadSummary: DownloadSummaryResponse(

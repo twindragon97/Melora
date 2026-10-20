@@ -17,6 +17,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/bulk_downloads_repository.dart'
+    show BulkSource, BulkSourceKind;
 import '../data/api/catalog_repository.dart';
 import '../data/api/catalog_responses.dart';
 import '../data/api/search_responses.dart' show ExternalArtistOnServer;
@@ -185,10 +187,11 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
       failed: response.downloadSummary.failed,
       cancelled: response.downloadSummary.cancelled,
     ),
-    // M6 §6.3: la descarga masiva es M14, así que el descriptor del servidor
-    // trae siempre `false` -- se lee del contrato, no se infiere de las
-    // filas.
+    // Se lee del contrato (`track_list.supports_bulk_download`), no se infiere
+    // de las filas.
     supportsBulkDownload: response.trackList.supportsBulkDownload,
+    bulkSource: BulkSource(kind: BulkSourceKind.album, id: response.id),
+    activeBulk: response.activeBulk,
   );
 }
 
@@ -830,7 +833,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     if (_polledAlbumId != albumId || _pollingPaused) {
       return;
     }
-    if (!hasLiveAcquisitionRows(trackList.items)) {
+    if (!trackList.hasActiveBulk && !hasLiveAcquisitionRows(trackList.items)) {
       return;
     }
     _scheduleAlbumPollTick(albumId, _nextAlbumPollDelay());
@@ -858,7 +861,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     final TrackList? current = state.albumDetailTrackList;
     if (current == null ||
         current.id != albumId ||
-        !hasLiveAcquisitionRows(current.items)) {
+        (!current.hasActiveBulk && !hasLiveAcquisitionRows(current.items))) {
       return;
     }
     _consecutiveAlbumPollErrors++;

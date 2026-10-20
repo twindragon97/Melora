@@ -29,6 +29,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_header.dart';
 import '../../ui/track_table_row.dart';
 import '../search/external_track_item.dart';
+import 'bulk_download_action.dart';
 import 'desktop_track_menu.dart';
 import 'detail_scaffold.dart';
 import 'playlist_sort_bar.dart';
@@ -208,17 +209,8 @@ class DesktopDetailView extends ConsumerWidget {
                     .read(playbackControllerProvider.notifier)
                     .toggleShuffle(),
               ),
-              if (hasSomethingToDownload(list))
-                HeroSquareButton(
-                  icon: Icons.download_rounded,
-                  tooltip: AppStrings.albumDownloadAll,
-                  onPressed: list.supportsBulkDownload
-                      ? () => downloadAll(ref, list)
-                      : null,
-                  disabledReason: list.supportsBulkDownload
-                      ? null
-                      : AppStrings.catalogDownloadAllDisabledHint,
-                ),
+              if (showsBulkDownloadButton(ref, list))
+                BulkDownloadButton(list: list),
             ],
             ...extraButtons,
           ],

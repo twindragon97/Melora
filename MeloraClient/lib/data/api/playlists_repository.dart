@@ -67,6 +67,7 @@ class PlaylistDetail {
     required this.items,
     this.activeBulk,
     this.downloadSummary,
+    this.supportsBulkDownload = false,
   });
 
   final PlaylistSummary summary;
@@ -77,6 +78,25 @@ class PlaylistDetail {
   /// los emite.
   final ActiveBulk? activeBulk;
   final DownloadSummaryResponse? downloadSummary;
+
+  /// `track_list.supports_bulk_download`; `false` si el servidor no lo emite.
+  final bool supportsBulkDownload;
+
+  /// Las ediciones optimistas cambian resumen o filas, nunca el lote ni el
+  /// descriptor: se conservan.
+  PlaylistDetail copyWith({
+    PlaylistSummary? summary,
+    List<PlaylistEntry>? items,
+  }) {
+    return PlaylistDetail(
+      summary: summary ?? this.summary,
+      totalDurationMs: totalDurationMs,
+      items: items ?? this.items,
+      activeBulk: activeBulk,
+      downloadSummary: downloadSummary,
+      supportsBulkDownload: supportsBulkDownload,
+    );
+  }
 }
 
 /// Respuesta de añadir un ítem.
@@ -254,6 +274,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
           downloadSummary: DownloadSummaryResponse.tryParse(
             body['download_summary'],
           ),
+          supportsBulkDownload: _supportsBulkDownload(body),
         );
       },
     );
@@ -531,3 +552,9 @@ final Provider<PlaylistsRepository> playlistsRepositoryProvider =
     Provider<PlaylistsRepository>((Ref ref) {
       return DioPlaylistsRepository(ref.watch(sessionDioProvider));
     });
+
+bool _supportsBulkDownload(Map<String, dynamic> body) {
+  final Object? descriptor = body['track_list'];
+  return descriptor is Map<String, dynamic> &&
+      descriptor['supports_bulk_download'] == true;
+}

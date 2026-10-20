@@ -22,6 +22,8 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/mix.dart';
+import '../../data/api/bulk_downloads_repository.dart'
+    show BulkSource, BulkSourceKind;
 import '../../data/api/playlists_repository.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
@@ -161,7 +163,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
       // Los contadores salen de las filas reales del servidor: la tarjeta de
       // estado sólo cuenta lo que esas filas dicen.
       summary: TrackListDownloadSummary.from(items),
-      supportsBulkDownload: false,
+      supportsBulkDownload: detail.supportsBulkDownload,
+      bulkSource: BulkSource(kind: BulkSourceKind.playlist, id: playlist.id),
+      activeBulk: detail.activeBulk,
     );
 
     final String? description = playlist.description;

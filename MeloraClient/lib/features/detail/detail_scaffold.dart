@@ -57,6 +57,7 @@ import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
 import '../../state/needs_pick_controller.dart';
 import '../search/external_track_item.dart';
+import 'bulk_download_action.dart';
 import 'detail_desktop.dart';
 import 'playlist_sort_bar.dart';
 
@@ -357,18 +358,9 @@ class DetailScaffold extends ConsumerWidget {
                 ),
                 // Sin nada que pedir (todo en el servidor, o solo pistas que
                 // esperan elección o reintento) el botón no aparece.
-                if (hasSomethingToDownload(list)) ...<Widget>[
+                if (showsBulkDownloadButton(ref, list)) ...<Widget>[
                   const SizedBox(width: 10),
-                  HeroSquareButton(
-                    icon: Icons.download_rounded,
-                    tooltip: AppStrings.albumDownloadAll,
-                    onPressed: list.supportsBulkDownload
-                        ? () => downloadAll(ref, list)
-                        : null,
-                    disabledReason: list.supportsBulkDownload
-                        ? null
-                        : AppStrings.catalogDownloadAllDisabledHint,
-                  ),
+                  BulkDownloadButton(list: list),
                 ],
               ],
               for (final Widget button in extraButtons) ...<Widget>[
@@ -803,24 +795,6 @@ void playList(
   // `next()`/`previous()` -- no-op si `nowPlayingTrack` es una pista mock de
   // M0 sin `assetId`.
   playback.startRealAudioIfAvailable(nowPlayingTrack);
-}
-
-/// "Download all" de una lista.
-///
-/// `D-82` §7: no reintenta las fallidas, no toca las que esperan selección, y
-/// pulsarlo dos veces no duplica nada. Todo eso lo garantiza
-/// `DownloadsController.downloadAll`; aquí solo se invoca.
-void downloadAll(WidgetRef ref, TrackList list) {
-  ref
-      .read(downloadsControllerProvider.notifier)
-      .downloadAll(
-        sourceListId: list.id,
-        sourceListTitle: list.title,
-        items: list.items,
-      );
-  ref
-      .read(toastControllerProvider.notifier)
-      .show(AppStrings.downloadAllRequested);
 }
 
 /// Si le gusta la pista de [item] ahora: lo que el usuario hizo en esta

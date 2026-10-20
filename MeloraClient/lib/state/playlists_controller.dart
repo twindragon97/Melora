@@ -327,9 +327,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         return;
       }
       details[playlistId] = loaded.copyWith(
-        detail: PlaylistDetail(
-          summary: detail.summary,
-          totalDurationMs: detail.totalDurationMs,
+        detail: detail.copyWith(
           items: <PlaylistEntry>[
             for (final PlaylistEntry entry in detail.items)
               entry.row.track.id == trackId
@@ -399,7 +397,12 @@ class PlaylistsController extends Notifier<PlaylistsState> {
 
   bool _hasLiveRows(String playlistId) {
     final PlaylistDetail? detail = state.details[playlistId]?.detail;
-    return detail != null &&
+    if (detail == null) {
+      return false;
+    }
+    // Con un lote activo el servidor sigue materializando pistas aunque
+    // ninguna fila esté viva aún: se sondea hasta que `active_bulk` caiga.
+    return (detail.activeBulk?.state.isActive ?? false) ||
         hasLiveAcquisitionRows(<TrackListItem>[
           for (final PlaylistEntry entry in detail.items)
             trackListItemFromResponse(entry.row),
@@ -593,7 +596,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     final PlaylistsState before = state;
     _applyOptimistic(playlistId, (PlaylistDetail detail) {
       final PlaylistSummary summary = detail.summary;
-      return PlaylistDetail(
+      return detail.copyWith(
         summary: PlaylistSummary(
           id: summary.id,
           name: name ?? summary.name,
@@ -605,8 +608,6 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           updatedAt: summary.updatedAt,
           revision: summary.revision,
         ),
-        totalDurationMs: detail.totalDurationMs,
-        items: detail.items,
       );
     });
     final int generation = _generation;
@@ -766,9 +767,8 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         for (final PlaylistEntry entry in detail.items)
           if (entry.itemId != itemId) entry,
       ];
-      return PlaylistDetail(
+      return detail.copyWith(
         summary: _withTrackCount(detail.summary, items.length),
-        totalDurationMs: detail.totalDurationMs,
         items: items,
       );
     });
@@ -820,11 +820,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       }
       final PlaylistEntry moved = items.removeAt(from);
       items.insert(toIndex.clamp(0, items.length), moved);
-      return PlaylistDetail(
-        summary: detail.summary,
-        totalDurationMs: detail.totalDurationMs,
-        items: items,
-      );
+      return detail.copyWith(items: items);
     });
     final int generation = _generation;
     return _enqueueWrite<PlaylistsErrorCode?>(playlistId, () async {

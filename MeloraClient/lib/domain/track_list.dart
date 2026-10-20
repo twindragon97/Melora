@@ -2,6 +2,8 @@
 /// Dart puro: prohibido importar Flutter en `domain/`.
 library;
 
+import '../data/api/active_bulk.dart' show ActiveBulk;
+import '../data/api/bulk_downloads_repository.dart' show BulkSource;
 import 'artwork.dart';
 import 'track.dart';
 import 'user.dart';
@@ -325,6 +327,8 @@ class TrackList {
     required this.items,
     required this.summary,
     this.supportsBulkDownload = true,
+    this.bulkSource,
+    this.activeBulk,
   });
 
   final String id;
@@ -342,6 +346,16 @@ class TrackList {
   /// catálogo real: siempre `false` hasta M14).
   final bool supportsBulkDownload;
 
+  /// Lista que "Download all" pide al servidor (M14 C4a): `null` en las que no
+  /// tienen lote (mock, artista, género). Sin fuente el botón no puede actuar.
+  final BulkSource? bulkSource;
+
+  /// `active_bulk` de la lista: mientras está activo, el botón es "Cancel
+  /// download" y la pantalla sondea aunque ninguna fila esté viva todavía.
+  final ActiveBulk? activeBulk;
+
+  bool get hasActiveBulk => activeBulk?.state.isActive ?? false;
+
   TrackList copyWith({
     String? id,
     TrackListKind? kind,
@@ -351,6 +365,9 @@ class TrackList {
     List<TrackListItem>? items,
     TrackListDownloadSummary? summary,
     bool? supportsBulkDownload,
+    BulkSource? bulkSource,
+    ActiveBulk? activeBulk,
+    bool clearActiveBulk = false,
   }) {
     return TrackList(
       id: id ?? this.id,
@@ -361,6 +378,8 @@ class TrackList {
       items: items ?? this.items,
       summary: summary ?? this.summary,
       supportsBulkDownload: supportsBulkDownload ?? this.supportsBulkDownload,
+      bulkSource: bulkSource ?? this.bulkSource,
+      activeBulk: clearActiveBulk ? null : activeBulk ?? this.activeBulk,
     );
   }
 
@@ -377,7 +396,11 @@ class TrackList {
         other.artworkId == artworkId &&
         _listEquals(other.items, items) &&
         other.summary == summary &&
-        other.supportsBulkDownload == supportsBulkDownload;
+        other.supportsBulkDownload == supportsBulkDownload &&
+        other.bulkSource?.kind == bulkSource?.kind &&
+        other.bulkSource?.id == bulkSource?.id &&
+        other.activeBulk?.id == activeBulk?.id &&
+        other.activeBulk?.state == activeBulk?.state;
   }
 
   @override
@@ -390,6 +413,10 @@ class TrackList {
     Object.hashAll(items),
     summary,
     supportsBulkDownload,
+    bulkSource?.kind,
+    bulkSource?.id,
+    activeBulk?.id,
+    activeBulk?.state,
   );
 
   @override

@@ -384,6 +384,7 @@ abstract final class AppStrings {
   static const String albumPlay = 'Play';
   static const String albumShuffle = 'Shuffle';
   static const String albumDownloadAll = 'Download all';
+  static const String albumCancelDownload = 'Cancel download';
   static const String albumSave = 'Save album';
 
   /// M10 C8: etiqueta del botón del álbum del catálogo real (desviación,
@@ -1386,6 +1387,9 @@ abstract final class AppStrings {
   static const String downloadAllRequested =
       'Missing tracks added to your '
       'downloads';
+  /// Toast de `nothing_missing` (m14-download-all.md §13.5).
+  static const String downloadAllNothingMissing =
+      'Everything here is already on your server';
   static const String downloadCancelled = 'Download request cancelled';
   static const String downloadRetrying = 'Trying that download again';
 
