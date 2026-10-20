@@ -65,7 +65,10 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
   '5s'`, `EXECUTE` revocado a `PUBLIC`. En este orden:
   1. si el memo local `melora.dv_<uid sin guiones>` vale `'1'`, nada;
   2. **si no existe la fila de contador del usuario, vuelve sin hacer nada** (antes de pedir
-     la clave 10; la transacción que borra ve su propio borrado y nunca pide la clave);
+     la clave 10; la transacción que borra ve su propio borrado y nunca pide la clave). Esto
+     supone que los escritores confirman en **READ COMMITTED** (todos lo hacen hoy): en esa
+     isolation, el `UPDATE` del escritor que esperaba el cerrojo de fila re-evalúa y toca 0
+     filas; en REPEATABLE READ daría `serialization_failure`. S1b-IT lo cubre;
   3. si el memo `melora.dv_lock` no vale `'1'`: `pg_advisory_xact_lock(10, 0)` y lo marca;
   4. `UPDATE public.user_download_version SET version = version + 1 WHERE user_id = uid`
      (0 filas si un borrado concurrente ya confirmó);
@@ -74,7 +77,7 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
   pg_catalog, pg_temp`**, nombres `public.…` cualificados, `REVOKE ALL … FROM PUBLIC`.
   *Constraint triggers* `AFTER … DEFERRABLE INITIALLY DEFERRED FOR EACH ROW`:
   - `job_requester`, `bulk_download_request` (`INSERT OR UPDATE OR DELETE`): usuario de la fila.
-  - `bulk_download_item` (ídem): usuario de su `bulk_download_request`.
+  - `bulk_download_item` (ídem): usuario de su `bulk_download_request`; **si la solicitud ya no existe (borrado en cascada), no hace nada y sin error**: el trigger de la propia solicitud ya subió al usuario.
   - `match_resolution` (ídem): `requested_by_user_id`; nulo ⇒ nada.
   - `acquisition_job`: dos triggers, `AFTER INSERT` y `AFTER UPDATE` con `WHEN ((OLD.state,
     OLD.phase, OLD.attempts, OLD.failure_class, OLD.failure_reason) IS DISTINCT FROM (NEW.…))`.
@@ -122,7 +125,7 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
 
 - S5 **añade** `SELECT pg_notify('melora_progress', :payload)` en una conexión **AUTOCOMMIT**
   propia **junto a** la escritura actual de `LatestProgressWriter` (uno en vuelo, gana el
-  último). La escritura por tick en la fila **se retira en S7**, cuando el REST ya sirve el
+  último). La escritura por tick en la fila **se retira en S7b**, cuando el REST ya sirve el
   progreso desde memoria.
 - Payload `{"j":"<job_id>","a":<attempt_no>,"s":<seq>,"b":<bytes_done>,"t":<bytes_total|null>,
   "p":"<phase>"}` ≤ 300 B; `seq` se reinicia a 1 en cada intento.
@@ -175,8 +178,13 @@ Módulo nuevo `melora/realtime/`:
   `expires_at`, `app_user.status`) **y permiso de descargas**. Inválida ⇒
   `reauthorize_required {"reason":"session_invalid"}` y cierre. **Base caída** ⇒
   `stream_closing {"reason":"server_unavailable","retryable":true}` y cierre.
-- Límites 1/sesión, 4/usuario, 200/proceso ⇒ `503` + `Retry-After: 10`. El stream desplazado
-  por otro de la misma sesión recibe `stream_closing {"reason":"superseded","retryable":false}`.
+- Límites: **1 por sesión: el nuevo desplaza al viejo**, que recibe
+  `stream_closing {"reason":"superseded","retryable":false}`, **sin `503`**. Primero se desplaza el
+  de la misma sesión, que ya no cuenta para los otros límites; después, 4/usuario y 200/proceso
+  superados ⇒ `503` + `Retry-After: 10`. S9b y S9-IT prueban exactamente ese orden.
+- Cliente desplazado (`superseded`): no reconecta; pasa al sondeo de respaldo sin canal (2-4 s) y
+  **no** muestra el aviso de canal caído (D-226), porque no es una avería; vuelve a intentar el
+  canal al volver a primer plano o al iniciar sesión de nuevo. Prueba en C1/C3.
 - **Apagado**: el arranque construye la app (`create_app(shutdown_event=…)`) y la pasa a
   `uvicorn.Config` **sin `factory`**; una subclase de `uvicorn.Server` con `handle_exit` activa
   ese evento; cada generador SSE lo vigila y termina; `timeout_graceful_shutdown` = 10 s. Se
@@ -281,7 +289,7 @@ cliente instalado elige tipo por presencia de clave en estas respuestas.
 | Ídem Liked, `_downloadEpoch`, `_appliedDownloads` | `liked_songs_controller.dart` | ídem; el suelo sustituye a la época |
 | Filas vivas del álbum externo, `kLivePollInterval` | `external_album_live_rows.dart` | superposición por clave |
 | Reconciliación de fin de lote (§27.9) | `external_album_bulk.dart`, `external_album_overlay.dart` | desaparece |
-| Escritura de progreso por tick | `worker.py` | `pg_notify` en AUTOCOMMIT (S5); la escritura se retira en S7 |
+| Escritura de progreso por tick | `worker.py` | `pg_notify` en AUTOCOMMIT (S5); la escritura se retira en S7b |
 | Registro sin límite del fallo de progreso (§27.8) | `worker.py` | registro limitado |
 | El que pausa ve el progreso compartido (§27.8) | proyección | progreso sólo a fila propia `downloading` |
 
@@ -366,20 +374,21 @@ Cliente y servidor pueden solaparse; dos del mismo lado, no.
 | # | Lado | Pieza | Depende de | Prioridad interna |
 |---|---|---|---|---|
 | S1a | servidor | Migración `0033_user_download_version`: tabla, trigger de alta (definer endurecida) antes del relleno, relleno, ayudante (fila existe → clave 10 → `UPDATE` → aviso), trigger de `job_requester`, definer/GRANT (`SELECT`+`DELETE` a la app), `USER_SCOPED_TABLES`, `TRUNCATE`, clave 10 en `advisory-lock-keys.md`, docstring, bajada. Sin unitarias: subida/bajada, registro y bootstrap | — | permisos y ayudante → alta y relleno → trigger de `job_requester` → registro → bajada |
-| S1b | servidor | Triggers de `acquisition_job`, `bulk_download_request`, `bulk_download_item` y `match_resolution` | S1a | `acquisition_job` → lotes → items → `match_resolution` |
+| S1b | servidor | Triggers de `acquisition_job`, `bulk_download_request`, `bulk_download_item` y `match_resolution` en una **migración nueva `0034_download_version_triggers`** con su bajada (0033 no se edita) | S1a | `acquisition_job` → lotes → items → `match_resolution` |
 | S1a-IT | servidor (test-verifier) | §5 S1a-IT | S1a | permisos del ayudante → altas por los dos caminos → borrado concurrente |
 | S1b-IT | servidor (test-verifier) | §5 S1b-IT | S1b | `melora_worker` → orden inverso de R2-H1 → sólo `active` → interbloqueo → lotes |
 | S2 | servidor | `read_download_version` + transacción acotada y `version` en `/me/downloads` (tres vistas) y lotes | S1a | `rows` → `summary` → legada → lotes |
 | S2-IT | servidor (test-verifier) | Coherencia (§5) | S2 | — |
 | S3a | servidor | `version` en las cuatro listas, `track-rows/lookup` y artista externo; reestructura de las páginas externas a una conexión `REPEATABLE READ` tras el proveedor; transacción nueva tras `get_playlist` (tabla §1.2) | S2 | playlist → álbum externo → artista → resto |
 | S3b | servidor | `version` en `POST` de descarga, cancelación y crear lote | S2 | cancelación → descarga → lote |
-| S3c | servidor | `version` en búsqueda (`routes/search.py`) e historial (`routes/history.py`) | S2 | búsqueda → historial |
+| S3c | servidor | `version` en búsqueda (`routes/search.py`) e historial (`routes/history.py`) según la tabla §1.2: proveedor antes, después una conexión `REPEATABLE READ` | S2 | búsqueda → historial |
 | S4 | servidor | `version` en cancelar lote, elegir pick y Try again | S2 | cancelar lote → pick → reintento |
 | S3-IT | servidor (test-verifier) | Lectura vieja frente a acción (§5) | S3b, S4 | — |
 | S5 | servidor | Worker: **añade** `pg_notify` AUTOCOMMIT junto a la escritura actual, `seq` por intento, bytes finales, registro limitado | — | notify → bytes finales → registro |
 | S5-IT | servidor (test-verifier) | §5 S5-IT | S5 | — |
-| S6 | servidor | `listener.py` (parseo estricto, sin transacción, reconexión, salud) + `progress_cache.py` + *lifespan* | S5 | escucha y parseo → reconexión → caché → salud |
-| S7 | servidor | Progreso de memoria en `view=rows` y listas (intento + `row_state`); **retira la escritura por tick** del worker | S6, S3a | `view=rows` → listas → retirar escritura |
+| S6 | servidor | `listener.py` (parseo estricto, sin transacción, reconexión, métrica interna de la cola `pg_notification_queue_usage`) + `progress_cache.py` + *lifespan* | S5 | escucha y parseo → reconexión → caché → métrica interna |
+| S7a | servidor | Progreso de memoria (intento + `row_state`) en **todo lector de §1.2 que exponga progreso**: `view=rows`, vista por defecto y `summary` de `/me/downloads`, las cuatro listas, `track-rows/lookup`, páginas externas, búsqueda e historial | S6, S3a, S3c | `view=rows` → listas → externas y lookup → búsqueda e historial → `/me/downloads` |
+| S7b | servidor | **Retira la escritura de progreso por tick** del worker; el encargo exige un `grep` que muestre que ningún lector sigue en las columnas de progreso | S7a | grep → retirar → pruebas |
 | S8 | servidor | `UserHub`: ciclo de vida, sucio-antes-de-releer, 250 ms, comparación en una transacción, `removed`, lotes acotados, enrutado de progreso | S6, S2 | comparación → `removed` → progreso → ciclo de vida |
 | S9a | servidor | `GET /api/v1/events`: `hello`, foto, cambios, progreso; `fastapi>=0.135` + `uv lock` | S8 | foto → cambios → progreso |
 | S9b | servidor | Auth, caducidad capturada, revalidación por `session_id` y permiso, base caída reintentable, límites y `superseded` | S9a | caducidad → revalidación → base caída → límites |

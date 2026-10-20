@@ -59,8 +59,9 @@ como `melora_worker`, con permisos mínimos. El arranque usa hoy `factory=True`.
   `app_user.status`) **y el permiso de descargas**; si falla ⇒ cierre. Si la base no responde
   en la revalidación ⇒ final **reintentable** (el cliente reconecta con backoff, sin renovar
   token).
-- **Límites** (ADR-0009 §3): 1 stream por sesión, 4 por usuario, 200 por proceso; superados ⇒
-  `503` + `Retry-After`. El stream desplazado recibe un fin con `reason: "superseded"` y el
+- **Límites** (ADR-0009 §3): 1 stream por sesión, y **el nuevo desplaza al viejo** (sin `503`);
+  4 por usuario y 200 por proceso superados ⇒ `503` + `Retry-After`. El stream desplazado
+  recibe un fin con `reason: "superseded"` y el
   cliente **no reconecta** ante él (si no, dos dispositivos de la misma sesión se echarían en
   bucle).
 - **Heartbeat**: ping de 15 s; el cliente reconecta tras **45 s** sin bytes.

@@ -67,3 +67,15 @@ Bajos que se aplican en los encargos de cada pieza (no reabren el diseño):
 | R2-M8 | El trigger de `acquisition_job` pasa a S1b; S1a no tiene unitarias y en su lugar ejecuta subida/bajada de la migración, la prueba del registro y la del bootstrap. |
 | R2-M9 | Hechos a §0: altas de usuario en `bootstrap.py:246` (como `melora_app`) y `user_provisioning.py:111`; el borrado recorre el registro como propietario; predicado de `ux_job_requester_live` = `state IN ('active','paused')`; `bulk_store.py:467` pone solicitantes `fulfilled`/`failed` al terminar el job; el arranque usa `factory=True` hoy. |
 | R2-L1..L7 | Claves advisory 1-9 en uso (10 libre); `N` = 3 en S9-IT; `stream_ttl_s` es la vida restante del token con tope de 60 min; anotar en ADR §8 que respuestas de igual versión pueden diferir en lo que el contador no sigue; el suelo se reinicia al cambiar de cuenta o cerrar sesión; una frase sobre los ajustes `melora.dv_<uid>` en el docstring de la migración; Liked no lleva `FOR SHARE`. |
+
+## Comprobación de la ronda 2 (`b6c89a7`): BLOCK por texto, corregido por el orquestador
+
+R2-H1 confirmado contra `user_deletion.py`: sin interbloqueo. Los dos medios y los bajos eran
+de redacción y se aplicaron directamente en la spec y el ADR: límites (1 por sesión desplaza
+al viejo sin `503`, luego 4/usuario y 200/proceso ⇒ `503`); S7 partido en **S7a** (progreso
+de memoria en todo lector de §1.2) y **S7b** (retirar la escritura por tick, con `grep` de
+lectores); S1b en una migración nueva `0034_download_version_triggers`; S1a-IT con un
+`job_requester → fulfilled` confirmado como `melora_worker` (pasado al encargo en curso);
+S6 con «métrica interna de la cola» en lugar de «salud»; qué hace el cliente desplazado
+(sondeo sin canal, sin aviso de D-226, reintenta al volver a primer plano o iniciar sesión);
+supuesto READ COMMITTED de R2-H1; item sin solicitud ⇒ nada; S3c remite a la tabla §1.2.
