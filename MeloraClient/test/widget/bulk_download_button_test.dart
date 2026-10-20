@@ -202,8 +202,16 @@ class _DetailPlaylists extends FakePlaylistsRepository {
 enum _Kind { album, playlist }
 
 class _Harness {
-  _Harness(this.container, this.bulk, this.polls, this.loads);
+  _Harness(
+    this.container,
+    this.bulk,
+    this.polls,
+    this.loads,
+    this.albumGates,
+  );
 
+  /// Detiene la respuesta de `getAlbum` de los ids que tengan puerta.
+  final Map<String, Completer<void>> albumGates;
   final ProviderContainer container;
   final List<String> loads;
   final _FakeBulkRepository bulk;
@@ -229,6 +237,7 @@ Future<_Harness> _pump(
     ..activeBulk = initialBulk;
   final ManualPollScheduler polls = ManualPollScheduler();
   final List<String> loads = <String>[];
+  final Map<String, Completer<void>> albumGates = <String, Completer<void>>{};
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -253,6 +262,7 @@ Future<_Harness> _pump(
             getAlbumHandler:
                 ({required String baseUrl, required String albumId}) async {
                   loads.add(albumId);
+                  await albumGates[albumId]?.future;
                   return AlbumDetailSuccess(
                     buildAlbumDetailResponse(
                       id: albumId,
@@ -284,6 +294,7 @@ Future<_Harness> _pump(
     bulk,
     polls,
     loads,
+    albumGates,
   );
 }
 
@@ -517,6 +528,71 @@ void main() {
               'album-B',
             );
             expect(harness.toast, AppStrings.downloadAllRequested);
+          });
+        }
+
+        if (kind == _Kind.album) {
+          testWidgets('otro álbum aún cargando cuando llega la respuesta: no '
+              'se recarga el viejo y el nuevo termina pintándose', (
+            WidgetTester tester,
+          ) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+            );
+            harness.bulk.gate = Completer<void>();
+            harness.albumGates['album-B'] = Completer<void>();
+
+            await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+            await tester.pump();
+            unawaited(
+              Navigator.of(
+                tester.element(find.byType(Scaffold).first),
+              ).pushReplacement(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const Scaffold(body: CatalogAlbumScreen(albumId: 'album-B')),
+                ),
+              ),
+            );
+            for (int i = 0; i < 10; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            // B está pedido y su respuesta retenida: el hueco aún guarda A.
+            expect(harness.loads, contains('album-B'));
+            expect(
+              harness.container
+                  .read(serverCatalogControllerProvider)
+                  .albumDetailAlbum
+                  ?.id,
+              'album-A',
+            );
+            final int loadsOfAWhileBLoads = harness.loads
+                .where((String id) => id == 'album-A')
+                .length;
+
+            harness.bulk.gate!.complete();
+            for (int i = 0; i < 6; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            expect(
+              harness.loads.where((String id) => id == 'album-A').length,
+              loadsOfAWhileBLoads,
+            );
+
+            harness.albumGates['album-B']!.complete();
+            for (int i = 0; i < 6; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+            expect(tester.takeException(), isNull);
+            expect(
+              harness.container
+                  .read(serverCatalogControllerProvider)
+                  .albumDetailAlbum
+                  ?.id,
+              'album-B',
+            );
           });
         }
 

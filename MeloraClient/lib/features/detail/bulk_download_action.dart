@@ -309,16 +309,15 @@ Future<void> _refreshList(ProviderContainer container, BulkSource source) {
       // `loadAlbum` escribe en un hueco compartido que la pantalla pinta sin
       // mirar su id: con otro álbum abierto mientras tanto, recargar este lo
       // sustituiría. Al abrir el álbum ya se pide de nuevo.
-      final String? shownAlbumId = container
-          .read(serverCatalogControllerProvider)
-          .albumDetailAlbum
-          ?.id;
-      if (shownAlbumId != source.id) {
+      // Se compara con el último álbum pedido y no con el pintado: mientras
+      // carga otro álbum, el hueco aún guarda el anterior.
+      final ServerCatalogController catalog = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      if (catalog.requestedAlbumId != source.id) {
         return Future<void>.value();
       }
-      return container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadAlbum(source.id);
+      return catalog.loadAlbum(source.id);
     case BulkSourceKind.liked:
       return container.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:

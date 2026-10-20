@@ -155,6 +155,7 @@ Future<void> openDownloadRowPick(
   final ServerDownloadsController controller = ref.read(
     serverDownloadsProvider.notifier,
   );
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
   final String key = 'pick:${downloadRowIdentity(row)}';
   final int? generation = inFlight.begin(key);
   if (generation == null) {
@@ -168,7 +169,8 @@ Future<void> openDownloadRowPick(
       trackId: row.trackId,
       variantKey: row.variantKey,
     );
-    if (!context.mounted) {
+    if (!context.mounted ||
+        ref.read(sessionControllerProvider).user?.id != requesterId) {
       return;
     }
     await controller.refresh();

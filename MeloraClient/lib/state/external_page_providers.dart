@@ -28,6 +28,9 @@ import 'session_controller.dart';
 class _PrefetchedPage {
   Object? result;
 
+  /// Usuario que pidió [result]: la página lleva datos suyos (`active_bulk`).
+  String? requesterId;
+
   /// Recarga más reciente: la respuesta de una anterior se descarta.
   int latestRefresh = 0;
 }
@@ -46,7 +49,9 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
 }) async {
   // La página trae datos por usuario (`active_bulk`): con otro usuario se pide
   // de nuevo en vez de enseñarle los del anterior.
-  ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+  final String? userId = ref.watch(
+    sessionControllerProvider.select((s) => s.user?.id),
+  );
   final _PrefetchedPage prefetched = ref.watch(_prefetchedPageProvider(key));
   if (refreshOnDownloadCompletion) {
     ref.listen<int>(externalDownloadCompletionsProvider, (
@@ -58,6 +63,7 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
         return;
       }
       final int refresh = ++prefetched.latestRefresh;
+      final String? requesterId = ref.read(sessionControllerProvider).user?.id;
       final ExternalPageResult<PageT> fresh;
       try {
         fresh = await fetch(baseUrl);
@@ -79,6 +85,7 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
           fresh is ExternalPageSuccess<PageT> &&
           isUsable(fresh.page)) {
         prefetched.result = fresh;
+        prefetched.requesterId = requesterId;
         ref.invalidateSelf();
       }
     });
@@ -86,7 +93,10 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   final Object? ready = prefetched.result;
   if (ready is ExternalPageResult<PageT>) {
     prefetched.result = null;
-    return ready;
+    // Con otro usuario dentro, la página precargada es de quien la pidió.
+    if (prefetched.requesterId == userId) {
+      return ready;
+    }
   }
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
   if (baseUrl == null) {

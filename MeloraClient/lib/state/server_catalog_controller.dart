@@ -568,6 +568,13 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// `LikedSongsController.sessionGeneration`.
   int _sessionGeneration = 0;
 
+  String? _requestedAlbumId;
+
+  /// Último álbum pedido a [loadAlbum], aunque su primera respuesta no haya
+  /// llegado. `albumDetailAlbum` no sirve para saber qué álbum tiene abierto el
+  /// usuario: durante esa primera carga sigue guardando el anterior.
+  String? get requestedAlbumId => _requestedAlbumId;
+
   @override
   ServerCatalogState build() {
     // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
@@ -592,6 +599,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           isAuthenticated && previous?.user?.id != next.user?.id;
       if (wasAuthenticated && (!isAuthenticated || isOtherUser)) {
         _sessionGeneration++;
+        _requestedAlbumId = null;
         state = const ServerCatalogState.initial();
         // El sondeo de ADR-0009 §1 no sobrevive a la sesión que lo pidió:
         // sin esto, un tick ya programado antes de cerrar sesión seguiría
@@ -745,6 +753,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     if (baseUrl == null) {
       return;
     }
+    _requestedAlbumId = albumId;
 
     final bool hasVisibleAlbum =
         state.albumDetailAlbum?.id == albumId &&
