@@ -84,6 +84,28 @@ para **playlists, álbumes, Liked y álbumes de YouTube Music guardados**; cada
 canción externa cuenta contra el tope diario de descargas desde búsqueda.
 Contexto: `docs/specifications/m10-owner-findings-v2.md` §1.
 
+## Siguiente milestone tras M14: actualizaciones en tiempo real (M19 adelantado, D-222)
+
+Decisión del owner (2026-10-20): justo después de cerrar M14, el canal en tiempo real
+como milestone propio y con su ADR. Lo decidido y los requisitos ya fijados:
+
+- **Transporte (D-223):** SSE; al conectar, foto de las descargas propias y después el
+  estado completo de cada una al cambiar (modelo MeTube). El worker avisa a la API con
+  PostgreSQL `LISTEN/NOTIFY`; el sondeo queda de respaldo (cada 30 s con el canal
+  abierto, 2-4 s si se cae). Confirma ADR-0009.
+- **Cadencia del progreso (D-224):** cada 0,5 s o cada 1 %, lo que ocurra antes, y en
+  cada cambio de estado; el progreso viaja por el aviso y en memoria, sin escribir en la
+  base cada vez.
+- **El servidor es la única fuente de verdad (owner, 2026-10-20):** tras una acción manda
+  su respuesta y se descarta toda lectura que empezó antes; **cada entidad (job, item,
+  lote) lleva una versión monótona** en eventos y lecturas, y el cliente nunca aplica una
+  más vieja que la que ya tiene. Nace del fallo «cancelar deja filas en Matching» de la
+  prueba de M14 v2.
+- Sustituye el sondeo de 2 s de M14 (`kLivePollInterval`) y los restos de
+  `docs/improvements.md` §27.8.
+
+Investigación: `docs/discovery/m14-realtime-sync-research.md`.
+
 ## Mejoras pendientes
 
 Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de
