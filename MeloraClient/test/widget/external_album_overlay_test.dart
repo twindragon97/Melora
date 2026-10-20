@@ -26,7 +26,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider, kAlbumPollInterval, kLivePollInterval;
 import 'package:melora_client/state/server_downloads_controller.dart'
-    show serverDownloadsPollSchedulerProvider;
+    show serverDownloadsPollSchedulerProvider, serverDownloadsProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/download_bar.dart';
@@ -72,6 +72,9 @@ class _FakeDownloadRows implements DownloadRowsRepository {
   int reads = 0;
   bool fails = false;
 
+  /// Las próximas lecturas fallan (se descuenta una por lectura).
+  int failuresLeft = 0;
+
   /// La próxima lectura se queda esperando aquí con las filas que había al
   /// empezar, como una petición en vuelo cuando el servidor cambia.
   Completer<void>? gateNextRead;
@@ -87,6 +90,10 @@ class _FakeDownloadRows implements DownloadRowsRepository {
     gateNextRead = null;
     if (gate != null) {
       await gate.future;
+    }
+    if (failuresLeft > 0) {
+      failuresLeft--;
+      return const DownloadListFailure(DownloadsErrorCode.network);
     }
     if (fails) {
       return const DownloadListFailure(DownloadsErrorCode.network);
@@ -648,6 +655,77 @@ void main() {
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
         expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
         _expectProgress(tester, shell, 50);
+      });
+
+      testWidgets('cancelar con la red caída: si la reconciliación se rinde, la '
+          'siguiente lectura buena deja las filas como no disponibles', (
+        tester,
+      ) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.matching),
+            _row(_videoTen, DownloadRowState.matching),
+          ],
+        );
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[];
+        harness.downloads.failuresLeft = 1000;
+        for (int i = 0; i < 12; i++) {
+          await harness.fire(tester);
+        }
+        expect(find.text(_matchingLabel), findsNWidgets(2));
+
+        // Tras un fallo la página no reprograma: lo recupera el propio sondeo de
+        // Descargas (su temporizador está anulado en esta prueba).
+        harness.downloads.failuresLeft = 0;
+        await ProviderScope.containerOf(
+          tester.element(find.byType(ExternalAlbumScreen)),
+        ).read(serverDownloadsProvider.notifier).refresh();
+        for (int i = 0; i < 8; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_matchingLabel), findsNothing);
+      });
+
+      testWidgets('una lectura vieja que aterriza mientras la lectura de la '
+          'reconciliación vuela no devuelve las filas a Matching', (
+        tester,
+      ) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.matching),
+            _row(_videoTen, DownloadRowState.matching),
+          ],
+        );
+        final Completer<void> staleGate = Completer<void>();
+        harness.downloads.gateNextRead = staleGate;
+        await harness.fire(tester);
+
+        final Completer<void> reconcileGate = Completer<void>();
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[];
+        harness.downloads.gateNextRead = reconcileGate;
+        await harness.fire(tester);
+        await harness.fire(tester);
+
+        staleGate.complete();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+        reconcileGate.complete();
+        for (int i = 0; i < 6; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_matchingLabel), findsNothing);
       });
 
       testWidgets('las consultas que lanzan tras acabar el lote también '

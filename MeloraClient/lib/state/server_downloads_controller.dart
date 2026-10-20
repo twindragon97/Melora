@@ -226,6 +226,9 @@ abstract class _PollingController<S> extends Notifier<S> {
   /// no multiplican las peticiones.
   Future<void> refreshUnlessReading() => _readInFlight ?? refresh();
 
+  /// Lecturas que de verdad han empezado: `refresh()` puede salir sin leer.
+  int get readsStarted => _readSequence;
+
   Future<void> _poll(int generation) async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (generation != _generation ||

@@ -240,44 +240,99 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   /// La página pasó a segundo plano antes de poder reconciliar: al volver se hace.
   bool _isReconcileOwed = false;
 
+  /// La reconciliación se rindió sin una lectura buena posterior al fin: la
+  /// próxima lectura buena de filas cuenta como esa lectura. Es seguro porque
+  /// las lecturas fallidas de la reconciliación ya adelantaron la secuencia
+  /// aplicada del sondeo de Descargas más allá de cualquier lectura vieja.
+  bool _isPostEndReadOwed = false;
+
   void _beginReconcile() {
-    _overlayNotifier.beginBatchEnd();
-    _reconcileFailures = 0;
+    _overlayNotifier.resetBatchEndReconcile();
     if (!_isReconciling) {
-      _isReconciling = true;
-      scheduleMicrotask(_reconcileOverlay);
+      _startReconcile();
     }
+  }
+
+  void _startReconcile() {
+    _reconcileFailures = 0;
+    _isReconciling = true;
+    scheduleMicrotask(_reconcileOverlay);
   }
 
   /// Usa `refresh()` y no `refreshUnlessReading()`: una lectura que ya volaba
   /// cuando acabó el lote puede traer las filas viejas, y no vale como
   /// reconciliación. `refresh()` lanza otra y la vieja, si termina después, no
   /// pisa a la nueva; si termina antes, [_onDownloads] la ignora mientras dure
-  /// [_isReconciling].
+  /// [_isReconciling]. Sólo cuenta como posterior al fin una lectura que de
+  /// verdad empezó (`refresh()` sale sin leer en pausa o sin servidor).
   Future<void> _reconcileOverlay() async {
-    while (mounted && !_isPaused) {
-      await ref.read(serverDownloadsProvider.notifier).refresh();
-      if (!mounted) {
-        return;
-      }
-      final ServerDownloadsState downloads = ref.read(serverDownloadsProvider);
-      if (downloads.isLoaded && !downloads.hasError) {
-        _overlayNotifier.absorb(
-          downloads.rows,
-          _providerVideoIds().toSet(),
-          isPostEndRead: true,
+    // Sin escucha el proveedor es `autoDispose` y se desharía a media lectura.
+    final ProviderSubscription<ServerDownloadsState> keepAlive = ref
+        .listenManual<ServerDownloadsState>(
+          serverDownloadsProvider,
+          (ServerDownloadsState? _, ServerDownloadsState _) {},
         );
-        break;
+    bool hasAbsorbed = false;
+    try {
+      while (mounted && !_isPaused) {
+        final ServerDownloadsController notifier = ref.read(
+          serverDownloadsProvider.notifier,
+        );
+        final int readsBefore = notifier.readsStarted;
+        await notifier.refresh();
+        if (!mounted) {
+          return;
+        }
+        final ServerDownloadsState downloads = ref.read(
+          serverDownloadsProvider,
+        );
+        if (notifier.readsStarted > readsBefore &&
+            downloads.isLoaded &&
+            !downloads.hasError) {
+          _absorbDownloads(downloads, isPostEndRead: true);
+          hasAbsorbed = true;
+          return;
+        }
+        _reconcileFailures++;
+        if (_reconcileFailures >= maxLeftoverLookupFailures) {
+          _isPostEndReadOwed = true;
+          return;
+        }
+        await _waitBeforeRetry();
       }
-      if (++_reconcileFailures >= maxLeftoverLookupFailures) {
-        break;
+    } finally {
+      keepAlive.close();
+      _isReconciling = false;
+      _isReconcileOwed = mounted && _isPaused && !hasAbsorbed;
+      if (mounted && !_isPaused && !_isOverlayTickPending) {
+        _scheduleOverlayRefresh();
       }
     }
-    _isReconciling = false;
-    _isReconcileOwed = mounted && _isPaused;
-    if (mounted && !_isPaused && _isBatchLive && !_isOverlayTickPending) {
-      _scheduleOverlayRefresh();
+  }
+
+  /// Espera con el retroceso de los demás sondeos, por el mismo punto de
+  /// programación que la página, para que las pruebas lo controlen.
+  Future<void> _waitBeforeRetry() {
+    final Completer<void> elapsed = Completer<void>();
+    ref.read(albumPollSchedulerProvider)(
+      pollBackoffDelay(_reconcileFailures),
+      elapsed.complete,
+    );
+    return elapsed.future;
+  }
+
+  void _absorbDownloads(
+    ServerDownloadsState downloads, {
+    bool isPostEndRead = false,
+  }) {
+    if (isPostEndRead) {
+      _isPostEndReadOwed = false;
     }
+    _overlayNotifier.absorb(
+      downloads.rows,
+      _providerVideoIds().toSet(),
+      isPostEndRead: isPostEndRead,
+    );
   }
 
   @override
@@ -325,8 +380,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         _bulkNotifier.resume();
         if (_isReconcileOwed && !_isReconciling) {
           _isReconcileOwed = false;
-          _isReconciling = true;
-          unawaited(_reconcileOverlay());
+          _startReconcile();
         }
         // La lista de descargas se pausa y reanuda por su cuenta: su lectura
         // al volver reengancha el sondeo de [_onDownloads].
@@ -355,10 +409,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     if (!downloads.isLoaded || downloads.hasError || _isReconciling) {
       return;
     }
-    _overlayNotifier.absorb(
-      downloads.rows,
-      _providerVideoIds().toSet(),
-    );
+    _absorbDownloads(downloads, isPostEndRead: _isPostEndReadOwed);
     if (!_isOverlayTickPending) {
       _scheduleOverlayRefresh();
     }
@@ -367,7 +418,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   /// 2 s sólo mientras alguna fila se hace de verdad; con todo en cola (o a la
   /// espera del tope diario), [kAlbumPollInterval].
   void _scheduleOverlayRefresh() {
-    if (_isPaused || !_isBatchLive) {
+    if (_isPaused || !(_isBatchLive || _isPostEndReadOwed)) {
       return;
     }
     final int tick = ++_overlayTick;
@@ -391,6 +442,9 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     // sondeo de Descargas, y su próxima lectura buena reengancha la cadena.
     final ServerDownloadsState downloads = ref.read(serverDownloadsProvider);
     if (downloads.isLoaded && !downloads.hasError) {
+      if (_isPostEndReadOwed) {
+        _absorbDownloads(downloads, isPostEndRead: true);
+      }
       _scheduleOverlayRefresh();
     }
   }

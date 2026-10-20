@@ -104,8 +104,9 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
     }
   }
 
-  /// Un lote nuevo empieza de cero: lo pendiente del anterior no vale.
-  void beginBatchEnd() {
+  /// Acaba un lote: lo que la reconciliación del anterior hubiera dejado a
+  /// medias (la consulta de filas o la lectura de `?view=rows`) ya no vale.
+  void resetBatchEndReconcile() {
     _hasPostEndRead = false;
     _hasLookupAfterBatchEnd = false;
   }
