@@ -103,7 +103,15 @@ como milestone propio y con su ADR. Lo decidido y los requisitos ya fijados:
   más vieja que la que ya tiene. Nace del fallo «cancelar deja filas en Matching» de la
   prueba de M14 v2.
 - Sustituye el sondeo de 2 s de M14 (`kLivePollInterval`) y los restos de
-  `docs/improvements.md` §27.8.
+  `docs/improvements.md` §27.8 y §27.9.
+- **Criterios de aceptación heredados del APROBADO con matices de M14** (2026-10-20):
+  1. la barra de progreso **avanza de forma progresiva** en todas las filas (hoy algunas
+     avanzan un poco y otras pasan de 0 % a descargadas);
+  2. tras **cancelar** un «Download all» ninguna fila se queda en «Matching», también en
+     el recorrido: descargar todo un álbum de YouTube Music → Downloads → buscador →
+     artista → álbum → Cancel download.
+- **Pendiente de prueba del owner desde M14:** «Needs your pick» desde Downloads y
+  «Try again» de una descarga fallida (se arreglan si fallan).
 
 Investigación: `docs/discovery/m14-realtime-sync-research.md`.
 
