@@ -19,6 +19,7 @@ cierres la app, y la pantalla Downloads enseña lo que de verdad está pasando.
 | revisión y auditoría | tres rondas. La primera bloqueó por varios fallos reales —el más grave: el `GET /me/downloads` nuevo habría **roto la app que tienes instalada**—; la segunda encontró que un 429 al identificar no frenaba el drenador y un bucle infinito en un caso raro. Todo arreglado; la última revisión y la última auditoría dan **PASS** |
 | pruebas de los fallos graves | cada uno tiene su prueba de integración contra PostgreSQL, vista fallar antes del arreglo: cinco «Download all» a la vez, la carrera del tope diario entre un clic y el drenador, dos usuarios con listas cruzadas que se interbloquean, diez usuarios con la cuota llena que no dejan sin turno al undécimo, la playlist que no se bloquea mientras se crea el lote |
 | tu base | migración **`0032`** aplicada (tablas de lotes) al reconstruir |
+| drenador | **late** en tu `api`: activado, cada 5 s (medido en el servidor vivo, sin escribir nada) |
 | api viva | reconstruidos `api` y `worker`; el código nuevo está dentro del contenedor; sin errores en los registros. Comprobado **sin escribir nada**: `/me/downloads` igual que antes, sus vistas `rows` y `summary` responden, Liked y tus playlists traen el botón y el resumen de 7 contadores, la previsualización funciona |
 | builds | Windows y Android **recompiladas y abiertas** (Android en el emulador) |
 
@@ -105,6 +106,21 @@ te convence.
 Servidor en `http://localhost:8000` (Windows) y `http://10.0.2.2:8000` (emulador), con
 tu usuario de siempre. No hace falta reiniciar nada: `api` y `worker` ya están
 reconstruidos y las dos apps abiertas.
+
+**Para la prueba 9 (diálogo del tope diario).** Con el tope por defecto (100 al día) es
+casi imposible llegar. Bájalo un rato:
+
+1. Añade a tu `.env` (en `MeloraServer`) la línea `MELORA_SEARCH_RESULT_DAILY_CAP=2`.
+2. Reinicia el `api`:
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer; docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d api
+```
+
+3. Abre un álbum de YouTube Music con **3 o más** canciones que no tengas y pulsa
+   **Download all**: debe salir el diálogo con «2 songs will download now…». (Si ya
+   descargaste resultados de búsqueda hoy, el número será menor.)
+4. Al acabar, **quita** esa línea del `.env` y repite el comando del paso 2.
 
 ## 8. Lo que cierra M14
 

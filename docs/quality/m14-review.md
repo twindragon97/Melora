@@ -118,3 +118,10 @@ ids de la tabla anterior quedan cerrados. Los bajos que aparecen (freno reinicia
 respuestas sin proveedor, backoff de `needs_pick`, carrera reabrir/crear, docstring de
 `mark_bulk_finished`) van a `docs/improvements.md` §27 (2-5): ninguno es bloqueante y la
 regla del proyecto deja las mejoras para el final.
+
+# Revisión y auditoría de CF5 y de las pruebas F-IT (2026-10-20)
+
+`6e504d6..21eda10 -- MeloraClient` (CF5): revisión **PASS**, auditoría **PASS** sin
+hallazgos. Dos bajos a `docs/improvements.md` §27 (6-7). `dc8ef5b..79bf1ff --
+MeloraServer/tests`: revisión **PASS**, nada debilitado. Con esto todo el código que se
+entrega está revisado y auditado.

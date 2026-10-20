@@ -1105,6 +1105,13 @@ bloquean y se dejan para el final:
    `NOT EXISTS` no ve una fila confirmada mientras esperaba) y `create_bulk` ignora
    un `False` (acabaría en 503). Hoy inalcanzable salvo un job que vuelva de
    terminal a vivo; suavizar el docstring y tratar `False` como `JOINED`.
+6. **Ventana de un fotograma al abrir un álbum** (cliente, `catalog_album_screen.dart`
+   y `bulk_download_action.dart`): `requestedAlbumId` se fija en `loadAlbum`, que corre
+   tras el primer fotograma; un refresco de lote que llegue justo entonces puede pintar
+   el álbum anterior un instante. Comparar con `polledAlbumId` (síncrono y limpiado en
+   `dispose`). Revisión de CF5.
+7. **Falta una prueba** de la re-comprobación de usuario en `openDownloadRowPick`
+   (cambiar de usuario con la hoja abierta ⇒ sin `refresh()`). Revisión de CF5.
 
 ## Dudosos, que el owner decida si son mejoras
 
