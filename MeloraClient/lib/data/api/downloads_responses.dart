@@ -273,8 +273,8 @@ class DownloadSummaryResponse {
   final int needsPick;
   final int failed;
 
-  /// La cifra de la insignia (spec §5).
-  int get activeCount => downloading + queued;
+  /// La cifra de la insignia (spec §5): el grupo "Queued" incluye matching.
+  int get activeCount => downloading + queued + matching;
 }
 
 /// `row_state` de una fila de `GET /me/downloads` (M14 S8). Un valor ausente

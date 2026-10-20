@@ -174,6 +174,10 @@ Future<_Harness> _pump(
           },
           'tracks': tracks,
           'external': <String, dynamic>{'status': 'ok'},
+          'track_list': <String, dynamic>{
+            'kind': 'album',
+            'supports_bulk_download': true,
+          },
         }),
       );
   final FakeExternalDownloadRepository external =
@@ -228,10 +232,6 @@ void main() {
         expect(find.text(AppStrings.albumPlay), findsOneWidget);
         expect(find.byIcon(Icons.shuffle_rounded), findsOneWidget);
         expect(find.byIcon(Icons.download_rounded), findsOneWidget);
-        expect(
-          find.byTooltip(AppStrings.catalogDownloadAllDisabledHint),
-          findsNothing,
-        );
       });
 
       testWidgets('Play suena sólo lo que tiene audio', (tester) async {

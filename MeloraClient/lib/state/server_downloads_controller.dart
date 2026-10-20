@@ -103,10 +103,10 @@ class ServerDownloadsSummaryState {
   final bool isLoaded;
   final bool hasError;
 
-  /// La cifra de la insignia (spec §5): descargándose más en cola.
+  /// La cifra de la insignia (spec §5): descargándose, en cola e identificándose.
   int get activeCount => summary.activeCount;
 
-  bool get hasLiveRows => activeCount > 0 || summary.matching > 0;
+  bool get hasLiveRows => activeCount > 0;
 }
 
 class _LifecycleObserver with WidgetsBindingObserver {

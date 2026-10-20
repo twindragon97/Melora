@@ -66,3 +66,11 @@ ActiveBulk? activeBulkFromListBody(Map<String, dynamic> body) {
       ? ActiveBulk.tryParse(descriptor['active_bulk'])
       : null;
 }
+
+/// `track_list.supports_bulk_download` de un cuerpo de lista: solo un `true`
+/// explícito enseña "Download all" (como en las playlists).
+bool supportsBulkDownloadFromListBody(Map<String, dynamic> body) {
+  final Object? descriptor = body['track_list'];
+  return descriptor is Map<String, dynamic> &&
+      descriptor['supports_bulk_download'] == true;
+}

@@ -599,6 +599,7 @@ class ExternalAlbumPage {
     required this.tracks,
     required this.externalStatus,
     this.activeBulk,
+    this.supportsBulkDownload = false,
     this.downloadSummary,
     this.canSaveAlbum = false,
     this.isSaved = false,
@@ -625,6 +626,7 @@ class ExternalAlbumPage {
       tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
       externalStatus: status,
       activeBulk: activeBulkFromListBody(json),
+      supportsBulkDownload: supportsBulkDownloadFromListBody(json),
       downloadSummary: DownloadSummaryResponse.tryParse(
         json['download_summary'],
       ),
@@ -637,6 +639,7 @@ class ExternalAlbumPage {
   /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
   /// los emite.
   final ActiveBulk? activeBulk;
+  final bool supportsBulkDownload;
   final DownloadSummaryResponse? downloadSummary;
 
   /// El servidor anuncia `save_album`: sin la acción, el botón no se pinta.

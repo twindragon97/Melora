@@ -46,6 +46,7 @@ class LikedSongsState {
     this.isLoading = false,
     this.error,
     this.activeBulk,
+    this.supportsBulkDownload = false,
   });
 
   /// En el orden recibido; nunca se reordena aquí.
@@ -61,6 +62,9 @@ class LikedSongsState {
   /// Lote de "Download all" en curso de la lista entera (M14 C4b). El servidor
   /// lo repite en cada página; aquí se guarda el de la primera.
   final ActiveBulk? activeBulk;
+
+  /// `track_list.supports_bulk_download` de la primera página; sin él, sin botón.
+  final bool supportsBulkDownload;
 }
 
 /// Dónde cayó una página en [LikedSongsState.entries] y con qué cursor se
@@ -172,6 +176,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       hasLoaded: state.hasLoaded,
       isLoading: true,
       activeBulk: state.activeBulk,
+      supportsBulkDownload: state.supportsBulkDownload,
     );
     String? cursor;
     bool isFirstPage = true;
@@ -201,6 +206,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             hasLoaded: state.hasLoaded,
             error: code,
             activeBulk: state.activeBulk,
+            supportsBulkDownload: state.supportsBulkDownload,
           );
           _scheduleNextPollIfNeeded();
           return;
@@ -231,6 +237,9 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             isLoading: cursor != null,
             error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
             activeBulk: isFirstPage ? value.activeBulk : state.activeBulk,
+            supportsBulkDownload: isFirstPage
+                ? value.supportsBulkDownload
+                : state.supportsBulkDownload,
           );
           isFirstPage = false;
       }
@@ -326,6 +335,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       isLoading: state.isLoading,
       error: state.error,
       activeBulk: state.activeBulk,
+      supportsBulkDownload: state.supportsBulkDownload,
     );
   }
 
@@ -503,6 +513,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
             // Todas las páginas repiten `active_bulk`; la ausencia en la
             // primera significa que el lote terminó.
             firstPageBulk: page.cursor == null ? value.activeBulk : null,
+            firstPageSupportsBulk: value.supportsBulkDownload,
             isFirstPage: page.cursor == null,
           );
       }
@@ -518,6 +529,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     _LoadedPage page,
     List<LikedTrackEntry> fresh, {
     required ActiveBulk? firstPageBulk,
+    required bool firstPageSupportsBulk,
     required bool isFirstPage,
   }) {
     final Map<String, LikedTrackEntry> freshByItemId =
@@ -545,6 +557,9 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       isLoading: state.isLoading,
       error: state.error,
       activeBulk: isFirstPage ? firstPageBulk : state.activeBulk,
+      supportsBulkDownload: isFirstPage
+          ? firstPageSupportsBulk
+          : state.supportsBulkDownload,
     );
   }
 }

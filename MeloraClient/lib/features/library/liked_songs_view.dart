@@ -155,6 +155,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
             summary: TrackListDownloadSummary.from(items),
             bulkSource: const BulkSource.liked(),
             activeBulk: liked.activeBulk,
+            supportsBulkDownload: liked.supportsBulkDownload,
           ),
         ),
         widget.rowsBuilder(items),

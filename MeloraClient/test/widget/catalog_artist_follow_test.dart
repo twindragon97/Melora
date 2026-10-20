@@ -32,10 +32,14 @@ import '../support/fake_record_store.dart';
 import '../support/playlist_download_fakes.dart';
 
 class _AuthenticatedSession extends SessionController {
+  _AuthenticatedSession([this.permissions = const <Permission>{}]);
+
+  final Set<Permission> permissions;
+
   @override
-  SessionState build() => const SessionState(
+  SessionState build() => SessionState(
     phase: ConnectionPhase.authenticated,
-    server: ServerInfo(
+    server: const ServerInfo(
       serverName: 'Melora',
       url: 'http://melora.test',
       productId: 'melora',
@@ -45,9 +49,9 @@ class _AuthenticatedSession extends SessionController {
       serverVersion: '1.4.0',
       serverFeatures: <String>[],
     ),
-    permissions: <Permission>{},
+    permissions: permissions,
     rememberDevice: false,
-    activeSessions: <Session>[],
+    activeSessions: const <Session>[],
   );
 }
 
@@ -57,6 +61,7 @@ Future<ProviderContainer> _pumpArtist(
   required FakeLibrarySavesRepository saves,
   required bool canFollowArtist,
   bool isFollowed = false,
+  Set<Permission> permissions = const <Permission>{},
 }) async {
   tester.view.physicalSize = shell == MeloraShell.desktop
       ? const Size(1440, 4000)
@@ -68,7 +73,9 @@ Future<ProviderContainer> _pumpArtist(
     ProviderScope(
       overrides: [
         platformOverrideProvider.overrideWithValue(shell),
-        sessionControllerProvider.overrideWith(_AuthenticatedSession.new),
+        sessionControllerProvider.overrideWith(
+          () => _AuthenticatedSession(permissions),
+        ),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         librarySavesRepositoryProvider.overrideWithValue(saves),
         likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
@@ -116,6 +123,21 @@ Finder _button(MeloraShell shell, String label) =>
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group(shell.name, () {
+
+      testWidgets('la página de artista no tiene Download all aunque haya '
+          'downloads.request (D-221)', (WidgetTester tester) async {
+        await _pumpArtist(
+          tester,
+          shell: shell,
+          saves: FakeLibrarySavesRepository(),
+          canFollowArtist: true,
+          permissions: const <Permission>{Permission.downloadsRequest},
+        );
+
+        expect(find.text('Test Artist'), findsWidgets);
+        expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+        expect(find.byIcon(Icons.download_rounded), findsNothing);
+      });
       testWidgets('sin `follow_artist` el botón no aparece', (
         WidgetTester tester,
       ) async {

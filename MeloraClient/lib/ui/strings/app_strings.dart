@@ -510,8 +510,6 @@ abstract final class AppStrings {
   /// servidor no sirve la acción todavía" (se enseña apagada).
   static const String catalogDownloadDisabledHint =
       'Coming soon: downloads from the real catalogue';
-  static const String catalogDownloadAllDisabledHint =
-      'Coming soon: bulk downloads for this list';
 
   // ---------------------------------------------------------------------
   // 10-12. Índices de Playlists / Albums / Artists.
@@ -1489,8 +1487,9 @@ abstract final class AppStrings {
 
 
   /// Línea bajo la barra de la pantalla de descargas: tamaño, velocidad y
-  /// ETA, solo los que traiga el progreso.
-  static String desktopDownloadRowMeta(DownloadProgress progress) {
+  /// ETA, solo los que traiga el progreso; si no hay ninguno, el porcentaje, y
+  /// `null` si tampoco hay porcentaje (quien llama enseña entonces el estado).
+  static String? desktopDownloadRowMeta(DownloadProgress progress) {
     final List<String> parts = <String>[
       if (progress.downloadedBytes != null && progress.totalBytes != null)
         downloadBarSizeLabel(
@@ -1502,9 +1501,11 @@ abstract final class AppStrings {
       if (progress.etaSeconds != null)
         downloadBarEtaLabel(progress.etaSeconds!),
     ];
-    return parts.isEmpty
-        ? '${((progress.percent ?? 0) * 100).round()}%'
-        : parts.join(downloadBarSegmentSeparator);
+    if (parts.isNotEmpty) {
+      return parts.join(downloadBarSegmentSeparator);
+    }
+    final double? percent = progress.percent;
+    return percent == null ? null : '${(percent * 100).round()}%';
   }
 
   /// Línea bajo la barra de una fila que descarga (D:L1038): "4.2 / 10.4 MB ·

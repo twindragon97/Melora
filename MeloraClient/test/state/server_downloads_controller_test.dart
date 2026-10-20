@@ -156,7 +156,7 @@ void main() {
   });
 
   test(
-    'visible: carga en el acto y la insignia cuenta descargando + cola',
+    'visible: carga en el acto y la insignia cuenta descargando + cola + matching',
     () async {
       repo.rows = <DownloadListRow>[
         _row('j1', DownloadRowState.downloading),
@@ -181,7 +181,7 @@ void main() {
   );
 
   test(
-    'insignia sola: pide view=summary, nunca las filas; cifra = descargando + cola',
+    'insignia sola: pide view=summary, nunca las filas; cifra = descargando + cola + matching',
     () async {
       repo.summary = const DownloadSummaryResponse(
         downloading: 2,
@@ -197,7 +197,7 @@ void main() {
       scheduler.fireLast();
       await pumpEventQueue();
 
-      expect(badge.read(), 5);
+      expect(badge.read(), 9);
       expect(repo.summaryReads, hasLength(2));
       expect(repo.rowReads, isEmpty, reason: 'las filas solo con la pantalla');
     },

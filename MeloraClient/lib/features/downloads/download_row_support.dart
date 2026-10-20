@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../domain/track.dart';
 import '../../state/server_downloads_controller.dart';
+import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import 'needs_pick_screen.dart';
 
@@ -45,8 +47,85 @@ String downloadRowSubtitle(DownloadListRow row) {
 double downloadRowFraction(DownloadListRow row) =>
     ((row.percent ?? 0) / 100).clamp(0.0, 1.0);
 
+/// Identidad de una fila para sus acciones en vuelo: el job, o pista+variante
+/// si todavía no tiene job.
+String downloadRowIdentity(DownloadListRow row) =>
+    row.jobId ?? '${row.trackId}|${row.variantKey}';
+
+/// Acciones de fila en vuelo (Try again, Cancel, abrir la hoja de elección).
+/// Un segundo toque sobre la misma fila mientras la primera no ha terminado no
+/// hace nada, y el control se pinta deshabilitado.
+class DownloadRowActionsInFlight extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const <String>{};
+
+  /// `false` si ya había una igual en vuelo.
+  bool begin(String key) {
+    if (state.contains(key)) {
+      return false;
+    }
+    state = <String>{...state, key};
+    return true;
+  }
+
+  void end(String key) {
+    state = <String>{...state}..remove(key);
+  }
+}
+
+final NotifierProvider<DownloadRowActionsInFlight, Set<String>>
+downloadRowActionsInFlightProvider =
+    NotifierProvider<DownloadRowActionsInFlight, Set<String>>(
+      DownloadRowActionsInFlight.new,
+    );
+
+/// Si la fila tiene Try again / Cancel en vuelo.
+bool watchDownloadRowBusy(WidgetRef ref, DownloadListRow row) {
+  final String key = downloadRowIdentity(row);
+  return ref.watch(
+    downloadRowActionsInFlightProvider.select(
+      (Set<String> inFlight) => inFlight.contains(key),
+    ),
+  );
+}
+
+/// Lanza Try again / Cancel de [row]: sin segunda petición mientras la primera
+/// está en vuelo y con toast si el servidor no la acepta (antes fallaba en
+/// silencio). Si la sesión cambió mientras tanto, la respuesta ya no es de este
+/// usuario y no se avisa.
+Future<void> runDownloadRowAction(
+  BuildContext context,
+  WidgetRef ref,
+  DownloadListRow row,
+  Future<bool> Function(ServerDownloadsController controller) action,
+) async {
+  final DownloadRowActionsInFlight inFlight = ref.read(
+    downloadRowActionsInFlightProvider.notifier,
+  );
+  final ToastController toast = ref.read(toastControllerProvider.notifier);
+  final ServerDownloadsController controller = ref.read(
+    serverDownloadsProvider.notifier,
+  );
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  final String key = downloadRowIdentity(row);
+  if (!inFlight.begin(key)) {
+    return;
+  }
+  try {
+    final bool succeeded = await action(controller);
+    if (!succeeded &&
+        context.mounted &&
+        ref.read(sessionControllerProvider).user?.id == requesterId) {
+      toast.show(AppStrings.downloadRequestFailed);
+    }
+  } finally {
+    inFlight.end(key);
+  }
+}
+
 /// Abre la hoja de elección de la fila y, al cerrarse, vuelve a leer la lista:
-/// elegir cambia el estado de la fila en el servidor.
+/// elegir cambia el estado de la fila en el servidor. Un segundo toque (la fila
+/// y la píldora comparten destino) mientras la hoja está abierta no abre otra.
 Future<void> openDownloadRowPick(
   BuildContext context,
   WidgetRef ref,
@@ -56,15 +135,29 @@ Future<void> openDownloadRowPick(
   if (resolutionId == null) {
     return;
   }
-  await showNeedsPickSheetForResolution(
-    context,
-    ref,
-    resolutionId: resolutionId,
-    trackId: row.trackId,
-    variantKey: row.variantKey,
+  final DownloadRowActionsInFlight inFlight = ref.read(
+    downloadRowActionsInFlightProvider.notifier,
   );
-  if (!context.mounted) {
+  final ServerDownloadsController controller = ref.read(
+    serverDownloadsProvider.notifier,
+  );
+  final String key = 'pick:${downloadRowIdentity(row)}';
+  if (!inFlight.begin(key)) {
     return;
   }
-  await ref.read(serverDownloadsProvider.notifier).refresh();
+  try {
+    await showNeedsPickSheetForResolution(
+      context,
+      ref,
+      resolutionId: resolutionId,
+      trackId: row.trackId,
+      variantKey: row.variantKey,
+    );
+    if (!context.mounted) {
+      return;
+    }
+    await controller.refresh();
+  } finally {
+    inFlight.end(key);
+  }
 }

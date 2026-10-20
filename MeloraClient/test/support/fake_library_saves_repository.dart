@@ -34,6 +34,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
 
   /// El `active_bulk` que `likedTracks` repite en cada página (M14 C4b).
   ActiveBulk? likedActiveBulk;
+
+  /// `track_list.supports_bulk_download` de Liked; por defecto el servidor lo
+  /// declara, como el real.
+  bool likedSupportsBulkDownload = true;
   List<SavedAlbumEntry> albumEntries;
   List<FollowedArtistEntry> artistEntries;
   List<ExternalFollowedArtistEntry> externalArtistEntries =
@@ -120,6 +124,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
               items: page.items,
               nextCursor: page.nextCursor,
               activeBulk: likedActiveBulk,
+              supportsBulkDownload: likedSupportsBulkDownload,
             );
           });
     final Completer<void>? hold = holdNextLikedRead;

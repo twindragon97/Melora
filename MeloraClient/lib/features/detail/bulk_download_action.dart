@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/bulk_downloads_repository.dart';
 import '../../domain/track_list.dart';
@@ -25,11 +26,16 @@ import '../../ui/strings/app_strings.dart';
 import 'detail_scaffold.dart';
 
 /// Si la cabecera de [list] enseña el botón: con lote activo siempre (cancelar el
-/// lote propio no exige permiso, el servidor decide); si no, solo con algo que
-/// pedir y `downloads.request` (como las acciones de fila).
+/// lote propio no exige permiso, el servidor decide); si no, solo cuando el
+/// servidor declara `supports_bulk_download`, hay fuente, hay algo que pedir y
+/// `downloads.request` (como las acciones de fila). Artista y género no llevan
+/// botón (`m14-download-all.md` §5): no tienen fuente.
 bool showsBulkDownloadButton(WidgetRef ref, TrackList list) {
   if (list.hasActiveBulk) {
     return true;
+  }
+  if (!list.supportsBulkDownload || list.bulkSource == null) {
+    return false;
   }
   final bool canRequest = ref
       .watch(sessionControllerProvider)
@@ -40,28 +46,50 @@ bool showsBulkDownloadButton(WidgetRef ref, TrackList list) {
 
 /// El botón de cabecera: "Cancel download" con un lote activo (D-218), si no
 /// "Download all". Los llamadores lo montan solo si [showsBulkDownloadButton].
-class BulkDownloadButton extends ConsumerWidget {
+///
+/// Mientras una petición está en vuelo el botón queda deshabilitado: un doble
+/// toque mandaba dos inicios (o dos cancelaciones, con la segunda en error).
+class BulkDownloadButton extends ConsumerStatefulWidget {
   const BulkDownloadButton({required this.list, super.key});
 
   final TrackList list;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BulkDownloadButton> createState() => _BulkDownloadButtonState();
+}
+
+class _BulkDownloadButtonState extends ConsumerState<BulkDownloadButton> {
+  bool _inFlight = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() => _inFlight = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _inFlight = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final TrackList list = widget.list;
     if (list.hasActiveBulk) {
       return HeroSquareButton(
         icon: Icons.close_rounded,
         tooltip: AppStrings.albumCancelDownload,
-        onPressed: () => cancelBulkDownload(ref, list),
+        onPressed: _inFlight
+            ? null
+            : () => _run(() => cancelBulkDownload(context, ref, list)),
       );
     }
-    final bool canStart = list.supportsBulkDownload && list.bulkSource != null;
     return HeroSquareButton(
       icon: Icons.download_rounded,
       tooltip: AppStrings.albumDownloadAll,
-      onPressed: canStart ? () => startBulkDownload(context, ref, list) : null,
-      disabledReason: canStart
+      onPressed: _inFlight
           ? null
-          : AppStrings.catalogDownloadAllDisabledHint,
+          : () => _run(() => startBulkDownload(context, ref, list)),
     );
   }
 }
@@ -75,8 +103,9 @@ class BulkDownloadButton extends ConsumerWidget {
 /// Un 409 al pedir (los números cambiaron, o se pidió sin vista previa) vuelve a
 /// enseñar el aviso con los números del 409.
 ///
-/// Devuelve `null` si no se pidió nada (sin fuente, aviso cancelado o contexto
-/// ya desmontado); si el `preview` falla, el fallo, tras su toast.
+/// Devuelve `null` si no se pidió nada (sin fuente, aviso cancelado, contexto
+/// ya desmontado o sesión cambiada mientras el servidor contestaba); si el
+/// `preview` falla, el fallo, tras su toast.
 Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
   BuildContext context,
   WidgetRef ref,
@@ -91,12 +120,23 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
   final BulkDownloadsRepository repository = ref.read(
     bulkDownloadsRepositoryProvider,
   );
+  final MeloraShell shell = ref.read(meloraShellProvider);
+  // La respuesta es del usuario que pulsó: si la sesión cambia mientras el
+  // servidor contesta, ni se avisa ni se adopta el lote (mismo patrón que
+  // `requestRealDownload`).
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  bool sessionChanged() =>
+      !context.mounted ||
+      ref.read(sessionControllerProvider).user?.id != requesterId;
   bool acknowledgeDeferral = false;
   if (source.kind == BulkSourceKind.externalAlbum) {
     final BulkDownloadsResult<BulkPreview> preview = await repository.preview(
       baseUrl: baseUrl,
       source: source,
     );
+    if (sessionChanged()) {
+      return null;
+    }
     switch (preview) {
       case BulkDownloadsFailure(:final code):
         toast.show(_failureMessage(code));
@@ -105,7 +145,13 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
         final int later = value.later ?? 0;
         if (!value.wouldJoin && later > 0) {
           if (!context.mounted ||
-              !await _confirmDeferral(context, value.fitsToday ?? 0, later)) {
+              !await _confirmDeferral(
+                context,
+                shell,
+                value.fitsToday ?? 0,
+                later,
+              ) ||
+              sessionChanged()) {
             return null;
           }
           acknowledgeDeferral = true;
@@ -117,13 +163,22 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
     source: source,
     acknowledgeDeferral: acknowledgeDeferral,
   );
+  if (sessionChanged()) {
+    return null;
+  }
   if (!acknowledgeDeferral &&
       result is BulkDownloadsFailure<StartBulkOutcome> &&
       result.code == BulkDownloadsErrorCode.deferralNotAcknowledged &&
       result.deferral != null) {
     final BulkDeferral deferral = result.deferral!;
     if (!context.mounted ||
-        !await _confirmDeferral(context, deferral.fitsToday, deferral.later)) {
+        !await _confirmDeferral(
+          context,
+          shell,
+          deferral.fitsToday,
+          deferral.later,
+        ) ||
+        sessionChanged()) {
       return null;
     }
     result = await repository.start(
@@ -131,6 +186,9 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
       source: source,
       acknowledgeDeferral: true,
     );
+    if (sessionChanged()) {
+      return null;
+    }
   }
   switch (result) {
     case BulkDownloadsSuccess(:final value):
@@ -154,6 +212,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
 /// móvil hoja inferior con "Cancel", en escritorio el modal, que trae el suyo.
 Future<bool> _confirmDeferral(
   BuildContext context,
+  MeloraShell shell,
   int fitsToday,
   int later,
 ) async {
@@ -166,7 +225,7 @@ Future<bool> _confirmDeferral(
       PrimaryButton(
         label: AppStrings.bulkDeferralConfirm,
         size: ButtonSize.medium,
-        shell: MeloraShell.mobile,
+        shell: shell,
         onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
       ),
     ],
@@ -174,8 +233,13 @@ Future<bool> _confirmDeferral(
   return confirmed ?? false;
 }
 
-/// Cancela el lote activo de [list] y refresca la lista.
-Future<void> cancelBulkDownload(WidgetRef ref, TrackList list) async {
+/// Cancela el lote activo de [list] y refresca la lista. Si la sesión cambia
+/// mientras el servidor contesta, no avisa ni adopta nada.
+Future<void> cancelBulkDownload(
+  BuildContext context,
+  WidgetRef ref,
+  TrackList list,
+) async {
   final ActiveBulk? active = list.activeBulk;
   final BulkSource? source = list.bulkSource;
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
@@ -183,9 +247,14 @@ Future<void> cancelBulkDownload(WidgetRef ref, TrackList list) async {
     return;
   }
   final ToastController toast = ref.read(toastControllerProvider.notifier);
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
   final BulkDownloadsResult<BulkSummary> result = await ref
       .read(bulkDownloadsRepositoryProvider)
       .cancel(baseUrl: baseUrl, bulkId: active.id);
+  if (!context.mounted ||
+      ref.read(sessionControllerProvider).user?.id != requesterId) {
+    return;
+  }
   switch (result) {
     case BulkDownloadsSuccess(:final value):
       toast.show(AppStrings.downloadCancelled);

@@ -3,6 +3,8 @@
 // elección con `resolution_id`, el vacío y la fila externa que solo tiene
 // `display_snapshot`.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,7 @@ import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
@@ -67,6 +70,12 @@ class _FakeDownloads
   final List<String> cancelled = <String>[];
   final List<Map<String, String>> retried = <Map<String, String>>[];
 
+  /// Si no es `null`, cancelar y reintentar esperan a que se complete.
+  Completer<void>? gate;
+
+  /// El servidor rechaza cancelar y reintentar.
+  bool failRequests = false;
+
   @override
   Future<DownloadListResult> listDownloadRows({
     required String baseUrl,
@@ -90,6 +99,10 @@ class _FakeDownloads
   }) async {
     expect(baseUrl, 'http://melora.test');
     cancelled.add(jobId);
+    await gate?.future;
+    if (failRequests) {
+      return const CancelDownloadFailure(DownloadsErrorCode.forbidden);
+    }
     return const CancelDownloadSuccess(
       CancelDownloadResponse(result: 'cancelled'),
     );
@@ -113,6 +126,10 @@ class _FakeDownloads
     expect(baseUrl, 'http://melora.test');
     expect(origin, explicitDownloadOrigin);
     retried.add(<String, String>{'track': trackId, 'variant': variantKey});
+    await gate?.future;
+    if (failRequests) {
+      return const RequestDownloadFailure(DownloadsErrorCode.forbidden);
+    }
     return const RequestDownloadSuccess(
       RequestDownloadResponse(result: DownloadResult.created),
     );
@@ -196,6 +213,7 @@ void main() {
             ManualPollScheduler().call,
           ),
           platformOverrideProvider.overrideWithValue(shell),
+          toastSchedulerProvider.overrideWithValue((_, _) {}),
         ],
         child: MaterialApp(
           theme: shell == MeloraShell.desktop
@@ -218,6 +236,118 @@ void main() {
     group('Downloads en ${shell.name}', () {
       // En escritorio las cifras de arriba repiten los contadores de grupo.
       final int statCopies = shell == MeloraShell.desktop ? 2 : 1;
+
+      String? toastMessage(WidgetTester tester) => ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      ).read(toastControllerProvider).message;
+
+      testWidgets('Try again que falla avisa, y mientras vuela no se manda '
+          'dos veces', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.failed,
+            jobId: 'f1',
+            trackId: 'tf',
+            variantKey: 'vf',
+            snapshot: _snap('Song F'),
+          ),
+        ];
+        downloads.failRequests = true;
+        downloads.gate = Completer<void>();
+        await pumpScreen(tester, shell);
+
+        await tester.tap(find.text(AppStrings.actionRetryDownload));
+        await tester.pump();
+        await tester.tap(
+          find.text(AppStrings.actionRetryDownload),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        downloads.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloads.retried, hasLength(1));
+        expect(toastMessage(tester), AppStrings.downloadRequestFailed);
+      });
+
+      testWidgets('Cancel que falla avisa, y mientras vuela no se manda dos '
+          'veces', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            percent: 40,
+            snapshot: _snap('Song D1'),
+          ),
+        ];
+        downloads.failRequests = true;
+        downloads.gate = Completer<void>();
+        await pumpScreen(tester, shell);
+
+        final Finder cancel = find.byTooltip(AppStrings.downloadsCancelRequest);
+        await tester.tap(cancel);
+        await tester.pump();
+        await tester.tap(cancel, warnIfMissed: false);
+        await tester.pump();
+        downloads.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloads.cancelled, <String>['d1']);
+        expect(toastMessage(tester), AppStrings.downloadRequestFailed);
+      });
+
+      testWidgets('needs_pick sin resolution_id no pinta la píldora Choose', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.needsPick,
+            trackId: 't9',
+            variantKey: 'v9',
+            snapshot: _snap('Song N'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Song N'), findsOneWidget);
+        expect(find.text(AppStrings.rowActionChoose), findsNothing);
+      });
+
+      testWidgets('doble toque en Choose abre una sola hoja', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.needsPick,
+            trackId: 't9',
+            variantKey: 'v9',
+            resolutionId: 'res-1',
+            snapshot: _snap('Song N'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        final Finder choose = find.text(AppStrings.rowActionChoose);
+        await tester.tap(choose);
+        await tester.tap(choose, warnIfMissed: false);
+        await tester.pumpAndSettle();
+
+        expect(matching.dossiersRead, <String>['res-1']);
+      });
+
+      testWidgets('una descarga sin percent no enseña «0%»', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            snapshot: _snap('Song D1'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Song D1'), findsOneWidget);
+        expect(find.text('0%'), findsNothing);
+      });
 
       testWidgets('muestra cada grupo con su contador', (tester) async {
         downloads.rows = <DownloadListRow>[

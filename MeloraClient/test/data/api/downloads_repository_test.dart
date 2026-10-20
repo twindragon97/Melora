@@ -483,7 +483,7 @@ void main() {
       expect(summary.matching, 1);
       expect(summary.needsPick, 4);
       expect(summary.failed, 5);
-      expect(summary.activeCount, 5);
+      expect(summary.activeCount, 6);
     });
 
     test('resumen: claves ausentes o negativas cuentan 0', () {

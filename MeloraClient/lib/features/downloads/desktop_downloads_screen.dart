@@ -280,12 +280,20 @@ class _DownloadRow extends ConsumerWidget {
         ? downloadRowFraction(row)
         : 0;
     final String subtitle = downloadRowSubtitle(row);
+    final bool isBusy = watchDownloadRowBusy(ref, row);
 
     final Widget? pill = switch (row.rowState) {
       DownloadRowState.failed when row.canRetry => _Pill(
         label: AppStrings.actionRetryDownload,
         color: AppColors.error.withValues(alpha: 0.9),
-        onTap: () => ref.read(serverDownloadsProvider.notifier).retry(row),
+        onTap: isBusy
+            ? null
+            : () => runDownloadRowAction(
+                context,
+                ref,
+                row,
+                (ServerDownloadsController c) => c.retry(row),
+              ),
       ),
       DownloadRowState.needsPick when row.resolutionId != null => _Pill(
         label: AppStrings.rowActionChoose,
@@ -402,9 +410,14 @@ class _DownloadRow extends ConsumerWidget {
                   Tooltip(
                     message: AppStrings.downloadsCancelRequest,
                     child: Hoverable(
-                      onTap: () => ref
-                          .read(serverDownloadsProvider.notifier)
-                          .cancel(row),
+                      onTap: isBusy
+                          ? null
+                          : () => runDownloadRowAction(
+                              context,
+                              ref,
+                              row,
+                              (ServerDownloadsController c) => c.cancel(row),
+                            ),
                       builder: (bool hovered) => Container(
                         width: 32,
                         height: 32,
@@ -439,25 +452,26 @@ class _DownloadRow extends ConsumerWidget {
     if (availability == Availability.downloading) {
       final double? percent = row.percent;
       return AppStrings.desktopDownloadRowMeta(
-        DownloadProgress(
-          percent: percent == null ? null : percent / 100,
-          downloadedBytes: row.bytesDone,
-          totalBytes: row.bytesTotal,
-          bytesPerSecond: row.speedBps,
-          etaSeconds: row.etaS,
-        ),
-      );
+            DownloadProgress(
+              percent: percent == null ? null : percent / 100,
+              downloadedBytes: row.bytesDone,
+              totalBytes: row.bytesTotal,
+              bytesPerSecond: row.speedBps,
+              etaSeconds: row.etaS,
+            ),
+          ) ??
+          AppStrings.availabilityLabel(availability, MeloraShell.desktop);
     }
     return AppStrings.availabilityLabel(availability, MeloraShell.desktop);
   }
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.color, required this.onTap});
+  const _Pill({required this.label, required this.color, this.onTap});
 
   final String label;
   final Color color;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

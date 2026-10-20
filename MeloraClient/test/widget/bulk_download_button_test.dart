@@ -5,6 +5,8 @@
 // prueba que acepte cualquier argumento no demostraría que el botón pide la
 // lista correcta.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +69,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   ActiveBulk? activeBulk;
   BulkDownloadsResult<StartBulkOutcome>? startOverride;
 
+  /// Si no es `null`, `start` y `cancel` esperan a que se complete.
+  Completer<void>? gate;
+
   @override
   Future<BulkDownloadsResult<StartBulkOutcome>> start({
     required String baseUrl,
@@ -74,6 +79,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     bool acknowledgeDeferral = false,
   }) async {
     started.add(source);
+    await gate?.future;
     final BulkDownloadsResult<StartBulkOutcome>? scripted = startOverride;
     if (scripted != null) {
       return scripted;
@@ -90,6 +96,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     required String bulkId,
   }) async {
     cancelled.add(bulkId);
+    await gate?.future;
     activeBulk = null;
     return BulkDownloadsSuccess<BulkSummary>(
       _summary(
@@ -134,9 +141,10 @@ BulkSummary _summary(
 );
 
 class _DetailPlaylists extends FakePlaylistsRepository {
-  _DetailPlaylists(this.bulk);
+  _DetailPlaylists(this.bulk, {required this.supportsBulk});
 
   final _FakeBulkRepository bulk;
+  final bool supportsBulk;
 
   @override
   Future<PlaylistsResult<PlaylistDetail>> get({
@@ -153,7 +161,7 @@ class _DetailPlaylists extends FakePlaylistsRepository {
         totalDurationMs: 180000,
         items: <PlaylistEntry>[buildPlaylistEntry('i1', 't1')],
         activeBulk: bulk.activeBulk,
-        supportsBulkDownload: true,
+        supportsBulkDownload: supportsBulk,
       ),
       revision: summary.revision,
     );
@@ -178,6 +186,7 @@ Future<_Harness> _pump(
   required _Kind kind,
   Set<Permission> permissions = const <Permission>{Permission.downloadsRequest},
   ActiveBulk? initialBulk,
+  bool supportsBulk = true,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.desktop
       ? const Size(1440, 4000)
@@ -203,7 +212,9 @@ Future<_Harness> _pump(
           FakePlaylistViewSortStore(),
         ),
         bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
-        playlistsRepositoryProvider.overrideWithValue(_DetailPlaylists(bulk)),
+        playlistsRepositoryProvider.overrideWithValue(
+          _DetailPlaylists(bulk, supportsBulk: supportsBulk),
+        ),
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(
             getAlbumHandler:
@@ -211,7 +222,7 @@ Future<_Harness> _pump(
                   return AlbumDetailSuccess(
                     buildAlbumDetailResponse(
                       id: albumId,
-                      supportsBulkDownload: true,
+                      supportsBulkDownload: supportsBulk,
                       activeBulk: bulk.activeBulk,
                     ),
                   );
@@ -259,6 +270,70 @@ void main() {
             ? BulkSourceKind.album
             : BulkSourceKind.playlist;
         final String expectedId = kind == _Kind.album ? 'album-A' : 'pl-1';
+
+        testWidgets('doble toque en Download all: una sola petición', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+          await tester.pump();
+          await tester.tap(
+            _button(shell, AppStrings.albumDownloadAll),
+            warnIfMissed: false,
+          );
+          await tester.pump();
+          harness.bulk.gate!.complete();
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          expect(harness.bulk.started, hasLength(1));
+          expect(harness.bulk.started.single.id, expectedId);
+          expect(harness.toast, AppStrings.downloadAllRequested);
+        });
+
+        testWidgets('doble toque en Cancel download: una sola cancelación', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+            initialBulk: const ActiveBulk(
+              id: 'bulk-9',
+              state: BulkState.inProgress,
+            ),
+          );
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumCancelDownload));
+          await tester.pump();
+          await tester.tap(
+            _button(shell, AppStrings.albumCancelDownload),
+            warnIfMissed: false,
+          );
+          await tester.pump();
+          harness.bulk.gate!.complete();
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+
+          expect(harness.bulk.cancelled, <String>['bulk-9']);
+          expect(harness.toast, AppStrings.downloadCancelled);
+        });
+
+        testWidgets('si el servidor no declara supports_bulk_download, no hay '
+            'botón (D-221)', (WidgetTester tester) async {
+          await _pump(tester, shell: shell, kind: kind, supportsBulk: false);
+
+          expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+        });
 
         testWidgets(
           'Download all pide la lista y pasa a Cancel download, que cancela '

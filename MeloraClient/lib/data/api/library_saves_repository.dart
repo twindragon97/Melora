@@ -12,7 +12,8 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
+import 'active_bulk.dart'
+    show ActiveBulk, activeBulkFromListBody, supportsBulkDownloadFromListBody;
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_responses.dart'
     show DownloadSummaryResponse, TrackListItemResponse;
@@ -192,6 +193,7 @@ class LibraryPage<T> {
     required this.items,
     required this.nextCursor,
     this.activeBulk,
+    this.supportsBulkDownload = false,
     this.downloadSummary,
   });
 
@@ -201,6 +203,7 @@ class LibraryPage<T> {
   /// entera, que el servidor repite en cada página. `null` en los demás
   /// listados o si el servidor no los emite.
   final ActiveBulk? activeBulk;
+  final bool supportsBulkDownload;
   final DownloadSummaryResponse? downloadSummary;
 
   /// `null` cuando no quedan más páginas.
@@ -659,6 +662,8 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
               ? rawCursor
               : null,
           activeBulk: readBulkFields ? activeBulkFromListBody(body) : null,
+          supportsBulkDownload:
+              readBulkFields && supportsBulkDownloadFromListBody(body),
           downloadSummary: readBulkFields
               ? DownloadSummaryResponse.tryParse(body['download_summary'])
               : null,

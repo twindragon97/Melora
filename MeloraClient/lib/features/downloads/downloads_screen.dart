@@ -230,6 +230,7 @@ class _DownloadRow extends ConsumerWidget {
     final Color stateColor = AppColors.colorForAvailability(availability);
     final String subtitle = downloadRowSubtitle(row);
     final bool isNeedsPick = row.rowState == DownloadRowState.needsPick;
+    final bool isBusy = watchDownloadRowBusy(ref, row);
 
     return Material(
       type: MaterialType.transparency,
@@ -315,25 +316,35 @@ class _DownloadRow extends ConsumerWidget {
                     '${row.percent!.round()}%',
                     style: AppTypography.rowTrailing,
                   ),
-                if (isNeedsPick)
+                if (isNeedsPick && row.resolutionId != null)
                   _RowPill(
                     label: AppStrings.rowActionChoose,
                     color: AppColors.violet,
-                    onTap: row.resolutionId == null
-                        ? null
-                        : () => openDownloadRowPick(context, ref, row),
+                    onTap: () => openDownloadRowPick(context, ref, row),
                   ),
                 if (row.canRetry)
                   _RowPill(
                     label: AppStrings.actionRetryDownload,
                     color: AppColors.error.withValues(alpha: 0.9),
-                    onTap: () =>
-                        ref.read(serverDownloadsProvider.notifier).retry(row),
+                    onTap: isBusy
+                        ? null
+                        : () => runDownloadRowAction(
+                            context,
+                            ref,
+                            row,
+                            (ServerDownloadsController c) => c.retry(row),
+                          ),
                   ),
                 if (row.canCancel)
                   IconButton(
-                    onPressed: () =>
-                        ref.read(serverDownloadsProvider.notifier).cancel(row),
+                    onPressed: isBusy
+                        ? null
+                        : () => runDownloadRowAction(
+                            context,
+                            ref,
+                            row,
+                            (ServerDownloadsController c) => c.cancel(row),
+                          ),
                     icon: const Icon(
                       Icons.close_rounded,
                       size: 18,

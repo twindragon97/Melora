@@ -269,7 +269,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       // Las filas del proveedor son `notAvailable`, así que el resumen de
       // siempre cuenta cuántas faltan en el servidor (M10 v2 A.4).
       summary: TrackListDownloadSummary.from(items),
-      supportsBulkDownload: true,
+      supportsBulkDownload: page.supportsBulkDownload,
       bulkSource: BulkSource(
         kind: BulkSourceKind.externalAlbum,
         id: header.browseId,

@@ -5,6 +5,8 @@
 // una prueba que acepte cualquier argumento no demostraría que el botón pide la
 // lista correcta.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,11 +17,13 @@ import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
+import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/library/liked_songs_view.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/state/external_album_bulk.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -29,13 +33,34 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_library_saves_repository.dart';
+import '../support/fake_liked_view_sort_store.dart';
 import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
 
 const String _browseId = 'MPREb_abc';
 
+final User _testUser = User(
+  id: 'u1',
+  username: 'u1',
+  displayName: 'U1',
+  email: 'u1@melora.test',
+  role: Role.listener,
+  permissions: const <Permission>{},
+  avatarArtworkId: null,
+  memberSince: DateTime.utc(2026, 1, 1),
+  trackCount: 0,
+);
+
 class _Session extends SessionController {
   _Session(this.permissions);
+
+  User? _user = _testUser;
+
+  /// Cambia de usuario (o cierra sesión con `null`) a mitad de una petición.
+  void changeUser(User? user) {
+    _user = user;
+    state = build();
+  }
 
   final Set<Permission> permissions;
 
@@ -52,6 +77,7 @@ class _Session extends SessionController {
       serverVersion: '1.4.0',
       serverFeatures: <String>[],
     ),
+    user: _user,
     permissions: permissions,
     rememberDevice: false,
     activeSessions: const <Session>[],
@@ -70,6 +96,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   final List<BulkSource> previewed = <BulkSource>[];
   final List<bool> acknowledgements = <bool>[];
 
+  /// Si no es `null`, `preview` y `start` esperan a que se complete.
+  Completer<void>? gate;
+
   /// Respuestas de `start` que se sirven antes de la normal, en orden.
   final List<BulkDownloadsResult<StartBulkOutcome>> startScript =
       <BulkDownloadsResult<StartBulkOutcome>>[];
@@ -84,6 +113,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     required BulkSource source,
     bool acknowledgeDeferral = false,
   }) async {
+    await gate?.future;
     started.add(source);
     acknowledgements.add(acknowledgeDeferral);
     if (startScript.isNotEmpty) {
@@ -133,6 +163,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     bool acknowledgeDeferral = false,
   }) async {
     previewed.add(source);
+    await gate?.future;
     return previewResult;
   }
 
@@ -201,7 +232,11 @@ Map<String, dynamic> _providerRow(
   'download_state': ?state,
 };
 
-ExternalAlbumPage _albumPage({ActiveBulk? activeBulk, String? stateOfNine}) =>
+ExternalAlbumPage _albumPage({
+  ActiveBulk? activeBulk,
+  String? stateOfNine,
+  bool supportsBulk = true,
+}) =>
     ExternalAlbumPage.fromJson(<String, dynamic>{
       'album': <String, dynamic>{
         'browse_id': _browseId,
@@ -214,6 +249,10 @@ ExternalAlbumPage _albumPage({ActiveBulk? activeBulk, String? stateOfNine}) =>
         _providerRow('vid-10bbbbb', 'Ten', null),
       ],
       'external': <String, dynamic>{'status': 'ok'},
+      'track_list': <String, dynamic>{
+        'kind': 'album',
+        'supports_bulk_download': supportsBulk,
+      },
       if (activeBulk != null)
         'active_bulk': <String, dynamic>{
           'id': activeBulk.id,
@@ -228,6 +267,7 @@ Future<_Harness> _pump(
   Set<Permission> permissions = const <Permission>{Permission.downloadsRequest},
   ActiveBulk? initialBulk,
   String? stateOfNine,
+  bool supportsBulk = true,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.desktop
       ? const Size(1440, 4000)
@@ -242,13 +282,19 @@ Future<_Harness> _pump(
         row: buildPlaylistEntry('i1', 't1').row,
       ),
     ],
-  )..likedActiveBulk = initialBulk;
+  )
+    ..likedActiveBulk = initialBulk
+    ..likedSupportsBulkDownload = supportsBulk;
   final _FakeBulkRepository bulk = _FakeBulkRepository(
     (ActiveBulk? bulk) => library.likedActiveBulk = bulk,
   );
   final FakeExternalPageRepository pages = FakeExternalPageRepository(
     albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      _albumPage(activeBulk: initialBulk, stateOfNine: stateOfNine),
+      _albumPage(
+        activeBulk: initialBulk,
+        stateOfNine: stateOfNine,
+        supportsBulk: supportsBulk,
+      ),
     ),
   );
   await tester.pumpWidget(
@@ -260,6 +306,7 @@ Future<_Harness> _pump(
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         albumPollSchedulerProvider.overrideWithValue(polls.call),
         librarySavesRepositoryProvider.overrideWithValue(library),
+        likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
         bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
         externalPageRepositoryProvider.overrideWithValue(pages),
       ],
@@ -318,6 +365,66 @@ void main() {
             ? BulkSourceKind.liked
             : BulkSourceKind.externalAlbum;
         final String expectedId = kind == _Kind.liked ? 'liked' : _browseId;
+
+        testWidgets('doble toque: una sola petición (y un solo preview)', (
+          WidgetTester tester,
+        ) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+          await tester.pump();
+          await tester.tap(
+            _button(shell, AppStrings.albumDownloadAll),
+            warnIfMissed: false,
+          );
+          await tester.pump();
+          harness.bulk.gate!.complete();
+          await _settle(tester);
+
+          expect(harness.bulk.started, hasLength(1));
+          expect(harness.bulk.started.single.id, expectedId);
+          expect(
+            harness.bulk.previewed.map((BulkSource s) => s.id),
+            kind == _Kind.externalAlbum ? <String>[_browseId] : isEmpty,
+          );
+          expect(harness.toast, AppStrings.downloadAllRequested);
+        });
+
+        testWidgets('si el servidor no declara supports_bulk_download, no hay '
+            'botón', (WidgetTester tester) async {
+          await _pump(tester, shell: shell, kind: kind, supportsBulk: false);
+
+          expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
+        });
+
+        testWidgets('cerrar sesión entre pedir y la respuesta: ni toast ni '
+            'lote adoptado', (WidgetTester tester) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: shell,
+            kind: kind,
+          );
+          harness.bulk.gate = Completer<void>();
+
+          await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+          await tester.pump();
+          (harness.container.read(sessionControllerProvider.notifier)
+                  as _Session)
+              .changeUser(null);
+          harness.bulk.gate!.complete();
+          await _settle(tester);
+
+          expect(harness.toast, isNull);
+          expect(
+            harness.container.read(externalAlbumBulkProvider(_browseId)),
+            isNull,
+          );
+        });
 
         testWidgets(
           'Download all pide la lista y pasa a Cancel download, que cancela '
