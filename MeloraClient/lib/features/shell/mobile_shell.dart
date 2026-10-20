@@ -21,11 +21,10 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/artwork.dart';
-import '../../domain/download.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/catalog_controller.dart';
-import '../../state/downloads_controller.dart';
+import '../../state/server_downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
 import '../../state/library_saves_controller.dart';
@@ -60,25 +59,9 @@ class MobileShell extends ConsumerWidget {
 
   static const int _downloadsTabIndex = 3;
 
-  /// Estados que cuentan como "descarga viva" para la insignia de Downloads:
-  /// lo que el usuario tiene pendiente de terminar.
-  static const Set<Availability> _activeAvailabilities = <Availability>{
-    Availability.downloading,
-    Availability.queued,
-    Availability.matching,
-  };
-
-  int _activeDownloadsCount(WidgetRef ref) {
-    final DownloadsState downloads = ref.watch(downloadsControllerProvider);
-    final CatalogState catalog = ref.watch(catalogControllerProvider);
-    return <String>{
-      for (final DownloadRequest request in downloads.requests)
-        if (_activeAvailabilities.contains(
-          catalog.globalAvailability[request.trackId],
-        ))
-          request.trackId,
-    }.length;
-  }
+  /// Insignia de Downloads: descargándose más en cola, del servidor.
+  int _activeDownloadsCount(WidgetRef ref) =>
+      ref.watch(serverDownloadsBadgeProvider);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

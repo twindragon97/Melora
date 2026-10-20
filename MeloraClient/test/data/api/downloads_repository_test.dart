@@ -442,5 +442,87 @@ void main() {
       );
       expect(request.method, 'GET');
     });
+    test('listDownloadRows pide view=rows; listDownloads no lo manda', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'items': <dynamic>[]});
+
+      await (built.repository as DownloadRowsRepository).listDownloadRows(
+        baseUrl: 'http://melora.test',
+      );
+      expect(
+        built.adapter.lastRequest!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads?view=rows',
+      );
+
+      await built.repository.listDownloads(baseUrl: 'http://melora.test');
+      expect(built.adapter.lastRequest!.uri.queryParameters, isEmpty);
+    });
+
+    test('listDownloadSummary pide view=summary y lee los contadores', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{
+            'downloading': 2,
+            'queued': 3,
+            'matching': 1,
+            'needs_pick': 4,
+            'failed': 5,
+          });
+
+      final DownloadSummaryResult result =
+          await (built.repository as DownloadRowsRepository)
+              .listDownloadSummary(baseUrl: 'http://melora.test');
+
+      expect(
+        built.adapter.lastRequest!.uri.toString(),
+        'http://melora.test/api/v1/me/downloads?view=summary',
+      );
+      final DownloadSummaryResponse summary =
+          (result as DownloadSummarySuccess).summary;
+      expect(summary.downloading, 2);
+      expect(summary.queued, 3);
+      expect(summary.matching, 1);
+      expect(summary.needsPick, 4);
+      expect(summary.failed, 5);
+      expect(summary.activeCount, 5);
+    });
+
+    test('resumen: claves ausentes o negativas cuentan 0', () {
+      final DownloadSummaryResponse summary = DownloadSummaryResponse.fromJson(
+        <String, dynamic>{'downloading': -1, 'queued': 'x'},
+      );
+      expect(summary.activeCount, 0);
+      expect(summary.failed, 0);
+    });
+
+    test('retryFailedDownload manda on_failed: retry y requestDownload no', () async {
+      final ({DownloadsRepository repository, _FixedAdapter adapter}) built =
+          _repoCapturing(200, <String, dynamic>{'result': 'created'});
+
+      await (built.repository as DownloadRetryRepository).retryFailedDownload(
+        baseUrl: 'http://melora.test',
+        trackId: 't1',
+        variantKey: 'v1',
+        origin: explicitDownloadOrigin,
+      );
+      expect(built.adapter.lastRequest!.data, <String, dynamic>{
+        'track_id': 't1',
+        'variant_key': 'v1',
+        'origin': explicitDownloadOrigin,
+        'on_failed': 'retry',
+      });
+
+      await built.repository.requestDownload(
+        baseUrl: 'http://melora.test',
+        trackId: 't1',
+        variantKey: 'v1',
+        origin: explicitDownloadOrigin,
+      );
+      expect(
+        (built.adapter.lastRequest!.data as Map<String, dynamic>).containsKey(
+          'on_failed',
+        ),
+        isFalse,
+      );
+    });
   });
 }

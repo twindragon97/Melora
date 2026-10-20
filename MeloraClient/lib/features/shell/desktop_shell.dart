@@ -38,10 +38,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
-import '../../domain/download.dart';
-import '../../domain/track.dart';
-import '../../state/catalog_controller.dart';
-import '../../state/downloads_controller.dart';
+import '../../state/server_downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
 import '../../state/search_query_controller.dart';
@@ -59,25 +56,14 @@ const double desktopTitleBarHeight = 58;
 /// la necesita para tipar `DesktopRightPanel.activeTab`.
 enum DesktopRightPanelTab { nowPlaying, queue }
 
-/// Descargas activas **del usuario**: las que ha pedido y siguen en curso.
+/// Descargas activas **del usuario** según el servidor (descargándose más en
+/// cola, spec §5). Escucharlo mantiene vivo el sondeo de `GET /me/downloads`.
 ///
 /// Compartida por la barra de título (`_DownloadsChip`) y el sidebar (la
 /// insignia de la entrada "Downloads"), así que vive aquí en vez de
 /// duplicarse en los dos ficheros.
-int activeDesktopDownloadsCount(WidgetRef ref) {
-  final DownloadsState downloads = ref.watch(downloadsControllerProvider);
-  final CatalogState catalog = ref.watch(catalogControllerProvider);
-  const Set<Availability> active = <Availability>{
-    Availability.downloading,
-    Availability.matching,
-    Availability.queued,
-  };
-  return <String>{
-    for (final DownloadRequest request in downloads.requests)
-      if (active.contains(catalog.globalAvailability[request.trackId]))
-        request.trackId,
-  }.length;
-}
+int activeDesktopDownloadsCount(WidgetRef ref) =>
+    ref.watch(serverDownloadsBadgeProvider);
 
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({required this.location, required this.child, super.key});

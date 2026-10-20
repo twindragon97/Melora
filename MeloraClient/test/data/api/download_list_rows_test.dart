@@ -1,0 +1,138 @@
+// Filas de `GET /me/downloads?view=rows` (M14 S8/S8b): ids anulables,
+// row_state y display_snapshot, sin romper `items` (la vista de M13).
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+
+Map<String, dynamic> _row(Map<String, dynamic> overrides) => <String, dynamic>{
+  'job_id': 'job-1',
+  'track_id': 't1',
+  'variant_key': 'v1',
+  'state': 'downloading',
+  'phase': null,
+  'bytes_done': 10,
+  'bytes_total': 100,
+  'percent': 10.0,
+  'speed_bps': null,
+  'eta_s': null,
+  'failure_reason': null,
+  'row_state': 'downloading',
+  'resolution_id': null,
+  'failure_class': null,
+  'external_video_id': null,
+  'display_snapshot': null,
+  ...overrides,
+};
+
+DownloadListResponse _parse(List<Map<String, dynamic>> rows) =>
+    DownloadListResponse.fromJson(<String, dynamic>{'items': rows});
+
+void main() {
+  test('fila completa: lee todos los campos', () {
+    final DownloadListRow row = _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{
+        'row_state': 'failed',
+        'failure_reason': 'boom',
+        'failure_class': 'permanent',
+        'display_snapshot': <String, dynamic>{
+          'title': 'Song',
+          'artists': <String>['A', 'B'],
+          'duration': 215000,
+          'thumbnail': null,
+        },
+      }),
+    ]).rows.single;
+
+    expect(row.jobId, 'job-1');
+    expect(row.trackId, 't1');
+    expect(row.variantKey, 'v1');
+    expect(row.rowState, DownloadRowState.failed);
+    expect(row.failureReason, 'boom');
+    expect(row.failureClass, 'permanent');
+    expect(row.percent, 10.0);
+    expect(row.displaySnapshot!.title, 'Song');
+    expect(row.displaySnapshot!.artists, <String>['A', 'B']);
+    expect(row.displaySnapshot!.durationMs, 215000);
+    expect(row.displaySnapshot!.thumbnail, isNull);
+  });
+
+  test('ids nulos: la fila se conserva en rows pero no entra en items', () {
+    final DownloadListResponse response = _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{
+        'job_id': null,
+        'track_id': null,
+        'variant_key': null,
+        'row_state': 'needs_pick',
+        'resolution_id': 'res-1',
+        'external_video_id': 'vid',
+      }),
+      _row(<String, dynamic>{}),
+    ]);
+
+    expect(response.rows, hasLength(2));
+    expect(response.items, hasLength(1));
+    expect(response.items.single.jobId, 'job-1');
+    final DownloadListRow noJob = response.rows.first;
+    expect(noJob.canCancel, isFalse);
+    expect(noJob.rowState, DownloadRowState.needsPick);
+    expect(noJob.resolutionId, 'res-1');
+    expect(noJob.externalVideoId, 'vid');
+    expect(response.rows.last.canCancel, isTrue);
+  });
+
+  test('row_state ausente o desconocido es queued', () {
+    final DownloadListResponse response = _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{'row_state': 'something_new'}),
+      _row(<String, dynamic>{'row_state': null}),
+    ]);
+    expect(
+      response.rows.map((DownloadListRow r) => r.rowState),
+      everyElement(DownloadRowState.queued),
+    );
+  });
+
+  test(
+    'display_snapshot que no es objeto es null; artists raros se filtran',
+    () {
+      final DownloadListResponse response = _parse(<Map<String, dynamic>>[
+        _row(<String, dynamic>{'display_snapshot': 'x'}),
+        _row(<String, dynamic>{
+          'display_snapshot': <String, dynamic>{
+            'title': 'T',
+            'artists': <Object?>['A', 3, null],
+          },
+        }),
+      ]);
+      expect(response.rows.first.displaySnapshot, isNull);
+      expect(response.rows.last.displaySnapshot!.artists, <String>['A']);
+      expect(response.rows.last.displaySnapshot!.durationMs, isNull);
+    },
+  );
+
+  test('canRetry exige fallida con pista y variante', () {
+    DownloadListRow parse(Map<String, dynamic> o) =>
+        _parse(<Map<String, dynamic>>[_row(o)]).rows.single;
+    expect(parse(<String, dynamic>{'row_state': 'failed'}).canRetry, isTrue);
+    expect(parse(<String, dynamic>{}).canRetry, isFalse);
+    expect(
+      parse(<String, dynamic>{
+        'row_state': 'failed',
+        'variant_key': null,
+      }).canRetry,
+      isFalse,
+    );
+  });
+
+  test('items que no es lista o elemento no objeto: FormatException', () {
+    expect(
+      () => DownloadListResponse.fromJson(<String, dynamic>{'items': 3}),
+      throwsFormatException,
+    );
+    expect(
+      () => DownloadListResponse.fromJson(<String, dynamic>{
+        'items': <Object?>[1],
+      }),
+      throwsFormatException,
+    );
+  });
+}

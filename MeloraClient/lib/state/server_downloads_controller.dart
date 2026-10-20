@@ -1,0 +1,401 @@
+/// Descargas reales del usuario (M14 C2): lo que dice `GET /me/downloads`,
+/// sondeado mientras alguien lo está mirando.
+///
+/// Sustituye a la simulación de `downloads_controller.dart`, que C3 retira
+/// cuando las pantallas pasen a este controlador. No hay catálogo simulado.
+///
+/// **Dos sondeos, dos pesos.** Una lista de 10k filas no viaja en cada pulso:
+/// - [serverDownloadsSummaryProvider] pide `?view=summary` (cinco contadores)
+///   y es lo único que escuchan las insignias de los dos shells
+///   ([serverDownloadsBadgeProvider]).
+/// - [serverDownloadsProvider] pide `?view=rows` y solo lo escucha la pantalla
+///   de Descargas.
+///
+/// **Visibilidad.** Ambos providers son `autoDispose`: mientras un widget los
+/// escucha existen y sondean; cuando el último deja de escuchar, Riverpod los
+/// desecha y el sondeo muere con ellos. Es lo más simple que sirve a los dos
+/// shells: no hay contador de referencias ni un provider `visible` que alguien
+/// deba acordarse de bajar. Salir de la pantalla de Descargas suelta las filas
+/// y deja solo el resumen de la insignia.
+///
+/// **Ciclo de vida.** Se pausa según `shouldPausePolling` (escritorio solo
+/// con la ventana oculta; móvil con cualquier estado distinto de `resumed`) y
+/// al reanudar se pide en el acto.
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../app/layout_resolver.dart';
+import '../data/api/downloads_repository.dart';
+import '../data/api/downloads_responses.dart';
+import 'polling_lifecycle.dart';
+import 'server_catalog_controller.dart'
+    show
+        AlbumPollScheduler,
+        kAlbumPollInterval,
+        kAlbumPollMaxBackoff,
+        kAlbumPollRampUp,
+        realAlbumPollScheduler;
+import 'session_controller.dart';
+
+/// Intervalo con descargas vivas: el segundo escalón de la rampa del álbum
+/// (4 s), ya calibrado contra descargas reales.
+final Duration kDownloadsActivePollInterval = kAlbumPollRampUp[1];
+
+/// Intervalo sin nada en curso: el régimen de las demás listas.
+const Duration kDownloadsIdlePollInterval = kAlbumPollInterval;
+
+final Provider<AlbumPollScheduler> serverDownloadsPollSchedulerProvider =
+    Provider<AlbumPollScheduler>((Ref ref) => realAlbumPollScheduler);
+
+class ServerDownloadsState {
+  const ServerDownloadsState({
+    this.rows = const <DownloadListRow>[],
+    this.isLoaded = false,
+    this.hasError = false,
+  });
+
+  final List<DownloadListRow> rows;
+
+  /// Ya llegó al menos una lista de este usuario.
+  final bool isLoaded;
+
+  /// La última lectura falló; [rows] conserva la última lista buena.
+  final bool hasError;
+
+  List<DownloadListRow> rowsIn(DownloadRowState rowState) => <DownloadListRow>[
+    for (final DownloadListRow row in rows)
+      if (row.rowState == rowState) row,
+  ];
+
+  List<DownloadListRow> get matching => rowsIn(DownloadRowState.matching);
+  List<DownloadListRow> get queued => rowsIn(DownloadRowState.queued);
+  List<DownloadListRow> get downloading => rowsIn(DownloadRowState.downloading);
+  List<DownloadListRow> get needsPick => rowsIn(DownloadRowState.needsPick);
+  List<DownloadListRow> get failed => rowsIn(DownloadRowState.failed);
+
+  bool get hasLiveRows =>
+      downloading.isNotEmpty || queued.isNotEmpty || matching.isNotEmpty;
+
+  ServerDownloadsState copyWith({
+    List<DownloadListRow>? rows,
+    bool? isLoaded,
+    bool? hasError,
+  }) => ServerDownloadsState(
+    rows: rows ?? this.rows,
+    isLoaded: isLoaded ?? this.isLoaded,
+    hasError: hasError ?? this.hasError,
+  );
+}
+
+class ServerDownloadsSummaryState {
+  const ServerDownloadsSummaryState({
+    this.summary = const DownloadSummaryResponse(),
+    this.isLoaded = false,
+    this.hasError = false,
+  });
+
+  final DownloadSummaryResponse summary;
+  final bool isLoaded;
+  final bool hasError;
+
+  /// La cifra de la insignia (spec §5): descargándose más en cola.
+  int get activeCount => summary.activeCount;
+
+  bool get hasLiveRows => activeCount > 0 || summary.matching > 0;
+}
+
+class _LifecycleObserver with WidgetsBindingObserver {
+  _LifecycleObserver(this._onChange);
+
+  final void Function(AppLifecycleState state) _onChange;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _onChange(state);
+}
+
+/// El sondeo común: sesión, generación, pausa por ciclo de vida, backoff.
+/// Cada subclase dice qué pide y cómo lo guarda.
+abstract class _PollingController<S> extends Notifier<S> {
+  /// Sube al invalidarse (cierre de sesión, cambio de usuario). Riverpod
+  /// reutiliza este mismo objeto: una petición que vuela de la sesión anterior
+  /// comprueba esta cuenta antes de escribir.
+  int _generation = 0;
+
+  /// Identifica el sondeo programado vigente. Reanudar lo invalida para que un
+  /// temporizador viejo no abra una segunda cadena de sondeos.
+  int _pollToken = 0;
+
+  bool _isPaused = false;
+  bool _isReading = false;
+  int _consecutiveErrors = 0;
+  _LifecycleObserver? _observer;
+
+  S get initialState;
+
+  /// Pide una vez. Devuelve el estado nuevo si llegó, o `null` si falló.
+  Future<S?> fetch(String baseUrl);
+
+  S withError(S current);
+
+  bool get hasLiveRows;
+
+  @override
+  S build() {
+    // Al principio: lo que se registre después de un `await` o de un `return`
+    // temprano no se desharía.
+    ref.onDispose(() {
+      _generation++;
+      _pollToken++;
+      _isPaused = false;
+      _isReading = false;
+      _consecutiveErrors = 0;
+      final _LifecycleObserver? observer = _observer;
+      if (observer != null) {
+        WidgetsBinding.instance.removeObserver(observer);
+        _observer = null;
+      }
+    });
+
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
+    );
+    if (userId == null) {
+      return initialState;
+    }
+
+    final _LifecycleObserver observer = _LifecycleObserver(onLifecycleChanged);
+    _observer = observer;
+    WidgetsBinding.instance.addObserver(observer);
+    _isPaused = shouldPausePolling(
+      WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
+      ref.read(meloraShellProvider),
+    );
+    final int generation = _generation;
+    if (!_isPaused) {
+      // No se escribe `state` durante `build`.
+      scheduleMicrotask(() => _poll(generation));
+    }
+    return initialState;
+  }
+
+  /// Público para las pruebas; en producción lo llama el observador.
+  void onLifecycleChanged(AppLifecycleState lifecycle) {
+    applyPollingLifecycle(
+      lifecycle,
+      ref.read(meloraShellProvider),
+      pause: () {
+        _isPaused = true;
+        _pollToken++;
+      },
+      resume: () {
+        if (!_isPaused) {
+          return;
+        }
+        _isPaused = false;
+        _pollToken++;
+        unawaited(_poll(_generation));
+      },
+    );
+  }
+
+  /// Vuelve a pedir ahora, p. ej. tras una acción propia. Descarta una
+  /// lectura en vuelo y el temporizador pendiente.
+  Future<void> refresh() {
+    _pollToken++;
+    _isReading = false;
+    return _poll(_generation);
+  }
+
+  Future<void> _poll(int generation) async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (generation != _generation ||
+        _isPaused ||
+        _isReading ||
+        baseUrl == null) {
+      return;
+    }
+    _isReading = true;
+    final S? next = await fetch(baseUrl);
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    _isReading = false;
+    if (next == null) {
+      _consecutiveErrors++;
+      state = withError(state);
+    } else {
+      _consecutiveErrors = 0;
+      state = next;
+    }
+    _scheduleNext(generation);
+  }
+
+  Duration get _nextDelay {
+    if (_consecutiveErrors > 0) {
+      final int factor = 1 << math.min(_consecutiveErrors, 4);
+      final Duration backoff = kDownloadsIdlePollInterval * factor;
+      return backoff > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : backoff;
+    }
+    return hasLiveRows
+        ? kDownloadsActivePollInterval
+        : kDownloadsIdlePollInterval;
+  }
+
+  void _scheduleNext(int generation) {
+    if (_isPaused) {
+      return;
+    }
+    final int token = ++_pollToken;
+    ref.read(serverDownloadsPollSchedulerProvider)(_nextDelay, () {
+      if (token == _pollToken && ref.mounted) {
+        unawaited(_poll(generation));
+      }
+    });
+  }
+}
+
+/// Solo contadores: lo que sondean las insignias.
+class ServerDownloadsSummaryController
+    extends _PollingController<ServerDownloadsSummaryState> {
+  @override
+  ServerDownloadsSummaryState get initialState =>
+      const ServerDownloadsSummaryState();
+
+  @override
+  bool get hasLiveRows => state.hasLiveRows;
+
+  @override
+  ServerDownloadsSummaryState withError(ServerDownloadsSummaryState current) =>
+      ServerDownloadsSummaryState(
+        summary: current.summary,
+        isLoaded: current.isLoaded,
+        hasError: true,
+      );
+
+  @override
+  Future<ServerDownloadsSummaryState?> fetch(String baseUrl) async {
+    final DownloadSummaryResult result = await ref
+        .read(downloadRowsRepositoryProvider)
+        .listDownloadSummary(baseUrl: baseUrl);
+    return switch (result) {
+      DownloadSummarySuccess(:final summary) => ServerDownloadsSummaryState(
+        summary: summary,
+        isLoaded: true,
+      ),
+      DownloadSummaryFailure() => null,
+    };
+  }
+}
+
+/// La lista completa: solo mientras la pantalla de Descargas está a la vista.
+class ServerDownloadsController
+    extends _PollingController<ServerDownloadsState> {
+  @override
+  ServerDownloadsState get initialState => const ServerDownloadsState();
+
+  @override
+  bool get hasLiveRows => state.hasLiveRows;
+
+  @override
+  ServerDownloadsState withError(ServerDownloadsState current) =>
+      current.copyWith(hasError: true);
+
+  @override
+  Future<ServerDownloadsState?> fetch(String baseUrl) async {
+    final DownloadListResult result = await ref
+        .read(downloadRowsRepositoryProvider)
+        .listDownloadRows(baseUrl: baseUrl);
+    return switch (result) {
+      DownloadListSuccess(:final response) => ServerDownloadsState(
+        rows: response.rows,
+        isLoaded: true,
+      ),
+      DownloadListFailure() => null,
+    };
+  }
+
+  /// Cancela una fila con job. Una fila sin job (lote o externa) no se cancela
+  /// desde aquí (spec §19.1): no sale ninguna petición y devuelve `false`.
+  Future<bool> cancel(DownloadListRow row) async {
+    final String? jobId = row.jobId;
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (jobId == null || baseUrl == null) {
+      return false;
+    }
+    final int generation = _generation;
+    final CancelDownloadResult result = await ref
+        .read(downloadsRepositoryProvider)
+        .cancelDownload(baseUrl: baseUrl, jobId: jobId);
+    if (!ref.mounted || generation != _generation) {
+      return false;
+    }
+    final bool succeeded = result is CancelDownloadSuccess;
+    if (succeeded) {
+      await refresh();
+    }
+    return succeeded;
+  }
+
+  /// "Try again" sobre una fila fallida: `POST /me/downloads` con
+  /// `on_failed: retry`. Una fila sin pista o variante no se puede reintentar.
+  Future<bool> retry(DownloadListRow row) async {
+    final String? trackId = row.trackId;
+    final String? variantKey = row.variantKey;
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (!row.canRetry ||
+        trackId == null ||
+        variantKey == null ||
+        baseUrl == null) {
+      return false;
+    }
+    final int generation = _generation;
+    final RequestDownloadResult result = await ref
+        .read(downloadRetryRepositoryProvider)
+        .retryFailedDownload(
+          baseUrl: baseUrl,
+          trackId: trackId,
+          variantKey: variantKey,
+          origin: explicitDownloadOrigin,
+        );
+    if (!ref.mounted || generation != _generation) {
+      return false;
+    }
+    final bool succeeded = result is RequestDownloadSuccess;
+    if (succeeded) {
+      await refresh();
+    }
+    return succeeded;
+  }
+}
+
+final NotifierProvider<ServerDownloadsController, ServerDownloadsState>
+serverDownloadsProvider =
+    NotifierProvider.autoDispose<
+      ServerDownloadsController,
+      ServerDownloadsState
+    >(ServerDownloadsController.new);
+
+final NotifierProvider<
+  ServerDownloadsSummaryController,
+  ServerDownloadsSummaryState
+>
+serverDownloadsSummaryProvider =
+    NotifierProvider.autoDispose<
+      ServerDownloadsSummaryController,
+      ServerDownloadsSummaryState
+    >(ServerDownloadsSummaryController.new);
+
+/// Insignia de Descargas de los dos shells: descargándose más en cola, del
+/// resumen del servidor. Escucharla mantiene vivo solo el sondeo del resumen.
+final Provider<int> serverDownloadsBadgeProvider = Provider.autoDispose<int>(
+  (Ref ref) => ref.watch(
+    serverDownloadsSummaryProvider.select(
+      (ServerDownloadsSummaryState s) => s.activeCount,
+    ),
+  ),
+);

@@ -32,6 +32,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
 import 'downloads_controller.dart';
+import 'server_downloads_controller.dart';
 import 'external_download_controller.dart';
 import 'followed_artists_controller.dart';
 import 'followed_artists_view.dart';
@@ -774,6 +775,8 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(savedAlbumsViewProvider)
       ..invalidate(followedArtistsViewProvider)
       ..invalidate(downloadsControllerProvider)
+      ..invalidate(serverDownloadsProvider)
+      ..invalidate(serverDownloadsSummaryProvider)
       ..invalidate(playbackControllerProvider)
       ..invalidate(queueControllerProvider)
       ..invalidate(lastFmControllerProvider)

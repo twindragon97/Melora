@@ -15,6 +15,7 @@ import 'package:melora_client/app/routing/desktop_router.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -56,6 +57,7 @@ void main() {
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+        serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),

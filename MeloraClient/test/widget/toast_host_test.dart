@@ -24,6 +24,9 @@ import 'package:melora_client/data/api/recently_played_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/features/playlists/playlist_editor_screen.dart';
+import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -82,6 +85,8 @@ Future<(ProviderContainer, GoRouter)> _pumpApp(
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
+      downloadRowsRepositoryProvider.overrideWithValue(_NoRows()),
       importSchedulerProvider.overrideWithValue((_, _) {}),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
@@ -215,4 +220,19 @@ void main() {
       expect(find.text(_message), findsOneWidget);
     });
   });
+}
+
+/// El shell escucha la insignia de Descargas, que lee `view=summary`: sin esto la
+/// prueba abriría una petición real y dejaría un temporizador de Dio vivo.
+class _NoRows implements DownloadRowsRepository {
+  @override
+  Future<DownloadSummaryResult> listDownloadSummary({
+    required String baseUrl,
+  }) async => const DownloadSummarySuccess(DownloadSummaryResponse());
+
+  @override
+  Future<DownloadListResult> listDownloadRows({required String baseUrl}) async =>
+      const DownloadListSuccess(
+        DownloadListResponse(items: <DownloadInfoResponse>[]),
+      );
 }

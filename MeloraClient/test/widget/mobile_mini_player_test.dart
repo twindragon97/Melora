@@ -22,6 +22,7 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/downloads_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -74,6 +75,7 @@ Future<ProviderContainer> _signedIn() async {
         FakeLibrarySavesRepository(),
       ),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
       ),

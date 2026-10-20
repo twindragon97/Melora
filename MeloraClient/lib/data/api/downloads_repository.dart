@@ -122,10 +122,84 @@ abstract class DownloadsRepository {
   Future<DownloadListResult> listDownloads({required String baseUrl});
 }
 
-class DioDownloadsRepository implements DownloadsRepository {
+/// El "Try again" explícito sobre una descarga propia fallida: el mismo
+/// `POST /me/downloads` con `on_failed: retry`. Interfaz aparte de
+/// [DownloadsRepository] para no obligar a cada doble de prueba de ese
+/// contrato a conocer una política que solo usa la pantalla de Descargas.
+abstract class DownloadRetryRepository {
+  Future<RequestDownloadResult> retryFailedDownload({
+    required String baseUrl,
+    required String trackId,
+    required String variantKey,
+    required String origin,
+  });
+}
+
+/// `GET /me/downloads?view=rows`: el conjunto completo de M14 (lotes, picks,
+/// fallos, filas externas, ids anulables). La vista por defecto de
+/// [DownloadsRepository.listDownloads] sigue siendo solo jobs vivos, que es lo
+/// que entienden los clientes ya instalados.
+abstract class DownloadRowsRepository {
+  Future<DownloadListResult> listDownloadRows({required String baseUrl});
+
+  /// `GET /me/downloads?view=summary`: solo los contadores, para las
+  /// insignias. Una lista de 10k filas no debe viajar en cada sondeo.
+  Future<DownloadSummaryResult> listDownloadSummary({required String baseUrl});
+}
+
+sealed class DownloadSummaryResult {
+  const DownloadSummaryResult();
+}
+
+class DownloadSummarySuccess extends DownloadSummaryResult {
+  const DownloadSummarySuccess(this.summary);
+
+  final DownloadSummaryResponse summary;
+}
+
+class DownloadSummaryFailure extends DownloadSummaryResult {
+  const DownloadSummaryFailure(this.code);
+
+  final DownloadsErrorCode code;
+}
+
+/// Valores de `view` de `GET /me/downloads`.
+const String downloadRowsView = 'rows';
+const String downloadSummaryView = 'summary';
+
+class DioDownloadsRepository
+    implements
+        DownloadsRepository,
+        DownloadRetryRepository,
+        DownloadRowsRepository {
   const DioDownloadsRepository(this._dio);
 
   final Dio _dio;
+
+  @override
+  Future<DownloadListResult> listDownloadRows({required String baseUrl}) =>
+      _getList(baseUrl, <String, dynamic>{'view': downloadRowsView});
+
+  @override
+  Future<DownloadSummaryResult> listDownloadSummary({
+    required String baseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/me/downloads',
+        queryParameters: <String, dynamic>{'view': downloadSummaryView},
+      );
+      final Map<String, dynamic>? body = _asJsonMap(response.data);
+      if (body == null) {
+        return const DownloadSummaryFailure(DownloadsErrorCode.invalidResponse);
+      }
+      return DownloadSummarySuccess(DownloadSummaryResponse.fromJson(body));
+    } on DioException catch (exception) {
+      return DownloadSummaryFailure(_translate(exception));
+    } catch (_) {
+      return const DownloadSummaryFailure(DownloadsErrorCode.invalidResponse);
+    }
+  }
 
   @override
   Future<RequestDownloadResult> requestDownload({
@@ -133,6 +207,33 @@ class DioDownloadsRepository implements DownloadsRepository {
     required String trackId,
     required String variantKey,
     required String origin,
+  }) => _postRequest(
+    baseUrl: baseUrl,
+    trackId: trackId,
+    variantKey: variantKey,
+    origin: origin,
+  );
+
+  @override
+  Future<RequestDownloadResult> retryFailedDownload({
+    required String baseUrl,
+    required String trackId,
+    required String variantKey,
+    required String origin,
+  }) => _postRequest(
+    baseUrl: baseUrl,
+    trackId: trackId,
+    variantKey: variantKey,
+    origin: origin,
+    onFailed: 'retry',
+  );
+
+  Future<RequestDownloadResult> _postRequest({
+    required String baseUrl,
+    required String trackId,
+    required String variantKey,
+    required String origin,
+    String? onFailed,
   }) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
@@ -141,6 +242,7 @@ class DioDownloadsRepository implements DownloadsRepository {
           'track_id': trackId,
           'variant_key': variantKey,
           'origin': origin,
+          'on_failed': ?onFailed,
         },
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
@@ -177,10 +279,17 @@ class DioDownloadsRepository implements DownloadsRepository {
   }
 
   @override
-  Future<DownloadListResult> listDownloads({required String baseUrl}) async {
+  Future<DownloadListResult> listDownloads({required String baseUrl}) =>
+      _getList(baseUrl, null);
+
+  Future<DownloadListResult> _getList(
+    String baseUrl,
+    Map<String, dynamic>? query,
+  ) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '${_trim(baseUrl)}/api/v1/me/downloads',
+        queryParameters: query,
       );
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
@@ -229,6 +338,16 @@ String _trim(String baseUrl) =>
 
 Map<String, dynamic>? _asJsonMap(Object? data) =>
     data is Map<String, dynamic> ? data : null;
+
+final Provider<DownloadRowsRepository> downloadRowsRepositoryProvider =
+    Provider<DownloadRowsRepository>((Ref ref) {
+      return DioDownloadsRepository(ref.watch(sessionDioProvider));
+    });
+
+final Provider<DownloadRetryRepository> downloadRetryRepositoryProvider =
+    Provider<DownloadRetryRepository>((Ref ref) {
+      return DioDownloadsRepository(ref.watch(sessionDioProvider));
+    });
 
 final Provider<DownloadsRepository> downloadsRepositoryProvider =
     Provider<DownloadsRepository>((Ref ref) {

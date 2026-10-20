@@ -202,29 +202,224 @@ class CancelDownloadResponse {
 /// Cuerpo `200` de `GET /me/downloads`: solo las solicitudes del usuario que
 /// pregunta.
 class DownloadListResponse {
-  const DownloadListResponse({required this.items});
+  const DownloadListResponse({
+    required this.items,
+    this.rows = const <DownloadListRow>[],
+  });
 
   factory DownloadListResponse.fromJson(Map<String, dynamic> json) {
     final Object? rawItems = json['items'];
     if (rawItems is! List) {
       throw const FormatException('DownloadListResponse: falta items');
     }
+    final List<DownloadListRow> rows = rawItems
+        .map(
+          (Object? item) => DownloadListRow.fromJson(
+            item is Map<String, dynamic>
+                ? item
+                : throw const FormatException(
+                    'DownloadListResponse.items[]: elemento que no es un objeto',
+                  ),
+          ),
+        )
+        .toList(growable: false);
     return DownloadListResponse(
-      items: rawItems
-          .map(
-            (Object? item) => DownloadInfoResponse.fromJson(
-              item is Map<String, dynamic>
-                  ? item
-                  : throw const FormatException(
-                      'DownloadListResponse.items[]: elemento que no es un objeto',
-                    ),
-            ),
-          )
-          .toList(growable: false),
+      items: <DownloadInfoResponse>[
+        for (final DownloadListRow row in rows)
+          if (row.asJobInfo() case final DownloadInfoResponse info) info,
+      ],
+      rows: rows,
     );
   }
 
+  /// Solo las filas con job y pista (las que ya conocía M13): una fila de lote
+  /// sin job o externa no cabe en [DownloadInfoResponse] y no se descarta,
+  /// vive en [rows].
   final List<DownloadInfoResponse> items;
+
+  /// Todas las filas del servidor, con ids anulables (M14 S8).
+  final List<DownloadListRow> rows;
+}
+
+/// Cuerpo de `GET /me/downloads?view=summary`: contadores tras deduplicar,
+/// con las mismas reglas que `view=rows`. Una clave ausente cuenta 0.
+class DownloadSummaryResponse {
+  const DownloadSummaryResponse({
+    this.downloading = 0,
+    this.queued = 0,
+    this.matching = 0,
+    this.needsPick = 0,
+    this.failed = 0,
+  });
+
+  factory DownloadSummaryResponse.fromJson(Map<String, dynamic> json) {
+    int count(String key) {
+      final int? value = _optionalInt(json[key]);
+      return value == null || value < 0 ? 0 : value;
+    }
+
+    return DownloadSummaryResponse(
+      downloading: count('downloading'),
+      queued: count('queued'),
+      matching: count('matching'),
+      needsPick: count('needs_pick'),
+      failed: count('failed'),
+    );
+  }
+
+  final int downloading;
+  final int queued;
+  final int matching;
+  final int needsPick;
+  final int failed;
+
+  /// La cifra de la insignia (spec §5).
+  int get activeCount => downloading + queued;
+}
+
+/// `row_state` de una fila de `GET /me/downloads` (M14 S8). Un valor ausente
+/// o desconocido es [queued]: la lectura que no promete nada que el servidor
+/// no haya dicho y que sigue contando como pendiente.
+enum DownloadRowState {
+  matching,
+  queued,
+  downloading,
+  needsPick,
+  failed;
+
+  static DownloadRowState fromWire(Object? value) => switch (value) {
+    'matching' => DownloadRowState.matching,
+    'downloading' => DownloadRowState.downloading,
+    'needs_pick' => DownloadRowState.needsPick,
+    'failed' => DownloadRowState.failed,
+    _ => DownloadRowState.queued,
+  };
+}
+
+/// Lo que el servidor sabe de una fila sin pista de catálogo (`display_snapshot`).
+class DownloadDisplaySnapshot {
+  const DownloadDisplaySnapshot({
+    required this.title,
+    required this.artists,
+    required this.durationMs,
+    required this.thumbnail,
+  });
+
+  /// `null` si no es un objeto; los campos sueltos que falten se toleran.
+  static DownloadDisplaySnapshot? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? artists = raw['artists'];
+    return DownloadDisplaySnapshot(
+      title: raw['title'] is String ? raw['title'] as String : '',
+      artists: artists is List
+          ? <String>[
+              for (final Object? name in artists)
+                if (name is String) name,
+            ]
+          : const <String>[],
+      durationMs: _optionalInt(raw['duration']),
+      thumbnail: raw['thumbnail'] is String ? raw['thumbnail'] as String : null,
+    );
+  }
+
+  final String title;
+  final List<String> artists;
+  final int? durationMs;
+  final String? thumbnail;
+}
+
+/// Una fila de `GET /me/downloads` tal como la manda el servidor tras S8/S8b.
+/// `jobId`, `trackId` y `variantKey` son nulos en filas de lote sin job y en
+/// filas externas; no hay clave `track`.
+class DownloadListRow {
+  const DownloadListRow({
+    required this.jobId,
+    required this.trackId,
+    required this.variantKey,
+    required this.state,
+    required this.rowState,
+    required this.phase,
+    required this.bytesDone,
+    required this.bytesTotal,
+    required this.percent,
+    required this.speedBps,
+    required this.etaS,
+    required this.failureReason,
+    required this.failureClass,
+    required this.resolutionId,
+    required this.externalVideoId,
+    required this.displaySnapshot,
+  });
+
+  factory DownloadListRow.fromJson(Map<String, dynamic> json) {
+    return DownloadListRow(
+      jobId: _optionalString(json['job_id']),
+      trackId: _optionalString(json['track_id']),
+      variantKey: _optionalString(json['variant_key']),
+      state: _optionalString(json['state']) ?? '',
+      rowState: DownloadRowState.fromWire(json['row_state']),
+      phase: _optionalString(json['phase']),
+      bytesDone: _optionalInt(json['bytes_done']),
+      bytesTotal: _optionalInt(json['bytes_total']),
+      percent: _optionalDouble(json['percent']),
+      speedBps: _optionalDouble(json['speed_bps']),
+      etaS: _optionalInt(json['eta_s']),
+      failureReason: _optionalString(json['failure_reason']),
+      failureClass: _optionalString(json['failure_class']),
+      resolutionId: _optionalString(json['resolution_id']),
+      externalVideoId: _optionalString(json['external_video_id']),
+      displaySnapshot: DownloadDisplaySnapshot.tryParse(
+        json['display_snapshot'],
+      ),
+    );
+  }
+
+  final String? jobId;
+  final String? trackId;
+  final String? variantKey;
+  final String state;
+  final DownloadRowState rowState;
+  final String? phase;
+  final int? bytesDone;
+  final int? bytesTotal;
+  final double? percent;
+  final double? speedBps;
+  final int? etaS;
+  final String? failureReason;
+  final String? failureClass;
+  final String? resolutionId;
+  final String? externalVideoId;
+  final DownloadDisplaySnapshot? displaySnapshot;
+
+  /// Spec §19.1: una fila sin job no ofrece Cancel propio; se cancela desde
+  /// el "Cancel download" de la lista.
+  bool get canCancel => jobId != null;
+
+  /// Reintentar pide `POST /me/downloads` con pista y variante.
+  bool get canRetry =>
+      rowState == DownloadRowState.failed &&
+      trackId != null &&
+      variantKey != null;
+
+  DownloadInfoResponse? asJobInfo() {
+    final String? job = jobId;
+    final String? track = trackId;
+    if (job == null || track == null) {
+      return null;
+    }
+    return DownloadInfoResponse(
+      jobId: job,
+      trackId: track,
+      state: state,
+      bytesDone: bytesDone,
+      bytesTotal: bytesTotal,
+      percent: percent,
+      speedBps: speedBps,
+      etaS: etaS,
+    );
+  }
 }
 
 // --- Helpers de parseo, igual de estrictos que los de `catalog_responses.dart` ---
@@ -236,6 +431,8 @@ String _requireString(Map<String, dynamic> json, String field, String context) {
   }
   throw FormatException('$context: falta o no es texto ($field)');
 }
+
+String? _optionalString(Object? value) => value is String ? value : null;
 
 int? _optionalInt(Object? value) => value is int ? value : null;
 
