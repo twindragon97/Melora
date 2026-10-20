@@ -58,7 +58,15 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
   /// [dropLeftovers], no esta función: olvidarlo al acabar el lote, antes de que
   /// la última consulta de filas llegue, hacía parpadear la fila como "no
   /// disponible".
-  void absorb(List<DownloadListRow> rows, Set<String> providerVideoIds) {
+  ///
+  /// [isPostEndRead] marca la lectura de filas lanzada después de acabar el
+  /// lote: con ella y la consulta de filas posterior al fin ya hechas, lo que
+  /// esa lectura no menciona se olvida ([_dropIfReconciled]).
+  void absorb(
+    List<DownloadListRow> rows,
+    Set<String> providerVideoIds, {
+    bool isPostEndRead = false,
+  }) {
     final Map<String, ExternalRowOverlay> next = <String, ExternalRowOverlay>{
       for (final MapEntry<String, ExternalRowOverlay> entry in state.entries)
         entry.key: (row: entry.value.row, isCurrent: false),
@@ -70,13 +78,41 @@ class ExternalAlbumOverlay extends Notifier<Map<String, ExternalRowOverlay>> {
       }
     }
     state = next;
+    if (isPostEndRead) {
+      _hasPostEndRead = true;
+      _dropIfReconciled();
+    }
+  }
+
+  /// La consulta de filas del catálogo posterior al fin del lote tuvo éxito.
+  void noteLookupAfterBatchEnd() {
+    _hasLookupAfterBatchEnd = true;
+    _dropIfReconciled();
+  }
+
+  /// Hacen falta las dos cosas: sin la consulta, la fila materializada
+  /// parpadearía como "no disponible"; sin la lectura de filas posterior, las
+  /// entradas que seguían vigentes cuando acabó el lote nunca dejan de serlo.
+  bool _hasPostEndRead = false;
+  bool _hasLookupAfterBatchEnd = false;
+
+  void _dropIfReconciled() {
+    if (_hasPostEndRead && _hasLookupAfterBatchEnd) {
+      _hasPostEndRead = false;
+      _hasLookupAfterBatchEnd = false;
+      dropLeftovers();
+    }
+  }
+
+  /// Un lote nuevo empieza de cero: lo pendiente del anterior no vale.
+  void beginBatchEnd() {
+    _hasPostEndRead = false;
+    _hasLookupAfterBatchEnd = false;
   }
 
   /// Olvida lo que el servidor dejó de mencionar (un lote cancelado, una fila
   /// descartada), para no pintar "En cola" o "Descargando 95 %" hasta cerrar la
-  /// página. Se llama una vez que una consulta de filas posterior al fin del
-  /// lote tuvo éxito: hasta entonces esas entradas tapan el hueco. Las entradas
-  /// vigentes (otra descarga propia aún viva) no se tocan.
+  /// página. Las entradas vigentes (otra descarga propia aún viva) no se tocan.
   void dropLeftovers() {
     final bool hasLeftovers = state.values.any(
       (ExternalRowOverlay entry) => !entry.isCurrent,

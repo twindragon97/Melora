@@ -17,6 +17,7 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/active_bulk.dart' show ActiveBulk;
 import '../../data/api/bulk_downloads_repository.dart' show BulkSource, BulkSourceKind;
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/downloads_responses.dart'
@@ -217,6 +218,66 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _bulkNotifier.track(page.activeBulk);
     _watchRows();
     WidgetsBinding.instance.addObserver(this);
+    ref.listenManual<ActiveBulk?>(externalAlbumBulkProvider(header.browseId), (
+      ActiveBulk? previous,
+      ActiveBulk? next,
+    ) {
+      final bool wasActive =
+          previous?.state.isActive ?? page.activeBulk?.state.isActive ?? false;
+      if (wasActive && !(next?.state.isActive ?? false)) {
+        _beginReconcile();
+      }
+    });
+  }
+
+  /// Tras acabar un lote (cancelado o completo) hay que volver a leer
+  /// `?view=rows` una vez: con el lote ya parado la página deja de escuchar esa
+  /// lista y la superposición se quedaría con las filas que tenía vigentes
+  /// ("Matching") hasta cerrar la página.
+  bool _isReconciling = false;
+  int _reconcileFailures = 0;
+
+  /// La página pasó a segundo plano antes de poder reconciliar: al volver se hace.
+  bool _isReconcileOwed = false;
+
+  void _beginReconcile() {
+    _overlayNotifier.beginBatchEnd();
+    _reconcileFailures = 0;
+    if (!_isReconciling) {
+      _isReconciling = true;
+      scheduleMicrotask(_reconcileOverlay);
+    }
+  }
+
+  /// Usa `refresh()` y no `refreshUnlessReading()`: una lectura que ya volaba
+  /// cuando acabó el lote puede traer las filas viejas, y no vale como
+  /// reconciliación. `refresh()` lanza otra y la vieja, si termina después, no
+  /// pisa a la nueva; si termina antes, [_onDownloads] la ignora mientras dure
+  /// [_isReconciling].
+  Future<void> _reconcileOverlay() async {
+    while (mounted && !_isPaused) {
+      await ref.read(serverDownloadsProvider.notifier).refresh();
+      if (!mounted) {
+        return;
+      }
+      final ServerDownloadsState downloads = ref.read(serverDownloadsProvider);
+      if (downloads.isLoaded && !downloads.hasError) {
+        _overlayNotifier.absorb(
+          downloads.rows,
+          _providerVideoIds().toSet(),
+          isPostEndRead: true,
+        );
+        break;
+      }
+      if (++_reconcileFailures >= maxLeftoverLookupFailures) {
+        break;
+      }
+    }
+    _isReconciling = false;
+    _isReconcileOwed = mounted && _isPaused;
+    if (mounted && !_isPaused && _isBatchLive && !_isOverlayTickPending) {
+      _scheduleOverlayRefresh();
+    }
   }
 
   @override
@@ -262,6 +323,11 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         _isPaused = false;
         _liveRows.resume();
         _bulkNotifier.resume();
+        if (_isReconcileOwed && !_isReconciling) {
+          _isReconcileOwed = false;
+          _isReconciling = true;
+          unawaited(_reconcileOverlay());
+        }
         // La lista de descargas se pausa y reanuda por su cuenta: su lectura
         // al volver reengancha el sondeo de [_onDownloads].
       },
@@ -286,7 +352,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   /// lectura; esta escucha sólo reengancha la cadena si se había parado, p. ej.
   /// cuando el propio sondeo de Descargas se recupera tras un error.
   void _onDownloads(ServerDownloadsState downloads) {
-    if (!downloads.isLoaded || downloads.hasError) {
+    if (!downloads.isLoaded || downloads.hasError || _isReconciling) {
       return;
     }
     _overlayNotifier.absorb(

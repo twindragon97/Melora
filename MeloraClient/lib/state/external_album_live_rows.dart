@@ -348,7 +348,7 @@ class ExternalAlbumLiveRows
           _isAwaitingLookupAfterBatchEnd = false;
           ref
               .read(externalAlbumOverlayProvider(browseId).notifier)
-              .dropLeftovers();
+              .noteLookupAfterBatchEnd();
         }
         _scheduleNext(afterError: false);
       case ExternalPageFailure():

@@ -72,17 +72,29 @@ class _FakeDownloadRows implements DownloadRowsRepository {
   int reads = 0;
   bool fails = false;
 
+  /// La próxima lectura se queda esperando aquí con las filas que había al
+  /// empezar, como una petición en vuelo cuando el servidor cambia.
+  Completer<void>? gateNextRead;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
-    expect(baseUrl, 'http://melora.test');
+    if (baseUrl != 'http://melora.test') {
+      throw StateError('unexpected base url $baseUrl');
+    }
     reads++;
+    final List<DownloadListRow> snapshot = List<DownloadListRow>.of(rows);
+    final Completer<void>? gate = gateNextRead;
+    gateNextRead = null;
+    if (gate != null) {
+      await gate.future;
+    }
     if (fails) {
       return const DownloadListFailure(DownloadsErrorCode.network);
     }
     return DownloadListSuccess(
       DownloadListResponse(
         items: const <DownloadInfoResponse>[],
-        rows: List<DownloadListRow>.of(rows),
+        rows: snapshot,
       ),
     );
   }
@@ -541,6 +553,101 @@ void main() {
         expect(find.text(_chip(1, Availability.queued)), findsNothing);
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
         expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+      });
+
+      testWidgets('cancelar con una lectura de filas en vuelo: aunque vuelva con '
+          'las filas viejas, acaban como no disponibles', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.matching),
+            _row(_videoTen, DownloadRowState.matching),
+          ],
+        );
+        expect(find.text(_matchingLabel), findsNWidgets(2));
+
+        final Completer<void> gate = Completer<void>();
+        harness.downloads.gateNextRead = gate;
+        await harness.fire(tester);
+
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[];
+        await harness.fire(tester);
+        gate.complete();
+        for (int i = 0; i < 6; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_matchingLabel), findsNothing);
+      });
+
+      testWidgets('completar con una lectura en vuelo y una fila materializada: '
+          'sin parpadeo y la otra vuelve a su estado', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.matching),
+            _row(_videoTen, DownloadRowState.matching),
+          ],
+        );
+        final Completer<void> gate = Completer<void>();
+        harness.downloads.gateNextRead = gate;
+        await harness.fire(tester);
+
+        harness.pages.lookupResults = [
+          ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+            <String, TrackListItemResponse?>{
+              _videoNine: _catalogRow('t-9', 'Nine', 'available'),
+            },
+          ),
+        ];
+        harness.bulk.state = BulkState.completed;
+        harness.downloads.rows = <DownloadListRow>[];
+        await harness.fire(tester);
+        gate.complete();
+        for (int i = 0; i < 6; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_chip(1, Availability.available)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_matchingLabel), findsNothing);
+      });
+
+      testWidgets('cancelar con una lectura en vuelo mientras otra fila propia '
+          'sigue viva: ésa conserva su estado', (tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          hasActiveBulk: true,
+          rows: <DownloadListRow>[
+            _row(_videoNine, DownloadRowState.matching),
+            _row(_videoTen, DownloadRowState.downloading, percent: 30),
+          ],
+        );
+        final Completer<void> gate = Completer<void>();
+        harness.downloads.gateNextRead = gate;
+        await harness.fire(tester);
+
+        harness.bulk.state = BulkState.cancelled;
+        harness.downloads.rows = <DownloadListRow>[
+          _row(_videoTen, DownloadRowState.downloading, percent: 50),
+        ];
+        await harness.fire(tester);
+        gate.complete();
+        for (int i = 0; i < 6; i++) {
+          await harness.fire(tester);
+        }
+
+        expect(find.text(_matchingLabel), findsNothing);
+        expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
+        expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
+        _expectProgress(tester, shell, 50);
       });
 
       testWidgets('las consultas que lanzan tras acabar el lote también '
