@@ -38,6 +38,7 @@ donde se ve el contrato roto: "aceptado" no implica "en marcha".
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Annotated
 from uuid import UUID
 
@@ -59,6 +60,7 @@ from melora.acquisition.service import (
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.identity.permissions import Permission
 from melora.interfaces.http.download_rows import DownloadRow, merge_download_rows
+from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
@@ -156,14 +158,31 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     }
 
 
-def _download_list_row_body(row: DownloadRow) -> dict[str, object]:
+def _internal_display_snapshot(metadata: LocalTrackMetadata) -> dict[str, object]:
+    """Misma forma que el `display_snapshot` de las filas externas. `thumbnail`
+    es siempre `null`: el catálogo no tiene carátula todavía (`track_row.py`
+    emite `artwork: None` en pistas y álbumes).
+    """
+    return {
+        "title": metadata.title,
+        "artists": [artist["name"] for artist in metadata.artists],
+        "duration": metadata.duration_ms,
+        "thumbnail": None,
+    }
+
+
+def _download_list_row_body(
+    row: DownloadRow, track_metadata: Mapping[UUID, LocalTrackMetadata]
+) -> dict[str, object]:
     """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
 
     Las once claves heredadas conservan su nombre y significado: `state` sigue
     siendo el `JobState` crudo (en filas sin job, el más parecido, para no
     mandar `null` a un parser que espera cadena). La proyección de cinco
-    valores va en `row_state`. Las filas externas sin pista llevan
-    `display_snapshot` y **nunca** `track`.
+    valores va en `row_state`. Todas las filas llevan `display_snapshot`
+    (el del lote en las externas; el del catálogo en las internas, `null` si la
+    pista no se encuentra) y **nunca** `track`. `failure_reason` conserva su
+    significado (el mensaje del job); la clase máquina va en `failure_class`.
     """
     if row.job is not None:
         body = _download_body(row.job)
@@ -185,7 +204,14 @@ def _download_list_row_body(row: DownloadRow) -> dict[str, object]:
     body["resolution_id"] = None if row.resolution_id is None else str(row.resolution_id)
     body["failure_reason"] = row.failure_reason
     body["external_video_id"] = row.external_video_id
-    body["display_snapshot"] = row.display_snapshot
+    body["failure_class"] = row.failure_class
+    if row.display_snapshot is not None:
+        body["display_snapshot"] = row.display_snapshot
+    else:
+        metadata = None if row.track_id is None else track_metadata.get(row.track_id)
+        body["display_snapshot"] = (
+            None if metadata is None else _internal_display_snapshot(metadata)
+        )
     return body
 
 
@@ -385,9 +411,15 @@ async def ensured_availability_response(
     )
 
 
+#: Metadatos de catálogo por id, sin filtro de visibilidad (como las listas de
+#: biblioteca: son pistas que el usuario pidió él mismo).
+TrackMetadataLoader = Callable[[Sequence[UUID]], Awaitable[dict[UUID, LocalTrackMetadata]]]
+
+
 def build_downloads_router(
     service: AcquisitionService,
     rate_limiter: RefreshSessionRateLimiter,
+    load_track_metadata: TrackMetadataLoader,
 ) -> APIRouter:
     """Las tres rutas de descarga de M13.
 
@@ -450,6 +482,15 @@ def build_downloads_router(
         request_id = _request_id(request)
         try:
             sources = await service.read_own_download_sources(user_id=session.user_id)
+            rows = merge_download_rows(
+                live_jobs=sources.live_jobs,
+                batch_items=sources.batch_items,
+                open_picks=sources.open_picks,
+                failed_jobs=sources.failed_jobs,
+            )
+            track_metadata = await load_track_metadata(
+                sorted({row.track_id for row in rows if row.track_id is not None}, key=str)
+            )
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.list: base de datos no disponible (request_id=%s)",
@@ -460,14 +501,9 @@ def build_downloads_router(
         # Sin posición de cola: §16.6/M15 es quien la deriva (equidad entre
         # usuarios), y en M13 no hay de qué derivarla. `items` y no
         # `downloads` por el mismo criterio que ya usa `GET /me/sessions`.
-        rows = merge_download_rows(
-            live_jobs=sources.live_jobs,
-            batch_items=sources.batch_items,
-            open_picks=sources.open_picks,
-            failed_jobs=sources.failed_jobs,
-        )
         return JSONResponse(
-            status_code=200, content={"items": [_download_list_row_body(row) for row in rows]}
+            status_code=200,
+            content={"items": [_download_list_row_body(row, track_metadata) for row in rows]},
         )
 
     @router.get(

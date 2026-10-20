@@ -8,6 +8,7 @@ El SQL contra datos reales es de S8-IT.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from melora.acquisition.bulk_store import BulkItemSnapshot
@@ -126,17 +127,22 @@ def test_item_needs_pick_lleva_resolution_id() -> None:
     assert row.resolution_id == _RESOLUTION
 
 
-def test_fallo_de_job_lleva_failure_class() -> None:
-    (row,) = _merge(failed_jobs=[FailedJob(_job(JobState.FAILED), "poison")])
+def test_fallo_de_job_separa_failure_reason_y_failure_class() -> None:
+    failed = FailedJob(replace(_job(JobState.FAILED), failure_reason="boom"), "poison")
+    (row,) = _merge(failed_jobs=[failed])
     assert row.row_state is DownloadRowState.FAILED
-    assert row.failure_reason == "poison"
+    body = _download_list_row_body(row, {})
+    assert body["failure_reason"] == "boom"
+    assert body["failure_class"] == "poison"
 
 
 def test_fallo_de_item_lleva_failure_class() -> None:
     (row,) = _merge(
         batch_items=[_item(BulkItemState.FAILED, failure_class=BulkFailureClass.PROVIDER_EXHAUSTED)]
     )
-    assert row.failure_reason == "provider_exhausted"
+    body = _download_list_row_body(row, {})
+    assert body["failure_class"] == "provider_exhausted"
+    assert body["failure_reason"] is None
 
 
 # --- precedencia y deduplicado ---------------------------------------------
@@ -195,7 +201,7 @@ def test_fila_externa_lleva_display_snapshot_y_nunca_track() -> None:
             )
         ]
     )
-    body = _download_list_row_body(row)
+    body = _download_list_row_body(row, {})
     assert "track" not in body
     assert body["display_snapshot"] == snapshot
     assert body["external_video_id"] == "vid"
@@ -204,7 +210,7 @@ def test_fila_externa_lleva_display_snapshot_y_nunca_track() -> None:
     assert _LEGACY_KEYS <= body.keys()
 
 
-def test_fila_interna_no_lleva_track_ni_display_snapshot() -> None:
+def test_fila_interna_sin_metadatos_lleva_display_snapshot_null() -> None:
     (row,) = _merge(
         batch_items=[
             _item(
@@ -213,7 +219,7 @@ def test_fila_interna_no_lleva_track_ni_display_snapshot() -> None:
             )
         ]
     )
-    body = _download_list_row_body(row)
+    body = _download_list_row_body(row, {})
     assert "track" not in body
     assert body["display_snapshot"] is None
     assert body["track_id"] == str(_TRACK)
@@ -222,7 +228,7 @@ def test_fila_interna_no_lleva_track_ni_display_snapshot() -> None:
 def test_fila_con_job_conserva_exactamente_las_claves_y_valores_heredados() -> None:
     snapshot = _job(JobState.DOWNLOADING, phase=JobPhase.FETCHING, bytes_done=50, bytes_total=200)
     (row,) = _merge(live_jobs=[snapshot])
-    body = _download_list_row_body(row)
+    body = _download_list_row_body(row, {})
     legacy = {key: body[key] for key in _LEGACY_KEYS}
     assert legacy == {
         "job_id": str(snapshot.job_id),
@@ -238,7 +244,7 @@ def test_fila_con_job_conserva_exactamente_las_claves_y_valores_heredados() -> N
         "failure_reason": None,
     }
     assert set(body) - _LEGACY_KEYS == {
-        "row_state", "resolution_id", "external_video_id", "display_snapshot",
+        "row_state", "resolution_id", "external_video_id", "display_snapshot", "failure_class",
     }
 
 
@@ -252,4 +258,4 @@ def test_state_heredado_de_filas_sin_job_es_una_cadena_de_jobstate() -> None:
     ]
     for sources, expected in cases:
         (row,) = _merge(**sources)
-        assert _download_list_row_body(row)["state"] == expected
+        assert _download_list_row_body(row, {})["state"] == expected

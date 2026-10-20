@@ -84,6 +84,7 @@ class DownloadRow:
     job: OwnDownloadSnapshot | None
     resolution_id: uuid.UUID | None
     failure_reason: str | None
+    failure_class: str | None
 
     @property
     def legacy_state(self) -> str:
@@ -118,18 +119,19 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> DownloadRow | None:
         job=snapshot,
         resolution_id=None,
         failure_reason=snapshot.failure_reason,
+        failure_class=None,
     )
 
 
 def _row_from_batch_item(item: BulkItemSnapshot) -> DownloadRow | None:
-    failure_reason: str | None = None
+    failure_class: str | None = None
     if item.state is BulkItemState.DEFERRED and item.deferred_reason is not None:
         row_state = _ROW_STATE_BY_DEFERRED_REASON[item.deferred_reason]
     elif item.state is BulkItemState.NEEDS_PICK:
         row_state = DownloadRowState.NEEDS_PICK
     elif item.state is BulkItemState.FAILED:
         row_state = DownloadRowState.FAILED
-        failure_reason = None if item.failure_class is None else item.failure_class.value
+        failure_class = None if item.failure_class is None else item.failure_class.value
     else:
         return None
     is_external = item.track_id is None
@@ -141,7 +143,8 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> DownloadRow | None:
         display_snapshot=dict(item.display_snapshot) if is_external else None,
         job=None,
         resolution_id=item.resolution_id if row_state is DownloadRowState.NEEDS_PICK else None,
-        failure_reason=failure_reason,
+        failure_reason=None,
+        failure_class=failure_class,
     )
 
 
@@ -155,6 +158,7 @@ def _row_from_open_pick(pick: OpenPick) -> DownloadRow:
         job=None,
         resolution_id=pick.resolution_id,
         failure_reason=None,
+        failure_class=None,
     )
 
 
@@ -167,7 +171,8 @@ def _row_from_failed_job(failed: FailedJob) -> DownloadRow:
         display_snapshot=None,
         job=failed.snapshot,
         resolution_id=None,
-        failure_reason=failed.failure_class,
+        failure_reason=failed.snapshot.failure_reason,
+        failure_class=failed.failure_class,
     )
 
 

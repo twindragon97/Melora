@@ -89,6 +89,7 @@ from melora.interfaces.http.routes.recent_searches import build_recent_searches_
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.bulk_reader import BulkReader
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
+from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.search_result_download import (
     build_search_result_download_router,
@@ -553,7 +554,15 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
-    app.include_router(build_downloads_router(acquisition_service, download_rate_limiter))
+    async def load_download_track_metadata(track_ids):
+        async with app_engine.connect() as connection:
+            return await load_local_track_metadata(connection, track_ids)
+
+    app.include_router(
+        build_downloads_router(
+            acquisition_service, download_rate_limiter, load_download_track_metadata
+        )
+    )
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     search_result_daily_cap = load_search_result_daily_cap()

@@ -38,6 +38,8 @@ from melora.acquisition.service import (
 )
 from melora.acquisition.bulk_store import BulkItemSnapshot
 from melora.acquisition.store import FailedJob, OwnDownloadSnapshot
+from melora.catalog.availability import TrackAvailability
+from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.matching.store import OpenPick
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
@@ -116,6 +118,13 @@ class _FakeAcquisitionService:
         return self.withdraw_request_result
 
 
+_METADATA: dict[UUID, LocalTrackMetadata] = {}
+
+
+async def _load_metadata(track_ids):
+    return {track_id: _METADATA[track_id] for track_id in track_ids if track_id in _METADATA}
+
+
 def _app(
     service: AcquisitionService,
     *,
@@ -124,7 +133,9 @@ def _app(
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
-        build_downloads_router(service, rate_limiter or RefreshSessionRateLimiter())
+        build_downloads_router(
+            service, rate_limiter or RefreshSessionRateLimiter(), _load_metadata
+        )
     )
     app.state.permission_store = _FakePermissionStore(permissions)
     app.dependency_overrides[require_session] = lambda: _SESSION
@@ -457,6 +468,34 @@ async def test_lista_las_propias_con_percent_null_sin_bytes_total() -> None:
     assert items[1]["percent"] is None
     assert items[0]["speed_bps"] is None
     assert items[0]["eta_s"] is None
+
+
+async def test_filas_internas_llevan_display_snapshot_del_catalogo_sin_track() -> None:
+    other_track = uuid.uuid4()
+    _METADATA[_TRACK_ID] = LocalTrackMetadata(
+        track_id=_TRACK_ID, title="Titulo", duration_ms=180000, variant={}, variant_key="studio",
+        album_id=None, album_title=None,
+        artists=({"name": "A", "position": 0}, {"name": "B", "position": 1}),
+        shared_availability=TrackAvailability.METADATA_ONLY,
+    )
+    service = _FakeAcquisitionService(
+        list_own_downloads_result=[
+            _snapshot(),
+            _snapshot(job_id=uuid.uuid4(), track_id=other_track),
+        ]
+    )
+    try:
+        async with _client(_app(service)) as client:
+            response = await client.get("/api/v1/me/downloads")
+    finally:
+        _METADATA.clear()
+
+    first, second = response.json()["items"]
+    assert first["display_snapshot"] == {
+        "title": "Titulo", "artists": ["A", "B"], "duration": 180000, "thumbnail": None,
+    }
+    assert second["display_snapshot"] is None
+    assert "track" not in first and "track" not in second
 
 
 async def test_lista_vacia_responde_200() -> None:
