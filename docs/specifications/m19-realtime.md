@@ -353,3 +353,9 @@ cabecera (M16); `speed_bps`/`eta_s` reales.
      algo más tarde; ADR-0009 §1 pide avisar sólo si se degrada algo visible.
    - (b) un indicador discreto en Downloads («Live updates paused»).
    - (c) aviso sólo si el canal lleva más de 3 minutos caído (como Lidarr).
+
+## Respuestas del owner (2026-10-20)
+
+- Pregunta 1 → **barra indeterminada animada** en la fase sin progreso (D-225).
+- Pregunta 2 → **avisar sólo si el canal lleva más de 3 minutos caído** (D-226), con un
+  indicador discreto («Live updates paused»); el texto exacto, propio y revisable.

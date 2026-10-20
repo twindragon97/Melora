@@ -3942,3 +3942,15 @@ abierto, 2-4 s si se cae). Confirma la elección de ADR-0009.
 El owner eligió combinar las dos opciones: se publica progreso cuando pasa **0,5 s o
 avanza un 1 %, lo que ocurra antes** (misma semántica «o» que el umbral actual de 1 s o
 5 %), y siempre en cada cambio de estado.
+
+### D-225 · Fase sin progreso: barra animada (2026-10-20, decidida)
+
+Cuando una descarga ya bajó pero se está validando, o no se conoce su tamaño, la fila
+muestra una **barra indeterminada animada** sin porcentaje (como el «procesando» de
+YouTube Music). M19, `docs/specifications/m19-realtime.md`.
+
+### D-226 · Aviso de canal caído: sólo si dura más de 3 minutos (2026-10-20, decidida)
+
+Si el canal en tiempo real se cae y la app pasa al sondeo de respaldo, **sólo se avisa si
+lleva más de 3 minutos caído** (como Lidarr), con un indicador discreto; antes, nada.
+M19.
