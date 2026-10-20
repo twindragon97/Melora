@@ -1120,6 +1120,13 @@ bloquean y se dejan para el final:
    en `local_track_row`/`LocalTrackHit`/`TrackProjection` (todos los llamadores lo pasan
    hoy; mejor sin defecto); el usuario que pausa sigue viendo el progreso del job
    compartido. Revisiones y auditorías de Q1-QF4b, 2026-10-20.
+9. **Reconciliación del álbum de YouTube Music al acabar un lote (QF5/QF5b), restos
+   menores** que M19 sustituye entero (versión monótona y foto al reconectar):
+   `_isPostEndReadOwed` puede quedarse puesto si la reconciliación se rinde sin filas
+   vivas y contaminar un lote posterior en la misma página; la lectura debida puede
+   aceptar una lectura previa en vuelo si ninguna lectura de la reconciliación llegó a
+   empezar (controlador en pausa o sin servidor); un segundo fin de lote durante una
+   reconciliación ya no reinicia los fallos. Revisión de QF5b, 2026-10-20.
 
 ## Dudosos, que el owner decida si son mejoras
 
