@@ -192,6 +192,8 @@ class BulkDrainer:
         #: Ritmo global del drenador: sobrevive de un turno a otro.
         self._last_provider_call_at: datetime | None = None
         self._provider_halted = False
+        #: Último usuario que gastó presupuesto: de ahí arranca el siguiente turno.
+        self._last_served_user_id: uuid.UUID | None = None
 
     async def run_turn(self) -> DrainTurnResult:
         """Un turno completo: asentar, revisar `needs_pick`, admitir e
@@ -235,9 +237,16 @@ class BulkDrainer:
                 to_state, failure_class = BulkItemState.FULFILLED, None
             else:
                 to_state, failure_class = BulkItemState.FAILED, BulkFailureClass.PREVIOUS_FAILURE
-            changed = await self._transition(
-                candidate.item_id, BulkItemState.ACTIVE, to_state, failure_class
-            )
+            try:
+                changed = await self._transition(
+                    candidate.item_id, BulkItemState.ACTIVE, to_state, failure_class
+                )
+            except Exception:
+                logger.exception(
+                    "El drenador no pudo asentar un item (item_id=%s)", candidate.item_id
+                )
+                result.errors += 1
+                continue
             if changed and to_state is BulkItemState.FULFILLED:
                 result.fulfilled += 1
             elif changed:
@@ -262,17 +271,26 @@ class BulkDrainer:
             item = entry.candidate.item
             if item.track_id is None:
                 continue
-            if await matching_store.confirmed_identity_of(lock_connection, item.track_id) is not None:
-                ready.append(entry.candidate)
-            elif entry.resolution_state != ResolutionState.NEEDS_CHOICE.value:
-                changed = await self._transition(
-                    item.id,
-                    BulkItemState.NEEDS_PICK,
-                    BulkItemState.FAILED,
-                    BulkFailureClass.PICK_DISMISSED,
+            try:
+                if (
+                    await matching_store.confirmed_identity_of(lock_connection, item.track_id)
+                    is not None
+                ):
+                    ready.append(entry.candidate)
+                elif entry.resolution_state != ResolutionState.NEEDS_CHOICE.value:
+                    changed = await self._transition(
+                        item.id,
+                        BulkItemState.NEEDS_PICK,
+                        BulkItemState.FAILED,
+                        BulkFailureClass.PICK_DISMISSED,
+                    )
+                    if changed:
+                        result.failed += 1
+            except Exception:
+                logger.exception(
+                    "El drenador no pudo revisar un needs_pick (item_id=%s)", item.id
                 )
-                if changed:
-                    result.failed += 1
+                result.errors += 1
         return ready
 
     async def _drain_round_robin(
@@ -294,6 +312,7 @@ class BulkDrainer:
         queues: dict[uuid.UUID, list[DrainCandidate]] = {}
         for candidate in sorted(candidates, key=_drain_order):
             queues.setdefault(candidate.user_id, []).append(candidate)
+        queues = self._rotated_after_last_served(queues)
 
         budget = self._settings.batch
         quota_full: set[uuid.UUID] = set()
@@ -308,11 +327,31 @@ class BulkDrainer:
                 took_any = True
                 if self._provider_halted and _needs_provider(candidate.item):
                     continue
+                spends_provider = _needs_provider(candidate.item)
                 budget -= 1
+                self._last_served_user_id = user_id
                 if await self._drain_one(lock_connection, candidate, result):
                     quota_full.add(user_id)
+                    if not spends_provider:
+                        # Una admisión rechazada por cupo es una transacción
+                        # barata: no puede dejar sin turno a los usuarios de
+                        # detrás. Con proveedor sí cuenta: gastó ritmo y plazo.
+                        budget += 1
             if not took_any:
                 break
+
+    def _rotated_after_last_served(
+        self, queues: dict[uuid.UUID, list[DrainCandidate]]
+    ) -> dict[uuid.UUID, list[DrainCandidate]]:
+        """Empieza por el usuario siguiente al último que gastó presupuesto en el
+        turno anterior, para que el orden por lote más antiguo no deje siempre
+        al final a los demás. En memoria: la clave 9 hace al drenador único.
+        """
+        user_ids = list(queues)
+        if self._last_served_user_id not in queues:
+            return queues
+        start = user_ids.index(self._last_served_user_id) + 1
+        return {user_id: queues[user_id] for user_id in user_ids[start:] + user_ids[:start]}
 
     async def _drain_one(
         self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
@@ -337,13 +376,33 @@ class BulkDrainer:
             return await self._identify(lock_connection, candidate, result)
         except (DatabaseUnavailableError, SQLAlchemyError):
             logger.warning(
-                "El drenador no pudo tratar el item %s de un lote; se reintenta en el "
-                "siguiente turno (item_id=%s)",
-                item.id,
+                "El drenador no pudo tratar un item de un lote por la base de datos; "
+                "cuenta como intento (item_id=%s)",
                 item.id,
             )
-            result.errors += 1
-            return False
+        except Exception:
+            logger.exception(
+                "El drenador no pudo tratar un item de un lote; cuenta como intento "
+                "(item_id=%s)",
+                item.id,
+            )
+        # Sin esto, un item que falla siempre (tras haber llamado ya al proveedor)
+        # se repetiría cada turno para siempre, o su excepción abortaría el turno
+        # de todos los usuarios. `CancelledError` no es `Exception` y sigue su camino.
+        result.errors += 1
+        await self._schedule_retry_or_log(candidate, result)
+        return False
+
+    async def _schedule_retry_or_log(
+        self, candidate: DrainCandidate, result: DrainTurnResult
+    ) -> None:
+        try:
+            await self._schedule_retry(candidate, result)
+        except Exception:
+            logger.exception(
+                "El drenador no pudo programar el reintento de un item (item_id=%s)",
+                candidate.item.id,
+            )
 
     async def _may_request_downloads(self, lock_connection: AsyncConnection, user_id: uuid.UUID) -> bool:
         """m14 §13.1: el usuario sigue activo y conserva `downloads.request`.
@@ -690,9 +749,13 @@ class BulkDrainer:
 
     async def _finish_idle_bulks(self, lock_connection: AsyncConnection, result: DrainTurnResult) -> None:
         for bulk_id in await bulk_store.list_idle_active_bulk_ids(lock_connection):
-            async with self._engine.begin() as connection:
-                if await bulk_store.mark_bulk_finished(connection, bulk_id=bulk_id):
-                    result.bulks_finished += 1
+            try:
+                async with self._engine.begin() as connection:
+                    if await bulk_store.mark_bulk_finished(connection, bulk_id=bulk_id):
+                        result.bulks_finished += 1
+            except Exception:
+                logger.exception("El drenador no pudo cerrar un lote (bulk_id=%s)", bulk_id)
+                result.errors += 1
 
     async def _purge_old_bulks(self, result: DrainTurnResult) -> None:
         cutoff = self._clock() - timedelta(days=self._settings.purge_after_days)

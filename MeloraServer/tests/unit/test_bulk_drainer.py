@@ -37,6 +37,7 @@ from melora.identity.permissions import Permission
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.catalog.materialization import NotOfficialVideoError
 from melora.matching.models import ResolutionState
+from melora.platform.errors import DatabaseUnavailableError
 from melora.matching.service import RequestedResolution
 from melora.providers.errors import RateLimited, UpstreamUnavailable
 
@@ -889,3 +890,140 @@ async def test_materialization_track_already_in_the_bulk_fulfils_the_item(
     (transition,) = world.transitions
     assert transition["to_state"] is BulkItemState.FULFILLED
     assert result.fulfilled == 1
+
+
+# ---------------------------------------------------------------------------
+# F2a: items venenosos y reparto sin inanición
+# ---------------------------------------------------------------------------
+
+
+async def test_unexpected_exception_on_one_item_does_not_stop_the_others(world: _World) -> None:
+    users = [world.register_user() for _ in range(3)]
+    candidates = [_provider_item(world, _identity_candidate(user)) for user in users]
+    tracks = [c.item.track_id for c in candidates]
+    assert all(track is not None for track in tracks)
+    world.resolutions[tracks[0]] = RuntimeError("no es un ProviderError")  # type: ignore[index]
+    for track in tracks[1:]:
+        world.resolutions[track] = _requested(ResolutionState.RESOLVED_AUTO)  # type: ignore[index]
+        world.admission[track] = _active_job(uuid.uuid4())  # type: ignore[index]
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events.count("identify") == 3
+    assert result.admitted == 2
+    assert result.errors == 1 and result.retry_scheduled == 1
+    (postponed,) = world.postponed
+    assert postponed["item_id"] == candidates[0].item.id
+    assert postponed["count_attempt"] is True
+    assert postponed["next_attempt_at"] == NOW + timedelta(seconds=60)
+
+
+async def test_database_error_after_the_provider_call_counts_an_attempt(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, candidate = _identify_setup(world, _requested(ResolutionState.RESOLVED_AUTO))
+
+    async def failing_admit(*args: Any, **kwargs: Any) -> None:
+        raise DatabaseUnavailableError("lock_timeout")
+
+    monkeypatch.setattr(module, "admit_track", failing_admit)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.events == ["identify"]
+    (postponed,) = world.postponed
+    assert postponed["item_id"] == candidate.item.id
+    assert postponed["count_attempt"] is True
+    assert (result.errors, result.retry_scheduled) == (1, 1)
+
+
+async def test_fifth_unexpected_failure_exhausts_the_item(world: _World) -> None:
+    _identify_setup(world, RuntimeError("siempre falla"), attempts=4)
+
+    result = await _drainer(world).run_turn()
+
+    (transition,) = world.transitions
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.PROVIDER_EXHAUSTED
+    assert result.failed == 1 and result.errors == 1
+
+
+async def test_failure_scheduling_the_retry_is_logged_and_the_turn_goes_on(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _identify_setup(world, RuntimeError("falla"))
+    idle = uuid.uuid4()
+    world.idle_bulks = [idle]
+
+    async def failing_postpone(connection: Any, **kwargs: Any) -> bool:
+        raise DatabaseUnavailableError("sin base")
+
+    monkeypatch.setattr(module.bulk_store, "postpone_item", failing_postpone)
+
+    result = await _drainer(world).run_turn()
+
+    assert result.errors == 1 and result.retry_scheduled == 0
+    assert world.finished == [idle]
+
+
+async def test_exception_in_one_settle_transition_does_not_stop_the_others(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken, fine = uuid.uuid4(), uuid.uuid4()
+    world.settleable = [
+        SettleCandidate(broken, JobState.AVAILABLE.value),
+        SettleCandidate(fine, JobState.AVAILABLE.value),
+    ]
+    idle = uuid.uuid4()
+    world.idle_bulks = [idle]
+
+    async def transition_item(connection: Any, **kwargs: Any) -> bool:
+        if kwargs["item_id"] == broken:
+            raise RuntimeError("fila corrupta")
+        world.transitions.append(kwargs)
+        return True
+
+    monkeypatch.setattr(module.bulk_store, "transition_item", transition_item)
+
+    result = await _drainer(world).run_turn()
+
+    assert [t["item_id"] for t in world.transitions] == [fine]
+    assert (result.fulfilled, result.errors) == (1, 1)
+    assert world.finished == [idle]
+
+
+async def test_quota_rejections_do_not_starve_the_users_behind_them(world: _World) -> None:
+    for _ in range(12):
+        user = world.register_user()
+        waiting = _candidate(user, bulk_age_minutes=10)
+        world.due.append(waiting)
+        _track_with_admission(world, waiting, _still_quota())
+    late_user = world.register_user()
+    late = _provider_item(world, _identity_candidate(late_user))
+    assert late.item.track_id is not None
+    world.resolutions[late.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+    world.admission[late.item.track_id] = _active_job(uuid.uuid4())
+
+    result = await _drainer(world, batch=10).run_turn()
+
+    assert len(world.quota_locks) == 13
+    assert "identify" in world.events
+    assert result.admitted == 1
+
+
+async def test_start_user_rotates_across_turns(world: _World) -> None:
+    users = [world.register_user() for _ in range(3)]
+    firsts: list[DrainCandidate] = []
+    for age, user in zip((30, 20, 10), users):
+        pair = [_candidate(user, bulk_age_minutes=age, position=n) for n in range(2)]
+        world.due.extend(pair)
+        for candidate in pair:
+            _track_with_admission(world, candidate, _active_job(uuid.uuid4()))
+        firsts.append(pair[0])
+    drainer = _drainer(world, batch=1)
+
+    for _ in range(4):
+        await drainer.run_turn()
+
+    expected = [firsts[0], firsts[1], firsts[2], firsts[0]]
+    assert world.admitted_item_positions == [c.item.track_id for c in expected]
