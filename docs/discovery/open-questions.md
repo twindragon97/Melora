@@ -3919,3 +3919,26 @@ género.
 > oculta; «Pause all» y «Clear finished» del escritorio siguen fuera (son de
 > administración, M24c); hasta M15 el worker descarga de una en una, así que un lote
 > grande ocupa el servidor un rato (límite conocido).
+
+### D-222 · Sincronización de descargas: por partes (2026-10-20, decidida)
+
+El owner, al probar M14: el progreso no se ve nunca y los estados saltan. Medido: las
+filas de lista mandan `download_progress: null` fijo y el sondeo (2-4-8 s y luego 10 s)
+es más lento que una descarga (5-8 s). Decisión: **dentro de M14** se arregla lo que es
+fallo nuestro (progreso en las filas, estado del lote en las filas de YouTube Music,
+sondeo que se acelera al pulsar Download all); **justo después de M14**, el canal en
+tiempo real como milestone propio (M19 adelantado), con su ADR. Investigación en
+`docs/discovery/m14-realtime-sync-research.md`.
+
+### D-223 · Canal en tiempo real: SSE y aviso por PostgreSQL (2026-10-20, decidida)
+
+Como MeTube (lo más cercano a nuestro worker): **SSE**; al conectar, foto de las
+descargas propias y después el estado completo de cada una al cambiar; el worker avisa a
+la API con **LISTEN/NOTIFY**; el sondeo queda de respaldo (cada 30 s con el canal
+abierto, 2-4 s si se cae). Confirma la elección de ADR-0009.
+
+### D-224 · Cadencia del progreso: cada 0,5 s y cada 1 % (2026-10-20, decidida)
+
+El owner eligió combinar las dos opciones: se publica progreso cuando pasa **0,5 s o
+avanza un 1 %, lo que ocurra antes** (misma semántica «o» que el umbral actual de 1 s o
+5 %), y siempre en cada cambio de estado.
