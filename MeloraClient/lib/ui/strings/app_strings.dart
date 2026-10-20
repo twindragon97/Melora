@@ -652,6 +652,13 @@ abstract final class AppStrings {
       're-downloading.';
   static const String downloadsCancelRequest = 'Cancel request';
 
+  /// Fila del servidor sin `display_snapshot`: no hay título que enseñar.
+  static const String downloadsUnknownTrack = 'Unknown track';
+
+  /// La última lectura de Descargas falló; la lista de abajo es la anterior.
+  static const String downloadsRefreshError =
+      'Couldn’t refresh. Showing the last list.';
+
   // ---------------------------------------------------------------------
   // 18. Needs your pick.
   // ---------------------------------------------------------------------

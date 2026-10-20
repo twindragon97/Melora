@@ -202,10 +202,29 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     }
   }
 
+  /// Abre el expediente de una resolución que **ya existe** (fila `needs_pick`
+  /// de Descargas, que trae `resolution_id`): no hay que pedir identificar la
+  /// pista, solo leer el expediente. [trackId] es nulo en filas sin pista.
+  Future<void> startFromResolution(
+    String resolutionId, {
+    required String? trackId,
+  }) async {
+    final String? baseUrl = _baseUrl();
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    state = const NeedsPickState.initial().copyWith(
+      status: NeedsPickStatus.resolving,
+      trackId: trackId,
+    );
+    await _loadDossier(baseUrl, resolutionId, trackId, generation);
+  }
+
   Future<void> _loadDossier(
     String baseUrl,
     String resolutionId,
-    String trackId,
+    String? trackId,
     int generation,
   ) async {
     final ResolutionReadResult result = await ref
@@ -301,7 +320,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
             for (final MatchCandidateResponse candidate in state.candidates)
               if (candidate.videoId != videoId) candidate,
           ];
-          await _loadDossier(baseUrl, resolutionId, trackId ?? '', generation);
+          await _loadDossier(baseUrl, resolutionId, trackId, generation);
           if (generation != _generation || state.trackId != trackId) {
             return null;
           }

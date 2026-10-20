@@ -25,11 +25,9 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/download.dart';
+import '../../data/api/downloads_responses.dart';
 import '../../domain/track.dart';
-import '../../domain/track_list.dart';
-import '../../state/downloads_controller.dart';
-import '../../state/ui_flags_controller.dart';
+import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/error_state.dart';
 import '../../ui/hoverable.dart';
@@ -37,60 +35,54 @@ import '../../ui/loading_state.dart';
 import '../../ui/state_chip.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
-import '../common/track_items.dart';
-import '../detail/desktop_track_menu.dart';
-import '../detail/detail_scaffold.dart' show handleTrackAction;
+import 'download_row_support.dart';
 
+/// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
+/// filas que aún se están identificando (spec M14 §5).
 const List<Availability> _groupOrder = <Availability>[
   Availability.downloading,
-  Availability.matching,
   Availability.queued,
   Availability.needsPick,
   Availability.failed,
 ];
+
+List<DownloadListRow> _rowsOfGroup(
+  ServerDownloadsState downloads,
+  Availability group,
+) => switch (group) {
+  Availability.downloading => downloads.downloading,
+  Availability.queued => <DownloadListRow>[
+    ...downloads.matching,
+    ...downloads.queued,
+  ],
+  Availability.needsPick => downloads.needsPick,
+  Availability.failed => downloads.failed,
+  _ => const <DownloadListRow>[],
+};
 
 class DesktopDownloadsScreen extends ConsumerWidget {
   const DesktopDownloadsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final SectionLoadState loadState = ref
-        .watch(uiFlagsControllerProvider)
-        .downloadsState;
-    final DownloadsState downloads = ref.watch(downloadsControllerProvider);
-    final List<TrackListItem> items = loadState == SectionLoadState.empty
-        ? const <TrackListItem>[]
-        : watchTrackItems(
-            ref,
-            <String>{
-              for (final DownloadRequest request in downloads.requests)
-                request.trackId,
-            }.toList(),
-          );
+    final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
 
-    int count(Availability availability) =>
-        items.where((TrackListItem i) => i.availability == availability).length;
-    final double bytesPerSecond = items
-        .where((TrackListItem i) => i.availability == Availability.downloading)
-        .fold<double>(
-          0,
-          (double sum, TrackListItem i) =>
-              sum + (i.downloadProgress?.bytesPerSecond ?? 0),
-        );
-
-    final List<Widget> content = switch (loadState) {
-      SectionLoadState.loading => const <Widget>[LoadingState(lineCount: 6)],
-      SectionLoadState.error => <Widget>[
+    final List<Widget> content = <Widget>[
+      if (!downloads.isLoaded && !downloads.hasError)
+        const LoadingState(lineCount: 6)
+      else if (!downloads.isLoaded)
         ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.homeLoadError,
           shell: MeloraShell.desktop,
-          onRetry: () => ref
-              .read(uiFlagsControllerProvider.notifier)
-              .setDownloadsState(SectionLoadState.normal),
-        ),
-      ],
-      SectionLoadState.empty || SectionLoadState.normal => <Widget>[
+          onRetry: () => ref.read(serverDownloadsProvider.notifier).refresh(),
+        )
+      else ...<Widget>[
+        if (downloads.hasError)
+          const Text(
+            AppStrings.downloadsRefreshError,
+            style: AppTypography.caption,
+          ),
         DesktopGrid(
           minTileWidth: 180,
           children: <Widget>[
@@ -99,7 +91,7 @@ class DesktopDownloadsScreen extends ConsumerWidget {
                 Availability.downloading,
                 MeloraShell.desktop,
               ),
-              value: '${count(Availability.downloading)}',
+              value: '${downloads.downloading.length}',
               color: AppColors.blueLight,
             ),
             _Stat(
@@ -107,41 +99,28 @@ class DesktopDownloadsScreen extends ConsumerWidget {
                 Availability.queued,
                 MeloraShell.desktop,
               ),
-              value: '${count(Availability.queued)}',
+              value: '${_rowsOfGroup(downloads, Availability.queued).length}',
               color: AppColors.warning,
-            ),
-            _Stat(
-              label: AppStrings.desktopDownloadsSpeed,
-              value: bytesPerSecond == 0
-                  ? '—'
-                  : AppStrings.downloadBarSpeedLabel(bytesPerSecond),
-              color: AppColors.textPrimary,
             ),
             _Stat(
               label: AppStrings.availabilityLabel(
                 Availability.failed,
                 MeloraShell.desktop,
               ),
-              value: '${count(Availability.failed)}',
+              value: '${downloads.failed.length}',
               color: AppColors.errorSoft,
             ),
           ],
         ),
-        if (items.isEmpty)
+        if (downloads.rows.isEmpty)
           const _Empty()
         else
-          for (final Availability availability in _groupOrder)
-            if (count(availability) > 0)
-              _Group(
-                availability: availability,
-                items: <TrackListItem>[
-                  for (final TrackListItem item in items)
-                    if (item.availability == availability) item,
-                ],
-              ),
+          for (final Availability group in _groupOrder)
+            if (_rowsOfGroup(downloads, group).isNotEmpty)
+              _Group(availability: group, rows: _rowsOfGroup(downloads, group)),
         const _ServerNote(),
       ],
-    };
+    ];
 
     return DesktopPage(
       gap: 24,
@@ -232,14 +211,14 @@ class _Stat extends StatelessWidget {
 
 /// Grupo (D:L380-414): rótulo del color del estado, contador y las filas en
 /// una tarjeta.
-class _Group extends ConsumerWidget {
-  const _Group({required this.availability, required this.items});
+class _Group extends StatelessWidget {
+  const _Group({required this.availability, required this.rows});
 
   final Availability availability;
-  final List<TrackListItem> items;
+  final List<DownloadListRow> rows;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -258,7 +237,7 @@ class _Group extends ConsumerWidget {
             ),
             const SizedBox(width: 10),
             Text(
-              '${items.length}',
+              '${rows.length}',
               style: AppTypography.chip.copyWith(
                 fontSize: 12,
                 color: AppColors.textFaint,
@@ -276,14 +255,8 @@ class _Group extends ConsumerWidget {
           ),
           child: Column(
             children: <Widget>[
-              for (int i = 0; i < items.length; i++)
-                _DownloadRow(
-                  item: items[i],
-                  queuePosition: availability == Availability.queued
-                      ? i + 1
-                      : null,
-                  showDivider: i != items.length - 1,
-                ),
+              for (int i = 0; i < rows.length; i++)
+                _DownloadRow(row: rows[i], showDivider: i != rows.length - 1),
             ],
           ),
         ),
@@ -292,153 +265,146 @@ class _Group extends ConsumerWidget {
   }
 }
 
-/// Fila de descarga (D:L386-411): título, progreso, estado y acciones.
+/// Fila de descarga (D:L386-411): título, progreso, estado y acciones. Sale
+/// de una fila del servidor; sin carátula todavía, con la de relleno.
 class _DownloadRow extends ConsumerWidget {
-  const _DownloadRow({
-    required this.item,
-    required this.queuePosition,
-    required this.showDivider,
-  });
+  const _DownloadRow({required this.row, required this.showDivider});
 
-  final TrackListItem item;
-  final int? queuePosition;
+  final DownloadListRow row;
   final bool showDivider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final Availability availability = item.availability;
-    final DownloadProgress? progress = item.downloadProgress;
+    final Availability availability = availabilityOfRow(row);
     final double fraction = availability == Availability.downloading
-        ? (progress?.percent ?? 0).clamp(0.0, 1.0)
+        ? downloadRowFraction(row)
         : 0;
+    final String subtitle = downloadRowSubtitle(row);
 
-    final Widget? pill = switch (availability) {
-      Availability.failed => _Pill(
+    final Widget? pill = switch (row.rowState) {
+      DownloadRowState.failed when row.canRetry => _Pill(
         label: AppStrings.actionRetryDownload,
         color: AppColors.error.withValues(alpha: 0.9),
-        onTap: () =>
-            handleTrackAction(context, ref, item, TrackAction.retryDownload),
+        onTap: () => ref.read(serverDownloadsProvider.notifier).retry(row),
       ),
-      Availability.needsPick => _Pill(
+      DownloadRowState.needsPick when row.resolutionId != null => _Pill(
         label: AppStrings.rowActionChoose,
         color: AppColors.violet,
-        onTap: () =>
-            handleTrackAction(context, ref, item, TrackAction.choosePick),
+        onTap: () => openDownloadRowPick(context, ref, row),
       ),
       _ => null,
     };
 
-    return GestureDetector(
-      onSecondaryTapUp: (TapUpDetails details) =>
-          showDesktopTrackMenu(context, ref, item, details.globalPosition),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: showDivider
-            ? const BoxDecoration(
-                border: Border(bottom: BorderSide(color: Color(0x0AFFFFFF))),
-              )
-            : null,
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Row(
-                children: <Widget>[
-                  ArtworkImage(
-                    artwork: item.artwork,
-                    fallbackText: item.track.artworkFallbackText,
-                    size: 42,
-                    radius: BorderRadius.circular(9),
-                    initialsFontSize: 13,
-                    gloss: CoverGloss.none,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          item.track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.rowTitle.copyWith(fontSize: 14),
-                        ),
+    return Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: showDivider
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Color(0x0AFFFFFF))),
+            )
+          : null,
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Row(
+              children: <Widget>[
+                ArtworkImage(
+                  fallbackText: downloadRowTitle(row),
+                  size: 42,
+                  radius: BorderRadius.circular(9),
+                  initialsFontSize: 13,
+                  gloss: CoverGloss.none,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        downloadRowTitle(row),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.rowTitle.copyWith(fontSize: 14),
+                      ),
+                      if (subtitle.isNotEmpty) ...<Widget>[
                         const SizedBox(height: 3),
                         Text(
-                          item.track.artistName,
+                          subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.caption.copyWith(fontSize: 12),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 16),
-            SizedBox(
-              width: 260,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: Container(
-                      height: 5,
-                      color: const Color(0x17FFFFFF),
+          ),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 260,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: Container(
+                    height: 5,
+                    color: const Color(0x17FFFFFF),
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
                       alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: fraction,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: AppGradients.progressCyan,
-                          ),
-                          child: const SizedBox.expand(),
+                      widthFactor: fraction,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.progressCyan,
                         ),
+                        child: const SizedBox.expand(),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _meta(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption.copyWith(
-                      fontSize: 11,
-                      color: AppColors.textFaint,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            SizedBox(
-              width: 150,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: StateChip(
-                  availability: availability,
-                  shell: MeloraShell.desktop,
                 ),
+                const SizedBox(height: 6),
+                Text(
+                  _meta(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 11,
+                    color: AppColors.textFaint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 150,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: StateChip(
+                availability: availability,
+                shell: MeloraShell.desktop,
               ),
             ),
-            const SizedBox(width: 16),
-            SizedBox(
-              width: 130,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: <Widget>[
-                  if (pill != null) ...<Widget>[pill, const SizedBox(width: 7)],
+          ),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 172,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                if (pill != null) ...<Widget>[pill, const SizedBox(width: 7)],
+                if (row.canCancel)
                   Tooltip(
                     message: AppStrings.downloadsCancelRequest,
                     child: Hoverable(
                       onTap: () => ref
-                          .read(downloadsControllerProvider.notifier)
-                          .cancelRequest(item.track.id),
+                          .read(serverDownloadsProvider.notifier)
+                          .cancel(row),
                       builder: (bool hovered) => Container(
                         width: 32,
                         height: 32,
@@ -458,26 +424,31 @@ class _DownloadRow extends ConsumerWidget {
                       ),
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   /// Línea bajo la barra. Solo con datos reales: tamaño, velocidad y ETA si
-  /// el progreso los trae; si no, qué está pasando.
+  /// el servidor los manda; si no, el porcentaje o qué está pasando.
   String _meta() {
-    final DownloadProgress? progress = item.downloadProgress;
-    return switch (item.availability) {
-      Availability.downloading when progress != null =>
-        AppStrings.desktopDownloadRowMeta(progress),
-      Availability.queued when queuePosition != null =>
-        AppStrings.desktopQueuePosition(queuePosition!),
-      _ => AppStrings.availabilityLabel(item.availability, MeloraShell.desktop),
-    };
+    final Availability availability = availabilityOfRow(row);
+    if (availability == Availability.downloading) {
+      final double? percent = row.percent;
+      return AppStrings.desktopDownloadRowMeta(
+        DownloadProgress(
+          percent: percent == null ? null : percent / 100,
+          downloadedBytes: row.bytesDone,
+          totalBytes: row.bytesTotal,
+          bytesPerSecond: row.speedBps,
+          etaSeconds: row.etaS,
+        ),
+      );
+    }
+    return AppStrings.availabilityLabel(availability, MeloraShell.desktop);
   }
 }
 

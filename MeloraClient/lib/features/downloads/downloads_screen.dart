@@ -26,72 +26,69 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/download.dart';
+import '../../data/api/downloads_responses.dart';
 import '../../domain/track.dart';
-import '../../domain/track_list.dart';
-import '../../state/catalog_controller.dart';
-import '../../state/downloads_controller.dart';
-import '../../state/playback_controller.dart';
-import '../../state/session_controller.dart';
-import '../../state/ui_flags_controller.dart';
+import '../../state/server_downloads_controller.dart';
+import '../../ui/artwork_image.dart';
 import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
-import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
-import '../detail/detail_scaffold.dart';
+import 'download_row_support.dart';
 
-/// Grupos, en el orden del recorrido de una descarga.
+/// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
+/// filas que aún se están identificando (spec M14 §5).
 const List<Availability> _groupOrder = <Availability>[
   Availability.downloading,
-  Availability.matching,
   Availability.queued,
   Availability.needsPick,
   Availability.failed,
 ];
+
+List<DownloadListRow> _rowsOfGroup(
+  ServerDownloadsState downloads,
+  Availability group,
+) => switch (group) {
+  Availability.downloading => downloads.downloading,
+  Availability.queued => <DownloadListRow>[
+    ...downloads.matching,
+    ...downloads.queued,
+  ],
+  Availability.needsPick => downloads.needsPick,
+  Availability.failed => downloads.failed,
+  _ => const <DownloadListRow>[],
+};
 
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final SectionLoadState loadState = ref
-        .watch(uiFlagsControllerProvider)
-        .downloadsState;
-    final List<TrackListItem> items = loadState == SectionLoadState.empty
-        ? const <TrackListItem>[]
-        : _myItems(ref);
+    final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
 
-    final List<Widget> content = switch (loadState) {
-      SectionLoadState.loading => const <Widget>[LoadingState(lineCount: 5)],
-      SectionLoadState.error => <Widget>[
+    final List<Widget> content = <Widget>[
+      if (!downloads.isLoaded && !downloads.hasError)
+        const LoadingState(lineCount: 5)
+      else if (!downloads.isLoaded)
         ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.homeLoadError,
           shell: MeloraShell.mobile,
-          onRetry: () => ref
-              .read(uiFlagsControllerProvider.notifier)
-              .setDownloadsState(SectionLoadState.normal),
-        ),
-      ],
-      SectionLoadState.empty || SectionLoadState.normal => <Widget>[
-        if (items.isEmpty)
+          onRetry: () => ref.read(serverDownloadsProvider.notifier).refresh(),
+        )
+      else ...<Widget>[
+        if (downloads.hasError) const _RefreshErrorNote(),
+        if (downloads.rows.isEmpty)
           const _Empty()
         else
-          for (final Availability availability in _groupOrder)
-            if (items.any((TrackListItem i) => i.availability == availability))
-              _Group(
-                availability: availability,
-                items: <TrackListItem>[
-                  for (final TrackListItem item in items)
-                    if (item.availability == availability) item,
-                ],
-              ),
+          for (final Availability group in _groupOrder)
+            if (_rowsOfGroup(downloads, group).isNotEmpty)
+              _Group(availability: group, rows: _rowsOfGroup(downloads, group)),
         const _ServerNote(),
       ],
-    };
+    ];
 
     return Scaffold(
       backgroundColor: AppColors.app,
@@ -120,26 +117,18 @@ class DownloadsScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  /// Las pistas que **este** usuario ha pedido, sin repetir: la misma canción
-  /// puede tener varias solicitudes (desde dos `Download all`) y es una fila.
-  List<TrackListItem> _myItems(WidgetRef ref) {
-    final DownloadsState downloads = ref.watch(downloadsControllerProvider);
-    final SessionState session = ref.watch(sessionControllerProvider);
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-    ref.watch(catalogControllerProvider);
-    final List<String> trackIds = <String>{
-      for (final DownloadRequest request in downloads.requests) request.trackId,
-    }.toList();
-    return ref
-        .read(catalogControllerProvider.notifier)
-        .buildTrackListItems(
-          trackIds: trackIds,
-          viewerUserId: session.user?.id ?? '',
-          viewerPermissions: session.permissions,
-          nowPlayingTrackId: playback.currentTrackId,
-          nowPlayingState: playback.playbackState,
-        );
+/// Aviso no bloqueante: la lista de debajo es la última que llegó.
+class _RefreshErrorNote extends StatelessWidget {
+  const _RefreshErrorNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Text(
+      AppStrings.downloadsRefreshError,
+      style: AppTypography.caption,
+    );
   }
 }
 
@@ -186,16 +175,15 @@ class _ServerChip extends StatelessWidget {
 
 /// Grupo de descargas (M:L305-315): rótulo en mayúsculas del color del estado,
 /// contador a la derecha y las filas.
-class _Group extends ConsumerWidget {
-  const _Group({required this.availability, required this.items});
+class _Group extends StatelessWidget {
+  const _Group({required this.availability, required this.rows});
 
   final Availability availability;
-  final List<TrackListItem> items;
+  final List<DownloadListRow> rows;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final Color color = AppColors.colorForAvailability(availability);
-    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,7 +202,7 @@ class _Group extends ConsumerWidget {
               ),
             ),
             Text(
-              '${items.length}',
+              '${rows.length}',
               style: AppTypography.chip.copyWith(
                 fontSize: 12,
                 color: AppColors.textFaint,
@@ -223,17 +211,200 @@ class _Group extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 6),
-        for (int i = 0; i < items.length; i++)
-          TrackRow(
-            item: items[i],
-            isNowPlaying: items[i].track.id == playback.currentTrackId,
-            isPlaying: playback.isPlayingTrackId(items[i].track.id),
-            queuePosition: availability == Availability.queued ? i + 1 : null,
-            onAction: (TrackAction action) =>
-                handleTrackAction(context, ref, items[i], action),
-            onLongPress: () => showTrackActionSheet(context, ref, items[i]),
-          ),
+        for (final DownloadListRow row in rows) _DownloadRow(row: row),
       ],
+    );
+  }
+}
+
+/// Fila del servidor: portada de relleno (aún no hay carátula), título y
+/// artistas del `display_snapshot`, y a la derecha lo que el estado permite.
+class _DownloadRow extends ConsumerWidget {
+  const _DownloadRow({required this.row});
+
+  final DownloadListRow row;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Availability availability = availabilityOfRow(row);
+    final Color stateColor = AppColors.colorForAvailability(availability);
+    final String subtitle = downloadRowSubtitle(row);
+    final bool isNeedsPick = row.rowState == DownloadRowState.needsPick;
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: isNeedsPick && row.resolutionId != null
+            ? () => openDownloadRowPick(context, ref, row)
+            : null,
+        borderRadius: BorderRadius.circular(14),
+        hoverColor: const Color(0x0BFFFFFF),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 62),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+            child: Row(
+              children: <Widget>[
+                ArtworkImage(
+                  fallbackText: downloadRowTitle(row),
+                  size: 48,
+                  radius: BorderRadius.circular(11),
+                  initialsFontSize: 15,
+                  gloss: CoverGloss.row,
+                  dimmed: availability == Availability.failed,
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        downloadRowTitle(row),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.rowTitle,
+                      ),
+                      if (subtitle.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.rowSubtitle,
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      Row(
+                        children: <Widget>[
+                          Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: stateColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              AppStrings.availabilityLabel(
+                                availability,
+                                MeloraShell.mobile,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.statusLabel.copyWith(
+                                color: stateColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (availability == Availability.downloading) ...<Widget>[
+                        const SizedBox(height: 6),
+                        _ProgressBar(fraction: downloadRowFraction(row)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (availability == Availability.downloading &&
+                    row.percent != null)
+                  Text(
+                    '${row.percent!.round()}%',
+                    style: AppTypography.rowTrailing,
+                  ),
+                if (isNeedsPick)
+                  _RowPill(
+                    label: AppStrings.rowActionChoose,
+                    color: AppColors.violet,
+                    onTap: row.resolutionId == null
+                        ? null
+                        : () => openDownloadRowPick(context, ref, row),
+                  ),
+                if (row.canRetry)
+                  _RowPill(
+                    label: AppStrings.actionRetryDownload,
+                    color: AppColors.error.withValues(alpha: 0.9),
+                    onTap: () =>
+                        ref.read(serverDownloadsProvider.notifier).retry(row),
+                  ),
+                if (row.canCancel)
+                  IconButton(
+                    onPressed: () =>
+                        ref.read(serverDownloadsProvider.notifier).cancel(row),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: AppColors.textMuted,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: AppStrings.downloadsCancelRequest,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: Container(
+        height: 4,
+        color: Colors.white.withValues(alpha: 0.09),
+        alignment: Alignment.centerLeft,
+        child: FractionallySizedBox(
+          widthFactor: fraction,
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppGradients.progressCyan),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RowPill extends StatelessWidget {
+  const _RowPill({required this.label, required this.color, this.onTap});
+
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 13),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            label,
+            style: AppTypography.buttonSmall.copyWith(
+              fontSize: 11.5,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

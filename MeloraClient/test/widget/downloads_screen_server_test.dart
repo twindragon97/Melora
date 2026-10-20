@@ -1,0 +1,394 @@
+// Pantalla Downloads sobre el controlador real del servidor (M14 C3a), en los
+// dos shells: grupos y contadores, Cancel solo con job, Try again, la hoja de
+// elección con `resolution_id`, el vacío y la fila externa que solo tiene
+// `display_snapshot`.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/matching_responses.dart';
+import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
+import 'package:melora_client/features/downloads/downloads_screen.dart';
+import 'package:melora_client/state/server_downloads_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_signed_in_session.dart';
+import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
+
+DownloadListRow _row(
+  DownloadRowState rowState, {
+  String? jobId,
+  String? trackId,
+  String? variantKey,
+  String? resolutionId,
+  double? percent,
+  String? failureClass,
+  DownloadDisplaySnapshot? snapshot,
+}) => DownloadListRow(
+  jobId: jobId,
+  trackId: trackId,
+  variantKey: variantKey,
+  state: rowState.name,
+  rowState: rowState,
+  phase: null,
+  bytesDone: null,
+  bytesTotal: null,
+  percent: percent,
+  speedBps: null,
+  etaS: null,
+  failureReason: null,
+  failureClass: failureClass,
+  resolutionId: resolutionId,
+  externalVideoId: null,
+  displaySnapshot: snapshot,
+);
+
+DownloadDisplaySnapshot _snap(String title, {String artist = 'Some Artist'}) =>
+    DownloadDisplaySnapshot(
+      title: title,
+      artists: <String>[artist],
+      durationMs: 215000,
+      thumbnail: null,
+    );
+
+class _FakeDownloads
+    implements
+        DownloadRowsRepository,
+        DownloadsRepository,
+        DownloadRetryRepository {
+  List<DownloadListRow> rows = <DownloadListRow>[];
+  final List<String> cancelled = <String>[];
+  final List<Map<String, String>> retried = <Map<String, String>>[];
+
+  @override
+  Future<DownloadListResult> listDownloadRows({
+    required String baseUrl,
+  }) async => DownloadListSuccess(
+    DownloadListResponse(items: const <DownloadInfoResponse>[], rows: rows),
+  );
+
+  @override
+  Future<DownloadSummaryResult> listDownloadSummary({
+    required String baseUrl,
+  }) async => const DownloadSummarySuccess(DownloadSummaryResponse());
+
+  @override
+  Future<DownloadListResult> listDownloads({required String baseUrl}) =>
+      throw StateError('la pantalla usa la vista rows');
+
+  @override
+  Future<CancelDownloadResult> cancelDownload({
+    required String baseUrl,
+    required String jobId,
+  }) async {
+    expect(baseUrl, 'http://melora.test');
+    cancelled.add(jobId);
+    return const CancelDownloadSuccess(
+      CancelDownloadResponse(result: 'cancelled'),
+    );
+  }
+
+  @override
+  Future<RequestDownloadResult> requestDownload({
+    required String baseUrl,
+    required String trackId,
+    required String variantKey,
+    required String origin,
+  }) => throw StateError('el reintento no usa requestDownload');
+
+  @override
+  Future<RequestDownloadResult> retryFailedDownload({
+    required String baseUrl,
+    required String trackId,
+    required String variantKey,
+    required String origin,
+  }) async {
+    expect(baseUrl, 'http://melora.test');
+    expect(origin, explicitDownloadOrigin);
+    retried.add(<String, String>{'track': trackId, 'variant': variantKey});
+    return const RequestDownloadSuccess(
+      RequestDownloadResponse(result: DownloadResult.created),
+    );
+  }
+}
+
+class _FakeMatching implements MatchingRepository {
+  final List<String> dossiersRead = <String>[];
+
+  @override
+  Future<ResolutionRequestResult> requestResolution({
+    required String baseUrl,
+    required String trackId,
+  }) => throw StateError('la fila ya trae resolution_id: no se pide otra');
+
+  @override
+  Future<ResolutionReadResult> readResolution({
+    required String baseUrl,
+    required String resolutionId,
+  }) async {
+    expect(baseUrl, 'http://melora.test');
+    dossiersRead.add(resolutionId);
+    return ResolutionReadSuccess(
+      ResolutionResponse(
+        id: resolutionId,
+        trackId: 't9',
+        state: 'needs_choice',
+        targetTitle: 'Song N',
+        candidates: const <MatchCandidateResponse>[
+          MatchCandidateResponse(
+            videoId: 'aaaaaaaaaaa',
+            title: 'Song N (live)',
+            artists: <String>['Some Artist'],
+            albumTitle: null,
+            durationSeconds: 200,
+            isOfficialAudio: false,
+            band: MatchBand.medium,
+            degradations: <String>[],
+            discardReason: null,
+          ),
+        ],
+        discarded: const <MatchCandidateResponse>[],
+      ),
+    );
+  }
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) => throw StateError('esta prueba no elige');
+}
+
+void main() {
+  late _FakeDownloads downloads;
+  late _FakeMatching matching;
+
+  setUp(() {
+    downloads = _FakeDownloads();
+    matching = _FakeMatching();
+    FakeSignedInSession.userId = 'user-a';
+  });
+
+  Future<void> pumpScreen(WidgetTester tester, MeloraShell shell) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = shell == MeloraShell.desktop
+        ? const Size(1500, 3000)
+        : const Size(800, 3000);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          downloadRowsRepositoryProvider.overrideWithValue(downloads),
+          downloadsRepositoryProvider.overrideWithValue(downloads),
+          downloadRetryRepositoryProvider.overrideWithValue(downloads),
+          matchingRepositoryProvider.overrideWithValue(matching),
+          serverDownloadsPollSchedulerProvider.overrideWithValue(
+            ManualPollScheduler().call,
+          ),
+          platformOverrideProvider.overrideWithValue(shell),
+        ],
+        child: MaterialApp(
+          theme: shell == MeloraShell.desktop
+              ? MeloraTheme.desktop()
+              : MeloraTheme.mobile(),
+          home: Scaffold(
+            body: shell == MeloraShell.desktop
+                ? const DesktopDownloadsScreen()
+                : const DownloadsScreen(),
+          ),
+        ),
+      ),
+    );
+    // Primera lectura: el sondeo arranca en un microtask.
+    await tester.pump();
+    await tester.pump();
+  }
+
+  for (final MeloraShell shell in MeloraShell.values) {
+    group('Downloads en ${shell.name}', () {
+      // En escritorio las cifras de arriba repiten los contadores de grupo.
+      final int statCopies = shell == MeloraShell.desktop ? 2 : 1;
+
+      testWidgets('muestra cada grupo con su contador', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            percent: 40,
+            snapshot: _snap('Song D1'),
+          ),
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd2',
+            percent: 10,
+            snapshot: _snap('Song D2'),
+          ),
+          _row(
+            DownloadRowState.queued,
+            jobId: 'q1',
+            snapshot: _snap('Song Q1'),
+          ),
+          _row(DownloadRowState.queued, snapshot: _snap('Song Q2')),
+          _row(
+            DownloadRowState.matching,
+            jobId: 'm1',
+            snapshot: _snap('Song M1'),
+          ),
+          _row(
+            DownloadRowState.needsPick,
+            trackId: 't9',
+            variantKey: 'v9',
+            resolutionId: 'res-1',
+            snapshot: _snap('Song N'),
+          ),
+          _row(
+            DownloadRowState.failed,
+            jobId: 'f1',
+            trackId: 'tf',
+            variantKey: 'vf',
+            snapshot: _snap('Song F'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        for (final String label in <String>[
+          'DOWNLOADING',
+          'QUEUED',
+          'NEEDS YOUR PICK',
+          'FAILED',
+        ]) {
+          expect(
+            find.text(label),
+            findsNWidgets(label == 'NEEDS YOUR PICK' ? 1 : statCopies),
+            reason: label,
+          );
+        }
+        // Downloading: 2; Queued incluye matching: 3.
+        expect(find.text('2'), findsNWidgets(statCopies));
+        expect(find.text('3'), findsNWidgets(statCopies));
+        for (final String title in <String>[
+          'Song D1',
+          'Song D2',
+          'Song Q1',
+          'Song Q2',
+          'Song M1',
+          'Song N',
+          'Song F',
+        ]) {
+          expect(find.text(title), findsOneWidget, reason: title);
+        }
+        // Lo que el prototipo tenía y esta fase no soporta no se enseña.
+        expect(find.text('Pause all'), findsNothing);
+        expect(find.text('Clear finished'), findsNothing);
+        expect(find.textContaining('Drag to reprioritise'), findsNothing);
+        expect(find.textContaining('free space'), findsNothing);
+        expect(find.text(AppStrings.desktopDownloadsSpeed), findsNothing);
+      });
+
+      testWidgets('Cancel solo en filas con job y llama a cancel', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            percent: 40,
+            snapshot: _snap('Song D1'),
+          ),
+          _row(DownloadRowState.queued, snapshot: _snap('Song sin job')),
+        ];
+        await pumpScreen(tester, shell);
+
+        final Finder cancel = find.byTooltip(AppStrings.downloadsCancelRequest);
+        expect(cancel, findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloads.cancelled, <String>['d1']);
+      });
+
+      testWidgets('Try again reintenta la fila fallida', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.failed,
+            jobId: 'f1',
+            trackId: 'tf',
+            variantKey: 'vf',
+            snapshot: _snap('Song F'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        await tester.tap(find.text(AppStrings.actionRetryDownload));
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloads.retried, <Map<String, String>>[
+          <String, String>{'track': 'tf', 'variant': 'vf'},
+        ]);
+      });
+
+      testWidgets('una fila needs_pick abre la hoja con su resolution_id', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.needsPick,
+            trackId: 't9',
+            variantKey: 'v9',
+            resolutionId: 'res-1',
+            snapshot: _snap('Song N'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        await tester.tap(find.text(AppStrings.rowActionChoose));
+        await tester.pumpAndSettle();
+
+        expect(matching.dossiersRead, <String>['res-1']);
+        expect(find.text('Song N (live)'), findsOneWidget);
+      });
+
+      testWidgets('sin filas enseña el vacío y la nota del servidor', (
+        tester,
+      ) async {
+        await pumpScreen(tester, shell);
+
+        expect(find.text(AppStrings.downloadsEmpty), findsOneWidget);
+        expect(find.text(AppStrings.downloadsFindMusic), findsOneWidget);
+        expect(find.text(AppStrings.downloadsServerNote), findsOneWidget);
+        expect(find.byTooltip(AppStrings.downloadsCancelRequest), findsNothing);
+      });
+
+      testWidgets('una fila externa solo con display_snapshot se pinta', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.queued,
+            snapshot: _snap('Externa', artist: 'Artista X'),
+          ),
+          _row(DownloadRowState.queued),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Externa'), findsOneWidget);
+        expect(find.textContaining('Artista X'), findsOneWidget);
+        expect(find.textContaining('3:35'), findsOneWidget);
+        // Sin snapshot, un título neutro y no una cadena vacía.
+        expect(find.text(AppStrings.downloadsUnknownTrack), findsOneWidget);
+      });
+    });
+  }
+}

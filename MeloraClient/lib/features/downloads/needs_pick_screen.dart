@@ -27,6 +27,8 @@
 /// decisión. Elegir no bloquea al resto de la cola.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -61,7 +63,34 @@ Future<void> showNeedsPickSheet(
   if (!context.mounted) {
     return;
   }
+  // Sin esperar el cierre: quien llama a esta función no lo hacía antes.
+  unawaited(_openPickSheetIfNeeded(context, ref, variantKey: variantKey));
+}
 
+/// Abre la hoja de elección de una resolución que ya existe: lo que hace pulsar
+/// una fila "Needs your pick" de Descargas, que trae `resolution_id`. Completa
+/// cuando la hoja ya se cerró o no llegó a abrirse.
+Future<void> showNeedsPickSheetForResolution(
+  BuildContext context,
+  WidgetRef ref, {
+  required String resolutionId,
+  required String? trackId,
+  required String? variantKey,
+}) async {
+  await ref
+      .read(needsPickControllerProvider.notifier)
+      .startFromResolution(resolutionId, trackId: trackId);
+  if (!context.mounted) {
+    return;
+  }
+  await _openPickSheetIfNeeded(context, ref, variantKey: variantKey);
+}
+
+Future<void> _openPickSheetIfNeeded(
+  BuildContext context,
+  WidgetRef ref, {
+  required String? variantKey,
+}) async {
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
   if (estado.status != NeedsPickStatus.needsChoice) {
     ref
@@ -75,7 +104,7 @@ Future<void> showNeedsPickSheet(
   // son una sola candidata con algo flojo. Lo vio el owner en la build de
   // Windows.
   final bool varias = estado.candidates.length > 1;
-  showMeloraSheet<void>(
+  await showMeloraSheet<void>(
     context: context,
     title: varias
         ? AppStrings.needsPickSheetTitle
