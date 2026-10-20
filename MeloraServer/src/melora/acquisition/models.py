@@ -11,6 +11,7 @@ arquitectura necesita comparar.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -101,7 +102,7 @@ class RequesterState(StrEnum):
     está. Añadir `fulfilled` de verdad exige repasar cada consulta que
     distingue `active`/`paused` de un estado cerrado (`count_active_requests`,
     `find_previous_failure`, `attach_requester`, `mark_requester_cancelled`,
-    `list_own_downloads`, `find_own_active_job_states`) -- cambio de alcance
+    `list_own_downloads`, `find_own_active_jobs`) -- cambio de alcance
     mayor que esta corrección y fuera de ella.
 
     **Y el worker no puede hacerlo**, aunque la versión anterior de este
@@ -253,3 +254,14 @@ class BulkFailureClass(StrEnum):
     PROVIDER_EXHAUSTED = "provider_exhausted"
     #: m14 §13.1: el usuario perdió `downloads.request` mientras el item esperaba.
     PERMISSION_REVOKED = "permission_revoked"
+
+
+@dataclass(frozen=True, slots=True)
+class OwnJobProgress:
+    """`bytes_done`/`bytes_total` del job propio de una pista (ADR-0005 §11).
+
+    `bytes_total` es `None` mientras el proveedor no lo sabe (D-37).
+    """
+
+    bytes_done: int
+    bytes_total: int | None

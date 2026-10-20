@@ -164,6 +164,7 @@ def _items(
                     # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                     user_state=user_states[listen.track_id],
                     has_own_active_job=projection.has_own_active_job,
+                    download_progress=projection.download_progress,
                 ),
             }
         )

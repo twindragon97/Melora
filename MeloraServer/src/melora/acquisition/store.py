@@ -23,7 +23,13 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.acquisition.models import JobPhase, JobState, RequesterOrigin, RequesterState
+from melora.acquisition.models import (
+    JobPhase,
+    JobState,
+    OwnJobProgress,
+    RequesterOrigin,
+    RequesterState,
+)
 from melora.data.advisory_lock import acquire_active_request_quota_lock
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -1011,8 +1017,15 @@ async def list_own_failed_jobs(
 # (commit `0cf276e`) y el mismo patrón de lote que
 # `catalog/availability.py::load_track_availability`.
 
+
+@dataclass(frozen=True, slots=True)
+class OwnActiveJob:
+    state: JobState
+    progress: OwnJobProgress
+
+
 _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
-    "SELECT j.track_id, j.state FROM acquisition_job j "
+    "SELECT j.track_id, j.state, j.bytes_done, j.bytes_total FROM acquisition_job j "
     "JOIN job_requester jr ON jr.job_id = j.id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
     "  AND j.track_id = ANY(:track_ids) "
@@ -1020,10 +1033,13 @@ _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
 )
 
 
-async def find_own_active_job_states(
+async def find_own_active_jobs(
     connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, JobState]:
-    """El job no terminal propio, por pista, para un lote de pistas (p.ej. un álbum).
+) -> dict[uuid.UUID, OwnActiveJob]:
+    """El job no terminal propio (estado y bytes), por pista, para un lote de pistas.
+
+    Los bytes viajan en la **misma** consulta que el estado: la fila de lista
+    los necesita junto con la fase y una segunda lectura sería un N+1 evitable.
 
     `jr.state IN ('active', 'paused')` es el mismo criterio de "solicitante
     vivo" que ya usan `_FIND_LIVE_REQUESTER_SQL`/`LIVE_REQUESTER_STATES` y
@@ -1058,7 +1074,13 @@ async def find_own_active_job_states(
             {"user_id": user_id, "track_ids": list(track_ids)},
         )
     ).all()
-    return {row.track_id: JobState(row.state) for row in rows}
+    return {
+        row.track_id: OwnActiveJob(
+            state=JobState(row.state),
+            progress=OwnJobProgress(bytes_done=row.bytes_done, bytes_total=row.bytes_total),
+        )
+        for row in rows
+    }
 
 
 _FIND_OWN_PREVIOUS_FAILURES_SQL = text(

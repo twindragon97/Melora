@@ -326,6 +326,7 @@ def _track_list_item_body(
         playable_asset=track.playable_asset,
         actions=actions,
         user_state=user_state,
+        download_progress=own_acquisition_states.progress_for(track.id),
     )
     return _BuiltRow(body=body, availability=row_availability)
 

@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.acquisition.models import OwnJobProgress
 from melora.catalog.artist_identity import browse_ids_of_artists, resolve_catalog_artists
 from melora.catalog.availability import PlayableAsset
 from melora.identity.permission_store import PermissionStore, UnknownUserError
@@ -150,6 +151,7 @@ def local_track_row(
     position: int,
     user_state: TrackUserState,
     has_own_active_job: bool = True,
+    download_progress: OwnJobProgress | None = None,
 ) -> dict[str, object]:
     """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
     row = track_list_item_body(
@@ -176,6 +178,7 @@ def local_track_row(
             has_own_active_job=has_own_active_job,
         ),
         user_state=user_state,
+        download_progress=download_progress,
     )
     # §3.1: «con `track_id`».
     row["track_id"] = str(track.track_id)
@@ -205,6 +208,7 @@ def _local_track_rows(
                 # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                 user_state=user_states[hit.track_id],
                 has_own_active_job=hit.has_own_active_job,
+                download_progress=hit.download_progress,
             )
         )
     return rows
@@ -377,6 +381,7 @@ def build_search_router(
                                     availability=projections[track_id].availability,
                                     audio=projections[track_id].audio,
                                     has_own_active_job=projections[track_id].has_own_active_job,
+                                    download_progress=projections[track_id].download_progress,
                                 )
                                 for track_id in missing_ids
                             ),

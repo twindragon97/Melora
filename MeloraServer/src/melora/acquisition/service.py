@@ -52,14 +52,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import bulk_store, store
-from melora.acquisition.models import JobState, RequesterOrigin, RequesterState
+from melora.acquisition.models import JobState, OwnJobProgress, RequesterOrigin, RequesterState
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.matching import store as matching_store
@@ -230,7 +230,7 @@ class OwnTrackAcquisitionStates:
     pistas con algo que contar): la ausencia de `track_id` en
     `active_job_states` significa "sin job activo propio" -- que incluye
     tanto "no hay ningún job" como "hay uno, pero de otro usuario" (D-83,
-    docstring de `store.find_own_active_job_states`) -- y la ausencia en
+    docstring de `store.find_own_active_jobs`) -- y la ausencia en
     `previously_failed_track_ids` significa "sin `failed` previo sin
     retirar". `RowAvailabilityInputs` ya trata ambas ausencias como su valor
     "ninguna" (`None` / `False`), así que no hace falta normalizar aquí a una
@@ -239,9 +239,14 @@ class OwnTrackAcquisitionStates:
 
     active_job_states: Mapping[uuid.UUID, JobState]
     previously_failed_track_ids: frozenset[uuid.UUID]
+    #: Bytes del mismo job propio que `active_job_states` (misma consulta).
+    active_job_progress: Mapping[uuid.UUID, OwnJobProgress] = field(default_factory=dict)
 
     def active_job_state_for(self, track_id: uuid.UUID) -> JobState | None:
         return self.active_job_states.get(track_id)
+
+    def progress_for(self, track_id: uuid.UUID) -> OwnJobProgress | None:
+        return self.active_job_progress.get(track_id)
 
     def previous_attempt_failed_for(self, track_id: uuid.UUID) -> bool:
         return track_id in self.previously_failed_track_ids
@@ -767,7 +772,7 @@ class AcquisitionService:
         """
         try:
             async with self._engine.connect() as connection:
-                active_job_states = await store.find_own_active_job_states(
+                active_jobs = await store.find_own_active_jobs(
                     connection, user_id=user_id, track_ids=track_ids
                 )
                 previously_failed_track_ids = await store.find_own_previous_failures(
@@ -778,8 +783,9 @@ class AcquisitionService:
                 "No se pudo leer el estado de descarga propio de estas pistas."
             ) from exc
         return OwnTrackAcquisitionStates(
-            active_job_states=active_job_states,
+            active_job_states={track_id: job.state for track_id, job in active_jobs.items()},
             previously_failed_track_ids=previously_failed_track_ids,
+            active_job_progress={track_id: job.progress for track_id, job in active_jobs.items()},
         )
 
     async def _enforce_quota(

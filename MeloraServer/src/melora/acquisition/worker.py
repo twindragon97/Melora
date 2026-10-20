@@ -68,7 +68,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -348,6 +348,41 @@ class ProgressThrottle:
         percent = self._percent_of(progress)
         if percent is not None:
             self._last_written_percent = percent
+
+
+class LatestProgressWriter:
+    """Escribe el progreso de un job de uno en uno, y el último valor gana.
+
+    Antes cada punto lanzaba su propio `create_task`: dos escrituras en vuelo
+    podían confirmarse en orden inverso y la barra retrocedía. Aquí hay como
+    mucho **una** escritura en vuelo; los puntos que llegan mientras tanto
+    sobrescriben una única ranura pendiente, de modo que tras cada escritura
+    sólo se escribe lo más reciente. Se eligió esto y no un `WHERE bytes_done
+    <= :nuevo` porque la guarda en SQL descartaría un valor legítimamente menor
+    (p. ej. un reintento interno del proveedor) y dejaría la fila congelada.
+
+    `submit` es síncrono y no espera a la base: la descarga nunca se bloquea.
+    """
+
+    def __init__(self, write: Callable[[AcquisitionProgress], Awaitable[None]]) -> None:
+        self._write = write
+        self._pending: AcquisitionProgress | None = None
+        self._runner: asyncio.Task[None] | None = None
+
+    def submit(self, progress: AcquisitionProgress) -> None:
+        self._pending = progress
+        if self._runner is None or self._runner.done():
+            self._runner = asyncio.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        while self._pending is not None:
+            progress, self._pending = self._pending, None
+            await self._write(progress)
+
+    async def close(self) -> None:
+        """Espera a que termine lo que haya en vuelo (el job va a cerrar)."""
+        if self._runner is not None:
+            await self._runner
 
 
 # --- SQL de este módulo (ver el docstring de arriba sobre por qué aquí) ----
@@ -831,16 +866,22 @@ class AcquisitionWorker:
             min_percent_step=self._settings.progress_min_percent_step,
         )
 
+        async def write_current(progress: AcquisitionProgress) -> None:
+            await self._write_progress_without_dying(job_id, progress)
+
+        progress_writer = LatestProgressWriter(write_current)
+
         def on_progress(progress: AcquisitionProgress) -> None:
             if not throttle.should_write(progress):
                 return
             throttle.record_write(progress)
             # `on_progress` es síncrono (puerto `AudioSource`), pero ya
-            # corremos sobre el bucle de eventos de `acquire` -- `create_task`
-            # programa la escritura sin bloquear la lectura del subproceso.
-            # Un fallo de esta escritura puntual no debe tumbar la descarga:
-            # se registra y se sigue, igual que un heartbeat fallido.
-            asyncio.create_task(self._write_progress_without_dying(job_id, progress))
+            # corremos sobre el bucle de eventos de `acquire`: `submit` no
+            # espera a la base, así que la lectura del subproceso no se
+            # bloquea, y el escritor garantiza que no se confirme un valor
+            # viejo después de uno nuevo. Un fallo de la escritura se
+            # registra y se sigue (`_write_progress_without_dying`).
+            progress_writer.submit(progress)
 
         try:
             # Plazo global por intento (hallazgo de revisión de código,
@@ -890,6 +931,10 @@ class AcquisitionWorker:
                 ),
             )
             return
+        finally:
+            # Que ninguna escritura de progreso siga en vuelo cuando el job
+            # pasa a su estado final.
+            await progress_writer.close()
 
         if await _is_cancel_requested(self._engine, job_id=job_id):
             await self._finish_cancelled(claimed, attempt_no=attempt_no, downloaded=acquired)

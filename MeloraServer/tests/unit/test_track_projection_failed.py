@@ -42,7 +42,7 @@ async def test_intento_fallido_propio_cambia_la_disponibilidad(
 
     monkeypatch.setattr(module, "load_track_availability", availability)
     monkeypatch.setattr(module, "load_playable_assets", playable)
-    monkeypatch.setattr(module, "find_own_active_job_states", active)
+    monkeypatch.setattr(module, "find_own_active_jobs", active)
     monkeypatch.setattr(module, "find_own_previous_failures", failures)
     monkeypatch.setattr(module, "find_pending_track_ids", _no_pending)
     monkeypatch.setattr(module, "find_own_live_items_by_track", _no_items)
@@ -87,7 +87,7 @@ def _patch_sources(
 
     monkeypatch.setattr(module, "load_track_availability", availability)
     monkeypatch.setattr(module, "load_playable_assets", playable)
-    monkeypatch.setattr(module, "find_own_active_job_states", nothing)
+    monkeypatch.setattr(module, "find_own_active_jobs", nothing)
     monkeypatch.setattr(module, "find_own_previous_failures", no_failures)
     monkeypatch.setattr(module, "find_pending_track_ids", pending_picks)
     monkeypatch.setattr(module, "find_own_live_items_by_track", live_items)

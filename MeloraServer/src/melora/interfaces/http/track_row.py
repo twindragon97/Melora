@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from melora.acquisition.models import JobState
+from melora.acquisition.models import JobState, OwnJobProgress
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 from melora.library.models import TrackUserState
@@ -500,6 +500,33 @@ def user_state_body(state: TrackUserState) -> dict[str, object]:
     }
 
 
+def download_progress_body(
+    row_availability: RowAvailability, progress: OwnJobProgress | None
+) -> dict[str, object] | None:
+    """`download_progress` de ADR-0011 §10.7, o `None`.
+
+    Sólo con la fila en `downloading` y con bytes de un job **propio** (D-83:
+    quien llama sólo pasa los del usuario). `progress_percent` va de 0 a 100,
+    como el ejemplo del ADR y el `percent` de `/me/downloads`, y es `None` sin
+    `total_bytes` (D-37). Velocidad y ETA son `None`: ningún worker guarda
+    deltas todavía.
+    """
+    if row_availability is not RowAvailability.DOWNLOADING or progress is None:
+        return None
+    percent = (
+        round(progress.bytes_done / progress.bytes_total * 100, 2)
+        if progress.bytes_total
+        else None
+    )
+    return {
+        "progress_percent": percent,
+        "downloaded_bytes": progress.bytes_done,
+        "total_bytes": progress.bytes_total,
+        "speed_bytes_per_second": None,
+        "eta_seconds": None,
+    }
+
+
 def track_list_item_body(
     *,
     item_id: str,
@@ -509,6 +536,7 @@ def track_list_item_body(
     playable_asset: PlayableAsset | None,
     actions: Sequence[str],
     user_state: TrackUserState,
+    download_progress: OwnJobProgress | None = None,
 ) -> dict[str, object]:
     """La fila `TrackListItem` (ADR-0011 §10.1), común a todas las listas.
 
@@ -523,7 +551,7 @@ def track_list_item_body(
         "availability": row_availability.value,
         "audio": audio_reference(playable_asset),
         "playback_state": "idle",
-        "download_progress": None,
+        "download_progress": download_progress_body(row_availability, download_progress),
         "pick_ref": None,
         "failure": None,
         "available_actions": list(actions),

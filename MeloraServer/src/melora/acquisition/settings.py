@@ -100,10 +100,11 @@ class WorkerSettings:
     #: Tope de recuperaciones por lease vencido antes de `poison` (ADR-0005
     #: §8): valor de arranque 3.
     max_lease_recoveries: int = 3
-    #: Progreso acotado (ADR-0005 §11): como mucho una escritura por segundo...
-    progress_min_interval_seconds: float = 1.0
-    #: ...o cada 5 puntos porcentuales, lo que ocurra antes.
-    progress_min_percent_step: float = 5.0
+    #: Progreso acotado (ADR-0005 §11, D-224): como mucho una escritura cada
+    #: medio segundo...
+    progress_min_interval_seconds: float = 0.5
+    #: ...o cada punto porcentual, lo que ocurra antes.
+    progress_min_percent_step: float = 1.0
     #: Plazo global **por intento** alrededor de `AudioSource.acquire()`
     #: (hallazgo de revisión de código, `m13-download.md` §4.6 corregido el
     #: 2026-10-12): `--socket-timeout 30` de `youtube_music_audio.py` es por

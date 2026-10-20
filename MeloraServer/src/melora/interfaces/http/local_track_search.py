@@ -15,7 +15,7 @@ da un texto distinto de `casefold`. El GIN de `0018` es sobre
 
 **Quién sale (D-150).** Una pista sale solo si es `AVAILABLE` (algún `audio_asset`
 `available`) **o** el usuario que mira tiene una solicitud propia viva sobre un
-job no terminal (el mismo criterio que `acquisition.store.find_own_active_job_states`:
+job no terminal (el mismo criterio que `acquisition.store.find_own_active_jobs`:
 `job_requester.state IN ('active', 'paused')` y job no terminal; no hay otra
 definición de «relación propia viva» en el código). Una pista de otro usuario sin
 audio, o con un asset en `downloading`, no sale: saldrá como resultado externo.
@@ -44,8 +44,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
+from melora.acquisition.models import JobState, OwnJobProgress
 from melora.acquisition.store import (
-    find_own_active_job_states,
+    OwnActiveJob,
+    find_own_active_jobs,
     find_own_previous_failures,
 )
 from melora.acquisition.visible_tracks import ON_YOUR_SERVER_CONDITION_SQL
@@ -121,6 +123,7 @@ class LocalTrackHit:
     #: Falso si el estado de la fila viene sólo de un item de lote: sin job propio
     #: no hay `cancel_own_request` que anunciar (m14 §19.1).
     has_own_active_job: bool = True
+    download_progress: OwnJobProgress | None = None
 
 
 async def search_local_tracks(
@@ -155,6 +158,7 @@ async def search_local_tracks(
             availability=projections[row.track_id].availability,
             audio=projections[row.track_id].audio,
             has_own_active_job=projections[row.track_id].has_own_active_job,
+            download_progress=projections[row.track_id].download_progress,
         )
         for row in rows
     ]
@@ -167,11 +171,21 @@ class TrackProjection:
     availability: RowAvailability
     audio: PlayableAsset | None
     has_own_active_job: bool = True
+    #: Bytes del job propio vivo; la fila sólo los publica si está `downloading`.
+    download_progress: OwnJobProgress | None = None
 
 
 def strongest_own_item_phase(items: list[tuple[str, str | None]]) -> OwnBatchItemPhase | None:
     phases = [own_batch_item_phase(state, reason) for state, reason in items]
     return strongest_batch_item_phase([phase for phase in phases if phase is not None])
+
+
+def _state_of(job: OwnActiveJob | None) -> JobState | None:
+    return job.state if job is not None else None
+
+
+def _progress_of(job: OwnActiveJob | None) -> OwnJobProgress | None:
+    return job.progress if job is not None else None
 
 
 async def load_track_projections(
@@ -180,9 +194,7 @@ async def load_track_projections(
     """La proyección de cada pista; también la usa la página externa de álbum (S21)."""
     availability_by_track = await load_track_availability(connection, track_ids)
     playable_by_track = await load_playable_assets(connection, track_ids)
-    own_states = await find_own_active_job_states(
-        connection, user_id=user_id, track_ids=track_ids
-    )
+    own_jobs = await find_own_active_jobs(connection, user_id=user_id, track_ids=track_ids)
     # Misma fuente que la fila de `GET /albums/{id}` (`OwnTrackAcquisitionStates`):
     # un solo criterio de «intento fallido propio», no una segunda definición.
     previously_failed = await find_own_previous_failures(
@@ -203,13 +215,14 @@ async def load_track_projections(
                         track_id, TrackAvailability.METADATA_ONLY
                     ),
                     has_own_pending_pick=track_id in pending_pick_track_ids,
-                    own_active_job_phase=own_job_phase(own_states.get(track_id)),
+                    own_active_job_phase=own_job_phase(_state_of(own_jobs.get(track_id))),
                     own_last_attempt_failed=track_id in previously_failed,
                     own_batch_item_phase=strongest_own_item_phase(own_items.get(track_id, [])),
                 )
             ),
             audio=playable_by_track.get(track_id),
-            has_own_active_job=own_job_phase(own_states.get(track_id)) is not None,
+            has_own_active_job=own_job_phase(_state_of(own_jobs.get(track_id))) is not None,
+            download_progress=_progress_of(own_jobs.get(track_id)),
         )
         for track_id in track_ids
     }
