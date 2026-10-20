@@ -1897,11 +1897,11 @@ async def test_0033_contador_de_version_alta_relleno_permisos_funciones_y_downgr
 
             # Funciones: propietario, definer y search_path fijo.
             rows = await _owner_functions(test_db_env)
-            assert set(rows) == {
+            assert {
                 "melora_dv_create_counter_row",
                 "melora_bump_download_version",
                 "melora_dv_job_requester_changed",
-            }
+            } <= set(rows)
             for name, (owner, is_definer, config) in rows.items():
                 assert owner == test_db_env.db_owner.user
                 assert "search_path=pg_catalog, pg_temp" in config
@@ -1944,4 +1944,207 @@ async def _owner_functions(settings: Settings) -> dict[str, tuple[str, bool, lis
             )
             return {row[0]: (row[1], row[2], list(row[3])) for row in result}
     finally:
+        await engine.dispose()
+
+
+_FUNCTIONS_0034 = {
+    "melora_dv_acquisition_job_changed",
+    "melora_dv_bulk_request_changed",
+    "melora_dv_bulk_item_changed",
+    "melora_dv_match_resolution_changed",
+}
+_TRIGGERS_0034 = (
+    "trg_acquisition_job_insert_download_version",
+    "trg_acquisition_job_update_download_version",
+    "trg_bulk_request_download_version",
+    "trg_bulk_item_download_version",
+    "trg_match_resolution_download_version",
+)
+_COUNT_TRIGGERS_0034 = "SELECT count(*) FROM pg_trigger WHERE tgname IN ({names})".format(
+    names=", ".join(f"'{name}'" for name in _TRIGGERS_0034)
+)
+
+
+async def _download_version(settings: Settings, user_id: uuid.UUID) -> int:
+    return await _owner_scalar(
+        settings,
+        "SELECT version FROM user_download_version WHERE user_id = :u",
+        {"u": user_id},
+    )
+
+
+async def test_0034_disparadores_de_version_worker_rutas_sin_efecto_funciones_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0033_user_download_version")
+    assert await _owner_scalar(test_db_env, _COUNT_TRIGGERS_0034) == 0
+    assert not _FUNCTIONS_0034 & set(await _owner_functions(test_db_env))
+    await apply_migrations()  # ejecuta el upgrade de 0034
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    job_id, bulk_id, item_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    user_paused, user_cancelled = uuid.uuid4(), uuid.uuid4()
+    resolution_ids = [uuid.uuid4(), uuid.uuid4()]
+    seeded = None
+    try:
+        async with engine.begin() as connection:
+            seeded = await _seed_user_artist_track_album(connection, "t0034")
+            user_active, artist_id, track_id, album_id = seeded
+            for user_id, name in ((user_paused, "u34pau"), (user_cancelled, "u34can")):
+                await connection.execute(text(_INSERT_USER_SQL), {"id": user_id, "n": name})
+            await connection.execute(
+                text(
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state, "
+                    "created_at, first_eligible_at) "
+                    "VALUES (:j, :t, 'v1', 'queued', now(), now())"
+                ),
+                {"j": job_id, "t": track_id},
+            )
+            for user_id, state in (
+                (user_active, "active"),
+                (user_paused, "paused"),
+                (user_cancelled, "cancelled"),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+                        "VALUES (:i, :j, :u, 'explicit_download', :s)"
+                    ),
+                    {"i": uuid.uuid4(), "j": job_id, "u": user_id, "s": state},
+                )
+
+        async def versions() -> tuple[int, int, int]:
+            return (
+                await _download_version(test_db_env, user_active),
+                await _download_version(test_db_env, user_paused),
+                await _download_version(test_db_env, user_cancelled),
+            )
+
+        start = await versions()
+
+        # Lo critico: el worker confirma el cambio de estado y el disparador definer
+        # sube al solicitante `active` aunque el worker no tenga privilegios sobre
+        # `job_requester` ni sobre el contador. `paused` y `cancelled` no se mueven.
+        await _as_worker(
+            test_db_env,
+            "UPDATE acquisition_job SET state = 'downloading', phase = 'fetching' WHERE id = :j",
+            {"j": job_id},
+        )
+        after_state = await versions()
+        assert after_state == (start[0] + 1, start[1], start[2])
+
+        # Latido del lease y progreso: no es un cambio de lo que ve el usuario.
+        await _as_worker(
+            test_db_env,
+            "UPDATE acquisition_job SET lease_expires_at = now(), bytes_done = 10, "
+            "bytes_total = 100, progress_updated_at = now() WHERE id = :j",
+            {"j": job_id},
+        )
+        assert await versions() == after_state
+
+        # Estado terminal: ahora tambien el solicitante `paused`; `cancelled` nunca.
+        await _as_worker(
+            test_db_env,
+            "UPDATE acquisition_job SET state = 'cancelled', phase = NULL, "
+            "terminal_at = now() WHERE id = :j",
+            {"j": job_id},
+        )
+        assert await versions() == (after_state[0] + 1, after_state[1] + 1, after_state[2])
+
+        # Lotes: un item nuevo sube a su dueno.
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, "
+                    "state, item_count) VALUES (:b, :u, 'playlist', 'p34', 'active', 1)"
+                ),
+                {"b": bulk_id, "u": user_active},
+            )
+        before_item = await _download_version(test_db_env, user_active)
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO bulk_download_item (id, bulk_id, position, track_id, "
+                    "variant_key, state) VALUES (:i, :b, 0, :t, 'v1', 'active')"
+                ),
+                {"i": item_id, "b": bulk_id, "t": track_id},
+            )
+        assert await _download_version(test_db_env, user_active) == before_item + 1
+
+        # Item cuya solicitud ya no existe: borrar la solicitud arrastra al item y su
+        # disparador no encuentra el dueno; confirma sin error y sube una sola vez.
+        before_delete = await _download_version(test_db_env, user_active)
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM bulk_download_request WHERE id = :b"), {"b": bulk_id}
+            )
+        assert await _download_version(test_db_env, user_active) == before_delete + 1
+        assert (
+            await _owner_scalar(
+                test_db_env,
+                "SELECT count(*) FROM bulk_download_item WHERE id = :i",
+                {"i": item_id},
+            )
+            == 0
+        )
+
+        # match_resolution: con dueno sube; sin dueno (nulo) no hace nada.
+        insert_resolution = (
+            "INSERT INTO match_resolution (id, target_title, target_artists, request_kind, "
+            "requested_by_user_id, state) "
+            "VALUES (:i, 't34', '[]'::jsonb, 'user_play', :u, 'needs_choice')"
+        )
+        before_resolution = await versions()
+        async with engine.begin() as connection:
+            await connection.execute(text(insert_resolution), {"i": resolution_ids[0], "u": None})
+        assert await versions() == before_resolution
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(insert_resolution), {"i": resolution_ids[1], "u": user_active}
+            )
+        assert await versions() == (
+            before_resolution[0] + 1,
+            before_resolution[1],
+            before_resolution[2],
+        )
+
+        # Funciones: propietario, definer y search_path fijo; el worker no las ejecuta.
+        rows = await _owner_functions(test_db_env)
+        assert _FUNCTIONS_0034 <= set(rows)
+        for name in _FUNCTIONS_0034:
+            owner, is_definer, config = rows[name]
+            assert owner == test_db_env.db_owner.user
+            assert is_definer
+            assert "search_path=pg_catalog, pg_temp" in config
+        for role in (test_db_env.db_worker.user, test_db_env.db_app.user):
+            for name in _FUNCTIONS_0034:
+                assert not await _owner_scalar(
+                    test_db_env,
+                    f"SELECT has_function_privilege('{role}', 'public.{name}()', 'EXECUTE')",
+                )
+
+        await downgrade_to("0033_user_download_version")
+        assert not _FUNCTIONS_0034 & set(await _owner_functions(test_db_env))
+        assert await _owner_scalar(test_db_env, _COUNT_TRIGGERS_0034) == 0
+    finally:
+        await apply_migrations()
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM match_resolution WHERE id IN (:a, :b)"),
+                {"a": resolution_ids[0], "b": resolution_ids[1]},
+            )
+            await connection.execute(
+                text("DELETE FROM app_user WHERE id IN (:a, :b)"),
+                {"a": user_paused, "b": user_cancelled},
+            )
+            if seeded:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": seeded[0]})
+                await connection.execute(text("DELETE FROM acquisition_job WHERE id = :j"), {"j": job_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": seeded[3]})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": seeded[1]}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": seeded[1]})
         await engine.dispose()
