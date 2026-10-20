@@ -514,7 +514,7 @@ def download_progress_body(
     if row_availability is not RowAvailability.DOWNLOADING or progress is None:
         return None
     percent = (
-        round(progress.bytes_done / progress.bytes_total * 100, 2)
+        min(100.0, max(0.0, round(progress.bytes_done / progress.bytes_total * 100, 2)))
         if progress.bytes_total
         else None
     )

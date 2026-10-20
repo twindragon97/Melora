@@ -526,7 +526,7 @@ Reglas del pick de fuente:
 ### 11. Progreso y observabilidad
 
 - **Escrituras acotadas:** el worker actualiza el progreso como máximo **una vez por segundo y job**, o cada 5 % , lo que ocurra antes. Sin esta regla, la cola en Postgres sufre amplificación de escritura innecesaria; con ella, el coste es despreciable.
-  - *Nota 2026-10-20 (D-224):* los umbrales pasan a **0,5 s o 1 %**, lo que ocurra antes (antes 1 s / 5 %), y se publica además en cada cambio de estado. Las escrituras de un job salen por un único escritor de «último valor gana», así que una escritura vieja no puede confirmarse después de una nueva.
+  - *Nota 2026-10-20 (D-224):* los umbrales pasan a **0,5 s o 1 %**, lo que ocurra antes (antes 1 s / 5 %), y se publica además en cada cambio de estado; al terminar la descarga se escribe el último punto descartado por el límite, de modo que el último progreso escrito es el último conocido. Las escrituras de un job salen por un único escritor de «último valor gana», así que una escritura vieja no puede confirmarse después de una nueva.
 - **Propagación:** worker → fila del job → `NOTIFY` → `melora-api` → canal Realtime **dirigido a cada solicitante** (ADR-0003 frontera 4: nunca broadcast; el fallo de Downtify de difundir a todos está prohibido).
 - **El progreso lo produce el servidor, nunca el cliente** (D-37, reafirmado por D-82 punto 9). Campos y su nombre en el contrato (ADR-0009 §"catálogo de eventos", ADR-0011), que es la fuente de verdad de nomenclatura:
 

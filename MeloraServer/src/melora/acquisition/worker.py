@@ -320,6 +320,16 @@ class ProgressThrottle:
         self._monotonic = monotonic
         self._last_written_at: float | None = None
         self._last_written_percent: float | None = None
+        self._last_dropped: AcquisitionProgress | None = None
+
+    @property
+    def last_dropped(self) -> AcquisitionProgress | None:
+        """Último punto descartado desde la última escritura, si lo hay.
+
+        Sin esto, un punto descartado por el límite (p. ej. el 99 %) no se
+        escribiría nunca si la descarga termina justo después.
+        """
+        return self._last_dropped
 
     @staticmethod
     def _percent_of(progress: AcquisitionProgress) -> float | None:
@@ -331,6 +341,11 @@ class ProgressThrottle:
         return 100.0 * progress.downloaded_bytes / progress.total_bytes
 
     def should_write(self, progress: AcquisitionProgress) -> bool:
+        write = self._decide(progress)
+        self._last_dropped = None if write else progress
+        return write
+
+    def _decide(self, progress: AcquisitionProgress) -> bool:
         if self._last_written_at is None:
             return True
         now = self._monotonic()
@@ -377,10 +392,20 @@ class LatestProgressWriter:
     async def _drain(self) -> None:
         while self._pending is not None:
             progress, self._pending = self._pending, None
-            await self._write(progress)
+            try:
+                await self._write(progress)
+            except Exception:
+                # El progreso es accesorio: ningún fallo de escritura puede
+                # matar el drenaje ni, vía `close()`, sustituir el resultado
+                # real del job. `CancelledError` no es `Exception` y sigue
+                # propagándose.
+                logger.exception("Falló una escritura de progreso; se sigue")
 
     async def close(self) -> None:
-        """Espera a que termine lo que haya en vuelo (el job va a cerrar)."""
+        """Espera a que termine lo que haya en vuelo (el job va a cerrar).
+
+        No relanza errores de escritura: `_drain` ya los absorbe.
+        """
         if self._runner is not None:
             await self._runner
 
@@ -883,6 +908,29 @@ class AcquisitionWorker:
             # registra y se sigue (`_write_progress_without_dying`).
             progress_writer.submit(progress)
 
+        async def acquire_then_settle_progress() -> AcquiredAudio:
+            # El escritor se cierra aquí, justo al volver o fallar `acquire`,
+            # y por tanto ANTES de cualquier `_finish_*`: ninguna escritura de
+            # progreso puede cruzarse con el estado terminal. (El `UPDATE` de
+            # progreso además está vallado por `locked_by` y `state`, pero eso
+            # es defensa en profundidad, no el orden que se busca.)
+            try:
+                acquired = await asyncio.wait_for(
+                    self._audio_source.acquire(
+                        AcquisitionRequest(
+                            video_id=job_input.video_id,
+                            destination_dir=destination_dir,
+                        ),
+                        on_progress,
+                    ),
+                    timeout=self._settings.acquire_timeout_seconds,
+                )
+                if throttle.last_dropped is not None:
+                    progress_writer.submit(throttle.last_dropped)
+                return acquired
+            finally:
+                await progress_writer.close()
+
         try:
             # Plazo global por intento (hallazgo de revisión de código,
             # m13-download.md §4.6): `--socket-timeout 30` de
@@ -896,15 +944,7 @@ class AcquisitionWorker:
             # plazo; `youtube_music_audio.py` es quien mata el subproceso al
             # recibir esa cancelación (ver su comentario), así que aquí no
             # queda ningún hijo huérfano que cerrar.
-            acquired = await asyncio.wait_for(
-                self._audio_source.acquire(
-                    AcquisitionRequest(
-                        video_id=job_input.video_id, destination_dir=destination_dir
-                    ),
-                    on_progress,
-                ),
-                timeout=self._settings.acquire_timeout_seconds,
-            )
+            acquired = await acquire_then_settle_progress()
         except AudioSourceError as exc:
             await self._finish_failure(
                 claimed,
@@ -932,8 +972,9 @@ class AcquisitionWorker:
             )
             return
         finally:
-            # Que ninguna escritura de progreso siga en vuelo cuando el job
-            # pasa a su estado final.
+            # Red de seguridad: `close()` ya se llamó dentro de
+            # `acquire_then_settle_progress` (es idempotente); esto cubre
+            # cualquier otra salida del `try`.
             await progress_writer.close()
 
         if await _is_cancel_requested(self._engine, job_id=job_id):

@@ -31,6 +31,7 @@ from melora.acquisition.worker import (
     AcquisitionWorker,
     ClaimedJob,
     JobInput,
+    LatestProgressWriter,
     LeaseRequeueDisposition,
     PoisonDisposition,
     ProgressThrottle,
@@ -1086,3 +1087,128 @@ async def test_fencing_en_mark_cancelled(
         job_dir=job_dir,
         fenced_writes_match=fenced_writes_match,
     )
+
+
+# ---------------------------------------------------------------------------
+# QF1 (revisión/auditoría de 1efd94f): el escritor de progreso se cierra antes
+# del estado terminal, sus errores no cambian el resultado del job y el último
+# punto descartado por el límite se escribe al terminar la descarga.
+# ---------------------------------------------------------------------------
+
+
+def _worker_for_progress(tmp_path: Path, impl: Any) -> AcquisitionWorker:
+    return AcquisitionWorker(
+        engine=_RecordingEngine(),
+        audio_source=_FakeAudioSource(impl=impl),
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+
+async def test_el_escritor_de_progreso_se_cierra_antes_de_finish_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutación: quitar el `close()` de `acquire_then_settle_progress` (queda
+    sólo el del `finally` exterior, que corre tras `_finish_failure`).
+    """
+    _patch_claim_and_input(monkeypatch, _claimed())
+    events: list[str] = []
+
+    async def slow_write(*args: Any, **kwargs: Any) -> None:
+        await asyncio.sleep(0.05)
+        events.append("write-done")
+
+    monkeypatch.setattr(worker, "_write_progress", slow_write)
+
+    async def failing_acquire(request: Any, on_progress: Any) -> AcquiredAudio:
+        on_progress(_progress(downloaded=1, total=1000))
+        raise AudioSourceError("boom", failure_class=FailureClass.VALIDATION)
+
+    w = _worker_for_progress(tmp_path, failing_acquire)
+
+    async def record_finish(*args: Any, **kwargs: Any) -> None:
+        events.append("finish")
+
+    monkeypatch.setattr(w, "_finish_failure", record_finish)
+
+    await w.run_once()
+
+    assert events == ["write-done", "finish"]
+
+
+async def test_un_error_de_escritura_no_sql_no_cambia_un_resultado_exitoso(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutación: quitar el `try/except Exception` de `LatestProgressWriter._drain`."""
+    _patch_claim_and_input(monkeypatch, _claimed())
+
+    async def broken_write(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("no es SQLAlchemyError")
+
+    monkeypatch.setattr(worker, "_write_progress", broken_write)
+
+    async def ok_acquire(request: Any, on_progress: Any) -> AcquiredAudio:
+        on_progress(_progress(downloaded=1, total=1000))
+        await asyncio.sleep(0.01)
+        return AcquiredAudio(file_path=Path("/x"))
+
+    w = _worker_for_progress(tmp_path, ok_acquire)
+    finish_success = AsyncMock()
+    finish_failure = AsyncMock()
+    monkeypatch.setattr(w, "_finish_success", finish_success)
+    monkeypatch.setattr(w, "_finish_failure", finish_failure)
+
+    await w.run_once()
+
+    finish_success.assert_awaited_once()
+    finish_failure.assert_not_awaited()
+
+
+async def test_close_no_relanza_un_error_de_escritura() -> None:
+    async def broken(progress: AcquisitionProgress) -> None:
+        raise RuntimeError("boom")
+
+    writer = LatestProgressWriter(broken)
+    writer.submit(_progress(downloaded=1, total=10))
+    await writer.close()  # no debe lanzar
+
+
+async def test_el_ultimo_punto_descartado_se_escribe_al_terminar_la_descarga(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutación: quitar el `submit(throttle.last_dropped)` tras `acquire`."""
+    _patch_claim_and_input(monkeypatch, _claimed())
+    written: list[int | None] = []
+
+    async def record_write(engine: Any, *, progress: AcquisitionProgress, **kwargs: Any) -> None:
+        written.append(progress.downloaded_bytes)
+
+    monkeypatch.setattr(worker, "_write_progress", record_write)
+
+    async def acquire(request: Any, on_progress: Any) -> AcquiredAudio:
+        on_progress(_progress(downloaded=0, total=1000))  # se escribe
+        on_progress(_progress(downloaded=5, total=1000))  # 0,5 %: se descarta
+        return AcquiredAudio(file_path=Path("/x"))
+
+    w = _worker_for_progress(tmp_path, acquire)
+    monkeypatch.setattr(w, "_finish_success", AsyncMock())
+
+    await w.run_once()
+
+    assert written[-1] == 5
+
+
+def test_last_dropped_se_limpia_al_escribir_y_se_fija_al_descartar() -> None:
+    clock = _FakeMonotonic()
+    throttle = ProgressThrottle(min_interval_seconds=1.0, min_percent_step=5.0, monotonic=clock)
+    first = _progress(downloaded=0, total=100)
+    assert throttle.should_write(first) is True
+    throttle.record_write(first)
+    assert throttle.last_dropped is None
+    second = _progress(downloaded=1, total=100)
+    assert throttle.should_write(second) is False
+    assert throttle.last_dropped is second
+    clock.value = 2.0
+    assert throttle.should_write(_progress(downloaded=2, total=100)) is True
+    assert throttle.last_dropped is None

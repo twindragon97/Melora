@@ -182,3 +182,17 @@ async def test_submit_no_espera_a_la_base() -> None:
     writer.submit(_progress(1))  # vuelve de inmediato aunque la escritura no acabe
     assert writer._runner is not None and not writer._runner.done()
     writer._runner.cancel()
+
+
+def test_el_porcentaje_se_acota_a_100_si_bytes_done_supera_el_total() -> None:
+    body = download_progress_body(
+        RowAvailability.DOWNLOADING, OwnJobProgress(bytes_done=300, bytes_total=200)
+    )
+    assert body is not None
+    assert body["progress_percent"] == 100.0
+
+
+def test_el_porcentaje_de_me_downloads_se_acota_a_100() -> None:
+    from melora.interfaces.http.routes.downloads import _percent
+
+    assert _percent(300, 200) == 100.0

@@ -1106,7 +1106,7 @@ async def find_own_previous_failures(
 
     No filtra por `variant_key`: en M13 el `variant_key` de cualquier job de
     un `track_id` es siempre el propio de esa pista (no hay pick de fuente
-    todavía, igual que en `find_own_active_job_states`), así que acotar solo
+    todavía, igual que en `find_own_active_jobs`), así que acotar solo
     por `track_id` es equivalente a acotar por `(track_id, variant_key)` y
     evita tener que mandar también los `variant_key` de cada pista del lote.
     """

@@ -135,7 +135,7 @@ def _percent(bytes_done: int, bytes_total: int | None) -> float | None:
     """
     if not bytes_total:
         return None
-    return round(bytes_done / bytes_total * 100, 2)
+    return min(100.0, max(0.0, round(bytes_done / bytes_total * 100, 2)))
 
 
 def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
