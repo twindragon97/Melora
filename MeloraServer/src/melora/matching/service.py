@@ -84,6 +84,7 @@ from melora.matching.settings import MatchingSettings
 from melora.matching.target_source import MatchTargetSource
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, MusicCatalogProvider
+from melora.providers.errors import RateLimited
 from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
@@ -208,6 +209,11 @@ class RequestedResolution:
     #: diferencia importa: un cliente que reintenta tiene que poder distinguir
     #: «he creado una» de «ya la había».
     already_open: bool
+    #: `True` cuando el estado es `TRANSIENT_FAILURE` porque el proveedor
+    #: respondió `RateLimited`. El drenador de lotes lo necesita para frenar al
+    #: proveedor sin contar un intento; la capa HTTP no lo lee. Sale de
+    #: `Resolution.failure_kind`, que ya guarda el tipo del fallo.
+    rate_limited: bool = False
 
 
 class ResolutionService:
@@ -433,6 +439,7 @@ class ResolutionService:
             resolution_id=resolution_id,
             state=resolution.state,
             already_open=False,
+            rate_limited=resolution.failure_kind == RateLimited.__name__,
         )
 
     async def _write_dossier(

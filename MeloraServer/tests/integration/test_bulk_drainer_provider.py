@@ -98,15 +98,25 @@ class _FakeProvider:
 class _FakeResolution:
     """`ResolutionService.request` con el estado que se le programe."""
 
-    def __init__(self, state: ResolutionState, resolution_id: uuid.UUID | None = None) -> None:
+    def __init__(
+        self,
+        state: ResolutionState,
+        resolution_id: uuid.UUID | None = None,
+        *,
+        rate_limited: bool = False,
+    ) -> None:
         self._state = state
         self._resolution_id = resolution_id
+        self._rate_limited = rate_limited
         self.requests: list[dict] = []
 
     async def request(self, *, track_id, user_id, session_id):
         self.requests.append({"track_id": track_id, "user_id": user_id, "session_id": session_id})
         return RequestedResolution(
-            resolution_id=self._resolution_id, state=self._state, already_open=False
+            resolution_id=self._resolution_id,
+            state=self._state,
+            already_open=False,
+            rate_limited=self._rate_limited,
         )
 
 
@@ -412,6 +422,28 @@ async def test_rate_limited_corta_la_fase_de_proveedor_y_el_siguiente_turno_sigu
     assert proceeded.provider_halted is False
     assert proceeded.admitted == 2
     assert [i["state"] for i in await _items(test_db_env, bulk_id)] == ["active", "active"]
+
+
+async def test_429_en_la_identidad_frena_sin_contar_intento_y_el_siguiente_turno_sigue(
+    test_db_env: Settings, world: _World
+) -> None:
+    """R1'a-N1: el 429 llega como `TRANSIENT_FAILURE` con `rate_limited`."""
+    user = await _insert_user(test_db_env, "id429")
+    (track,) = await _insert_tracks(test_db_env, 1)
+    bulk_id, _ = await _insert_identity_item(test_db_env, user, track)
+    limited = _FakeResolution(ResolutionState.TRANSIENT_FAILURE, rate_limited=True)
+    drainer = world.drainer(resolution=limited)
+    before = await _items(test_db_env, bulk_id)
+
+    halted = await drainer.run_turn()
+
+    assert halted.provider_halted is True
+    assert halted.retry_scheduled == 0 and halted.failed == 0
+    assert await _items(test_db_env, bulk_id) == before
+    assert before[0]["attempts"] == 0 and before[0]["next_attempt_at"] is None
+
+    await drainer.run_turn()  # frenado: no vuelve a llamar
+    assert len(limited.requests) == 1
 
 
 # --- 6. Errores transitorios -------------------------------------------------------

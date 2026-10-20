@@ -675,10 +675,12 @@ async def postpone_item(
     deferred_reason: BulkDeferredReason | None = None,
     count_attempt: bool = False,
 ) -> bool:
-    """Deja el item `deferred` hasta `next_attempt_at` (comparar y cambiar sobre
-    `from_state`). `count_attempt` suma un intento (fallo transitorio del
-    proveedor); esperar al tope diario no es un intento. `deferred_reason` nulo
-    conserva el motivo actual.
+    """Fija `next_attempt_at` de un item `deferred` o `needs_pick` (comparar y
+    cambiar sobre `from_state`; el estado no cambia). `count_attempt` suma un
+    intento (fallo transitorio del proveedor); esperar al tope diario no es un
+    intento. `deferred_reason` nulo conserva el motivo actual, que en un
+    `needs_pick` es NULL (`ck_bulk_download_item_deferred_reason`): a ese no se
+    le pasa motivo.
     """
     result = await connection.execute(
         text(
@@ -687,7 +689,8 @@ async def postpone_item(
             SET next_attempt_at = :next_attempt_at,
                 attempts = attempts + CASE WHEN CAST(:count_attempt AS boolean) THEN 1 ELSE 0 END,
                 deferred_reason = COALESCE(CAST(:deferred_reason AS text), deferred_reason)
-            WHERE id = :item_id AND state = :from_state AND state = 'deferred'
+            WHERE id = :item_id AND state = :from_state
+              AND state IN ('deferred', 'needs_pick')
             RETURNING id
             """
         ),
@@ -730,20 +733,20 @@ async def assign_track(
     return True
 
 
-async def sibling_state_for_track(
+async def sibling_for_track(
     connection: AsyncConnection,
     *,
     item_id: uuid.UUID,
     track_id: uuid.UUID,
     variant_key: str,
-) -> BulkItemState | None:
-    """Estado del otro item del mismo lote que tiene esa pista (el que hizo
-    chocar a `assign_track`), o `None` si ya no hay ninguno.
+) -> tuple[BulkItemState, BulkFailureClass | None] | None:
+    """Estado y clase de fallo del otro item del mismo lote que tiene esa pista
+    (el que hizo chocar a `assign_track`), o `None` si ya no hay ninguno.
     """
     result = await connection.execute(
         text(
             """
-            SELECT sibling.state
+            SELECT sibling.state, sibling.failure_class
             FROM bulk_download_item AS sibling
             JOIN bulk_download_item AS mine ON mine.bulk_id = sibling.bulk_id
             WHERE mine.id = :item_id
@@ -754,8 +757,11 @@ async def sibling_state_for_track(
         ),
         {"item_id": item_id, "track_id": track_id, "variant_key": variant_key},
     )
-    state = result.scalar_one_or_none()
-    return None if state is None else BulkItemState(state)
+    row = result.first()
+    if row is None:
+        return None
+    failure_class = None if row.failure_class is None else BulkFailureClass(row.failure_class)
+    return BulkItemState(row.state), failure_class
 
 
 async def lock_item(connection: AsyncConnection, *, item_id: uuid.UUID) -> BulkItemSnapshot | None:

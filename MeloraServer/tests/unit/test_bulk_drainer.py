@@ -155,6 +155,7 @@ class _World:
         self.cap_slot: datetime | None = NOW + timedelta(hours=5)
         self.assign_ok = True
         self.sibling_state: BulkItemState | None = BulkItemState.ACTIVE
+        self.sibling_failure_class: BulkFailureClass | None = None
         self.assigned: list[dict[str, Any]] = []
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
@@ -207,8 +208,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         world.assigned.append(kwargs)
         return world.assign_ok
 
-    async def sibling_state_for_track(connection: Any, **kwargs: Any) -> BulkItemState | None:
-        return world.sibling_state
+    async def sibling_for_track(
+        connection: Any, **kwargs: Any
+    ) -> tuple[BulkItemState, BulkFailureClass | None] | None:
+        if world.sibling_state is None:
+            return None
+        return world.sibling_state, world.sibling_failure_class
 
     async def track_variant_key(connection: Any, track_id: uuid.UUID) -> str | None:
         return "variant"
@@ -302,7 +307,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             list_due_provider_items=list_due_provider_items,
             postpone_item=postpone_item,
             assign_track=assign_track,
-            sibling_state_for_track=sibling_state_for_track,
+            sibling_for_track=sibling_for_track,
             list_idle_active_bulk_ids=list_idle_active_bulk_ids,
             mark_bulk_finished=mark_bulk_finished,
             purge_closed_bulks=purge_closed_bulks,
@@ -332,6 +337,15 @@ class _Resolution:
         self._world.provider_call_times.append(self._world.now)
         self._world.events.append("identify")
         outcome = self._world.resolutions[track_id]
+        if isinstance(outcome, RateLimited):
+            # Como `ResolutionService.request`: el resolvedor convierte el 429 en
+            # `TRANSIENT_FAILURE` y el servicio lo señala, no lo lanza.
+            return RequestedResolution(
+                resolution_id=None,
+                state=ResolutionState.TRANSIENT_FAILURE,
+                already_open=False,
+                rate_limited=True,
+            )
         if isinstance(outcome, BaseException):
             raise outcome
         return outcome
@@ -1151,6 +1165,7 @@ async def test_collision_with_a_failed_sibling_that_must_wait_is_postponed(
     assert world.transitions == []
     (postponed,) = world.postponed
     assert postponed["next_attempt_at"] > world.now
+    assert not postponed.get("count_attempt")
     assert result.still_deferred == 1
 
 
@@ -1206,3 +1221,169 @@ async def test_assign_track_resets_attempts() -> None:
 
     assert assigned is True
     assert "attempts = 0" in executed[0]
+
+
+# ---------------------------------------------------------------------------
+# F6a: el 429 de la identidad, el bucle del hermano y los intentos de needs_pick
+# ---------------------------------------------------------------------------
+
+
+async def test_rate_limited_during_request_counts_no_attempt_even_on_the_last_one(
+    world: _World,
+) -> None:
+    # Con 4 intentos, un fallo transitorio agotaría el item; un 429 no es suyo.
+    _identify_setup(world, RateLimited("429"), attempts=4)
+    drainer = _drainer(world)
+
+    result = await drainer.run_turn()
+
+    assert world.transitions == [] and world.postponed == []
+    assert result.retry_scheduled == 0 and result.failed == 0
+    assert result.provider_halted is True
+    assert drainer._consecutive_rate_limits == 1
+
+
+async def test_transient_failure_does_not_reset_the_rate_limit_cooldown(
+    world: _World,
+) -> None:
+    _, candidate = _identify_setup(world, RateLimited("429"))
+    assert candidate.item.track_id is not None
+    track = candidate.item.track_id
+    drainer = _drainer(world)
+    start = world.now
+
+    await drainer.run_turn()  # 429: freno de 60 s, contador a 1
+    world.now = start + timedelta(seconds=61)
+    world.resolutions[track] = _requested(ResolutionState.TRANSIENT_FAILURE)
+    await drainer.run_turn()  # fallo transitorio normal: cuenta intento, no reinicia
+    assert world.events.count("identify") == 2
+    assert drainer._consecutive_rate_limits == 1
+
+    world.resolutions[track] = RateLimited("429")
+    world.now = start + timedelta(seconds=70)
+    await drainer.run_turn()  # segundo 429 seguido: 120 s y no 60 s
+    assert world.events.count("identify") == 3
+
+    world.now = start + timedelta(seconds=70 + 100)
+    await drainer.run_turn()
+    assert world.events.count("identify") == 3  # sigue frenado: el freno creció
+
+
+def _colliding_item(
+    world: _World,
+    sibling: BulkItemState,
+    failure_class: BulkFailureClass | None,
+    admission: NewBulkItem,
+) -> None:
+    _materializable(world)
+    world.assign_ok = False
+    world.sibling_state = sibling
+    world.sibling_failure_class = failure_class
+    world.admission[world.materialized_track] = admission
+
+
+def _identity_wait() -> NewBulkItem:
+    return replace(_still_quota(), deferred_reason=BulkDeferredReason.IDENTITY)
+
+
+def _needs_pick_admission() -> NewBulkItem:
+    return replace(
+        _still_quota(),
+        state=BulkItemState.NEEDS_PICK,
+        deferred_reason=None,
+        resolution_id=uuid.uuid4(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("sibling", "failure_class"),
+    [
+        (BulkItemState.FAILED, BulkFailureClass.NO_MATCH),
+        (BulkItemState.FAILED, BulkFailureClass.PROVIDER_EXHAUSTED),
+        (BulkItemState.CANCELLED, None),
+        (BulkItemState.CANCELLED, BulkFailureClass.PERMISSION_REVOKED),
+    ],
+)
+@pytest.mark.parametrize("admission", [_identity_wait, _needs_pick_admission])
+async def test_collision_with_a_closed_sibling_and_identity_wait_takes_the_siblings_end(
+    world: _World,
+    sibling: BulkItemState,
+    failure_class: BulkFailureClass | None,
+    admission: Any,
+) -> None:
+    _colliding_item(world, sibling, failure_class, admission())
+
+    result = await _drainer(world).run_turn()
+
+    assert world.postponed == []
+    (transition,) = world.transitions
+    assert transition["to_state"] is sibling
+    assert transition["failure_class"] is failure_class
+    assert result.still_deferred == 0 and result.needs_pick == 0
+
+
+async def test_collision_with_a_closed_sibling_and_quota_wait_postpones_without_an_attempt(
+    world: _World,
+) -> None:
+    _colliding_item(world, BulkItemState.FAILED, BulkFailureClass.NO_MATCH, _still_quota())
+
+    result = await _drainer(world).run_turn()
+
+    assert world.transitions == []
+    (postponed,) = world.postponed
+    assert not postponed.get("count_attempt")
+    assert result.still_deferred == 1 and result.retry_scheduled == 0
+
+
+async def test_collision_with_a_closed_sibling_and_another_wait_counts_an_attempt(
+    world: _World,
+) -> None:
+    other = replace(_still_quota(), deferred_reason=BulkDeferredReason.DAILY_CAP)
+    _colliding_item(world, BulkItemState.FAILED, BulkFailureClass.NO_MATCH, other)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.transitions == []
+    (postponed,) = world.postponed
+    assert postponed["count_attempt"] is True
+    assert result.retry_scheduled == 1
+
+
+async def test_failing_needs_pick_item_counts_attempts_and_exhausts_on_the_fifth(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def failing_admit(*args: Any, **kwargs: Any) -> None:
+        raise DatabaseUnavailableError("lock_timeout")
+
+    monkeypatch.setattr(module, "admit_track", failing_admit)
+    user = world.register_user()
+    item = replace(_item(state=BulkItemState.NEEDS_PICK), attempts=1)
+    candidate = _candidate(user, item=item)
+    assert item.track_id is not None
+    world.needs_pick = [NeedsPickCandidate(candidate, ResolutionState.RESOLVED_MANUAL.value)]
+    world.identity_confirmed = {item.track_id}
+    world.items_by_id[item.id] = item  # type: ignore[attr-defined]
+    drainer = _drainer(world)
+
+    await drainer.run_turn()
+
+    (postponed,) = world.postponed
+    assert postponed["from_state"] is BulkItemState.NEEDS_PICK
+    assert postponed["count_attempt"] is True
+    assert postponed.get("deferred_reason") is None  # `ck_..._deferred_reason`
+    assert world.transitions == []
+
+    last = replace(item, attempts=4)
+    world.needs_pick = [
+        NeedsPickCandidate(replace(candidate, item=last), ResolutionState.RESOLVED_MANUAL.value)
+    ]
+    world.items_by_id[item.id] = last  # type: ignore[attr-defined]
+    world.postponed.clear()
+
+    result = await drainer.run_turn()
+
+    (transition,) = world.transitions
+    assert transition["from_state"] is BulkItemState.NEEDS_PICK
+    assert transition["to_state"] is BulkItemState.FAILED
+    assert transition["failure_class"] is BulkFailureClass.PROVIDER_EXHAUSTED
+    assert world.postponed == [] and result.failed == 1

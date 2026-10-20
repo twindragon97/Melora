@@ -1996,3 +1996,45 @@ async def test_la_lectura_solo_pregunta_por_los_videos_del_expediente(
         "aaaaaaaaaaa",
         "bbbbbbbbbbb",
     ]
+
+
+@pytest.mark.parametrize(
+    ("error", "rate_limited"),
+    [("rate", True), ("upstream", False)],
+)
+async def test_el_servicio_senala_el_429_del_proveedor_sin_lanzarlo(
+    test_db_env: Settings, error: str, rate_limited: bool
+) -> None:
+    """R1'a-N1: el drenador de lotes necesita saber que el fallo transitorio fue
+    un 429 (frenar al proveedor, no contar intento). La ruta HTTP no lo expone.
+    """
+    from melora.matching.models import ResolutionState
+    from melora.matching.service import ResolutionService
+    from melora.platform.config import load_matching_settings
+    from melora.providers.errors import RateLimited, UpstreamUnavailable
+
+    class _Fails(_FakeProvider):
+        async def search_tracks(self, query, *, limit, kind=SearchKind.SONGS):
+            raise RateLimited("429") if error == "rate" else UpstreamUnavailable("caido")
+
+    track_id = await _sembrar_pista(test_db_env)
+    cuenta = await _cuenta(test_db_env)
+    (fila,) = await _owner_rows(
+        test_db_env, "SELECT id FROM app_user WHERE username = :u", {"u": cuenta.username}
+    )
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        service = ResolutionService(
+            engine=engine,
+            provider_factory=lambda: _Fails(()),
+            target_source=MatchTargetSource(engine),
+            settings=load_matching_settings(),
+        )
+        outcome = await service.request(
+            track_id=track_id, user_id=fila["id"], session_id=None
+        )
+    finally:
+        await engine.dispose()
+
+    assert outcome.state is ResolutionState.TRANSIENT_FAILURE
+    assert outcome.rate_limited is rate_limited

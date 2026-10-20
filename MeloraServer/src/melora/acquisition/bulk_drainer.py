@@ -531,14 +531,20 @@ class BulkDrainer:
                     session_id=candidate.created_session_id,
                 )
             )
-        except RateLimited:
-            self._halt_provider()
-            return False
         except (ProviderError, TimeoutError):
             await self._schedule_retry(candidate, result)
             return False
 
+        # `request` no deja pasar `RateLimited`: el resolvedor lo convierte en
+        # `TRANSIENT_FAILURE` y lo señala aquí. Un 429 frena al proveedor y no
+        # es un intento del item: no es culpa suya.
+        if requested.rate_limited:
+            self._halt_provider()
+            return False
+
         state = requested.state
+        if state is not ResolutionState.TRANSIENT_FAILURE:
+            self._note_provider_success()
         if state in (ResolutionState.RESOLVED_AUTO, ResolutionState.RESOLVED_MANUAL):
             return await self._admit_in_own_transaction(candidate, result)
         if state is ResolutionState.NEEDS_CHOICE:
@@ -603,6 +609,7 @@ class BulkDrainer:
             plan = await self._call_provider(
                 lambda: prepare_materialization_plan(self._engine, provider, details)
             )
+            self._note_provider_success()
         except RateLimited:
             self._halt_provider()
             return False
@@ -702,13 +709,15 @@ class BulkDrainer:
         deduplicación, así que se admite **sin dar la pista a este item** (el
         índice único lo impide) y el resultado se guarda aquí. Una espera
         (`deferred`) no se puede guardar así, porque sin `track_id` el item no
-        volvería por admisión: se pospone y el siguiente turno repite el camino.
+        volvería por admisión. Si espera por cupo, se pospone sin intento; si
+        espera identidad (o es `needs_pick`), toma el final y la clase del
+        hermano; cualquier otra espera cuenta un intento, que acota el bucle.
         Devuelve verdadero si la cuota del usuario sigue llena.
         """
-        sibling = await bulk_store.sibling_state_for_track(
+        sibling = await bulk_store.sibling_for_track(
             connection, item_id=current.id, track_id=track_id, variant_key=variant_key
         )
-        if sibling in _SIBLING_STATES_THAT_COVER_THE_TRACK:
+        if sibling is not None and sibling[0] in _SIBLING_STATES_THAT_COVER_THE_TRACK:
             return await self._fulfil_in(connection, current, result)
         admitted = await admit_track(
             self._acquisition,
@@ -731,14 +740,38 @@ class BulkDrainer:
             )
             _count_admission(result, admitted.state)
             return False
-        await bulk_store.postpone_item(
-            connection,
-            item_id=current.id,
-            from_state=current.state,
-            next_attempt_at=self._clock() + timedelta(seconds=_RETRY_BACKOFF_BASE_SECONDS),
+        if admitted.deferred_reason is BulkDeferredReason.QUOTA:
+            await bulk_store.postpone_item(
+                connection,
+                item_id=current.id,
+                from_state=current.state,
+                next_attempt_at=self._clock() + timedelta(seconds=_RETRY_BACKOFF_BASE_SECONDS),
+            )
+            result.still_deferred += 1
+            return True
+        waits_for_identity = (
+            admitted.state is BulkItemState.NEEDS_PICK
+            or admitted.deferred_reason is BulkDeferredReason.IDENTITY
         )
-        result.still_deferred += 1
-        return admitted.deferred_reason is BulkDeferredReason.QUOTA
+        if waits_for_identity and sibling is not None:
+            # Sin `track_id` este item no volvería por la admisión sino por la
+            # materialización, y chocaría otra vez para siempre. El hermano ya
+            # cerró la pista: este toma su final y su clase.
+            sibling_state, sibling_failure_class = sibling
+            await bulk_store.transition_item(
+                connection,
+                item_id=current.id,
+                from_state=current.state,
+                to_state=sibling_state,
+                failure_class=sibling_failure_class,
+            )
+            if sibling_state is BulkItemState.FAILED:
+                result.failed += 1
+            elif sibling_failure_class is BulkFailureClass.PERMISSION_REVOKED:
+                result.cancelled_permission_revoked += 1
+            return False
+        await self._schedule_retry(candidate, result, connection)
+        return False
 
     async def _fulfil_in(
         self, connection: AsyncConnection, current: BulkItemSnapshot, result: DrainTurnResult
@@ -797,14 +830,19 @@ class BulkDrainer:
             if wait > 0:
                 await self._sleep(wait)
         try:
-            returned = await asyncio.wait_for(
+            return await asyncio.wait_for(
                 call(), timeout=self._settings.provider_call_timeout_seconds
             )
-            self._consecutive_rate_limits = 0
-            self._halted_until = None
-            return returned
         finally:
             self._last_provider_call_at = self._clock()
+
+    def _note_provider_success(self) -> None:
+        """Reinicia el freno. Lo llama quien sabe que la respuesta fue buena:
+        que la llamada vuelva sin excepción no basta, porque `request` devuelve
+        `TRANSIENT_FAILURE` (y el 429) sin lanzar.
+        """
+        self._consecutive_rate_limits = 0
+        self._halted_until = None
 
     def _is_provider_halted(self) -> bool:
         return self._halted_until is not None and self._clock() < self._halted_until
@@ -820,35 +858,45 @@ class BulkDrainer:
             "El proveedor limita el ritmo: el drenador no lo llama durante %s s", cooldown_seconds
         )
 
-    async def _schedule_retry(self, candidate: DrainCandidate, result: DrainTurnResult) -> None:
+    async def _schedule_retry(
+        self,
+        candidate: DrainCandidate,
+        result: DrainTurnResult,
+        connection: AsyncConnection | None = None,
+    ) -> None:
         """Fallo transitorio: un intento más y vuelta a intentarlo con backoff
         exponencial; al quinto, `failed(provider_exhausted)`. Solo el drenador
-        (clave 9) escribe `attempts`, así que el valor del candidato vale.
+        (clave 9) escribe `attempts`, así que el valor del candidato vale. Sirve
+        a `deferred` y a `needs_pick`. Con `connection` (el item ya bloqueado
+        por quien llama) no abre otra transacción, que se bloquearía a sí misma.
         """
+        if connection is None:
+            async with self._engine.begin() as own:
+                await self._schedule_retry(candidate, result, own)
+            return
         item = candidate.item
         attempts = item.attempts + 1
-        async with self._engine.begin() as connection:
-            if attempts >= _MAX_PROVIDER_ATTEMPTS:
-                changed = await bulk_store.transition_item(
-                    connection,
-                    item_id=item.id,
-                    from_state=item.state,
-                    to_state=BulkItemState.FAILED,
-                    failure_class=BulkFailureClass.PROVIDER_EXHAUSTED,
-                )
-                if changed:
-                    result.failed += 1
-                return
-            delay = timedelta(seconds=_RETRY_BACKOFF_BASE_SECONDS * 2 ** (attempts - 1))
-            changed = await bulk_store.postpone_item(
+        if attempts >= _MAX_PROVIDER_ATTEMPTS:
+            changed = await bulk_store.transition_item(
                 connection,
                 item_id=item.id,
                 from_state=item.state,
-                next_attempt_at=self._clock() + delay,
-                count_attempt=True,
+                to_state=BulkItemState.FAILED,
+                failure_class=BulkFailureClass.PROVIDER_EXHAUSTED,
             )
             if changed:
-                result.retry_scheduled += 1
+                result.failed += 1
+            return
+        delay = timedelta(seconds=_RETRY_BACKOFF_BASE_SECONDS * 2 ** (attempts - 1))
+        changed = await bulk_store.postpone_item(
+            connection,
+            item_id=item.id,
+            from_state=item.state,
+            next_attempt_at=self._clock() + delay,
+            count_attempt=True,
+        )
+        if changed:
+            result.retry_scheduled += 1
 
     async def _finish_idle_bulks(self, lock_connection: AsyncConnection, result: DrainTurnResult) -> None:
         for bulk_id in await bulk_store.list_idle_active_bulk_ids(lock_connection):
