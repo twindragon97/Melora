@@ -327,6 +327,7 @@ def _track_list_item_body(
         actions=actions,
         user_state=user_state,
         download_progress=own_acquisition_states.progress_for(track.id),
+        has_own_active_job=own_active_job_phase is not None,
     )
     return _BuiltRow(body=body, availability=row_availability)
 

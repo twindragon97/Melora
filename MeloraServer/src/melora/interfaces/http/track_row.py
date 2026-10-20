@@ -527,6 +527,16 @@ def download_progress_body(
     }
 
 
+_IN_FLIGHT_AVAILABILITIES = frozenset(
+    {
+        RowAvailability.MATCHING,
+        RowAvailability.QUEUED,
+        RowAvailability.DOWNLOADING,
+        RowAvailability.NEEDS_PICK,
+    }
+)
+
+
 def track_list_item_body(
     *,
     item_id: str,
@@ -537,12 +547,19 @@ def track_list_item_body(
     actions: Sequence[str],
     user_state: TrackUserState,
     download_progress: OwnJobProgress | None = None,
+    has_own_active_job: bool = False,
 ) -> dict[str, object]:
     """La fila `TrackListItem` (ADR-0011 §10.1), común a todas las listas.
 
     `user_state` es obligatorio a propósito (m10-saves §2.2.4): una lista nueva
     que se olvide de componerlo falla al construirse en vez de emitir `false`.
+
+    `acquisition_job` (M14 QF3, aditivo) dice si el estado en vuelo de la fila
+    viene de un job **propio** vivo y no de un item de lote diferido: el
+    cliente sondea rápido el primero (un worker lo va a tomar) y despacio el
+    segundo (espera cupo). Sólo puede ser `true` con la fila en vuelo.
     """
+    is_in_flight = row_availability in _IN_FLIGHT_AVAILABILITIES
     return {
         "item_id": item_id,
         "position": position,
@@ -552,6 +569,7 @@ def track_list_item_body(
         "audio": audio_reference(playable_asset),
         "playback_state": "idle",
         "download_progress": download_progress_body(row_availability, download_progress),
+        "acquisition_job": has_own_active_job and is_in_flight,
         "pick_ref": None,
         "failure": None,
         "available_actions": list(actions),

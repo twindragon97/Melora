@@ -179,6 +179,7 @@ def local_track_row(
         ),
         user_state=user_state,
         download_progress=download_progress,
+        has_own_active_job=has_own_active_job,
     )
     # §3.1: «con `track_id`».
     row["track_id"] = str(track.track_id)

@@ -429,6 +429,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
         "availability",
         "playback_state",
         "download_progress",
+        "acquisition_job",
         "pick_ref",
         "failure",
         "available_actions",
@@ -450,6 +451,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert item["availability"] == "not_available"
     assert item["playback_state"] == "idle"
     assert item["download_progress"] is None
+    assert item["acquisition_job"] is False
     assert item["pick_ref"] is None
     assert item["failure"] is None
     # M13: la cuenta de prueba es `Role.LISTENER`, que trae `downloads.request`

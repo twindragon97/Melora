@@ -516,6 +516,8 @@ Toda lista compatible devuelve, junto a `items[]`, un resumen **derivado de los 
 - El objeto es `null` completo cuando la fila no está en `downloading`. Como `downloading` exige solicitud propia activa (§10.2), quien no la tiene nunca recibe progreso (D-83).
 - Los cambios viajan por SSE como `download.progress` (ADR-0009 §9), efímero y muestreado a ≤1/s; el snapshot siempre está disponible por `GET` de la lista o de `/me/downloads` (§9).
 
+**`acquisition_job` (M14 QF3, 2026-10-20, aditivo).** Cada fila de lista lleva `"acquisition_job": true | false`. Es `true` solo cuando el estado en vuelo de la fila (`matching`, `queued`, `downloading`, `needs_pick`) viene de una solicitud **propia** con job vivo; `false` para un item de lote diferido que espera cupo (`queued`/`matching` por cuota, tope diario o identidad), para `failed`, `available`, `not_available` y para el job de otro usuario (D-83). Sirve al cliente para distinguir un `queued` que un worker va a tomar ya (sondeo rápido) de uno que espera cupo (sondeo lento). Los clientes que no lo conocen lo ignoran (§14 Q2).
+
 #### 10.8 Endpoints de bulk: `Download all`, `Cancel Download All` y reordenar
 
 **Forma del contrato; el comportamiento de dominio es de ADR-0005.**

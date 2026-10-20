@@ -139,6 +139,11 @@ async def test_album_y_playlist_llevan_el_progreso_propio_y_no_el_ajeno(
     assert owner_album_row["availability"] == "downloading"
     assert owner_album_row["download_progress"] == expected
     assert owner_playlist_row["download_progress"] == expected
+    # M14 QF3: el job propio vivo lo marca; el ajeno no.
+    assert owner_album_row["acquisition_job"] is True
+    assert owner_playlist_row["acquisition_job"] is True
+    assert stranger_album.json()["items"][0]["acquisition_job"] is False
+    assert stranger_playlist_row["acquisition_job"] is False
 
     assert stranger_album.json()["items"][0]["download_progress"] is None
     assert stranger_playlist_row["availability"] == "not_available"
