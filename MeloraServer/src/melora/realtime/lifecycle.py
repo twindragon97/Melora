@@ -64,18 +64,22 @@ def build_realtime_runtime(
     hubs = None if build_reader is None else HubRegistry(reader=build_reader(progress_cache))
 
     def on_progress(notice: ProgressNotice) -> None:
-        progress_cache.update(notice)
+        # Un aviso que la caché rechaza (repetido, atrasado, salto inventado)
+        # tampoco llega a los hubs.
+        if progress_cache.update(notice) and hubs is not None:
+            hubs.notify_progress(notice)
 
     def on_downloads_changed() -> None:
         if hubs is not None:
             hubs.notify_downloads_changed()
 
     def on_reconnect() -> None:
-        # Se pudieron perder avisos: todo hub relee. (Los de progreso sólo
-        # adelantan, la caché nunca decide.)
+        # Se pudieron perder avisos: se comparan las versiones (agrupado, una
+        # consulta) en vez de relecturas completas de todos los hubs. Los de
+        # progreso sólo adelantan, la caché nunca decide.
         logger.debug("Escucha restablecida")
         if hubs is not None:
-            hubs.mark_all_dirty()
+            hubs.notify_downloads_changed()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:

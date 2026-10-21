@@ -1,17 +1,21 @@
-"""Hub por usuario de «mis descargas» (M19 S8b, spec m19 §1.5, SA-3 de R6).
+"""Hub por usuario de «mis descargas» (M19 S8b/S8c, spec m19 §1.5, SA-3 de R6).
 
 Un `UserHub` vive mientras el usuario tenga algún suscriptor. Guarda lo último
-que envió (versión, filas por clave de `merge_download_rows`, lotes) y, cuando
-está sucio, relee, compara y entrega un `downloads.changed` a sus suscriptores.
+que envió (versión, filas por clave de `merge_download_rows`, lotes vivos) y,
+cuando está sucio, relee, compara y entrega un `downloads.changed` a sus
+suscriptores.
 
 Quién marca sucio:
 
-- `HubRegistry.notify_downloads_changed()` (aviso `melora_downloads`, vacío).
-  Los avisos se **agrupan**: como mucho una comparación de versiones cada
-  `MIN_INTERVAL_SECONDS`, con una sola consulta para todos los hubs, así que un
-  chorro de avisos falsos o una reconexión no multiplican las lecturas (SA-3).
-- `HubRegistry.mark_all_dirty()` (reconexión de la escucha): se pudieron perder
-  avisos, no hay versión que comparar.
+- `HubRegistry.notify_downloads_changed()` (aviso `melora_downloads`, vacío, y
+  también la reconexión de la escucha). Los avisos se **agrupan**: como mucho
+  una comparación de versiones cada `MIN_INTERVAL_SECONDS`, con una sola
+  consulta para todos los hubs, así que un chorro de avisos falsos o una
+  reconexión no multiplican las lecturas (SA-3). Si la consulta de versiones
+  falla se reintenta con espera creciente, con jitter y con tope; no se marca
+  todo sucio (R11-M1).
+- Las relecturas de todos los hubs comparten un semáforo
+  (`MAX_CONCURRENT_HUB_READS`), muy por debajo del pool de conexiones.
 
 El hub no conoce HTTP ni SQL: lee a través de un `DownloadsReader` inyectado
 (`interfaces/http/downloads_feed_reader.py`) y entrega por `Subscriber.deliver`,
@@ -25,34 +29,60 @@ Decisiones propias de esta pieza (el spec no las fija):
   versión del cliente. Sin esto la versión enviada no avanzaría y cada aviso
   volvería a marcar sucio al hub.
 - `bulks` es la lista releída completa (los activos más los de la última foto),
-  no una diferencia: el cliente no tiene noción de «lote retirado».
-- Un hub sin foto previa (nadie llamó a `snapshot()`) la toma en su primera
-  relectura y no emite nada: sin base no hay `removed` correcto.
+  no una diferencia: el cliente no tiene noción de «lote retirado». De la foto
+  sólo se arrastran los lotes **vivos**: uno cerrado se envía una vez, en estado
+  cerrado, y se descarta (R11-B2).
+- El progreso no entra en la comparación del delta (ver `PROGRESS_FIELDS`): va
+  por `download.progress`.
+- Una suscripción es atómica bajo el lock de lectura del hub: relee, manda el
+  `downloads.changed` a los que ya estaban, añade al nuevo y le manda su
+  `downloads.snapshot`. El nuevo nunca ve un `changed` antes de su foto.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from melora.acquisition.models import JobPhase, JobState
+from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
+from melora.realtime.listener import ProgressNotice
 
 logger = logging.getLogger(__name__)
 
 MIN_INTERVAL_SECONDS = 0.25
-# Tras un fallo de lectura (base caída) se espera más que el intervalo mínimo
-# para no martillear la base cuatro veces por segundo y por hub.
+# Tras un fallo de lectura (base caída) la espera crece desde aquí hasta el
+# tope, con jitter, para no martillear la base ni sincronizar a los hubs.
 RETRY_AFTER_FAILURE_SECONDS = 2.0
+RETRY_MAX_SECONDS = 30.0
+_RETRY_MAX_DOUBLINGS = 10
+# Relecturas de hub simultáneas en todo el proceso: muy por debajo del pool de
+# conexiones, que comparte con las peticiones HTTP.
+MAX_CONCURRENT_HUB_READS = 4
 
 DOWNLOADS_CHANGED = "downloads.changed"
+DOWNLOADS_SNAPSHOT = "downloads.snapshot"
+DOWNLOAD_PROGRESS = "download.progress"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
+Jitter = Callable[[], float]
+
+
+def retry_delay(failures: int, jitter: Jitter) -> float:
+    """Espera tras el fallo número `failures` (>= 1): se duplica desde
+    `RETRY_AFTER_FAILURE_SECONDS` hasta `RETRY_MAX_SECONDS`, y `jitter()` (en
+    [0, 1)) la reparte entre la mitad y el total."""
+    doublings = min(max(failures - 1, 0), _RETRY_MAX_DOUBLINGS)
+    base = min(RETRY_MAX_SECONDS, RETRY_AFTER_FAILURE_SECONDS * 2**doublings)
+    return base * (0.5 + 0.5 * jitter())
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,8 +106,14 @@ class DownloadsReading:
     summary: dict[str, int]
     #: `id del lote -> cuerpo`: los activos más los de la foto anterior.
     bulks: Mapping[str, dict[str, object]]
+    #: Los lotes de `bulks` que siguen vivos; sólo esos se arrastran a la
+    #: lectura siguiente.
+    live_bulk_ids: frozenset[str]
     #: `row_state` de las filas de la foto anterior que ya no están.
     removed_row_states: Mapping[RowKey, str]
+    #: Intento abierto en la base de cada job de una fila `downloading`: con él
+    #: se valida un aviso de progreso (SA-1) sin releer.
+    open_attempts: Mapping[uuid.UUID, int] = field(default_factory=dict)
 
 
 class DownloadsReader(Protocol):
@@ -96,7 +132,98 @@ class DownloadsReader(Protocol):
 class _SentState:
     version: int
     rows: Mapping[RowKey, RowBody]
-    bulk_ids: frozenset[str]
+    live_bulk_ids: frozenset[str]
+
+
+@dataclass(slots=True)
+class _LiveJob:
+    """Lo último que se sabe de un job propio en `downloading`, para validar y
+    reserializar su progreso. Se reconstruye entero en cada foto."""
+
+    track_id: str | None
+    external_video_id: str | None
+    variant_key: str | None
+    attempt: int | None
+    bytes_done: int
+    bytes_total: int | None
+    phase: JobPhase | None
+    progress_seq: int | None
+
+
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _optional_int(value: object) -> int | None:
+    return value if type(value) is int else None
+
+
+def _live_job_of(
+    body: RowBody, open_attempts: Mapping[uuid.UUID, int]
+) -> tuple[uuid.UUID, _LiveJob] | None:
+    if body.get("row_state") != "downloading" or body.get("state") != JobState.DOWNLOADING.value:
+        return None
+    try:
+        job_id = uuid.UUID(str(body.get("job_id")))
+    except ValueError:
+        return None
+    try:
+        phase: JobPhase | None = JobPhase(body.get("phase"))
+    except ValueError:
+        phase = None
+    return job_id, _LiveJob(
+        track_id=_optional_text(body.get("track_id")),
+        external_video_id=_optional_text(body.get("external_video_id")),
+        variant_key=_optional_text(body.get("variant_key")),
+        attempt=open_attempts.get(job_id),
+        bytes_done=_optional_int(body.get("bytes_done")) or 0,
+        bytes_total=_optional_int(body.get("bytes_total")),
+        phase=phase,
+        progress_seq=_optional_int(body.get("progress_seq")),
+    )
+
+
+def _changed_event(previous: _SentState, reading: DownloadsReading) -> HubEvent:
+    delta = compute_delta(previous.rows, reading.rows, reading.removed_row_states)
+    return HubEvent(
+        type=DOWNLOADS_CHANGED,
+        data={
+            "version": reading.version,
+            "upserts": delta.upserts,
+            "removed": delta.removed,
+            "bulks": list(reading.bulks.values()),
+            "summary": reading.summary,
+        },
+    )
+
+
+def _snapshot_event(reading: DownloadsReading) -> HubEvent:
+    return HubEvent(
+        type=DOWNLOADS_SNAPSHOT,
+        data={
+            "version": reading.version,
+            "rows": list(reading.rows.values()),
+            "summary": reading.summary,
+            "bulks": list(reading.bulks.values()),
+        },
+    )
+
+
+def _deliver_to(subscriber: Subscriber, event: HubEvent) -> None:
+    try:
+        subscriber.deliver(event)
+    except Exception as exc:
+        logger.warning("Un suscriptor falló al recibir un evento (%s)", type(exc).__name__)
+
+
+def _log_unexpected_death(task: "asyncio.Task[None]") -> None:
+    """La tarea de un hub sólo debe acabar cancelada. Consume la excepción (así
+    nadie la recibe como «never retrieved») y registra sólo el tipo."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error("La tarea de un hub murió inesperadamente (%s)", type(exc).__name__)
 
 
 class UserHub:
@@ -105,21 +232,28 @@ class UserHub:
         user_id: uuid.UUID,
         reader: DownloadsReader,
         *,
+        read_slots: asyncio.Semaphore | None = None,
         clock: Clock = time.monotonic,
         sleep: Sleep = asyncio.sleep,
+        jitter: Jitter = random.random,
         min_interval_seconds: float = MIN_INTERVAL_SECONDS,
     ) -> None:
         self.user_id = user_id
         self._reader = reader
+        self._read_slots = read_slots or asyncio.Semaphore(MAX_CONCURRENT_HUB_READS)
         self._clock = clock
         self._sleep = sleep
+        self._jitter = jitter
         self._min_interval_seconds = min_interval_seconds
         self._subscribers: list[Subscriber] = []
+        self._joining = 0
         self._sent: _SentState | None = None
+        self._live_jobs: dict[uuid.UUID, _LiveJob] = {}
         self._dirty = asyncio.Event()
         self._reading_lock = asyncio.Lock()
         self._last_read_at: float | None = None
         self._task = asyncio.create_task(self._run(), name="realtime-user-hub")
+        self._task.add_done_callback(_log_unexpected_death)
 
     @property
     def last_sent_version(self) -> int | None:
@@ -129,11 +263,37 @@ class UserHub:
     def subscriber_count(self) -> int:
         return len(self._subscribers)
 
-    def add_subscriber(self, subscriber: Subscriber) -> None:
-        self._subscribers.append(subscriber)
+    @property
+    def is_idle(self) -> bool:
+        """Sin suscriptores ni suscripciones en curso."""
+        return not self._subscribers and self._joining == 0
 
-    def remove_subscriber(self, subscriber: Subscriber) -> None:
-        self._subscribers.remove(subscriber)
+    async def subscribe(self, subscriber: Subscriber) -> None:
+        """Alta atómica bajo el lock de lectura (R11-M2): relee, manda el
+        `downloads.changed` a los suscriptores que ya estaban (delta respecto a
+        lo último enviado), añade al nuevo, le manda su `downloads.snapshot` y
+        fija la base. Si la lectura falla, el suscriptor no se añade."""
+        self._joining += 1
+        try:
+            async with self._reading_lock:
+                previous = self._sent
+                reading = await self._read()
+                if previous is not None and reading.version > previous.version:
+                    self._deliver(_changed_event(previous, reading))
+                self._subscribers.append(subscriber)
+                _deliver_to(subscriber, _snapshot_event(reading))
+                if previous is None or reading.version >= previous.version:
+                    self._remember(reading)
+        finally:
+            self._joining -= 1
+
+    def remove_subscriber(self, subscriber: Subscriber) -> bool:
+        """Idempotente (R11-B5): devuelve si estaba."""
+        try:
+            self._subscribers.remove(subscriber)
+        except ValueError:
+            return False
+        return True
 
     def mark_dirty(self) -> None:
         self._dirty.set()
@@ -143,16 +303,6 @@ class UserHub:
         if self._sent is None:
             return True
         return stored_version is not None and stored_version > self._sent.version
-
-    async def snapshot(self) -> DownloadsReading:
-        """Relee y fija esa lectura como lo último enviado. Es la foto de un
-        stream nuevo (S8c): desde aquí los `downloads.changed` son diferencias
-        respecto a ella."""
-        async with self._reading_lock:
-            reading = await self._read()
-            if self._sent is None or reading.version >= self._sent.version:
-                self._remember(reading)
-            return reading
 
     async def refresh(self) -> HubEvent | None:
         """Relee y devuelve el `downloads.changed` correspondiente, o `None` si
@@ -165,18 +315,51 @@ class UserHub:
                 return None
             if reading.version <= previous.version:
                 return None
-            delta = compute_delta(previous.rows, reading.rows, reading.removed_row_states)
+            event = _changed_event(previous, reading)
             self._remember(reading)
-            return HubEvent(
-                type=DOWNLOADS_CHANGED,
+            return event
+
+    def deliver_progress(self, notice: ProgressNotice) -> None:
+        """`download.progress` a los suscriptores si el aviso es de un job
+        `downloading` de este usuario. Lleva sólo campos reserializados desde la
+        proyección SA-1 (intento igual al abierto en la base, nunca por debajo
+        de lo conocido), nunca el payload."""
+        job = self._live_jobs.get(notice.job_id)
+        if job is None or not self._subscribers:
+            return
+        if job.progress_seq is not None and notice.seq <= job.progress_seq:
+            return
+        projected = project_job_progress(
+            state=JobState.DOWNLOADING,
+            bytes_done=job.bytes_done,
+            bytes_total=job.bytes_total,
+            phase=job.phase,
+            current_attempt=job.attempt,
+            notice=notice,
+        )
+        if projected.progress_seq is None:
+            return
+        job.bytes_done = projected.bytes_done
+        job.bytes_total = projected.bytes_total
+        job.phase = None if projected.phase is None else JobPhase(projected.phase)
+        job.progress_seq = projected.progress_seq
+        self._deliver(
+            HubEvent(
+                type=DOWNLOAD_PROGRESS,
                 data={
-                    "version": reading.version,
-                    "upserts": delta.upserts,
-                    "removed": delta.removed,
-                    "bulks": list(reading.bulks.values()),
-                    "summary": reading.summary,
+                    "job_id": str(notice.job_id),
+                    "track_id": job.track_id,
+                    "external_video_id": job.external_video_id,
+                    "variant_key": job.variant_key,
+                    "attempt": projected.attempt,
+                    "progress_seq": projected.progress_seq,
+                    "phase": projected.phase,
+                    "bytes_done": projected.bytes_done,
+                    "bytes_total": projected.bytes_total,
+                    "percent": projected.percent,
                 },
             )
+        )
 
     def cancel(self) -> "asyncio.Task[None]":
         """Pide parar la tarea y la devuelve para que quien cierre pueda esperarla."""
@@ -185,20 +368,28 @@ class UserHub:
 
     async def _read(self) -> DownloadsReading:
         previous = self._sent
-        return await self._reader.read_user(
-            self.user_id,
-            previous_rows={} if previous is None else previous.rows,
-            previous_bulk_ids=frozenset() if previous is None else previous.bulk_ids,
-        )
+        async with self._read_slots:
+            return await self._reader.read_user(
+                self.user_id,
+                previous_rows={} if previous is None else previous.rows,
+                previous_bulk_ids=frozenset() if previous is None else previous.live_bulk_ids,
+            )
 
     def _remember(self, reading: DownloadsReading) -> None:
         self._sent = _SentState(
             version=reading.version,
             rows=reading.rows,
-            bulk_ids=frozenset(reading.bulks),
+            live_bulk_ids=reading.live_bulk_ids,
         )
+        live_jobs = {}
+        for body in reading.rows.values():
+            found = _live_job_of(body, reading.open_attempts)
+            if found is not None:
+                live_jobs[found[0]] = found[1]
+        self._live_jobs = live_jobs
 
     async def _run(self) -> None:
+        failures = 0
         while True:
             await self._dirty.wait()
             if self._last_read_at is not None:
@@ -212,19 +403,18 @@ class UserHub:
             try:
                 event = await self.refresh()
             except Exception as exc:
+                failures += 1
                 logger.warning("Relectura del hub fallida (%s)", type(exc).__name__)
                 self._dirty.set()
-                await self._sleep(RETRY_AFTER_FAILURE_SECONDS)
+                await self._sleep(retry_delay(failures, self._jitter))
                 continue
+            failures = 0
             if event is not None:
                 self._deliver(event)
 
     def _deliver(self, event: HubEvent) -> None:
         for subscriber in tuple(self._subscribers):
-            try:
-                subscriber.deliver(event)
-            except Exception as exc:
-                logger.warning("Un suscriptor falló al recibir un evento (%s)", type(exc).__name__)
+            _deliver_to(subscriber, event)
 
 
 @dataclass(slots=True)
@@ -232,9 +422,13 @@ class HubRegistry:
     reader: DownloadsReader
     clock: Clock = time.monotonic
     sleep: Sleep = asyncio.sleep
+    jitter: Jitter = random.random
     min_interval_seconds: float = MIN_INTERVAL_SECONDS
     _hubs: dict[uuid.UUID, UserHub] = field(default_factory=dict)
-    _closing: list["asyncio.Task[None]"] = field(default_factory=list)
+    _closing: set["asyncio.Task[None]"] = field(default_factory=set)
+    _read_slots: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(MAX_CONCURRENT_HUB_READS)
+    )
     _notice_pending: bool = False
     _last_check_at: float | None = None
     _checker: "asyncio.Task[None] | None" = None
@@ -245,76 +439,108 @@ class HubRegistry:
     def hub_of(self, user_id: uuid.UUID) -> UserHub | None:
         return self._hubs.get(user_id)
 
-    def subscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> UserHub:
+    async def subscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> UserHub:
+        """Da de alta un stream y le entrega su `downloads.snapshot` (ver
+        `UserHub.subscribe`). Si la lectura falla, la excepción sale y no queda
+        ni suscriptor ni hub.
+
+        **Condición para S9 (SA-cond): `user_id` debe salir únicamente del
+        principal autenticado** (la sesión que validó la dependencia de auth),
+        nunca de un parámetro, cabecera o cuerpo de la petición: el hub entrega
+        las descargas de ese usuario sin volver a comprobar quién pregunta."""
         hub = self._hubs.get(user_id)
         if hub is None:
             hub = UserHub(
                 user_id,
                 self.reader,
+                read_slots=self._read_slots,
                 clock=self.clock,
                 sleep=self.sleep,
+                jitter=self.jitter,
                 min_interval_seconds=self.min_interval_seconds,
             )
             self._hubs[user_id] = hub
-        hub.add_subscriber(subscriber)
+        try:
+            await hub.subscribe(subscriber)
+        except BaseException:
+            self._close_if_idle(user_id, hub)
+            raise
         return hub
 
     def unsubscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
-        """Al irse el último suscriptor se descartan el hub y su último estado."""
+        """Al irse el último suscriptor se descartan el hub y su último estado.
+        Idempotente: darse de baja dos veces no hace nada la segunda."""
         hub = self._hubs.get(user_id)
-        if hub is None:
+        if hub is None or not hub.remove_subscriber(subscriber):
             return
-        hub.remove_subscriber(subscriber)
-        if hub.subscriber_count == 0:
-            del self._hubs[user_id]
-            self._closing.append(hub.cancel())
-
-    def mark_all_dirty(self) -> None:
-        for hub in self._hubs.values():
-            hub.mark_dirty()
+        self._close_if_idle(user_id, hub)
 
     def notify_downloads_changed(self) -> None:
-        """Aviso `melora_downloads`. Síncrono (lo llama el listener): sólo anota
-        y despierta la tarea que agrupa."""
+        """Aviso `melora_downloads` o reconexión de la escucha. Síncrono (lo
+        llama el listener): sólo anota y despierta la tarea que agrupa."""
         if not self._hubs:
             return
         self._notice_pending = True
         if self._checker is None:
             self._checker = asyncio.create_task(self._run_checker(), name="realtime-hub-checker")
 
-    async def check_versions(self) -> None:
+    def notify_progress(self, notice: ProgressNotice) -> None:
+        """Aviso `melora_progress` ya validado por el listener."""
+        for hub in tuple(self._hubs.values()):
+            hub.deliver_progress(notice)
+
+    async def check_versions(self) -> bool:
         """Una consulta para todos los hubs conectados; marca sucio los que
-        tienen una versión mayor que la última enviada."""
+        tienen una versión mayor que la última enviada. Devuelve `False` si la
+        consulta falló."""
         user_ids = list(self._hubs)
         if not user_ids:
-            return
+            return True
         try:
             versions = await self.reader.read_versions(user_ids)
         except Exception as exc:
-            logger.warning("No se pudieron leer las versiones de descargas (%s)", type(exc).__name__)
-            self.mark_all_dirty()
-            return
+            logger.warning(
+                "No se pudieron leer las versiones de descargas (%s)", type(exc).__name__
+            )
+            return False
         for user_id in user_ids:
             hub = self._hubs.get(user_id)
             if hub is not None and hub.needs_reread(versions.get(user_id)):
                 hub.mark_dirty()
+        return True
 
     async def shutdown(self) -> None:
         checker = self._checker
         if checker is not None:
             checker.cancel()
         for hub in self._hubs.values():
-            self._closing.append(hub.cancel())
+            self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
         pending = [task for task in (*self._closing, checker) if task is not None]
-        self._closing.clear()
         for task in pending:
             try:
                 await task
             except asyncio.CancelledError:
                 pass
+            except Exception:
+                # La tarea de un hub que murió ya registró su tipo al morir.
+                pass
+
+    def _close_if_idle(self, user_id: uuid.UUID, hub: UserHub) -> None:
+        if not hub.is_idle or self._hubs.get(user_id) is not hub:
+            return
+        del self._hubs[user_id]
+        self._closing.add(self._cancel_tracked(hub))
+
+    def _cancel_tracked(self, hub: UserHub) -> "asyncio.Task[None]":
+        """Cancela y deja que la tarea salga sola de `_closing` al terminar: si
+        no, retendría el hub y su última foto para siempre (R11-A1)."""
+        task = hub.cancel()
+        task.add_done_callback(self._closing.discard)
+        return task
 
     async def _run_checker(self) -> None:
+        failures = 0
         try:
             while self._notice_pending:
                 if self._last_check_at is not None:
@@ -323,6 +549,11 @@ class HubRegistry:
                         await self.sleep(remaining)
                 self._notice_pending = False
                 self._last_check_at = self.clock()
-                await self.check_versions()
+                if await self.check_versions():
+                    failures = 0
+                    continue
+                failures += 1
+                self._notice_pending = True
+                await self.sleep(retry_delay(failures, self.jitter))
         finally:
             self._checker = None

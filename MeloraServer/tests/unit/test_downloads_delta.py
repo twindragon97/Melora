@@ -9,12 +9,14 @@ TRACK_B = ("track", "b", "default")
 EXTERNAL_V = ("external", "vid1")
 
 
-def _row(track_id: str | None, *, video_id: str | None = None, bytes_done: int = 0) -> dict:
+def _row(
+    track_id: str | None, *, video_id: str | None = None, bytes_done: int = 0, state: str = "queued"
+) -> dict:
     return {
         "track_id": track_id,
         "variant_key": None if track_id is None else "default",
         "external_video_id": video_id,
-        "row_state": "queued",
+        "row_state": state,
         "bytes_done": bytes_done,
     }
 
@@ -36,10 +38,10 @@ def test_fila_nueva_es_upsert() -> None:
 
 
 def test_fila_cambiada_es_upsert_y_la_igual_no() -> None:
-    previous = {TRACK_A: _row("a", bytes_done=1), TRACK_B: _row("b")}
-    current = {TRACK_A: _row("a", bytes_done=2), TRACK_B: _row("b")}
+    previous = {TRACK_A: _row("a", state="queued"), TRACK_B: _row("b")}
+    current = {TRACK_A: _row("a", state="downloading"), TRACK_B: _row("b")}
     delta = compute_delta(previous, current, {})
-    assert delta.upserts == [_row("a", bytes_done=2)]
+    assert delta.upserts == [_row("a", state="downloading")]
     assert delta.removed == []
 
 
@@ -94,3 +96,29 @@ def test_upserts_en_el_orden_de_la_foto_nueva() -> None:
     current = {TRACK_B: _row("b"), TRACK_A: _row("a")}
     delta = compute_delta({}, current, {})
     assert [row["track_id"] for row in delta.upserts] == ["b", "a"]
+
+
+def test_los_campos_de_progreso_no_cuentan_como_cambio() -> None:
+    previous = {TRACK_A: {**_row("a", state="downloading"), "percent": 10.0, "progress_seq": 1}}
+    current = {
+        TRACK_A: {
+            **_row("a", state="downloading", bytes_done=900),
+            "percent": 90.0,
+            "progress_seq": 9,
+            "bytes_total": 1000,
+            "speed_bps": 5,
+            "eta_s": 2,
+        }
+    }
+    assert compute_delta(previous, current, {}).is_empty
+
+
+def test_un_cambio_de_fase_o_de_intento_si_es_upsert() -> None:
+    base = _row("a", state="downloading")
+    previous = {TRACK_A: {**base, "phase": "fetching", "attempt": 1}}
+
+    phase_changed = {TRACK_A: {**base, "phase": "postprocessing", "attempt": 1}}
+    attempt_changed = {TRACK_A: {**base, "phase": "fetching", "attempt": 2}}
+
+    assert compute_delta(previous, phase_changed, {}).upserts == list(phase_changed.values())
+    assert compute_delta(previous, attempt_changed, {}).upserts == list(attempt_changed.values())

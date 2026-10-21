@@ -19,6 +19,13 @@ from dataclasses import dataclass
 RowKey = tuple[object, ...]
 RowBody = Mapping[str, object]
 
+#: Campos que cambian a cada tick de progreso. Quedan fuera de la comparación:
+#: ese flujo va por `download.progress`, y compararlos haría un upsert por tick.
+#: `phase` y `attempt` **sí** cuentan: cambian pocas veces por descarga y un
+#: cambio de intento reinicia los bytes, algo que el cliente sólo ve si recibe
+#: la fila.
+PROGRESS_FIELDS = frozenset({"bytes_done", "bytes_total", "percent", "speed_bps", "eta_s", "progress_seq"})
+
 #: `row_state` de una fila salida de la que no se sabe nada más (una fila
 #: externa sin pista): la misma respuesta que da la escalera de disponibilidad
 #: cuando no hay solicitud propia ni audio.
@@ -48,7 +55,7 @@ def compute_delta(
     """`removed_row_states` trae el `row_state` de las filas salidas, calculado
     por quien relee dentro de la misma transacción; una clave ausente cuenta
     como `ROW_STATE_WITHOUT_TRACK`."""
-    upserts = [body for key, body in current.items() if previous.get(key) != body]
+    upserts = [body for key, body in current.items() if _differs(previous.get(key), body)]
     removed = []
     for key in gone_keys(previous, current):
         old = previous[key]
@@ -61,3 +68,13 @@ def compute_delta(
             }
         )
     return RowsDelta(upserts=upserts, removed=removed)
+
+
+def _differs(previous: RowBody | None, current: RowBody) -> bool:
+    if previous is None:
+        return True
+    return _without_progress(previous) != _without_progress(current)
+
+
+def _without_progress(body: RowBody) -> dict[str, object]:
+    return {name: value for name, value in body.items() if name not in PROGRESS_FIELDS}

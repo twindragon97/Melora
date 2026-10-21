@@ -22,7 +22,12 @@ from melora.acquisition import store as acquisition_store
 from melora.acquisition.progress_projection import read_attempts_of_cached_jobs
 from melora.data.versioned_read import read_download_versions, versioned_read
 from melora.interfaces.http.bulk_reader import BulkReader
-from melora.interfaces.http.download_rows import merge_download_rows, row_key
+from melora.interfaces.http.download_rows import (
+    DownloadRow,
+    DownloadRowState,
+    merge_download_rows,
+    row_key,
+)
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.local_track_search import load_track_projections
 from melora.interfaces.http.routes.downloads import download_row_bodies, download_summary_body
@@ -61,13 +66,14 @@ class DownloadsFeedReader:
                     connection, user_id=user_id
                 ),
             )
+            open_attempts = await self._open_attempts_of_downloading(connection, rows, attempts)
             current_keys = {row_key(row) for row in rows}
             gone = [key for key in previous_rows if key not in current_keys]
             removed_row_states = await self._row_states_of_gone_rows(
                 connection, user_id=user_id, previous_rows=previous_rows, gone=gone
             )
-            bulk_ids = {uuid.UUID(bulk_id) for bulk_id in previous_bulk_ids}
-            bulk_ids.update(await bulk_store.list_live_bulk_ids(connection, user_id=user_id))
+            live_bulk_ids = set(await bulk_store.list_live_bulk_ids(connection, user_id=user_id))
+            bulk_ids = {uuid.UUID(bulk_id) for bulk_id in previous_bulk_ids} | live_bulk_ids
             bulks = await self._bulk_reader.bodies_in(
                 connection, bulk_ids=bulk_ids, user_id=user_id
             )
@@ -88,8 +94,29 @@ class DownloadsFeedReader:
             rows={row_key(row): body for row, body in zip(rows, bodies, strict=True)},
             summary=download_summary_body(rows),
             bulks=bulks,
+            live_bulk_ids=frozenset(str(bulk_id) for bulk_id in live_bulk_ids),
             removed_row_states=removed_row_states,
+            open_attempts=open_attempts,
         )
+
+    async def _open_attempts_of_downloading(
+        self,
+        connection,
+        rows: list[DownloadRow],
+        known_attempts: Mapping[uuid.UUID, acquisition_store.JobAttempts],
+    ) -> dict[uuid.UUID, int]:
+        """Intento abierto de cada job en `downloading`, en la foto de la
+        transacción: el hub valida con él los avisos de progreso (SA-1). Sólo
+        consulta los que `known_attempts` (los jobs con aviso en caché) no trae."""
+        downloading = [
+            row.job.job_id
+            for row in rows
+            if row.job is not None and row.row_state is DownloadRowState.DOWNLOADING
+        ]
+        attempts = {job_id: known_attempts[job_id] for job_id in downloading if job_id in known_attempts}
+        missing = [job_id for job_id in downloading if job_id not in attempts]
+        attempts.update(await acquisition_store.read_job_attempts(connection, job_ids=missing))
+        return {job_id: found.open for job_id, found in attempts.items() if found.open is not None}
 
     async def _row_states_of_gone_rows(
         self,

@@ -308,6 +308,29 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
   6. una respuesta de lista por debajo del suelo conserva su parte no descargas y programa una
      relectura; lo mismo una lectura de `view=rows` descartada (el controlador no la da por
      cargada).
+
+  **Modelo de `departed` (2026-10-21, tras cuatro rondas de revisión; sustituye a lo dicho en
+  las reglas 1 y 4 sobre conservarlo):** una foto no trae información de las filas que
+  salieron, así que `departed` **no** es memoria entre fotos sino un puente corto entre que una
+  fila sale y la lista vuelve a leer.
+  - **a.** `departed` se vacía con el `downloads.snapshot` **del canal** (una vez por conexión);
+    la foto REST de respaldo lo conserva salvo las claves que reaparecen en sus filas. Un
+    `upsert` de esa clave o la respuesta de una acción sobre ella la quitan.
+  - **b.** Un **cambio de identidad no es una salida**: en un `downloads.changed`, un `removed`
+    cuyo `external_video_id` coincide con el de un `upsert` del **mismo evento** se descarta
+    sin pasar por `departed` (su `row_state` es un artefacto de la fila sin pista).
+  - **c.** **Foto del canal ⇒ las listas visibles releen** (lo que la regla 4 ya decía y no se
+    había hecho): un contador `resyncRevision` sube con cada foto del canal y
+    `ListHeaderRefresh` relee con su retardo de 1 s. Playlist y álbum: su lectura normal. Liked:
+    `reload` completo (una vez por conexión). Álbum y artista externos:
+    `POST /catalog/track-rows/lookup` con sus `video_id` (barato, sin proveedor).
+  - **d.** **Autoridad del almacén:** sólo la retiran `Stopped`, `Unavailable` y `Displaced`;
+    `Connecting` y `Retrying` la mantienen. «Foto recibida» = recibida **desde el último
+    `hello`**: el `hello` pone el almacén «esperando foto» y la siguiente foto del canal lo baja.
+  - **e.** El «Matching» que persiste en una página viene de su superposición **propia**
+    (estado optimista y filas vivas de M14), no de `departed`: lo resuelve **C8**, que retira
+    esas filas vivas y la reconciliación de §27.9 y deja la página como proveedor ⊕ relectura
+    (c) ⊕ almacén con autoridad.
 - **`SyncFallbackPolicy`**: canal abierto ⇒ 30 s y al volver a primer plano; sin canal ⇒ 2 s con
   algo en vuelo, 4 s si no, sólo con pantalla de descargas visible; **más de 3 min sin canal ⇒
   indicador discreto «Live updates paused»** en Downloads (D-226; texto propio revisable).
