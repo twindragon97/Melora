@@ -55,6 +55,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -214,10 +215,25 @@ class OwnDownloadSources:
     `interfaces/http/download_rows.py::merge_download_rows`.
     """
 
+    #: Leída la primera, en la misma transacción que las cuatro listas.
+    version: int
     live_jobs: list[store.OwnDownloadSnapshot]
     batch_items: list[bulk_store.BulkItemSnapshot]
     open_picks: list[matching_store.OpenPick]
     failed_jobs: list[store.FailedJob]
+
+
+@dataclass(frozen=True, slots=True)
+class OwnDownloadList:
+    """La vista por defecto de `GET /me/downloads`: jobs vivos y su versión."""
+
+    version: int
+    jobs: list[store.OwnDownloadSnapshot]
+
+
+# Debe ser la primera sentencia de la transacción. REPEATABLE READ da una sola
+# foto a la versión y a las lecturas de estado (ADR-0027 §4).
+_CONSISTENT_READ_SQL = text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,23 +744,29 @@ class AcquisitionService:
                 "No se pudo leer el estado de la descarga."
             ) from exc
 
-    async def list_own_downloads(
-        self, *, user_id: uuid.UUID
-    ) -> list[store.OwnDownloadSnapshot]:
+    async def list_own_downloads(self, *, user_id: uuid.UUID) -> OwnDownloadList:
         """La colección de "mis descargas" (D-83: nunca las de otro usuario)."""
         try:
-            async with self._engine.connect() as connection:
-                return await store.list_own_downloads(connection, user_id=user_id)
+            async with self._engine.begin() as connection:
+                await connection.execute(_CONSISTENT_READ_SQL)
+                version = await store.read_download_version(connection, user_id=user_id)
+                jobs = await store.list_own_downloads(connection, user_id=user_id)
+                return OwnDownloadList(version=version, jobs=jobs)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer las descargas."
             ) from exc
 
     async def read_own_download_sources(self, *, user_id: uuid.UUID) -> OwnDownloadSources:
-        """Las cuatro lecturas de la pantalla Downloads sobre una sola conexión."""
+        """La versión y las cuatro lecturas de la pantalla Downloads en una
+        sola transacción `REPEATABLE READ, READ ONLY`, con la versión primero.
+        """
         try:
-            async with self._engine.connect() as connection:
+            async with self._engine.begin() as connection:
+                await connection.execute(_CONSISTENT_READ_SQL)
+                version = await store.read_download_version(connection, user_id=user_id)
                 return OwnDownloadSources(
+                    version=version,
                     live_jobs=await store.list_own_downloads(connection, user_id=user_id),
                     batch_items=await bulk_store.list_own_download_items(
                         connection, user_id=user_id

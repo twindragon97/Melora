@@ -930,6 +930,22 @@ _LIST_OWN_DOWNLOADS_SQL = text(
 )
 
 
+_READ_DOWNLOAD_VERSION_SQL = text(
+    "SELECT version FROM user_download_version WHERE user_id = :user_id"
+)
+
+
+async def read_download_version(connection: AsyncConnection, *, user_id: uuid.UUID) -> int:
+    """La versión de "mis descargas" de este usuario (ADR-0027 §4).
+
+    Sin fila devuelve 0: el disparador de alta la crea, así que no debería
+    pasar, pero 0 es "nada ha cambiado nunca" y no rompe al cliente.
+    """
+    result = await connection.execute(_READ_DOWNLOAD_VERSION_SQL, {"user_id": user_id})
+    version = result.scalar_one_or_none()
+    return 0 if version is None else int(version)
+
+
 async def list_own_downloads(
     connection: AsyncConnection, *, user_id: uuid.UUID
 ) -> list[OwnDownloadSnapshot]:

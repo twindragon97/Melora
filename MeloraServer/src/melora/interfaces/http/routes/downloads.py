@@ -503,10 +503,13 @@ def build_downloads_router(
         request_id = _request_id(request)
         try:
             if view is None:
-                snapshots = await service.list_own_downloads(user_id=session.user_id)
+                own_list = await service.list_own_downloads(user_id=session.user_id)
                 return JSONResponse(
                     status_code=200,
-                    content={"items": [_download_body(snapshot) for snapshot in snapshots]},
+                    content={
+                        "version": own_list.version,
+                        "items": [_download_body(snapshot) for snapshot in own_list.jobs],
+                    },
                 )
             sources = await service.read_own_download_sources(user_id=session.user_id)
             rows = merge_download_rows(
@@ -516,7 +519,10 @@ def build_downloads_router(
                 failed_jobs=sources.failed_jobs,
             )
             if view == "summary":
-                return JSONResponse(status_code=200, content=_summary_body(rows))
+                return JSONResponse(
+                    status_code=200,
+                    content={"version": sources.version, **_summary_body(rows)},
+                )
             track_metadata = await load_track_metadata(
                 sorted({row.track_id for row in rows if row.track_id is not None}, key=str)
             )
@@ -529,7 +535,10 @@ def build_downloads_router(
 
         return JSONResponse(
             status_code=200,
-            content={"items": [_download_list_row_body(row, track_metadata) for row in rows]},
+            content={
+                "version": sources.version,
+                "items": [_download_list_row_body(row, track_metadata) for row in rows],
+            },
         )
 
     @router.get(

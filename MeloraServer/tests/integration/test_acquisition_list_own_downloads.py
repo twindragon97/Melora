@@ -243,7 +243,7 @@ async def test_job_terminal_con_solicitante_activo_no_sale_en_la_lista(
     finally:
         await service._engine.dispose()
 
-    job_ids = {download.job_id for download in downloads}
+    job_ids = {download.job_id for download in downloads.jobs}
     assert job_id not in job_ids, (
         "El job ya está `available` (terminado): no debe listarse como "
         f"descarga viva, pero `list_own_downloads` devolvió {downloads!r}"
@@ -280,7 +280,7 @@ async def test_job_en_cola_con_solicitante_activo_si_sale_en_la_lista(
     finally:
         await service._engine.dispose()
 
-    job_ids = {download.job_id for download in downloads}
+    job_ids = {download.job_id for download in downloads.jobs}
     assert job_id in job_ids, (
         "El job sigue `queued` (no terminal): tiene que listarse como "
         f"descarga viva, pero `list_own_downloads` devolvió {downloads!r}"

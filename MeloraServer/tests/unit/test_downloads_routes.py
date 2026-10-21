@@ -37,6 +37,7 @@ from melora.acquisition.service import (
     EnsuredAvailability,
     EnsureOutcome,
     OnFailedPolicy,
+    OwnDownloadList,
     OwnDownloadSources,
     TrackIdentityNotConfirmedError,
     TrackNotFoundError,
@@ -89,6 +90,7 @@ class _FakeAcquisitionService:
     ensure_playable_result: EnsuredAvailability | Exception | None = None
     read_own_download_result: OwnDownloadSnapshot | None = None
     list_own_downloads_result: list[OwnDownloadSnapshot] = field(default_factory=list)
+    download_version: int = 0
     batch_items: list[BulkItemSnapshot] = field(default_factory=list)
     open_picks: list[OpenPick] = field(default_factory=list)
     failed_jobs: list[FailedJob] = field(default_factory=list)
@@ -108,11 +110,14 @@ class _FakeAcquisitionService:
     ) -> OwnDownloadSnapshot | None:
         return self.read_own_download_result
 
-    async def list_own_downloads(self, *, user_id: UUID) -> list[OwnDownloadSnapshot]:
-        return self.list_own_downloads_result
+    async def list_own_downloads(self, *, user_id: UUID) -> OwnDownloadList:
+        return OwnDownloadList(
+            version=self.download_version, jobs=self.list_own_downloads_result
+        )
 
     async def read_own_download_sources(self, *, user_id: UUID) -> OwnDownloadSources:
         return OwnDownloadSources(
+            version=self.download_version,
             live_jobs=self.list_own_downloads_result,
             batch_items=self.batch_items,
             open_picks=self.open_picks,
@@ -527,6 +532,7 @@ def _multi_source_service() -> _FakeAcquisitionService:
         next_attempt_at=None, created_at=now, resolved_at=None,
     )
     return _FakeAcquisitionService(
+        download_version=42,
         list_own_downloads_result=[_snapshot(state=JobState.DOWNLOADING)],
         batch_items=[external],
         open_picks=[
@@ -549,6 +555,7 @@ async def test_vista_por_defecto_solo_jobs_vivos_con_las_once_claves() -> None:
 
     assert response.status_code == 200
     items = response.json()["items"]
+    assert response.json()["version"] == 42
     assert len(items) == 1
     assert set(items[0]) == _LEGACY_KEYS
     assert all(isinstance(item["job_id"], str) and isinstance(item["track_id"], str) for item in items)
@@ -559,6 +566,7 @@ async def test_view_rows_trae_las_cuatro_fuentes_con_claves_nuevas() -> None:
         response = await client.get("/api/v1/me/downloads?view=rows")
 
     assert response.status_code == 200
+    assert response.json()["version"] == 42
     items = response.json()["items"]
     assert len(items) == 4
     assert all(_LEGACY_KEYS < set(item) for item in items)
@@ -572,6 +580,7 @@ async def test_view_summary_cuenta_las_filas_deduplicadas() -> None:
 
     assert response.status_code == 200
     assert response.json() == {
+        "version": 42,
         "downloading": 1, "queued": 1, "matching": 0, "needs_pick": 1, "failed": 1,
     }
 
@@ -589,7 +598,7 @@ async def test_lista_vacia_responde_200() -> None:
         response = await client.get("/api/v1/me/downloads")
 
     assert response.status_code == 200
-    assert response.json() == {"items": []}
+    assert response.json() == {"version": 0, "items": []}
 
 
 # --- GET /me/downloads/{job_id}: seguir un job propio, terminales incluidos --
