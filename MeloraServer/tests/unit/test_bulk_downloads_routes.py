@@ -509,7 +509,7 @@ async def test_cancelar_200_con_el_lote() -> None:
     async with _client(_app(service, permissions=permissions)) as client:
         response = await client.post(f"{_URL}/{_BULK_ID}/cancel")
     assert response.status_code == 200
-    assert response.json() == {"bulk": _BULK_BODY}
+    assert response.json() == {"version": 7, "bulk": _BULK_BODY}
     assert service.calls == [("cancel", {"user_id": _USER_ID, "bulk_id": _BULK_ID})]
 
 
@@ -552,3 +552,11 @@ async def test_cancelar_solo_con_downloads_request_403() -> None:
         response = await client.post(f"{_URL}/{_BULK_ID}/cancel")
     assert response.status_code == 403
     assert service.calls == []
+
+
+async def test_cancelar_lleva_la_version_de_la_lectura_posterior_no_cero() -> None:
+    service = _FakeService(cancel_result=_snapshot())
+    async with _client(_app(service, reader=_FakeReader(version=44))) as client:
+        response = await client.post(f"{_URL}/{_BULK_ID}/cancel")
+    assert response.status_code == 200
+    assert response.json()["version"] == 44

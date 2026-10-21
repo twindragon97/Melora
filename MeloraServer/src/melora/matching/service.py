@@ -68,6 +68,7 @@ from melora.audit.entry import (
     MatchChoice,
 )
 from melora.audit.store import record as record_audit
+from melora.data.versioned_read import versioned_read
 from melora.matching import store
 from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
 from melora.matching.models import (
@@ -557,6 +558,19 @@ class ResolutionService:
             },
         )
         return resolution_id, asserted
+
+    async def read_download_version(self, *, user_id: uuid.UUID) -> int:
+        """La versión de «mis descargas», en una transacción nueva.
+
+        Para las respuestas de acción (`request`, `choose`): un expediente con
+        `requested_by_user_id` mueve el contador del usuario, y leída tras el
+        `COMMIT` de la acción la versión es >= la que dejó ella (ADR-0027 §4).
+        """
+        try:
+            async with versioned_read(self._engine, user_id=user_id) as (_, version):
+                return version
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la versión de las descargas.") from exc
 
     async def read(
         self, *, resolution_id: uuid.UUID, user_id: uuid.UUID

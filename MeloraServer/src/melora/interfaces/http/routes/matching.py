@@ -254,6 +254,8 @@ def build_matching_router(
                 user_id=session.user_id,
                 session_id=session.session_id,
             )
+            # Tras el COMMIT de la acción, transacción nueva (ADR-0027 §4).
+            version = await service.read_download_version(user_id=session.user_id)
         except UnknownTrackError:
             return problem_response(
                 status_code=404,
@@ -275,6 +277,7 @@ def build_matching_router(
         return JSONResponse(
             status_code=200 if outcome.already_open else 201,
             content={
+                "version": version,
                 # `null` cuando la pista ya tenía identidad y no se abrió
                 # expediente (F1): no hay nada que leer, porque hoy no se
                 # decidió nada. El cliente solo necesita el identificador
@@ -330,6 +333,7 @@ def build_matching_router(
                 video_id=body.video_id,
                 session_id=session.session_id,
             )
+            version = await service.read_download_version(user_id=session.user_id)
         except ResolutionNotFoundError:
             return _not_found_response(request_id)
         except ResolutionNotPendingError as exc:
@@ -372,6 +376,7 @@ def build_matching_router(
         return JSONResponse(
             status_code=200,
             content={
+                "version": version,
                 "id": str(resolution_id),
                 "state": (
                     ResolutionState.RESOLVED_MANUAL.value

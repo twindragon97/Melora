@@ -403,7 +403,7 @@ def build_bulk_downloads_router(
             return _rate_limited_response(request_id, retry_after_s)
         try:
             cancelled = await service.cancel_bulk(user_id=session.user_id, bulk_id=bulk_id)
-            bulk_body = (await reader.body_of(cancelled)).body  # S4 le pondrá la versión
+            versioned_bulk = await reader.body_of(cancelled)
         except DatabaseUnavailableError:
             logger.error(
                 "bulk_downloads.cancel: base de datos no disponible (request_id=%s)", request_id
@@ -413,6 +413,9 @@ def build_bulk_downloads_router(
             return _not_found_response(
                 request_id, "No hay ninguna descarga masiva tuya con ese identificador."
             )
-        return JSONResponse(status_code=200, content={"bulk": bulk_body})
+        return JSONResponse(
+            status_code=200,
+            content={"version": versioned_bulk.version, "bulk": versioned_bulk.body},
+        )
 
     return router
