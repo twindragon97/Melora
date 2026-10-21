@@ -87,6 +87,24 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R7 · Auditoría del cliente C1–C4j (2026-10-21)
+
+**Diff:** `df0f525~3..354f776 -- MeloraClient/lib`. **Auditoría: PASS**, sin High ni Medium.
+Token sólo en cabecera; sin redirecciones con credencial; un refresco compartido; `superseded`
+sin ping-pong; aislamiento entre cuentas correcto en almacén, canal y respuestas tardías.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| A7-L1 | baja | parser SSE y cuerpo del 401 sin tope de tamaño: un servidor o proxy averiado agota la memoria | **Arreglar**: 64 KiB por línea, 1 MiB por evento, 16 KiB en `_decodeErrorBody` |
+| A7-L2 | baja | eventos inválidos registrados con extracto de su contenido (`FormatException.toString()`) | **Arreglar**: sólo nombre del evento y tipo del error |
+| A7-L3 | baja | un 401 ilegible en `/events` (proxy, cancelación) cierra la sesión sin que el usuario haga nada | **Arreglar**: en el canal, un 401 sin código legible es transitorio |
+| A7-H1 | hipótesis | el backoff vuelve a cero en cada `hello`: un servidor averiado mantiene reconexiones cada ~1 s (y rotaciones) | **Arreglar**: reiniciar sólo tras `kRealtimeHealthyAfter` de canal sano |
+| A7-H2 | hipótesis | `Retry-After` sin tope | **Arreglar**: tope de 300 s |
+| A7-H3 | info | guardas por id de usuario, no por servidor | Aceptado (UUID) |
+| A7-n | robustez | `fromJson` de filas dentro de `_onEvent` sin `try` | **Arreglar**: descartar el evento sin eco |
+
+Todo en un encargo de cliente tras C5.
+
 ## R6 · Servidor S5, S6a, S6b (2026-10-21)
 
 **Auditoría: PASS** con condiciones. **Revisión: PASS**; coincide en SA-4 (M1 ping periódico,

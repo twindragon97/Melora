@@ -28,6 +28,7 @@ import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../data/api/bulk_downloads_repository.dart' show BulkSource;
 import '../detail/bulk_download_action.dart';
+import '../downloads/download_row_overlay.dart';
 import '../detail/detail_scaffold.dart'
     show HeroSquareButton, PlayButton, playList;
 
@@ -126,11 +127,11 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
 
     // Quitar un like saca la fila al momento (y la devuelve si la escritura
     // falla) porque se lee el estado vivo, no se muta la lista recibida.
-    final List<TrackListItem> visible = <TrackListItem>[
+    final List<TrackListItem> visible = watchDownloadOverlay(ref, <TrackListItem>[
       for (final entry in liked.entries)
         if (saves.isTrackLiked(entry.row.track.id, rowSaysLiked: true))
           trackListItemFromResponse(entry.row),
-    ];
+    ]);
     if (visible.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(

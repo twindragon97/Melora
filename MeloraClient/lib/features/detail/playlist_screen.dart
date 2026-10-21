@@ -37,6 +37,7 @@ import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
+import '../downloads/download_row_overlay.dart';
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
@@ -151,10 +152,10 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
       detail.items,
       viewSort,
     );
-    final List<TrackListItem> items = <TrackListItem>[
+    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final PlaylistEntry entry in shownEntries)
         trackListItemFromResponse(entry.row),
-    ];
+    ]);
     final TrackList list = TrackList(
       id: playlist.id,
       kind: TrackListKind.playlist,

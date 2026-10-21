@@ -1,0 +1,105 @@
+/// Superposición del estado de descarga del almacén sobre las filas de las
+/// listas (M19 C5, `docs/specifications/m19-realtime.md` §3, «Consumidores»).
+///
+/// Mapea, no recalcula: el estado de una fila es el `row_state` del almacén
+/// tal cual, y el progreso sale del criterio único [downloadProgressOfRow].
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/api/downloads_responses.dart';
+import '../../domain/track.dart';
+import '../../domain/track_list.dart';
+import '../../state/download_sync_store.dart';
+import 'download_row_support.dart';
+
+/// Disponibilidad que el servidor da a una fila que salió de la lista de
+/// descargas (`removed[].row_state`), o `null` si no se reconoce: entonces la
+/// fila de la lista se queda como venía.
+Availability? _availabilityOfDepartedState(String rowState) =>
+    switch (rowState) {
+      'available' => Availability.available,
+      'matching' => Availability.matching,
+      'queued' => Availability.queued,
+      'downloading' => Availability.downloading,
+      'needs_pick' => Availability.needsPick,
+      'failed' => Availability.failed,
+      'not_available' => Availability.notAvailable,
+      _ => null,
+    };
+
+/// [item] con el estado y el progreso que el almacén ([rows] y [departed]) da
+/// a su pista. Sin entrada en ninguno, la fila queda intacta.
+TrackListItem overlayDownloadState(
+  TrackListItem item, {
+  required Map<String, DownloadListRow> rows,
+  required Map<String, String> departed,
+}) {
+  final String key = downloadRowKey(
+    trackId: item.track.id,
+    variantKey: item.track.variantKey,
+    externalVideoId: null,
+  );
+  final DownloadListRow? row = rows[key];
+  if (row != null) {
+    return _withState(
+      item,
+      availabilityOfRow(row),
+      row.rowState == DownloadRowState.downloading
+          ? downloadProgressOfRow(row)
+          : null,
+    );
+  }
+  final String? departedState = departed[key];
+  final Availability? departedAvailability = departedState == null
+      ? null
+      : _availabilityOfDepartedState(departedState);
+  if (departedAvailability == null) {
+    return item;
+  }
+  return _withState(item, departedAvailability, null);
+}
+
+/// `copyWith` no puede borrar el progreso, y al salir de `downloading` la
+/// barra debe desaparecer.
+TrackListItem _withState(
+  TrackListItem item,
+  Availability availability,
+  DownloadProgress? progress,
+) {
+  if (item.availability == availability && item.downloadProgress == progress) {
+    return item;
+  }
+  return TrackListItem(
+    track: item.track,
+    artwork: item.artwork,
+    availability: availability,
+    downloadProgress: progress,
+    playbackState: item.playbackState,
+    duration: item.duration,
+    availableActions: item.availableActions,
+    userState: item.userState,
+    acquisitionJob: item.acquisitionJob,
+  );
+}
+
+/// [items] con el almacén superpuesto, observándolo con `select` de las dos
+/// facetas que importan: resumen, lotes y suelos no reconstruyen la lista.
+List<TrackListItem> watchDownloadOverlay(
+  WidgetRef ref,
+  List<TrackListItem> items,
+) {
+  final Map<String, DownloadListRow> rows = ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows),
+  );
+  final Map<String, String> departed = ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) => s.departed),
+  );
+  if (rows.isEmpty && departed.isEmpty) {
+    return items;
+  }
+  return <TrackListItem>[
+    for (final TrackListItem item in items)
+      overlayDownloadState(item, rows: rows, departed: departed),
+  ];
+}

@@ -1,0 +1,147 @@
+// M19 C5: la superposición del almacén sobre una fila de lista mapea el
+// `row_state` y usa el criterio único de progreso; no recalcula nada.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/features/downloads/download_row_overlay.dart';
+import 'package:melora_client/state/server_catalog_controller.dart';
+
+import '../support/playlist_rows.dart';
+
+TrackListItem _item(Availability availability) => trackListItemFromResponse(
+  buildPlaylistEntry('item-t1', 't1', availability: availability).row,
+);
+
+String _keyOf(TrackListItem item) => downloadRowKey(
+  trackId: item.track.id,
+  variantKey: item.track.variantKey,
+  externalVideoId: null,
+);
+
+DownloadListRow _storeRow(
+  TrackListItem item,
+  DownloadRowState rowState, {
+  double? percent,
+  String state = 'downloading',
+  String? phase,
+}) => DownloadListRow(
+  jobId: 'job-1',
+  trackId: item.track.id,
+  variantKey: item.track.variantKey,
+  state: state,
+  rowState: rowState,
+  phase: phase,
+  bytesDone: null,
+  bytesTotal: null,
+  percent: percent,
+  speedBps: null,
+  etaS: null,
+  failureReason: null,
+  failureClass: null,
+  resolutionId: null,
+  externalVideoId: null,
+  displaySnapshot: null,
+);
+
+void main() {
+  test('una fila downloading al 40 % en el almacén se pinta así', () {
+    final TrackListItem item = _item(Availability.queued);
+    final DownloadListRow row = _storeRow(
+      item,
+      DownloadRowState.downloading,
+      percent: 40,
+    );
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: <String, DownloadListRow>{_keyOf(item): row},
+      departed: const <String, String>{},
+    );
+
+    expect(shown.availability, Availability.downloading);
+    expect(shown.downloadProgress?.determinateFraction, closeTo(0.4, 1e-9));
+  });
+
+  test('una fila salida con `available` se pinta disponible y sin barra', () {
+    final TrackListItem item = trackListItemFromResponse(
+      buildPlaylistEntry(
+        'item-t1',
+        't1',
+        availability: Availability.downloading,
+      ).row,
+    );
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: const <String, DownloadListRow>{},
+      departed: <String, String>{_keyOf(item): 'available'},
+    );
+
+    expect(shown.availability, Availability.available);
+    expect(shown.downloadProgress, isNull);
+  });
+
+  test('sin entrada en el almacén, la fila queda intacta', () {
+    final TrackListItem item = _item(Availability.queued);
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: const <String, DownloadListRow>{},
+      departed: const <String, String>{},
+    );
+
+    expect(identical(shown, item), isTrue);
+  });
+
+  test('un estado de salida desconocido deja la fila como venía', () {
+    final TrackListItem item = _item(Availability.queued);
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: const <String, DownloadListRow>{},
+      departed: <String, String>{_keyOf(item): 'algo_nuevo'},
+    );
+
+    expect(identical(shown, item), isTrue);
+  });
+
+  test('validando con percent 100 la barra es indeterminada', () {
+    final TrackListItem item = _item(Availability.queued);
+    final DownloadListRow row = _storeRow(
+      item,
+      DownloadRowState.downloading,
+      percent: 100,
+      state: 'validating',
+    );
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: <String, DownloadListRow>{_keyOf(item): row},
+      departed: const <String, String>{},
+    );
+
+    expect(shown.availability, Availability.downloading);
+    expect(shown.downloadProgress, isNotNull);
+    expect(shown.downloadProgress?.determinateFraction, isNull);
+  });
+
+  test('una fila failed del almacén se pinta failed sin progreso', () {
+    final TrackListItem item = _item(Availability.downloading);
+    final DownloadListRow row = _storeRow(
+      item,
+      DownloadRowState.failed,
+      state: 'failed',
+    );
+
+    final TrackListItem shown = overlayDownloadState(
+      item,
+      rows: <String, DownloadListRow>{_keyOf(item): row},
+      departed: const <String, String>{},
+    );
+
+    expect(shown.availability, Availability.failed);
+    expect(shown.downloadProgress, isNull);
+  });
+}
