@@ -423,6 +423,20 @@ void main() {
       expect(current().rowsFloor, 9);
       expect(current().rows, hasLength(1));
     });
+
+    test('un delta sin foto previa no marca la lista como cargada (C4k)', () {
+      store().applyActionResponse(version: 10, rows: true);
+      snapshot(9, <DownloadListRow>[row(track: 't1')]);
+      expect(current().hasRowsSnapshot, isFalse, reason: 'foto V9 descartada');
+      changed(11, upserts: <DownloadListRow>[row(track: 't2')]);
+      expect(current().rows, hasLength(1));
+      expect(current().hasRowsSnapshot, isFalse, reason: 'un delta no es foto');
+      changed(12, removed: const <RemovedDownloadRow>[]);
+      snapshot(13, <DownloadListRow>[row(track: 't3')]);
+      expect(current().hasRowsSnapshot, isTrue);
+      changed(14, upserts: <DownloadListRow>[row(track: 't4')]);
+      expect(current().hasRowsSnapshot, isTrue, reason: 'ya cargada, sigue');
+    });
   });
 
   group('removed', () {

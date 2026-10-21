@@ -235,8 +235,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
   /// Delta del canal. `removed` se aplica antes que `upserts`. Solo cuentan las
   /// facetas que trae: sin filas, [bulks] o [summary] no se mueve su suelo.
-  /// [hasRowsSnapshot] solo lo ponen una foto o un delta con filas: la respuesta
-  /// de una acción sube el suelo pero no trae filas, y no vale como "cargado".
+  /// [hasRowsSnapshot] solo lo pone una foto ([applySnapshot]); un delta no lo
+  /// cambia: sin foto previa seria una lista parcial, y no vale como "cargado".
   /// [alwaysTouchesRows] cuenta la faceta de filas aunque no traiga ninguna (la
   /// respuesta de una cancelación): sube el suelo y descarta lo anterior.
   void applyChanged({
@@ -274,9 +274,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
           : before.rowsFloor,
-      hasRowsSnapshot:
-          before.hasRowsSnapshot ||
-          (rowsAdmitted && (upserts.isNotEmpty || removed.isNotEmpty)),
+      hasRowsSnapshot: before.hasRowsSnapshot,
       bulksFloor: bulksAdmitted
           ? _raised(version, before.bulksFloor)
           : before.bulksFloor,
