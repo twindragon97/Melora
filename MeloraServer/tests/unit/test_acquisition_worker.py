@@ -14,6 +14,7 @@ sustituyen entero por dobles: su SQL ya está auditado y verificado aparte
 
 from __future__ import annotations
 
+import json
 import asyncio
 import uuid
 from dataclasses import dataclass
@@ -1115,11 +1116,13 @@ async def test_el_escritor_de_progreso_se_cierra_antes_de_finish_failure(
     _patch_claim_and_input(monkeypatch, _claimed())
     events: list[str] = []
 
-    async def slow_write(*args: Any, **kwargs: Any) -> None:
+    async def slow_write(engine: Any, payload: str) -> None:
+        if json.loads(payload)["b"] != 1:
+            return  # el aviso inicial de la fase no es el del tick
         await asyncio.sleep(0.05)
         events.append("write-done")
 
-    monkeypatch.setattr(worker, "_write_progress", slow_write)
+    monkeypatch.setattr(worker, "_send_progress_notification", slow_write)
 
     async def failing_acquire(request: Any, on_progress: Any) -> AcquiredAudio:
         on_progress(_progress(downloaded=1, total=1000))
@@ -1143,10 +1146,10 @@ async def test_un_error_de_escritura_no_sql_no_cambia_un_resultado_exitoso(
     """Mutación: quitar el `try/except Exception` de `LatestProgressWriter._drain`."""
     _patch_claim_and_input(monkeypatch, _claimed())
 
-    async def broken_write(*args: Any, **kwargs: Any) -> None:
+    async def broken_write(engine: Any, payload: str) -> None:
         raise RuntimeError("no es SQLAlchemyError")
 
-    monkeypatch.setattr(worker, "_write_progress", broken_write)
+    monkeypatch.setattr(worker, "_send_progress_notification", broken_write)
 
     async def ok_acquire(request: Any, on_progress: Any) -> AcquiredAudio:
         on_progress(_progress(downloaded=1, total=1000))
@@ -1181,10 +1184,10 @@ async def test_el_ultimo_punto_descartado_se_escribe_al_terminar_la_descarga(
     _patch_claim_and_input(monkeypatch, _claimed())
     written: list[int | None] = []
 
-    async def record_write(engine: Any, *, progress: AcquisitionProgress, **kwargs: Any) -> None:
-        written.append(progress.downloaded_bytes)
+    async def record_write(engine: Any, payload: str) -> None:
+        written.append(json.loads(payload)["b"])
 
-    monkeypatch.setattr(worker, "_write_progress", record_write)
+    monkeypatch.setattr(worker, "_send_progress_notification", record_write)
 
     async def acquire(request: Any, on_progress: Any) -> AcquiredAudio:
         on_progress(_progress(downloaded=0, total=1000))  # se escribe

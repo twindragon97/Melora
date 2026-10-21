@@ -513,7 +513,7 @@ async def _renew_lease(
 #: H-4, extensión (pregunta respondida en este encargo): ¿también aquí, que
 #: no mueve `state`? Sí -- un worker zombi (H-5) escribiendo la fase de un
 #: intento que ya no es suyo es observabilidad que miente igual que
-#: `bytes_done` (ver `_UPDATE_PROGRESS_SQL` más abajo), aunque con menos
+#: `bytes_done` (retirado en S7b), aunque con menos
 #: impacto porque la fase no sobrevive a ningún cálculo (D-37 es sobre
 #: progreso, no sobre fase). Mismo fencing que las sentencias de transición
 #: (`locked_by` + `state = 'downloading'`, mismo motivo: la fila sólo se
@@ -566,49 +566,6 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
     async with engine.connect() as connection:
         return bool(
             await connection.scalar(_READ_CANCEL_REQUESTED_SQL, {"job_id": job_id})
-        )
-
-
-#: H-4, extensión (mismo motivo que `_SET_PHASE_SQL` arriba, con más
-#: impacto): sin este fencing, un worker zombi podría escribir `bytes_done`
-#: de un intento que ya no es el suyo -- exactamente el "progreso que
-#: miente" que D-37 prohíbe, mezclando el número del intento muerto con el
-#: del intento vivo que el reaper ya reencoló.
-#:
-#: Igual que `_set_phase`, `_write_progress` (abajo) **no** mira el
-#: `rowcount` y no aborta nada si da 0: una escritura de progreso perdida es
-#: inocua -- el siguiente punto, si lo hay, lo escribe quien sí es dueño del
-#: job ahora --, así que insistir no tiene sentido. Esto es deliberadamente
-#: distinto del criterio de `_MARK_AVAILABLE_SQL`/`_MARK_FAILED_BY_WORKER_SQL`/
-#: `_MARK_CANCELLED_SQL`: ésas sí abortan el resto del cierre del intento
-#: porque lo que protegen (no pisar el historial de otro intento) sólo
-#: importa en el momento del cierre, no en cada punto de progreso.
-_UPDATE_PROGRESS_SQL = text(
-    "UPDATE acquisition_job SET "
-    "  bytes_done = :bytes_done, bytes_total = :bytes_total, "
-    "  progress_updated_at = :now "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
-)
-
-
-async def _write_progress(
-    engine: AsyncEngine,
-    *,
-    job_id: uuid.UUID,
-    progress: AcquisitionProgress,
-    clock: Callable[[], datetime],
-    worker_id: str,
-) -> None:
-    async with engine.begin() as connection:
-        await connection.execute(
-            _UPDATE_PROGRESS_SQL,
-            {
-                "job_id": job_id,
-                "bytes_done": progress.downloaded_bytes or 0,
-                "bytes_total": progress.total_bytes,
-                "now": clock(),
-                "worker_id": worker_id,
-            },
         )
 
 
@@ -933,7 +890,8 @@ class AcquisitionWorker:
         )
 
         async def write_current(progress: AcquisitionProgress) -> None:
-            await self._write_progress_without_dying(job_id, progress)
+            # D-224: el progreso por tick ya no se escribe en la fila; viaja
+            # sólo por `pg_notify`. `notify` no lanza (registra con límite).
             await notifier.notify(
                 bytes_done=progress.downloaded_bytes or 0,
                 bytes_total=progress.total_bytes,
@@ -948,9 +906,8 @@ class AcquisitionWorker:
             # `on_progress` es síncrono (puerto `AudioSource`), pero ya
             # corremos sobre el bucle de eventos de `acquire`: `submit` no
             # espera a la base, así que la lectura del subproceso no se
-            # bloquea, y el escritor garantiza que no se confirme un valor
-            # viejo después de uno nuevo. Un fallo de la escritura se
-            # registra y se sigue (`_write_progress_without_dying`).
+            # bloquea, y el escritor garantiza que no se envíe un valor
+            # viejo después de uno nuevo.
             progress_writer.submit(progress)
 
         async def acquire_then_settle_progress() -> AcquiredAudio:
@@ -1046,14 +1003,6 @@ class AcquisitionWorker:
                 failure_class=exc.failure_class,
                 failure_reason=str(exc),
             )
-
-    async def _write_progress_without_dying(
-        self, job_id: uuid.UUID, progress: AcquisitionProgress
-    ) -> None:
-        try:
-            await _write_progress(self._engine, job_id=job_id, progress=progress, clock=self._clock, worker_id=self._worker_id)
-        except SQLAlchemyError:
-            logger.exception("No se pudo escribir el progreso del job %s", job_id)
 
     async def _finish_success(
         self,

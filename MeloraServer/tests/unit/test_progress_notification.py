@@ -166,10 +166,13 @@ def _worker(tmp_path: Path, impl: Any) -> tuple[AcquisitionWorker, _RecordingEng
     return w, engine
 
 
-async def test_el_worker_avisa_por_cada_punto_junto_a_la_escritura_de_la_fila(
+async def test_el_worker_avisa_por_cada_punto_y_no_escribe_la_fila(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Mutación: quitar `notifier.notify(...)` de `write_current`."""
+    """D-224. Mutaciones: quitar `notifier.notify(...)` de `write_current`
+    (el aviso desaparece) o volver a escribir la fila por tick (aparece el
+    `UPDATE` de progreso).
+    """
     _patch_claim_and_input(monkeypatch, _claimed())
     sent = _Sent()
 
@@ -177,25 +180,19 @@ async def test_el_worker_avisa_por_cada_punto_junto_a_la_escritura_de_la_fila(
         await sent(payload)
 
     monkeypatch.setattr(worker, "_send_progress_notification", record_send)
-    rows: list[int | None] = []
-
-    async def record_row(engine: Any, *, progress: Any, **kwargs: Any) -> None:
-        rows.append(progress.downloaded_bytes)
-
-    monkeypatch.setattr(worker, "_write_progress", record_row)
 
     async def acquire(request: Any, on_progress: Any) -> AcquiredAudio:
         on_progress(_progress(downloaded=0, total=1000))  # se emite
         on_progress(_progress(downloaded=5, total=1000))  # 0,5 %: se descarta y sale al final
         return AcquiredAudio(file_path=Path("/x"))
 
-    w, _ = _worker(tmp_path, acquire)
+    w, engine = _worker(tmp_path, acquire)
     monkeypatch.setattr(w, "_finish_success", AsyncMock())
 
     await w.run_once()
 
-    # La escritura de la fila sigue (se retira en S7b) y el aviso ve lo mismo.
-    assert rows[-1] == 5
+    assert not engine.has_call("progress_updated_at"), "el tick no debe escribir la fila"
+    assert not engine.has_call("bytes_done")
     assert sent.payloads[0]["p"] == "fetching" and sent.payloads[0]["b"] == 0
     assert sent.payloads[-1]["b"] == 5 and sent.payloads[-1]["t"] == 1000
     seqs = [p["s"] for p in sent.payloads]
