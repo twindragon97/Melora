@@ -10,7 +10,7 @@ import 'package:melora_client/data/api/external_download_repository.dart';
 class FakeExternalDownloadRepository implements ExternalDownloadRepository {
   FakeExternalDownloadRepository(this.result, {this.gate});
 
-  final ExternalDownloadResult result;
+  ExternalDownloadResult result;
   final Completer<void>? gate;
   final List<String> videoIds = <String>[];
 

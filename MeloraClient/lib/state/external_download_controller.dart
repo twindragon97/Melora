@@ -188,25 +188,19 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
 
   /// Pide la descarga de [videoId]. [title] solo se usa para el aviso.
   ///
-  /// Devuelve `false` sin tocar la red si la fila está en vuelo o su descarga
-  /// sigue activa o terminó bien. Una que acabó en `failed` o `not_available`
-  /// puede pedirse otra vez (M19 R16-M2): se para su sondeo viejo y la nueva
-  /// respuesta arranca el suyo. [paintedAvailability] es lo que la fila
-  /// muestra ahora: si el almacén la saca de la descarga (cancelada desde
-  /// Descargas) antes de que el sondeo lo note, manda lo pintado sobre la
-  /// entrada local, que sigue diciendo `queued`.
+  /// Devuelve `false` sin tocar la red solo si la fila ya tiene una petición
+  /// en vuelo. Lo demás no se decide aquí: el botón Download solo existe cuando
+  /// la fila pinta `failed` o `not_available`, y el servidor es idempotente
+  /// con una descarga viva (M19 R17-S1). El sondeo viejo de la fila se para
+  /// solo cuando llega una respuesta correcta, justo antes de arrancar el del
+  /// nuevo job (R17-B3); si la petición falla, el viejo sigue.
   Future<bool> request({
     required String videoId,
     required String title,
-    Availability? paintedAvailability,
   }) async {
-    if (state.inFlightVideoIds.contains(videoId) ||
-        _blocksNewRequest(
-          paintedAvailability ?? state.availabilityByVideoId[videoId],
-        )) {
+    if (state.inFlightVideoIds.contains(videoId)) {
       return false;
     }
-    _stopPolling(videoId);
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     final ToastController toast = ref.read(toastControllerProvider.notifier);
     final int generation = _generation;
@@ -258,6 +252,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
             download?.state == 'available') {
           ref.read(externalDownloadCompletionsProvider.notifier).increment();
         }
+        _stopPolling(videoId);
         if (download != null &&
             response.result != DownloadResult.alreadyInPool &&
             !_isTerminalJobState(download.state)) {
@@ -273,14 +268,6 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
     return true;
   }
 }
-
-/// `failed` y `not_available` son los únicos estados desde los que la fila
-/// vuelve a ofrecer Download; cualquier otro (o ninguno conocido distinto de
-/// ausente) es una descarga en marcha o hecha.
-bool _blocksNewRequest(Availability? availability) =>
-    availability != null &&
-    availability != Availability.failed &&
-    availability != Availability.notAvailable;
 
 String _successMessage(RequestDownloadResponse response, String title) =>
     switch (response.result) {

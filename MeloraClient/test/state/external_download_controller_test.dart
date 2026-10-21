@@ -459,8 +459,12 @@ void main() {
     final bool third = await controller.request(videoId: 'vid-1', title: 'T');
 
     expect(second, isFalse);
-    expect(third, isFalse, reason: 'ya está pedida');
-    expect(repository.videoIds, <String>['vid-1']);
+    expect(
+      third,
+      isTrue,
+      reason: 'ya no está en vuelo: el servidor es idempotente',
+    );
+    expect(repository.videoIds, <String>['vid-1', 'vid-1']);
   });
 
   test('accepted no dice si se creó o se unió; los otros dos resultados '
@@ -503,5 +507,51 @@ void main() {
       await messageFor(DownloadResult.previousFailureSkipped),
       AppStrings.downloadPreviousFailureSkipped('Song'),
     );
+  });
+
+  test('una petición que falla no para el sondeo vivo de la fila (R17-B3)',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('queued')];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    final ExternalDownloadController controller = container.read(
+      externalDownloadControllerProvider.notifier,
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
+    expect(scheduler.ticks, hasLength(1));
+
+    repository.result = const ExternalDownloadFailure(
+      ExternalDownloadErrorCode.dailyCapReached,
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
+
+    expect(scheduler.cancelled, 0);
+    await scheduler.pulse();
+    expect(repository.polledJobIds, hasLength(1));
+  });
+
+  test('una petición correcta cambia el sondeo viejo por el del nuevo job',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('queued')];
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    final ExternalDownloadController controller = container.read(
+      externalDownloadControllerProvider.notifier,
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
+    await controller.request(videoId: 'vid-1', title: 'T');
+
+    expect(scheduler.ticks, hasLength(2));
+    expect(scheduler.cancelled, 1);
   });
 }

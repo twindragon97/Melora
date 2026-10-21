@@ -89,7 +89,6 @@ Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
       .request(
         videoId: item.track.id,
         title: item.track.title,
-        paintedAvailability: item.availability,
       );
 }
 
