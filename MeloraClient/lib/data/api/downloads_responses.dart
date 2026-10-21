@@ -225,6 +225,7 @@ class DownloadListResponse {
     this.rows = const <DownloadListRow>[],
     this.version,
     this.summary,
+    this.pausedByYou,
   });
 
   factory DownloadListResponse.fromJson(Map<String, dynamic> json) {
@@ -254,6 +255,9 @@ class DownloadListResponse {
         final Map<String, dynamic> raw => DownloadRowsSummary.fromJson(raw),
         _ => null,
       },
+      pausedByYou: json['paused_by_you'] is bool
+          ? json['paused_by_you'] as bool
+          : null,
     );
   }
 
@@ -272,6 +276,10 @@ class DownloadListResponse {
   /// Contadores de la raíz de `view=rows` (mismas claves que `view=summary`);
   /// `null` si el servidor no los manda.
   final DownloadRowsSummary? summary;
+
+  /// M15: el usuario tiene sus descargas en pausa (`paused_by_you` de la raíz).
+  /// `null` si el servidor no lo manda: no se asume ni pausa ni reanudado.
+  final bool? pausedByYou;
 }
 
 /// Cuerpo de `GET /me/downloads?view=summary`: contadores tras deduplicar,
@@ -342,6 +350,32 @@ enum DownloadRowState {
   };
 }
 
+/// `queue_wait` de una fila en cola (M15, ADR-0028 §1): por qué espera. Un
+/// valor desconocido es [waitingTurn], la lectura que no promete nada; un
+/// valor ausente o que no es texto es `null`.
+enum DownloadQueueWait {
+  pausedByYou,
+  pausedByAdmin,
+  slowedDown,
+  yourLimit,
+  waitingTurn,
+  deferred;
+
+  static DownloadQueueWait? tryParse(Object? value) {
+    if (value is! String) {
+      return null;
+    }
+    return switch (value) {
+      'paused_by_you' => DownloadQueueWait.pausedByYou,
+      'paused_by_admin' => DownloadQueueWait.pausedByAdmin,
+      'slowed_down' => DownloadQueueWait.slowedDown,
+      'your_limit' => DownloadQueueWait.yourLimit,
+      'deferred' => DownloadQueueWait.deferred,
+      _ => DownloadQueueWait.waitingTurn,
+    };
+  }
+}
+
 /// Lo que el servidor sabe de una fila sin pista de catálogo (`display_snapshot`).
 class DownloadDisplaySnapshot {
   const DownloadDisplaySnapshot({
@@ -399,6 +433,8 @@ class DownloadListRow {
     required this.displaySnapshot,
     this.attempt,
     this.progressSeq,
+    this.queuePosition,
+    this.queueWait,
   });
 
   factory DownloadListRow.fromJson(Map<String, dynamic> json) {
@@ -423,6 +459,8 @@ class DownloadListRow {
       ),
       attempt: _optionalInt(json['attempt']),
       progressSeq: _optionalInt(json['progress_seq']),
+      queuePosition: _optionalInt(json['queue_position']),
+      queueWait: DownloadQueueWait.tryParse(json['queue_wait']),
     );
   }
 
@@ -446,6 +484,11 @@ class DownloadListRow {
   /// Con `progressSeq` ordenan el progreso de un job (M19 §3, regla 5).
   final int? attempt;
   final int? progressSeq;
+
+  /// M15: puesto en la cola (`#n`) y motivo de espera. Sólo vienen con la fila
+  /// en cola; `null` en un servidor que no los manda.
+  final int? queuePosition;
+  final DownloadQueueWait? queueWait;
 
   /// La misma fila con el avance de un `download.progress`.
   DownloadListRow withProgress({
@@ -475,6 +518,8 @@ class DownloadListRow {
       displaySnapshot: displaySnapshot,
       attempt: attempt,
       progressSeq: progressSeq,
+      queuePosition: queuePosition,
+      queueWait: queueWait,
     );
   }
 
@@ -510,7 +555,9 @@ class DownloadListRow {
         resolutionId == other.resolutionId &&
         externalVideoId == other.externalVideoId &&
         attempt == other.attempt &&
-        progressSeq == other.progressSeq;
+        progressSeq == other.progressSeq &&
+        queuePosition == other.queuePosition &&
+        queueWait == other.queueWait;
   }
 
   /// Clave de fila del servidor (`merge_download_rows._key`).

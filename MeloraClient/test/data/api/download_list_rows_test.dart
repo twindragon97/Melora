@@ -30,6 +30,8 @@ DownloadListResponse _parse(List<Map<String, dynamic>> rows) =>
     DownloadListResponse.fromJson(<String, dynamic>{'items': rows});
 
 void main() {
+  _queueFieldTests();
+
   test('fila completa: lee todos los campos', () {
     final DownloadListRow row = _parse(<Map<String, dynamic>>[
       _row(<String, dynamic>{
@@ -153,5 +155,110 @@ void main() {
     expect(response.rows[0].percent, isNull);
     expect(response.rows[0].speedBps, isNull);
     expect(response.rows[1].percent, 100.0);
+  });
+}
+
+// M15 (ADR-0028 §6): `queue_position`, `queue_wait` y `paused_by_you` son
+// aditivos y nulables; lo que falta o viene null no rompe.
+void _queueFieldTests() {
+  test('sin los campos de cola: nulos, la fila se lee igual', () {
+    final DownloadListResponse response = _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{}),
+    ]);
+    expect(response.rows.single.queuePosition, isNull);
+    expect(response.rows.single.queueWait, isNull);
+    expect(response.pausedByYou, isNull);
+  });
+
+  test('con los campos de cola: se leen, y la raíz trae paused_by_you', () {
+    final DownloadListResponse response = DownloadListResponse.fromJson(
+      <String, dynamic>{
+        'paused_by_you': true,
+        'items': <Map<String, dynamic>>[
+          _row(<String, dynamic>{
+            'row_state': 'queued',
+            'queue_position': 3,
+            'queue_wait': 'your_limit',
+          }),
+        ],
+      },
+    );
+    expect(response.rows.single.queuePosition, 3);
+    expect(response.rows.single.queueWait, DownloadQueueWait.yourLimit);
+    expect(response.pausedByYou, isTrue);
+  });
+
+  test('queue_wait desconocido es waiting_turn; null o no texto es null', () {
+    DownloadQueueWait? wait(Object? value) => _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{'queue_wait': value}),
+    ]).rows.single.queueWait;
+
+    expect(wait('algo_nuevo'), DownloadQueueWait.waitingTurn);
+    expect(wait('paused_by_you'), DownloadQueueWait.pausedByYou);
+    expect(wait(null), isNull);
+    expect(wait(7), isNull);
+  });
+
+  test('tipos equivocados no rompen: position no entero y paused_by_you no '
+      'bool se leen como ausentes', () {
+    final DownloadListResponse response = DownloadListResponse.fromJson(
+      <String, dynamic>{
+        'paused_by_you': 'yes',
+        'items': <Map<String, dynamic>>[
+          _row(<String, dynamic>{'queue_position': '3'}),
+        ],
+      },
+    );
+    expect(response.rows.single.queuePosition, isNull);
+    expect(response.pausedByYou, isNull);
+  });
+
+  test('hasSameContentAs distingue un cambio solo de queue_position o de '
+      'queue_wait, y withProgress los conserva', () {
+    DownloadListRow row(Map<String, dynamic> overrides) =>
+        _parse(<Map<String, dynamic>>[_row(overrides)]).rows.single;
+
+    final DownloadListRow base = row(<String, dynamic>{
+      'queue_position': 2,
+      'queue_wait': 'waiting_turn',
+    });
+    expect(
+      base.hasSameContentAs(
+        row(<String, dynamic>{
+          'queue_position': 2,
+          'queue_wait': 'waiting_turn',
+        }),
+      ),
+      isTrue,
+    );
+    expect(
+      base.hasSameContentAs(
+        row(<String, dynamic>{
+          'queue_position': 1,
+          'queue_wait': 'waiting_turn',
+        }),
+      ),
+      isFalse,
+    );
+    expect(
+      base.hasSameContentAs(
+        row(<String, dynamic>{
+          'queue_position': 2,
+          'queue_wait': 'your_limit',
+        }),
+      ),
+      isFalse,
+    );
+
+    final DownloadListRow progressed = base.withProgress(
+      attempt: 1,
+      progressSeq: 1,
+      phase: null,
+      bytesDone: null,
+      bytesTotal: null,
+      percent: null,
+    );
+    expect(progressed.queuePosition, 2);
+    expect(progressed.queueWait, DownloadQueueWait.waitingTurn);
   });
 }

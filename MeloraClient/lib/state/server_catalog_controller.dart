@@ -381,9 +381,8 @@ void realAlbumPollScheduler(Duration delay, void Function() onElapsed) {
 /// ese vocabulario entero y no se toca aquí. Pero tras un resultado real
 /// del servidor, ofrecer cualquier acción fuera de este conjunto sería un
 /// botón que parece activo y no hace lo que promete -- el mismo defecto
-/// que el servidor ya evita no anunciando `try_again` ni
-/// `reprioritize_own`. Si el servidor empieza a servir más (M14, bulk...),
-/// esta lista crece con él.
+/// que el servidor ya evita no anunciando `try_again`. Si el servidor empieza a servir más
+/// (M14, bulk...), esta lista crece con él.
 const Set<TrackAction> _servedTrackActions = <TrackAction>{
   TrackAction.download,
   TrackAction.cancelDownload,
@@ -396,6 +395,11 @@ const Set<TrackAction> _servedTrackActions = <TrackAction>{
 /// externa, así que no sirve para decidir si la fila tiene la familia; lo que
 /// sirve es que el servidor ya anunciara cualquiera de las dos. Si la anunció,
 /// se conserva la que dé `trackActionsFor` para el estado actual.
+///
+/// `reprioritise` (`reprioritize_own`, M15) sigue la misma idea y no está en
+/// [_servedTrackActions]: el servidor la anuncia solo en filas en cola de un
+/// lote, no en las sueltas. Una fila optimista que acaba de pasar a `queued`
+/// no sabe de cuál de las dos es, así que la conserva solo si ya la traía.
 const Set<TrackAction> _likeFamily = <TrackAction>{
   TrackAction.like,
   TrackAction.unlike,
@@ -415,11 +419,15 @@ List<TrackAction> servedActionsFor(
   Set<Permission> permissions,
 ) {
   final bool announcesLike = item.availableActions.any(_likeFamily.contains);
+  final bool announcesReprioritise = item.availableActions.contains(
+    TrackAction.reprioritise,
+  );
   return trackActionsFor(item, permissions)
       .where(
         (TrackAction action) =>
             _servedTrackActions.contains(action) ||
-            (announcesLike && _likeFamily.contains(action)),
+            (announcesLike && _likeFamily.contains(action)) ||
+            (announcesReprioritise && action == TrackAction.reprioritise),
       )
       .toList(growable: false);
 }

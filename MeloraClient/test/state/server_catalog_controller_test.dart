@@ -353,7 +353,7 @@ void main() {
       expect(
         row.availableActions,
         isNot(contains(TrackAction.reprioritise)),
-        reason: '"reprioritize_own" no está en SERVED_ACTIONS (bulk, M14)',
+        reason: 'sin anuncio previo del servidor no se inventa "reprioritize_own"',
       );
       expect(
         row.availableActions,
@@ -445,6 +445,57 @@ void main() {
       expect(
         rowOf(withoutLike).availableActions,
         isNot(contains(TrackAction.like)),
+      );
+    });
+
+    test('una fila que el servidor ya anunciaba con reprioritise la conserva '
+        'al pasar a queued; una que no, no la gana (M15)', () async {
+      const RequestDownloadResponse queued = RequestDownloadResponse(
+        result: DownloadResult.created,
+        download: DownloadInfoResponse(
+          jobId: 'job-1',
+          trackId: 'track-1',
+          state: 'queued',
+          bytesDone: null,
+          bytesTotal: null,
+          percent: null,
+          speedBps: null,
+          etaS: null,
+        ),
+      );
+      Future<ProviderContainer> albumWith(List<TrackAction> actions) async {
+        final ProviderContainer container = _containerWith(
+          getAlbumHandler: ({required baseUrl, required albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availableActions: actions),
+              ),
+        );
+        addTearDown(container.dispose);
+        await _signIn(container);
+        await container
+            .read(serverCatalogControllerProvider.notifier)
+            .loadAlbum('album-1');
+        return container;
+      }
+
+      final ProviderContainer announced = await albumWith(<TrackAction>[
+        TrackAction.reprioritise,
+      ]);
+      announced
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult('track-1', queued);
+      expect(
+        rowOf(announced).availableActions,
+        contains(TrackAction.reprioritise),
+      );
+
+      final ProviderContainer silent = await albumWith(<TrackAction>[]);
+      silent
+          .read(serverCatalogControllerProvider.notifier)
+          .applyDownloadResult('track-1', queued);
+      expect(
+        rowOf(silent).availableActions,
+        isNot(contains(TrackAction.reprioritise)),
       );
     });
 
@@ -552,8 +603,8 @@ void main() {
           row.availableActions,
           isNot(contains(TrackAction.reprioritise)),
           reason:
-              'el servidor no sirve "reprioritize_own" todavía '
-              '(SERVED_ACTIONS, track_row.py): ofrecerlo sería un botón que '
+              'una fila optimista sin "reprioritize_own" anunciado '
+              'no lo gana: ofrecerlo sería un botón que '
               'promete repriorizar sin que ningún POST lo cumpla',
         );
         expectNoUnservedActions(row);
