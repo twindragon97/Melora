@@ -511,8 +511,19 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       bulks: bulks,
       summary: null,
       alwaysTouchesRows: rows,
-      answeredKeys: <String>{?answeredKey},
+      answeredKeys: <String>{?answeredKey, ?_identifiedKeyOf(answeredKey)},
     );
+  }
+
+  /// La fila que contesta una descarga externa (`external|<vid>`) puede estar en
+  /// `departed` bajo su clave identificada: el índice `externalKeys[vid]` la
+  /// resuelve, y esa entrada también debe quitarse o seguiría mandando.
+  String? _identifiedKeyOf(String? answeredKey) {
+    const String prefix = 'external|';
+    if (answeredKey == null || !answeredKey.startsWith(prefix)) {
+      return null;
+    }
+    return state.externalKeys[answeredKey.substring(prefix.length)];
   }
 
   /// Avance de un job. Sin versión, fuera del suelo; solo sobre una fila

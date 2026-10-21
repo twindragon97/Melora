@@ -670,6 +670,31 @@ void main() {
       expect(current().departed[t1Key], 'available');
     });
 
+    test(
+      'la respuesta de la descarga externa quita también la clave identificada de departed (C9d-3b)',
+      () {
+        changed(
+          1,
+          removed: const <RemovedDownloadRow>[
+            RemovedDownloadRow(
+              trackId: 't1',
+              variantKey: 'default',
+              externalVideoId: 'vid',
+              rowState: 'available',
+            ),
+          ],
+        );
+        expect(current().departed[t1Key], 'available');
+
+        store().applyActionResponse(
+          version: 2,
+          rows: true,
+          answeredKey: 'external|vid',
+        );
+        expect(current().departed.containsKey(t1Key), isFalse);
+      },
+    );
+
     test('una foto que sustituye las filas reconstruye el índice', () {
       snapshot(1, <DownloadListRow>[identified()]);
       snapshot(2, <DownloadListRow>[row(track: 't2')]);
