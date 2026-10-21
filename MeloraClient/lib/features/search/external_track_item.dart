@@ -59,16 +59,23 @@ TrackListItem externalItemWithDownloadState(
   final Availability? availability =
       downloads.availabilityByVideoId[item.track.id];
   if (availability == null) {
-    // Igual que el catálogo (`trackActionsFor`): sin `downloads.request` la
-    // fila no ofrece Download.
-    return permissions.contains(Permission.downloadsRequest)
-        ? item
-        : item.copyWith(availableActions: const <TrackAction>[]);
+    return _withoutDownloadUnlessPermitted(item, permissions);
   }
   return item.copyWith(
     availability: availability,
     availableActions: const <TrackAction>[],
   );
+}
+
+/// Igual que el catálogo (`trackActionsFor`): sin `downloads.request` la fila
+/// no ofrece Download, venga la fila del proveedor o del almacén.
+TrackListItem _withoutDownloadUnlessPermitted(
+  TrackListItem item,
+  Set<Permission> permissions,
+) {
+  return permissions.contains(Permission.downloadsRequest)
+      ? item
+      : item.copyWith(availableActions: const <TrackAction>[]);
 }
 
 /// Pide la descarga de la fila externa [item]. Único camino del botón
@@ -85,7 +92,13 @@ TrackListItem watchExternalItem(WidgetRef ref, TrackListItem item) {
   // Lo pedido en esta sesión sólo cubre la petición en vuelo: en cuanto el
   // almacén conoce la fila, manda él (M19 C9b-M2).
   if (watchStoreKnowsRow(ref, item)) {
-    return watchRowDownloadOverlay(ref, item);
+    // `_withState` sólo recalcula las acciones si cambia la disponibilidad: una
+    // fila `failed` del almacén sobre una `failed` de la página conservaría
+    // el Download de la página aunque falte el permiso.
+    return _withoutDownloadUnlessPermitted(
+      watchRowDownloadOverlay(ref, item),
+      ref.watch(sessionControllerProvider).permissions,
+    );
   }
   return externalItemWithDownloadState(
     item,

@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/downloads/list_header_refresh.dart'
     show kListHeaderRefreshDelay;
 import 'package:melora_client/features/search/external_album_screen.dart';
@@ -64,12 +65,21 @@ class _RequestedQueued extends ExternalDownloadController {
   );
 }
 
+class _CanRequestSession extends FakeSignedInSession {
+  @override
+  SessionState build() => super.build().copyWith(
+    permissions: const <Permission>{Permission.downloadsRequest},
+  );
+}
+
 String _label(Availability availability) =>
     AppStrings.availabilityLabel(availability, MeloraShell.mobile);
 
 Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
   WidgetTester tester, {
   bool optimisticQueued = false,
+  bool canRequestDownloads = false,
+  String? pageDownloadState,
 }) async {
   tester.view.physicalSize = const Size(412, 4000);
   tester.view.devicePixelRatio = 1;
@@ -92,6 +102,7 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
             'album_title': 'Live Album',
             'duration_ms': 200000,
             'explicit': false,
+            'download_state': ?pageDownloadState,
           },
         ],
         'external': <String, dynamic>{'status': 'ok'},
@@ -110,7 +121,11 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),
-        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        sessionControllerProvider.overrideWith(
+          canRequestDownloads
+              ? _CanRequestSession.new
+              : FakeSignedInSession.new,
+        ),
         externalPageRepositoryProvider.overrideWithValue(pages),
         if (optimisticQueued)
           externalDownloadControllerProvider.overrideWith(_RequestedQueued.new),
@@ -196,5 +211,40 @@ void main() {
     expect(find.text(_label(Availability.matching)), findsNothing);
     expect(find.text(_label(Availability.queued)), findsNothing);
     expect(find.text(_label(Availability.notAvailable)), findsOneWidget);
+  });
+
+  Future<void> failedInStoreAndOnPage(
+    WidgetTester tester, {
+    required bool canRequestDownloads,
+  }) async {
+    final (DownloadSyncStore store, _) = await _pumpAlbum(
+      tester,
+      canRequestDownloads: canRequestDownloads,
+      pageDownloadState: 'failed',
+    );
+    store.applySnapshot(
+      version: 10,
+      rows: <DownloadListRow>[_row(DownloadRowState.failed)],
+      summary: const DownloadRowsSummary(),
+    );
+    await tester.pump(kListHeaderRefreshDelay);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text(_label(Availability.failed)), findsOneWidget);
+    await tester.tap(find.text('Nine'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('C9d-2: sin downloads.request la fila failed del almacén no '
+      'ofrece Download aunque la página la traiga failed', (tester) async {
+    await failedInStoreAndOnPage(tester, canRequestDownloads: false);
+
+    expect(find.text(AppStrings.downloadConfirmAction), findsNothing);
+  });
+
+  testWidgets('C9d-2 (control): con downloads.request la misma fila failed '
+      'sí ofrece Download', (tester) async {
+    await failedInStoreAndOnPage(tester, canRequestDownloads: true);
+
+    expect(find.text(AppStrings.downloadConfirmAction), findsWidgets);
   });
 }
