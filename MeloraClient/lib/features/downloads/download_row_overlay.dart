@@ -34,6 +34,11 @@ Availability? _availabilityOfDepartedState(String rowState) =>
       _ => null,
     };
 
+bool _isTerminal(Availability availability) =>
+    availability == Availability.available ||
+    availability == Availability.notAvailable ||
+    availability == Availability.failed;
+
 /// [item] con el estado y el progreso que el almacén ([rows] y [departed]) da
 /// a su pista. Sin entrada en ninguno, la fila queda intacta.
 TrackListItem overlayDownloadState(
@@ -65,7 +70,10 @@ TrackListItem overlayDownloadState(
   final Availability? departedAvailability = departedState == null
       ? null
       : _availabilityOfDepartedState(departedState);
-  if (departedAvailability == null) {
+  // Regla f (M19 §3): `departed` sólo corrige una página que trae la fila en
+  // curso. Con un estado terminal la lectura de la página es posterior a la
+  // salida (otro usuario pudo descargarla entre medias) y manda la página.
+  if (departedAvailability == null || _isTerminal(item.availability)) {
     return item;
   }
   return _withState(item, departedAvailability, null, permissions);

@@ -233,7 +233,8 @@ void main() {
     test('la salida de la pista identificada manda sobre el removed viejo de '
         'external|vid', () {
       final TrackListItem shown = overlayDownloadState(
-        external,
+        // La página la trae en curso: sólo entonces `departed` la corrige.
+        external.copyWith(availability: Availability.downloading),
         rows: const <String, DownloadListRow>{},
         departed: const <String, String>{
           'external|vid-1': 'downloading',
@@ -244,6 +245,73 @@ void main() {
       );
 
       expect(shown.availability, Availability.available);
+    });
+  });
+
+  group('regla f: departed sólo corrige un estado en curso de la página', () {
+    test('(a) departed not_available y página available: manda la página', () {
+      final TrackListItem item = _item(Availability.available);
+
+      final TrackListItem shown = overlayDownloadState(
+        item,
+        rows: const <String, DownloadListRow>{},
+        departed: <String, String>{_keyOf(item): 'not_available'},
+        permissions: _perms,
+      );
+
+      expect(identical(shown, item), isTrue);
+      expect(shown.availability, Availability.available);
+    });
+
+    test('(b) departed not_available y página en curso: manda departed', () {
+      for (final Availability pageState in <Availability>[
+        Availability.queued,
+        Availability.matching,
+        Availability.downloading,
+        Availability.needsPick,
+      ]) {
+        final TrackListItem item = _item(pageState);
+
+        final TrackListItem shown = overlayDownloadState(
+          item,
+          rows: const <String, DownloadListRow>{},
+          departed: <String, String>{_keyOf(item): 'not_available'},
+          permissions: _perms,
+        );
+
+        expect(
+          shown.availability,
+          Availability.notAvailable,
+          reason: '$pageState',
+        );
+      }
+    });
+
+    test('(c) por lotes: sólo la fila terminal conserva la página', () {
+      final TrackListItem terminal = _item(Availability.available);
+      final TrackListItem inCourse = trackListItemFromResponse(
+        buildPlaylistEntry(
+          'item-t2',
+          't2',
+          availability: Availability.matching,
+        ).row,
+      );
+
+      final List<TrackListItem> shown = <TrackListItem>[
+        for (final TrackListItem item in <TrackListItem>[terminal, inCourse])
+          overlayDownloadState(
+            item,
+            rows: const <String, DownloadListRow>{},
+            departed: <String, String>{
+              _keyOf(terminal): 'not_available',
+              _keyOf(inCourse): 'not_available',
+            },
+            permissions: _perms,
+          ),
+      ];
+
+      expect(shown[0].availability, Availability.available);
+      expect(shown[1].availability, Availability.notAvailable);
     });
   });
 
