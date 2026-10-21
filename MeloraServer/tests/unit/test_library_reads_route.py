@@ -124,9 +124,15 @@ class _Store:
         return frozenset(track_id for track_id in track_ids if track_id in liked)
 
 
+@asynccontextmanager
+async def _versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+    yield object(), 44
+
+
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     fake = _Store()
+    monkeypatch.setattr(module, "versioned_read", _versioned_read)
     monkeypatch.setattr(module, "list_liked_tracks", fake.list_liked)
     monkeypatch.setattr(module, "load_local_track_metadata", fake.metadata)
     monkeypatch.setattr(module, "load_track_projections", fake.projections)

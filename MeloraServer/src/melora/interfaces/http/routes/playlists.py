@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -413,13 +414,23 @@ def build_playlists_router(
                     return _not_found_response(request_id)
                 track_ids = list(dict.fromkeys(item.track_id for item in detail.items))
                 metadata = await load_local_track_metadata(connection, track_ids)
-                projections = await load_track_projections(
-                    connection, user_id=session.user_id, track_ids=track_ids
-                )
                 # Una consulta por página; una pista repetida en la playlist cuenta una vez.
                 user_states = await load_user_states(connection, session.user_id, track_ids)
+            # La cabecera y los elementos se leen con `FOR SHARE`, que la
+            # transacción `READ ONLY` de la versión rechaza: por eso la
+            # proyección de descargas y la versión van en una transacción
+            # nueva, después (spec m19 §1.2, ADR-0027 §4).
+            async with versioned_read(engine, user_id=session.user_id) as (
+                versioned_connection,
+                version,
+            ):
+                projections = await load_track_projections(
+                    versioned_connection, user_id=session.user_id, track_ids=track_ids
+                )
                 bulk_info = await load_list_bulk_info(
-                    connection, user_id=session.user_id, source=playlist_source(playlist_id)
+                    versioned_connection,
+                    user_id=session.user_id,
+                    source=playlist_source(playlist_id),
                 )
             permissions: frozenset[Permission] = frozenset()
             if metadata:
@@ -444,7 +455,7 @@ def build_playlists_router(
         )
         return JSONResponse(
             status_code=200,
-            content=body,
+            content={"version": version, **body},
             headers={"ETag": f'"{detail.summary.revision}"'},
         )
 

@@ -41,7 +41,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
-from melora.acquisition.service import AcquisitionService, OwnTrackAcquisitionStates
+from melora.acquisition.service import (
+    AcquisitionService,
+    OwnTrackAcquisitionStates,
+    read_own_track_acquisition_states_on,
+)
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.catalog.queries import (
     AlbumDetail,
@@ -55,6 +59,7 @@ from melora.catalog.queries import (
     UnknownAlbumError,
     UnknownArtistError,
 )
+from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import (
     EffectivePermissions,
     PermissionStore,
@@ -574,48 +579,37 @@ def build_catalog_router(
         if isinstance(effective, JSONResponse):
             return effective
 
-        # Misma regla que los permisos, justo arriba: una sola consulta por
-        # lote (pasos 3 y 4 de ADR-0011 §10.2) con los `track_id` de **todas**
-        # las pistas del álbum, no una por fila. Sin esto, el servidor
-        # olvidaba la descarga propia en cuanto el cliente volvía a pedir el
-        # álbum -- el job seguía `queued` en la base, pero la fila volvía a
-        # proyectar `not_available` porque `own_active_job_phase` llegaba fijo
-        # en `None` (ver el informe de este arreglo).
-        try:
-            own_acquisition_states = (
-                await acquisition_service.read_own_track_acquisition_states(
-                    user_id=session.user_id,
-                    track_ids=[track.id for track in detail.tracks],
-                )
-            )
-        except DatabaseUnavailableError:
-            logger.error(
-                "catalog.album.get: base de datos no disponible al leer "
-                "el estado de descarga propio (request_id=%s)",
-                request_id,
-            )
-            return _database_unavailable_response(request_id)
-
         # El estado del solicitante (like, en biblioteca) de todas las pistas del
         # álbum, en una sola consulta por página y no una por fila; y si el álbum
         # mismo está guardado, en la misma conexión.
+        album_track_ids = [track.id for track in detail.tracks]
         try:
             async with engine.connect() as connection:
-                user_states = await load_user_states(
-                    connection, session.user_id, [track.id for track in detail.tracks]
-                )
+                user_states = await load_user_states(connection, session.user_id, album_track_ids)
                 saved_at = await saved_at_of_album(connection, session.user_id, album_id)
+            # Todo lo que decide la disponibilidad de las filas, con la versión
+            # de «mis descargas», en una transacción nueva (spec m19 §1.2,
+            # ADR-0027 §4). Una sola consulta por lote (pasos 3 y 4 de
+            # ADR-0011 §10.2) con los `track_id` de **todas** las pistas del
+            # álbum, no una por fila; sin ella el servidor olvidaba la descarga
+            # propia en cuanto el cliente volvía a pedir el álbum.
+            async with versioned_read(engine, user_id=session.user_id) as (
+                versioned_connection,
+                version,
+            ):
+                own_acquisition_states = await read_own_track_acquisition_states_on(
+                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
+                )
                 # M14: pick de identidad e items de lote propios de las pistas del
                 # álbum, y el lote del usuario sobre este álbum.
-                album_track_ids = [track.id for track in detail.tracks]
                 pending_pick_track_ids = await find_pending_track_ids(
-                    connection, user_id=session.user_id, track_ids=album_track_ids
+                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
                 )
                 own_batch_items = await find_own_live_items_by_track(
-                    connection, user_id=session.user_id, track_ids=album_track_ids
+                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
                 )
                 bulk_info = await load_list_bulk_info(
-                    connection, user_id=session.user_id, source=album_source(album_id)
+                    versioned_connection, user_id=session.user_id, source=album_source(album_id)
                 )
         except (OSError, SQLAlchemyError):
             logger.error(
@@ -627,16 +621,19 @@ def build_catalog_router(
 
         return JSONResponse(
             status_code=200,
-            content=_album_detail_body(
-                detail,
-                permissions=effective.permissions,
-                own_acquisition_states=own_acquisition_states,
-                pending_pick_track_ids=pending_pick_track_ids,
-                own_batch_items=own_batch_items,
-                bulk_info=bulk_info,
-                user_states=user_states,
-                saved_at=saved_at,
-            ),
+            content={
+                "version": version,
+                **_album_detail_body(
+                    detail,
+                    permissions=effective.permissions,
+                    own_acquisition_states=own_acquisition_states,
+                    pending_pick_track_ids=pending_pick_track_ids,
+                    own_batch_items=own_batch_items,
+                    bulk_info=bulk_info,
+                    user_states=user_states,
+                    saved_at=saved_at,
+                ),
+            },
         )
 
     return router

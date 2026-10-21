@@ -271,6 +271,26 @@ class OwnTrackAcquisitionStates:
         return track_id in self.previously_failed_track_ids
 
 
+async def read_own_track_acquisition_states_on(
+    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+) -> OwnTrackAcquisitionStates:
+    """Las dos lecturas de `AcquisitionService.read_own_track_acquisition_states`
+    sobre una conexión ya abierta, para quien necesita leerlas en la misma
+    transacción que la versión (`versioned_read`, spec m19 §1.2).
+    """
+    active_jobs = await store.find_own_active_jobs(
+        connection, user_id=user_id, track_ids=track_ids
+    )
+    previously_failed_track_ids = await store.find_own_previous_failures(
+        connection, user_id=user_id, track_ids=track_ids
+    )
+    return OwnTrackAcquisitionStates(
+        active_job_states={track_id: job.state for track_id, job in active_jobs.items()},
+        previously_failed_track_ids=previously_failed_track_ids,
+        active_job_progress={track_id: job.progress for track_id, job in active_jobs.items()},
+    )
+
+
 #: Regla 3 de ADR-0005 §7: job "no reclamado". En cualquiera de estos estados
 #: no hay trabajo en curso que un worker tenga que abortar ni temporales que
 #: limpiar, así que quedarse sin solicitantes cierra el job de inmediato, sin
@@ -825,21 +845,13 @@ class AcquisitionService:
         """
         try:
             async with self._engine.connect() as connection:
-                active_jobs = await store.find_own_active_jobs(
-                    connection, user_id=user_id, track_ids=track_ids
-                )
-                previously_failed_track_ids = await store.find_own_previous_failures(
+                return await read_own_track_acquisition_states_on(
                     connection, user_id=user_id, track_ids=track_ids
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer el estado de descarga propio de estas pistas."
             ) from exc
-        return OwnTrackAcquisitionStates(
-            active_job_states={track_id: job.state for track_id, job in active_jobs.items()},
-            previously_failed_track_ids=previously_failed_track_ids,
-            active_job_progress={track_id: job.progress for track_id, job in active_jobs.items()},
-        )
 
     async def _enforce_quota(
         self, connection: AsyncConnection, *, user_id: uuid.UUID

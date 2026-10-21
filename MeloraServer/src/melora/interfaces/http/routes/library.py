@@ -52,6 +52,7 @@ from melora.catalog.queries import (
     load_artist_summaries,
     load_visible_artist_summaries,
 )
+from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -358,14 +359,20 @@ def build_library_router(
                 # Una sola proyección por lotes sobre todas las pistas likeadas: sirve
                 # a las filas de la página y al resumen de toda la lista.
                 all_liked_track_ids = await list_all_liked_track_ids(connection, session.user_id)
+                user_states = await load_user_states(connection, session.user_id, track_ids)
+            # La proyección de descargas y la versión, en una transacción nueva
+            # tras cerrar la anterior (spec m19 §1.2, ADR-0027 §4).
+            async with versioned_read(engine, user_id=session.user_id) as (
+                versioned_connection,
+                version,
+            ):
                 projections = await load_track_projections(
-                    connection,
+                    versioned_connection,
                     user_id=session.user_id,
                     track_ids=list(dict.fromkeys([*track_ids, *all_liked_track_ids])),
                 )
-                user_states = await load_user_states(connection, session.user_id, track_ids)
                 bulk_info = await load_list_bulk_info(
-                    connection, user_id=session.user_id, source=liked_source()
+                    versioned_connection, user_id=session.user_id, source=liked_source()
                 )
             permissions: frozenset[Permission] = frozenset()
             if metadata:
@@ -400,7 +407,7 @@ def build_library_router(
             bulk_info,
             all_liked_track_ids,
         )
-        return JSONResponse(status_code=200, content=body)
+        return JSONResponse(status_code=200, content={"version": version, **body})
 
     @router.get(_CONTAINS_PATH, include_in_schema=False, **requires_session_only())
     async def get_tracks_contains(
