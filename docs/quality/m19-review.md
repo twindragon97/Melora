@@ -87,6 +87,28 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R12 · Servidor S8c + S9a (2026-10-21)
+
+**Diffs:** `b5181c6` (S8c), `6e877d5` (S9a). **Revisión: PASS. Auditoría de S9a: PASS.** R11
+cerrado entero (fuga de `_closing`, alta atómica, reconexión agrupada, semáforo, lotes cerrados,
+progreso fuera del delta). Endpoint: `user_id` sólo del principal; token sólo en cabecera;
+`access_token_expires_at` en la sesión no cambia ninguna decisión; vivacidad por `session_id`
+con usuario, revocación, caducidad, estado y permiso; envoltorio exacto; `Cache-Control:
+no-cache` y `X-Accel-Buffering: no` los pone FastAPI.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| A12-H1 | auditoría | media | sin límite de streams por usuario/proceso | En S9b (en curso) |
+| A12-H2 | auditoría | media | un cliente que no lee bloquea el generador en `yield`: el stream sobrevive al TTL y a la revocación | En S9b (en curso) |
+| A12-H4 / R12-B6 | ambos | baja | un fallo que no es de base en la revalidación sale como traza | Añadido a S9b |
+| R12-M1 | revisión | media | `json.dumps` con `ensure_ascii` infla los caracteres no ASCII (6–12 unidades) frente al tope de 32 MiB del cliente | **S9c**: `ensure_ascii=False` (CR/LF siguen escapados) y fila con título acentuado en la prueba de bytes exactos |
+| R12-M2 | revisión | media | en el apagado, `resend_snapshot` sin hub y `wait_for_activity` sin ceder: bucle activo que bloquea el proceso | **S9c** |
+| A12-H3 / R12-B1 | ambos | baja | `last_seen_at` no se actualiza mientras dura el stream | **S9c**: `touch_last_seen` estrangulado en la revalidación |
+| R12-B2 | revisión | baja | un token a punto de caducar paga la foto entera | **S9c**: mirar el plazo antes de suscribir |
+| R12-B3 | revisión | baja | un progreso fusionado conserva el hueco del primero y puede adelantar al `changed` que introduce su intento | **S9c**: el progreso fusionado pasa al final de la cola |
+| R12-B4/B5 | revisión | baja | el desbordamiento tira el progreso antes que forzar una foto; la cola cuenta eventos, no bytes | Aceptado; medir en S9-IT |
+| R12-tamaño | revisión | decisión | el servidor no impone los topes de 32 MiB/64 KiB | **Decisión: el servidor no acota la foto** (una foto truncada sería falsa); el cliente degrada al sondeo tras 3 excesos. S9-IT mide una foto de 10 000 filas. Spec §2 anotada |
+
 ## R11 · Servidor S8b, núcleo del hub (2026-10-21)
 
 **Diff:** `6a0b137`. **Revisión: BLOCK. Auditoría: PASS** (aislamiento por `user_id` correcto;

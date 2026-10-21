@@ -46,6 +46,7 @@ from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.interfaces.http.routes.server import API_VERSION
 from melora.platform.logging import redact_external_page_path
+from melora.realtime.stream_registry import RETRY_AFTER_SECONDS, EventStreamUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +285,22 @@ async def _handle_session_validation_unavailable(
     return response
 
 
+async def _handle_event_stream_unavailable(
+    request: Request, exc: EventStreamUnavailableError
+) -> Response:
+    logger.info("events: sin stream que dar (%s)", exc)
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No hay un stream de eventos disponible ahora mismo.",
+        request_id=_request_id(request),
+        retry_after_s=RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(RETRY_AFTER_SECONDS)
+    return response
+
+
 async def _handle_unexpected_exception(request: Request, exc: Exception) -> Response:
     # El tipo y la traza se registran en el log del servidor junto al
     # `request_id`; el cuerpo de la respuesta nunca los lleva
@@ -348,4 +365,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         SessionValidationUnavailableError, _handle_session_validation_unavailable
     )
+    app.add_exception_handler(EventStreamUnavailableError, _handle_event_stream_unavailable)
     app.add_exception_handler(Exception, _handle_unexpected_exception)

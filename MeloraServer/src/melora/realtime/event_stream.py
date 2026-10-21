@@ -16,11 +16,10 @@ trama final y sin pasar por la cola:
   {"reason":"server_unavailable","retryable":true}`;
 - el cliente se va o el servidor cancela: la baja del hub va en el `finally`.
 
-Extensión para S9b (límites y desplazamiento): lo que cierra un stream desde
-fuera es una trama final más. El punto natural es una cuarta causa de salida
-de `run_event_stream` (`stream_closing {"reason":"superseded",...}`), que el
-registro de streams de S9b provocará con un evento por stream, y su alta/baja
-va junto a `subscribe`/`unsubscribe` de aquí.
+S9b: los plazos (token, revalidación) y el desplazamiento por otro stream de la
+misma sesión (`stream_closing {"reason":"superseded","retryable":false}`) los
+gobierna `supervise_event_stream` con tareas propias, no el generador: ver su
+docstring. `run_event_stream` sólo produce las tramas de datos.
 """
 
 from __future__ import annotations
@@ -31,11 +30,13 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Protocol
 
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.frame_channel import FrameChannel
 from melora.realtime.hub import HubRegistry
 from melora.realtime.stream_queue import STREAM_QUEUE_CAPACITY, StreamQueue
 
@@ -96,28 +97,26 @@ def _server_unavailable() -> StreamFrame:
     return StreamFrame(STREAM_CLOSING, {"reason": "server_unavailable", "retryable": True})
 
 
+def _superseded() -> StreamFrame:
+    return StreamFrame(STREAM_CLOSING, {"reason": "superseded", "retryable": False})
+
+
 async def run_event_stream(
     *,
     hubs: HubRegistry,
-    liveness: StreamLiveness,
     user_id: uuid.UUID,
     session_id: uuid.UUID,
-    access_token_expires_at: datetime,
+    stream_ttl_seconds: float,
     now: Callable[[], datetime] = _utc_now,
-    monotonic: Callable[[], float] = time.monotonic,
-    revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
     queue_capacity: int = STREAM_QUEUE_CAPACITY,
 ) -> AsyncIterator[StreamFrame]:
-    """`user_id` es el del principal autenticado y nada más (condición de la
+    """Las tramas de datos: `hello`, la foto y los eventos del hub. No mira
+    plazos (los gobierna `supervise_event_stream`).
+
+    `user_id` es el del principal autenticado y nada más (condición de la
     auditoría de S8b): el hub entrega las descargas de ese usuario sin volver a
     comprobar quién pregunta."""
     queue = StreamQueue(queue_capacity)
-    started_at = monotonic()
-    remaining = (access_token_expires_at - now()).total_seconds()
-    ttl_seconds = min(max(remaining, 0.0), MAX_STREAM_TTL_SECONDS)
-    token_deadline = started_at + ttl_seconds
-    next_revalidation = started_at + revalidation_interval_seconds
-
     yield StreamFrame(
         HELLO,
         {
@@ -125,7 +124,7 @@ async def run_event_stream(
             "server_time": format_timestamp(now()),
             "event_schema_version": EVENT_SCHEMA_VERSION,
             "heartbeat_s": HEARTBEAT_SECONDS,
-            "stream_ttl_s": int(ttl_seconds),
+            "stream_ttl_s": int(stream_ttl_seconds),
         },
     )
     try:
@@ -136,19 +135,6 @@ async def run_event_stream(
             yield _server_unavailable()
             return
         while True:
-            if monotonic() >= token_deadline:
-                yield _reauthorize("token_expired")
-                return
-            if monotonic() >= next_revalidation:
-                try:
-                    alive = await liveness.is_alive(session_id, user_id)
-                except DatabaseUnavailableError:
-                    yield _server_unavailable()
-                    return
-                if not alive:
-                    yield _reauthorize("session_invalid")
-                    return
-                next_revalidation = monotonic() + revalidation_interval_seconds
             if queue.snapshot_wanted:
                 try:
                     await hubs.resend_snapshot(user_id, queue)
@@ -158,17 +144,135 @@ async def run_event_stream(
                     )
                     yield _server_unavailable()
                     return
-            # Sólo lo que había al empezar la pasada: así el plazo del token y la
-            # revalidación se miran aunque el hub no pare de entregar.
             for _ in range(len(queue)):
                 event = queue.pop()
                 if event is None:
                     break
                 yield StreamFrame(event.type, event.data)
-            wait_seconds = max(0.0, min(token_deadline, next_revalidation) - monotonic())
-            try:
-                await asyncio.wait_for(queue.wait_for_activity(), timeout=wait_seconds)
-            except TimeoutError:
-                pass
+            await queue.wait_for_activity()
     finally:
         hubs.unsubscribe(user_id, queue)
+
+
+async def _watch_deadlines(
+    *,
+    liveness: StreamLiveness,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    superseded: asyncio.Event,
+    token_deadline: float,
+    revalidation_interval_seconds: float,
+    monotonic: Callable[[], float],
+) -> StreamFrame:
+    """Espera a lo que cierra el stream y devuelve su trama final: desplazado
+    por otro de la misma sesión, token caducado, sesión que ya no vale o base
+    (u otro fallo al revalidar) caída."""
+    next_revalidation = monotonic() + revalidation_interval_seconds
+    while True:
+        if superseded.is_set():
+            return _superseded()
+        if monotonic() >= token_deadline:
+            return _reauthorize("token_expired")
+        if monotonic() >= next_revalidation:
+            try:
+                alive = await liveness.is_alive(session_id, user_id)
+            except DatabaseUnavailableError:
+                return _server_unavailable()
+            except Exception as exc:
+                logger.warning(
+                    "Fallo inesperado al revalidar un stream (%s)", type(exc).__name__
+                )
+                return _server_unavailable()
+            if not alive:
+                return _reauthorize("session_invalid")
+            next_revalidation = monotonic() + revalidation_interval_seconds
+        wait_seconds = max(0.0, min(token_deadline, next_revalidation) - monotonic())
+        try:
+            await asyncio.wait_for(superseded.wait(), timeout=wait_seconds)
+        except TimeoutError:
+            pass
+
+
+async def supervise_event_stream(
+    *,
+    hubs: HubRegistry,
+    liveness: StreamLiveness,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    access_token_expires_at: datetime,
+    superseded: asyncio.Event | None = None,
+    on_end: Callable[[], None] | None = None,
+    now: Callable[[], datetime] = _utc_now,
+    monotonic: Callable[[], float] = time.monotonic,
+    revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
+    queue_capacity: int = STREAM_QUEUE_CAPACITY,
+) -> AsyncIterator[StreamFrame]:
+    """El stream completo con su ciclo de vida **independiente de quien lee**.
+
+    Un cliente que deja de leer deja el generador parado en su `yield`, y desde
+    ahí no se puede cerrar nada. Por eso los datos los produce una tarea propia
+    (`run_event_stream`) y los plazos los vigila otra: al vencer uno, se cancela
+    la productora (su `finally` da de baja del hub), se cierra el buzón con la
+    trama final y se avisa con `on_end`, lea o no lea el cliente."""
+    remaining = (access_token_expires_at - now()).total_seconds()
+    ttl_seconds = min(max(remaining, 0.0), MAX_STREAM_TTL_SECONDS)
+    channel: FrameChannel[StreamFrame] = FrameChannel()
+
+    async def produce() -> None:
+        async with aclosing(
+            run_event_stream(
+                hubs=hubs,
+                user_id=user_id,
+                session_id=session_id,
+                stream_ttl_seconds=ttl_seconds,
+                now=now,
+                queue_capacity=queue_capacity,
+            )
+        ) as frames:
+            while True:
+                await channel.wait_until_wanted()
+                frame = await anext(frames, None)
+                if frame is None:
+                    return
+                await channel.put(frame)
+
+    producer = asyncio.create_task(produce())
+    watcher = asyncio.create_task(
+        _watch_deadlines(
+            liveness=liveness,
+            user_id=user_id,
+            session_id=session_id,
+            superseded=superseded or asyncio.Event(),
+            token_deadline=monotonic() + ttl_seconds,
+            revalidation_interval_seconds=revalidation_interval_seconds,
+            monotonic=monotonic,
+        )
+    )
+
+    async def govern() -> None:
+        final: StreamFrame | None = None
+        try:
+            await asyncio.wait({producer, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            if watcher.done() and not watcher.cancelled():
+                final = watcher.result() if watcher.exception() is None else _server_unavailable()
+            elif producer.done() and producer.exception() is not None:
+                final = _server_unavailable()
+            watcher.cancel()
+            producer.cancel()
+            await asyncio.gather(producer, watcher, return_exceptions=True)
+        finally:
+            if on_end is not None:
+                on_end()
+        await channel.close_with(final)
+
+    governor = asyncio.create_task(govern())
+    try:
+        while (frame := await channel.get()) is not None:
+            yield frame
+    finally:
+        governor.cancel()
+        producer.cancel()
+        watcher.cancel()
+        await asyncio.gather(governor, producer, watcher, return_exceptions=True)
+        if on_end is not None:
+            on_end()

@@ -86,9 +86,10 @@ def _app(
     *,
     expires_in: float = 0.3,
     permissions: frozenset[Permission] = frozenset({Permission.DOWNLOADS_REQUEST}),
+    max_per_user: int = 4,
 ) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_events_router(liveness, now=lambda: NOW))
+    app.include_router(build_events_router(liveness, now=lambda: NOW, max_streams_per_user=max_per_user))
     app.state.permission_store = FakePermissionStore(permissions)
     app.state.realtime = SimpleNamespace(hubs=hubs)
     session = _session(expires_in)
@@ -188,3 +189,20 @@ async def test_sin_registro_de_hubs_es_503() -> None:
 
     assert response.status_code == 503
     assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.headers["retry-after"] == "10"
+    assert response.json()["retry_after_s"] == 10
+
+
+async def test_limite_por_usuario_es_503_con_retry_after_y_no_abre_stream(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, reader = hubs
+    app = _app(registry, FakeLiveness(), max_per_user=0)
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "10"
+    assert reader.users_read == []
+    assert len(registry) == 0

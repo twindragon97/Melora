@@ -246,3 +246,61 @@ async def test_la_vivacidad_por_sesion_se_corta_al_revocar_y_al_quitar_el_permis
         assert not await liveness.is_alive(session_id, owner_id)
     finally:
         await engine.dispose()
+
+
+async def test_el_stream_nuevo_de_la_misma_sesion_desplaza_al_viejo_sin_503(
+    test_db_env: Settings,
+) -> None:
+    owner, _ = await _account(test_db_env, "desplaza")
+    app = create_app(settings=test_db_env)
+    hubs = app.state.realtime.hubs
+
+    async with _client(app) as client:
+        headers = await _login(client, owner)
+        old = StreamingCall(app, "/api/v1/events", headers)
+        new = StreamingCall(app, "/api/v1/events", headers)
+        old.start()
+        try:
+            await old.next_block()
+            await old.next_block()
+            new.start()
+            try:
+                closing = await old.next_block()
+                assert closing == ("stream_closing", {"reason": "superseded", "retryable": False})
+                await asyncio.wait_for(old._task, TIMEOUT)  # type: ignore[arg-type]
+                assert (await new.next_block())[0] == "hello"
+                assert new.status == 200
+                assert len(hubs) == 1
+            finally:
+                await new.disconnect()
+        finally:
+            await old.disconnect()
+
+    await _wait_until(lambda: len(hubs) == 0)
+
+
+async def test_cinco_sesiones_de_un_usuario_el_quinto_stream_es_503_con_retry_after(
+    test_db_env: Settings,
+) -> None:
+    owner, _ = await _account(test_db_env, "cinco")
+    app = create_app(settings=test_db_env)
+    hubs = app.state.realtime.hubs
+    calls: list[StreamingCall] = []
+
+    async with _client(app) as client:
+        try:
+            for _ in range(4):
+                call = StreamingCall(app, "/api/v1/events", await _login(client, owner))
+                calls.append(call)
+                call.start()
+                assert (await call.next_block())[0] == "hello"
+
+            fifth = await client.get("/api/v1/events", headers=await _login(client, owner))
+            assert fifth.status_code == 503
+            assert fifth.headers["retry-after"] == "10"
+            assert len(hubs) <= 1
+        finally:
+            for call in calls:
+                await call.disconnect()
+
+    await _wait_until(lambda: len(hubs) == 0)

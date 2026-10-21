@@ -16,7 +16,7 @@ from melora.realtime.event_stream import (
     MAX_STREAM_TTL_SECONDS,
     StreamFrame,
     format_timestamp,
-    run_event_stream,
+    supervise_event_stream,
 )
 from melora.realtime.hub import (
     DOWNLOAD_PROGRESS,
@@ -192,10 +192,13 @@ class FakeLiveness:
     def __init__(self) -> None:
         self.alive = True
         self.unavailable = False
+        self.crash = False
         self.calls: list[tuple[uuid.UUID, uuid.UUID]] = []
 
     async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         self.calls.append((session_id, user_id))
+        if self.crash:
+            raise ValueError("rol desconocido")
         if self.unavailable:
             raise DatabaseUnavailableError("caída")
         return self.alive
@@ -218,8 +221,9 @@ def _stream(
     expires_in: float = 600.0,
     revalidation: float = 30.0,
     capacity: int = STREAM_QUEUE_CAPACITY,
+    superseded: asyncio.Event | None = None,
 ) -> AsyncIterator[StreamFrame]:
-    return run_event_stream(
+    return supervise_event_stream(
         hubs=hubs,
         liveness=liveness,
         user_id=USER,
@@ -228,6 +232,7 @@ def _stream(
         now=lambda: NOW,
         revalidation_interval_seconds=revalidation,
         queue_capacity=capacity,
+        superseded=superseded,
     )
 
 
@@ -439,3 +444,90 @@ async def test_el_desbordamiento_rehace_la_foto(
 
     assert frame.type == DOWNLOADS_SNAPSHOT
     assert frame.data["version"] == 3
+
+
+# --- S9b: ciclo de vida independiente de quien lee --------------------------
+
+
+async def _wait_until_empty(hubs: HubRegistry) -> None:
+    async def poll() -> None:
+        while len(hubs) != 0:
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(poll(), TIMEOUT)
+
+
+async def test_un_consumidor_que_no_lee_no_impide_que_el_ttl_cierre_y_de_baja(
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    hubs, _ = registry
+    ended: list[bool] = []
+    stream = supervise_event_stream(
+        hubs=hubs,
+        liveness=FakeLiveness(),
+        user_id=USER,
+        session_id=SESSION,
+        access_token_expires_at=NOW + timedelta(seconds=0.2),
+        on_end=lambda: ended.append(True),
+        now=lambda: NOW,
+    )
+    await _next(stream)
+    await _next(stream)  # a partir de aquí el consumidor no vuelve a leer
+    assert len(hubs) == 1
+
+    await _wait_until_empty(hubs)  # sin que nadie avance el generador
+
+    assert ended
+    await _close(stream)
+
+
+async def test_un_consumidor_que_no_lee_tampoco_impide_la_revalidacion(
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    hubs, _ = registry
+    liveness = FakeLiveness()
+    liveness.alive = False
+    stream = _stream(hubs, liveness, revalidation=0.05)
+    await _next(stream)
+    await _next(stream)
+
+    await _wait_until_empty(hubs)
+
+    assert liveness.calls == [(SESSION, USER)]
+    assert await _next(stream) == StreamFrame(
+        "reauthorize_required", {"reason": "session_invalid"}
+    )
+    assert await _rest(stream) == []
+
+
+async def test_el_desplazamiento_cierra_con_superseded_y_da_de_baja(
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    hubs, _ = registry
+    superseded = asyncio.Event()
+    stream = _stream(hubs, FakeLiveness(), superseded=superseded)
+    await _next(stream)
+    await _next(stream)
+
+    superseded.set()
+    frames = await _rest(stream)
+
+    assert frames == [StreamFrame("stream_closing", {"reason": "superseded", "retryable": False})]
+    assert len(hubs) == 0
+
+
+async def test_un_fallo_inesperado_al_revalidar_cierra_con_server_unavailable(
+    caplog: pytest.LogCaptureFixture,
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    hubs, _ = registry
+    liveness = FakeLiveness()
+    liveness.crash = True
+
+    frames = await _rest(_stream(hubs, liveness, revalidation=0.05))
+    assert "ValueError" in caplog.text and "rol desconocido" not in caplog.text
+
+    assert frames[-1] == StreamFrame(
+        "stream_closing", {"reason": "server_unavailable", "retryable": True}
+    )
+    assert len(hubs) == 0

@@ -264,7 +264,10 @@ y S9 la prueba comparando los bytes exactos de un bloque):
 4. `data:` cabe en **32 MiB** para `downloads.snapshot` y `downloads.changed`, y en **64 KiB**
    para el resto (unidades UTF-16 en el cliente).
 Tras **3** excesos seguidos el cliente deja el canal en «no disponible» y sigue con el sondeo en
-vez de reconectar en bucle; al volver a primer plano le queda un único intento.
+vez de reconectar en bucle; al volver a primer plano le queda un único intento. **El servidor no
+acota la foto** (truncarla la falsearía): estos topes son lo que el cliente admite, y quien los
+supere degrada al sondeo. El JSON va con `ensure_ascii=False` para no inflar los caracteres no
+ASCII. S9-IT mide una foto de 10 000 filas.
 
 **Modelo de amenaza del canal (2026-10-21):** el servidor autoalojado es el ancla de confianza
 del cliente. El cliente acota memoria y reintentos frente a un servidor o proxy averiado, pero
