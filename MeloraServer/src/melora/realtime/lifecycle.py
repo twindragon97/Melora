@@ -106,19 +106,37 @@ async def run_queue_usage_monitor(
         await sleep(interval_seconds)
 
 
+def _log_unexpected_death(task: "asyncio.Task[None]") -> None:
+    """Una tarea de escucha sólo debe acabar cancelada; si muere por otra cosa,
+    la API queda sorda sin que nada lo diga. Sólo el tipo: el texto puede llevar
+    el host o el usuario de la conexión."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error("La tarea %s murió inesperadamente (%s)", task.get_name(), type(exc).__name__)
+
+
 def start_realtime(runtime: RealtimeRuntime | None) -> "list[asyncio.Task[None]]":
     if runtime is None or not runtime.enabled:
         return []
-    return [
+    tasks = [
         asyncio.create_task(runtime.listener.run(), name=_LISTENER_TASK_NAME),
         asyncio.create_task(
             run_queue_usage_monitor(runtime.read_queue_usage), name=_QUEUE_MONITOR_TASK_NAME
         ),
     ]
+    for task in tasks:
+        task.add_done_callback(_log_unexpected_death)
+    return tasks
 
 
 async def stop_realtime(tasks: "list[asyncio.Task[None]]") -> None:
-    """Cancela y espera: `run()` cierra su conexión en el `finally` al cancelarse."""
+    """Cancela y espera: `run()` cierra su conexión en el `finally` al cancelarse.
+
+    Una tarea que ya murió con otra excepción no debe impedir parar las demás ni
+    propagarse al `finally` del lifespan.
+    """
     for task in tasks:
         task.cancel()
     for task in tasks:
@@ -126,3 +144,5 @@ async def stop_realtime(tasks: "list[asyncio.Task[None]]") -> None:
             await task
         except asyncio.CancelledError:
             pass
+        except Exception as exc:
+            logger.error("Error al parar la tarea %s (%s)", task.get_name(), type(exc).__name__)

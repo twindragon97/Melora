@@ -1128,8 +1128,11 @@ class AcquisitionWorker:
                 # descarga: `pg_notify` entrega al confirmar, así que quien
                 # escucha ve el tamaño final a la vez que el estado
                 # `available`, nunca antes. El payload lo construimos
-                # nosotros y está acotado, así que no puede fallar y abortar
-                # esta transacción.
+                # nosotros y está acotado, así que su contenido no falla. Lo
+                # que sí puede fallar es el COMMIT con la cola de NOTIFY de
+                # PostgreSQL llena, y entonces deshace esta transacción: es el
+                # mismo modo de fallo que el aviso de 0033; lo vigila el
+                # sondeo de `pg_notification_queue_usage`.
                 await connection.execute(
                     _NOTIFY_PROGRESS_SQL,
                     {

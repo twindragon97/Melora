@@ -155,6 +155,22 @@ class FakeConnection:
         self.termination: list[object] = []
         self.executed: list[str] = []
         self.closed = False
+        self.close_timeouts: list[float | None] = []
+        self.close_error: Exception | None = None
+        self.terminated = False
+        self.ping_hangs = False
+        self.ping_error: Exception | None = None
+
+    async def execute(self, query: str, timeout: float | None = None) -> str:
+        self.executed.append(query)
+        if self.ping_error is not None:
+            raise self.ping_error
+        if self.ping_hangs:
+            await asyncio.Event().wait()
+        return "SELECT 1"
+
+    def terminate(self) -> None:
+        self.terminated = True
 
     def add_termination_listener(self, callback: object) -> None:
         self.termination.append(callback)
@@ -162,7 +178,10 @@ class FakeConnection:
     async def add_listener(self, channel: str, callback: object) -> None:
         self.listeners[channel] = callback
 
-    async def close(self) -> None:
+    async def close(self, timeout: float | None = None) -> None:
+        self.close_timeouts.append(timeout)
+        if self.close_error is not None:
+            raise self.close_error
         self.closed = True
 
     def deliver(self, channel: str, payload: str) -> None:
@@ -194,13 +213,14 @@ class Harness:
         self.sleeps.append(seconds)
         await asyncio.sleep(0)
 
-    def listener(self) -> RealtimeListener:
+    def listener(self, **kwargs: float) -> RealtimeListener:
         return RealtimeListener(
             connect=self.connect,
             on_downloads_changed=self._on_downloads,
             on_progress=self.progress.append,
             on_reconnect=self._on_reconnect,
             sleep=self.sleep,
+            **kwargs,
         )
 
     def _on_downloads(self) -> None:
@@ -351,3 +371,80 @@ async def test_connect_error_text_is_not_logged(caplog: pytest.LogCaptureFixture
         await _stop(task)
     assert "secret-host" not in caplog.text
     assert "OSError" in caplog.text
+
+
+# --- conexión medio abierta y cierre acotado (R6) ------------------------------
+
+
+async def test_a_ping_that_times_out_reconnects_and_signals_resync() -> None:
+    harness = Harness()
+    task = asyncio.create_task(
+        harness.listener(ping_interval_seconds=0.01, ping_timeout_seconds=0.01).run()
+    )
+    first = await harness.wait_for_connections(1)
+    first.ping_hangs = True  # el TCP murió sin cierre: el ping no vuelve
+
+    second = await harness.wait_for_connections(2)
+    await _stop(task)
+
+    assert first.executed == ["SELECT 1"]
+    assert first.closed is True
+    assert second is not first
+    assert harness.reconnects == 1
+
+
+async def test_a_ping_that_errors_reconnects_without_logging_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = Harness()
+    with caplog.at_level(logging.DEBUG):
+        task = asyncio.create_task(
+            harness.listener(ping_interval_seconds=0.01, ping_timeout_seconds=0.5).run()
+        )
+        first = await harness.wait_for_connections(1)
+        first.ping_error = OSError("secret-host reset")
+        await harness.wait_for_connections(2)
+        await _stop(task)
+    assert harness.reconnects == 1
+    assert "secret-host" not in caplog.text
+    assert "OSError" in caplog.text
+
+
+async def test_a_healthy_ping_changes_nothing() -> None:
+    harness = Harness()
+    task = asyncio.create_task(
+        harness.listener(ping_interval_seconds=0.01, ping_timeout_seconds=0.5).run()
+    )
+    first = await harness.wait_for_connections(1)
+
+    async def pinged_three_times() -> None:
+        while len(first.executed) < 3:
+            await asyncio.sleep(0.001)
+
+    await asyncio.wait_for(pinged_three_times(), TIMEOUT)
+    await _stop(task)
+
+    assert len(harness.connections) == 1
+    assert harness.reconnects == 0
+    assert set(first.executed) == {"SELECT 1"}
+
+
+async def test_close_has_a_deadline_and_falls_back_to_terminate() -> None:
+    harness = Harness()
+    task = asyncio.create_task(harness.listener().run())
+    connection = await harness.wait_for_connections(1)
+    connection.close_error = asyncio.TimeoutError()
+
+    await _stop(task)
+
+    assert connection.close_timeouts == [5.0]
+    assert connection.terminated is True
+
+
+async def test_close_that_works_does_not_terminate() -> None:
+    harness = Harness()
+    task = asyncio.create_task(harness.listener().run())
+    connection = await harness.wait_for_connections(1)
+    await _stop(task)
+    assert connection.close_timeouts == [5.0]
+    assert connection.terminated is False

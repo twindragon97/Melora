@@ -44,6 +44,11 @@ MAX_BYTES = 2**50
 
 RECONNECT_INITIAL_DELAY_SECONDS = 1.0
 RECONNECT_MAX_DELAY_SECONDS = 30.0
+# Una conexión que muere sin EOF ni RST (cable, NAT, firewall) no avisa a
+# `add_termination_listener`: sólo un ping la delata.
+PING_INTERVAL_SECONDS = 20.0
+PING_TIMEOUT_SECONDS = 5.0
+CLOSE_TIMEOUT_SECONDS = 5.0
 _INVALID_LOG_INTERVAL_SECONDS = 60.0
 
 _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p"})
@@ -176,7 +181,11 @@ class RealtimeListener:
         on_reconnect: Callable[[], None],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        ping_interval_seconds: float = PING_INTERVAL_SECONDS,
+        ping_timeout_seconds: float = PING_TIMEOUT_SECONDS,
     ) -> None:
+        self._ping_interval_seconds = ping_interval_seconds
+        self._ping_timeout_seconds = ping_timeout_seconds
         self._connect = connect
         self._on_downloads_changed = on_downloads_changed
         self._on_progress = on_progress
@@ -219,13 +228,38 @@ class RealtimeListener:
             if needs_resync:
                 self._call(self._on_reconnect, "on_reconnect")
             try:
-                await self._connection_lost.wait()
+                await self._wait_until_lost(connection)
             finally:
                 await self._close(connection)
             logger.warning("Se perdió la conexión de escucha; se reconecta")
             needs_resync = True
             await self._sleep(delay)
             delay = min(delay * 2, RECONNECT_MAX_DELAY_SECONDS)
+
+    async def _wait_until_lost(self, connection: Any) -> None:
+        """Vuelve cuando la conexión se cierra o deja de contestar al ping.
+
+        El ping es un `SELECT 1` suelto (protocolo simple, sin transacción):
+        no retiene la cola de avisos.
+        """
+        while True:
+            try:
+                await asyncio.wait_for(
+                    self._connection_lost.wait(), timeout=self._ping_interval_seconds
+                )
+                return
+            except asyncio.TimeoutError:
+                pass
+            try:
+                await asyncio.wait_for(
+                    connection.execute("SELECT 1", timeout=self._ping_timeout_seconds),
+                    timeout=self._ping_timeout_seconds,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "La conexión de escucha no contesta al ping (%s)", type(exc).__name__
+                )
+                return
 
     def _on_connection_lost(self, _connection: object) -> None:
         self._connection_lost.set()
@@ -265,6 +299,14 @@ class RealtimeListener:
         if connection is None:
             return
         try:
-            await connection.close()
+            await connection.close(timeout=CLOSE_TIMEOUT_SECONDS)
         except Exception as exc:
+            # Un `close()` sin plazo sobre un socket muerto no vuelve nunca;
+            # `terminate()` suelta el socket sin esperar al servidor.
             logger.debug("Error al cerrar la conexión de escucha (%s)", type(exc).__name__)
+            try:
+                connection.terminate()
+            except Exception as terminate_exc:
+                logger.debug(
+                    "Error al terminar la conexión de escucha (%s)", type(terminate_exc).__name__
+                )

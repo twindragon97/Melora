@@ -83,6 +83,24 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 | R5-L3 | baja | el `wire` de un lote desnudo lleva `version` | Aceptado (inocuo) |
 | R5-L4 | baja | `desktopDownloadMeta` vacío pinta un `Text` vacío | Aceptado (cosmético) |
 
+**Re-revisión de C4j (`354f776`): PASS.** R5-B1, M1, M2, L1 y L2 cerrados. Pendientes bajos:
+un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
+próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
+
+## R6 · Servidor S5, S6a, S6b (2026-10-21)
+
+**Auditoría: PASS** con condiciones. **Revisión: PASS**; coincide en SA-4 (M1 ping periódico,
+M2 `close(timeout)` + `terminate()`), añade L1 (`stop_realtime` sólo absorbe `CancelledError`:
+un fallo de una tarea corta el resto del apagado) y L2 (= SA-2, comentario). Las cuatro van en
+el encargo S6c.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| SA-1 | baja | un rol con `CONNECT` puede fijar en la caché un progreso falso con `(a, s)` máximos que nada sustituye | **Criterio de S7a**: servir de la caché sólo si el dueño es el usuario, `state = downloading` y `attempt_no` coincide con el de la base; recortar `bytes_done ≤ bytes_total` y nunca por debajo de lo persistido; con prueba |
+| SA-2 | baja | llenar la cola de NOTIFY hace fallar los `COMMIT` con aviso (ya pasaba con 0033/0034); el comentario de `worker.py` dice que el aviso de cierre no puede abortar | Corregir el comentario; el resto es `improvements.md` §28.1 (`ALTER ROLE … idle_in_transaction_session_timeout`) |
+| SA-3 | baja | avisos falsos y reconexiones forzadas cuestan CPU y relecturas | **Criterio de S8**: agrupar `on_downloads_changed`/`on_reconnect` antes de releer |
+| SA-4 | info | sin keepalive, una conexión medio abierta deja al listener esperando para siempre; `close()` sin plazo puede alargar el apagado | Arreglo pequeño junto a SA-2 |
+
 ## R4 · Servidor S3b, S4, S3a1, S3a2, S3c (2026-10-21)
 
 **Diff:** `16bf567~1..149b55f -- MeloraServer/src`. **Revisión: PASS. Auditoría: PASS.** Sin

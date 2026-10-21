@@ -314,8 +314,19 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         # Antes de cerrar el proveedor: un turno en vuelo lo está usando.
-        await _stop_bulk_drainer(drain_task)
-        await stop_realtime(realtime_tasks)
+        # Que una pieza falle al parar no impide parar las demás.
+        try:
+            await _stop_bulk_drainer(drain_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await stop_realtime(realtime_tasks)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar la escucha de avisos al apagar (%s).", type(exc).__name__
+            )
     service = getattr(app.state, "resolution_service", None)
     if service is None:
         return

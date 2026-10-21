@@ -125,3 +125,90 @@ async def test_un_fallo_del_sondeo_no_para_el_bucle(caplog: pytest.LogCaptureFix
     text = " ".join(record.getMessage() for record in caplog.records)
     assert "RuntimeError" in text
     assert "secreto" not in text
+
+
+class _DyingListener:
+    """Muere con una excepción propia (no una cancelación) nada más arrancar."""
+
+    async def run(self) -> None:
+        raise RuntimeError("host=secret-host")
+
+
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_stop_realtime_absorbs_a_task_that_already_died(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = _app_with(_runtime(_DyingListener()))
+    caplog.set_level(logging.DEBUG)
+    tasks = start_realtime(app.state.realtime)
+    await _settle()
+
+    await asyncio.wait_for(stop_realtime(tasks), timeout=2)
+
+    assert "RuntimeError" in caplog.text
+    assert "secret-host" not in caplog.text
+
+
+async def test_a_task_dying_unexpectedly_is_logged_by_type_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    tasks = start_realtime(_runtime(_DyingListener()))
+    await _settle()
+
+    died = [r for r in caplog.records if "murió inesperadamente" in r.getMessage()]
+    assert len(died) == 1
+    assert "realtime-listener" in died[0].getMessage()
+    assert "RuntimeError" in died[0].getMessage()
+    assert "secret-host" not in caplog.text
+    await stop_realtime(tasks)
+
+
+async def test_a_clean_cancellation_is_not_reported_as_a_death(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.ERROR)
+    listener = _FakeListener()
+    tasks = start_realtime(_runtime(listener))
+    await asyncio.wait_for(listener.started.wait(), timeout=2)
+    await stop_realtime(tasks)
+    assert "murió inesperadamente" not in caplog.text
+
+
+async def test_a_dead_listener_does_not_skip_closing_the_resolution_service() -> None:
+    class _Service:
+        closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    service = _Service()
+    app = _app_with(_runtime(_DyingListener()))
+    app.state.resolution_service = service
+
+    async with _close_services_on_shutdown(app):
+        await _settle()
+
+    assert service.closed is True
+
+
+async def test_a_failing_drainer_stop_does_not_prevent_stopping_the_listener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import melora.interfaces.http.app as app_module
+
+    async def failing_stop(_task: object) -> None:
+        raise RuntimeError("drainer stuck")
+
+    monkeypatch.setattr(app_module, "_stop_bulk_drainer", failing_stop)
+    listener = _FakeListener()
+    app = _app_with(_runtime(listener))
+
+    async with _close_services_on_shutdown(app):
+        await asyncio.wait_for(listener.started.wait(), timeout=2)
+
+    assert listener.closed is True
