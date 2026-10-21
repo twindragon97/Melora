@@ -977,3 +977,30 @@ al worker (0016). El disparador (a) pasa a ser «en el siguiente turno del drena
 **Enmienda M14.** `fulfilled`/`failed` del item se derivan al leer del estado del job y
 el drenador los asienta como caché; la convergencia de D-217 recalcula «en curso» en
 línea. «Try again» por el camino suelto no reabre el lote (deuda).
+
+## Enmienda 2026-10-21 (M15, ADR-0028)
+
+- **§5.1:** el coste es `job_count` (D-231); el modelo `bytes` sale del alcance.
+- **§5.2, §5.9, §9:** la selección, la reclamación, el cobro, el ritmo y la lectura del freno corren
+  en `public.melora_claim_jobs` (`SECURITY DEFINER`, clave 4, una transacción; ADR-0028 §2.3). Con
+  ritmo > 0 se reclama una pista por llamada; el lote de slots de §5.9(c) sólo opera con ritmo 0.
+- **§5.4:** el anclaje se hace en la reclamación, con `user_scheduler_state.was_active`, no en la
+  admisión ni al reanudar (ADR-0028 §3.3). Ninguna transacción toma las claves 4 y 5 a la vez.
+- **§5.7:** sin cuota de solicitudes activas por defecto (D-231). El drenador salta a los usuarios
+  con pausa propia.
+- **§6:** la pausa propia (D-229) es `user_scheduler_state.paused_at` más `job_requester.state =
+  'paused'` en **todas** las solicitudes `active` del usuario. Lo que ya descarga termina porque la
+  elegibilidad sólo se mira al reclamar; si falla y vuelve a cola, no se reclama hasta reanudar.
+  `acquisition_job.state = 'paused'` no se escribe. La pausa global es
+  `acquisition_scheduler.admin_paused_at`. Las tres pausas (propia, freno, admin) son independientes
+  (ADR-0028 §1).
+- **§8:** se retira el suelo de 5 min de `RateLimited`; lo sustituye el freno de instancia (D-230,
+  ADR-0028 §4). «This content isn't available» y `402` pasan a `RateLimited`.
+- **§13:** `max_parallel_jobs` es de instancia, contado en la base; se añade el ritmo global entre
+  arranques (~20 s ±25 %, D-230) y el freno automático.
+- **§15:** I3 se reformula con el ritmo; se añaden I16 (ritmo), I17 (freno) e I18 (tres pausas);
+  I6 cuenta reclamaciones, no jobs; I14 se prueba contra la rotación.
+- **§16.5:** el arrastre se sustituye por **tocar una fila en cola, que rota su lote** (D-227,
+  enmienda D-82 §8). Ver ADR-0028 §5.1.
+- **§16.6:** las solicitudes sueltas (`loose_requested_at`) tienen rango `-1` y van antes que todo
+  lo de lotes, entre sí por orden de petición (D-228).

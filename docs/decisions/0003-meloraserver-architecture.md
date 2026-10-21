@@ -212,3 +212,12 @@ Se revisa si:
 - la elección de Python demuestra ser un cuello de botella en streaming concurrente;
 - una prueba de arquitectura detecta que las fronteras 1–12 se están violando de forma sistemática, **incluida la aparición de lógica de descarga fuera de Acquisition (frontera 12)**;
 - la composición del estado por pista en listas largas resulta ser el coste dominante de una pantalla de detalle, lo que justificaría un read model materializado en el API (nunca estado de descarga en Catalog o Library).
+
+## Enmienda 2026-10-21 (M15, ADR-0028) — frontera 7
+
+La frontera 7 sigue en pie. Precisión: `melora_worker` ejecuta dos funciones `SECURITY DEFINER`
+de `melora_owner` (`melora_claim_jobs`, `melora_scheduler_report`) que leen `job_requester` y
+escriben `user_scheduler_state` **en su nombre** dentro de la base. El worker no gana ningún
+permiso sobre tablas privadas y las funciones sólo le devuelven datos técnicos (`job_id`,
+`track_id`, `variant_key`, `attempts`, `retry_after_ms`): ningún `user_id`, lote ni dato de
+reparto. Es el mismo patrón que los disparadores de 0033/0034.
