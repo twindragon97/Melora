@@ -47,6 +47,7 @@ _UNKNOWN = "uuuuuuuuuuu"
 _TRACK_ID = uuid.uuid4()
 _HIDDEN_TRACK_ID = uuid.uuid4()
 _ATV = "MUSIC_VIDEO_TYPE_ATV"
+_VERSION = 44
 
 
 class _Engine:
@@ -123,6 +124,13 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pages_module, "saved_at_of_external_album", fake_saved_at)
     monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", fake_visible)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
+
+    @asynccontextmanager
+    async def fake_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        async with engine.connect() as connection:
+            yield connection, _VERSION
+
+    monkeypatch.setattr(pages_module, "versioned_read", fake_versioned_read)
     monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
     monkeypatch.setattr(rows_module, "load_user_states", fake_states)
@@ -236,3 +244,37 @@ async def test_pasado_el_limite_da_429_con_retry_after() -> None:
     assert (first.status_code, second.status_code, third.status_code) == (200, 200, 429)
     assert third.json()["code"] == "rate_limited"
     assert 1 <= int(third.headers["Retry-After"]) <= 60
+
+
+async def test_lookup_lleva_version_en_la_raiz_y_lee_en_la_transaccion_versionada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    versioned_connection = object()
+    seen: list[object] = []
+
+    @asynccontextmanager
+    async def tracing_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        events.append("versioned-open")
+        yield versioned_connection, _VERSION
+        events.append("versioned-close")
+
+    original_visible = pages_module.find_visible_catalog_tracks
+
+    async def spy_visible(connection, *, user_id, video_ids):  # type: ignore[no-untyped-def]
+        seen.append(connection)
+        return await original_visible(connection, user_id=user_id, video_ids=video_ids)
+
+    monkeypatch.setattr(pages_module, "versioned_read", tracing_versioned_read)
+    monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", spy_visible)
+
+    async with _client() as client:
+        response = await client.post(_URL, json={"video_ids": [_VISIBLE, _UNKNOWN]})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["version"] == _VERSION
+    assert set(body) == {"version", "rows"}
+    assert set(body["rows"]) == {_VISIBLE, _UNKNOWN}
+    assert seen == [versioned_connection]
+    assert events == ["versioned-open", "versioned-close"]

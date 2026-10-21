@@ -60,6 +60,7 @@ _SESSION = AuthenticatedSession(
 )
 _BROWSE_ID = "MPREb_abc123"
 _ATV = "MUSIC_VIDEO_TYPE_ATV"
+_VERSION = 44
 _CATALOG_TRACK_ID = uuid.uuid4()
 
 
@@ -184,6 +185,13 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _State
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
+
+    @asynccontextmanager
+    async def fake_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        async with engine.connect() as connection:
+            yield connection, _VERSION
+
+    monkeypatch.setattr(pages_module, "versioned_read", fake_versioned_read)
     monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
     monkeypatch.setattr(rows_module, "load_user_states", probe.load)
@@ -357,7 +365,8 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 
     assert response.status_code == 200
     assert provider.open_during_calls == [0]
-    assert engine.opened == 3  # pistas, estado del usuario y lote, todas tras el proveedor
+    # estado del usuario y una sola transacción versionada (pistas y lote), tras el proveedor
+    assert engine.opened == 2
     assert engine.open_now == 0
 
 
@@ -462,14 +471,14 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
     assert engine.opened == 2
 
 
-async def test_artista_sin_top_tracks_solo_abre_la_conexion_del_estado(
+async def test_artista_sin_top_tracks_abre_la_transaccion_versionada_y_la_del_estado(
     engine: _CountingEngine,
 ) -> None:
     async with _client(engine, _ArtistProvider(engine, _page())) as client:
         response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
 
     assert response.json()["top_tracks"] == []
-    assert engine.opened == 1
+    assert engine.opened == 2
 
 
 @pytest.mark.parametrize(
@@ -604,7 +613,7 @@ async def test_artista_el_estado_se_lee_despues_del_proveedor(
     async with _client(engine, provider) as client:
         await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
     assert provider.open_during_calls == [0]
-    assert engine.opened == 1
+    assert engine.opened == 2
 
 
 # --- S20': estado del usuario en la página externa de álbum --------------------
@@ -888,3 +897,96 @@ async def test_resumen_del_album_externo_cuenta_la_cancelada_del_catalogo_si_no_
         body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
 
     assert body["download_summary"]["cancelled"] == 1
+
+
+# --- M19 S3a2: `version` en la raíz --------------------------------------------
+
+
+async def test_album_externo_lleva_version_en_la_raiz_y_lee_todo_en_la_misma_conexion(
+    engine: _CountingEngine, crossing: _StateProbe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    versioned_connections: list[object] = []
+
+    @asynccontextmanager
+    async def tracing_versioned_read(engine_, *, user_id):  # type: ignore[no-untyped-def]
+        events.append("versioned-open")
+        connection = object()
+        versioned_connections.append(connection)
+        yield connection, _VERSION
+        events.append("versioned-close")
+
+    original_get_album = _Provider.get_album
+
+    async def tracing_get_album(self, browse_id):  # type: ignore[no-untyped-def]
+        events.append("provider")
+        return await original_get_album(self, browse_id)
+
+    seen: dict[str, object] = {}
+
+    async def spy_split(connection, *, user_id, candidates):  # type: ignore[no-untyped-def]
+        seen["split"] = connection
+        return SplitTracks(catalog=(), external=())
+
+    async def spy_bulk(connection, *, user_id, source):  # type: ignore[no-untyped-def]
+        seen["bulk_info"] = connection
+        return NO_BULK
+
+    monkeypatch.setattr(pages_module, "versioned_read", tracing_versioned_read)
+    monkeypatch.setattr(_Provider, "get_album", tracing_get_album)
+    monkeypatch.setattr(pages_module, "split_external_tracks", spy_split)
+    monkeypatch.setattr(pages_module, "load_list_bulk_info", spy_bulk)
+
+    async with _client(engine, _Provider(engine, _album(_track("bbbbbbbbbbb")))) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["version"] == _VERSION
+    assert events == ["provider", "versioned-open", "versioned-close"]
+    assert seen == {
+        "split": versioned_connections[0],
+        "bulk_info": versioned_connections[0],
+    }
+    # Nada dentro de pistas ni filas cambia de forma (discriminan por clave).
+    assert all("version" not in row for row in body["tracks"])
+
+
+async def test_artista_externo_lleva_version_y_lee_top_tracks_tras_el_proveedor(
+    engine: _CountingEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    versioned_connections: list[object] = []
+
+    @asynccontextmanager
+    async def tracing_versioned_read(engine_, *, user_id):  # type: ignore[no-untyped-def]
+        events.append("versioned-open")
+        connection = object()
+        versioned_connections.append(connection)
+        yield connection, _VERSION
+        events.append("versioned-close")
+
+    provider = _ArtistProvider(engine, _page(_track("bbbbbbbbbbb")))
+    original_get_artist = _ArtistProvider.get_artist
+
+    async def tracing_get_artist(self, browse_id, *, language):  # type: ignore[no-untyped-def]
+        events.append("provider")
+        return await original_get_artist(self, browse_id, language=language)
+
+    seen: dict[str, object] = {}
+
+    async def spy_split(connection, *, user_id, candidates):  # type: ignore[no-untyped-def]
+        seen["split"] = connection
+        return SplitTracks(catalog=(), external=())
+
+    monkeypatch.setattr(pages_module, "versioned_read", tracing_versioned_read)
+    monkeypatch.setattr(_ArtistProvider, "get_artist", tracing_get_artist)
+    monkeypatch.setattr(pages_module, "split_external_tracks", spy_split)
+
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
+
+    assert response.status_code == 200
+    assert response.json()["version"] == _VERSION
+    assert events[:3] == ["provider", "versioned-open", "versioned-close"]
+    assert seen == {"split": versioned_connections[0]}

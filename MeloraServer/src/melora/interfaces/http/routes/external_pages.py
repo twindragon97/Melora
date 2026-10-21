@@ -52,6 +52,7 @@ avisos del proveedor): son tres categorías públicas, no dato del usuario.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated
 from uuid import UUID
@@ -60,10 +61,12 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_identity import resolve_catalog_artists
+from melora.data.versioned_read import versioned_read
 from melora.interfaces.http.catalog_rows import (
+    CatalogRowInputs,
     catalog_row,
     load_catalog_row_inputs,
     on_server_track_rows,
@@ -80,6 +83,7 @@ from melora.interfaces.http.external_search import (
 )
 from melora.interfaces.http.external_track_filter import (
     ExternalTrackRow,
+    SplitTracks,
     split_external_tracks,
 )
 from melora.acquisition.bulk_store import find_own_live_items_by_video_id
@@ -111,7 +115,13 @@ from melora.library.followed_external_artist_store import followed_at_of_externa
 from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
-from melora.providers.catalog import AlbumRef, CandidateTrack, GenreKey, resolve_language
+from melora.providers.catalog import (
+    AlbumDetail,
+    AlbumRef,
+    CandidateTrack,
+    GenreKey,
+    resolve_language,
+)
 from melora.providers.catalog import is_album_browse_id
 from melora.providers.youtube_music import is_artist_browse_id
 
@@ -186,14 +196,17 @@ async def compose_catalog_rows_by_video_id(
     video_ids: Sequence[str],
     *,
     item_id_prefix: str,
-) -> dict[str, dict[str, object] | None]:
-    """`video_id` -> fila de pista del catálogo, o `None` si no es visible para el usuario.
+) -> tuple[dict[str, dict[str, object] | None], int]:
+    """(`video_id` -> fila de pista del catálogo, o `None` si no es visible; versión).
+
+    La versión de «mis descargas» sale de la misma transacción que las
+    proyecciones (`versioned_read`, spec m19 §1.2).
 
     Sólo base de datos: sin proveedor ni cupo. Usa la misma visibilidad
     (`find_visible_catalog_tracks`) y la misma fila (`catalog_row`) que las
     páginas externas. La posición es la del `video_id` en la petición.
     """
-    async with engine.connect() as connection:
+    async with versioned_read(engine, user_id=session.user_id) as (connection, version):
         track_by_video_id = await find_visible_catalog_tracks(
             connection, user_id=session.user_id, video_ids=video_ids
         )
@@ -217,7 +230,32 @@ async def compose_catalog_rows_by_video_id(
                 video_id=video_id,
             )
         )
-    return rows
+    return rows, version
+
+
+@dataclass(frozen=True, slots=True)
+class _TrackPageInputs:
+    split: SplitTracks
+    catalog: CatalogRowInputs
+    own_items_by_video_id: dict[str, list[tuple[str, str | None]]]
+
+
+async def _read_track_page_inputs(
+    connection: AsyncConnection,
+    session: AuthenticatedSession,
+    candidates: tuple[CandidateTrack, ...],
+) -> _TrackPageInputs:
+    """Las lecturas que deciden la disponibilidad de las filas de una página externa."""
+    split = await split_external_tracks(connection, user_id=session.user_id, candidates=candidates)
+    catalog = await load_catalog_row_inputs(
+        connection, session, [match.track_id for match in split.catalog]
+    )
+    own_items_by_video_id = await find_own_live_items_by_video_id(
+        connection,
+        user_id=session.user_id,
+        video_ids=[row.video_id for row in split.external],
+    )
+    return _TrackPageInputs(split, catalog, own_items_by_video_id)
 
 
 async def _compose_tracks(
@@ -230,22 +268,29 @@ async def _compose_tracks(
 ) -> list[dict[str, object]]:
     """Una conexión corta: cruza con el catálogo y compone en el orden del proveedor.
 
-    Común a álbum y artista. Sin candidatos no abre ninguna conexión.
+    Sin candidatos no abre ninguna conexión. Álbum y artista externos no pasan
+    por aquí: leen con `_read_track_page_inputs` dentro de su `versioned_read`.
     """
     if not candidates:
         return []
     async with engine.connect() as connection:
-        split = await split_external_tracks(
-            connection, user_id=session.user_id, candidates=candidates
-        )
-        catalog = await load_catalog_row_inputs(
-            connection, session, [match.track_id for match in split.catalog]
-        )
-        own_items_by_video_id = await find_own_live_items_by_video_id(
-            connection,
-            user_id=session.user_id,
-            video_ids=[row.video_id for row in split.external],
-        )
+        inputs = await _read_track_page_inputs(connection, session, candidates)
+    return await _compose_rows(
+        permission_store, session, candidates, inputs, item_id_prefix=item_id_prefix
+    )
+
+
+async def _compose_rows(
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    candidates: tuple[CandidateTrack, ...],
+    inputs: _TrackPageInputs,
+    *,
+    item_id_prefix: str,
+) -> list[dict[str, object]]:
+    """Compone las filas, en el orden del proveedor, con lo ya leído."""
+    split, catalog = inputs.split, inputs.catalog
+    own_items_by_video_id = inputs.own_items_by_video_id
     permissions = await row_permissions(permission_store, session, catalog)
 
     catalog_by_video_id = {match.video_id: match.track_id for match in split.catalog}
@@ -380,13 +425,40 @@ async def _album_user_state(
     return user_state, actions
 
 
-async def _album_bulk_info(
-    engine: AsyncEngine, session: AuthenticatedSession, browse_id: str
-) -> ListBulkInfo:
-    async with engine.connect() as connection:
-        return await load_list_bulk_info(
-            connection, user_id=session.user_id, source=external_album_source(browse_id)
+async def _album_tracks_and_bulk_info(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    album: AlbumDetail,
+) -> tuple[list[dict[str, object]], ListBulkInfo, int]:
+    """Filas, lote activo y versión del álbum externo en una sola transacción
+    (`versioned_read`, spec m19 §1.2). Va **después** del proveedor: dentro no
+    cabe E/S externa.
+    """
+    async with versioned_read(engine, user_id=session.user_id) as (connection, version):
+        inputs = await _read_track_page_inputs(connection, session, album.tracks)
+        bulk_info = await load_list_bulk_info(
+            connection, user_id=session.user_id, source=external_album_source(album.browse_id)
         )
+    tracks = await _compose_rows(
+        permission_store, session, album.tracks, inputs, item_id_prefix="external-album"
+    )
+    return tracks, bulk_info, version
+
+
+async def _artist_top_tracks(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    session: AuthenticatedSession,
+    candidates: tuple[CandidateTrack, ...],
+) -> tuple[list[dict[str, object]], int]:
+    """`top_tracks` y versión en una sola transacción, tras el proveedor."""
+    async with versioned_read(engine, user_id=session.user_id) as (connection, version):
+        inputs = await _read_track_page_inputs(connection, session, candidates)
+    rows = await _compose_rows(
+        permission_store, session, candidates, inputs, item_id_prefix="external-artist"
+    )
+    return rows, version
 
 
 async def _user_state_or_problem(
@@ -508,30 +580,23 @@ def build_external_pages_router(
             return JSONResponse(status_code=200, content=_empty_album_body(fetched.status))
 
         album = fetched.album
-        tracks = await _compose_or_problem(
-            engine,
-            permission_store,
-            session,
-            album.tracks,
-            item_id_prefix="external-album",
-            request_id=request_id,
-        )
-        if isinstance(tracks, JSONResponse):
-            return tracks
         state = await _user_state_or_problem(
             lambda: _album_user_state(engine, permission_store, session, browse_id), request_id
         )
         if isinstance(state, JSONResponse):
             return state
         user_state, actions = state
-        bulk_info = await _lookup_or_problem(
-            lambda: _album_bulk_info(engine, session, browse_id), request_id
+        page = await _lookup_or_problem(
+            lambda: _album_tracks_and_bulk_info(engine, permission_store, session, album),
+            request_id,
         )
-        if isinstance(bulk_info, JSONResponse):
-            return bulk_info
+        if isinstance(page, JSONResponse):
+            return page
+        tracks, bulk_info, version = page
         return JSONResponse(
             status_code=200,
             content={
+                "version": version,
                 "user_state": user_state,
                 "available_actions": actions,
                 "album": {
@@ -568,16 +633,13 @@ def build_external_pages_router(
             return JSONResponse(status_code=200, content=_empty_artist_body(fetched.status))
 
         artist = fetched.artist
-        top_tracks = await _compose_or_problem(
-            engine,
-            permission_store,
-            session,
-            artist.top_tracks,
-            item_id_prefix="external-artist",
-            request_id=request_id,
+        top = await _lookup_or_problem(
+            lambda: _artist_top_tracks(engine, permission_store, session, artist.top_tracks),
+            request_id,
         )
-        if isinstance(top_tracks, JSONResponse):
-            return top_tracks
+        if isinstance(top, JSONResponse):
+            return top
+        top_tracks, version = top
         state = await _lookup_or_problem(
             lambda: _artist_user_state(engine, permission_store, session, browse_id), request_id
         )
@@ -587,6 +649,7 @@ def build_external_pages_router(
         return JSONResponse(
             status_code=200,
             content={
+                "version": version,
                 "user_state": user_state,
                 "available_actions": actions,
                 "on_your_server": on_your_server,
@@ -627,7 +690,7 @@ def build_external_pages_router(
             )
             throttled.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
             return throttled
-        rows = await _lookup_or_problem(
+        looked_up = await _lookup_or_problem(
             lambda: compose_catalog_rows_by_video_id(
                 engine,
                 permission_store,
@@ -637,9 +700,10 @@ def build_external_pages_router(
             ),
             request_id,
         )
-        if isinstance(rows, JSONResponse):
-            return rows
-        return JSONResponse(status_code=200, content={"rows": rows})
+        if isinstance(looked_up, JSONResponse):
+            return looked_up
+        rows, version = looked_up
+        return JSONResponse(status_code=200, content={"version": version, "rows": rows})
 
     @router.get(
         "/api/v1/genres/{genre}",
