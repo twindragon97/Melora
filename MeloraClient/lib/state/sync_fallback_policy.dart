@@ -140,6 +140,25 @@ class DownloadsVisibility extends Notifier<bool> {
   bool get isAlive => ref.mounted;
 }
 
+/// Si la insignia de Descargas de un shell se ha montado alguna vez. Es un
+/// booleano que solo sube: los shells viven mientras hay sesión, y un `false`
+/// escrito al desmontarlos no aporta nada (la sesión lo gobierna) mientras que
+/// un contador se desfasaría al alternar móvil/escritorio.
+final NotifierProvider<DownloadsBadgeShown, bool> downloadsBadgeShownProvider =
+    NotifierProvider<DownloadsBadgeShown, bool>(DownloadsBadgeShown.new);
+
+class DownloadsBadgeShown extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void markShown() {
+    state = true;
+  }
+
+  /// `false` cuando el contenedor ya se descartó.
+  bool get isAlive => ref.mounted;
+}
+
 final NotifierProvider<SyncFallbackPolicy, SyncFallbackDecision>
 syncFallbackPolicyProvider =
     NotifierProvider<SyncFallbackPolicy, SyncFallbackDecision>(
@@ -190,7 +209,9 @@ class SyncFallbackPolicy extends Notifier<SyncFallbackDecision> {
     final bool signedIn = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user != null),
     );
-    final bool downloadsVisible = ref.watch(downloadsVisibleProvider);
+    final bool downloadsVisible =
+        ref.watch(downloadsVisibleProvider) ||
+        ref.watch(downloadsBadgeShownProvider);
     final bool hasInFlight = ref.watch(
       downloadSyncStoreProvider.select(_hasInFlight),
     );

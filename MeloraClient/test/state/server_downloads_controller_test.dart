@@ -57,6 +57,7 @@ class _FakeDownloads
   /// Si no es null, cada lectura de filas espera a que la prueba la complete.
   List<Completer<DownloadListResult>>? held;
   DownloadRowsSummary summary = const DownloadRowsSummary();
+  int? summaryVersion;
   final List<String> rowReads = <String>[];
   final List<String> summaryReads = <String>[];
   final List<String> cancelled = <String>[];
@@ -88,7 +89,7 @@ class _FakeDownloads
     required String baseUrl,
   }) async {
     summaryReads.add(baseUrl);
-    return DownloadSummarySuccess(summary);
+    return DownloadSummarySuccess(summary, version: summaryVersion);
   }
 
   @override
@@ -619,6 +620,93 @@ void main() {
           .summary;
       expect(summary.downloading, 1);
       expect(summary.failed, 0);
+    });
+  });
+  group('M19 C4c: la insignia lee del almacen', () {
+    test(
+      'una lectura de summary alimenta el almacen sin tocar filas',
+      () async {
+        repo.version = 3;
+        repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.downloading)];
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+        expect(container.read(downloadSyncStoreProvider).floor, 3);
+
+        repo.summaryVersion = 4;
+        repo.summary = const DownloadRowsSummary(downloading: 5, queued: 2);
+        showBadge(container);
+        await pumpEventQueue();
+
+        final DownloadSyncState store = container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.floor, 4);
+        expect(store.summary.downloading, 5);
+        expect(store.rows, hasLength(1), reason: 'las filas no se tocan');
+      },
+    );
+
+    test('un resumen con version vieja no pisa el del almacen', () async {
+      final ProviderContainer container = build();
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: 10,
+            rows: const <DownloadListRow>[],
+            summary: const DownloadRowsSummary(downloading: 1),
+          );
+      repo.summaryVersion = 9;
+      repo.summary = const DownloadRowsSummary(downloading: 8);
+      final ProviderSubscription<int> badge = showBadge(container);
+      await pumpEventQueue();
+
+      expect(repo.summaryReads, isNotEmpty);
+      expect(container.read(downloadSyncStoreProvider).summary.downloading, 1);
+      expect(badge.read(), 1);
+    });
+
+    test('la cifra sale del almacen: un cambio del canal la mueve', () async {
+      repo.summaryVersion = 5;
+      repo.summary = const DownloadRowsSummary(downloading: 2);
+      final ProviderContainer container = build();
+      final ProviderSubscription<int> badge = showBadge(container);
+      await pumpEventQueue();
+      expect(badge.read(), 2);
+
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applyChanged(
+            version: 6,
+            upserts: const <DownloadListRow>[],
+            removed: const <RemovedDownloadRow>[],
+            bulks: const <Map<String, Object?>>[],
+            summary: const DownloadRowsSummary(downloading: 7, queued: 1),
+          );
+      expect(badge.read(), 8, reason: 'el controlador sigue diciendo 2');
+    });
+
+    test('canal abierto: el resumen sondea a 30 s', () async {
+      final ProviderContainer container = build();
+      (container.read(realtimeChannelControllerProvider.notifier)
+              as _FakeChannel)
+          .set(const RealtimeOpen());
+      showBadge(container);
+      await pumpEventQueue();
+      expect(scheduler.scheduled.last.delay, kFallbackIntervalChannelOpen);
+    });
+
+    test('sin insignia ni pantalla visibles el resumen no sondea', () async {
+      final ProviderContainer container = build(visible: false);
+      showBadge(container);
+      await pumpEventQueue();
+      expect(scheduler.scheduled, isEmpty);
+
+      container.read(downloadsBadgeShownProvider.notifier).markShown();
+      await pumpEventQueue();
+      expect(scheduler.scheduled, isNotEmpty, reason: 'la insignia cuenta');
+      expect(repo.summaryReads, hasLength(2));
     });
   });
 }

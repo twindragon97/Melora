@@ -26,6 +26,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/quiet_downloads_sync.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
@@ -93,6 +94,7 @@ ProviderContainer _container(
   FakeSignedInSession.userId = 'user-a';
   return ProviderContainer(
     overrides: [
+      ...quietDownloadsSync,
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       sessionControllerProvider.overrideWith(
         canManageLibrary

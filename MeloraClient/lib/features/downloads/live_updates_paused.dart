@@ -48,6 +48,40 @@ mixin DownloadsVisibilityReporter<T extends ConsumerStatefulWidget>
   }
 }
 
+/// La insignia de Descargas de los shells cuenta como «a la vista»: ambos
+/// shells están montados mientras hay sesión, así que el sondeo de respaldo del
+/// resumen corre siempre con sesión (la política lo para en segundo plano y sin
+/// sesión). Ver [downloadsBadgeShownProvider].
+class DownloadsBadgeVisibility extends ConsumerStatefulWidget {
+  const DownloadsBadgeVisibility({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<DownloadsBadgeVisibility> createState() =>
+      _DownloadsBadgeVisibilityState();
+}
+
+class _DownloadsBadgeVisibilityState
+    extends ConsumerState<DownloadsBadgeVisibility> {
+  @override
+  void initState() {
+    super.initState();
+    final DownloadsBadgeShown badgeShown = ref.read(
+      downloadsBadgeShownProvider.notifier,
+    );
+    // Un provider no se puede modificar durante el montaje del árbol.
+    Future<void>.microtask(() {
+      if (mounted && badgeShown.isAlive) {
+        badgeShown.markShown();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Una línea discreta; sin el aviso no ocupa espacio.
 class LiveUpdatesPausedNote extends ConsumerWidget {
   const LiveUpdatesPausedNote({super.key});

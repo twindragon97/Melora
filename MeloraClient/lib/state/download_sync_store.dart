@@ -181,6 +181,18 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     );
   }
 
+  /// Solo los contadores (`GET /me/downloads?view=summary`, la insignia), bajo
+  /// el mismo suelo. No toca filas ni lotes: esa vista no los trae.
+  void applySummary({
+    required int? version,
+    required DownloadRowsSummary summary,
+  }) {
+    if (!_admits(version)) {
+      return;
+    }
+    state = state.copyWith(floor: _raisedFloor(version), summary: summary);
+  }
+
   /// Delta del canal. `removed` se aplica antes que `upserts`.
   void applyChanged({
     required int? version,

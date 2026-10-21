@@ -30,9 +30,12 @@ import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
+import '../support/quiet_downloads_sync.dart';
+import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_playlists_repository.dart';
@@ -81,6 +84,10 @@ Future<(ProviderContainer, GoRouter)> _pumpApp(
 
   final ProviderContainer container = ProviderContainer(
     overrides: [
+      ...quietDownloadsSync,
+      realtimeChannelControllerProvider.overrideWith(
+        StoppedRealtimeChannel.new,
+      ),
       platformOverrideProvider.overrideWithValue(shell),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),

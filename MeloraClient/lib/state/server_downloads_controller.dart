@@ -39,14 +39,9 @@ import 'server_catalog_controller.dart'
         AlbumPollScheduler,
         kAlbumPollInterval,
         kAlbumPollMaxBackoff,
-        kAlbumPollRampUp,
         realAlbumPollScheduler;
 import 'session_controller.dart';
 import 'sync_fallback_policy.dart';
-
-/// Intervalo con descargas vivas: el segundo escalón de la rampa del álbum
-/// (4 s), ya calibrado contra descargas reales.
-final Duration kDownloadsActivePollInterval = kAlbumPollRampUp[1];
 
 /// Intervalo sin nada en curso: el régimen de las demás listas.
 const Duration kDownloadsIdlePollInterval = kAlbumPollInterval;
@@ -109,16 +104,18 @@ class ServerDownloadsSummaryState {
     this.summary = const DownloadRowsSummary(),
     this.isLoaded = false,
     this.hasError = false,
+    this.version,
   });
 
   final DownloadRowsSummary summary;
   final bool isLoaded;
   final bool hasError;
 
+  /// `version` de la lectura (M19); `null` si el servidor no la manda.
+  final int? version;
+
   /// La cifra de la insignia (spec §5): descargándose, en cola e identificándose.
   int get activeCount => summary.activeCount;
-
-  bool get hasLiveRows => activeCount > 0;
 }
 
 class _LifecycleObserver with WidgetsBindingObserver {
@@ -163,8 +160,6 @@ abstract class _PollingController<S> extends Notifier<S> {
   Future<S?> fetch(String baseUrl);
 
   S withError(S current);
-
-  bool get hasLiveRows;
 
   @override
   S build() {
@@ -287,18 +282,31 @@ abstract class _PollingController<S> extends Notifier<S> {
     return backoff > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : backoff;
   }
 
-  /// Cuándo sondear de nuevo; `null` si no hay que programar nada.
+  /// La cadencia la manda [syncFallbackPolicyProvider] (M19 C4): sin sondeo
+  /// (`null`) ni se programa ni se deja un temporizador viejo vivo.
   Duration? get nextDelay {
-    if (_consecutiveErrors > 0) {
-      return _backoffDelay;
+    final Duration? interval = ref.read(syncFallbackPolicyProvider).interval;
+    if (interval == null) {
+      return null;
     }
-    return hasLiveRows
-        ? kDownloadsActivePollInterval
-        : kDownloadsIdlePollInterval;
+    return _consecutiveErrors > 0 ? _backoffDelay : interval;
   }
 
-  /// Se llama en [build] con sesión, para quien deba escuchar algo más.
-  void listenToCadence() {}
+  /// Al pasar a tener intervalo se lee ya, y un cambio de intervalo reprograma.
+  void listenToCadence() {
+    ref.listen<Duration?>(
+      syncFallbackPolicyProvider.select((SyncFallbackDecision d) => d.interval),
+      (Duration? previous, Duration? next) {
+        if (next == null) {
+          _pollToken++;
+        } else if (previous == null) {
+          unawaited(refreshUnlessReading());
+        } else if (!_isPaused && !_isReading) {
+          _scheduleNext(_generation);
+        }
+      },
+    );
+  }
 
   /// Se llama con cada lectura que se aplica, antes de guardarla en `state`.
   void onReadAccepted(S next) {}
@@ -330,15 +338,21 @@ class ServerDownloadsSummaryController
       const ServerDownloadsSummaryState();
 
   @override
-  bool get hasLiveRows => state.hasLiveRows;
-
-  @override
   ServerDownloadsSummaryState withError(ServerDownloadsSummaryState current) =>
       ServerDownloadsSummaryState(
         summary: current.summary,
         isLoaded: current.isLoaded,
         hasError: true,
+        version: current.version,
       );
+
+  /// El almacén recibe el resumen bajo su suelo; filas y lotes no se tocan.
+  @override
+  void onReadAccepted(ServerDownloadsSummaryState next) {
+    ref
+        .read(downloadSyncStoreProvider.notifier)
+        .applySummary(version: next.version, summary: next.summary);
+  }
 
   @override
   Future<ServerDownloadsSummaryState?> fetch(String baseUrl) async {
@@ -346,10 +360,12 @@ class ServerDownloadsSummaryController
         .read(downloadRowsRepositoryProvider)
         .listDownloadSummary(baseUrl: baseUrl);
     return switch (result) {
-      DownloadSummarySuccess(:final summary) => ServerDownloadsSummaryState(
-        summary: summary,
-        isLoaded: true,
-      ),
+      DownloadSummarySuccess(:final summary, :final version) =>
+        ServerDownloadsSummaryState(
+          summary: summary,
+          isLoaded: true,
+          version: version,
+        ),
       DownloadSummaryFailure() => null,
     };
   }
@@ -362,39 +378,8 @@ class ServerDownloadsController
   ServerDownloadsState get initialState => const ServerDownloadsState();
 
   @override
-  bool get hasLiveRows => state.hasLiveRows;
-
-  @override
   ServerDownloadsState withError(ServerDownloadsState current) =>
       current.copyWith(hasError: true);
-
-  /// La cadencia la manda [syncFallbackPolicyProvider] (M19 C4a): sin sondeo
-  /// (`null`) ni se programa ni se deja un temporizador viejo vivo; al pasar a
-  /// tener intervalo se lee ya, y un cambio de intervalo reprograma.
-  @override
-  Duration? get nextDelay {
-    final Duration? interval = ref.read(syncFallbackPolicyProvider).interval;
-    if (interval == null) {
-      return null;
-    }
-    return _consecutiveErrors > 0 ? _backoffDelay : interval;
-  }
-
-  @override
-  void listenToCadence() {
-    ref.listen<Duration?>(
-      syncFallbackPolicyProvider.select((SyncFallbackDecision d) => d.interval),
-      (Duration? previous, Duration? next) {
-        if (next == null) {
-          _pollToken++;
-        } else if (previous == null) {
-          unawaited(refreshUnlessReading());
-        } else if (!_isPaused && !_isReading) {
-          _scheduleNext(_generation);
-        }
-      },
-    );
-  }
 
   /// El almacén recibe la misma lectura que la pantalla. El resumen es el de la
   /// raíz de la respuesta; solo si falta se deriva de las filas. Los lotes no
@@ -507,10 +492,22 @@ serverDownloadsSummaryProvider =
 
 /// Insignia de Descargas de los dos shells: descargándose más en cola, del
 /// resumen del servidor. Escucharla mantiene vivo solo el sondeo del resumen.
-final Provider<int> serverDownloadsBadgeProvider = Provider.autoDispose<int>(
-  (Ref ref) => ref.watch(
+///
+/// La cifra sale del [downloadSyncStoreProvider] (la misma que ven las listas y
+/// el canal) en cuanto el almacén ha visto alguna versión; hasta entonces, del
+/// último resumen del controlador.
+final Provider<int> serverDownloadsBadgeProvider = Provider.autoDispose<int>((
+  Ref ref,
+) {
+  final int controllerCount = ref.watch(
     serverDownloadsSummaryProvider.select(
       (ServerDownloadsSummaryState s) => s.activeCount,
     ),
-  ),
-);
+  );
+  final int? storeCount = ref.watch(
+    downloadSyncStoreProvider.select(
+      (DownloadSyncState s) => s.floor == null ? null : s.summary.activeCount,
+    ),
+  );
+  return storeCount ?? controllerCount;
+});

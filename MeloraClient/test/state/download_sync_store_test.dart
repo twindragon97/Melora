@@ -151,6 +151,50 @@ void main() {
     container.listen(downloadSyncStoreProvider, (_, _) {});
   });
 
+  group('applySummary', () {
+    void summaryAt(int? version, int downloading) => store().applySummary(
+      version: version,
+      summary: DownloadRowsSummary(downloading: downloading),
+    );
+
+    test('con version igual o mayor entra y sube el suelo', () {
+      snapshot(10, <DownloadListRow>[row()]);
+      summaryAt(10, 3);
+      expect(current().summary.downloading, 3);
+      summaryAt(12, 4);
+      expect(current().summary.downloading, 4);
+      expect(current().floor, 12);
+    });
+
+    test('con version menor o nula (habiendo suelo) se descarta', () {
+      snapshot(10, <DownloadListRow>[row()]);
+      summaryAt(9, 3);
+      summaryAt(null, 3);
+      expect(current().summary.downloading, 0);
+      expect(current().floor, 10);
+    });
+
+    test('sin suelo entra, y la version nula no lo sube', () {
+      summaryAt(null, 2);
+      expect(current().summary.downloading, 2);
+      expect(current().floor, isNull);
+    });
+
+    test('no toca filas ni lotes', () {
+      store().applySnapshot(
+        version: 10,
+        rows: <DownloadListRow>[row()],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: const DownloadRowsSummary(),
+      );
+      summaryAt(11, 3);
+      expect(current().rows.keys, <String>[t1Key]);
+      expect(current().bulks, hasLength(1));
+    });
+  });
+
   group('suelo', () {
     test('una foto o un cambio por debajo del suelo se descartan', () {
       snapshot(10, <DownloadListRow>[row(rowState: 'downloading')]);

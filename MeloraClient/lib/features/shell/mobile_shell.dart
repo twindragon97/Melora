@@ -32,6 +32,7 @@ import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/nav_icon.dart';
+import '../downloads/live_updates_paused.dart' show DownloadsBadgeVisibility;
 import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
@@ -71,35 +72,37 @@ class MobileShell extends ConsumerWidget {
     final int downloadsBadge = _activeDownloadsCount(ref);
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      backgroundColor: AppColors.app,
-      body: Stack(
-        children: <Widget>[
-          Positioned.fill(child: navigationShell),
-          if (playback.currentTrackId != null)
+    return DownloadsBadgeVisibility(
+      child: Scaffold(
+        backgroundColor: AppColors.app,
+        body: Stack(
+          children: <Widget>[
+            Positioned.fill(child: navigationShell),
+            if (playback.currentTrackId != null)
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: _navHeight + bottomInset,
+                child: _MiniPlayer(playback: playback),
+              ),
             Positioned(
-              left: 10,
-              right: 10,
-              bottom: _navHeight + bottomInset,
-              child: _MiniPlayer(playback: playback),
-            ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _NavBar(
-              tabs: _tabs,
-              currentIndex: navigationShell.currentIndex,
-              badgeFor: (int index) =>
-                  index == _downloadsTabIndex ? downloadsBadge : 0,
-              bottomInset: bottomInset,
-              onSelected: (int index) => navigationShell.goBranch(
-                index,
-                initialLocation: index == navigationShell.currentIndex,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _NavBar(
+                tabs: _tabs,
+                currentIndex: navigationShell.currentIndex,
+                badgeFor: (int index) =>
+                    index == _downloadsTabIndex ? downloadsBadge : 0,
+                bottomInset: bottomInset,
+                onSelected: (int index) => navigationShell.goBranch(
+                  index,
+                  initialLocation: index == navigationShell.currentIndex,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

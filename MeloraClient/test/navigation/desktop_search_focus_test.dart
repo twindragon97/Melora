@@ -26,6 +26,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/quiet_downloads_sync.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
@@ -53,6 +54,7 @@ void main() {
 
     final ProviderContainer container = ProviderContainer(
       overrides: [
+        ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),

@@ -28,6 +28,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
+import '../support/quiet_downloads_sync.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_library_saves_repository.dart';
@@ -67,6 +68,7 @@ Future<void> _loadFonts() async {
 Future<ProviderContainer> _signedIn() async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
+      ...quietDownloadsSync,
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),

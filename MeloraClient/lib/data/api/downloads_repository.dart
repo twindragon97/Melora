@@ -152,9 +152,12 @@ sealed class DownloadSummaryResult {
 }
 
 class DownloadSummarySuccess extends DownloadSummaryResult {
-  const DownloadSummarySuccess(this.summary);
+  const DownloadSummarySuccess(this.summary, {this.version});
 
   final DownloadRowsSummary summary;
+
+  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  final int? version;
 }
 
 class DownloadSummaryFailure extends DownloadSummaryResult {
@@ -193,7 +196,11 @@ class DioDownloadsRepository
       if (body == null) {
         return const DownloadSummaryFailure(DownloadsErrorCode.invalidResponse);
       }
-      return DownloadSummarySuccess(DownloadRowsSummary.fromJson(body));
+      final Object? version = body['version'];
+      return DownloadSummarySuccess(
+        DownloadRowsSummary.fromJson(body),
+        version: version is int ? version : null,
+      );
     } on DioException catch (exception) {
       return DownloadSummaryFailure(_translate(exception));
     } catch (_) {
