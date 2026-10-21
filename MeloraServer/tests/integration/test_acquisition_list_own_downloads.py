@@ -305,7 +305,8 @@ async def test_versioned_read_es_de_solo_lectura_repeatable_read_y_entrega_la_ve
             read_only = (await connection.execute(text("SHOW transaction_read_only"))).scalar_one()
         assert isolation == "repeatable read"
         assert read_only == "on"
-        assert version >= 0
+        # La versión exacta del contador del usuario, no un número cualquiera.
+        assert version == await _counter(test_db_env, user_id)
 
         with pytest.raises(DBAPIError):
             async with versioned_read(service._engine, user_id=user_id) as (connection, _):
@@ -314,3 +315,123 @@ async def test_versioned_read_es_de_solo_lectura_repeatable_read_y_entrega_la_ve
                 )
     finally:
         await service._engine.dispose()
+
+
+async def _counter(settings: Settings, user_id: uuid.UUID) -> int:
+    """El contador `user_download_version` leído con el rol propietario."""
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text("SELECT version FROM user_download_version WHERE user_id = :u"),
+                {"u": user_id},
+            )
+            return int(result.scalar_one())
+    finally:
+        await engine.dispose()
+
+
+async def _seed_queued_job(
+    settings: Settings, *, artist_id: uuid.UUID, user_id: uuid.UUID, variant_key: str
+) -> uuid.UUID:
+    """Un job `queued` con un solicitante `active` de `user_id`, en su propia
+    transacción: confirma y sube el contador del usuario."""
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            track_id = await _insert_track(connection, artist_id, variant_key=variant_key)
+            job_id = await _insert_job(
+                connection, track_id=track_id, variant_key=variant_key, state="queued"
+            )
+            await _insert_requester(connection, job_id=job_id, user_id=user_id)
+            return job_id
+    finally:
+        await engine.dispose()
+
+
+async def test_versioned_read_la_version_y_las_filas_son_de_la_misma_foto(
+    test_db_env: Settings,
+) -> None:
+    """Spec M19 §5 S2-IT: un cambio confirmado por otra conexión *después* de
+    entrar al bloque no se ve dentro (ni filas ni versión), y una lectura
+    nueva fuera ve el cambio con la versión siguiente."""
+    from melora.acquisition import store
+    from melora.data.versioned_read import versioned_read
+
+    user_id = await _insert_user(test_db_env, suffix="foto")
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+    finally:
+        await owner_engine.dispose()
+    first_job = await _seed_queued_job(
+        test_db_env, artist_id=artist_id, user_id=user_id, variant_key="v1"
+    )
+
+    service = _service(test_db_env)
+    try:
+        async with versioned_read(service._engine, user_id=user_id) as (connection, version):
+            seeded_version = version
+            assert seeded_version == await _counter(test_db_env, user_id)
+
+            # Otra conexión confirma un cambio de descargas del mismo usuario
+            # después de tomada la foto.
+            second_job = await _seed_queued_job(
+                test_db_env, artist_id=artist_id, user_id=user_id, variant_key="v2"
+            )
+            assert await _counter(test_db_env, user_id) == seeded_version + 1
+
+            rows = await store.list_own_downloads(connection, user_id=user_id)
+            inside_job_ids = {row.job_id for row in rows}
+            inside_version = await connection.scalar(
+                text("SELECT version FROM user_download_version WHERE user_id = :u"),
+                {"u": user_id},
+            )
+
+        assert inside_job_ids == {first_job}, (
+            "Dentro del bloque se coló el cambio confirmado después de la foto: "
+            f"{inside_job_ids!r}"
+        )
+        assert inside_version == seeded_version
+
+        async with versioned_read(service._engine, user_id=user_id) as (connection, version):
+            after_rows = await store.list_own_downloads(connection, user_id=user_id)
+        assert {row.job_id for row in after_rows} == {first_job, second_job}
+        assert version == seeded_version + 1
+    finally:
+        await service._engine.dispose()
+
+
+async def test_versioned_read_entrega_la_version_del_usuario_y_no_la_de_otro(
+    test_db_env: Settings,
+) -> None:
+    """R2-m3: la versión es la del usuario pedido. Con dos usuarios en
+    contadores distintos, una consulta sin el filtro por usuario fallaría."""
+    from melora.data.versioned_read import versioned_read
+
+    user_a = await _insert_user(test_db_env, suffix="vera")
+    user_b = await _insert_user(test_db_env, suffix="verb")
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+    finally:
+        await owner_engine.dispose()
+    # A: un cambio. B: dos cambios, cada uno en su transacción.
+    await _seed_queued_job(test_db_env, artist_id=artist_id, user_id=user_a, variant_key="a1")
+    await _seed_queued_job(test_db_env, artist_id=artist_id, user_id=user_b, variant_key="b1")
+    await _seed_queued_job(test_db_env, artist_id=artist_id, user_id=user_b, variant_key="b2")
+    expected_a = await _counter(test_db_env, user_a)
+    expected_b = await _counter(test_db_env, user_b)
+    assert expected_a != expected_b
+
+    service = _service(test_db_env)
+    try:
+        async with versioned_read(service._engine, user_id=user_a) as (_, version_a):
+            pass
+        async with versioned_read(service._engine, user_id=user_b) as (_, version_b):
+            pass
+    finally:
+        await service._engine.dispose()
+    assert (version_a, version_b) == (expected_a, expected_b)
