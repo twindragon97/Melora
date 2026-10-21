@@ -648,9 +648,11 @@ class _ExternalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = watchRowDownloadOverlay(
+    // `watchExternalItem` ya aplica el almacén en su rama: volver a aplicarlo
+    // encima pisaría el optimista de la petición en vuelo (R17-M1).
+    final TrackListItem item = watchExternalItem(
       ref,
-      watchExternalItem(ref, externalTrackListItem(row)),
+      externalTrackListItem(row),
     );
     final String artists = row.artists.join(', ');
     final String? albumTitle = row.albumTitle;

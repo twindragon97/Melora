@@ -18,12 +18,15 @@ import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
+import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_page_providers.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/recent_searches_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
@@ -33,6 +36,8 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_download_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/realtime_fakes.dart'
+    show OpenRealtimeChannel, SnapshotReceivedStore;
 import '../support/search_screen_fixtures.dart';
 import '../support/stub_recent_searches_controller.dart';
 
@@ -186,6 +191,7 @@ Future<_Harness> _pumpSearch(
   MeloraShell shell, {
   required ExternalDownloadResult result,
   Completer<void>? gate,
+  List<Override> storeOverrides = const <Override>[],
 }) async {
   final bool desktop = shell == MeloraShell.desktop;
   final _Harness harness = await _pump(
@@ -200,6 +206,7 @@ Future<_Harness> _pumpSearch(
       searchControllerProvider.overrideWith(
         () => StubSearchController(loadedSearchState(searchResponseFixture())),
       ),
+      ...storeOverrides,
     ],
   );
   if (desktop) {
@@ -262,6 +269,15 @@ Future<_Harness> _pumpAlbum(
 }
 
 final Finder _download = find.text(AppStrings.actionDownload);
+
+/// Almacén con autoridad que ya sabe que la pista de la fila salió como
+/// `not_available` (R17-M1).
+class _DepartedNotAvailableStore extends SnapshotReceivedStore {
+  @override
+  DownloadSyncState build() => super.build().copyWith(
+    departed: const <String, String>{'external|vid-1': 'not_available'},
+  );
+}
 
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
@@ -335,6 +351,40 @@ void main() {
 
         expect(harness.external.videoIds, <String>['vid-1']);
       });
+
+      testWidgets(
+        'búsqueda: con el almacén en not_available, en vuelo se ve Queued '
+        'y no Download (R17-M1)',
+        (tester) async {
+          final Completer<void> gate = Completer<void>();
+          final _Harness harness = await _pumpSearch(
+            tester,
+            shell,
+            result: acceptedExternalDownload,
+            gate: gate,
+            storeOverrides: [
+              realtimeChannelControllerProvider.overrideWith(
+                OpenRealtimeChannel.new,
+              ),
+              downloadSyncStoreProvider.overrideWith(
+                _DepartedNotAvailableStore.new,
+              ),
+            ],
+          );
+
+          await tester.tap(_download);
+          await tester.pump();
+          expect(
+            find.text(AppStrings.availabilityLabel(Availability.queued, shell)),
+            findsOneWidget,
+          );
+          expect(_download, findsNothing);
+          gate.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(harness.external.videoIds, <String>['vid-1']);
+        },
+      );
 
       testWidgets('página de álbum: Download pide la pista y no graba', (
         tester,
