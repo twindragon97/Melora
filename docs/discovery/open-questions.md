@@ -3983,3 +3983,26 @@ pausar descargas; los gestores de descarga sí (investigación en el descubrimie
 **Q4 (valores de concurrencia) queda abierta**: el owner pidió investigar antes de fijar cifras
 —cómo lo hacen apps del estilo, si limitar por CPU del contenedor en vez de por número de
 descargas, y los límites reales de yt-dlp y YouTube (bloqueos por parecer spam)—.
+
+### D-230 · Límite de descargas: ritmo y freno automático, no CPU (2026-10-21, decidida)
+
+M15, Q4, tras la investigación que pidió el owner (`docs/discovery/m15-concurrency-research.md`).
+Lo que limita es **YouTube** (ritmo de peticiones por IP: ~300 vídeos/h como invitado según la
+wiki de yt-dlp, cifra observada, no oficial), no la CPU: Melora descarga `bestaudio` sin
+transcodificar. Limitar por CPU no daría nunca la señal de parar antes del bloqueo; las
+referencias (Pinchflat 2, MeTube 3, Tube Archivist con pausas) usan un número fijo pequeño.
+Decidido:
+- **2 descargas a la vez en el servidor y 1 por usuario** (Pinchflat, prototipo, ADR-0005).
+- **Ritmo global**: al menos **~20 s ±25 %** entre el arranque de dos descargas cualesquiera
+  (~180/h), independiente del número de slots. **Propio.**
+- **Freno automático de instancia**: ante 429/403, «not a bot» o «content isn't available»,
+  pausa **todo** el servidor (no sólo el job) y baja a 1 a la vez hasta ~20 descargas limpias.
+  **Propio.**
+- **Techo de CPU en el contenedor `worker`** sólo como red de seguridad (la idea del owner,
+  en el papel que le da la investigación).
+- Se mide en el paquete de prueba: CPU (`docker stats`), ritmo real por hora, cero bloqueos
+  con ~30 canciones.
+
+Quedan como **propuesta a confirmar en el paquete de M15** los demás valores de arranque de
+ADR-0005 §5 (reserva del admin ≤ 50 %, envejecimiento a las 6 h, reparto por número de
+descargas) y la cuota de solicitudes activas por usuario (hoy sin límite).
