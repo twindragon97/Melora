@@ -1,0 +1,270 @@
+"""Escucha de `melora_downloads` y `melora_progress` (M19 S6a, spec §1.4).
+
+Una conexión asyncpg **dedicada, fuera del pool de SQLAlchemy, que nunca abre
+una transacción**: sólo `LISTEN`. Una transacción abierta en una conexión que
+escucha retiene la cola de avisos de PostgreSQL y la llena.
+
+`NOTIFY` no está autenticado: cualquiera con `CONNECT` puede publicar en estos
+canales. Por eso el listener sólo entrega (a) la señal «algo cambió», sin
+usuario, y (b) valores de progreso que han pasado un parseo estricto. Nada de
+lo que llega aquí decide autorización ni visibilidad; quien lo reciba debe
+releer de la base antes de decidir nada.
+
+Los avisos inválidos se descartan con un registro limitado (una línea por
+canal y minuto) que **no repite el payload ni su texto**: lo escribe cualquiera.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+import asyncpg
+
+from melora.acquisition.models import JobPhase
+from melora.platform.config import Settings
+
+logger = logging.getLogger(__name__)
+
+DOWNLOADS_CHANNEL = "melora_downloads"
+PROGRESS_CHANNEL = "melora_progress"
+
+MAX_PROGRESS_PAYLOAD_BYTES = 300
+# `attempt_no` es int4 en la base, y `seq` es un contador por intento que nunca
+# se acerca; la misma cota sirve para los dos.
+MAX_ATTEMPT_OR_SEQ = 2**31 - 1
+# 1 PiB: muy por encima de cualquier fichero de audio, muy por debajo de lo
+# que desbordaría un entero de 64 bits o de JavaScript.
+MAX_BYTES = 2**50
+
+RECONNECT_INITIAL_DELAY_SECONDS = 1.0
+RECONNECT_MAX_DELAY_SECONDS = 30.0
+_INVALID_LOG_INTERVAL_SECONDS = 60.0
+
+_PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p"})
+
+
+@dataclass(frozen=True)
+class ProgressNotice:
+    job_id: uuid.UUID
+    attempt_no: int
+    seq: int
+    bytes_done: int
+    bytes_total: int | None
+    phase: JobPhase
+
+
+def is_valid_downloads_payload(payload: object) -> bool:
+    """`melora_downloads` sólo admite el payload vacío (ADR-0027, enmienda)."""
+    return type(payload) is str and payload == ""
+
+
+def _is_int_in(value: object, minimum: int, maximum: int) -> bool:
+    # `type(...) is int` y no `isinstance`: `True` es un `int` en Python.
+    return type(value) is int and minimum <= value <= maximum
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("clave duplicada")
+    return dict(pairs)
+
+
+def _reject_constant(_name: str) -> Any:
+    raise ValueError("constante no permitida")
+
+
+def parse_progress_payload(payload: object) -> ProgressNotice | None:
+    """Devuelve el aviso validado, o `None` si el payload no es exactamente el
+    que construye `build_progress_payload`."""
+    if type(payload) is not str or len(payload) > MAX_PROGRESS_PAYLOAD_BYTES:
+        return None
+    try:
+        if len(payload.encode("utf-8")) > MAX_PROGRESS_PAYLOAD_BYTES:
+            return None
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _PROGRESS_KEYS:
+        return None
+
+    job_text = decoded["j"]
+    if type(job_text) is not str:
+        return None
+    try:
+        job_id = uuid.UUID(job_text)
+    except ValueError:
+        return None
+    # `UUID()` acepta llaves, `urn:` y sin guiones; el worker sólo emite la
+    # forma canónica, y aceptar otras sólo ensancha lo que un NOTIFY falso
+    # puede probar.
+    if str(job_id) != job_text:
+        return None
+
+    attempt_no, seq = decoded["a"], decoded["s"]
+    bytes_done, bytes_total = decoded["b"], decoded["t"]
+    if not _is_int_in(attempt_no, 1, MAX_ATTEMPT_OR_SEQ):
+        return None
+    if not _is_int_in(seq, 1, MAX_ATTEMPT_OR_SEQ):
+        return None
+    if not _is_int_in(bytes_done, 0, MAX_BYTES):
+        return None
+    if bytes_total is not None and not _is_int_in(bytes_total, 0, MAX_BYTES):
+        return None
+
+    phase_text = decoded["p"]
+    if type(phase_text) is not str:
+        return None
+    try:
+        phase = JobPhase(phase_text)
+    except ValueError:
+        return None
+
+    return ProgressNotice(
+        job_id=job_id,
+        attempt_no=attempt_no,
+        seq=seq,
+        bytes_done=bytes_done,
+        bytes_total=bytes_total,
+        phase=phase,
+    )
+
+
+async def connect_with_app_role(settings: Settings) -> asyncpg.Connection:
+    """Conexión dedicada del rol `melora_app`, construida por componentes (una
+    contraseña con `@` o `%` no puede desviar el destino ni cambiar de valor)."""
+    credentials = settings.db_app
+    if credentials.password is None:
+        raise RuntimeError("falta la contraseña del rol de la API para escuchar")
+    return await asyncpg.connect(
+        user=credentials.user,
+        password=credentials.password,
+        host=settings.db_host,
+        port=settings.db_port,
+        database=settings.db_name,
+    )
+
+
+class RealtimeListener:
+    """Mantiene la escucha y entrega lo validado a tres callbacks síncronos.
+
+    - `on_downloads_changed()`: llegó un aviso vacío de `melora_downloads`.
+    - `on_progress(notice)`: llegó un aviso de progreso válido.
+    - `on_reconnect()`: se restableció la escucha tras perderla; se pudieron
+      perder avisos, así que quien lo reciba debe marcarlo todo como sucio.
+
+    Los callbacks se llaman desde el bucle de eventos y no deben bloquear; una
+    excepción suya se registra (sólo su tipo) y no detiene la escucha.
+    """
+
+    def __init__(
+        self,
+        *,
+        connect: Callable[[], Awaitable[Any]],
+        on_downloads_changed: Callable[[], None],
+        on_progress: Callable[[ProgressNotice], None],
+        on_reconnect: Callable[[], None],
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._connect = connect
+        self._on_downloads_changed = on_downloads_changed
+        self._on_progress = on_progress
+        self._on_reconnect = on_reconnect
+        self._sleep = sleep
+        self._monotonic = monotonic
+        self._connection_lost = asyncio.Event()
+        self._last_invalid_logged_at: dict[str, float] = {}
+
+    async def run(self) -> None:
+        """Escucha hasta que se cancele la tarea."""
+        delay = RECONNECT_INITIAL_DELAY_SECONDS
+        needs_resync = False
+        while True:
+            connection = None
+            try:
+                connection = await self._connect()
+                self._connection_lost.clear()
+                connection.add_termination_listener(self._on_connection_lost)
+                await connection.add_listener(DOWNLOADS_CHANNEL, self._on_downloads)
+                await connection.add_listener(PROGRESS_CHANNEL, self._on_progress_message)
+            except asyncio.CancelledError:
+                await self._close(connection)
+                raise
+            except Exception as exc:
+                # El texto de una excepción de conexión puede llevar el host o
+                # el usuario; sólo el tipo.
+                logger.warning(
+                    "No se pudo abrir la escucha de avisos (%s); se reintenta en %.0f s",
+                    type(exc).__name__,
+                    delay,
+                )
+                await self._close(connection)
+                needs_resync = True
+                await self._sleep(delay)
+                delay = min(delay * 2, RECONNECT_MAX_DELAY_SECONDS)
+                continue
+
+            delay = RECONNECT_INITIAL_DELAY_SECONDS
+            if needs_resync:
+                self._call(self._on_reconnect, "on_reconnect")
+            try:
+                await self._connection_lost.wait()
+            finally:
+                await self._close(connection)
+            logger.warning("Se perdió la conexión de escucha; se reconecta")
+            needs_resync = True
+            await self._sleep(delay)
+            delay = min(delay * 2, RECONNECT_MAX_DELAY_SECONDS)
+
+    def _on_connection_lost(self, _connection: object) -> None:
+        self._connection_lost.set()
+
+    def _on_downloads(self, _connection: object, _pid: int, _channel: str, payload: str) -> None:
+        if not is_valid_downloads_payload(payload):
+            self._log_invalid(DOWNLOADS_CHANNEL)
+            return
+        self._call(self._on_downloads_changed, "on_downloads_changed")
+
+    def _on_progress_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        notice = parse_progress_payload(payload)
+        if notice is None:
+            self._log_invalid(PROGRESS_CHANNEL)
+            return
+        self._call(lambda: self._on_progress(notice), "on_progress")
+
+    def _call(self, callback: Callable[[], None], name: str) -> None:
+        try:
+            callback()
+        except Exception as exc:
+            logger.error("Falló el callback %s del listener (%s)", name, type(exc).__name__)
+
+    def _log_invalid(self, channel: str) -> None:
+        now = self._monotonic()
+        last = self._last_invalid_logged_at.get(channel)
+        if last is not None and now - last < _INVALID_LOG_INTERVAL_SECONDS:
+            return
+        self._last_invalid_logged_at[channel] = now
+        # Sin el payload ni su texto: lo controla quien publique.
+        logger.warning("Aviso inválido descartado en el canal %s", channel)
+
+    @staticmethod
+    async def _close(connection: Any) -> None:
+        if connection is None:
+            return
+        try:
+            await connection.close()
+        except Exception as exc:
+            logger.debug("Error al cerrar la conexión de escucha (%s)", type(exc).__name__)
