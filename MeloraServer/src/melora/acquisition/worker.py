@@ -695,6 +695,23 @@ _FINISH_JOB_ATTEMPT_SQL = text(
     "WHERE job_id = :job_id AND attempt_no = :attempt_no"
 )
 
+#: L1 (re-revisión de S7a3): el reaper recupera el job de un worker que no
+#: llegó a cerrar su intento. Sin `ended_at`, `read_job_attempts` lo seguía
+#: viendo abierto y, entre el claim siguiente y el insert del intento nuevo, la
+#: proyección podía servir el aviso del intento muerto. `job_attempt.error_class`
+#: está acotada a las clases de fallo (CHECK de la migración 0016) y no tiene un
+#: valor «lease vencido»: se usa la misma clase con que el reaper trata el job
+#: (`transient` al reencolar, `poison` al envenenar) y el motivo va en
+#: `error_detail`.
+_CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL = text(
+    "UPDATE job_attempt SET "
+    "  ended_at = :ended_at, error_class = :error_class, "
+    "  error_detail = :error_detail "
+    "WHERE job_id = :job_id AND ended_at IS NULL"
+)
+
+_LEASE_EXPIRED_ATTEMPT_DETAIL = "lease vencido; el worker no cerró el intento"
+
 _SELECT_TRACK_DURATION_SQL = text(
     "SELECT duration_ms_canonical FROM track WHERE id = :track_id"
 )
@@ -1421,6 +1438,15 @@ class AcquisitionWorker:
             )
             if isinstance(disposition, PoisonDisposition):
                 await connection.execute(
+                    _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL,
+                    {
+                        "job_id": job_id,
+                        "ended_at": now,
+                        "error_class": FailureClass.POISON.value,
+                        "error_detail": _LEASE_EXPIRED_ATTEMPT_DETAIL,
+                    },
+                )
+                await connection.execute(
                     _MARK_FAILED_BY_REAPER_SQL,
                     {
                         "job_id": job_id,
@@ -1447,6 +1473,15 @@ class AcquisitionWorker:
                     disposition.lease_recoveries,
                 )
             else:
+                await connection.execute(
+                    _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL,
+                    {
+                        "job_id": job_id,
+                        "ended_at": now,
+                        "error_class": FailureClass.TRANSIENT.value,
+                        "error_detail": _LEASE_EXPIRED_ATTEMPT_DETAIL,
+                    },
+                )
                 await store.requeue_job_after_lease_expiry(
                     connection,
                     job_id=job_id,

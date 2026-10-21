@@ -134,11 +134,20 @@ def discard_settled_notice(
     """Borra el aviso de un job que la foto ya no ve `downloading`, salvo que la
     foto vaya por detrás del aviso: si el aviso es de un intento posterior al
     último que ve la foto, el worker ya emite el siguiente intento y el aviso
-    sigue siendo válido (A8-F3)."""
-    if progress_cache is None or state is JobState.DOWNLOADING or attempts is None:
+    sigue siendo válido (A8-F3).
+
+    Un aviso con `attempt_no` más de uno por encima del último intento de la foto
+    no es el «siguiente intento» de nadie (el worker abre el intento `latest + 1`),
+    así que se descarta también: si no, un aviso con un intento enorme se quedaría
+    hasta que el LRU lo expulse. Sin intentos en la foto, `latest` es 0.
+    """
+    if progress_cache is None or state is JobState.DOWNLOADING:
         return
     notice = progress_cache.get(job_id)
-    if notice is not None and notice.attempt_no <= attempts.latest:
+    if notice is None:
+        return
+    latest = 0 if attempts is None else attempts.latest
+    if notice.attempt_no <= latest or notice.attempt_no > latest + 1:
         progress_cache.discard(job_id)
 
 

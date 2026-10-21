@@ -48,7 +48,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.acquisition import store, worker as worker_module
@@ -271,6 +271,18 @@ async def _insert_queued_job(
     return job_id
 
 
+async def _open_attempt(worker_engine: AsyncEngine, job_id: uuid.UUID) -> None:
+    """Deja un `job_attempt` abierto, como el de un worker que murio sin cerrarlo."""
+    async with worker_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id) "
+                "VALUES (:id, :job_id, 1, 'reaper-test')"
+            ),
+            {"id": uuid.uuid4(), "job_id": job_id},
+        )
+
+
 async def _insert_user(settings: Settings, *, suffix: str) -> uuid.UUID:
     user_id = uuid.uuid4()
     await _owner_execute(
@@ -479,6 +491,8 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         assert claimed_requeue is not None
         assert claimed_requeue.id == job_requeue_id
 
+        await _open_attempt(worker_engine, job_requeue_id)
+
         requeue_job_dir = tmp_jobs_root / str(job_requeue_id)
         requeue_job_dir.mkdir(parents=True)
         (requeue_job_dir / "partial.webm").write_bytes(b"incompleto")
@@ -518,6 +532,8 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         )
         assert claimed_poison is not None
         assert claimed_poison.id == job_poison_id
+
+        await _open_attempt(worker_engine, job_poison_id)
 
         poison_job_dir = tmp_jobs_root / str(job_poison_id)
         poison_job_dir.mkdir(parents=True)
@@ -563,6 +579,18 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
     assert poison["failure_class"] == "poison"
     assert poison["locked_by"] is None
     assert poison["lease_expires_at"] is None
+
+    # L1: el reaper cierra el intento del worker muerto en la misma transaccion.
+    intentos = await _owner_rows(
+        test_db_env,
+        "SELECT job_id, ended_at, error_class FROM job_attempt WHERE job_id IN (:a, :b)",
+        {"a": job_requeue_id, "b": job_poison_id},
+    )
+    cerrados = {fila["job_id"]: fila for fila in intentos}
+    assert cerrados[job_requeue_id]["ended_at"] is not None
+    assert cerrados[job_requeue_id]["error_class"] == "transient"
+    assert cerrados[job_poison_id]["ended_at"] is not None
+    assert cerrados[job_poison_id]["error_class"] == "poison"
 
 
 # ---------------------------------------------------------------------------
