@@ -129,7 +129,9 @@ class _FakeAcquisitionService:
             version=self.download_version, jobs=self.list_own_downloads_result
         )
 
-    async def read_own_download_sources(self, *, user_id: UUID) -> OwnDownloadSources:
+    async def read_own_download_sources(
+        self, *, user_id: UUID, progress_cache: object = None
+    ) -> OwnDownloadSources:
         return OwnDownloadSources(
             version=self.download_version,
             live_jobs=self.list_own_downloads_result,

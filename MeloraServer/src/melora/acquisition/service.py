@@ -60,7 +60,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import bulk_store, store
 from melora.acquisition.models import JobState, OwnJobProgress, RequesterOrigin, RequesterState
-from melora.acquisition.progress_projection import live_progress_of_own_jobs
+from melora.acquisition.progress_projection import (
+    live_progress_of_own_jobs,
+    read_attempts_of_cached_jobs,
+)
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.data.versioned_read import versioned_read
@@ -223,8 +226,8 @@ class OwnDownloadSources:
     batch_items: list[bulk_store.BulkItemSnapshot]
     open_picks: list[matching_store.OpenPick]
     failed_jobs: list[store.FailedJob]
-    #: `MAX(attempt_no)` de los jobs `downloading` de `live_jobs`, misma foto.
-    current_attempts: Mapping[uuid.UUID, int] = field(default_factory=dict)
+    #: Intentos de los jobs de `live_jobs` con aviso en la caché, misma foto.
+    attempts: Mapping[uuid.UUID, store.JobAttempts] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -819,23 +822,22 @@ class AcquisitionService:
                 "No se pudo leer las descargas."
             ) from exc
 
-    async def read_own_download_sources(self, *, user_id: uuid.UUID) -> OwnDownloadSources:
+    async def read_own_download_sources(
+        self, *, user_id: uuid.UUID, progress_cache: ProgressCache | None = None
+    ) -> OwnDownloadSources:
         """La versión y las cuatro lecturas de la pantalla Downloads en una
         sola transacción `REPEATABLE READ, READ ONLY`, con la versión primero.
         """
         try:
             async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 live_jobs = await store.list_own_downloads(connection, user_id=user_id)
-                current_attempts = await store.read_current_attempts(
-                    connection,
-                    job_ids=[
-                        job.job_id for job in live_jobs if job.state is JobState.DOWNLOADING
-                    ],
+                attempts = await read_attempts_of_cached_jobs(
+                    connection, [job.job_id for job in live_jobs], progress_cache
                 )
                 return OwnDownloadSources(
                     version=version,
                     live_jobs=live_jobs,
-                    current_attempts=current_attempts,
+                    attempts=attempts,
                     batch_items=await bulk_store.list_own_download_items(
                         connection, user_id=user_id
                     ),

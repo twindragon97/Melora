@@ -8,7 +8,7 @@ import pytest
 
 from melora.acquisition.models import JobPhase
 from melora.realtime.listener import ProgressNotice
-from melora.realtime.progress_cache import ProgressCache
+from melora.realtime.progress_cache import MAX_SEQ_JUMP, ProgressCache
 
 
 def _notice(job_id: uuid.UUID, attempt: int, seq: int, done: int = 0) -> ProgressNotice:
@@ -50,6 +50,22 @@ def test_un_intento_mayor_gana_aunque_su_seq_sea_menor() -> None:
     # Y un aviso tardío del intento anterior no lo pisa.
     assert cache.update(_notice(job, 1, 901, done=901)) is False
     assert cache.get(job).attempt_no == 2  # type: ignore[union-attr]
+
+
+def test_un_seq_que_salta_mas_de_la_cota_en_el_mismo_intento_se_rechaza() -> None:
+    cache, job = ProgressCache(), uuid.uuid4()
+    cache.update(_notice(job, 1, 5))
+
+    assert cache.update(_notice(job, 1, 5 + MAX_SEQ_JUMP + 1)) is False
+    # El aviso real que sigue no queda congelado por el falso.
+    assert cache.update(_notice(job, 1, 6)) is True
+    assert cache.update(_notice(job, 1, 6 + MAX_SEQ_JUMP)) is True
+
+
+def test_con_la_entrada_ausente_se_acepta_cualquier_seq() -> None:
+    cache, job = ProgressCache(), uuid.uuid4()
+
+    assert cache.update(_notice(job, 1, 10**9)) is True
 
 
 def test_discard_borra_la_entrada_y_es_idempotente() -> None:

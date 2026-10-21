@@ -21,6 +21,11 @@ from melora.realtime.listener import ProgressNotice
 # jobs `downloading` reales y limitan el daño de un flujo de avisos falsos.
 MAX_CACHED_JOBS = 1024
 
+# El worker numera sus avisos de uno en uno; un salto mayor dentro del mismo
+# intento es un aviso inventado que, de guardarse, haría rechazar todos los
+# avisos reales de ese intento por tener un `seq` menor (A8-H1).
+MAX_SEQ_JUMP = 10_000
+
 
 class ProgressCache:
     """`job_id -> último punto`; gana el mayor `(attempt_no, seq)`.
@@ -43,14 +48,18 @@ class ProgressCache:
         """Guarda el punto si es estrictamente más nuevo que el que hay.
 
         Devuelve si se guardó. Un aviso repetido o atrasado (otro intento
-        anterior, o un `seq` menor) no pisa nada.
+        anterior, o un `seq` menor) no pisa nada, y tampoco uno del mismo
+        intento cuyo `seq` salta más de `MAX_SEQ_JUMP` sobre el guardado.
         """
         current = self._points.get(notice.job_id)
-        if current is not None and (notice.attempt_no, notice.seq) <= (
-            current.attempt_no,
-            current.seq,
-        ):
-            return False
+        if current is not None:
+            if (notice.attempt_no, notice.seq) <= (current.attempt_no, current.seq):
+                return False
+            if (
+                notice.attempt_no == current.attempt_no
+                and notice.seq - current.seq > MAX_SEQ_JUMP
+            ):
+                return False
         self._points[notice.job_id] = notice
         self._points.move_to_end(notice.job_id)
         while len(self._points) > self._max_entries:

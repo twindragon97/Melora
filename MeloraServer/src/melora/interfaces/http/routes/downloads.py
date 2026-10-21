@@ -47,6 +47,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from melora.acquisition.models import JobPhase, JobState, RequesterOrigin
+from melora.acquisition.progress_projection import (
+    JobProgress,
+    discard_settled_notice,
+    percent_of,
+    project_job_progress,
+)
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     AcquisitionService,
@@ -57,7 +63,6 @@ from melora.acquisition.service import (
     TrackNotFoundError,
     VariantKeyMismatchError,
 )
-from melora.acquisition.progress_projection import JobProgress, percent_of as _percent, project_job_progress
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.identity.permissions import Permission
 from melora.interfaces.http.download_rows import (
@@ -146,20 +151,16 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
         "phase": snapshot.phase.value if isinstance(snapshot.phase, JobPhase) else None,
         "bytes_done": snapshot.bytes_done,
         "bytes_total": snapshot.bytes_total,
-        "percent": _percent(snapshot.bytes_done, snapshot.bytes_total),
+        "percent": percent_of(snapshot.bytes_done, snapshot.bytes_total),
         "speed_bps": None,
         "eta_s": None,
         "failure_reason": snapshot.failure_reason,
     }
 
 
-#: Nombre histórico de la proyección de una fila de `view=rows`.
-RowProgress = JobProgress
-
-
 def project_row_progress(
     row: DownloadRow, *, current_attempt: int | None, notice: ProgressNotice | None
-) -> RowProgress | None:
+) -> JobProgress | None:
     """Progreso de una fila: `None` si no está `downloading` (los campos de
     progreso `attempt` y `progress_seq` van a `null` y el resto sigue el cuerpo
     del job).
@@ -197,7 +198,7 @@ def _internal_display_snapshot(metadata: LocalTrackMetadata) -> dict[str, object
 def _download_list_row_body(
     row: DownloadRow,
     track_metadata: Mapping[UUID, LocalTrackMetadata],
-    progress: RowProgress | None = None,
+    progress: JobProgress | None = None,
 ) -> dict[str, object]:
     """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
 
@@ -554,7 +555,9 @@ def build_downloads_router(
                         "items": [_download_body(snapshot) for snapshot in own_list.jobs],
                     },
                 )
-            sources = await service.read_own_download_sources(user_id=session.user_id)
+            sources = await service.read_own_download_sources(
+                user_id=session.user_id, progress_cache=progress_cache
+            )
             rows = merge_download_rows(
                 live_jobs=sources.live_jobs,
                 batch_items=sources.batch_items,
@@ -580,13 +583,15 @@ def build_downloads_router(
         for row in rows:
             progress = None
             if row.job is not None:
+                attempts = sources.attempts.get(row.job.job_id)
                 progress = project_row_progress(
                     row,
-                    current_attempt=sources.current_attempts.get(row.job.job_id),
+                    current_attempt=None if attempts is None else attempts.open,
                     notice=None if progress_cache is None else progress_cache.get(row.job.job_id),
                 )
-                if progress_cache is not None and row.job.state is not JobState.DOWNLOADING:
-                    progress_cache.discard(row.job.job_id)
+                discard_settled_notice(
+                    progress_cache, job_id=row.job.job_id, state=row.job.state, attempts=attempts
+                )
             items.append(_download_list_row_body(row, track_metadata, progress))
         return JSONResponse(
             status_code=200,

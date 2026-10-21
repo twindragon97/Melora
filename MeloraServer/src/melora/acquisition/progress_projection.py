@@ -3,14 +3,16 @@
 Una sola definición de las reglas SA-1 para `GET /me/downloads?view=rows` y para
 las filas de las listas (playlist, Liked, álbum, búsqueda, historial...): el aviso
 en memoria sólo manda si el job está `downloading` en la base y `notice.attempt_no`
-es el intento actual **de la base**. `NOTIFY` no está autenticado, así que además
-`bytes_done` se recorta a `bytes_total` y nunca baja de lo persistido.
+es el intento **abierto** de la base. `NOTIFY` no está autenticado, así que el
+aviso se trata como dato hostil: no puede bajar lo persistido, no cambia un
+`bytes_total` persistido, no puede hacer retroceder la fase y `bytes_done` nunca
+supera `bytes_total`.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -19,6 +21,13 @@ from melora.acquisition import store
 from melora.acquisition.models import JobPhase, JobState, OwnJobProgress
 from melora.realtime.listener import ProgressNotice
 from melora.realtime.progress_cache import ProgressCache
+
+_PHASE_ORDER: Mapping[JobPhase, int] = {
+    JobPhase.PROBING: 0,
+    JobPhase.FETCHING: 1,
+    JobPhase.POSTPROCESSING: 2,
+    JobPhase.INGESTING: 3,
+}
 
 
 def percent_of(bytes_done: int, bytes_total: int | None) -> float | None:
@@ -45,6 +54,19 @@ class JobProgress:
     progress_seq: int | None
 
 
+def _persisted_progress(
+    bytes_done: int, bytes_total: int | None, phase: str | None, attempt: int | None
+) -> JobProgress:
+    return JobProgress(
+        bytes_done=bytes_done,
+        bytes_total=bytes_total,
+        percent=percent_of(bytes_done, bytes_total),
+        phase=phase,
+        attempt=attempt,
+        progress_seq=None,
+    )
+
+
 def project_job_progress(
     *,
     state: JobState,
@@ -54,34 +76,70 @@ def project_job_progress(
     current_attempt: int | None,
     notice: ProgressNotice | None,
 ) -> JobProgress:
+    """`current_attempt` es el intento abierto de la base, o `None` si no hay."""
     persisted_phase = phase.value if isinstance(phase, JobPhase) else None
+    persisted = _persisted_progress(bytes_done, bytes_total, persisted_phase, current_attempt)
     if (
         notice is None
         or state is not JobState.DOWNLOADING
         or current_attempt is None
         or notice.attempt_no != current_attempt
+        or notice.bytes_done < bytes_done
     ):
-        return JobProgress(
-            bytes_done=bytes_done,
-            bytes_total=bytes_total,
-            percent=percent_of(bytes_done, bytes_total),
-            phase=persisted_phase,
-            attempt=current_attempt,
-            progress_seq=None,
-        )
-    merged_total = notice.bytes_total if notice.bytes_total is not None else bytes_total
-    merged_done = notice.bytes_done
+        return persisted
+    if bytes_total:
+        merged_total: int | None = bytes_total
+    else:
+        merged_total = notice.bytes_total or None
+    merged_done = max(notice.bytes_done, bytes_done)
     if merged_total is not None:
+        merged_total = max(merged_total, bytes_done)
         merged_done = min(merged_done, merged_total)
-    merged_done = max(merged_done, bytes_done)
     return JobProgress(
         bytes_done=merged_done,
         bytes_total=merged_total,
         percent=percent_of(merged_done, merged_total),
-        phase=notice.phase.value,
+        phase=_forward_phase(phase, notice.phase).value,
         attempt=notice.attempt_no,
         progress_seq=notice.seq,
     )
+
+
+def _forward_phase(persisted: JobPhase | None, from_notice: JobPhase) -> JobPhase:
+    if persisted is not None and _PHASE_ORDER[from_notice] < _PHASE_ORDER[persisted]:
+        return persisted
+    return from_notice
+
+
+async def read_attempts_of_cached_jobs(
+    connection: AsyncConnection,
+    job_ids: Sequence[uuid.UUID],
+    progress_cache: ProgressCache | None,
+) -> dict[uuid.UUID, store.JobAttempts]:
+    """Los intentos de los jobs que tienen aviso en la caché, en la foto de
+    `connection`. Sin caché o con la caché vacía no consulta nada (R8-5)."""
+    if progress_cache is None or len(progress_cache) == 0:
+        return {}
+    cached_job_ids = [job_id for job_id in job_ids if progress_cache.get(job_id) is not None]
+    return await store.read_job_attempts(connection, job_ids=cached_job_ids)
+
+
+def discard_settled_notice(
+    progress_cache: ProgressCache | None,
+    *,
+    job_id: uuid.UUID,
+    state: JobState,
+    attempts: store.JobAttempts | None,
+) -> None:
+    """Borra el aviso de un job que la foto ya no ve `downloading`, salvo que la
+    foto vaya por detrás del aviso: si el aviso es de un intento posterior al
+    último que ve la foto, el worker ya emite el siguiente intento y el aviso
+    sigue siendo válido (A8-F3)."""
+    if progress_cache is None or state is JobState.DOWNLOADING or attempts is None:
+        return
+    notice = progress_cache.get(job_id)
+    if notice is not None and notice.attempt_no <= attempts.latest:
+        progress_cache.discard(job_id)
 
 
 async def live_progress_of_own_jobs(
@@ -97,24 +155,22 @@ async def live_progress_of_own_jobs(
     """
     if not jobs:
         return {}
-    current_attempts: Mapping[uuid.UUID, int] = {}
-    if progress_cache is not None:
-        current_attempts = await store.read_current_attempts(
-            connection, job_ids=[job.job_id for job in jobs.values()]
-        )
+    attempts_by_job = await read_attempts_of_cached_jobs(
+        connection, [job.job_id for job in jobs.values()], progress_cache
+    )
     result: dict[uuid.UUID, OwnJobProgress] = {}
     for track_id, job in jobs.items():
+        attempts = attempts_by_job.get(job.job_id)
         notice = None if progress_cache is None else progress_cache.get(job.job_id)
         projected = project_job_progress(
             state=job.state,
             bytes_done=job.progress.bytes_done,
             bytes_total=job.progress.bytes_total,
             phase=job.phase,
-            current_attempt=current_attempts.get(job.job_id),
+            current_attempt=None if attempts is None else attempts.open,
             notice=notice,
         )
-        if progress_cache is not None and job.state is not JobState.DOWNLOADING:
-            progress_cache.discard(job.job_id)
+        discard_settled_notice(progress_cache, job_id=job.job_id, state=job.state, attempts=attempts)
         result[track_id] = OwnJobProgress(
             bytes_done=projected.bytes_done,
             bytes_total=projected.bytes_total,
@@ -122,5 +178,3 @@ async def live_progress_of_own_jobs(
             state=job.state.value,
         )
     return result
-
-

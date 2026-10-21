@@ -58,8 +58,6 @@ from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
 )
-from melora.interfaces.http.progress_cache_access import progress_cache_of
-from melora.realtime.progress_cache import ProgressCache
 from melora.interfaces.http.local_track_search import (
     MAX_LOCAL_TRACK_LIMIT,
     LocalTrackHit,
@@ -67,6 +65,7 @@ from melora.interfaces.http.local_track_search import (
     search_local_tracks,
 )
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
@@ -78,6 +77,7 @@ from melora.interfaces.http.track_row import (
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.progress_cache import ProgressCache
 from melora.search.query_text import is_acceptable_search_text
 
 logger = logging.getLogger(__name__)

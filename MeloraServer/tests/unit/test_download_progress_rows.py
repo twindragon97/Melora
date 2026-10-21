@@ -198,6 +198,6 @@ def test_el_porcentaje_se_acota_a_100_si_bytes_done_supera_el_total() -> None:
 
 
 def test_el_porcentaje_de_me_downloads_se_acota_a_100() -> None:
-    from melora.interfaces.http.routes.downloads import _percent
+    from melora.acquisition.progress_projection import percent_of
 
-    assert _percent(300, 200) == 100.0
+    assert percent_of(300, 200) == 100.0

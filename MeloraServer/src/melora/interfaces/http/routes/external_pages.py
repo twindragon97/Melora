@@ -65,8 +65,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.data.versioned_read import versioned_read
-from melora.interfaces.http.progress_cache_access import progress_cache_of
-from melora.realtime.progress_cache import ProgressCache
 from melora.interfaces.http.catalog_rows import (
     CatalogRowInputs,
     catalog_row,
@@ -106,6 +104,7 @@ from melora.interfaces.http.track_row import (
     download_summary,
 )
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.catalog import album_summary_body
@@ -126,6 +125,7 @@ from melora.providers.catalog import (
 )
 from melora.providers.catalog import is_album_browse_id
 from melora.providers.youtube_music import is_artist_browse_id
+from melora.realtime.progress_cache import ProgressCache
 
 logger = logging.getLogger(__name__)
 
@@ -269,6 +269,7 @@ async def _compose_tracks(
     candidates: tuple[CandidateTrack, ...],
     *,
     item_id_prefix: str,
+    progress_cache: ProgressCache | None = None,
 ) -> list[dict[str, object]]:
     """Una conexión corta: cruza con el catálogo y compone en el orden del proveedor.
 
@@ -278,7 +279,7 @@ async def _compose_tracks(
     if not candidates:
         return []
     async with engine.connect() as connection:
-        inputs = await _read_track_page_inputs(connection, session, candidates)
+        inputs = await _read_track_page_inputs(connection, session, candidates, progress_cache)
     return await _compose_rows(
         permission_store, session, candidates, inputs, item_id_prefix=item_id_prefix
     )
@@ -340,10 +341,16 @@ async def _compose_or_problem(
     *,
     item_id_prefix: str,
     request_id: str | None,
+    progress_cache: ProgressCache | None = None,
 ) -> list[dict[str, object]] | JSONResponse:
     try:
         return await _compose_tracks(
-            engine, permission_store, session, candidates, item_id_prefix=item_id_prefix
+            engine,
+            permission_store,
+            session,
+            candidates,
+            item_id_prefix=item_id_prefix,
+            progress_cache=progress_cache,
         )
     except UnknownUserError:
         logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
@@ -746,6 +753,7 @@ def build_external_pages_router(
             fetched.candidates,
             item_id_prefix=f"genre-{genre_key.value}",
             request_id=request_id,
+            progress_cache=progress_cache_of(request),
         )
         if isinstance(tracks, JSONResponse):
             return tracks

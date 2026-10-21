@@ -67,15 +67,14 @@ from melora.identity.permission_store import (
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artist_on_server import load_artist_on_server
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.catalog_rows import load_catalog_row_inputs, on_server_track_rows
-from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.list_bulk import ListBulkInfo, album_source, load_list_bulk_info
 from melora.interfaces.http.local_track_search import strongest_own_item_phase
-from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
-from melora.matching.store import find_pending_track_ids
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
@@ -90,6 +89,7 @@ from melora.interfaces.http.track_row import (
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
 from melora.library.saved_album_store import saved_at_of_album
+from melora.matching.store import find_pending_track_ids
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 
@@ -599,7 +599,9 @@ def build_catalog_router(
                 version,
             ):
                 own_acquisition_states = await read_own_track_acquisition_states_on(
-                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids,
+                    versioned_connection,
+                    user_id=session.user_id,
+                    track_ids=album_track_ids,
                     progress_cache=progress_cache_of(request),
                 )
                 # M14: pick de identidad e items de lote propios de las pistas del

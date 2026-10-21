@@ -72,6 +72,7 @@ async def test_view_rows_sirve_el_aviso_del_intento_actual_y_lo_descarta_al_sali
         await _owner_execute(
             test_db_env, "UPDATE acquisition_job SET state = 'queued' WHERE id = :j", {"j": job}
         )
+        cache.discard(job)
         cache.update(_notice(job, attempt_no=1))
         assert cache.get(job) is not None
         (row,) = await _rows(app, headers)
@@ -79,5 +80,10 @@ async def test_view_rows_sirve_el_aviso_del_intento_actual_y_lo_descarta_al_sali
         assert (row["attempt"], row["progress_seq"]) == (None, None)
         assert row["bytes_done"] == 0
         assert cache.get(job) is None, "fuera de downloading la entrada se descarta"
+
+        # Foto atrasada: el worker ya emite el intento 2 y la foto sólo ve el 1.
+        cache.update(_notice(job, attempt_no=2))
+        await _rows(app, headers)
+        assert cache.get(job) is not None, "un aviso de un intento posterior a la foto sobrevive"
     finally:
         await services.dispose()

@@ -289,3 +289,24 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
     assert provider.open_during_calls == [0]
     assert engine.opened == 1
     assert engine.open_now == 0
+
+
+async def test_el_genero_pasa_la_cache_de_progreso_a_la_proyeccion(
+    engine: _CountingEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M19 S7a3 (R8-2): sin esto las filas de género no ven el progreso en memoria."""
+    sentinel = object()
+    received: list[object] = []
+
+    async def recording_projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
+        received.append(progress_cache)
+        return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
+
+    monkeypatch.setattr(pages_module, "progress_cache_of", lambda request: sentinel)
+    monkeypatch.setattr(rows_module, "load_track_projections", recording_projections)
+    provider = _Provider(engine, (_track("aaaaaaaaaaa"),))
+    async with _client(engine, provider) as client:
+        response = await client.get("/api/v1/genres/rock")
+
+    assert response.status_code == 200
+    assert received == [sentinel]

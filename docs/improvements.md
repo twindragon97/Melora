@@ -1162,6 +1162,12 @@ bloquean y se dejan para el final:
 6. **El hero con «N cancelled» no se pinta en ninguna pantalla de detalle** (R9-M2):
    `HeroHeader` sólo lo usa su prueba, y `_StatusCard` no tiene chip de cancelled ni lo resta
    de «not available». El resumen del servidor ya llega con `cancelled`.
+7. **El reaper de leases vencidos no cierra el `job_attempt` del worker muerto**
+   (`_reap_one_expired_lease`, hallado en S7a3): deja un intento con `ended_at IS NULL`.
+   La proyección de progreso usa el intento abierto mayor, así que el nuevo gana; el residuo
+   es que entre el claim y el insert del intento nuevo de un job reencolado por el reaper se
+   puede servir el aviso del huérfano unos milisegundos. Cerrarlo en el reaper (con su
+   `ended_at` y un resultado propio) lo quita.
 
 ## Dudosos, que el owner decida si son mejoras
 

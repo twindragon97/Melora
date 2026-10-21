@@ -961,23 +961,44 @@ async def list_own_downloads(
     return [_own_download_snapshot(row) for row in rows]
 
 
-_READ_CURRENT_ATTEMPTS_SQL = text(
-    "SELECT job_id, MAX(attempt_no) AS attempt_no FROM job_attempt "
-    "WHERE job_id = ANY(:job_ids) GROUP BY job_id"
+@dataclass(frozen=True, slots=True)
+class JobAttempts:
+    """Los intentos de un job vistos en una foto de la base.
+
+    `latest` es el mayor `attempt_no` (abierto o cerrado); `open` es el mayor
+    de los que aún no tienen `ended_at`, o `None` si todos están cerrados.
+    """
+
+    latest: int
+    open: int | None
+
+
+_READ_JOB_ATTEMPTS_SQL = text(
+    "SELECT job_id, MAX(attempt_no) AS latest, "
+    "  MAX(attempt_no) FILTER (WHERE ended_at IS NULL) AS open_attempt "
+    "FROM job_attempt WHERE job_id = ANY(:job_ids) GROUP BY job_id"
 )
 
 
-async def read_current_attempts(
+async def read_job_attempts(
     connection: AsyncConnection, *, job_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, int]:
-    """El intento actual (`MAX(attempt_no)`) de cada job; sin entrada si no tiene
-    ninguno. Es estado de la base: quien lo usa para validar un aviso de progreso
-    en memoria lo lee en la misma foto que el resto (M19 S7a1, SA-1).
+) -> dict[uuid.UUID, JobAttempts]:
+    """Los intentos de cada job; sin entrada si no tiene ninguno. Es estado de
+    la base: quien lo usa para validar un aviso de progreso en memoria lo lee
+    en la misma foto que el resto (M19 S7a1, SA-1).
+
+    El intento **abierto** es el que el worker está ejecutando: entre el claim
+    (`state = 'downloading'`) y el `INSERT` del intento nuevo el `MAX` todavía
+    sería el del intento anterior (R8-1). Un intento que el reaper dejó sin
+    cerrar (no escribe `ended_at`) sigue contando como abierto, pero el nuevo
+    tiene un `attempt_no` mayor y gana.
     """
     if not job_ids:
         return {}
-    rows = (await connection.execute(_READ_CURRENT_ATTEMPTS_SQL, {"job_ids": list(job_ids)})).all()
-    return {row.job_id: row.attempt_no for row in rows}
+    rows = (await connection.execute(_READ_JOB_ATTEMPTS_SQL, {"job_ids": list(job_ids)})).all()
+    return {
+        row.job_id: JobAttempts(latest=row.latest, open=row.open_attempt) for row in rows
+    }
 
 
 @dataclass(frozen=True, slots=True)
