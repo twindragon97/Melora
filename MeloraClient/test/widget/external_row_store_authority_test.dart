@@ -4,6 +4,8 @@
 // transición, y (M2) cuando el almacén conoce la fila manda sobre el estado
 // optimista de `externalDownloadController`.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
@@ -26,6 +29,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_external_download_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
@@ -80,6 +84,8 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
   bool optimisticQueued = false,
   bool canRequestDownloads = false,
   String? pageDownloadState,
+  ExternalDownloadRepository? downloads,
+  List<void Function()>? ticks,
 }) async {
   tester.view.physicalSize = const Size(412, 4000);
   tester.view.devicePixelRatio = 1;
@@ -117,7 +123,15 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
         platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
-        downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+        downloadTickSchedulerProvider.overrideWithValue((
+          Duration _,
+          void Function() onTick,
+        ) {
+          ticks?.add(onTick);
+          return () {};
+        }),
+        if (downloads != null)
+          externalDownloadRepositoryProvider.overrideWithValue(downloads),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),
@@ -246,5 +260,112 @@ void main() {
     await failedInStoreAndOnPage(tester, canRequestDownloads: true);
 
     expect(find.text(AppStrings.downloadConfirmAction), findsWidgets);
+  });
+
+  Future<void> requestNine(WidgetTester tester) async {
+    await tester.tap(find.text('Nine'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppStrings.downloadConfirmAction).last);
+    await tester.pump();
+  }
+
+  testWidgets('C9d-3 A: tras un job failed, Download vuelve a pedir la '
+      'descarga', (tester) async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('failed')];
+    final List<void Function()> ticks = <void Function()>[];
+    final (DownloadSyncStore store, _) = await _pumpAlbum(
+      tester,
+      canRequestDownloads: true,
+      downloads: repository,
+      ticks: ticks,
+    );
+    await requestNine(tester);
+    await tester.pumpAndSettle();
+    expect(repository.videoIds, <String>[_video]);
+
+    ticks.last();
+    await tester.pump();
+    await tester.pump();
+    store.applySnapshot(
+      version: 10,
+      rows: <DownloadListRow>[_row(DownloadRowState.failed)],
+      summary: const DownloadRowsSummary(),
+    );
+    await tester.pump(kListHeaderRefreshDelay);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text(_label(Availability.failed)), findsOneWidget);
+
+    await requestNine(tester);
+    await tester.pumpAndSettle();
+    expect(repository.videoIds, <String>[_video, _video]);
+  });
+
+  Future<void> storeCancelled(DownloadSyncStore store, WidgetTester t) async {
+    store.applyChanged(
+      version: 11,
+      upserts: const <DownloadListRow>[],
+      removed: const <RemovedDownloadRow>[
+        RemovedDownloadRow(
+          trackId: null,
+          variantKey: null,
+          externalVideoId: _video,
+          rowState: 'not_available',
+        ),
+      ],
+      bulks: const <Map<String, Object?>>[],
+      summary: null,
+    );
+    await t.pump();
+  }
+
+  testWidgets('C9d-3 B: cancelada desde Descargas con el sondeo aún sin '
+      'PollGone, Download pide otra vez', (tester) async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload);
+    final (DownloadSyncStore store, _) = await _pumpAlbum(
+      tester,
+      optimisticQueued: true,
+      canRequestDownloads: true,
+      downloads: repository,
+    );
+    store.applyChanged(
+      version: 10,
+      upserts: <DownloadListRow>[_row(DownloadRowState.downloading)],
+      removed: const <RemovedDownloadRow>[],
+      bulks: const <Map<String, Object?>>[],
+      summary: null,
+    );
+    await tester.pump();
+    await storeCancelled(store, tester);
+    expect(find.text(_label(Availability.notAvailable)), findsOneWidget);
+
+    await requestNine(tester);
+    await tester.pumpAndSettle();
+    expect(repository.videoIds, <String>[_video]);
+  });
+
+  testWidgets('C9d-3 C: con la petición en vuelo sobre una fila que el '
+      'almacén conoce se ve en cola, sin Download', (tester) async {
+    final Completer<void> gate = Completer<void>();
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload, gate: gate);
+    final (DownloadSyncStore store, _) = await _pumpAlbum(
+      tester,
+      canRequestDownloads: true,
+      downloads: repository,
+    );
+    await storeCancelled(store, tester);
+    expect(find.text(_label(Availability.notAvailable)), findsOneWidget);
+
+    await requestNine(tester);
+    await tester.pump();
+    expect(repository.videoIds, <String>[_video]);
+    expect(find.text(_label(Availability.queued)), findsOneWidget);
+    expect(find.text(_label(Availability.notAvailable)), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
   });
 }

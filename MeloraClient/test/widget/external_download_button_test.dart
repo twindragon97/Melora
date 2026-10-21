@@ -314,7 +314,7 @@ void main() {
         expect(_download, findsOneWidget, reason: 'se puede volver a intentar');
       });
 
-      testWidgets('búsqueda: un segundo toque en vuelo no hace otra petición', (
+      testWidgets('búsqueda: en vuelo la fila no ofrece Download y pide una vez', (
         tester,
       ) async {
         final Completer<void> gate = Completer<void>();
@@ -327,8 +327,8 @@ void main() {
 
         await tester.tap(_download);
         await tester.pump();
-        await tester.tap(_download);
-        await tester.pump();
+        // R16-M2: en vuelo la fila se ve «en cola» y ya no ofrece Download.
+        expect(_download, findsNothing);
         gate.complete();
         await tester.pump();
         await tester.pump();

@@ -56,8 +56,11 @@ TrackListItem externalItemWithDownloadState(
   ExternalDownloadState downloads, {
   required Set<Permission> permissions,
 }) {
+  // Mientras la petición vuela se ve «en cola», sea cual sea el estado previo.
   final Availability? availability =
-      downloads.availabilityByVideoId[item.track.id];
+      downloads.inFlightVideoIds.contains(item.track.id)
+      ? Availability.queued
+      : downloads.availabilityByVideoId[item.track.id];
   if (availability == null) {
     return _withoutDownloadUnlessPermitted(item, permissions);
   }
@@ -83,26 +86,38 @@ TrackListItem _withoutDownloadUnlessPermitted(
 Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
   return ref
       .read(externalDownloadControllerProvider.notifier)
-      .request(videoId: item.track.id, title: item.track.title);
+      .request(
+        videoId: item.track.id,
+        title: item.track.title,
+        paintedAvailability: item.availability,
+      );
 }
 
 /// [externalItemWithDownloadState] con lo que la pantalla escucha: lo pedido
 /// en esta sesión y los permisos de quien mira.
 TrackListItem watchExternalItem(WidgetRef ref, TrackListItem item) {
-  // Lo pedido en esta sesión sólo cubre la petición en vuelo: en cuanto el
-  // almacén conoce la fila, manda él (M19 C9b-M2).
-  if (watchStoreKnowsRow(ref, item)) {
+  // Lo pedido en esta sesión sólo cubre la petición en vuelo: mientras vuela
+  // se pinta el optimista (R16-M2) y en cuanto vuelve, si el almacén conoce la
+  // fila, manda él (M19 C9b-M2).
+  final ExternalDownloadState downloads = ref.watch(
+    externalDownloadControllerProvider,
+  );
+  final Set<Permission> permissions = ref
+      .watch(sessionControllerProvider)
+      .permissions;
+  if (!downloads.inFlightVideoIds.contains(item.track.id) &&
+      watchStoreKnowsRow(ref, item)) {
     // `_withState` sólo recalcula las acciones si cambia la disponibilidad: una
     // fila `failed` del almacén sobre una `failed` de la página conservaría
     // el Download de la página aunque falte el permiso.
     return _withoutDownloadUnlessPermitted(
       watchRowDownloadOverlay(ref, item),
-      ref.watch(sessionControllerProvider).permissions,
+      permissions,
     );
   }
   return externalItemWithDownloadState(
     item,
-    ref.watch(externalDownloadControllerProvider),
-    permissions: ref.watch(sessionControllerProvider).permissions,
+    downloads,
+    permissions: permissions,
   );
 }
