@@ -4041,3 +4041,13 @@ Como los gestores de descarga (qBittorrent arranca lo nuevo salvo «add paused»
 M15, revisión del ADR-0028 (L8). Cuando el freno pausa el servidor, lo que ya se está
 descargando (como mucho 1-2 pistas) **termina**; el freno sólo impide que empiecen nuevas.
 Precisa D-230.
+
+### D-236 · El freno olvida su escalada tras 1 h sin problemas (2026-10-21, decidida)
+
+M15, ADR-0028 §4 (`brake_decay_s`). Si pasa **1 hora** sin ninguna señal de freno de YouTube,
+la escalada vuelve a empezar desde la pausa base (5 min). Propio.
+
+### D-237 · Cancelar una suelta que también está en un lote la cancela del todo (2026-10-21, decidida)
+
+M15, ADR-0028 §5.1 (R-M7). Cancelar es «no la quiero descargar»: la solicitud se cancela y la
+pista sale también del lote, como cancelar cualquier fila hoy.
