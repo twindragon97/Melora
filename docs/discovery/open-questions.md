@@ -4051,3 +4051,10 @@ la escalada vuelve a empezar desde la pausa base (5 min). Propio.
 
 M15, ADR-0028 §5.1 (R-M7). Cancelar es «no la quiero descargar»: la solicitud se cancela y la
 pista sale también del lote, como cancelar cualquier fila hoy.
+
+### D-238 · En pausa, una pista compartida que falla se ve «Failed» con «Try again» (2026-10-21, decidida)
+
+M15, especificación P1 (completa D-233). Si el usuario tiene sus descargas en pausa y una pista suya
+compartida se intenta para otro y **falla**, la ve **Failed con «Try again»**, como cualquier fallo;
+«Try again» la reactiva aunque siga en pausa (igual que pedir una nueva, D-234). Revela que alguien
+la intentó, igual que «disponible» revela que alguien la descargó (D-233).
