@@ -28,6 +28,7 @@ import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/artist_sections.dart';
+import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../detail/detail_scaffold.dart';
 import 'external_album_screen.dart' show ExternalPageStateView;
 import 'external_artist_about.dart';
@@ -127,7 +128,7 @@ class _Loaded extends ConsumerWidget {
         ),
       ),
     );
-    final List<TrackListItem> items = <TrackListItem>[
+    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in page.topTracks)
         switch (track) {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
@@ -137,7 +138,7 @@ class _Loaded extends ConsumerWidget {
             row,
           ),
         },
-    ];
+    ]);
     final Set<String> externalIds = <String>{
       for (final ExternalPageTrack track in page.topTracks)
         if (track is ExternalPageTrackFromProvider) track.row.videoId,

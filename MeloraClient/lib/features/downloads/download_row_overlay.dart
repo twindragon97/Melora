@@ -46,7 +46,7 @@ TrackListItem overlayDownloadState(
       ? externalKeys[item.track.id]
       : null;
   final DownloadListRow? row =
-      rows[key] ?? (identifiedKey == null ? null : rows[identifiedKey]);
+      (identifiedKey == null ? null : rows[identifiedKey]) ?? rows[key];
   if (row != null) {
     return _withState(
       item,
@@ -185,7 +185,7 @@ TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
   final DownloadListRow? row = ref.watch(
     downloadSyncStoreProvider.select(
       (DownloadSyncState s) =>
-          s.rows[key] ?? (identifiedKey == null ? null : s.rows[identifiedKey]),
+          (identifiedKey == null ? null : s.rows[identifiedKey]) ?? s.rows[key],
     ),
   );
   final String? departedState = ref.watch(

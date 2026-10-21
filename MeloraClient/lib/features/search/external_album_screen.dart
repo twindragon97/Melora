@@ -40,6 +40,7 @@ import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_meta.dart';
+import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/download_row_support.dart' show availabilityOfRow, downloadProgressOfRow;
 import '../detail/detail_scaffold.dart';
 import 'external_track_item.dart';
@@ -498,7 +499,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
             saves.isSavedExternal(header.browseId, rowSaysSaved: page.isSaved),
       ),
     );
-    final List<TrackListItem> items = <TrackListItem>[
+    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in tracks)
         switch (track) {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
@@ -510,7 +511,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
             overlay[row.videoId],
           ),
         },
-    ];
+    ]);
     final Set<String> externalIds = <String>{
       for (final ExternalPageTrack track in tracks)
         if (track is ExternalPageTrackFromProvider &&
