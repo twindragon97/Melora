@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.config import Settings
+from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.realtime.listener import ProgressNotice, RealtimeListener, connect_with_app_role
 from melora.realtime.progress_cache import ProgressCache
 
@@ -45,24 +46,36 @@ class RealtimeRuntime:
     progress_cache: ProgressCache
     listener: RealtimeListener
     read_queue_usage: Callable[[], Awaitable[float]]
+    #: Hubs por usuario (S8b). `None` cuando quien construye no aporta lector.
+    hubs: HubRegistry | None = None
 
 
 def build_realtime_runtime(
-    *, settings: Settings, engine: AsyncEngine, enabled: bool
+    *,
+    settings: Settings,
+    engine: AsyncEngine,
+    enabled: bool,
+    build_reader: Callable[[ProgressCache], DownloadsReader] | None = None,
 ) -> RealtimeRuntime:
+    """`build_reader` recibe la caché de progreso y devuelve el lector de las
+    descargas del hub. Lo aporta `create_app` para que `realtime/` no importe
+    `interfaces/`."""
     progress_cache = ProgressCache()
+    hubs = None if build_reader is None else HubRegistry(reader=build_reader(progress_cache))
 
     def on_progress(notice: ProgressNotice) -> None:
         progress_cache.update(notice)
 
     def on_downloads_changed() -> None:
-        # Punto de extensión: S8 lo conecta al hub por usuario.
-        logger.debug("Aviso melora_downloads recibido")
+        if hubs is not None:
+            hubs.notify_downloads_changed()
 
     def on_reconnect() -> None:
-        # Punto de extensión: S8 marcará todo como sucio. Se pudieron perder
-        # avisos de progreso, pero la caché sólo adelanta, nunca decide.
+        # Se pudieron perder avisos: todo hub relee. (Los de progreso sólo
+        # adelantan, la caché nunca decide.)
         logger.debug("Escucha restablecida")
+        if hubs is not None:
+            hubs.mark_all_dirty()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:
@@ -80,6 +93,7 @@ def build_realtime_runtime(
         progress_cache=progress_cache,
         listener=listener,
         read_queue_usage=read_queue_usage,
+        hubs=hubs,
     )
 
 
@@ -131,7 +145,9 @@ def start_realtime(runtime: RealtimeRuntime | None) -> "list[asyncio.Task[None]]
     return tasks
 
 
-async def stop_realtime(tasks: "list[asyncio.Task[None]]") -> None:
+async def stop_realtime(
+    tasks: "list[asyncio.Task[None]]", hubs: HubRegistry | None = None
+) -> None:
     """Cancela y espera: `run()` cierra su conexión en el `finally` al cancelarse.
 
     Una tarea que ya murió con otra excepción no debe impedir parar las demás ni
@@ -146,3 +162,5 @@ async def stop_realtime(tasks: "list[asyncio.Task[None]]") -> None:
             pass
         except Exception as exc:
             logger.error("Error al parar la tarea %s (%s)", task.get_name(), type(exc).__name__)
+    if hubs is not None:
+        await hubs.shutdown()

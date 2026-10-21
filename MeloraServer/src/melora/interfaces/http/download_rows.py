@@ -203,3 +203,9 @@ def merge_download_rows(
         else replace(row, external_video_id=known_video_ids[key])
         for key, (_, row) in merged.items()
     ]
+
+
+def row_key(row: DownloadRow) -> tuple[object, ...]:
+    """La clave con la que `merge_download_rows` identifica una fila; el hub de
+    tiempo real compara filas por ella (M19 S8b)."""
+    return _key(row.track_id, row.variant_key, row.external_video_id)

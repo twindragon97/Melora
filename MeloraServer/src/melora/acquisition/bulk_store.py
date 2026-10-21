@@ -896,6 +896,30 @@ async def transition_item(
     return result.scalar_one_or_none() is not None
 
 
+async def list_live_bulk_ids(connection: AsyncConnection, *, user_id: uuid.UUID) -> list[uuid.UUID]:
+    """Los lotes del usuario con algo vivo (`_LIVE_BULK_ITEM_SQL`), el criterio
+    de `bulk_is_in_progress` para todos a la vez. Los usa la relectura del hub
+    de tiempo real para no cargar el cuerpo de los lotes cerrados."""
+    result = await connection.execute(
+        text(
+            f"""
+            SELECT bulk.id
+            FROM bulk_download_request AS bulk
+            WHERE bulk.user_id = :user_id
+              AND EXISTS (
+                SELECT 1
+                FROM bulk_download_item AS item
+                LEFT JOIN acquisition_job AS job ON job.id = item.job_id
+                WHERE item.bulk_id = bulk.id
+                  AND {_LIVE_BULK_ITEM_SQL}
+              )
+            """
+        ),
+        {"user_id": user_id},
+    )
+    return [row.id for row in result]
+
+
 async def list_idle_active_bulk_ids(connection: AsyncConnection) -> list[uuid.UUID]:
     """Lotes activos que ya no están vivos: el mismo criterio que
     `bulk_is_in_progress` (`_LIVE_BULK_ITEM_SQL`), para todos a la vez.

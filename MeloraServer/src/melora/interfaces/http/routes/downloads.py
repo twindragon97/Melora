@@ -63,7 +63,7 @@ from melora.acquisition.service import (
     TrackNotFoundError,
     VariantKeyMismatchError,
 )
-from melora.acquisition.store import OwnDownloadSnapshot
+from melora.acquisition.store import JobAttempts, OwnDownloadSnapshot
 from melora.identity.permissions import Permission
 from melora.interfaces.http.download_rows import (
     DownloadRow,
@@ -250,7 +250,36 @@ def _download_list_row_body(
     return body
 
 
-def _summary_body(rows: Sequence[DownloadRow]) -> dict[str, int]:
+def download_row_bodies(
+    rows: Sequence[DownloadRow],
+    *,
+    track_metadata: Mapping[UUID, LocalTrackMetadata],
+    job_attempts: Mapping[UUID, JobAttempts],
+    progress_cache: ProgressCache | None,
+) -> list[dict[str, object]]:
+    """Las filas de `view=rows` con el progreso de memoria proyectado (S7a).
+
+    Las comparten `GET /me/downloads` y la relectura del hub de tiempo real
+    (`downloads_feed_reader`), para que ambos canales digan lo mismo de una fila.
+    """
+    bodies = []
+    for row in rows:
+        progress = None
+        if row.job is not None:
+            attempts = job_attempts.get(row.job.job_id)
+            progress = project_row_progress(
+                row,
+                current_attempt=None if attempts is None else attempts.open,
+                notice=None if progress_cache is None else progress_cache.get(row.job.job_id),
+            )
+            discard_settled_notice(
+                progress_cache, job_id=row.job.job_id, state=row.job.state, attempts=attempts
+            )
+        bodies.append(_download_list_row_body(row, track_metadata, progress))
+    return bodies
+
+
+def download_summary_body(rows: Sequence[DownloadRow]) -> dict[str, int]:
     """Conteos por `row_state` de las mismas filas deduplicadas de `view=rows`."""
     counts = {state: 0 for state in DownloadRowState}
     for row in rows:
@@ -567,7 +596,7 @@ def build_downloads_router(
             if view == "summary":
                 return JSONResponse(
                     status_code=200,
-                    content={"version": sources.version, **_summary_body(rows)},
+                    content={"version": sources.version, **download_summary_body(rows)},
                 )
             track_metadata = await load_track_metadata(
                 sorted({row.track_id for row in rows if row.track_id is not None}, key=str)
@@ -579,26 +608,18 @@ def build_downloads_router(
             )
             return _database_unavailable_response(request_id)
 
-        items = []
-        for row in rows:
-            progress = None
-            if row.job is not None:
-                attempts = sources.attempts.get(row.job.job_id)
-                progress = project_row_progress(
-                    row,
-                    current_attempt=None if attempts is None else attempts.open,
-                    notice=None if progress_cache is None else progress_cache.get(row.job.job_id),
-                )
-                discard_settled_notice(
-                    progress_cache, job_id=row.job.job_id, state=row.job.state, attempts=attempts
-                )
-            items.append(_download_list_row_body(row, track_metadata, progress))
+        items = download_row_bodies(
+            rows,
+            track_metadata=track_metadata,
+            job_attempts=sources.attempts,
+            progress_cache=progress_cache,
+        )
         return JSONResponse(
             status_code=200,
             content={
                 "version": sources.version,
                 "items": items,
-                "summary": _summary_body(rows),
+                "summary": download_summary_body(rows),
             },
         )
 

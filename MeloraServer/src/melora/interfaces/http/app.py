@@ -89,6 +89,7 @@ from melora.interfaces.http.routes.recently_played import build_recently_played_
 from melora.interfaces.http.routes.recent_searches import build_recent_searches_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.bulk_reader import BulkReader
+from melora.interfaces.http.downloads_feed_reader import DownloadsFeedReader
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
@@ -322,7 +323,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
             )
         try:
-            await stop_realtime(realtime_tasks)
+            await stop_realtime(
+                realtime_tasks, getattr(getattr(app.state, "realtime", None), "hubs", None)
+            )
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar la escucha de avisos al apagar (%s).", type(exc).__name__
@@ -441,7 +444,10 @@ def create_app(
     app_engine = create_app_engine(resolved_settings)
     # M19 S6b. La escucha de avisos se arranca en el `lifespan` si está activada.
     app.state.realtime = build_realtime_runtime(
-        settings=resolved_settings, engine=app_engine, enabled=load_realtime_enabled()
+        settings=resolved_settings,
+        engine=app_engine,
+        enabled=load_realtime_enabled(),
+        build_reader=lambda progress_cache: DownloadsFeedReader(app_engine, progress_cache),
     )
     password_hasher = Argon2PasswordHasher(load_password_hashing_settings())
     login_service = _build_login_service(app_engine, password_hasher)

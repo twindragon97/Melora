@@ -94,6 +94,19 @@ class BulkReader:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer la versión de las descargas.") from exc
 
+    async def bodies_in(
+        self, connection: AsyncConnection, *, bulk_ids: set[uuid.UUID], user_id: uuid.UUID
+    ) -> dict[str, dict[str, object]]:
+        """Los cuerpos de los lotes del usuario cuyo id está en `bulk_ids`, en
+        la transacción de `connection` (relectura del hub de tiempo real). Un id
+        que no es del usuario o ya no existe simplemente no aparece."""
+        bulks = await bulk_store.list_bulks(connection, user_id=user_id)
+        return {
+            str(bulk.id): await self._body(connection, bulk)
+            for bulk in bulks
+            if bulk.id in bulk_ids
+        }
+
     async def _body(self, connection: AsyncConnection, bulk: BulkSnapshot) -> dict[str, object]:
         items = await bulk_store.list_bulk_items(connection, user_id=bulk.user_id, bulk_id=bulk.id)
         # Siempre se cargan: un job ausente del mapa cuenta como purgado.

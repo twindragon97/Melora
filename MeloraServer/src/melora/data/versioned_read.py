@@ -60,3 +60,20 @@ async def versioned_read(
         await connection.execute(_CONSISTENT_READ_SQL)
         version = await read_download_version(connection, user_id=user_id)
         yield connection, version
+
+
+_READ_DOWNLOAD_VERSIONS_SQL = text(
+    "SELECT user_id, version FROM user_download_version WHERE user_id = ANY(:user_ids)"
+)
+
+
+async def read_download_versions(
+    engine: AsyncEngine, *, user_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """La versión de cada usuario de la lista en una sola consulta (hub de
+    tiempo real, spec m19 §1.5). Un usuario sin fila no aparece en el mapa."""
+    if not user_ids:
+        return {}
+    async with engine.connect() as connection:
+        result = await connection.execute(_READ_DOWNLOAD_VERSIONS_SQL, {"user_ids": user_ids})
+        return {row.user_id: int(row.version) for row in result}
