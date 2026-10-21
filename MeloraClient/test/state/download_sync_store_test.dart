@@ -911,6 +911,61 @@ void main() {
       expect(after.resyncRevision, before.resyncRevision);
       expect(after.rowsFloor, 2);
     });
+
+    test('REST: la fila downloading con progreso mas viejo en la foto conserva '
+        'identidad y el progreso de memoria (B6-a, fija lo existente)', () {
+      final DownloadListRow downloading = DownloadListRow.fromJson(
+        rowJson(
+          rowState: 'downloading',
+          attempt: 1,
+          progressSeq: 0,
+          percent: 10,
+        ),
+      );
+      snapshot(1, <DownloadListRow>[downloading]);
+      progress('j1', 1, 8, 80);
+      final DownloadSyncState before = current();
+      snapshot(2, <DownloadListRow>[downloading]);
+
+      expect(identical(current().rows, before.rows), isTrue);
+      expect(current().structuralRevision, before.structuralRevision);
+      expect(current().rows[t1Key]!.percent, 80);
+      expect(current().rows[t1Key]!.progressSeq, 8);
+    });
+
+    test('mismas filas y lotes distintos suben structuralRevision y cambian la '
+        'identidad de bulks (B6-b, fija lo existente)', () {
+      snapshot(1, <DownloadListRow>[row()]);
+      final DownloadSyncState before = current();
+      store().applySnapshot(
+        version: 2,
+        rows: <DownloadListRow>[row()],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: const DownloadRowsSummary(),
+      );
+
+      expect(current().structuralRevision, before.structuralRevision + 1);
+      expect(identical(current().bulks, before.bulks), isFalse);
+      expect(current().bulks, hasLength(1));
+    });
+
+    test('mismas filas y solo otro resumen: el resumen entra y nada '
+        'estructural sube (B6-c, R16-B4)', () {
+      snapshot(1, <DownloadListRow>[row()]);
+      final DownloadSyncState before = current();
+      store().applySnapshot(
+        version: 2,
+        rows: <DownloadListRow>[row()],
+        bulks: const <Map<String, Object?>>[],
+        summary: const DownloadRowsSummary(downloading: 3),
+      );
+
+      expect(current().summary.downloading, 3);
+      expect(current().structuralRevision, before.structuralRevision);
+      expect(identical(current().rows, before.rows), isTrue);
+    });
   });
 
   group('canal', () {

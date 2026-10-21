@@ -297,7 +297,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         ? summary
         : before.summary;
 
-    // Una foto igual a lo que ya hay no cambia nada salvo los suelos (R14-M3):
+    // Una foto igual a lo que ya hay no cambia nada salvo los suelos y el
+    // resumen, que se aplica siempre (la insignia no se congela; R16-B4):
     // los mapas conservan su identidad y `structuralRevision` no sube. Las listas
     // sólo releen por la foto del canal, que sube `resyncRevision` siempre: lo
     // ocurrido en el hueco no está en ella (regla c de la spec §3).
@@ -306,8 +307,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         _sameRows(admittedRows, before.rows) &&
         mapEquals(admittedExternalKeys, before.externalKeys) &&
         mapEquals(departed, before.departed) &&
-        _sameJson(admittedBulks, before.bulks) &&
-        admittedSummary == before.summary;
+        _sameJson(admittedBulks, before.bulks);
     state = DownloadSyncState(
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
@@ -364,6 +364,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// Igualdad de valores JSON (mapas, listas y escalares): los lotes llegan
   /// tal como los manda el servidor.
   static bool _sameJson(Object? a, Object? b) {
+    if (identical(a, b)) {
+      return true;
+    }
     if (a is Map && b is Map) {
       return a.length == b.length &&
           a.entries.every(
