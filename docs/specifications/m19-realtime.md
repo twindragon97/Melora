@@ -256,9 +256,20 @@ cliente instalado elige tipo por presencia de clave en estas respuestas.
 
 **Tamaño (enmienda del 2026-10-21, revisión del cliente R9-B1):** un lote admite 10 000 items
 y cada item pendiente es una fila (~350–550 B), así que una foto puede pesar varios MB y va en
-**una** línea `data:`. El cliente admite eventos de hasta **32 MiB** (sin tope de línea propio)
-y, tras **3** excesos seguidos, deja el canal en «no disponible» y sigue con el sondeo en vez
-de reconectar en bucle.
+**una** línea `data:`. Contrato del bloque SSE que emite el servidor (S9; **norma**, no ejemplo,
+y S9 la prueba comparando los bytes exactos de un bloque):
+1. la línea `event:` va **antes** que `data:` (el cliente decide el tope por el tipo);
+2. **una sola** línea `data:` por evento;
+3. las líneas que no son `data:` caben en **256** unidades;
+4. `data:` cabe en **32 MiB** para `downloads.snapshot` y `downloads.changed`, y en **64 KiB**
+   para el resto (unidades UTF-16 en el cliente).
+Tras **3** excesos seguidos el cliente deja el canal en «no disponible» y sigue con el sondeo en
+vez de reconectar en bucle; al volver a primer plano le queda un único intento.
+
+**Modelo de amenaza del canal (2026-10-21):** el servidor autoalojado es el ancla de confianza
+del cliente. El cliente acota memoria y reintentos frente a un servidor o proxy averiado, pero
+no pretende resistir a un servidor hostil: quien controla el servidor ya controla los datos y la
+sesión. No se endurece más allá de esto.
 
 **Identidad que cambia (enmienda del 2026-10-21, R9-M3):** una fila externa (`external|<vid>`)
 pasa a `track|…` cuando se identifica. Por eso **toda fila y todo `removed` llevan

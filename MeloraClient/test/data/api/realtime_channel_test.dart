@@ -140,6 +140,10 @@ String _snapshotWithRows(int count) =>
 
 String _oversizedLine() => 'data: ${'x' * (kSseMaxEventLength + 1)}';
 
+/// Un tipo grande (tope de 32 MiB) con un data que lo supera.
+String _oversizedSnapshot() =>
+    'event: downloads.snapshot\ndata: ${'x' * (kSseMaxEventLength + 1)}';
+
 Future<List<SseMessage>> _parse(
   List<String> chunks, {
   void Function()? onActivity,
@@ -306,6 +310,27 @@ void main() {
       expect(out.single.data.length, greaterThan(100 * 1024));
     });
 
+    test('L2: el tope de 32 MiB rige para un tipo grande, entero y en '
+        'trozos', () async {
+      final String line = 'data: ${'x' * (kSseMaxEventLength + 1)}\n\n';
+      await expectLater(
+        _parse(<String>['event: downloads.snapshot\n$line']),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      final String text = 'event: downloads.changed\n$line';
+      const int chunk = 1024 * 1024;
+      await expectLater(
+        _parse(<String>[
+          for (int i = 0; i < text.length; i += chunk)
+            text.substring(
+              i,
+              i + chunk > text.length ? text.length : i + chunk,
+            ),
+        ]),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+    });
+
     test('L2: un data anterior al event rige con el tope pequeño', () async {
       await expectLater(
         _parse(<String>[
@@ -346,6 +371,20 @@ void main() {
         logged.single,
         isNot(contains('z' * (kLoggedEventNameLength + 1))),
       );
+    });
+
+    test('el nombre del registro no lleva caracteres de control ni parte '
+        'un par sustituto', () {
+      expect(loggableEventName('a\nb\r\u0000c\u007Fd'), 'a?b??c?d');
+      const String emoji = '\u{1F3B5}';
+      final String name = 'z' * (kLoggedEventNameLength - 1) + emoji;
+      final String shown = loggableEventName(name);
+      expect(shown, '${'z' * (kLoggedEventNameLength - 1)}…');
+      expect(
+        shown.codeUnits.where((int unit) => unit >= 0xD800 && unit <= 0xDFFF),
+        isEmpty,
+      );
+      expect(loggableEventName('short'), 'short');
     });
 
     test('los siete tipos', () {
@@ -613,6 +652,51 @@ void main() {
       expect(rig.adapter.requests, hasLength(3));
     });
 
+    test('tres excesos seguidos de un tipo grande (tope de 32 MiB) dejan '
+        'el canal no disponible', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedSnapshot());
+        await pumpEventQueue();
+        expect(rig.channel.state, isA<RealtimeRetrying>());
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedSnapshot());
+      await pumpEventQueue();
+
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+    });
+
+    test('L1: un downloads.snapshot ilegible por encima de 64 KiB cuenta '
+        'como exceso aunque no supere el tope de 32 MiB', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      final String garbage =
+          'event: downloads.snapshot\ndata: ${'x' * (100 * 1024)}\n\n';
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(garbage);
+        await pumpEventQueue();
+        expect(rig.channel.state, isA<RealtimeRetrying>());
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(garbage);
+      await pumpEventQueue();
+
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+      expect(rig.scheduler.pendingDelays, isEmpty);
+    });
+
     test('un evento correcto entre excesos reinicia la cuenta', () async {
       final _Rig rig = _Rig();
       await rig.start();
@@ -736,6 +820,76 @@ void main() {
       expect(rig.refreshCalls, 1);
       expect(rig.adapter.requests, hasLength(4));
       expect(rig.scheduler.pendingDelays, isEmpty);
+    });
+
+    test('M1: 401 ilegible final, pause y start: sigue siendo un único '
+        'intento, sin renovar', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.start();
+      await rig.fire(const Duration(seconds: 1));
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+      expect(rig.refreshCalls, 1);
+
+      rig.channel.pause();
+      expect(rig.channel.state, isA<RealtimeStopped>());
+      await rig.start();
+
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.requests, hasLength(4));
+      expect(rig.scheduler.pendingDelays, isEmpty);
+    });
+
+    test('M1: 413, pause y start: sigue siendo un único intento', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedLine());
+        await pumpEventQueue();
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+
+      rig.channel.pause();
+      await rig.start();
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+      expect(rig.adapter.requests, hasLength(4));
+    });
+
+    test('M1: un hello tras el no disponible olvida el último estado: otra '
+        'pausa y start empiezan de cero', () async {
+      final _Rig rig = _Rig();
+      bool reject = true;
+      rig.adapter.respondWith = (RequestOptions o) =>
+          reject ? ResponseBody.fromString('<html>no json</html>', 401) : null;
+      await rig.start();
+      await rig.fire(const Duration(seconds: 1));
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+
+      reject = false;
+      await rig.start();
+      await rig.hello();
+      rig.channel.pause();
+      reject = true;
+      await rig.start();
+
+      expect(rig.channel.state, isA<RealtimeRetrying>());
     });
 
     test('un hello entre dos 401 ilegibles reinicia la cuenta', () async {

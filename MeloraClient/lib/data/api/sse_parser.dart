@@ -14,7 +14,8 @@ import 'dart:convert';
 /// descargas (`downloads.snapshot`) va entera en una sola línea y un lote
 /// admite 10 000 filas de ~350-550 B (m19-realtime.md §2, «Tamaño»). Un tope
 /// menor cortaba fotos legítimas y el servidor las reenviaba en bucle. Solo lo
-/// tienen los eventos de [kSseLargeEventNames].
+/// tienen los eventos de [kSseLargeEventNames]. Los tres topes de este fichero
+/// se miden en unidades UTF-16 (`String.length`), no en bytes.
 const int kSseMaxEventLength = 32 * 1024 * 1024;
 
 /// Tope de cualquier otro evento (también los desconocidos): ninguno legítimo

@@ -184,11 +184,23 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
 /// Longitud máxima del nombre de un evento en el registro: viene de la red.
 const int kLoggedEventNameLength = 64;
 
-/// El nombre de un evento, recortado para el registro.
-String loggableEventName(String eventName) =>
-    eventName.length <= kLoggedEventNameLength
-    ? eventName
-    : '${eventName.substring(0, kLoggedEventNameLength)}…';
+final RegExp _controlCharacters = RegExp(r'[\u0000-\u001F\u007F-\u009F]');
+
+/// El nombre de un evento para el registro: sin caracteres de control (un
+/// salto de línea falsificaría una entrada) y recortado a
+/// [kLoggedEventNameLength] unidades UTF-16 sin partir un par sustituto.
+String loggableEventName(String eventName) {
+  final String clean = eventName.replaceAll(_controlCharacters, '?');
+  if (clean.length <= kLoggedEventNameLength) {
+    return clean;
+  }
+  int end = kLoggedEventNameLength;
+  final int lastUnit = clean.codeUnitAt(end - 1);
+  if (lastUnit >= 0xD800 && lastUnit <= 0xDBFF) {
+    end--;
+  }
+  return '${clean.substring(0, end)}…';
+}
 
 Map<String, Object?> _map(Object? value) =>
     Map<String, Object?>.from(value! as Map<dynamic, dynamic>);

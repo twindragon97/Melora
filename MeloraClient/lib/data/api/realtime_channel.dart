@@ -176,6 +176,11 @@ class RealtimeChannel {
   int _attempt = 0;
   int _consecutiveOversized = 0;
   int _consecutiveUnreadable401 = 0;
+
+  /// Estado del ultimo [RealtimeUnavailable]. Solo lo limpian un `hello` (el
+  /// canal funcionó) y [close]; [pause] no, para que el "unico intento" tras
+  /// un 401 o un 413 sobreviva a una pausa.
+  int? _lastUnavailableStatus;
   DateTime? _helloAt;
   CancelToken? _cancelToken;
   RealtimeCancel? _cancelSilence;
@@ -198,16 +203,16 @@ class RealtimeChannel {
     _attempt = 0;
     // Un canal en 413 deja un unico intento al volver a primer plano: sin esto,
     // cada alt-tab volveria a descargar hasta 3 eventos del tope.
-    final RealtimeConnectionState previous = _state;
-    _consecutiveOversized =
-        previous is RealtimeUnavailable &&
-            previous.statusCode == kRealtimeOversizedStatus
+    // Se mira el ultimo "no disponible" y no el estado actual: `pause()` pone
+    // `RealtimeStopped` y, sin esto, minimizar o pasar a segundo plano devolveria
+    // las cuentas a cero.
+    final int? previous = _lastUnavailableStatus;
+    _consecutiveOversized = previous == kRealtimeOversizedStatus
         ? kRealtimeMaxConsecutiveOversized - 1
         : 0;
     // Igual que con 413: desde un 401 ilegible final queda un unico intento, y
     // el siguiente 401 ilegible pasa a no disponible sin renovar otra vez.
-    _consecutiveUnreadable401 =
-        previous is RealtimeUnavailable && previous.statusCode == 401
+    _consecutiveUnreadable401 = previous == 401
         ? kRealtimeUnreadable401Rejections - 1
         : 0;
     _connect();
@@ -228,6 +233,7 @@ class RealtimeChannel {
       return;
     }
     _teardown();
+    _lastUnavailableStatus = null;
     _setState(const RealtimeStopped());
     _isClosed = true;
     unawaited(_events.close());
@@ -290,14 +296,20 @@ class RealtimeChannel {
         if (generation != _generation) {
           return;
         }
-        if (message.event != 'hello') {
-          // El `hello` no cuenta como evento correcto: el servidor lo manda
-          // antes de la foto en cada conexión y reiniciaría la cuenta siempre.
-          _consecutiveOversized = 0;
-        }
-        _handle(message);
+        final bool wasRead = _handle(message);
         if (generation != _generation) {
           return;
+        }
+        // El `hello` no reinicia la cuenta: el servidor lo manda antes de la
+        // foto en cada conexión y la pondría a cero siempre. Un evento que no
+        // se puede leer tampoco: uno grande e ilegible cuenta como exceso.
+        if (wasRead && message.event != 'hello') {
+          _consecutiveOversized = 0;
+        } else if (!wasRead && message.data.length > kSseMaxSmallEventLength) {
+          if (_giveUpIfOversizedTooOften()) {
+            return;
+          }
+          break;
         }
       }
     } on SseLimitExceeded catch (error) {
@@ -305,12 +317,7 @@ class RealtimeChannel {
         return;
       }
       debugPrint('RealtimeChannel: evento por encima del tope: $error');
-      _consecutiveOversized++;
-      if (_consecutiveOversized >= kRealtimeMaxConsecutiveOversized) {
-        // El servidor reenviaría el mismo evento en cada reconexión: se deja el
-        // canal y el sondeo de respaldo toma el relevo.
-        _teardown();
-        _setState(const RealtimeUnavailable(kRealtimeOversizedStatus));
+      if (_giveUpIfOversizedTooOften()) {
         return;
       }
     } on Object catch (error) {
@@ -408,17 +415,33 @@ class RealtimeChannel {
       status != 408 &&
       status != 429;
 
-  void _handle(SseMessage message) {
+  /// Cuenta un exceso y, si ya son demasiados seguidos, deja el canal no
+  /// disponible. Devuelve `true` si lo ha dejado.
+  bool _giveUpIfOversizedTooOften() {
+    _consecutiveOversized++;
+    if (_consecutiveOversized < kRealtimeMaxConsecutiveOversized) {
+      return false;
+    }
+    // El servidor reenviaría el mismo evento en cada reconexión: se deja el
+    // canal y el sondeo de respaldo toma el relevo.
+    _teardown();
+    _setState(const RealtimeUnavailable(kRealtimeOversizedStatus));
+    return true;
+  }
+
+  /// Devuelve `false` si el evento no se pudo leer (roto o desconocido).
+  bool _handle(SseMessage message) {
     final RealtimeEvent? event = parseRealtimeEvent(
       message.event,
       message.data,
     );
     if (event == null) {
-      return;
+      return false;
     }
     switch (event) {
       case RealtimeHello():
         _consecutiveUnreadable401 = 0;
+        _lastUnavailableStatus = null;
         _helloAt = _now();
         _setState(const RealtimeOpen());
         _armTokenWait(event.streamTtlSeconds);
@@ -443,6 +466,7 @@ class RealtimeChannel {
       case DownloadProgressEvent():
         _events.add(event);
     }
+    return true;
   }
 
   /// `reauthorize_required` y la caducidad anunciada por `stream_ttl_s`: se
@@ -546,6 +570,9 @@ class RealtimeChannel {
 
   void _setState(RealtimeConnectionState next) {
     _state = next;
+    if (next is RealtimeUnavailable) {
+      _lastUnavailableStatus = next.statusCode;
+    }
     if (!_states.isClosed) {
       _states.add(next);
     }
