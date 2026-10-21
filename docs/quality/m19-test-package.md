@@ -5,8 +5,8 @@
 desarrollo migrada a `0034`. **Cliente Windows:** Release compilado el 2026-10-21.
 
 Medido por el orquestador antes de entregar: cliente 2275 pruebas en verde y `analyze` limpio;
-servidor 2830 unitarias en verde; integración 1175 en verde antes de S9d/S9e y las piezas de
-integración posteriores (S9-IT, S9e, S10-IT) en verde. **Lo que aquí se pide es lo que las pruebas
+servidor 2830 unitarias en verde; batería completa de integración sobre el árbol desplegado
+1183 en verde (1 saltada, código de salida 0, 28 min). **Lo que aquí se pide es lo que las pruebas
 no ven:** el comportamiento contra el servidor real y la sensación en pantalla.
 
 ## Cómo arrancar
