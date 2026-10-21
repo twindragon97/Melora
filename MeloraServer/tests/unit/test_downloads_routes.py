@@ -92,6 +92,7 @@ class _FakeAcquisitionService:
     read_own_download_result: OwnDownloadSnapshot | None = None
     list_own_downloads_result: list[OwnDownloadSnapshot] = field(default_factory=list)
     download_version: int = 0
+    download_version_error: Exception | None = None
     batch_items: list[BulkItemSnapshot] = field(default_factory=list)
     open_picks: list[OpenPick] = field(default_factory=list)
     failed_jobs: list[FailedJob] = field(default_factory=list)
@@ -119,6 +120,8 @@ class _FakeAcquisitionService:
         )
 
     async def read_download_version(self, *, user_id: UUID) -> int:
+        if self.download_version_error is not None:
+            raise self.download_version_error
         return self.download_version
 
     async def list_own_downloads(self, *, user_id: UUID) -> OwnDownloadList:
@@ -448,6 +451,26 @@ async def test_cuota_superada_429_con_limite_y_recuento() -> None:
 async def test_base_de_datos_no_disponible_503_con_retry_after() -> None:
     service = _FakeAcquisitionService(
         ensure_playable_result=DatabaseUnavailableError("caída")
+    )
+    async with _client(_app(service)) as client:
+        response = await client.post("/api/v1/me/downloads", json=_BODY)
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+
+
+async def test_base_cae_al_leer_la_version_tras_admitir_503_no_500() -> None:
+    # La admisión ya hizo COMMIT; la caída llega en la lectura de la versión
+    # de `already_in_pool`. Debe salir 503 como el resto, no el 500 genérico.
+    service = _FakeAcquisitionService(
+        ensure_playable_result=EnsuredAvailability(
+            outcome=EnsureOutcome.ALREADY_IN_POOL,
+            track_id=_TRACK_ID,
+            job_id=None,
+            job_state=None,
+            created=False,
+        ),
+        download_version_error=DatabaseUnavailableError("caída"),
     )
     async with _client(_app(service)) as client:
         response = await client.post("/api/v1/me/downloads", json=_BODY)

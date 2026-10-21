@@ -249,7 +249,6 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
         catalog_module.build_catalog_router(
             _Store(),  # type: ignore[arg-type]
             _PermissionStore(),  # type: ignore[arg-type]
-            None,  # type: ignore[arg-type]
             _Engine(trace),  # type: ignore[arg-type]
         )
     )

@@ -118,7 +118,7 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> list[list[UUID]]:
 def _client() -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(
-        build_catalog_router(_Store(), _PermissionStore(), None, _Engine())  # type: ignore[arg-type]
+        build_catalog_router(_Store(), _PermissionStore(), _Engine())  # type: ignore[arg-type]
     )
     app.dependency_overrides[require_session] = lambda: _SESSION
     install_error_handlers(app)

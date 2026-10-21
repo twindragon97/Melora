@@ -13,7 +13,7 @@ sentidos, cada uno resuelto **una vez por petición, nunca una vez por fila**:
 los permisos efectivos del solicitante (`PermissionStore`, igual que
 `routes/me.py`), que deciden qué acciones anunciar (D-05: sin
 `downloads.request` no aparece `download`); y su propio estado de descarga
-(`AcquisitionService.read_own_track_acquisition_states`, con los `track_id`
+(`read_own_track_acquisition_states_on`, con los `track_id`
 de todas las pistas del álbum a la vez), que decide si la fila está
 `queued`/`downloading`/`failed` en vez de `not_available` para *ese* usuario
 (ADR-0011 §10.2, pasos 3 y 4; D-83: nunca por el job de otro). `list_artists`
@@ -42,7 +42,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.service import (
-    AcquisitionService,
     OwnTrackAcquisitionStates,
     read_own_track_acquisition_states_on,
 )
@@ -441,7 +440,6 @@ async def _load_effective_permissions(
 def build_catalog_router(
     catalog_store: CatalogStore,
     permission_store: PermissionStore,
-    acquisition_service: AcquisitionService,
     engine: AsyncEngine,
 ) -> APIRouter:
     router = APIRouter()

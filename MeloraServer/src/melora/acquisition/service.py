@@ -274,7 +274,7 @@ class OwnTrackAcquisitionStates:
 async def read_own_track_acquisition_states_on(
     connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
 ) -> OwnTrackAcquisitionStates:
-    """Las dos lecturas de `AcquisitionService.read_own_track_acquisition_states`
+    """Las dos lecturas de pasos 3 y 4 (ADR-0011 §10.2) para un lote de pistas
     sobre una conexión ya abierta, para quien necesita leerlas en la misma
     transacción que la versión (`versioned_read`, spec m19 §1.2).
     """
@@ -829,29 +829,6 @@ class AcquisitionService:
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer las descargas.") from exc
-
-    async def read_own_track_acquisition_states(
-        self, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
-    ) -> OwnTrackAcquisitionStates:
-        """Pasos 3 y 4 de la escalera (ADR-0011 §10.2) para un lote de pistas.
-
-        Pensada para `GET /albums/{album_id}` (`routes/catalog.py`): se pide
-        **una vez por petición**, con los `track_id` de todas las pistas del
-        álbum, nunca una vez por fila -- mismo criterio que ya aplica la
-        consulta de permisos de esa misma ruta. Dos lecturas cortas sobre la
-        misma conexión (sin transacción: un `GET` no escribe nada y no
-        necesita la atomicidad que sí exige `ensure_playable`), igual que
-        `read_own_download`/`list_own_downloads` de aquí arriba.
-        """
-        try:
-            async with self._engine.connect() as connection:
-                return await read_own_track_acquisition_states_on(
-                    connection, user_id=user_id, track_ids=track_ids
-                )
-        except SQLAlchemyError as exc:
-            raise DatabaseUnavailableError(
-                "No se pudo leer el estado de descarga propio de estas pistas."
-            ) from exc
 
     async def _enforce_quota(
         self, connection: AsyncConnection, *, user_id: uuid.UUID

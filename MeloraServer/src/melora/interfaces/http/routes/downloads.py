@@ -473,6 +473,11 @@ def build_downloads_router(
                 origin=body.origin,
                 on_failed=body.on_failed,
             )
+            # Dentro del `try`: la respuesta lee la versión tras el COMMIT y
+            # una caída ahí debe ser 503, no el 500 del manejador genérico.
+            return await ensured_availability_response(
+                service, result, user_id=session.user_id
+            )
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.request: base de datos no disponible (request_id=%s)",
@@ -488,8 +493,6 @@ def build_downloads_router(
             error_response = ensure_playable_error_response(exc, request_id)
             assert error_response is not None  # las cuatro clases están cubiertas arriba
             return error_response
-
-        return await ensured_availability_response(service, result, user_id=session.user_id)
 
     @router.get(
         "/api/v1/me/downloads",
