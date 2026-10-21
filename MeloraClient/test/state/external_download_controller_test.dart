@@ -554,4 +554,48 @@ void main() {
     expect(scheduler.ticks, hasLength(2));
     expect(scheduler.cancelled, 1);
   });
+
+  test('el resultado de un sondeo del job viejo no pisa al job nuevo (A17-H1)',
+      () async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('failed')]
+          ..pollGate = Completer<void>();
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final ProviderContainer container = _pollingContainer(
+      repository,
+      scheduler,
+    );
+    final ExternalDownloadController controller = container.read(
+      externalDownloadControllerProvider.notifier,
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
+    await scheduler.pulse();
+    expect(repository.polledJobIds, hasLength(1));
+
+    repository.result = const ExternalDownloadSuccess(
+      RequestDownloadResponse(
+        result: DownloadResult.accepted,
+        download: DownloadInfoResponse(
+          jobId: '223e4567-e89b-12d3-a456-426614174000',
+          trackId: 'track-1',
+          state: 'queued',
+          bytesDone: null,
+          bytesTotal: null,
+          percent: null,
+          speedBps: null,
+          etaS: null,
+        ),
+      ),
+    );
+    await controller.request(videoId: 'vid-1', title: 'T');
+    expect(scheduler.ticks, hasLength(2));
+    expect(scheduler.cancelled, 1);
+
+    repository.pollGate!.complete();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(_rowOf(container), isNot(Availability.failed));
+    expect(scheduler.cancelled, 1);
+  });
 }

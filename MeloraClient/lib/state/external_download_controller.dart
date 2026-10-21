@@ -84,6 +84,10 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   final Map<String, void Function()> _pollCancelers =
       <String, void Function()>{};
 
+  /// El `jobId` que sondea ahora cada fila: el del último `_startPolling`. Un
+  /// resultado de otro job (de una petición anterior que aún volaba) se descarta.
+  final Map<String, String> _currentJobIds = <String, String>{};
+
   /// Sondeos con una lectura en vuelo: un pulso no se solapa con el anterior.
   final Set<String> _pollsInFlight = <String>{};
 
@@ -95,6 +99,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
         cancel();
       }
       _pollCancelers.clear();
+      _currentJobIds.clear();
       _pollsInFlight.clear();
     });
     return const ExternalDownloadState();
@@ -108,6 +113,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
     if (_pollCancelers.containsKey(videoId) || !_uuidPattern.hasMatch(jobId)) {
       return;
     }
+    _currentJobIds[videoId] = jobId;
     final int generation = _generation;
     final DownloadTickScheduler schedule = ref.read(
       downloadTickSchedulerProvider,
@@ -149,6 +155,11 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
       return;
     }
     _pollsInFlight.remove(videoId);
+    // El job ya no es el de esta fila (una petición correcta lo reemplazó
+    // mientras este sondeo volaba): su resultado no escribe ni para nada.
+    if (_currentJobIds[videoId] != jobId) {
+      return;
+    }
     switch (result) {
       case ExternalDownloadPollSuccess(:final download):
         state = ExternalDownloadState(
@@ -184,6 +195,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
 
   void _stopPolling(String videoId) {
     _pollCancelers.remove(videoId)?.call();
+    _currentJobIds.remove(videoId);
   }
 
   /// Pide la descarga de [videoId]. [title] solo se usa para el aviso.
