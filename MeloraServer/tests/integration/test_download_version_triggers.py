@@ -27,6 +27,7 @@ from tests.integration.test_download_version_counter import (
     _drain_for,
     _listen,
     _owner_execute,
+    _owner_scalar,
     _Seeded,
     _seed_job,
     _unseed,
@@ -148,3 +149,119 @@ async def test_latido_y_progreso_no_suben_el_contador_ni_avisan(
     finally:
         await listener.close()
         await _unseed(test_db_env, seeded)
+
+
+async def test_commit_del_worker_y_borrado_a_medias_del_usuario_no_se_interbloquean(
+    test_db_env: Settings,
+) -> None:
+    """Orden inverso de R2-H1.
+
+    El borrado de U esta a mitad (cascada hecha, fila del contador bloqueada, sin
+    confirmar). El worker cambia el estado de un job de U y confirma: su disparador
+    toma la clave 10 y hace `UPDATE` de la fila del contador, que espera al borrado.
+    Como el borrado no toma la clave 10, termina y libera la fila; el `UPDATE` del
+    worker no encuentra fila y ambos confirman. Si el borrado tomara la clave 10 al
+    empezar, el worker (que ya la tendria) y el borrado se esperarian.
+    """
+    seeded = await _seed_job(test_db_env)
+    await _add_requester(test_db_env, seeded, seeded.user_id, "active")
+    deleter_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+
+    async def commit_worker_change() -> None:
+        async with worker_engine.connect() as worker:
+            transaction = await worker.begin()
+            await worker.execute(text(_STATE_CHANGE), {"j": seeded.job_id})
+            # El disparador diferido corre aqui, al confirmar.
+            await transaction.commit()
+
+    loop = asyncio.get_running_loop()
+    started_at = loop.time()
+    try:
+        async with deleter_engine.connect() as deleter:
+            deletion = await deleter.begin()
+            await deleter.execute(
+                text("DELETE FROM app_user WHERE id = :u"), {"u": seeded.user_id}
+            )
+
+            worker_task = asyncio.create_task(commit_worker_change())
+            await asyncio.sleep(_SILENCE_SECONDS)
+            # El worker espera la fila del contador que el borrado tiene bloqueada.
+            assert not worker_task.done()
+
+            await deletion.commit()
+
+        await asyncio.wait_for(worker_task, _DELIVERY_TIMEOUT_SECONDS)
+        assert loop.time() - started_at < 10
+        remaining = await _owner_scalar(
+            test_db_env, "SELECT count(*) FROM app_user WHERE id = :u", {"u": seeded.user_id}
+        )
+        assert remaining == 0
+    finally:
+        await deleter_engine.dispose()
+        await worker_engine.dispose()
+        await _unseed(test_db_env, seeded)
+
+
+async def _add_second_job(settings: Settings, seeded: _Seeded) -> uuid.UUID:
+    """Otro job de la misma pista y del mismo solicitante `active`, para que dos
+    transacciones no compitan por la fila de `acquisition_job`."""
+    job_id = uuid.uuid4()
+    await _owner_execute(
+        settings,
+        "INSERT INTO acquisition_job (id, track_id, variant_key, state, created_at, "
+        "first_eligible_at) VALUES (:j, :t, 'v2', 'queued', now(), now())",
+        {"j": job_id, "t": seeded.track_id},
+    )
+    await _owner_execute(
+        settings,
+        "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+        "VALUES (:i, :j, :u, 'explicit_download', 'active')",
+        {"i": uuid.uuid4(), "j": job_id, "u": seeded.user_id},
+    )
+    return job_id
+
+
+async def _drop_second_job(settings: Settings, job_id: uuid.UUID) -> None:
+    await _owner_execute(settings, "DELETE FROM job_requester WHERE job_id = :j", {"j": job_id})
+    await _owner_execute(settings, "DELETE FROM acquisition_job WHERE id = :j", {"j": job_id})
+
+
+async def test_dos_transacciones_que_tocan_a_dos_usuarios_en_orden_inverso_no_se_interbloquean(
+    test_db_env: Settings,
+) -> None:
+    """La clave 10 serializa los COMMIT: sin ella, T1 (X luego Y) y T2 (Y luego X)
+    se esperarian en las filas del contador. Cada transaccion cambia jobs distintos
+    (los segundos jobs de X e Y), para que solo compitan en los contadores."""
+    x = await _seed_job(test_db_env)
+    y = await _seed_job(test_db_env)
+    await _add_requester(test_db_env, x, x.user_id, "active")
+    await _add_requester(test_db_env, y, y.user_id, "active")
+    x_second = await _add_second_job(test_db_env, x)
+    y_second = await _add_second_job(test_db_env, y)
+    first_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    second_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        before_x = await _download_version(test_db_env, x.user_id)
+        before_y = await _download_version(test_db_env, y.user_id)
+        async with first_engine.connect() as first, second_engine.connect() as second:
+            first_tx = await first.begin()
+            second_tx = await second.begin()
+            await first.execute(text(_STATE_CHANGE), {"j": x.job_id})
+            await first.execute(text(_STATE_CHANGE), {"j": y.job_id})
+            await second.execute(text(_STATE_CHANGE), {"j": y_second})
+            await second.execute(text(_STATE_CHANGE), {"j": x_second})
+            outcomes = await asyncio.wait_for(
+                asyncio.gather(first_tx.commit(), second_tx.commit(), return_exceptions=True),
+                _DELIVERY_TIMEOUT_SECONDS + 5,
+            )
+        assert outcomes == [None, None]
+        assert await _download_version(test_db_env, x.user_id) == before_x + 2
+        assert await _download_version(test_db_env, y.user_id) == before_y + 2
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+        await _drop_second_job(test_db_env, x_second)
+        await _drop_second_job(test_db_env, y_second)
+        await _unseed(test_db_env, x)
+        await _unseed(test_db_env, y)
