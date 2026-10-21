@@ -87,6 +87,20 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R19 · Re-cierre: S10, S10-IT, C9f-2, C9f-1 (2026-10-21)
+
+`ae9d0a5..0f2cf18`: **revisión PASS, auditoría PASS.** Sin bucle por `previous_failure_skipped`
+en ninguna de las cuatro pantallas; sólo Try again manda `retry`; `retry` pasa por cuota, tope
+diario, limitador y clic en vuelo; sin oráculo (la respuesta de admisión es uniforme).
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R19-M1 | rev. | media, previa | el Try again de una fila externa identificada descarta el `bool` de `ServerDownloadsController.retry(row)`: con 409 (cuota) o 403 no sale ningún aviso y el botón sigue ahí | **C9g**: pasar por `runDownloadRowAction`, como Descargas (aviso y bloqueo del doble toque) |
+| R19-L2 | rev. | baja | nombres de prueba de C9d-2 dicen «ofrece Download» y comprueban Try again | **C9g** |
+| R19-L1 | rev. | baja | la prueba (c) de C9f-1 repite un paso de la (b) | Aceptado (distingue por inspección) |
+| A19-I1 | aud. | baja, previa (M13) | `retry` reencola el job `failed` **compartido**: vuelve a contar en la cuota de los demás solicitantes con fallo sin pasar por su `_enforce_quota`, y les deja ver que otro pidió la misma pista | `improvements.md` §28.13 (decidir en ADR-0005 §8) |
+| R19-I1 | rev. | info | la cura en dos toques gasta dos plazas del tope diario | Aceptado |
+
 ## R18 · Re-cierre: cliente C9e-1…C9e-5 (2026-10-21)
 
 **C9e-1/2/3** (`e14a29a`, `ce37af3`, `388bd25`): **revisión PASS**. **C9e-4/4b/5** (`6a9ea5f`,

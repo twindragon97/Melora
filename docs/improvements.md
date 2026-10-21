@@ -1191,6 +1191,11 @@ bloquean y se dejan para el final:
     y cuenta para el tope diario. Guardar el `video_id` de origen en el job o en `job_requester`
     (migración) y sacarlo en `_row_from_live_job`/`_row_from_failed_job` permitiría reintentar por
     `POST /me/downloads` sin proveedor.
+13. **Reintentar un job `failed` compartido** (auditoría de S10, A19-I1; existe desde M13 en
+    `POST /me/downloads`): `retry_failed_job` reencola el job de todos, así que vuelve a contar en
+    la cuota de los demás solicitantes con fallo sin pasar por su `_enforce_quota`, y su fila pasa
+    de `failed` a `queued` sin que hagan nada (delata que otro pidió la pista, roza D-34/D-83).
+    Decidir en ADR-0005 §8: pasar a los demás a otro estado al reencolar, o crear un job nuevo.
 
 ## Dudosos, que el owner decida si son mejoras
 
