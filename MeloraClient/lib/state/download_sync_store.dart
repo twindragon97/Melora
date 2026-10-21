@@ -4,10 +4,12 @@
 /// Una sola fuente para Downloads, la insignia y las listas. Dos ideas lo
 /// sostienen:
 ///
-/// - **Suelo por usuario.** El servidor numera cada cambio; el almacén guarda
-///   la versión máxima vista y descarta la parte de estado de descarga de
-///   cualquier foto, cambio o respuesta por debajo (una foto vieja que llega
-///   después de la respuesta de un cancel no puede resucitar la fila).
+/// - **Suelo por usuario y faceta.** El servidor numera cada cambio; el almacén
+///   guarda la versión máxima vista de cada faceta (filas, lotes, resumen) y
+///   descarta la parte de cualquier foto, cambio o respuesta que quede por
+///   debajo del suelo de esa faceta (una foto vieja que llega después de la
+///   respuesta de un cancel no puede resucitar la fila). Cada respuesta solo
+///   aplica, y solo sube el suelo de, las facetas que trae.
 /// - **Mapea, no recalcula.** El estado de una fila es su `row_state` tal cual.
 ///
 /// El progreso no lleva versión: va fuera del suelo y se ordena por
@@ -25,15 +27,21 @@ import 'session_controller.dart';
 
 class DownloadSyncState {
   const DownloadSyncState({
-    this.floor,
+    this.rowsFloor,
+    this.bulksFloor,
+    this.summaryFloor,
     this.rows = const <String, DownloadListRow>{},
     this.departed = const <String, String>{},
     this.bulks = const <Map<String, Object?>>[],
     this.summary = const DownloadRowsSummary(),
   });
 
-  /// Versión máxima vista; `null` si aún no se ha visto ninguna.
-  final int? floor;
+  /// Versión máxima vista de cada faceta; `null` si aún no se ha visto
+  /// ninguna. Una respuesta solo mueve el suelo de las facetas que trae: un
+  /// resumen v11 no debe descartar un cambio de filas v10 que llega después.
+  final int? rowsFloor;
+  final int? bulksFloor;
+  final int? summaryFloor;
 
   /// Filas vivas por la clave de `merge_download_rows` (`DownloadListRow.key`).
   final Map<String, DownloadListRow> rows;
@@ -47,14 +55,18 @@ class DownloadSyncState {
   final DownloadRowsSummary summary;
 
   DownloadSyncState copyWith({
-    int? floor,
+    int? rowsFloor,
+    int? bulksFloor,
+    int? summaryFloor,
     Map<String, DownloadListRow>? rows,
     Map<String, String>? departed,
     List<Map<String, Object?>>? bulks,
     DownloadRowsSummary? summary,
   }) {
     return DownloadSyncState(
-      floor: floor ?? this.floor,
+      rowsFloor: rowsFloor ?? this.rowsFloor,
+      bulksFloor: bulksFloor ?? this.bulksFloor,
+      summaryFloor: summaryFloor ?? this.summaryFloor,
       rows: rows ?? this.rows,
       departed: departed ?? this.departed,
       bulks: bulks ?? this.bulks,
@@ -140,60 +152,79 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     for (final Map<String, Object?> item in raw) DownloadListRow.fromJson(item),
   ];
 
-  /// Decide si el estado de descarga de [version] entra. Una versión ausente
-  /// es "desconocida", más baja que cualquier conocida: solo entra mientras no
-  /// haya suelo, y nunca lo sube.
-  bool _admits(int? version) {
-    final int? floor = state.floor;
+  /// Decide si [version] entra en una faceta con ese [floor]. Una versión
+  /// ausente es "desconocida", más baja que cualquier conocida: solo entra en
+  /// una faceta sin suelo, y nunca lo sube.
+  static bool _admits(int? version, int? floor) {
     if (floor == null) {
       return true;
     }
     return version != null && version >= floor;
   }
 
-  int? _raisedFloor(int? version) {
-    final int? floor = state.floor;
+  static int? _raised(int? version, int? floor) {
     if (version == null) {
       return floor;
     }
     return floor == null || version > floor ? version : floor;
   }
 
-  /// Foto completa (SSE o `GET /me/downloads`): sustituye todo si entra.
-  /// [bulks] nulo conserva los lotes que ya hay: la foto REST no los trae y no
-  /// debe vaciar los que puso el canal.
-  void applySnapshot({
+  /// Foto completa (SSE o `GET /me/downloads`). Cada faceta entra contra su
+  /// suelo: filas y resumen siempre vienen; [bulks] nulo es "esta foto no trae
+  /// lotes" (la REST), y no vacía ni mueve el suelo de los que puso el canal.
+  /// Devuelve si entró la faceta de filas, la principal de la foto.
+  bool applySnapshot({
     required int? version,
     required List<DownloadListRow> rows,
     required DownloadRowsSummary summary,
     List<Map<String, Object?>>? bulks,
   }) {
-    if (!_admits(version)) {
-      return;
-    }
+    final DownloadSyncState before = state;
+    final bool rowsAdmitted = _admits(version, before.rowsFloor);
+    final bool bulksAdmitted =
+        bulks != null && _admits(version, before.bulksFloor);
+    final bool summaryAdmitted = _admits(version, before.summaryFloor);
     state = DownloadSyncState(
-      floor: _raisedFloor(version),
-      rows: <String, DownloadListRow>{
-        for (final DownloadListRow row in rows) row.key: row,
-      },
-      bulks: bulks ?? state.bulks,
-      summary: summary,
+      rowsFloor: rowsAdmitted
+          ? _raised(version, before.rowsFloor)
+          : before.rowsFloor,
+      bulksFloor: bulksAdmitted
+          ? _raised(version, before.bulksFloor)
+          : before.bulksFloor,
+      summaryFloor: summaryAdmitted
+          ? _raised(version, before.summaryFloor)
+          : before.summaryFloor,
+      rows: rowsAdmitted
+          ? <String, DownloadListRow>{
+              for (final DownloadListRow row in rows) row.key: row,
+            }
+          : before.rows,
+      departed: rowsAdmitted ? const <String, String>{} : before.departed,
+      bulks: bulksAdmitted ? bulks : before.bulks,
+      summary: summaryAdmitted ? summary : before.summary,
     );
+    return rowsAdmitted;
   }
 
   /// Solo los contadores (`GET /me/downloads?view=summary`, la insignia), bajo
-  /// el mismo suelo. No toca filas ni lotes: esa vista no los trae.
-  void applySummary({
+  /// el suelo del resumen. No toca filas ni lotes: esa vista no los trae, y por
+  /// eso tampoco mueve sus suelos. Devuelve si entró.
+  bool applySummary({
     required int? version,
     required DownloadRowsSummary summary,
   }) {
-    if (!_admits(version)) {
-      return;
+    if (!_admits(version, state.summaryFloor)) {
+      return false;
     }
-    state = state.copyWith(floor: _raisedFloor(version), summary: summary);
+    state = state.copyWith(
+      summaryFloor: _raised(version, state.summaryFloor),
+      summary: summary,
+    );
+    return true;
   }
 
-  /// Delta del canal. `removed` se aplica antes que `upserts`.
+  /// Delta del canal. `removed` se aplica antes que `upserts`. Solo cuentan las
+  /// facetas que trae: sin filas, [bulks] o [summary] no se mueve su suelo.
   void applyChanged({
     required int? version,
     required List<DownloadListRow> upserts,
@@ -201,42 +232,60 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required List<Map<String, Object?>> bulks,
     required DownloadRowsSummary? summary,
   }) {
-    if (!_admits(version)) {
-      return;
-    }
-    final Map<String, DownloadListRow> rows = <String, DownloadListRow>{
-      ...state.rows,
-    };
-    final Map<String, String> departed = <String, String>{...state.departed};
-    for (final RemovedDownloadRow gone in removed) {
-      rows.remove(gone.key);
-      departed[gone.key] = gone.rowState;
-    }
-    for (final DownloadListRow row in upserts) {
-      rows[row.key] = row;
-      departed.remove(row.key);
+    final DownloadSyncState before = state;
+    final bool rowsAdmitted =
+        (upserts.isNotEmpty || removed.isNotEmpty) &&
+        _admits(version, before.rowsFloor);
+    final bool bulksAdmitted =
+        bulks.isNotEmpty && _admits(version, before.bulksFloor);
+    final bool summaryAdmitted =
+        summary != null && _admits(version, before.summaryFloor);
+
+    Map<String, DownloadListRow> rows = before.rows;
+    Map<String, String> departed = before.departed;
+    if (rowsAdmitted) {
+      rows = <String, DownloadListRow>{...before.rows};
+      departed = <String, String>{...before.departed};
+      for (final RemovedDownloadRow gone in removed) {
+        rows.remove(gone.key);
+        departed[gone.key] = gone.rowState;
+      }
+      for (final DownloadListRow row in upserts) {
+        rows[row.key] = row;
+        departed.remove(row.key);
+      }
     }
     state = DownloadSyncState(
-      floor: _raisedFloor(version),
+      rowsFloor: rowsAdmitted
+          ? _raised(version, before.rowsFloor)
+          : before.rowsFloor,
+      bulksFloor: bulksAdmitted
+          ? _raised(version, before.bulksFloor)
+          : before.bulksFloor,
+      summaryFloor: summaryAdmitted
+          ? _raised(version, before.summaryFloor)
+          : before.summaryFloor,
       rows: rows,
       departed: departed,
-      bulks: _mergedBulks(state.bulks, bulks),
-      summary: summary ?? state.summary,
+      bulks: bulksAdmitted ? _mergedBulks(before.bulks, bulks) : before.bulks,
+      summary: summaryAdmitted ? summary : before.summary,
     );
   }
 
-  /// Respuesta de una acción (cancel, download...) bajo el mismo suelo: es
-  /// lo que impide que una foto anterior deshaga su efecto.
+  /// Respuesta de una acción: filas (descarga, cancelación) o lotes (lote),
+  /// cada una bajo su suelo; es lo que impide que una foto anterior deshaga su
+  /// efecto.
   void applyActionResponse({
     required int? version,
     List<DownloadListRow> upserts = const <DownloadListRow>[],
     List<RemovedDownloadRow> removed = const <RemovedDownloadRow>[],
+    List<Map<String, Object?>> bulks = const <Map<String, Object?>>[],
   }) {
     applyChanged(
       version: version,
       upserts: upserts,
       removed: removed,
-      bulks: const <Map<String, Object?>>[],
+      bulks: bulks,
       summary: null,
     );
   }

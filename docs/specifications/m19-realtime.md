@@ -262,17 +262,25 @@ cliente instalado elige tipo por presencia de clave en estas respuestas.
   `stream_closing` reintentable ⇒ backoff sin renovar; **`superseded` ⇒ no reconecta**; ciclo
   de vida por `shouldPausePolling`.
 - **`DownloadSyncStore`** (provider único): filas por clave de `merge_download_rows`, filas
-  salidas con su `row_state`, lotes, `summary`, estado del canal y **un suelo por usuario**
-  (`floor` = versión máxima vista). Reglas:
-  1. la **parte de estado de descarga** de cualquier respuesta o evento con `version < floor`
-     se descarta; con `>=` se aplica y `floor` sube;
-  2. el suelo **se reinicia al cambiar de cuenta o cerrar sesión**;
+  salidas con su `row_state`, lotes, `summary`, estado del canal y **un suelo por usuario y
+  por faceta** —filas, lotes y resumen— (versión máxima vista **de esa faceta**). Reglas:
+  1. cada respuesta o evento aplica **sólo las facetas que trae**, y cada una por separado: con
+     `version <` el suelo de esa faceta se descarta, con `>=` se aplica y sube **ese** suelo.
+     `view=summary` sólo trae resumen; `view=rows`, filas y resumen; los lotes, lotes;
+     `downloads.snapshot` y `downloads.changed`, las tres. Una respuesta de acción sube el suelo
+     de lo que afecta (descarga/cancelación: filas; lote: lotes). *Enmienda del 2026-10-21
+     (revisión del cliente, B1): con un solo suelo, una lectura parcial —el resumen del badge—
+     subía el suelo y descartaba deltas de filas y lotes que nada reponía;*
+  2. los suelos **se reinician al cambiar de cuenta o cerrar sesión**;
   3. **mapea, nunca recalcula**: estado de fila = `row_state` tal cual;
-  4. foto ⇒ sustituye todo; las listas visibles releen;
+  4. foto ⇒ sustituye las facetas que trae; las listas visibles releen. Una foto REST
+     conserva el progreso de memoria de una fila `downloading` del mismo `job_id` si el suyo es
+     menor por la regla 5;
   5. progreso ⇒ **fuera del suelo** (no lleva `version`): sólo sobre fila del almacén en
      `downloading` con el mismo `job_id`, con `(attempt, progress_seq)` mayor (nulo es menor);
   6. una respuesta de lista por debajo del suelo conserva su parte no descargas y programa una
-     relectura.
+     relectura; lo mismo una lectura de `view=rows` descartada (el controlador no la da por
+     cargada).
 - **`SyncFallbackPolicy`**: canal abierto ⇒ 30 s y al volver a primer plano; sin canal ⇒ 2 s con
   algo en vuelo, 4 s si no, sólo con pantalla de descargas visible; **más de 3 min sin canal ⇒
   indicador discreto «Live updates paused»** en Downloads (D-226; texto propio revisable).

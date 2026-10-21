@@ -114,7 +114,7 @@ void main() {
         summary: const DownloadRowsSummary(),
       );
       expect(current().bulks, hasLength(2));
-      expect(current().floor, 2);
+      expect(current().rowsFloor, 2);
 
       store().applySnapshot(
         version: 3,
@@ -163,7 +163,7 @@ void main() {
       expect(current().summary.downloading, 3);
       summaryAt(12, 4);
       expect(current().summary.downloading, 4);
-      expect(current().floor, 12);
+      expect(current().summaryFloor, 12);
     });
 
     test('con version menor o nula (habiendo suelo) se descarta', () {
@@ -171,13 +171,13 @@ void main() {
       summaryAt(9, 3);
       summaryAt(null, 3);
       expect(current().summary.downloading, 0);
-      expect(current().floor, 10);
+      expect(current().summaryFloor, 10);
     });
 
     test('sin suelo entra, y la version nula no lo sube', () {
       summaryAt(null, 2);
       expect(current().summary.downloading, 2);
-      expect(current().floor, isNull);
+      expect(current().summaryFloor, isNull);
     });
 
     test('no toca filas ni lotes', () {
@@ -202,7 +202,7 @@ void main() {
       expect(current().rows, hasLength(1));
       changed(9, upserts: <DownloadListRow>[row(track: 't2')]);
       expect(current().rows.keys, <String>[t1Key]);
-      expect(current().floor, 10);
+      expect(current().rowsFloor, 10);
     });
 
     test('con versión igual se aplica y la mayor sube el suelo', () {
@@ -210,18 +210,18 @@ void main() {
       changed(10, upserts: <DownloadListRow>[row(track: 't2')]);
       expect(current().rows, hasLength(2));
       changed(12, upserts: <DownloadListRow>[row(track: 't3')]);
-      expect(current().floor, 12);
+      expect(current().rowsFloor, 12);
     });
 
     test(
       'una versión ausente no sube el suelo y se descarta si ya hay uno',
       () {
         snapshot(null, <DownloadListRow>[row()]);
-        expect(current().floor, isNull);
+        expect(current().rowsFloor, isNull);
         expect(current().rows, hasLength(1));
         snapshot(5, <DownloadListRow>[row(track: 't2')]);
         snapshot(null, <DownloadListRow>[row(track: 't3')]);
-        expect(current().floor, 5);
+        expect(current().rowsFloor, 5);
         expect(current().rows.keys, <String>['track|t2|default']);
       },
     );
@@ -235,7 +235,7 @@ void main() {
       expect(current().rows, isEmpty);
       snapshot(10, <DownloadListRow>[row(rowState: 'downloading')]);
       expect(current().rows, isEmpty);
-      expect(current().floor, 11);
+      expect(current().rowsFloor, 11);
     });
 
     test('el cambio de usuario reinicia todo, suelo incluido', () async {
@@ -245,9 +245,158 @@ void main() {
               as FakeSignedInSession;
       session.signInAs('user-b');
       await pumpEventQueue();
-      expect(current().floor, isNull);
+      expect(current().rowsFloor, isNull);
       expect(current().rows, isEmpty);
       snapshot(1, <DownloadListRow>[row(track: 't9')]);
+      expect(current().rows, hasLength(1));
+    });
+  });
+
+  group('suelo por faceta (M19 C4e, B1)', () {
+    const List<Map<String, Object?>> noBulks = <Map<String, Object?>>[];
+
+    test('(a) un resumen v11 no descarta un cambio de filas v10', () {
+      store().applySummary(
+        version: 11,
+        summary: const DownloadRowsSummary(downloading: 3),
+      );
+      changed(10, upserts: <DownloadListRow>[row()]);
+      expect(current().rows.keys, <String>[t1Key], reason: 'el upsert entra');
+      expect(current().summary.downloading, 3);
+      expect(current().summaryFloor, 11);
+      expect(current().rowsFloor, 10);
+    });
+
+    test('(a2) el resumen de un cambio viejo no retrocede al de v11', () {
+      store().applySummary(
+        version: 11,
+        summary: const DownloadRowsSummary(downloading: 3),
+      );
+      store().applyChanged(
+        version: 10,
+        upserts: <DownloadListRow>[row()],
+        removed: const <RemovedDownloadRow>[],
+        bulks: noBulks,
+        summary: const DownloadRowsSummary(downloading: 1),
+      );
+      expect(current().rows, hasLength(1));
+      expect(current().summary.downloading, 3);
+    });
+
+    test('(b) una foto de filas v11 sin lotes no descarta lotes v10', () {
+      store().applySnapshot(
+        version: 11,
+        rows: <DownloadListRow>[row()],
+        summary: const DownloadRowsSummary(),
+      );
+      store().applyChanged(
+        version: 10,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: null,
+      );
+      expect(current().bulks, hasLength(1), reason: 'los lotes entran');
+      expect(current().rows, hasLength(1));
+      expect(current().rowsFloor, 11);
+      expect(current().bulksFloor, 10);
+    });
+
+    test('(b2) los lotes v10 no retroceden las filas v11', () {
+      store().applySnapshot(
+        version: 11,
+        rows: <DownloadListRow>[row()],
+        summary: const DownloadRowsSummary(),
+      );
+      store().applyChanged(
+        version: 10,
+        upserts: <DownloadListRow>[row(track: 't2')],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: null,
+      );
+      expect(current().rows.keys, <String>[t1Key]);
+      expect(current().bulks, hasLength(1));
+    });
+
+    test('(c) cada faceta descarta lo suyo por debajo y admite la igual', () {
+      store().applyChanged(
+        version: 10,
+        upserts: <DownloadListRow>[row()],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: const DownloadRowsSummary(downloading: 1),
+      );
+      store().applyChanged(
+        version: 9,
+        upserts: <DownloadListRow>[row(track: 't2')],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b2'},
+        ],
+        summary: const DownloadRowsSummary(downloading: 9),
+      );
+      expect(current().rows, hasLength(1));
+      expect(current().bulks, hasLength(1));
+      expect(current().summary.downloading, 1);
+      store().applyChanged(
+        version: 10,
+        upserts: <DownloadListRow>[row(track: 't2')],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b2'},
+        ],
+        summary: const DownloadRowsSummary(downloading: 2),
+      );
+      expect(current().rows, hasLength(2));
+      expect(current().bulks, hasLength(2));
+      expect(current().summary.downloading, 2);
+    });
+
+    test('applySnapshot y applySummary dicen si la faceta principal entro', () {
+      store().applySnapshot(
+        version: 10,
+        rows: const <DownloadListRow>[],
+        summary: const DownloadRowsSummary(),
+      );
+      expect(
+        store().applySnapshot(
+          version: 9,
+          rows: const <DownloadListRow>[],
+          summary: const DownloadRowsSummary(),
+        ),
+        isFalse,
+      );
+      expect(
+        store().applySnapshot(
+          version: 10,
+          rows: const <DownloadListRow>[],
+          summary: const DownloadRowsSummary(),
+        ),
+        isTrue,
+      );
+      expect(
+        store().applySummary(version: 9, summary: const DownloadRowsSummary()),
+        isFalse,
+      );
+    });
+
+    test('la respuesta de un lote sube solo el suelo de lotes', () {
+      store().applyActionResponse(
+        version: 7,
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+      );
+      expect(current().bulksFloor, 7);
+      expect(current().rowsFloor, isNull);
+      changed(6, upserts: <DownloadListRow>[row()]);
       expect(current().rows, hasLength(1));
     });
   });
@@ -307,7 +456,7 @@ void main() {
       snapshot(100, <DownloadListRow>[row(rowState: 'downloading')]);
       progress('j1', 1, 1, 42);
       expect(current().rows[t1Key]!.percent, 42);
-      expect(current().floor, 100);
+      expect(current().rowsFloor, 100);
     });
   });
 
@@ -356,7 +505,7 @@ void main() {
       );
       await pumpEventQueue();
       expect(current().rows[t1Key]!.percent, 50);
-      expect(current().floor, 4);
+      expect(current().rowsFloor, 4);
     });
   });
 }

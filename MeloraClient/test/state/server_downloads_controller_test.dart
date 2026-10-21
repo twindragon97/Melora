@@ -502,7 +502,7 @@ void main() {
         final DownloadSyncState store = container.read(
           downloadSyncStoreProvider,
         );
-        expect(store.floor, 7);
+        expect(store.rowsFloor, 7);
         expect(store.rows.values.map((DownloadListRow r) => r.jobId), <String?>[
           'j2',
           'j1',
@@ -547,13 +547,13 @@ void main() {
       container.read(downloadSyncStoreProvider);
       showRows(container);
       await pumpEventQueue();
-      expect(container.read(downloadSyncStoreProvider).floor, 3);
+      expect(container.read(downloadSyncStoreProvider).rowsFloor, 3);
 
       repo.version = 4;
       await container
           .read(serverDownloadsProvider.notifier)
           .cancel(_row('j9', DownloadRowState.downloading));
-      expect(container.read(downloadSyncStoreProvider).floor, 4);
+      expect(container.read(downloadSyncStoreProvider).rowsFloor, 4);
     });
 
     test(
@@ -583,7 +583,7 @@ void main() {
         final DownloadSyncState store = container.read(
           downloadSyncStoreProvider,
         );
-        expect(store.floor, 5, reason: 'la foto REST entro');
+        expect(store.rowsFloor, 5, reason: 'la foto REST entro');
         expect(store.bulks.map((Map<String, Object?> b) => b['id']), <Object?>[
           'b1',
           'b2',
@@ -622,6 +622,61 @@ void main() {
       expect(summary.failed, 0);
     });
   });
+  group('M19 C4e: una lectura descartada se relee', () {
+    test(
+      'la primera lectura descartada no marca isLoaded y se relee a 1 s, una vez',
+      () async {
+        repo.version = 9;
+        final ProviderContainer container = build();
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 10,
+              rows: <DownloadListRow>[_row('j1', DownloadRowState.downloading)],
+              summary: const DownloadRowsSummary(downloading: 1),
+            );
+        final ProviderSubscription<ServerDownloadsState> rows = showRows(
+          container,
+        );
+        await pumpEventQueue();
+
+        expect(rows.read().isLoaded, isFalse, reason: 'no es su estado');
+        expect(repo.rowReads, hasLength(1));
+        expect(scheduler.scheduled.last.delay, kDiscardedReadRetryDelay);
+        expect(container.read(downloadSyncStoreProvider).rows, hasLength(1));
+
+        repo.version = 11;
+        scheduler.fireLast();
+        await pumpEventQueue();
+        expect(repo.rowReads, hasLength(2), reason: 'hubo una relectura');
+        expect(rows.read().isLoaded, isTrue);
+      },
+    );
+
+    test('si la relectura tambien se descarta vuelve a la cadencia', () async {
+      repo.version = 9;
+      final ProviderContainer container = build();
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: 10,
+            rows: const <DownloadListRow>[],
+            summary: const DownloadRowsSummary(),
+          );
+      showRows(container);
+      await pumpEventQueue();
+      scheduler.fireLast();
+      await pumpEventQueue();
+
+      expect(repo.rowReads, hasLength(2));
+      expect(
+        scheduler.scheduled.last.delay,
+        isNot(kDiscardedReadRetryDelay),
+        reason: 'no encadena relecturas de 1 s',
+      );
+    });
+  });
+
   group('M19 C4c: la insignia lee del almacen', () {
     test(
       'una lectura de summary alimenta el almacen sin tocar filas',
@@ -632,7 +687,7 @@ void main() {
         container.read(downloadSyncStoreProvider);
         showRows(container);
         await pumpEventQueue();
-        expect(container.read(downloadSyncStoreProvider).floor, 3);
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 3);
 
         repo.summaryVersion = 4;
         repo.summary = const DownloadRowsSummary(downloading: 5, queued: 2);
@@ -642,7 +697,7 @@ void main() {
         final DownloadSyncState store = container.read(
           downloadSyncStoreProvider,
         );
-        expect(store.floor, 4);
+        expect(store.summaryFloor, 4);
         expect(store.summary.downloading, 5);
         expect(store.rows, hasLength(1), reason: 'las filas no se tocan');
       },

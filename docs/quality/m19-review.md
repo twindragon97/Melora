@@ -36,6 +36,25 @@ una batería en paralelo sobre `melora_ci` las haría intermitentes (hoy va en s
 | RA-H1 | (baja) el memo por usuario deja en la sesión del worker un oráculo: `current_setting('melora.dv_<uuid>', true)` dice si un commit suyo subió a ese uuid; sólo sirve con el uuid ya filtrado por otro lado (el worker no ve ninguna tabla con uuid de usuario) | Aceptado con A-H2. Alternativa sin estado de sesión (`WHERE xmin <> pg_current_xact_id()`) anotada; ojo con los `SAVEPOINT` antes de elegirla |
 | RA-H2 | el `pg_notify` de progreso de S5 debe auditarse igual | Va en el encargo y la auditoría de S5 |
 
+## R3 · Cliente C3a–C4d (2026-10-21)
+
+**Diff:** `85dffc7~1..7a42789 -- MeloraClient/lib`. **Revisión: BLOCK** (1 bloqueante, 3
+importantes).
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| B1 | bloq. | un solo suelo: una lectura parcial (resumen del badge, foto REST sin lotes) lo sube y descarta deltas de filas/lotes que nada repone | **Suelo por faceta** (filas, lotes, resumen); spec §3 reglas 1/4/6 enmendadas. Encargo C4e |
+| I1 | imp. | la foto REST pisa el progreso de memoria (sin `progress_seq`, % de la base) ⇒ la barra retrocede cada 30 s | Encargo propio tras C4e (spec §3 regla 4) |
+| I2 | imp. | las filas de listas no usan `determinateProgress` (sin fase): barra llena y quieta en validación | Encargo propio |
+| I3 | imp. | una lectura de filas descartada no programa relectura y la pantalla pasa a vacía | Con C4e |
+| M1 | menor | orden de filas: las nuevas del canal van al final hasta la siguiente foto | Anotado para C5 (clave de orden estable) |
+| M2 | menor | lotes viejos del canal fijan 2 s sin canal | Aceptado (coste) |
+| M3 | menor | backoff (20 s) menor que la cadencia sana (30 s) | Con I2 |
+| M4 | menor | sondeo doble filas+resumen con Downloads abierta | C8 |
+| M5 | menor | barra animada: layout por fotograma; no respeta `disableAnimations` | Con I2 |
+| M6/M7 | menor | comentario desplazado en `app_strings.dart`; orden de imports en `mobile_shell.dart` | Con I2 |
+| M8 | aviso | `applySnapshot` vacía `departed` a menudo | C5 debe contar con ello |
+
 ## R2 · S2a + S2b (2026-10-21)
 
 **Diff:** commits «M19 S2a» y «M19 S2b» (`versioned_read`, `service.py`, `bulk_reader.py`,

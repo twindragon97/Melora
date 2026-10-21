@@ -46,6 +46,9 @@ import 'sync_fallback_policy.dart';
 /// Intervalo sin nada en curso: el régimen de las demás listas.
 const Duration kDownloadsIdlePollInterval = kAlbumPollInterval;
 
+/// Espera antes de releer una lectura que el almacén descartó por vieja.
+const Duration kDiscardedReadRetryDelay = Duration(seconds: 1);
+
 final Provider<AlbumPollScheduler> serverDownloadsPollSchedulerProvider =
     Provider<AlbumPollScheduler>((Ref ref) => realAlbumPollScheduler);
 
@@ -152,6 +155,10 @@ abstract class _PollingController<S> extends Notifier<S> {
   int _readSequence = 0;
   int _appliedReadSequence = 0;
   int _consecutiveErrors = 0;
+
+  /// Ya se programó la relectura de una lectura descartada: una segunda
+  /// descartada vuelve a la cadencia normal en vez de encadenar relecturas.
+  bool _hasRereadAfterDiscard = false;
   _LifecycleObserver? _observer;
 
   S get initialState;
@@ -171,6 +178,7 @@ abstract class _PollingController<S> extends Notifier<S> {
       _isPaused = false;
       _isReading = false;
       _consecutiveErrors = 0;
+      _hasRereadAfterDiscard = false;
       final _LifecycleObserver? observer = _observer;
       if (observer != null) {
         WidgetsBinding.instance.removeObserver(observer);
@@ -263,8 +271,16 @@ abstract class _PollingController<S> extends Notifier<S> {
         state = withError(state);
       } else {
         _consecutiveErrors = 0;
-        onReadAccepted(next);
-        state = next;
+        if (onReadAccepted(next)) {
+          _hasRereadAfterDiscard = false;
+          state = next;
+        } else if (!_hasRereadAfterDiscard) {
+          _hasRereadAfterDiscard = true;
+          _scheduleReread(generation);
+          return;
+        } else {
+          _hasRereadAfterDiscard = false;
+        }
       }
       _scheduleNext(generation);
     } finally {
@@ -309,7 +325,22 @@ abstract class _PollingController<S> extends Notifier<S> {
   }
 
   /// Se llama con cada lectura que se aplica, antes de guardarla en `state`.
-  void onReadAccepted(S next) {}
+  /// Devuelve `false` si el almacén la descartó por vieja: entonces no es el
+  /// estado del controlador (no marca `isLoaded`) y se programa una relectura.
+  bool onReadAccepted(S next) => true;
+
+  /// Relectura breve, una sola vez, tras una lectura que el almacén descartó.
+  void _scheduleReread(int generation) {
+    final int token = ++_pollToken;
+    ref.read(serverDownloadsPollSchedulerProvider)(
+      kDiscardedReadRetryDelay,
+      () {
+        if (token == _pollToken && ref.mounted) {
+          unawaited(_poll(generation));
+        }
+      },
+    );
+  }
 
   void _scheduleNext(int generation) {
     if (_isPaused) {
@@ -348,8 +379,8 @@ class ServerDownloadsSummaryController
 
   /// El almacén recibe el resumen bajo su suelo; filas y lotes no se tocan.
   @override
-  void onReadAccepted(ServerDownloadsSummaryState next) {
-    ref
+  bool onReadAccepted(ServerDownloadsSummaryState next) {
+    return ref
         .read(downloadSyncStoreProvider.notifier)
         .applySummary(version: next.version, summary: next.summary);
   }
@@ -385,8 +416,8 @@ class ServerDownloadsController
   /// raíz de la respuesta; solo si falta se deriva de las filas. Los lotes no
   /// vienen aquí: `null` conserva los que puso el canal.
   @override
-  void onReadAccepted(ServerDownloadsState next) {
-    ref
+  bool onReadAccepted(ServerDownloadsState next) {
+    return ref
         .read(downloadSyncStoreProvider.notifier)
         .applySnapshot(
           version: next.version,
@@ -506,7 +537,8 @@ final Provider<int> serverDownloadsBadgeProvider = Provider.autoDispose<int>((
   );
   final int? storeCount = ref.watch(
     downloadSyncStoreProvider.select(
-      (DownloadSyncState s) => s.floor == null ? null : s.summary.activeCount,
+      (DownloadSyncState s) =>
+          s.summaryFloor == null ? null : s.summary.activeCount,
     ),
   );
   return storeCount ?? controllerCount;
