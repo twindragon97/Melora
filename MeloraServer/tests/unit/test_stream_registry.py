@@ -73,13 +73,25 @@ async def test_usuario_con_cuatro_sesiones_recibe_503_en_una_quinta() -> None:
 async def test_un_503_no_desplaza_al_viejo_de_la_misma_sesion() -> None:
     registry = StreamRegistry(max_per_user=1, max_per_process=100)
     registry.admit(_session(1), USER)
-    registry.admit(_session(1), USER)  # el primero queda desplazado y pendiente
-    current = registry.admit(_session(2), OTHER_USER)
+    current = registry.admit(_session(1), USER)  # el primero queda desplazado y pendiente
 
     with pytest.raises(EventStreamUnavailableError):
         registry.admit(_session(1), USER)
     assert not current.superseded.is_set()
-    assert len(registry) == 3
+    assert len(registry) == 2
+
+
+async def test_con_cuatro_sesiones_la_primera_reconexion_cabe_y_la_segunda_recibe_503_sin_desplazar() -> None:
+    registry = StreamRegistry(max_per_user=4, max_per_process=100)
+    tickets = [registry.admit(_session(n), USER) for n in range(4)]
+
+    registry.admit(_session(0), USER)  # no cuenta la actual de s0: quedan 5 vivas
+    assert len(registry) == 5
+
+    with pytest.raises(EventStreamUnavailableError):
+        registry.admit(_session(1), USER)
+    assert not tickets[1].superseded.is_set()
+    assert len(registry) == 5
 
 
 async def test_el_limite_por_proceso_cuenta_a_todos_los_usuarios_y_a_los_desplazados() -> None:
