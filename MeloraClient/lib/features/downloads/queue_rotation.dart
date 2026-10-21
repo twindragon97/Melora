@@ -14,14 +14,15 @@ import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import 'download_row_support.dart';
 
-/// Una fila de Downloads que se puede rotar: en cola, con job, y que no es
-/// «Paused by you» (ADR §5.1: ahí tocar no hace nada). `GET /me/downloads` no
-/// trae `available_actions`, así que una fila suelta tampoco se distingue
-/// aquí: el servidor responde `409 not_in_bulk` y no se avisa.
+/// Una fila de Downloads que se puede rotar. Manda `reprioritizable` del
+/// servidor (S8). Sin él (servidor anterior): en cola, con job, y que no es
+/// «Paused by you» (ADR §5.1: ahí tocar no hace nada); una fila suelta no se
+/// distingue y el servidor responde `409 not_in_bulk` sin aviso.
 bool isDownloadRowRotatable(DownloadListRow row) =>
-    row.rowState == DownloadRowState.queued &&
-    row.jobId != null &&
-    row.queueWait != DownloadQueueWait.pausedByYou;
+    row.reprioritizable ??
+    (row.rowState == DownloadRowState.queued &&
+        row.jobId != null &&
+        row.queueWait != DownloadQueueWait.pausedByYou);
 
 /// Rota la pista [trackId] dentro del lote [bulkId] de una lista.
 Future<void> rotateListItem(

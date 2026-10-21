@@ -173,6 +173,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           bulks: event.bulks,
           summary: summary,
           isFromChannel: true,
+          pausedByYou: event.pausedByYou,
         );
       case DownloadsChangedEvent():
         final List<DownloadListRow> upserts;
@@ -195,6 +196,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           removed: removed,
           bulks: event.bulks,
           summary: summary,
+          pausedByYou: event.pausedByYou,
         );
       case DownloadProgressEvent():
         applyProgress(
@@ -427,6 +429,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required DownloadRowsSummary? summary,
     bool alwaysTouchesRows = false,
     Set<String> answeredKeys = const <String>{},
+    bool? pausedByYou,
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted =
@@ -497,7 +500,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? before.structuralRevision + 1
           : before.structuralRevision,
       resyncRevision: before.resyncRevision,
-      pausedByYou: before.pausedByYou,
+      pausedByYou: _admits(version, before.rowsFloor)
+          ? (pausedByYou ?? before.pausedByYou)
+          : before.pausedByYou,
     );
   }
 

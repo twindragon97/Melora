@@ -213,6 +213,41 @@ void _queueFieldTests() {
     expect(response.pausedByYou, isNull);
   });
 
+  test('reprioritizable: true, false y ausente (null) se leen tal cual', () {
+    bool? read(Map<String, dynamic> overrides) => _parse(<Map<String, dynamic>>[
+      _row(overrides),
+    ]).rows.single.reprioritizable;
+
+    expect(read(<String, dynamic>{'reprioritizable': true}), isTrue);
+    expect(read(<String, dynamic>{'reprioritizable': false}), isFalse);
+    expect(read(<String, dynamic>{}), isNull);
+    expect(read(<String, dynamic>{'reprioritizable': 'yes'}), isNull);
+  });
+
+  test('hasSameContentAs distingue un cambio solo de reprioritizable y '
+      'withProgress lo conserva', () {
+    DownloadListRow row(Object? value) => _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{'reprioritizable': value}),
+    ]).rows.single;
+
+    expect(row(true).hasSameContentAs(row(true)), isTrue);
+    expect(row(true).hasSameContentAs(row(false)), isFalse);
+    expect(row(null).hasSameContentAs(row(false)), isFalse);
+    expect(
+      row(false)
+          .withProgress(
+            attempt: 1,
+            progressSeq: 1,
+            phase: null,
+            bytesDone: null,
+            bytesTotal: null,
+            percent: null,
+          )
+          .reprioritizable,
+      isFalse,
+    );
+  });
+
   test('hasSameContentAs distingue un cambio solo de queue_position o de '
       'queue_wait, y withProgress los conserva', () {
     DownloadListRow row(Map<String, dynamic> overrides) =>
@@ -242,10 +277,7 @@ void _queueFieldTests() {
     );
     expect(
       base.hasSameContentAs(
-        row(<String, dynamic>{
-          'queue_position': 2,
-          'queue_wait': 'your_limit',
-        }),
+        row(<String, dynamic>{'queue_position': 2, 'queue_wait': 'your_limit'}),
       ),
       isFalse,
     );

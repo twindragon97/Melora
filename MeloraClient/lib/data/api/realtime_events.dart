@@ -36,12 +36,16 @@ class DownloadsSnapshotEvent extends RealtimeEvent {
     required this.rows,
     required this.summary,
     required this.bulks,
+    this.pausedByYou,
   });
 
   final int version;
   final List<Map<String, Object?>> rows;
   final Map<String, Object?> summary;
   final List<Map<String, Object?>> bulks;
+
+  /// S8: `null` si el servidor no lo manda; entonces la etiqueta no cambia.
+  final bool? pausedByYou;
 }
 
 class DownloadsChangedEvent extends RealtimeEvent {
@@ -51,6 +55,7 @@ class DownloadsChangedEvent extends RealtimeEvent {
     required this.removed,
     required this.bulks,
     required this.summary,
+    this.pausedByYou,
   });
 
   final int version;
@@ -60,6 +65,9 @@ class DownloadsChangedEvent extends RealtimeEvent {
   final List<Map<String, Object?>> removed;
   final List<Map<String, Object?>> bulks;
   final Map<String, Object?> summary;
+
+  /// S8: `null` si el servidor no lo manda; entonces la etiqueta no cambia.
+  final bool? pausedByYou;
 }
 
 /// No lleva `version`: va fuera del suelo (§3, regla 5).
@@ -133,6 +141,7 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
           rows: _maps(payload['rows']),
           summary: _map(payload['summary']),
           bulks: _maps(payload['bulks']),
+          pausedByYou: _optionalBool(payload['paused_by_you']),
         );
       case 'downloads.changed':
         return DownloadsChangedEvent(
@@ -141,6 +150,7 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
           removed: _maps(payload['removed']),
           bulks: _maps(payload['bulks']),
           summary: _map(payload['summary']),
+          pausedByYou: _optionalBool(payload['paused_by_you']),
         );
       case 'download.progress':
         return DownloadProgressEvent(
@@ -201,6 +211,10 @@ String loggableEventName(String eventName) {
   }
   return '${clean.substring(0, end)}…';
 }
+
+/// Un opcional que no es booleano (o falta) cuenta como ausente: no descarta
+/// el evento.
+bool? _optionalBool(Object? value) => value is bool ? value : null;
 
 Map<String, Object?> _map(Object? value) =>
     Map<String, Object?>.from(value! as Map<dynamic, dynamic>);

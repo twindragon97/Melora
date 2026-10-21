@@ -97,6 +97,7 @@ DownloadListRow _downloadRow(
   required String jobId,
   required String title,
   DownloadQueueWait? queueWait,
+  bool? reprioritizable,
 }) => DownloadListRow(
   jobId: jobId,
   trackId: 't-$jobId',
@@ -121,6 +122,7 @@ DownloadListRow _downloadRow(
   ),
   queuePosition: 2,
   queueWait: queueWait,
+  reprioritizable: reprioritizable,
 );
 
 TrackListItem _queuedItem({required List<TrackAction> actions}) {
@@ -341,6 +343,42 @@ void main() {
 
         expect(queue.calls, <String>['job:job-1']);
         expect(rowsFloor(tester), _responseVersion);
+      });
+
+      testWidgets('reprioritizable: false no rota aunque este en cola', (
+        tester,
+      ) async {
+        await pumpDownloads(tester, <DownloadListRow>[
+          _downloadRow(
+            DownloadRowState.queued,
+            jobId: 'job-1',
+            title: 'Song Q1',
+            reprioritizable: false,
+          ),
+        ]);
+
+        await tester.tap(find.text('Song Q1'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, isEmpty);
+      });
+
+      testWidgets('reprioritizable: true rota', (tester) async {
+        await pumpDownloads(tester, <DownloadListRow>[
+          _downloadRow(
+            DownloadRowState.queued,
+            jobId: 'job-1',
+            title: 'Song Q1',
+            reprioritizable: true,
+          ),
+        ]);
+
+        await tester.tap(find.text('Song Q1'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, <String>['job:job-1']);
       });
 
       testWidgets('Paused by you no rota', (tester) async {

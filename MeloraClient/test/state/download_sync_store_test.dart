@@ -970,6 +970,59 @@ void main() {
     });
   });
 
+  group('paused_by_you en los eventos (M15 C4b)', () {
+    Future<void> channelChanged(int version, {bool? pausedByYou}) async {
+      _FakeChannelController.controller.add(
+        DownloadsChangedEvent(
+          version: version,
+          upserts: <Map<String, Object?>>[rowJson(rowState: 'queued')],
+          removed: const <Map<String, Object?>>[],
+          bulks: const <Map<String, Object?>>[],
+          summary: const <String, Object?>{},
+          pausedByYou: pausedByYou,
+        ),
+      );
+      await pumpEventQueue();
+    }
+
+    test('un changed dentro del suelo cambia la etiqueta', () async {
+      await channelChanged(5, pausedByYou: true);
+      expect(current().pausedByYou, isTrue);
+      await channelChanged(6, pausedByYou: false);
+      expect(current().pausedByYou, isFalse);
+    });
+
+    test('un changed por debajo del suelo no la cambia', () async {
+      await channelChanged(5, pausedByYou: false);
+      await channelChanged(4, pausedByYou: true);
+      expect(current().pausedByYou, isFalse);
+    });
+
+    test('un changed sin el campo no la toca', () async {
+      await channelChanged(5, pausedByYou: true);
+      await channelChanged(6);
+      expect(current().pausedByYou, isTrue);
+    });
+
+    test('una foto del canal la aplica, y sin el campo no la toca', () async {
+      await channelSnapshot(7, <Map<String, Object?>>[rowJson()]);
+      expect(current().pausedByYou, isNull);
+      _FakeChannelController.controller.add(
+        DownloadsSnapshotEvent(
+          version: 8,
+          rows: <Map<String, Object?>>[rowJson()],
+          summary: const <String, Object?>{},
+          bulks: const <Map<String, Object?>>[],
+          pausedByYou: true,
+        ),
+      );
+      await pumpEventQueue();
+      expect(current().pausedByYou, isTrue);
+      await channelSnapshot(9, <Map<String, Object?>>[rowJson()]);
+      expect(current().pausedByYou, isTrue);
+    });
+  });
+
   group('canal', () {
     test('foto, progreso y cambio viejo del canal llegan al almacén', () async {
       final StreamController<RealtimeEvent> events =

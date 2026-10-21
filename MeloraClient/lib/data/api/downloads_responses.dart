@@ -437,6 +437,7 @@ class DownloadListRow {
     this.progressSeq,
     this.queuePosition,
     this.queueWait,
+    this.reprioritizable,
   });
 
   factory DownloadListRow.fromJson(Map<String, dynamic> json) {
@@ -463,6 +464,9 @@ class DownloadListRow {
       progressSeq: _optionalInt(json['progress_seq']),
       queuePosition: _optionalInt(json['queue_position']),
       queueWait: DownloadQueueWait.tryParse(json['queue_wait']),
+      reprioritizable: json['reprioritizable'] is bool
+          ? json['reprioritizable'] as bool
+          : null,
     );
   }
 
@@ -491,6 +495,11 @@ class DownloadListRow {
   /// en cola; `null` en un servidor que no los manda.
   final int? queuePosition;
   final DownloadQueueWait? queueWait;
+
+  /// M15 S8: el servidor dice si tocar la fila la rota (está en la `Q` de un
+  /// lote). `null` en un servidor anterior: Downloads usa entonces su
+  /// heurística (`isDownloadRowRotatable`).
+  final bool? reprioritizable;
 
   /// La misma fila con el avance de un `download.progress`.
   DownloadListRow withProgress({
@@ -522,6 +531,7 @@ class DownloadListRow {
       progressSeq: progressSeq,
       queuePosition: queuePosition,
       queueWait: queueWait,
+      reprioritizable: reprioritizable,
     );
   }
 
@@ -559,7 +569,8 @@ class DownloadListRow {
         attempt == other.attempt &&
         progressSeq == other.progressSeq &&
         queuePosition == other.queuePosition &&
-        queueWait == other.queueWait;
+        queueWait == other.queueWait &&
+        reprioritizable == other.reprioritizable;
   }
 
   /// Clave de fila del servidor (`merge_download_rows._key`).
