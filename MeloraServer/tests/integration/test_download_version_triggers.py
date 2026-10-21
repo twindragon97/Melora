@@ -364,3 +364,134 @@ async def test_match_resolution_con_dueno_sube_y_avisa_y_sin_dueno_no_mueve_nada
             {"ids": [resolution_owned, resolution_orphan]},
         )
         await _drop_users(test_db_env, [owner])
+
+
+async def _versions_after_job_change(
+    settings: Settings, seeded: _Seeded, requester_state: str, statement: str
+) -> tuple[int, int]:
+    """(antes, despues) del contador del solicitante tras un cambio como worker."""
+    await _add_requester(settings, seeded, seeded.user_id, requester_state)
+    before = await _download_version(settings, seeded.user_id)
+    await _as_worker(settings, statement, {"j": seeded.job_id})
+    return before, await _download_version(settings, seeded.user_id)
+
+
+_NON_TERMINAL_CHANGE = "UPDATE acquisition_job SET state = 'downloading' WHERE id = :j"
+_TERMINAL_CHANGES = [
+    pytest.param("UPDATE acquisition_job SET state = 'cancelled' WHERE id = :j", id="cancelled"),
+    pytest.param(
+        "UPDATE acquisition_job SET state = 'failed', failure_class = 'not_found', "
+        "failure_reason = 'dvt' WHERE id = :j",
+        id="failed",
+    ),
+]
+
+
+async def test_solicitante_paused_no_sube_con_un_cambio_no_terminal(
+    test_db_env: Settings,
+) -> None:
+    seeded = await _seed_job(test_db_env)
+    try:
+        before, after = await _versions_after_job_change(
+            test_db_env, seeded, "paused", _NON_TERMINAL_CHANGE
+        )
+        assert after == before
+    finally:
+        await _unseed(test_db_env, seeded)
+
+
+@pytest.mark.parametrize("terminal_change", _TERMINAL_CHANGES)
+async def test_solicitante_paused_sube_en_uno_al_pasar_a_terminal(
+    test_db_env: Settings, terminal_change: str
+) -> None:
+    seeded = await _seed_job(test_db_env)
+    try:
+        before, after = await _versions_after_job_change(
+            test_db_env, seeded, "paused", terminal_change
+        )
+        assert after == before + 1
+    finally:
+        await _unseed(test_db_env, seeded)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [pytest.param(_NON_TERMINAL_CHANGE, id="no-terminal"), *_TERMINAL_CHANGES],
+)
+async def test_solicitante_fulfilled_no_sube_con_ningun_cambio_de_estado(
+    test_db_env: Settings, change: str
+) -> None:
+    seeded = await _seed_job(test_db_env)
+    try:
+        before, after = await _versions_after_job_change(test_db_env, seeded, "fulfilled", change)
+        assert after == before
+    finally:
+        await _unseed(test_db_env, seeded)
+
+
+async def test_borrar_un_lote_con_items_sube_una_vez_y_el_disparador_de_items_no_falla(
+    test_db_env: Settings,
+) -> None:
+    """Los items caen en CASCADE (0032: `bulk_id` ON DELETE CASCADE). Sus disparadores
+    diferidos corren al confirmar, cuando la solicitud ya no existe: no hacen nada.
+    Solo cuenta el disparador de la solicitud, asi que el dueno sube exactamente 1."""
+    owner = await _add_user(test_db_env, "bulkdel")
+    bulk_id = uuid.uuid4()
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, state, "
+        "item_count) VALUES (:b, :u, 'playlist', 'pdel', 'active', 3)",
+        {"b": bulk_id, "u": owner},
+    )
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO bulk_download_item (id, bulk_id, position, external_video_id, state) "
+        "SELECT gen_random_uuid(), :b, g, 'vid' || g, 'active' FROM generate_series(1, 3) AS g",
+        {"b": bulk_id},
+    )
+    try:
+        before = await _download_version(test_db_env, owner)
+        await _owner_execute(
+            test_db_env, "DELETE FROM bulk_download_request WHERE id = :b", {"b": bulk_id}
+        )
+        assert (
+            await _owner_scalar(
+                test_db_env,
+                "SELECT count(*) FROM bulk_download_item WHERE bulk_id = :b",
+                {"b": bulk_id},
+            )
+            == 0
+        )
+        assert await _download_version(test_db_env, owner) == before + 1
+    finally:
+        await _drop_users(test_db_env, [owner])
+
+
+async def test_alta_de_job_sin_solicitantes_confirma_sin_error_y_no_mueve_contadores(
+    test_db_env: Settings,
+) -> None:
+    seeded = await _seed_job(test_db_env)
+    second_job = uuid.uuid4()
+    try:
+        before = await _download_version(test_db_env, seeded.user_id)
+        total_before = await _owner_scalar(
+            test_db_env, "SELECT coalesce(sum(version), 0) FROM user_download_version", {}
+        )
+        await _owner_execute(
+            test_db_env,
+            "INSERT INTO acquisition_job (id, track_id, variant_key, state, created_at, "
+            "first_eligible_at) VALUES (:j, :t, 'v-sin-solicitante', 'queued', now(), now())",
+            {"j": second_job, "t": seeded.track_id},
+        )
+        assert await _download_version(test_db_env, seeded.user_id) == before
+        assert (
+            await _owner_scalar(
+                test_db_env, "SELECT coalesce(sum(version), 0) FROM user_download_version", {}
+            )
+            == total_before
+        )
+    finally:
+        await _owner_execute(
+            test_db_env, "DELETE FROM acquisition_job WHERE id = :j", {"j": second_job}
+        )
+        await _unseed(test_db_env, seeded)
