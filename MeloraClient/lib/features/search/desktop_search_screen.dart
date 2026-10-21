@@ -637,13 +637,10 @@ class _ExternalTrackRow extends ConsumerWidget {
         isNowPlaying: false,
         showLikeHeart: false,
         onAction: (TrackAction action) {
-          if (action != TrackAction.download) {
-            return;
-          }
           ref
               .read(recentSearchesControllerProvider.notifier)
               .recordCurrentSearch();
-          requestExternalDownload(ref, item);
+          handleExternalAction(ref, item, action);
         },
       ),
     );

@@ -13,7 +13,11 @@ import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart' show Permission;
+import '../../data/api/downloads_responses.dart' show DownloadListRow;
+import '../../state/download_sync_store.dart';
 import '../../state/external_download_controller.dart';
+import '../../state/server_downloads_controller.dart'
+    show serverDownloadsProvider;
 import '../../state/session_controller.dart';
 import '../downloads/download_row_overlay.dart';
 
@@ -90,6 +94,32 @@ Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
         videoId: item.track.id,
         title: item.track.title,
       );
+}
+
+/// Atiende una acción de una fila externa: Download va por
+/// [requestExternalDownload]; Try again (fila fallida ya identificada) por
+/// `ServerDownloadsController.retry` con la fila viva del almacén, el mismo
+/// camino que el Try again de Descargas. Cualquier otra acción no existe aquí.
+Future<void> handleExternalAction(
+  WidgetRef ref,
+  TrackListItem item,
+  TrackAction action,
+) async {
+  switch (action) {
+    case TrackAction.download:
+      await requestExternalDownload(ref, item);
+    case TrackAction.retryDownload:
+      final DownloadSyncState store = ref.read(downloadSyncStoreProvider);
+      final String? identifiedKey = store.externalKeys[item.track.id];
+      final DownloadListRow? row =
+          (identifiedKey == null ? null : store.rows[identifiedKey]) ??
+          store.rows[downloadStoreKeyOf(item)];
+      if (row != null) {
+        await ref.read(serverDownloadsProvider.notifier).retry(row);
+      }
+    default:
+      return;
+  }
 }
 
 /// [externalItemWithDownloadState] con lo que la pantalla escucha: lo pedido

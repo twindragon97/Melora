@@ -230,6 +230,54 @@ void main() {
       expect(identical(shown, external), isTrue);
     });
 
+    DownloadListRow failedStoreRow({String? trackId}) => DownloadListRow(
+      jobId: 'job-x',
+      trackId: trackId,
+      variantKey: trackId == null ? null : 'vk',
+      state: 'failed',
+      rowState: DownloadRowState.failed,
+      phase: null,
+      bytesDone: null,
+      bytesTotal: null,
+      percent: null,
+      speedBps: null,
+      etaS: null,
+      failureReason: null,
+      failureClass: null,
+      resolutionId: null,
+      externalVideoId: 'vid-1',
+      displaySnapshot: null,
+    );
+
+    test('failed con fila viva identificada ofrece Try again y no Download '
+        '(C9e-4)', () {
+      final TrackListItem failedOnPage = external.copyWith(
+        availability: Availability.failed,
+      );
+      final TrackListItem shown = overlayDownloadState(
+        failedOnPage,
+        rows: <String, DownloadListRow>{
+          'track|t-9|vk': failedStoreRow(trackId: 't-9'),
+        },
+        departed: const <String, String>{},
+        permissions: _perms,
+        externalKeys: const <String, String>{'vid-1': 'track|t-9|vk'},
+      );
+
+      expect(shown.availableActions, <TrackAction>[TrackAction.retryDownload]);
+    });
+
+    test('failed sin fila identificada sigue ofreciendo Download (C9e-4)', () {
+      final TrackListItem shown = overlayDownloadState(
+        external.copyWith(availability: Availability.failed),
+        rows: <String, DownloadListRow>{'external|vid-1': failedStoreRow()},
+        departed: const <String, String>{},
+        permissions: _perms,
+      );
+
+      expect(shown.availableActions, <TrackAction>[TrackAction.download]);
+    });
+
     test('la salida de la pista identificada manda sobre el removed viejo de '
         'external|vid', () {
       final TrackListItem shown = overlayDownloadState(

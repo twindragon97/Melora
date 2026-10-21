@@ -277,9 +277,7 @@ class DetailScaffold extends ConsumerWidget {
       subtitle: rowSubtitle?.call(item.track),
       onTap: externalRowTapHandler(context, ref, shown),
       onAction: (TrackAction action) {
-        if (action == TrackAction.download) {
-          requestExternalDownload(ref, shown);
-        }
+        handleExternalAction(ref, shown, action);
       },
     );
   }

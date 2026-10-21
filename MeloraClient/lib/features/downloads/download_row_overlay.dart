@@ -55,7 +55,7 @@ TrackListItem overlayDownloadState(
   final DownloadListRow? row =
       (identifiedKey == null ? null : rows[identifiedKey]) ?? rows[key];
   if (row != null) {
-    return _withState(
+    final TrackListItem shown = _withState(
       item,
       availabilityOfRow(row),
       row.rowState == DownloadRowState.downloading
@@ -63,6 +63,9 @@ TrackListItem overlayDownloadState(
           : null,
       permissions,
     );
+    return item.track.isExternal
+        ? _withRetryIfIdentified(shown, row, permissions)
+        : shown;
   }
   // La identidad nueva manda sobre un `removed` viejo de `external|<vid>`.
   final String? departedState =
@@ -145,6 +148,26 @@ List<TrackAction> _externalActionsFor(
   return canRequestAgain && permissions.contains(Permission.downloadsRequest)
       ? const <TrackAction>[TrackAction.download]
       : const <TrackAction>[];
+}
+
+/// Una fila externa fallida que el servidor ya identificó (la fila viva del
+/// almacén trae `trackId`) ofrece Try again, no Download: Download va por
+/// `search-result` con `on_failed=skip` y el servidor contesta
+/// `previous_failure_skipped` sin crear job (D-82, ADR-0005 §16.1). Se aplica
+/// aunque la disponibilidad no cambie respecto a la página, que traería Download.
+TrackListItem _withRetryIfIdentified(
+  TrackListItem shown,
+  DownloadListRow row,
+  Set<Permission> permissions,
+) {
+  if (shown.availability != Availability.failed || !row.canRetry) {
+    return shown;
+  }
+  return shown.copyWith(
+    availableActions: permissions.contains(Permission.downloadsRequest)
+        ? const <TrackAction>[TrackAction.retryDownload]
+        : const <TrackAction>[],
+  );
 }
 
 /// El almacén manda sobre lo que trae la página en cuanto tiene una foto de
