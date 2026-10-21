@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from melora.acquisition.bulk_store import BulkItemSnapshot
@@ -124,7 +124,7 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         row_state=row_state,
         track_id=item.track_id,
         variant_key=item.variant_key,
-        external_video_id=item.external_video_id if is_external else None,
+        external_video_id=item.external_video_id,
         display_snapshot=dict(item.display_snapshot) if is_external else None,
         job=None,
         resolution_id=item.resolution_id if row_state is DownloadRowState.NEEDS_PICK else None,
@@ -187,9 +187,19 @@ def merge_download_rows(
     candidates.extend(_row_from_failed_job(failed) for failed in failed_jobs)
 
     merged: dict[tuple[object, ...], tuple[RowRung, DownloadRow]] = {}
+    known_video_ids: dict[tuple[object, ...], str] = {}
     for rung, row in candidates:
         key = _key(row.track_id, row.variant_key, row.external_video_id)
+        if row.external_video_id is not None:
+            known_video_ids.setdefault(key, row.external_video_id)
         current = merged.get(key)
         if current is None or rung_rank(rung) < rung_rank(current[0]):
             merged[key] = (rung, row)
-    return [row for _, row in merged.values()]
+    # La fila ganadora puede ser un job que no sabe de qué resultado externo
+    # vino; el item de lote de la misma clave sí (enmienda M19 §2, S8a).
+    return [
+        row
+        if row.external_video_id is not None or key not in known_video_ids
+        else replace(row, external_video_id=known_video_ids[key])
+        for key, (_, row) in merged.items()
+    ]

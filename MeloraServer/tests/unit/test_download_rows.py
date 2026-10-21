@@ -371,3 +371,49 @@ def test_state_heredado_de_filas_sin_job_es_una_cadena_de_jobstate() -> None:
     for sources, expected in cases:
         (row,) = _merge(**sources)
         assert _download_list_row_body(row, {})["state"] == expected
+
+
+# --- external_video_id junto a track_id (M19 S8a) -----------------------------
+
+
+def test_item_con_pista_que_vino_de_un_resultado_externo_lleva_su_video_id() -> None:
+    rows = _merge(
+        batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA, external_video_id="vid-1", snapshot={"t": "x"})]
+    )
+    assert len(rows) == 1
+    assert rows[0].track_id == _TRACK
+    assert rows[0].external_video_id == "vid-1"
+    assert rows[0].display_snapshot is None  # el snapshot sigue siendo solo de externas
+    assert _key(rows[0]) == ("track", _TRACK, "studio")
+
+
+def test_job_ganador_hereda_el_video_id_del_item_de_la_misma_pista() -> None:
+    rows = _merge(
+        live_jobs=[_job(JobState.DOWNLOADING)],
+        batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA, external_video_id="vid-1")],
+    )
+    assert len(rows) == 1
+    assert rows[0].job is not None
+    assert rows[0].external_video_id == "vid-1"
+
+
+def test_fila_sin_pista_sigue_siendo_external() -> None:
+    rows = _merge(
+        batch_items=[
+            _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA, track_id=None, external_video_id="vid-2", snapshot={"t": "y"})
+        ]
+    )
+    assert rows[0].track_id is None
+    assert rows[0].external_video_id == "vid-2"
+    assert _key(rows[0]) == ("external", "vid-2")
+
+
+def test_pista_sin_video_id_conocido_no_lo_inventa() -> None:
+    rows = _merge(live_jobs=[_job(JobState.QUEUED)])
+    assert rows[0].external_video_id is None
+
+
+def _key(row) -> tuple:
+    from melora.interfaces.http.download_rows import _key as row_key
+
+    return row_key(row.track_id, row.variant_key, row.external_video_id)
