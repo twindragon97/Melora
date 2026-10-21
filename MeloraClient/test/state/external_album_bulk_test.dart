@@ -4,13 +4,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_album_bulk.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_signed_in_session.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
+
+/// Sin canal real: el almacén solo recibe lo que la prueba le aplica.
+class _SilentChannelController extends RealtimeChannelController {
+  @override
+  Stream<RealtimeEvent> get events => const Stream<RealtimeEvent>.empty();
+
+  @override
+  RealtimeConnectionState build() => const RealtimeStopped();
+}
 
 class _CountingBulkRepository implements BulkDownloadsRepository {
   final List<String> gets = <String>[];
@@ -82,5 +96,64 @@ void main() {
     scheduler.scheduled.last.fire();
     await pumpEventQueue();
     expect(repository.gets, <String>['bulk-b']);
+  });
+
+  test('refresh sin lote conocido adopta el lote activo del almacén y lo '
+      'sondea; uno de otro álbum no', () async {
+    FakeSignedInSession.userId = 'user-a';
+    final ManualPollScheduler scheduler = ManualPollScheduler();
+    final _CountingBulkRepository repository = _CountingBulkRepository();
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        realtimeChannelControllerProvider.overrideWith(
+          _SilentChannelController.new,
+        ),
+        albumPollSchedulerProvider.overrideWithValue(scheduler.call),
+        bulkDownloadsRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    const String browseId = 'MPREb_x';
+    final ProviderSubscription<ActiveBulk?> subscription = container
+        .listen<ActiveBulk?>(externalAlbumBulkProvider(browseId), (_, _) {});
+    final ExternalAlbumBulk notifier = container.read(
+      externalAlbumBulkProvider(browseId).notifier,
+    );
+    Map<String, Object?> bulk(String id, String sourceId) => <String, Object?>{
+      'id': id,
+      'source': <String, Object?>{'kind': 'external_album', 'id': sourceId},
+      'state': 'in_progress',
+    };
+
+    container
+        .read(downloadSyncStoreProvider.notifier)
+        .applyChanged(
+          version: 1,
+          upserts: const <DownloadListRow>[],
+          removed: const <RemovedDownloadRow>[],
+          bulks: <Map<String, Object?>>[bulk('other', 'MPREb_y')],
+          summary: null,
+        );
+    notifier.refresh();
+    expect(subscription.read(), isNull, reason: 'el lote es de otro álbum');
+    expect(scheduler.scheduled, isEmpty);
+
+    container
+        .read(downloadSyncStoreProvider.notifier)
+        .applyChanged(
+          version: 2,
+          upserts: const <DownloadListRow>[],
+          removed: const <RemovedDownloadRow>[],
+          bulks: <Map<String, Object?>>[bulk('mine', browseId)],
+          summary: null,
+        );
+    notifier.refresh();
+
+    expect(subscription.read()?.id, 'mine');
+    expect(scheduler.scheduled, hasLength(1));
+    scheduler.fireAll();
+    await pumpEventQueue();
+    expect(repository.gets, <String>['mine']);
   });
 }

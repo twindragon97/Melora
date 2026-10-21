@@ -749,6 +749,20 @@ void main() {
       },
     );
   });
+
+  test('structuralRevision sube con filas y lotes, no con el progreso', () {
+    expect(current().structuralRevision, 0);
+    snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+    final int afterSnapshot = current().structuralRevision;
+    expect(afterSnapshot, greaterThan(0));
+
+    progress('j1', 1, 1, 10);
+    progress('j1', 1, 2, 20);
+    expect(current().structuralRevision, afterSnapshot);
+
+    changed(2, upserts: <DownloadListRow>[row(rowState: 'failed')]);
+    expect(current().structuralRevision, afterSnapshot + 1);
+  });
 }
 
 /// Un mapa cuya lectura falla, como lo haría una fila que `fromJson` no

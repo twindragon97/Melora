@@ -87,6 +87,21 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R10 · Cliente C7a, C7b, C5b (2026-10-21)
+
+**Diffs:** `3960ce4`, `e537eae`, `464a99d`. **Revisión: BLOCK.**
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| R10-H1 | alta, bloq. | Liked relee **todas** las páginas en cada cambio: con un «Download all» de miles de pistas, una relectura completa cada ~2,5 s, la lista encoge a 50 filas y puede no completarse | **Liked relee sólo la cabecera** (`refreshHeader`: primera página con `limit=1`, actualiza `activeBulk` y resumen sin tocar filas). Encargo C5c |
+| R10-M1 | media | `ListHeaderRefresh` reconstruye todas las filas y recorre el almacén en **cada** cambio, incluidos los ticks de progreso | Comprobar cambios antes de construir; contador de cambios estructurales en el almacén que `applyProgress` no suba. C5c |
+| R10-M2 | media | el álbum externo no adopta un lote que no conocía (abierto sin `active_bulk`, lote lanzado desde otro dispositivo) | Adoptar el lote de su `source` desde el almacén. C5c |
+| R10-M3 | media | una foto vacía `departed`: tras cancelar, la siguiente foto borra la salida y vuelve el «Matching» de la superposición propia | **`applySnapshot` conserva `departed`** salvo las claves que reaparecen en filas. Encargo C7c |
+| R10-M4 | media | sin canal, el almacén sólo se llena desde Downloads y puede estar más viejo que la superposición propia de la página, y ganarle | **El almacén sólo manda** sobre la superposición propia **con el canal abierto y la foto recibida**; si no, manda la propia. C7c |
+| R10-L1..L5 | baja | índice que nunca borra entradas; orden de `departed` en un caso teórico; clave fija al abrir | Aceptados |
+
+La reconciliación de fin de lote de M14 (`_beginReconcile`, §27.9) **no se retira** hasta que C7c esté hecho y probado con el canal.
+
 ## R9 · Cliente C1-fix, C5, C6, C6b (2026-10-21)
 
 **Diffs:** `54e3330`, `e500db5`, `cb1c3a6`, `e452671`. **Revisión: BLOCK.**

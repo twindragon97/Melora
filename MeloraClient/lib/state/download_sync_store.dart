@@ -37,6 +37,7 @@ class DownloadSyncState {
     this.externalKeys = const <String, String>{},
     this.bulks = const <Map<String, Object?>>[],
     this.summary = const DownloadRowsSummary(),
+    this.structuralRevision = 0,
   });
 
   /// Versión máxima vista de cada faceta; `null` si aún no se ha visto
@@ -69,6 +70,12 @@ class DownloadSyncState {
   final List<Map<String, Object?>> bulks;
   final DownloadRowsSummary summary;
 
+  /// Sube cuando entran o salen filas o lotes, o llega una foto o un delta que
+  /// los toca (nunca con un tick de progreso ni con el resumen). Quien solo
+  /// necesita saber si "algo estructural cambió" escucha este contador y evita
+  /// recorrer el almacén en cada tick, que llega varias veces por segundo.
+  final int structuralRevision;
+
   DownloadSyncState copyWith({
     int? rowsFloor,
     bool? hasRowsSnapshot,
@@ -90,6 +97,7 @@ class DownloadSyncState {
       externalKeys: externalKeys ?? this.externalKeys,
       bulks: bulks ?? this.bulks,
       summary: summary ?? this.summary,
+      structuralRevision: structuralRevision,
     );
   }
 }
@@ -258,6 +266,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           : before.externalKeys,
       bulks: bulksAdmitted ? bulks : before.bulks,
       summary: summaryAdmitted ? summary : before.summary,
+      structuralRevision: rowsAdmitted || bulksAdmitted
+          ? before.structuralRevision + 1
+          : before.structuralRevision,
     );
     return rowsAdmitted;
   }
@@ -348,6 +359,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       externalKeys: externalKeys,
       bulks: bulksAdmitted ? _mergedBulks(before.bulks, bulks) : before.bulks,
       summary: summaryAdmitted ? summary : before.summary,
+      structuralRevision: rowsAdmitted || bulksAdmitted
+          ? before.structuralRevision + 1
+          : before.structuralRevision,
     );
   }
 

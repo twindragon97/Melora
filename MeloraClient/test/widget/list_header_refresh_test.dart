@@ -77,6 +77,9 @@ final TrackListItem _item = trackListItemFromResponse(
   TrackListItemResponse.fromJson(localTrackRowFixture()),
 );
 
+/// Cuántas veces la cabecera pidió las filas de la lista.
+int itemsCalls = 0;
+
 class _Host extends ConsumerStatefulWidget {
   const _Host({required this.onRefresh});
 
@@ -95,7 +98,10 @@ class _HostState extends ConsumerState<_Host> {
     _refresh = ListHeaderRefresh(
       ref: ref,
       source: _source,
-      items: () => <TrackListItem>[_item],
+      items: () {
+        itemsCalls++;
+        return <TrackListItem>[_item];
+      },
       onRefresh: widget.onRefresh,
     );
   }
@@ -223,6 +229,46 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(refreshes, 2, reason: 'downloading -> failed cambia el resumen');
   });
+
+  testWidgets(
+    'un tick de progreso no evalúa las filas de la lista; un cambio de '
+    'estado sí',
+    (WidgetTester tester) async {
+      itemsCalls = 0;
+      final ProviderContainer container = await _pumpHost(tester, () {});
+      _applyRows(container, 1, [
+        _row(
+          _item.track.id,
+          DownloadRowState.downloading,
+          attempt: 1,
+          progressSeq: 1,
+        ),
+      ]);
+      await tester.pump(const Duration(seconds: 2));
+      final int afterEntry = itemsCalls;
+      expect(afterEntry, 1, reason: 'la fila entra: se evalúa una vez');
+
+      for (int seq = 2; seq < 6; seq++) {
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applyProgress(
+              jobId: 'job-${_item.track.id}',
+              attempt: 1,
+              progressSeq: seq,
+              phase: null,
+              bytesDone: seq,
+              bytesTotal: 100,
+              percent: seq.toDouble(),
+            );
+      }
+      await tester.pump(const Duration(seconds: 3));
+      expect(itemsCalls, afterEntry, reason: 'el progreso no toca las filas');
+
+      _applyRows(container, 2, [_row(_item.track.id, DownloadRowState.failed)]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(itemsCalls, afterEntry + 1);
+    },
+  );
 
   testWidgets('una fila de otra pista no relee', (WidgetTester tester) async {
     int refreshes = 0;

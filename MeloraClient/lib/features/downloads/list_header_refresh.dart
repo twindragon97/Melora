@@ -23,7 +23,8 @@ const Duration kListHeaderRefreshDelay = Duration(seconds: 1);
 
 /// `true` si pasar de [previous] a [current] cambia algo de la lista de
 /// [source] y [items]: un lote suyo nuevo o distinto, o una fila suya que
-/// entra, sale o cambia de `row_state`.
+/// entra, sale o cambia de `row_state`. [items] solo se evalúa si cambió alguna
+/// fila.
 ///
 /// El progreso (mismo `row_state`, otros bytes) no cuenta: no cambia la
 /// cabecera, y llega varias veces por segundo.
@@ -31,7 +32,7 @@ bool downloadStoreChangeTouchesList(
   DownloadSyncState previous,
   DownloadSyncState current, {
   required BulkSource source,
-  required List<TrackListItem> items,
+  required List<TrackListItem> Function() items,
 }) {
   if (_hasChangedBulkOf(previous, current, source)) {
     return true;
@@ -42,7 +43,7 @@ bool downloadStoreChangeTouchesList(
   }
   // La fila externa que el servidor identificó cambia de clave: se busca
   // también por la clave que el índice le da.
-  for (final TrackListItem item in items) {
+  for (final TrackListItem item in items()) {
     final String key = downloadStoreKeyOf(item);
     final String? identifiedKey = item.track.isExternal
         ? current.externalKeys[item.track.id]
@@ -117,9 +118,14 @@ class ListHeaderRefresh {
     required this.onRefresh,
     this.delay = kListHeaderRefreshDelay,
   }) {
-    _subscription = ref.listenManual<DownloadSyncState>(
-      downloadSyncStoreProvider,
-      _onStoreChanged,
+    _lastState = ref.read(downloadSyncStoreProvider);
+    // Se escucha solo el contador estructural: un tick de progreso trae un mapa
+    // `rows` nuevo y no debe costar recorrer el almacén ni reconstruir la lista.
+    _subscription = ref.listenManual<int>(
+      downloadSyncStoreProvider.select(
+        (DownloadSyncState state) => state.structuralRevision,
+      ),
+      (_, _) => _onStructuralChange(ref.read(downloadSyncStoreProvider)),
     );
   }
 
@@ -131,17 +137,21 @@ class ListHeaderRefresh {
   final void Function() onRefresh;
   final Duration delay;
 
-  late final ProviderSubscription<DownloadSyncState> _subscription;
+  late final ProviderSubscription<int> _subscription;
+
+  /// El estado con que se comparó por última vez; el progreso no lo avanza.
+  late DownloadSyncState _lastState;
   Timer? _timer;
 
-  void _onStoreChanged(DownloadSyncState? previous, DownloadSyncState next) {
-    if (previous == null ||
-        !downloadStoreChangeTouchesList(
-          previous,
-          next,
-          source: source,
-          items: items(),
-        )) {
+  void _onStructuralChange(DownloadSyncState next) {
+    final DownloadSyncState previous = _lastState;
+    _lastState = next;
+    if (!downloadStoreChangeTouchesList(
+      previous,
+      next,
+      source: source,
+      items: items,
+    )) {
       return;
     }
     _timer?.cancel();

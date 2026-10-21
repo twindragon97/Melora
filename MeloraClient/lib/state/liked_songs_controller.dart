@@ -246,6 +246,39 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     _scheduleNextPollIfNeeded();
   }
 
+  /// Relee sólo lo que la cabecera saca de la lista entera —`active_bulk` y
+  /// `supports_bulk_download`, que el servidor repite en cada página— con una
+  /// petición de una fila. No toca [LikedSongsState.entries], las páginas ni
+  /// [_generation]: durante un «Download all» de miles de pistas la cabecera se
+  /// relee cada pocos segundos y [reload] pediría toda la lista cada vez, además
+  /// de cortar la relectura que estuviera en curso. Si una relectura completa
+  /// empieza mientras tanto, la respuesta de ésta ya no se aplica.
+  Future<void> refreshHeader() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _generation;
+    final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result = await ref
+        .read(librarySavesRepositoryProvider)
+        .likedTracks(baseUrl: baseUrl, limit: 1);
+    if (!ref.mounted || generation != _generation) {
+      return;
+    }
+    // Un fallo no se muestra: la cabecera conserva lo que tenía y el siguiente
+    // cambio del almacén vuelve a intentarlo.
+    if (result case LibrarySavesSuccess(:final value)) {
+      state = LikedSongsState(
+        entries: state.entries,
+        hasLoaded: state.hasLoaded,
+        isLoading: state.isLoading,
+        error: state.error,
+        activeBulk: value.activeBulk,
+        supportsBulkDownload: value.supportsBulkDownload,
+      );
+    }
+  }
+
   LibrarySavesController get _saves =>
       ref.read(librarySavesControllerProvider.notifier);
 

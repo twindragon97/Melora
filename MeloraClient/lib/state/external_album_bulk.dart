@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/bulk_downloads_repository.dart';
+import 'download_sync_store.dart';
 import 'server_catalog_controller.dart'
     show albumPollSchedulerProvider, pollBackoffDelay, pollRampUpDelay;
 import 'session_controller.dart';
@@ -90,12 +91,44 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
 
   /// Relee el lote conocido a petición del almacén de descargas (M19 C5b): la
   /// página del proveedor no se vuelve a pedir, así que su `active_bulk` solo
-  /// se actualiza leyendo el lote. Sin lote conocido o en pausa, no hace nada.
+  /// se actualiza leyendo el lote. En pausa, no hace nada. Sin lote conocido,
+  /// adopta el lote activo de este álbum que el almacén ya tenga (uno lanzado
+  /// desde otro dispositivo) y arranca su sondeo.
   void refresh() {
-    if (_known == null || _isPaused) {
+    if (_isPaused) {
+      return;
+    }
+    if (_known == null) {
+      _adoptFromStore();
       return;
     }
     unawaited(_poll());
+  }
+
+  void _adoptFromStore() {
+    for (final Map<String, Object?> bulk
+        in ref.read(downloadSyncStoreProvider).bulks) {
+      final Object? source = bulk['source'];
+      final Object? id = bulk['id'];
+      if (source is! Map<String, Object?> ||
+          source['kind'] != BulkSourceKind.externalAlbum.wire ||
+          source['id'] != browseId ||
+          id is! String) {
+        continue;
+      }
+      final ActiveBulk found = ActiveBulk(
+        id: id,
+        state: BulkState.fromWire(bulk['state']),
+      );
+      if (found.state.isActive) {
+        _known = found;
+        state = found;
+        _rampUpIndex = 0;
+        _consecutiveErrors = 0;
+        _scheduleNext();
+        return;
+      }
+    }
   }
 
   bool get _isActive => _known?.state.isActive ?? false;

@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/domain/bulk.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
@@ -157,5 +158,39 @@ void main() {
     final LikedSongsState loaded = fresh.read(likedSongsControllerProvider);
     expect(loaded.entries, hasLength(50));
     expect(loaded.error, LibrarySavesErrorCode.network);
+  });
+
+  test(
+    'refreshHeader pide una sola fila, actualiza el lote y no toca la lista',
+    () async {
+      final List<LikedTrackEntry> before = state().entries;
+      expect(state().activeBulk, isNull);
+      server.likedActiveBulk = const ActiveBulk(
+        id: 'bulk-1',
+        state: BulkState.inProgress,
+      );
+      server.likedTracksCursors.clear();
+      server.likedTracksLimits.clear();
+
+      await controller.refreshHeader();
+
+      expect(server.likedTracksCursors, <String?>[null]);
+      expect(server.likedTracksLimits, <int?>[1]);
+      expect(state().activeBulk?.id, 'bulk-1');
+      expect(identical(state().entries, before), isTrue);
+      expect(state().entries, hasLength(60));
+    },
+  );
+
+  test('refreshHeader no corta una relectura completa en curso', () async {
+    final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
+    final Future<void> reloading = controller.reload();
+    await controller.refreshHeader();
+    gate.complete();
+    await reloading;
+
+    expect(state().entries, hasLength(60));
+    expect(state().isLoading, isFalse);
+    expect(state().hasLoaded, isTrue);
   });
 }

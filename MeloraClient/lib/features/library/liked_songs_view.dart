@@ -6,6 +6,8 @@
 /// filtro de los likes quitados, la vista local y el contexto `liked_songs`.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -84,7 +86,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
         for (final entry in ref.read(likedSongsControllerProvider).entries)
           trackListItemFromResponse(entry.row),
       ],
-      onRefresh: _reload,
+      onRefresh: _refreshHeader,
     );
     Future<void>.microtask(_reload);
   }
@@ -113,6 +115,12 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
   void _reload() {
     if (mounted) {
       ref.read(likedSongsControllerProvider.notifier).reload();
+    }
+  }
+
+  void _refreshHeader() {
+    if (mounted) {
+      unawaited(_likedController.refreshHeader());
     }
   }
 

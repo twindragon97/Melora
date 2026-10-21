@@ -72,6 +72,10 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// El cursor de cada petición de `likedTracks`, en orden (`null` = primera).
   final List<String?> likedTracksCursors = <String?>[];
 
+  /// El `limit` de cada petición de `likedTracks`, en orden (`null` = el de
+  /// por defecto).
+  final List<int?> likedTracksLimits = <int?>[];
+
   /// Resultado de las siguientes escrituras, una por escritura y en orden
   /// (`null` = bien). Mientras queden, mandan sobre [failWith].
   final List<LibrarySavesErrorCode?> scriptedWriteOutcomes =
@@ -110,6 +114,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   }) async {
     calls.add('likedTracks');
     likedTracksCursors.add(cursor);
+    likedTracksLimits.add(limit);
     final snapshot = cursor != null && cursor == failLikedTracksAtCursor
         ? const LibrarySavesFailure<LibraryPage<LikedTrackEntry>>(
             LibrarySavesErrorCode.network,
