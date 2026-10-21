@@ -215,17 +215,28 @@ Se revisa si:
 
 ## Enmienda 2026-10-21 (M15, ADR-0028) — frontera 7
 
-La frontera 7 sigue en pie. Precisión: `melora_worker` ejecuta dos funciones `SECURITY DEFINER`
-de `melora_owner` (`melora_claim_jobs(p_worker_id, p_max, p_lease_ttl)` y
-`melora_scheduler_report(p_worker_id, p_job_id, p_outcome)`) que leen `job_requester` y escriben
-`user_scheduler_state` y `acquisition_scheduler` **en su nombre** dentro de la base. El worker no gana
-ningún permiso sobre tablas privadas (pierde además `INSERT` sobre `job_attempt`, que crea la
-reclamación) y las funciones sólo le devuelven datos técnicos (`job_id`, `track_id`, `variant_key`,
-`attempts`, `attempt_no`, `retry_after_ms`, y un nombre de evento de salud sin datos de usuario): ningún
+La frontera 7 sigue en pie. Precisión: `melora_worker` ejecuta tres funciones `SECURITY DEFINER`
+de `melora_owner` (`melora_claim_jobs(p_worker_id, p_max, p_lease_ttl)`,
+`melora_scheduler_report(p_worker_id, p_job_id, p_attempt_no, p_outcome)` y
+`melora_renew_lease(p_worker_id, p_job_id, p_attempt_no, p_lease_ttl)`) que leen `job_requester` y
+escriben `user_scheduler_state`, `acquisition_scheduler` y la lease **en su nombre** dentro de la base.
+El worker no gana ningún permiso sobre tablas privadas y pierde los de tabla entera sobre las de jobs:
+sin `INSERT` sobre `job_attempt` (el intento lo crea la reclamación) y con `UPDATE` sólo por columnas
+—en `acquisition_job`, `state, phase, attempts, lease_recoveries, next_attempt_at, failure_class,
+failure_reason, resulting_asset_id, terminal_at, bytes_done, bytes_total, progress_updated_at`; en
+`job_attempt`, `ended_at, error_class, error_detail, bytes_done, source_ref`—. No puede escribir
+`locked_by`, `lease_expires_at`, `scheduler_outcome`, `started_at`, `attempt_no`, `job_id` ni
+`worker_id`: la lease la ponen la reclamación y `melora_renew_lease`, y la suelta un disparador al salir
+el job de `downloading`/`validating`; un intento cerrado no se puede modificar. Las funciones sólo le
+devuelven datos técnicos (`job_id`, `track_id`, `variant_key`, `attempts`, `attempt_no`,
+`retry_after_ms`, un booleano del latido y un nombre de evento de salud sin datos de usuario): ningún
 `user_id`, lote ni dato de reparto. Es el mismo patrón que los disparadores de 0033/0034.
 
 Las funciones validan sus argumentos y no se pueden usar fuera del intento propio:
-`melora_scheduler_report` lanza un error salvo que el job esté en `downloading` o `validating`, con
-`locked_by = p_worker_id` y la lease viva, y admite **un solo informe por intento**
-(`job_attempt.scheduler_outcome`). Sus `RAISE` llevan mensajes constantes, sin datos de usuario ni
-argumentos. El propietario de las funciones no puede ser superusuario (la migración lo comprueba).
+`melora_scheduler_report` y `melora_renew_lease` no hacen nada (el informe lanza un error) salvo que el
+job esté en `downloading` o `validating` con `locked_by = p_worker_id` —el informe exige además la lease
+viva— y que el intento `p_attempt_no` sea de ese worker y siga abierto; como varios slots de un proceso
+comparten `worker_id`, el `attempt_no` es lo que los distingue. El informe admite **un solo informe por
+intento** (`job_attempt.scheduler_outcome`). Sus `RAISE` llevan mensajes constantes, sin datos de
+usuario ni argumentos. El propietario de las funciones no puede ser superusuario (la migración lo
+comprueba).

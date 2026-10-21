@@ -987,44 +987,47 @@ línea. «Try again» por el camino suelto no reabre el lote (deuda).
   corta; ADR-0028 §2.3). El cobro va a la instantánea de solicitantes `active` tomada con `FOR SHARE`.
   Orden total de bloqueos: clave 4 → `acquisition_scheduler` → `job_requester` → `user_scheduler_state`
   → `acquisition_job` → `job_attempt` → clave 10 (al confirmar); la reclamación toma todas las filas con
-  `NOWAIT` y salta el candidato ocupado; la pausa y la reanudación escriben sus solicitudes antes que
-  `paused_at` (ADR-0028 §2.5). El worker trata `55P03` y `40P01` como «vacío, reintentar tras el
-  sondeo». Con ritmo > 0 se reclama una pista por llamada; el lote de slots de §5.9(c) sólo opera con
-  ritmo 0. `lease_expires_at`, `next_attempt_at`, `terminal_at` y `ended_at` los escribe la base con su
-  reloj (ADR-0028 §2.6). `melora_worker` tiene `idle_in_transaction_session_timeout` 10 s y
-  `statement_timeout` 30 s, fijados fuera de las migraciones (ADR-0028 §2.7).
+  `NOWAIT` (el anclaje, con `SKIP LOCKED`) y no espera ninguna; la pausa y la reanudación escriben sus
+  solicitudes antes que `paused_at` (ADR-0028 §2.5). **§5.2.2 cambia:** cuando un candidato de las
+  cabezas falla, se salta a su usuario entero en esa llamada en vez de presentar su siguiente job; uno
+  de la reserva admin se excluye como job (ADR-0028 §3.4). El worker trata `55P03` y `40P01` como
+  «vacío, reintentar tras el sondeo». Con ritmo > 0 se reclama una pista por llamada; el lote de slots
+  de §5.9(c) sólo opera con ritmo 0. `lease_expires_at`, `next_attempt_at`, `terminal_at` y `ended_at`
+  los escribe la base con su reloj; el latido es `melora_renew_lease` y el worker no escribe
+  `locked_by` ni `lease_expires_at` (ADR-0028 §2.1, §2.6). Informe, latido y cierre van atados al
+  `attempt_no` del intento, que es lo que distingue dos slots del mismo proceso (ADR-0028 §2.4).
+  `melora_worker` tiene `idle_in_transaction_session_timeout` 10 s y `statement_timeout` 30 s, fijados
+  fuera de las migraciones (ADR-0028 §2.7).
 - **§5.2 (envejecimiento y tope):** el envejecimiento se evalúa sobre la cabeza de cada usuario, así que
   un item de lote viejo no adelanta a la suelta del mismo usuario; el tope por usuario se aplica también
   a los envejecidos (ADR-0028 §3.4).
 - **§5.4:** el anclaje se hace en la reclamación, con `user_scheduler_state.was_active`, no en la
   admisión ni al reanudar (ADR-0028 §3.3). Usuario activo = al menos una solicitud `active` sobre un job
-  `queued`, `downloading` o `validating`, sin mirar `next_attempt_at` ni el tope. Ninguna transacción
-  toma las claves 4 y 5 a la vez.
+  `queued`, `downloading` o `validating`, sin mirar `next_attempt_at` ni el tope. Las filas que el anclaje escribe se toman con `FOR UPDATE SKIP LOCKED`: un usuario con la fila ocupada no se re-ancla en esa llamada, y la renormalización sólo se hace si se consiguen todas. Ninguna transacción toma las claves 4 y 5 a la vez.
 - **§5.7:** sin cuota de solicitudes activas por defecto (D-231). El drenador salta a los usuarios con
   pausa propia, y «Resume all» lo despierta con la señal por evento de la enmienda M14.
 - **§6:** la pausa propia (D-229) es `user_scheduler_state.paused_at` más `job_requester.state =
   'paused'` en todas las solicitudes `active` del usuario en el momento de pausar. Lo que ya descarga
   termina porque la elegibilidad sólo se mira al reclamar; si falla y vuelve a cola, no se reclama hasta
-  reanudar. Una petición nueva durante la pausa nace `active` y arranca (D-234). Mientras está pausado,
-  una pista suya que sigue descargándose porque otro la pidió se le proyecta «Paused by you», sin
-  progreso ni avisos de progreso (D-233). El freno deja terminar lo que ya descarga (D-235).
+  reanudar. Una petición nueva durante la pausa nace `active` y arranca (D-234). Mientras está pausado, toda pista suya con la solicitud `paused` se le proyecta igual mientras el job no termine, esté en cola o descargándose porque otro la pidió: «Paused by you», sin `#n`, sin `reprioritize_own`, sin progreso ni avisos de progreso, y rotarla da siempre `409 conflict.not_queued` (D-233, ADR-0028 §1). El freno deja terminar lo que ya descarga (D-235).
   `acquisition_job.state = 'paused'` no se escribe. La pausa global es
   `acquisition_scheduler.admin_paused_at`. Las tres pausas son independientes (ADR-0028 §1). Pausar o
   reanudar en el estado ya pedido no escribe nada; los endpoints tienen limitador por usuario.
 - **§8:** se retira el suelo de 5 min de `RateLimited`; lo sustituye el freno de instancia (D-230,
-  ADR-0028 §4). «This content isn't available» y `402` pasan a `RateLimited`. El texto se busca sólo en
-  líneas `ERROR:` y en `HTTP Error NNN:`. El freno lo escribe `melora_scheduler_report`, atado al job y
-  a la lease, un informe por intento; las señales de intentos reclamados antes del fin del último freno
-  se absorben; la racha de «video is unavailable» no cuenta reintentos de algo ya `NOT_FOUND`, exige ≥ 2
-  usuarios distintos y frena a nivel base; `brake_level` vuelve a 0 tras 1 h sin señales (D-236, ADR-0028 §4.2).
+  ADR-0028 §4). «This content isn't available» y `402` pasan a `RateLimited`. El texto, `HTTP Error NNN:`
+  incluido, se busca sólo en las líneas de stderr que empiezan por `ERROR:`. El freno lo escribe
+  `melora_scheduler_report`, atado al job, a la lease y al intento, un informe por intento; las señales
+  de intentos reclamados antes del fin del último freno se absorben. Una señal de bloqueo de un job que
+  ya dio otra frena sólo a nivel base; escalar exige señales de ≥ 2 jobs distintos. La racha de «video
+  is unavailable» no cuenta reintentos de algo ya `NOT_FOUND`, exige ≥ 2 usuarios distintos con
+  solicitud `active` o `paused` en el momento del informe y frena a nivel base. `brake_level` vuelve a 0
+  una hora después del fin del freno sin señales, nunca con el freno activo (D-236, ADR-0028 §4.2).
 - **§13:** `max_parallel_jobs` es de instancia, contado en la base; se añade el ritmo global entre
   arranques (~20 s ±25 %, D-230) y el freno automático.
 - **§15:** «reclamación confirmada» = fila de `job_attempt` confirmada, que crea la propia reclamación.
   I3 se reformula con el ritmo; I6 cuenta reclamaciones confirmadas por usuario respecto a la instantánea
   de solicitantes y no afirma `virtual_time`; I4 e I16 se miden sobre `job_attempt` con el reloj de la
-  base; se añaden I16 (ritmo), I17 (freno, decaimiento, informe único, racha) e I18 (tres pausas y pausa
-  concurrente con la reclamación, cero `40P01`); I14 se prueba contra la rotación. Cierre: I3-I6 e
-  I16-I18 en las dos topologías (ADR-0028 §8).
+  base; se añaden I16 (ritmo), I17 (freno, olvido, informe único, job repetido, racha), I18 (tres pausas y pausa concurrente con la reclamación, cero `40P01`) e I19 (slot viejo vivo con el mismo `worker_id`); I13 cubre D-237 con un segundo usuario; I14 se prueba contra la rotación. Cierre: I3-I6 e I16-I19 en las dos topologías (ADR-0028 §8).
 - **§16.5:** el arrastre se sustituye por **tocar una fila en cola, que rota su lote** (D-227,
   enmienda D-82 §8). Tocar la primera no escribe nada. Las sueltas (también las que están en un lote)
   no rotan. Ver ADR-0028 §5.1.
