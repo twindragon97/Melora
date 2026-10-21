@@ -1168,6 +1168,12 @@ bloquean y se dejan para el final:
    es que entre el claim y el insert del intento nuevo de un job reencolado por el reaper se
    puede servir el aviso del huérfano unos milisegundos. Cerrarlo en el reaper (con su
    `ended_at` y un resultado propio) lo quita.
+8. **Autenticar el payload de `melora_progress`** (re-auditoría de S7a3, A8-H1 residual):
+   `NOTIFY` no tiene control de privilegios, así que un rol con `CONNECT` puede congelar el
+   progreso en vivo o mostrar un porcentaje o una fase inventados (siempre sobre jobs propios
+   del usuario y fallando hacia lo persistido). Un HMAC con un secreto que sólo conozcan el
+   worker y la API lo cierra; mientras tanto es riesgo aceptado (`docs/quality/m19-review.md`
+   R8).
 
 ## Dudosos, que el owner decida si son mejoras
 

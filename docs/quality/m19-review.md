@@ -139,6 +139,25 @@ usuarios: la caché sólo se consulta con `job_id` de lecturas filtradas por `jr
 | R8-5 | revisión | info | con tiempo real apagado la consulta de intentos se hace igual | Saltarla si la caché está vacía |
 | R8-7 | revisión | nits | imports fuera de orden, alias sin necesidad (`RowProgress`, `_percent`), argumentos mal partidos | Con S7a3 |
 
+**Re-revisión de S7a3 (`d28a011`): PASS.** Escenario clave comprobado: los tres caminos que
+reencolan (`_RETRY_FAILED_JOB_SQL`, `_RETRY_AFTER_TRANSIENT_FAILURE_SQL`,
+`_REQUEUE_AFTER_LEASE_EXPIRY_SQL`) ponen `bytes_done = 0, bytes_total = NULL` en la misma
+sentencia, así que un reintento desde 0 se sirve. A8-paused confirmado sin divergencia. Encargo
+S7a4: (L1) el reaper cierra el intento abierto en la misma transacción que reencola o marca
+fallido (cierra también `improvements.md` §28.7); (L2) `discard_settled_notice` descarta
+también si `notice.attempt_no > latest + 1` y trata `attempts is None` como `latest = 0`; prueba
+que fije el escenario del reintento desde 0.
+
+**Re-auditoría de S7a3 (`d28a011`): PASS.** A8-F1 cerrado: ya no se puede servir
+`bytes_done > bytes_total` ni bajar de lo persistido; la fase no retrocede; el SQL de intentos
+está parametrizado y acotado a jobs propios. **Riesgo aceptado (A8-H1 residual, R-1, R-2,
+R-3):** con `CONNECT` a la base, avisos falsos pueden congelar el progreso en vivo de un job
+(saltos de `seq` encadenados, primer aviso sin tope, `attempt_no` enorme) o mostrar un
+porcentaje inventado entre lo persistido y el total, o un avance de fase falso. Todo es
+visual, sobre jobs propios, y **falla hacia lo persistido** (no se sirve nada fuera de lo que
+el usuario ya podía ver). Cerrarlo de verdad exige autenticar el payload (HMAC con un secreto
+del worker): queda en `improvements.md` §28.8.
+
 ## R7 · Auditoría del cliente C1–C4j (2026-10-21)
 
 **Diff:** `df0f525~3..354f776 -- MeloraClient/lib`. **Auditoría: PASS**, sin High ni Medium.
