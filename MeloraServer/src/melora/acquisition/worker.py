@@ -75,6 +75,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
+from melora.acquisition.progress_notifier import PROGRESS_CHANNEL, ProgressNotifier
 from melora.acquisition.models import (
     FAILURE_CATALOG_MESSAGES,
     FailureClass,
@@ -540,6 +541,22 @@ async def _set_phase(
         )
 
 
+_NOTIFY_PROGRESS_SQL = text("SELECT pg_notify(:channel, :payload)")
+
+
+async def _send_progress_notification(engine: AsyncEngine, payload: str) -> None:
+    """Publica el aviso en una conexión AUTOCOMMIT propia (spec M19 §1.3).
+
+    AUTOCOMMIT para que el aviso salga en el acto y no quede retenido, ni
+    retenga nada, en la transacción de otra escritura.
+    """
+    async with engine.connect() as connection:
+        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        await connection.execute(
+            _NOTIFY_PROGRESS_SQL, {"channel": PROGRESS_CHANNEL, "payload": payload}
+        )
+
+
 _READ_CANCEL_REQUESTED_SQL = text(
     "SELECT cancel_requested FROM acquisition_job WHERE id = :job_id"
 )
@@ -885,6 +902,13 @@ class AcquisitionWorker:
 
         await _set_phase(self._engine, job_id=job_id, phase=JobPhase.FETCHING, worker_id=self._worker_id)
 
+        notifier = ProgressNotifier(
+            job_id=job_id,
+            attempt_no=attempt_no,
+            send=lambda payload: _send_progress_notification(self._engine, payload),
+        )
+        await notifier.notify(bytes_done=0, bytes_total=None, phase=JobPhase.FETCHING)
+
         destination_dir = self._job_dir(job_id)
         throttle = ProgressThrottle(
             min_interval_seconds=self._settings.progress_min_interval_seconds,
@@ -893,6 +917,10 @@ class AcquisitionWorker:
 
         async def write_current(progress: AcquisitionProgress) -> None:
             await self._write_progress_without_dying(job_id, progress)
+            await notifier.notify(
+                bytes_done=progress.downloaded_bytes or 0,
+                bytes_total=progress.total_bytes,
+            )
 
         progress_writer = LatestProgressWriter(write_current)
 
@@ -987,6 +1015,7 @@ class AcquisitionWorker:
                 attempt_no=attempt_no,
                 job_input=job_input,
                 acquired=acquired,
+                progress_notifier=notifier,
             )
         except AudioValidationError as exc:
             # `publish_audio` midió y el fichero no pasó validación (forma de
@@ -1016,9 +1045,12 @@ class AcquisitionWorker:
         attempt_no: int,
         job_input: JobInput,
         acquired: AcquiredAudio,
+        progress_notifier: ProgressNotifier | None = None,
     ) -> None:
         job_id = claimed.id
         await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING, worker_id=self._worker_id)
+        if progress_notifier is not None:
+            await progress_notifier.notify(phase=JobPhase.INGESTING)
         now = self._clock()
         async with self._engine.begin() as connection:
             # `publish_audio` mide, valida, hashea y renombra **antes** de
@@ -1091,6 +1123,23 @@ class AcquisitionWorker:
                     published.asset_id,
                 )
                 return
+            if progress_notifier is not None:
+                # Bytes finales dentro de la transacción que cierra la
+                # descarga: `pg_notify` entrega al confirmar, así que quien
+                # escucha ve el tamaño final a la vez que el estado
+                # `available`, nunca antes. El payload lo construimos
+                # nosotros y está acotado, así que no puede fallar y abortar
+                # esta transacción.
+                await connection.execute(
+                    _NOTIFY_PROGRESS_SQL,
+                    {
+                        "channel": PROGRESS_CHANNEL,
+                        "payload": progress_notifier.next_payload(
+                            bytes_done=published.byte_size,
+                            bytes_total=published.byte_size,
+                        ),
+                    },
+                )
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
