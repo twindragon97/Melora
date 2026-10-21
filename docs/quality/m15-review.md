@@ -50,3 +50,15 @@ reserva admin sin cobro) no rompe el informe, el reaper, el progreso ni la recla
 | D3-B1 | baja-media | el ADR decía que un `REVOKE` de tabla no retira privilegios de columna; sí los retira | Corregido en el ADR: primero `REVOKE` de tabla, después `GRANT` por columna; la comprobación afirma también que las concedidas son escribibles |
 | D3-B2 | baja | el reaper cierra el intento antes de tocar el job: si sus sentencias del job llevan el `EXISTS … ended_at IS NULL`, el job queda en `downloading` para siempre; las fixtures no pueden tocar intentos cerrados (MLR03) | **En la spec** (pieza del worker) |
 | D3-B3 | baja | `melora_renew_lease` no valida el rango de `p_lease_ttl` | **En la spec** (pieza de las funciones) |
+
+**Re-auditoría de la corrección D2: PASS.** D2-2, D2-6, D2-7 y D2-8 cerradas; D2-5 cerrada como se
+pidió. Lo nuevo (`melora_renew_lease`, MLR03, reserva admin sin cobro) no abre nada.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| D3-A-R | media, aceptada | residual de D2-5: con un vídeo que siempre da 403, cada «Try again» cuesta hasta `max_attempts` frenos base de 5 min, sin límite en el tiempo; con k vídeos distintos escala hasta el nivel k | Aceptado en Consequences; **se mide en el paquete**; si se confirma, un job repetido que vuelve a dar señal pasa a `failed` sin backoff, o se limita «Try again» sobre jobs de `brake_signal_jobs` |
+| D3-A1 | baja | la comprobación de permisos mira la lista de prohibidas: una columna futura no quedaría cubierta | **En la spec**: comprobar con lista permitida (toda columna escribible tiene que estar en la concedida) |
+| D3-A2 | baja | `melora_app` conserva `UPDATE` de tabla entera sobre `acquisition_job`: un fallo de la API podría escribir `admin_priority` | **En la spec**: `REVOKE` por columnas de `admin_priority` para `melora_app` en 0035 hasta M24c |
+| D3-A3 | baja | = D3-B3 (`p_lease_ttl` del latido) | **En la spec** |
+| D3-A4 | baja | el texto dice que un worker comprometido sólo escribe en «su» intento; puede escribir en cualquier intento abierto (sigue siendo DoS fuera del modelo) | **En la spec** (corregir la frase al implementar) |
+| D3-A-H | hipótesis | cancelar una fila «Paused by you» no debe responder distinto según el estado real; Downloads ordena por la proyección, no por el estado real; anclar la búsqueda a `^ERROR: \[youtube\] <id>:` | **En la spec** |
