@@ -14,12 +14,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/routing/routes.dart';
+import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
 import '../../domain/artwork.dart';
 import '../../domain/track_list.dart';
+import '../../state/external_artist_rows.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/server_catalog_controller.dart';
@@ -29,6 +31,7 @@ import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/artist_sections.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
+import '../downloads/list_header_refresh.dart';
 import '../detail/detail_scaffold.dart';
 import 'external_album_screen.dart' show ExternalPageStateView;
 import 'external_artist_about.dart';
@@ -112,14 +115,52 @@ class ExternalArtistScreen extends ConsumerWidget {
   );
 }
 
-class _Loaded extends ConsumerWidget {
+class _Loaded extends ConsumerStatefulWidget {
   const _Loaded({required this.header, required this.page});
 
   final ExternalArtistHeader header;
   final ExternalArtistPage page;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Loaded> createState() => _LoadedState();
+}
+
+class _LoadedState extends ConsumerState<_Loaded> {
+  late final ListHeaderRefresh _headerRefresh;
+
+  ExternalArtistHeader get header => widget.header;
+  ExternalArtistPage get page => widget.page;
+
+  @override
+  void initState() {
+    super.initState();
+    // Sin lotes: sólo cuenta la foto del canal, que relee las filas del
+    // catálogo por `video_id` (M19 §3, «Modelo de `departed`», regla c).
+    _headerRefresh = ListHeaderRefresh(
+      ref: ref,
+      source: null,
+      items: () => const <TrackListItem>[],
+      onRefresh: () => unawaited(
+        ref
+            .read(externalArtistRowsProvider(header.browseId).notifier)
+            .reread(_providerVideoIds()),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _headerRefresh.dispose();
+    super.dispose();
+  }
+
+  List<String> _providerVideoIds() => <String>[
+    for (final ExternalPageTrack track in page.topTracks)
+      if (track is ExternalPageTrackFromProvider) track.row.videoId,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
     final bool isFollowed = ref.watch(
       librarySavesControllerProvider.select(
         (LibrarySavesState saves) => saves.isFollowingExternal(
@@ -128,14 +169,20 @@ class _Loaded extends ConsumerWidget {
         ),
       ),
     );
+    // Filas que la relectura ya encontró en el catálogo: sustituyen a la del
+    // proveedor en su sitio.
+    final Map<String, TrackListItemResponse> found = ref.watch(
+      externalArtistRowsProvider(header.browseId),
+    );
     final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in page.topTracks)
         switch (track) {
           ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
             row,
           ),
-          ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
+          ExternalPageTrackFromProvider(:final row) => _providerRowItem(
             row,
+            found,
           ),
         },
     ]);
@@ -246,6 +293,16 @@ class _Loaded extends ConsumerWidget {
     topTrackIds: const <String>[],
     similarArtistIds: const <String>[],
   );
+}
+
+TrackListItem _providerRowItem(
+  ExternalTrackRow row,
+  Map<String, TrackListItemResponse> found,
+) {
+  final TrackListItemResponse? foundRow = found[row.videoId];
+  return foundRow == null
+      ? externalTrackListItem(row)
+      : trackListItemFromResponse(foundRow);
 }
 
 /// Sin imagen del proveedor todavía (D-143): el id no resuelve a nada y las

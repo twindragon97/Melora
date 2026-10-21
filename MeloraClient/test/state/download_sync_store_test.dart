@@ -85,6 +85,21 @@ void main() {
         summary: const DownloadRowsSummary(),
       );
 
+  Future<void> channelSnapshot(
+    int version,
+    List<Map<String, Object?>> rows,
+  ) async {
+    _FakeChannelController.controller.add(
+      DownloadsSnapshotEvent(
+        version: version,
+        rows: rows,
+        summary: const <String, Object?>{},
+        bulks: const <Map<String, Object?>>[],
+      ),
+    );
+    await pumpEventQueue();
+  }
+
   void changed(
     int? version, {
     List<DownloadListRow> upserts = const <DownloadListRow>[],
@@ -456,7 +471,7 @@ void main() {
     );
 
     test(
-      'una foto posterior no borra lo que salio; solo lo que reaparece en sus filas',
+      'la foto REST conserva lo que salio; solo quita lo que reaparece (M19 C7d, a)',
       () {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
         changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
@@ -468,6 +483,126 @@ void main() {
         snapshot(4, <DownloadListRow>[row()]);
         expect(current().departed, isEmpty);
         expect(current().rows[t1Key], isNotNull);
+      },
+    );
+
+    test(
+      'la foto del canal vacia departed aunque no traiga la fila (M19 C7d, a)',
+      () async {
+        snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+        changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
+        expect(current().departed[t1Key], 'available');
+
+        await channelSnapshot(3, <Map<String, Object?>>[rowJson(track: 't2')]);
+
+        expect(current().departed, isEmpty);
+        expect(current().rows.keys, <String>['track|t2|default']);
+      },
+    );
+
+    test(
+      'un upsert o la respuesta de una accion sobre la clave la quitan de departed (M19 C7d, a)',
+      () {
+        snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+        changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
+
+        store().applyActionResponse(
+          version: 3,
+          rows: true,
+          answeredKey: 'track|otra|default',
+        );
+        expect(current().departed[t1Key], 'available', reason: 'otra clave');
+        store().applyActionResponse(version: 4, rows: true);
+        expect(
+          current().departed[t1Key],
+          'available',
+          reason: 'sin clave no se inventa',
+        );
+
+        store().applyActionResponse(version: 5, rows: true, answeredKey: t1Key);
+        expect(current().departed, isEmpty);
+      },
+    );
+
+    test(
+      'un removed cuyo video_id coincide con un upsert del mismo evento es un cambio de identidad, no una salida (M19 C7d, b)',
+      () {
+        const RemovedDownloadRow externalGone = RemovedDownloadRow(
+          trackId: null,
+          variantKey: null,
+          externalVideoId: 'vid',
+          rowState: 'not_available',
+        );
+        final DownloadListRow identified = DownloadListRow.fromJson(
+          <String, Object?>{
+            ...rowJson(rowState: 'matching'),
+            'external_video_id': 'vid',
+          },
+        );
+        snapshot(1, <DownloadListRow>[
+          DownloadListRow.fromJson(<String, Object?>{
+            'external_video_id': 'vid',
+            'row_state': 'matching',
+          }),
+        ]);
+
+        changed(
+          2,
+          upserts: <DownloadListRow>[identified],
+          removed: const <RemovedDownloadRow>[externalGone],
+        );
+
+        expect(current().departed, isEmpty);
+        expect(current().rows.keys, <String>[t1Key]);
+
+        changed(3, removed: const <RemovedDownloadRow>[externalGone]);
+        expect(
+          current().departed['external|vid'],
+          'not_available',
+          reason: 'sin upsert de la misma identidad sí es una salida',
+        );
+      },
+    );
+
+    test(
+      'resyncRevision sube con la foto del canal, no con la REST ni con el progreso (M19 C7d, c)',
+      () async {
+        expect(current().resyncRevision, 0);
+        snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+        progress('j1', 1, 1, 10);
+        changed(2, upserts: <DownloadListRow>[row(rowState: 'failed')]);
+        expect(current().resyncRevision, 0);
+
+        await channelSnapshot(3, <Map<String, Object?>>[rowJson()]);
+        expect(current().resyncRevision, 1);
+        await channelSnapshot(4, <Map<String, Object?>>[rowJson()]);
+        expect(current().resyncRevision, 2);
+      },
+    );
+
+    test(
+      'el hello pone el almacen a esperar foto y la foto del canal lo baja (M19 C7d, d)',
+      () async {
+        expect(current().isAwaitingChannelSnapshot, isFalse);
+        _FakeChannelController.controller.add(
+          const RealtimeHello(
+            sessionId: 's',
+            heartbeatSeconds: 15,
+            streamTtlSeconds: 840,
+          ),
+        );
+        await pumpEventQueue();
+        expect(current().isAwaitingChannelSnapshot, isTrue);
+
+        snapshot(1, <DownloadListRow>[row()]);
+        expect(
+          current().isAwaitingChannelSnapshot,
+          isTrue,
+          reason: 'la REST no cuenta',
+        );
+
+        await channelSnapshot(2, <Map<String, Object?>>[rowJson()]);
+        expect(current().isAwaitingChannelSnapshot, isFalse);
       },
     );
 

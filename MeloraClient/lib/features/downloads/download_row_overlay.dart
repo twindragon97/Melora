@@ -9,7 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/downloads_responses.dart';
 import '../../data/api/realtime_channel.dart'
-    show RealtimeConnectionState, RealtimeOpen;
+    show
+        RealtimeConnectionState,
+        RealtimeDisplaced,
+        RealtimeStopped,
+        RealtimeUnavailable;
 import '../../domain/history_entry.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
@@ -140,22 +144,29 @@ List<TrackAction> _externalActionsFor(
       : const <TrackAction>[];
 }
 
-/// El almacén sólo manda sobre lo que trae la página con el canal abierto y
-/// una foto ya recibida. Sin canal sólo lo llena la pantalla Downloads y puede
-/// ir por detrás de la superposición propia de la página (R10-M4). Observa un
-/// booleano: los cambios de estado del canal que no lo mueven no reconstruyen.
+/// El almacén sólo manda sobre lo que trae la página mientras el canal no esté
+/// parado, no disponible ni desplazado, y con la foto del canal recibida desde
+/// el último `hello` (M19 §3, «Modelo de `departed`», regla d). `Connecting` y
+/// `Retrying` la mantienen: retirarla en cada reconexión devolvía a la lista el
+/// «Matching» de su superposición propia. Entre el `hello` y la foto el almacén
+/// es el de la conexión anterior y no manda (R10-M4). Observa un booleano: los
+/// cambios de estado del canal que no lo mueven no reconstruyen.
 bool _storeHasAuthority(WidgetRef ref) {
-  final bool isChannelOpen = ref.watch(
+  final bool isChannelLost = ref.watch(
     realtimeChannelControllerProvider.select(
-      (RealtimeConnectionState s) => s is RealtimeOpen,
+      (RealtimeConnectionState s) =>
+          s is RealtimeStopped ||
+          s is RealtimeUnavailable ||
+          s is RealtimeDisplaced,
     ),
   );
-  final bool hasSnapshot = ref.watch(
+  final bool hasCurrentSnapshot = ref.watch(
     downloadSyncStoreProvider.select(
-      (DownloadSyncState s) => s.hasRowsSnapshot,
+      (DownloadSyncState s) =>
+          s.hasRowsSnapshot && !s.isAwaitingChannelSnapshot,
     ),
   );
-  return isChannelOpen && hasSnapshot;
+  return !isChannelLost && hasCurrentSnapshot;
 }
 
 /// [items] con el almacén superpuesto, observándolo con `select` de las dos

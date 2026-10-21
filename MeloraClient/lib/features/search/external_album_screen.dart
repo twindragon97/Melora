@@ -227,6 +227,10 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
           },
       ],
       onRefresh: () => _bulkNotifier.refresh(),
+      onResync: () {
+        _bulkNotifier.refresh();
+        _liveRows.reread();
+      },
     );
     _watchRows();
     WidgetsBinding.instance.addObserver(this);

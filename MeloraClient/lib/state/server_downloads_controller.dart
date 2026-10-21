@@ -487,7 +487,11 @@ class ServerDownloadsController
       return false;
     }
     if (result case CancelDownloadSuccess(:final response)) {
-      syncStore.applyActionResponse(version: response.version, rows: true);
+      syncStore.applyActionResponse(
+        version: response.version,
+        answeredKey: row.key,
+        rows: true,
+      );
     }
     if (!ref.mounted || generation != _generation) {
       return false;
@@ -531,7 +535,11 @@ class ServerDownloadsController
       return false;
     }
     if (result case RequestDownloadSuccess(:final response)) {
-      syncStore.applyActionResponse(version: response.version, rows: true);
+      syncStore.applyActionResponse(
+        version: response.version,
+        answeredKey: row.key,
+        rows: true,
+      );
     }
     if (!ref.mounted || generation != _generation) {
       return false;

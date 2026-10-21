@@ -87,6 +87,9 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
           trackListItemFromResponse(entry.row),
       ],
       onRefresh: _refreshHeader,
+      // Una foto del canal no trae las filas que salieron: Liked relee entera
+      // (una vez por conexión), no sólo la cabecera.
+      onResync: _reload,
     );
     Future<void>.microtask(_reload);
   }

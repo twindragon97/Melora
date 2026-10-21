@@ -221,7 +221,15 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
       case ExternalDownloadSuccess(:final response):
         ref
             .read(downloadSyncStoreProvider.notifier)
-            .applyActionResponse(version: response.version, rows: true);
+            .applyActionResponse(
+              version: response.version,
+              answeredKey: downloadRowKey(
+                trackId: null,
+                variantKey: null,
+                externalVideoId: videoId,
+              ),
+              rows: true,
+            );
         state = ExternalDownloadState(
           inFlightVideoIds: inFlight,
           availabilityByVideoId: <String, Availability>{

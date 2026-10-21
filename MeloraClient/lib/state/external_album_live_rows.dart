@@ -256,6 +256,11 @@ class ExternalAlbumLiveRows
     }
   }
 
+  /// Una consulta de las filas a petición del almacén de descargas (foto del
+  /// canal, M19 C7d): `track-rows/lookup` sólo toca la base de datos. No
+  /// cambia el ritmo del sondeo propio.
+  void reread() => unawaited(_lookup());
+
   bool get _hasActiveBulk =>
       ref.read(externalAlbumBulkProvider(browseId))?.state.isActive ??
       _pageBulkIsActive;

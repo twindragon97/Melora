@@ -91,21 +91,23 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
 
   /// Relee el lote conocido a petición del almacén de descargas (M19 C5b): la
   /// página del proveedor no se vuelve a pedir, así que su `active_bulk` solo
-  /// se actualiza leyendo el lote. En pausa, no hace nada. Sin lote conocido,
-  /// adopta el lote activo de este álbum que el almacén ya tenga (uno lanzado
-  /// desde otro dispositivo) y arranca su sondeo.
+  /// se actualiza leyendo el lote. En pausa, no hace nada. Sin lote conocido o
+  /// con uno que ya no está activo, adopta el lote activo de este álbum que el
+  /// almacén ya tenga, aunque su id sea otro (uno lanzado desde otro
+  /// dispositivo, o uno nuevo tras acabar el anterior), y arranca su sondeo.
   void refresh() {
     if (_isPaused) {
       return;
     }
-    if (_known == null) {
-      _adoptFromStore();
+    if ((_known == null || !_isActive) && _adoptFromStore()) {
       return;
     }
-    unawaited(_poll());
+    if (_known != null) {
+      unawaited(_poll());
+    }
   }
 
-  void _adoptFromStore() {
+  bool _adoptFromStore() {
     for (final Map<String, Object?> bulk
         in ref.read(downloadSyncStoreProvider).bulks) {
       final Object? source = bulk['source'];
@@ -126,9 +128,10 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
         _rampUpIndex = 0;
         _consecutiveErrors = 0;
         _scheduleNext();
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   bool get _isActive => _known?.state.isActive ?? false;

@@ -1071,7 +1071,15 @@ Future<void> requestRealDownload(
   if (result case RequestDownloadSuccess(:final response)) {
     container
         .read(downloadSyncStoreProvider.notifier)
-        .applyActionResponse(version: response.version, rows: true);
+        .applyActionResponse(
+          version: response.version,
+          answeredKey: downloadRowKey(
+            trackId: trackId,
+            variantKey: variantKey,
+            externalVideoId: null,
+          ),
+          rows: true,
+        );
   }
   if (!context.mounted) {
     return;

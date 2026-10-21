@@ -108,16 +108,23 @@ Set<String> _changedRowKeys(
 }
 
 /// Escucha el almacén y programa [onRefresh] un segundo después del último
-/// cambio que toque la lista. La pantalla lo crea al abrirse y lo cierra con
-/// [dispose], que cancela la relectura pendiente.
+/// cambio que toque la lista, y [onResync] (o [onRefresh] si no se da) un
+/// segundo después de cada foto del canal (`resyncRevision`): una foto no trae
+/// información de las filas que salieron, así que la lista vuelve a leer (M19
+/// §3, «Modelo de `departed`», regla c). La pantalla lo crea al abrirse y lo
+/// cierra con [dispose], que cancela la relectura pendiente.
+///
+/// Sin [source] (una página sin lotes, como el artista externo) los cambios
+/// estructurales no cuentan y sólo manda la foto del canal.
 class ListHeaderRefresh {
   ListHeaderRefresh({
     required WidgetRef ref,
     required this.source,
     required this.items,
     required this.onRefresh,
+    void Function()? onResync,
     this.delay = kListHeaderRefreshDelay,
-  }) {
+  }) : onResync = onResync ?? onRefresh {
     _lastState = ref.read(downloadSyncStoreProvider);
     // Se escucha solo el contador estructural: un tick de progreso trae un mapa
     // `rows` nuevo y no debe costar recorrer el almacén ni reconstruir la lista.
@@ -127,36 +134,62 @@ class ListHeaderRefresh {
       ),
       (_, _) => _onStructuralChange(ref.read(downloadSyncStoreProvider)),
     );
+    _resyncSubscription = ref.listenManual<int>(
+      downloadSyncStoreProvider.select(
+        (DownloadSyncState state) => state.resyncRevision,
+      ),
+      (_, _) {
+        _isResyncPending = true;
+        _schedule();
+      },
+    );
   }
 
-  final BulkSource source;
+  final BulkSource? source;
 
   /// Las filas de la lista tal como están ahora: se piden en cada cambio, no
   /// se capturan, porque la lista se relee y cambia.
   final List<TrackListItem> Function() items;
   final void Function() onRefresh;
+  final void Function() onResync;
   final Duration delay;
 
   late final ProviderSubscription<int> _subscription;
+  late final ProviderSubscription<int> _resyncSubscription;
 
   /// El estado con que se comparó por última vez; el progreso no lo avanza.
   late DownloadSyncState _lastState;
   Timer? _timer;
 
+  /// Hay una foto del canal sin atender: al vencer la espera se usa [onResync],
+  /// que cubre también lo que habría leído [onRefresh].
+  bool _isResyncPending = false;
+
   void _onStructuralChange(DownloadSyncState next) {
     final DownloadSyncState previous = _lastState;
     _lastState = next;
-    if (!downloadStoreChangeTouchesList(
-      previous,
-      next,
-      source: source,
-      items: items,
-    )) {
+    final BulkSource? listSource = source;
+    if (listSource == null ||
+        !downloadStoreChangeTouchesList(
+          previous,
+          next,
+          source: listSource,
+          items: items,
+        )) {
       return;
     }
+    _schedule();
+  }
+
+  void _schedule() {
     _timer?.cancel();
     _timer = Timer(delay, () {
       _timer = null;
+      if (_isResyncPending) {
+        _isResyncPending = false;
+        onResync();
+        return;
+      }
       onRefresh();
     });
   }
@@ -165,5 +198,6 @@ class ListHeaderRefresh {
     _timer?.cancel();
     _timer = null;
     _subscription.close();
+    _resyncSubscription.close();
   }
 }

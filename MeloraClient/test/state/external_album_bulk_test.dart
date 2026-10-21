@@ -156,4 +156,66 @@ void main() {
     await pumpEventQueue();
     expect(repository.gets, <String>['mine']);
   });
+
+  test(
+    'refresh con el lote conocido ya terminado adopta uno activo de otro id del almacen (M19 C7d, M-c)',
+    () async {
+      FakeSignedInSession.userId = 'user-a';
+      final ManualPollScheduler scheduler = ManualPollScheduler();
+      final _CountingBulkRepository repository = _CountingBulkRepository();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          realtimeChannelControllerProvider.overrideWith(
+            _SilentChannelController.new,
+          ),
+          albumPollSchedulerProvider.overrideWithValue(scheduler.call),
+          bulkDownloadsRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+      const String browseId = 'MPREb_x';
+      final ProviderSubscription<ActiveBulk?> subscription = container
+          .listen<ActiveBulk?>(externalAlbumBulkProvider(browseId), (_, _) {});
+      final ExternalAlbumBulk notifier = container.read(
+        externalAlbumBulkProvider(browseId).notifier,
+      );
+      notifier.adopt(
+        const BulkSummary(
+          id: 'old',
+          source: BulkSource(kind: BulkSourceKind.externalAlbum, id: 'MPREb_x'),
+          state: BulkState.completed,
+          createdAt: null,
+          itemCount: 0,
+          downloadSummary: null,
+          revision: null,
+        ),
+      );
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applyChanged(
+            version: 1,
+            upserts: const <DownloadListRow>[],
+            removed: const <RemovedDownloadRow>[],
+            bulks: <Map<String, Object?>>[
+              <String, Object?>{
+                'id': 'new',
+                'source': <String, Object?>{
+                  'kind': 'external_album',
+                  'id': browseId,
+                },
+                'state': 'in_progress',
+              },
+            ],
+            summary: null,
+          );
+
+      notifier.refresh();
+
+      expect(subscription.read()?.id, 'new');
+      scheduler.fireAll();
+      await pumpEventQueue();
+      expect(repository.gets, <String>['new'], reason: 'no relee el viejo');
+    },
+  );
 }

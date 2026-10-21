@@ -81,9 +81,10 @@ final TrackListItem _item = trackListItemFromResponse(
 int itemsCalls = 0;
 
 class _Host extends ConsumerStatefulWidget {
-  const _Host({required this.onRefresh});
+  const _Host({required this.onRefresh, this.onResync});
 
   final void Function() onRefresh;
+  final void Function()? onResync;
 
   @override
   ConsumerState<_Host> createState() => _HostState();
@@ -103,6 +104,7 @@ class _HostState extends ConsumerState<_Host> {
         return <TrackListItem>[_item];
       },
       onRefresh: widget.onRefresh,
+      onResync: widget.onResync,
     );
   }
 
@@ -118,11 +120,14 @@ class _HostState extends ConsumerState<_Host> {
 
 Future<ProviderContainer> _pumpHost(
   WidgetTester tester,
-  void Function() onRefresh,
-) async {
+  void Function() onRefresh, {
+  void Function()? onResync,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
-      child: MaterialApp(home: _Host(onRefresh: onRefresh)),
+      child: MaterialApp(
+        home: _Host(onRefresh: onRefresh, onResync: onResync),
+      ),
     ),
   );
   return ProviderScope.containerOf(tester.element(find.byType(_Host)));
@@ -267,6 +272,64 @@ void main() {
       _applyRows(container, 2, [_row(_item.track.id, DownloadRowState.failed)]);
       await tester.pump(const Duration(seconds: 1));
       expect(itemsCalls, afterEntry + 1);
+    },
+  );
+
+  void applyChannelSnapshot(ProviderContainer container, int version) =>
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: version,
+            rows: const <DownloadListRow>[],
+            summary: const DownloadRowsSummary(),
+            isFromChannel: true,
+          );
+
+  testWidgets(
+    'una foto del canal relee una vez, a 1 s, con onResync (M19 C7d, c)',
+    (WidgetTester tester) async {
+      int refreshes = 0;
+      int resyncs = 0;
+      final ProviderContainer container = await _pumpHost(
+        tester,
+        () => refreshes++,
+        onResync: () => resyncs++,
+      );
+
+      applyChannelSnapshot(container, 1);
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(resyncs, 0);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(resyncs, 1);
+      expect(refreshes, 0, reason: 'la foto sola no es un cambio de cabecera');
+
+      await tester.pump(const Duration(seconds: 5));
+      expect(resyncs, 1);
+    },
+  );
+
+  testWidgets(
+    'sin onResync, la foto del canal usa onRefresh; la REST no relee',
+    (WidgetTester tester) async {
+      int refreshes = 0;
+      final ProviderContainer container = await _pumpHost(
+        tester,
+        () => refreshes++,
+      );
+
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: 1,
+            rows: const <DownloadListRow>[],
+            summary: const DownloadRowsSummary(),
+          );
+      await tester.pump(const Duration(seconds: 3));
+      expect(refreshes, 0, reason: 'la foto REST no relee');
+
+      applyChannelSnapshot(container, 2);
+      await tester.pump(const Duration(seconds: 1));
+      expect(refreshes, 1);
     },
   );
 

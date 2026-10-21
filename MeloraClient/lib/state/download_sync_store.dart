@@ -38,6 +38,8 @@ class DownloadSyncState {
     this.bulks = const <Map<String, Object?>>[],
     this.summary = const DownloadRowsSummary(),
     this.structuralRevision = 0,
+    this.resyncRevision = 0,
+    this.isAwaitingChannelSnapshot = false,
   });
 
   /// Versión máxima vista de cada faceta; `null` si aún no se ha visto
@@ -76,6 +78,15 @@ class DownloadSyncState {
   /// recorrer el almacén en cada tick, que llega varias veces por segundo.
   final int structuralRevision;
 
+  /// Sube con cada foto del **canal** (no con la REST ni con el progreso): una
+  /// foto no trae información de las filas que salieron, así que las listas
+  /// visibles vuelven a leer (M19 §3, «Modelo de `departed`», regla c).
+  final int resyncRevision;
+
+  /// Llegó un `hello` y aún no la foto del canal que lo sigue: lo que el almacén
+  /// sabe es de la conexión anterior y no manda sobre las listas (regla d).
+  final bool isAwaitingChannelSnapshot;
+
   DownloadSyncState copyWith({
     int? rowsFloor,
     bool? hasRowsSnapshot,
@@ -86,6 +97,7 @@ class DownloadSyncState {
     Map<String, String>? externalKeys,
     List<Map<String, Object?>>? bulks,
     DownloadRowsSummary? summary,
+    bool? isAwaitingChannelSnapshot,
   }) {
     return DownloadSyncState(
       rowsFloor: rowsFloor ?? this.rowsFloor,
@@ -98,6 +110,9 @@ class DownloadSyncState {
       bulks: bulks ?? this.bulks,
       summary: summary ?? this.summary,
       structuralRevision: structuralRevision,
+      resyncRevision: resyncRevision,
+      isAwaitingChannelSnapshot:
+          isAwaitingChannelSnapshot ?? this.isAwaitingChannelSnapshot,
     );
   }
 }
@@ -153,6 +168,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           rows: rows,
           bulks: event.bulks,
           summary: summary,
+          isFromChannel: true,
         );
       case DownloadsChangedEvent():
         final List<DownloadListRow> upserts;
@@ -187,6 +203,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           percent: event.percent,
         );
       case RealtimeHello():
+        state = state.copyWith(isAwaitingChannelSnapshot: true);
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;
@@ -228,17 +245,39 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// suelo: filas y resumen siempre vienen; [bulks] nulo es "esta foto no trae
   /// lotes" (la REST), y no vacía ni mueve el suelo de los que puso el canal.
   /// Devuelve si entró la faceta de filas, la principal de la foto.
+  ///
+  /// [isFromChannel] distingue el `downloads.snapshot` del canal de la lectura
+  /// REST de respaldo (M19 §3, «Modelo de `departed`»): la del canal vacía
+  /// `departed` (una vez por conexión) y avisa a las listas con
+  /// [DownloadSyncState.resyncRevision]; la REST lo conserva salvo las claves
+  /// que reaparecen en sus filas.
   bool applySnapshot({
     required int? version,
     required List<DownloadListRow> rows,
     required DownloadRowsSummary summary,
     List<Map<String, Object?>>? bulks,
+    bool isFromChannel = false,
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted = _admits(version, before.rowsFloor);
     final bool bulksAdmitted =
         bulks != null && _admits(version, before.bulksFloor);
     final bool summaryAdmitted = _admits(version, before.summaryFloor);
+    final Set<String> snapshotKeys = <String>{
+      for (final DownloadListRow row in rows) row.key,
+    };
+    // Una foto no trae información de las filas que salieron: la del canal
+    // cierra el puente (las listas releen), la REST lo conserva para que el
+    // «Matching» de la superposición propia de una cancelación no vuelva.
+    // Sólo se quita lo que reaparece en las filas.
+    final Map<String, String> departed = !rowsAdmitted
+        ? before.departed
+        : isFromChannel
+        ? const <String, String>{}
+        : <String, String>{
+            for (final MapEntry<String, String> gone in before.departed.entries)
+              if (!snapshotKeys.contains(gone.key)) gone.key: gone.value,
+          };
     state = DownloadSyncState(
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
@@ -256,19 +295,14 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
                 row.key: _keepingNewerProgress(row, before.rows[row.key]),
             }
           : before.rows,
-      // Una fila que salió (`removed`) sigue saliendo aunque la foto no la
-      // traiga: borrarla devolvería a la lista el «Matching» de su propia
-      // superposición tras cancelar. Sólo vuelve a las filas si reaparece.
-      departed: rowsAdmitted
-          ? <String, String>{
-              for (final MapEntry<String, String> gone
-                  in before.departed.entries)
-                if (!rows.any((DownloadListRow row) => row.key == gone.key))
-                  gone.key: gone.value,
-            }
-          : before.departed,
+      departed: departed,
+      // El índice sigue a `departed`: una fila que sale conserva su entrada
+      // mientras el puente la necesite.
       externalKeys: rowsAdmitted
           ? <String, String>{
+              for (final MapEntry<String, String> entry
+                  in before.externalKeys.entries)
+                if (departed.containsKey(entry.value)) entry.key: entry.value,
               for (final DownloadListRow row in rows)
                 if (_isIndexed(row.trackId, row.externalVideoId))
                   row.externalVideoId!: row.key,
@@ -279,6 +313,12 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       structuralRevision: rowsAdmitted || bulksAdmitted
           ? before.structuralRevision + 1
           : before.structuralRevision,
+      resyncRevision: isFromChannel
+          ? before.resyncRevision + 1
+          : before.resyncRevision,
+      isAwaitingChannelSnapshot: isFromChannel
+          ? false
+          : before.isAwaitingChannelSnapshot,
     );
     return rowsAdmitted;
   }
@@ -313,6 +353,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required List<Map<String, Object?>> bulks,
     required DownloadRowsSummary? summary,
     bool alwaysTouchesRows = false,
+    Set<String> answeredKeys = const <String>{},
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted =
@@ -342,11 +383,21 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         externalKeys[videoId!] = key;
       }
 
+      // Un cambio de identidad no es una salida: el `removed` de `external|<vid>`
+      // junto al `upsert` de la pista con ese `external_video_id` es un artefacto
+      // de la fila sin pista, y su `row_state` no cuenta.
+      final Set<String> upsertedVideoIds = <String>{
+        for (final DownloadListRow row in upserts) ?row.externalVideoId,
+      };
       for (final RemovedDownloadRow gone in removed) {
         rows.remove(gone.key);
+        if (upsertedVideoIds.contains(gone.externalVideoId)) {
+          continue;
+        }
         departed[gone.key] = gone.rowState;
         index(gone.trackId, gone.externalVideoId, gone.key);
       }
+      departed.removeWhere((String key, _) => answeredKeys.contains(key));
       for (final DownloadListRow row in upserts) {
         rows[row.key] = _keepingNewerProgress(row, before.rows[row.key]);
         departed.remove(row.key);
@@ -372,6 +423,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       structuralRevision: rowsAdmitted || bulksAdmitted
           ? before.structuralRevision + 1
           : before.structuralRevision,
+      resyncRevision: before.resyncRevision,
+      isAwaitingChannelSnapshot: before.isAwaitingChannelSnapshot,
     );
   }
 
@@ -381,8 +434,13 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// cancelación, reintento): sube el suelo de filas con su [version] aunque no
   /// traiga ninguna. No se construye una fila a partir del cuerpo del job: el
   /// `row_state` es del servidor y aquí no se recalcula.
+  ///
+  /// [answeredKey] es la clave de la fila sobre la que se actuó, si quien llama
+  /// la conoce: la respuesta la quita de `departed` (la acción la devuelve a la
+  /// lista). Sin ella no se inventa una.
   void applyActionResponse({
     required int? version,
+    String? answeredKey,
     bool rows = false,
     List<DownloadListRow> upserts = const <DownloadListRow>[],
     List<RemovedDownloadRow> removed = const <RemovedDownloadRow>[],
@@ -395,6 +453,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       bulks: bulks,
       summary: null,
       alwaysTouchesRows: rows,
+      answeredKeys: <String>{?answeredKey},
     );
   }
 

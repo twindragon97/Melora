@@ -111,6 +111,13 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// El planificador inyectable no devuelve un `Timer` cancelable: "cancelar"
   /// es subir la generación, y un tick con una vieja se ignora al llegar.
   int _pollGeneration = 0;
+
+  /// Generación del tick que espera ahora, o `null` si ninguno: sólo es válido
+  /// mientras siga igual a [_pollGeneration] (cualquier otra subida lo invalida).
+  int? _pendingPollTick;
+
+  /// Cada [refreshHeader] sube éste: una respuesta vieja no pisa a una nueva.
+  int _headerSequence = 0;
   int _consecutivePollErrors = 0;
 
   @override
@@ -259,10 +266,13 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       return;
     }
     final int generation = _generation;
+    final int sequence = ++_headerSequence;
     final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result = await ref
         .read(librarySavesRepositoryProvider)
         .likedTracks(baseUrl: baseUrl, limit: 1);
-    if (!ref.mounted || generation != _generation) {
+    if (!ref.mounted ||
+        generation != _generation ||
+        sequence != _headerSequence) {
       return;
     }
     // Un fallo no se muestra: la cabecera conserva lo que tenía y el siguiente
@@ -278,7 +288,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       );
       // Sin canal, un lote que aparece ahora debe poner en marcha el sondeo de
       // las filas, como hacía la relectura completa.
-      if (value.activeBulk != null) {
+      if (value.activeBulk != null && _pendingPollTick != _pollGeneration) {
         _scheduleNextPollIfNeeded();
       }
     }
@@ -479,6 +489,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   void _schedulePollTick(Duration delay) {
     _pollGeneration++;
     final int tickGeneration = _pollGeneration;
+    _pendingPollTick = tickGeneration;
     ref.read(albumPollSchedulerProvider)(
       delay,
       () => _onPollTick(tickGeneration),
@@ -486,6 +497,9 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   }
 
   void _onPollTick(int tickGeneration) {
+    if (tickGeneration == _pendingPollTick) {
+      _pendingPollTick = null;
+    }
     if (!ref.mounted || tickGeneration != _pollGeneration || !_isPolling) {
       return;
     }

@@ -211,4 +211,46 @@ void main() {
     expect(state().isLoading, isFalse);
     expect(state().hasLoaded, isTrue);
   });
+
+  test(
+    'refreshHeader: una respuesta vieja no pisa a una nueva (M19 C7d, L3)',
+    () async {
+      server.likedActiveBulk = const ActiveBulk(
+        id: 'bulk-old',
+        state: BulkState.inProgress,
+      );
+      final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
+      final Future<void> stale = controller.refreshHeader();
+      server.likedActiveBulk = const ActiveBulk(
+        id: 'bulk-new',
+        state: BulkState.inProgress,
+      );
+      await controller.refreshHeader();
+      expect(state().activeBulk?.id, 'bulk-new');
+
+      gate.complete();
+      await stale;
+
+      expect(state().activeBulk?.id, 'bulk-new');
+    },
+  );
+
+  test(
+    'refreshHeader no reprograma el sondeo si ya hay un tick pendiente (M19 C7d, L3)',
+    () async {
+      server.likedEntries = _entries(10);
+      await controller.reload();
+      controller.attachPolling();
+      server.likedActiveBulk = const ActiveBulk(
+        id: 'bulk-1',
+        state: BulkState.inProgress,
+      );
+
+      await controller.refreshHeader();
+      expect(scheduler.scheduled, hasLength(1));
+      await controller.refreshHeader();
+
+      expect(scheduler.scheduled, hasLength(1));
+    },
+  );
 }
