@@ -267,7 +267,7 @@ void main() {
       expect(shown.availableActions, <TrackAction>[TrackAction.retryDownload]);
     });
 
-    test('failed sin fila identificada sigue ofreciendo Download (C9e-4)', () {
+    test('failed sin fila identificada ofrece Try again (C9e-4b)', () {
       final TrackListItem shown = overlayDownloadState(
         external.copyWith(availability: Availability.failed),
         rows: <String, DownloadListRow>{'external|vid-1': failedStoreRow()},
@@ -275,7 +275,29 @@ void main() {
         permissions: _perms,
       );
 
-      expect(shown.availableActions, <TrackAction>[TrackAction.download]);
+      expect(shown.availableActions, <TrackAction>[TrackAction.retryDownload]);
+    });
+
+    test('externalTrackListItem failed ofrece Try again, notAvailable '
+        'Download (C9e-4b)', () {
+      TrackListItem rowIn(String state) => externalTrackListItem(
+        ExternalTrackRow.fromJson(<String, dynamic>{
+          'video_id': 'vid-1',
+          'title': 'Fuera',
+          'artists': <dynamic>['AC/DC'],
+          'album_title': null,
+          'duration_ms': null,
+          'explicit': false,
+          'download_state': state,
+        }),
+      );
+
+      expect(rowIn('failed').availableActions, <TrackAction>[
+        TrackAction.retryDownload,
+      ]);
+      expect(rowIn('not_available').availableActions, <TrackAction>[
+        TrackAction.download,
+      ]);
     });
 
     test('la salida de la pista identificada manda sobre el removed viejo de '
@@ -407,7 +429,7 @@ void main() {
     });
 
     test('una externa pedida en esta sesión (sin acciones) cuyo almacén dice '
-        'failed vuelve a ofrecer Download, y sin permiso no', () {
+        'failed ofrece Try again, y sin permiso no', () {
       final TrackListItem requested =
           externalTrackListItem(
             ExternalTrackRow.fromJson(<String, dynamic>{
@@ -458,7 +480,7 @@ void main() {
       );
 
       expect(withPermission.availableActions, <TrackAction>[
-        TrackAction.download,
+        TrackAction.retryDownload,
       ]);
       expect(withoutPermission.availableActions, isEmpty);
     });

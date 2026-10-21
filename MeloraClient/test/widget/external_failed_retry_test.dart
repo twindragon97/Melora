@@ -207,14 +207,33 @@ void main() {
         },
       );
 
-      testWidgets('fila failed sin identificar: no ofrece Try again', (
-        tester,
-      ) async {
-        await _pumpAlbum(tester, shell, row: _failedRow(trackId: null));
+      testWidgets('fila failed sin identificar: Try again pide por '
+          'search-result (C9e-4b; C9e-4 fijaba que no había botón y la fila '
+          'quedaba sin salida)', (tester) async {
+        final (FakeExternalDownloadRepository external, _RetryRecorder retry) =
+            await _pumpAlbum(tester, shell, row: _failedRow(trackId: null));
 
         // La píldora de una fila failed es siempre Try again
-        // (primaryTrackActionFor), así que sin fila identificada no hay botón:
-        // el Download que conserva la lista (prueba unitaria) no se pinta.
+        // (primaryTrackActionFor): con Download no se pintaba nada.
+        expect(_download, findsNothing);
+        expect(_tryAgain, findsOneWidget);
+        await tester.tap(_tryAgain);
+        await tester.pump();
+        await tester.pump();
+
+        expect(external.videoIds, <String>['vid-9']);
+        expect(retry.calls, isEmpty);
+      });
+
+      testWidgets('sin downloads.request la fila sin identificar tampoco '
+          'ofrece nada', (tester) async {
+        await _pumpAlbum(
+          tester,
+          shell,
+          row: _failedRow(trackId: null),
+          permissions: const <Permission>{},
+        );
+
         expect(_tryAgain, findsNothing);
         expect(_download, findsNothing);
       });

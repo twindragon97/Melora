@@ -45,9 +45,8 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
     playbackState: PlaybackState.idle,
     duration: duration,
     availableActions: switch (row.downloadState) {
-      Availability.notAvailable || Availability.failed => const <TrackAction>[
-        TrackAction.download,
-      ],
+      Availability.notAvailable => const <TrackAction>[TrackAction.download],
+      Availability.failed => const <TrackAction>[TrackAction.retryDownload],
       _ => const <TrackAction>[],
     },
   );
@@ -97,9 +96,10 @@ Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
 }
 
 /// Atiende una acción de una fila externa: Download va por
-/// [requestExternalDownload]; Try again (fila fallida ya identificada) por
-/// `ServerDownloadsController.retry` con la fila viva del almacén, el mismo
-/// camino que el Try again de Descargas. Cualquier otra acción no existe aquí.
+/// [requestExternalDownload]; Try again, con la fila fallida ya identificada,
+/// por `ServerDownloadsController.retry` (el camino del Try again de
+/// Descargas) y, sin ella, también por [requestExternalDownload]. Cualquier
+/// otra acción no existe aquí.
 Future<void> handleExternalAction(
   WidgetRef ref,
   TrackListItem item,
@@ -114,8 +114,12 @@ Future<void> handleExternalAction(
       final DownloadListRow? row =
           (identifiedKey == null ? null : store.rows[identifiedKey]) ??
           store.rows[downloadStoreKeyOf(item)];
-      if (row != null) {
+      if (row != null && row.canRetry) {
         await ref.read(serverDownloadsProvider.notifier).retry(row);
+      } else {
+        // Sin pista identificada no hay nada que reintentar por id: el
+        // servidor crea un intento nuevo (no hay `failed` previo de la pista).
+        await requestExternalDownload(ref, item);
       }
     default:
       return;

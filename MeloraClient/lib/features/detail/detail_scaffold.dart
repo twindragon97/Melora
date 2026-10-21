@@ -1297,21 +1297,28 @@ void _confirmDownload(
 }
 
 /// Toque sobre una fila del proveedor: ofrece la descarga por la ruta del
-/// proveedor ([requestExternalDownload]). Null si la fila no ofrece Download
-/// (sin permiso, o ya pedida): entonces es inerte.
+/// proveedor ([handleExternalAction]). Una fila fallida ofrece Try again en
+/// lugar de Download y su toque confirma lo mismo. Null si la fila no ofrece
+/// ninguna de las dos (sin permiso, o ya pedida): entonces es inerte.
 VoidCallback? externalRowTapHandler(
   BuildContext context,
   WidgetRef ref,
   TrackListItem shown,
 ) {
-  if (!shown.availableActions.contains(TrackAction.download)) {
+  final TrackAction? action = shown.availableActions
+      .where(
+        (TrackAction a) =>
+            a == TrackAction.download || a == TrackAction.retryDownload,
+      )
+      .firstOrNull;
+  if (action == null) {
     return null;
   }
   return () => _confirmDownload(
     context,
     ref,
     shown,
-    onConfirm: () => unawaited(requestExternalDownload(ref, shown)),
+    onConfirm: () => unawaited(handleExternalAction(ref, shown, action)),
   );
 }
 

@@ -64,7 +64,7 @@ TrackListItem overlayDownloadState(
       permissions,
     );
     return item.track.isExternal
-        ? _withRetryIfIdentified(shown, row, permissions)
+        ? _withRetryWhenFailed(shown, permissions)
         : shown;
   }
   // La identidad nueva manda sobre un `removed` viejo de `external|<vid>`.
@@ -142,25 +142,27 @@ List<TrackAction> _externalActionsFor(
   Availability availability,
   Set<Permission> permissions,
 ) {
-  final bool canRequestAgain =
-      availability == Availability.notAvailable ||
-      availability == Availability.failed;
-  return canRequestAgain && permissions.contains(Permission.downloadsRequest)
-      ? const <TrackAction>[TrackAction.download]
-      : const <TrackAction>[];
+  if (!permissions.contains(Permission.downloadsRequest)) {
+    return const <TrackAction>[];
+  }
+  return switch (availability) {
+    Availability.notAvailable => const <TrackAction>[TrackAction.download],
+    Availability.failed => const <TrackAction>[TrackAction.retryDownload],
+    _ => const <TrackAction>[],
+  };
 }
 
-/// Una fila externa fallida que el servidor ya identificó (la fila viva del
-/// almacén trae `trackId`) ofrece Try again, no Download: Download va por
-/// `search-result` con `on_failed=skip` y el servidor contesta
-/// `previous_failure_skipped` sin crear job (D-82, ADR-0005 §16.1). Se aplica
-/// aunque la disponibilidad no cambie respecto a la página, que traería Download.
-TrackListItem _withRetryIfIdentified(
+/// Una fila externa fallida ofrece Try again, no Download (D-82, ADR-0005
+/// §16.1): Download va por `search-result` con `on_failed=skip` y, si el
+/// servidor ya identificó la pista, contesta `previous_failure_skipped` sin
+/// crear job. Con o sin fila identificada el botón es el mismo; lo que cambia
+/// es el camino ([handleExternalAction]). Se aplica aunque la disponibilidad no
+/// cambie respecto a la página, que traería Download.
+TrackListItem _withRetryWhenFailed(
   TrackListItem shown,
-  DownloadListRow row,
   Set<Permission> permissions,
 ) {
-  if (shown.availability != Availability.failed || !row.canRetry) {
+  if (shown.availability != Availability.failed) {
     return shown;
   }
   return shown.copyWith(
