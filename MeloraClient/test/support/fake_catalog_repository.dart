@@ -123,6 +123,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   bool supportsBulkDownload = false,
   ActiveBulk? activeBulk,
   DownloadProgress? downloadProgress,
+  int cancelledCount = 0,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -201,7 +202,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
       queued: availability == Availability.queued ? 1 : 0,
       needsPick: availability == Availability.needsPick ? 1 : 0,
       failed: availability == Availability.failed ? 1 : 0,
-      cancelled: 0,
+      cancelled: cancelledCount,
     ),
   );
 }

@@ -18,6 +18,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/history_entry.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/download_sync_store.dart';
@@ -125,8 +126,9 @@ ThemeData _theme(MeloraShell shell) =>
 
 Future<ProviderContainer> _pumpAlbum(
   WidgetTester tester,
-  MeloraShell shell,
-) async {
+  MeloraShell shell, {
+  int cancelledCount = 0,
+}) async {
   FakeSignedInSession.userId = 'user-a';
   _setView(tester, shell);
   await tester.pumpWidget(
@@ -148,6 +150,7 @@ Future<ProviderContainer> _pumpAlbum(
                       buildAlbumDetailResponse(
                         id: 'album-A',
                         availability: Availability.notAvailable,
+                        cancelledCount: cancelledCount,
                       ),
                     ),
           ),
@@ -244,6 +247,23 @@ Future<ProviderContainer> _pumpPlaylist(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('el álbum conserva el resumen del servidor (cancelled)', (
+    WidgetTester tester,
+  ) async {
+    await _pumpAlbum(tester, MeloraShell.mobile, cancelledCount: 2);
+
+    // `HeroHeader` (que pinta «N cancelled») no la usa ninguna pantalla de
+    // detalle todavía: lo observable es el resumen que llega al andamio.
+    expect(
+      tester
+          .widget<DetailScaffold>(find.byType(DetailScaffold))
+          .list
+          .summary
+          .cancelled,
+      2,
+    );
+  });
+
   for (final MeloraShell shell in MeloraShell.values) {
     testWidgets('${shell.name}: el álbum de catálogo superpone el almacén', (
       WidgetTester tester,

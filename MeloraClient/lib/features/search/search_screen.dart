@@ -602,9 +602,7 @@ class _LocalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
-      _item,
-    ]).single;
+    final TrackListItem item = watchRowDownloadOverlay(ref, _item);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     return TrackRow(
       item: item,
@@ -650,9 +648,10 @@ class _ExternalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
+    final TrackListItem item = watchRowDownloadOverlay(
+      ref,
       watchExternalItem(ref, externalTrackListItem(row)),
-    ]).single;
+    );
     final String artists = row.artists.join(', ');
     final String? albumTitle = row.albumTitle;
     return TrackRow(

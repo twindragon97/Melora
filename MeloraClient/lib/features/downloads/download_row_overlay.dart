@@ -11,7 +11,10 @@ import '../../data/api/downloads_responses.dart';
 import '../../domain/history_entry.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
+import '../../domain/user.dart' show Permission;
 import '../../state/download_sync_store.dart';
+import '../../state/server_catalog_controller.dart' show servedActionsFor;
+import '../../state/session_controller.dart';
 import 'download_row_support.dart';
 
 /// Disponibilidad que el servidor da a una fila que salió de la lista de
@@ -35,6 +38,7 @@ TrackListItem overlayDownloadState(
   TrackListItem item, {
   required Map<String, DownloadListRow> rows,
   required Map<String, String> departed,
+  required Set<Permission> permissions,
 }) {
   final String key = _storeKeyOf(item);
   final DownloadListRow? row = rows[key];
@@ -45,6 +49,7 @@ TrackListItem overlayDownloadState(
       row.rowState == DownloadRowState.downloading
           ? downloadProgressOfRow(row)
           : null,
+      permissions,
     );
   }
   final String? departedState = departed[key];
@@ -54,7 +59,7 @@ TrackListItem overlayDownloadState(
   if (departedAvailability == null) {
     return item;
   }
-  return _withState(item, departedAvailability, null);
+  return _withState(item, departedAvailability, null, permissions);
 }
 
 /// Clave con la que el servidor fusiona la fila de [item] (`merge_download_rows`):
@@ -79,32 +84,52 @@ String _storeKeyOf(TrackListItem item) => item.track.isExternal
       );
 
 /// `copyWith` no puede borrar el progreso, y al salir de `downloading` la
-/// barra debe desaparecer. En una fila externa, un estado distinto de
-/// no disponible/fallida ya no ofrece Download.
+/// barra debe desaparecer.
+///
+/// Las acciones dependen de la disponibilidad, así que al cambiarla se
+/// recalculan: en una local con el mismo filtro que la escritura optimista
+/// ([servedActionsFor]); en una externa, Download sólo si puede pedirse de
+/// nuevo (no disponible o fallida) y el usuario tiene `downloads.request`.
 TrackListItem _withState(
   TrackListItem item,
   Availability availability,
   DownloadProgress? progress,
+  Set<Permission> permissions,
 ) {
   if (item.availability == availability && item.downloadProgress == progress) {
     return item;
   }
-  final bool canRequestAgain =
-      availability == Availability.notAvailable ||
-      availability == Availability.failed;
-  return TrackListItem(
+  final TrackListItem shown = TrackListItem(
     track: item.track,
     artwork: item.artwork,
     availability: availability,
     downloadProgress: progress,
     playbackState: item.playbackState,
     duration: item.duration,
-    availableActions: item.track.isExternal && !canRequestAgain
-        ? const <TrackAction>[]
-        : item.availableActions,
+    availableActions: item.availableActions,
     userState: item.userState,
     acquisitionJob: item.acquisitionJob,
   );
+  if (item.availability == availability) {
+    return shown;
+  }
+  return shown.copyWith(
+    availableActions: item.track.isExternal
+        ? _externalActionsFor(availability, permissions)
+        : servedActionsFor(shown, permissions),
+  );
+}
+
+List<TrackAction> _externalActionsFor(
+  Availability availability,
+  Set<Permission> permissions,
+) {
+  final bool canRequestAgain =
+      availability == Availability.notAvailable ||
+      availability == Availability.failed;
+  return canRequestAgain && permissions.contains(Permission.downloadsRequest)
+      ? const <TrackAction>[TrackAction.download]
+      : const <TrackAction>[];
 }
 
 /// [items] con el almacén superpuesto, observándolo con `select` de las dos
@@ -122,10 +147,42 @@ List<TrackListItem> watchDownloadOverlay(
   if (rows.isEmpty && departed.isEmpty) {
     return items;
   }
+  final Set<Permission> permissions = ref.watch(
+    sessionControllerProvider.select((SessionState s) => s.permissions),
+  );
   return <TrackListItem>[
     for (final TrackListItem item in items)
-      overlayDownloadState(item, rows: rows, departed: departed),
+      overlayDownloadState(
+        item,
+        rows: rows,
+        departed: departed,
+        permissions: permissions,
+      ),
   ];
+}
+
+/// [item] (una sola fila) con el almacén superpuesto, observando sólo las
+/// entradas de su clave: el progreso de otras filas no la reconstruye.
+TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
+  final String key = _storeKeyOf(item);
+  final DownloadListRow? row = ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows[key]),
+  );
+  final String? departedState = ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) => s.departed[key]),
+  );
+  if (row == null && departedState == null) {
+    return item;
+  }
+  final Set<Permission> permissions = ref.watch(
+    sessionControllerProvider.select((SessionState s) => s.permissions),
+  );
+  return overlayDownloadState(
+    item,
+    rows: <String, DownloadListRow>{key: ?row},
+    departed: <String, String>{key: ?departedState},
+    permissions: permissions,
+  );
 }
 
 /// [entries] del historial con el almacén superpuesto sobre la fila de cada

@@ -1153,6 +1153,15 @@ bloquean y se dejan para el final:
    siempre** (auditoría, nota): sólo se recrea con un `INSERT` en `app_user`. La
    app tiene `DELETE` por `USER_SCOPED_TABLES`; mientras ese recorrido sólo corra al
    borrar la cuenta entera no pasa nada.
+5. **El cliente no sirve las acciones Play / Play next / Add to queue que manda el
+   servidor** (revisión R9-M1): `servedActionsFor` filtra con
+   `_servedTrackActions = {download, cancelDownload}` (más like), así que una fila que pasa
+   a disponible pierde Cancel pero no gana Play. Viene de antes de M19 (lo dice el comentario
+   de `desktop_track_menu.dart:28`); el servidor sí sirve `play` y `add_to_queue`
+   (`SERVED_ACTIONS` en `track_row.py`). Cambiarlo toca el contrato de la escritura optimista.
+6. **El hero con «N cancelled» no se pinta en ninguna pantalla de detalle** (R9-M2):
+   `HeroHeader` sólo lo usa su prueba, y `_StatusCard` no tiene chip de cancelled ni lo resta
+   de «not available». El resumen del servidor ya llega con `cancelled`.
 
 ## Dudosos, que el owner decida si son mejoras
 

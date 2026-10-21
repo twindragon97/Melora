@@ -171,10 +171,7 @@ class _Loaded extends ConsumerWidget {
       ),
     );
     final List<TrackListItem> items = watchDownloadOverlay(ref, list.items);
-    final TrackList shownList = list.copyWith(
-      items: items,
-      summary: TrackListDownloadSummary.from(items),
-    );
+    final TrackList shownList = list.copyWith(items: items);
     return DetailScaffold(
       list: shownList,
       kicker: albumKindKicker(album.kind),

@@ -6,11 +6,14 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/downloads/download_row_overlay.dart';
 import 'package:melora_client/features/search/external_track_item.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 
 import '../support/playlist_rows.dart';
+
+const Set<Permission> _perms = <Permission>{Permission.downloadsRequest};
 
 TrackListItem _item(Availability availability) => trackListItemFromResponse(
   buildPlaylistEntry('item-t1', 't1', availability: availability).row,
@@ -60,6 +63,7 @@ void main() {
       item,
       rows: <String, DownloadListRow>{_keyOf(item): row},
       departed: const <String, String>{},
+      permissions: _perms,
     );
 
     expect(shown.availability, Availability.downloading);
@@ -79,6 +83,7 @@ void main() {
       item,
       rows: const <String, DownloadListRow>{},
       departed: <String, String>{_keyOf(item): 'available'},
+      permissions: _perms,
     );
 
     expect(shown.availability, Availability.available);
@@ -92,6 +97,7 @@ void main() {
       item,
       rows: const <String, DownloadListRow>{},
       departed: const <String, String>{},
+      permissions: _perms,
     );
 
     expect(identical(shown, item), isTrue);
@@ -104,6 +110,7 @@ void main() {
       item,
       rows: const <String, DownloadListRow>{},
       departed: <String, String>{_keyOf(item): 'algo_nuevo'},
+      permissions: _perms,
     );
 
     expect(identical(shown, item), isTrue);
@@ -122,6 +129,7 @@ void main() {
       item,
       rows: <String, DownloadListRow>{_keyOf(item): row},
       departed: const <String, String>{},
+      permissions: _perms,
     );
 
     expect(shown.availability, Availability.downloading);
@@ -141,6 +149,7 @@ void main() {
       item,
       rows: <String, DownloadListRow>{_keyOf(item): row},
       departed: const <String, String>{},
+      permissions: _perms,
     );
 
     expect(shown.availability, Availability.failed);
@@ -184,6 +193,7 @@ void main() {
         external,
         rows: <String, DownloadListRow>{'external|vid-1': externalStoreRow()},
         departed: const <String, String>{},
+        permissions: _perms,
       );
 
       expect(shown.availability, Availability.downloading);
@@ -199,9 +209,111 @@ void main() {
           'track|t-9|vk': externalStoreRow(trackId: 't-9'),
         },
         departed: const <String, String>{},
+        permissions: _perms,
       );
 
       expect(identical(shown, external), isTrue);
+    });
+  });
+
+  group('acciones recalculadas al cambiar la disponibilidad (R9-M1)', () {
+    test('una local queued que el almacén pasa a available deja de ofrecer '
+        'Cancel', () {
+      final TrackListItem item = _item(Availability.queued).copyWith(
+        availableActions: const <TrackAction>[TrackAction.cancelDownload],
+      );
+
+      final TrackListItem shown = overlayDownloadState(
+        item,
+        rows: const <String, DownloadListRow>{},
+        departed: <String, String>{_keyOf(item): 'available'},
+        permissions: _perms,
+      );
+
+      expect(shown.availability, Availability.available);
+      expect(
+        shown.availableActions,
+        isNot(contains(TrackAction.cancelDownload)),
+      );
+    });
+
+    test('una local notAvailable que pasa a downloading ofrece Cancel y no '
+        'Download', () {
+      final TrackListItem item = _item(
+        Availability.notAvailable,
+      ).copyWith(availableActions: const <TrackAction>[TrackAction.download]);
+      final DownloadListRow row = _storeRow(
+        item,
+        DownloadRowState.downloading,
+        percent: 10,
+      );
+
+      final TrackListItem shown = overlayDownloadState(
+        item,
+        rows: <String, DownloadListRow>{_keyOf(item): row},
+        departed: const <String, String>{},
+        permissions: _perms,
+      );
+
+      expect(shown.availableActions, contains(TrackAction.cancelDownload));
+      expect(shown.availableActions, isNot(contains(TrackAction.download)));
+    });
+
+    test('una externa pedida en esta sesión (sin acciones) cuyo almacén dice '
+        'failed vuelve a ofrecer Download, y sin permiso no', () {
+      final TrackListItem requested =
+          externalTrackListItem(
+            ExternalTrackRow.fromJson(<String, dynamic>{
+              'video_id': 'vid-1',
+              'title': 'Fuera',
+              'artists': <dynamic>['AC/DC'],
+              'album_title': null,
+              'duration_ms': null,
+              'explicit': false,
+            }),
+          ).copyWith(
+            availability: Availability.queued,
+            availableActions: const <TrackAction>[],
+          );
+      const DownloadListRow failed = DownloadListRow(
+        jobId: 'job-x',
+        trackId: null,
+        variantKey: null,
+        state: 'failed',
+        rowState: DownloadRowState.failed,
+        phase: null,
+        bytesDone: null,
+        bytesTotal: null,
+        percent: null,
+        speedBps: null,
+        etaS: null,
+        failureReason: null,
+        failureClass: null,
+        resolutionId: null,
+        externalVideoId: 'vid-1',
+        displaySnapshot: null,
+      );
+      final Map<String, DownloadListRow> rows = <String, DownloadListRow>{
+        'external|vid-1': failed,
+      };
+
+      final TrackListItem withPermission = overlayDownloadState(
+        requested,
+        rows: rows,
+        departed: const <String, String>{},
+        permissions: _perms,
+      );
+      final TrackListItem withoutPermission = overlayDownloadState(
+        requested,
+        rows: rows,
+        departed: const <String, String>{},
+        permissions: const <Permission>{},
+      );
+
+      expect(withPermission.availableActions, <TrackAction>[
+        TrackAction.download,
+      ]);
+      expect(withoutPermission.availableActions, isEmpty);
     });
   });
 }
