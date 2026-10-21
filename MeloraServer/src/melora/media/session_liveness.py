@@ -50,7 +50,7 @@ from melora.platform.errors import DatabaseUnavailableError
 # `permission` nulo, si no tiene ninguna): los campos de sesión se repiten en
 # todas. No se filtra por `playback.use`; se traen todas y las decide
 # `resolve_permissions`, que es para lo que está diseñada.
-_SELECT_SESSION_LIVENESS_SQL = text(
+SELECT_SESSION_LIVENESS_SQL = text(
     "SELECT s.user_id, s.revoked_at, s.expires_at, u.status, u.role, "
     "g.permission, g.granted "
     "FROM session s JOIN app_user u ON u.id = s.user_id "
@@ -94,7 +94,7 @@ class MediaSessionLiveness:
             async with self._engine.connect() as connection:
                 rows = (
                     await connection.execute(
-                        _SELECT_SESSION_LIVENESS_SQL, {"session_id": claims.session_id}
+                        SELECT_SESSION_LIVENESS_SQL, {"session_id": claims.session_id}
                     )
                 ).mappings().all()
         except (OSError, SQLAlchemyError) as exc:
@@ -111,12 +111,12 @@ class MediaSessionLiveness:
             return MediaTicketRejected(SESSION_NOT_ALIVE)
         if row["status"] != "active":
             return MediaTicketRejected(SESSION_NOT_ALIVE)
-        if Permission.PLAYBACK_USE not in _effective_permissions(rows):
+        if Permission.PLAYBACK_USE not in effective_permissions(rows):
             return MediaTicketRejected(SESSION_NOT_ALIVE)
         return claims
 
 
-def _effective_permissions(rows: Sequence[Mapping[str, object]]) -> frozenset[Permission]:
+def effective_permissions(rows: Sequence[Mapping[str, object]]) -> frozenset[Permission]:
     """Permisos efectivos del dueño de la sesión, vía `resolve_permissions`."""
     grants = [
         PermissionGrant(permission=Permission(row["permission"]), granted=bool(row["granted"]))

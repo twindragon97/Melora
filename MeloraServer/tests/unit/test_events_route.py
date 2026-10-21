@@ -1,0 +1,190 @@
+"""M19 S9a: `GET /api/v1/events` a nivel de ruta (sin base): permiso, 503 sin
+registro y los bytes exactos del bloque SSE."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator, Collection, Mapping
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.routes.events import build_events_router
+from melora.realtime.downloads_delta import RowBody, RowKey
+from melora.realtime.hub import DownloadsReading, HubRegistry
+
+USER = uuid.UUID(int=1)
+SESSION_ID = uuid.UUID(int=7)
+NOW = datetime(2026, 10, 21, 10, 0, 0, 250000, tzinfo=timezone.utc)
+TIMEOUT = 5.0
+
+
+class FakeReader:
+    def __init__(self) -> None:
+        self.users_read: list[uuid.UUID] = []
+
+    async def read_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        previous_rows: Mapping[RowKey, RowBody],
+        previous_bulk_ids: Collection[str],
+    ) -> DownloadsReading:
+        self.users_read.append(user_id)
+        return DownloadsReading(
+            version=3,
+            rows={},
+            summary={"queued": 0},
+            bulks={},
+            live_bulk_ids=frozenset(),
+            removed_row_states={},
+        )
+
+    async def read_versions(self, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+        return {}
+
+
+class FakeLiveness:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        self.calls += 1
+        return True
+
+
+class FakePermissionStore:
+    def __init__(self, permissions: frozenset[Permission]) -> None:
+        self._permissions = permissions
+
+    async def load(self, user_id: uuid.UUID, role: object) -> EffectivePermissions:
+        return EffectivePermissions(permissions=self._permissions, version=1)
+
+
+def _session(expires_in: float) -> AuthenticatedSession:
+    return AuthenticatedSession(
+        user_id=USER,
+        session_id=SESSION_ID,
+        role="listener",
+        remember_device=False,
+        access_token_expires_at=NOW + timedelta(seconds=expires_in),
+    )
+
+
+def _app(
+    hubs: HubRegistry | None,
+    liveness: FakeLiveness,
+    *,
+    expires_in: float = 0.3,
+    permissions: frozenset[Permission] = frozenset({Permission.DOWNLOADS_REQUEST}),
+) -> FastAPI:
+    app = FastAPI()
+    app.include_router(build_events_router(liveness, now=lambda: NOW))
+    app.state.permission_store = FakePermissionStore(permissions)
+    app.state.realtime = SimpleNamespace(hubs=hubs)
+    session = _session(expires_in)
+    app.dependency_overrides[require_session] = lambda: session
+    install_error_handlers(app)
+    return app
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver", timeout=TIMEOUT
+    )
+
+
+@pytest.fixture
+async def hubs() -> AsyncIterator[tuple[HubRegistry, FakeReader]]:
+    reader = FakeReader()
+    registry = HubRegistry(reader=reader)
+    try:
+        yield registry, reader
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+
+_HELLO = (
+    b"event: hello\n"
+    b'data: {"v":1,"type":"hello","ts":"2026-10-21T10:00:00.250Z","data":'
+    b'{"session_id":"00000000-0000-0000-0000-000000000007",'
+    b'"server_time":"2026-10-21T10:00:00.250Z","event_schema_version":1,'
+    b'"heartbeat_s":15,"stream_ttl_s":0}}\n\n'
+)
+_SNAPSHOT = (
+    b"event: downloads.snapshot\n"
+    b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
+    b'{"version":3,"rows":[],"summary":{"queued":0},"bulks":[]}}\n\n'
+)
+_REAUTHORIZE = (
+    b"event: reauthorize_required\n"
+    b'data: {"v":1,"type":"reauthorize_required","ts":"2026-10-21T10:00:00.250Z",'
+    b'"data":{"reason":"token_expired"}}\n\n'
+)
+
+
+async def test_los_bytes_del_stream_son_exactamente_los_del_contrato(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, reader = hubs
+    app = _app(registry, FakeLiveness())
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.content == _HELLO + _SNAPSHOT + _REAUTHORIZE
+    assert len(registry) == 0
+    assert reader.users_read == [USER]  # el usuario sale de la sesión autenticada
+
+
+async def test_cada_bloque_lleva_event_antes_que_data_una_sola_linea_y_sin_id(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, _ = hubs
+    app = _app(registry, FakeLiveness())
+
+    async with _client(app) as client:
+        body = (await client.get("/api/v1/events")).text
+
+    blocks = [block for block in body.split("\n\n") if block]
+    assert len(blocks) == 3
+    for block in blocks:
+        lines = block.split("\n")
+        assert [line.split(":", 1)[0] for line in lines] == ["event", "data"]
+        assert all(len(line) <= 256 for line in lines if not line.startswith("data:"))
+    assert "\nid:" not in body and not body.startswith("id:")
+
+
+async def test_sin_permiso_de_descargas_es_403_y_no_se_abre_stream(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, reader = hubs
+    app = _app(registry, FakeLiveness(), permissions=frozenset())
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 403
+    assert reader.users_read == []
+    assert len(registry) == 0
+
+
+async def test_sin_registro_de_hubs_es_503() -> None:
+    app = _app(None, FakeLiveness())
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 503
+    assert response.headers["content-type"].startswith("application/problem+json")

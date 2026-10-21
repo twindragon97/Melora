@@ -85,6 +85,10 @@ class AuthenticatedSession:
     #: Cuándo introdujo la contraseña por última vez (`POST /auth/reauth`);
     #: `None` si nunca. Solo lo lee la guarda de operaciones críticas.
     reauth_at: datetime | None = None
+    #: Hasta cuándo vale el access token con el que se autenticó esta petición.
+    #: Lo lee `GET /events` para cerrar el stream a esa hora; ninguna otra ruta
+    #: lo necesita.
+    access_token_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +164,7 @@ class SessionValidator:
             role=row["role"],
             remember_device=row["remember_device"],
             reauth_at=row["reauth_at"],
+            access_token_expires_at=row["access_token_expires_at"],
         )
 
     async def touch_last_seen(self, session_id: UUID) -> None:

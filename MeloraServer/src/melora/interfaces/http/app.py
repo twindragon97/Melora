@@ -93,6 +93,8 @@ from melora.interfaces.http.downloads_feed_reader import DownloadsFeedReader
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
+from melora.interfaces.http.routes.events import build_events_router
+from melora.interfaces.http.event_stream_liveness import EventStreamLiveness
 from melora.interfaces.http.routes.search_result_download import (
     build_search_result_download_router,
 )
@@ -590,6 +592,8 @@ def create_app(
             app.state.realtime.progress_cache,
         )
     )
+    # M19 S9a. Comparte el motor de la aplicación.
+    app.include_router(build_events_router(EventStreamLiveness(engine=app_engine)))
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     search_result_daily_cap = load_search_result_daily_cap()

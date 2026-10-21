@@ -19,7 +19,7 @@ Quién marca sucio:
 
 El hub no conoce HTTP ni SQL: lee a través de un `DownloadsReader` inyectado
 (`interfaces/http/downloads_feed_reader.py`) y entrega por `Subscriber.deliver`,
-que S9 conectará a la cola acotada de cada stream. Relojes y esperas son
+que cada stream de `GET /events` implementa con `StreamQueue` (S9a). Relojes y esperas son
 inyectables para probar los 250 ms sin esperarlos.
 
 Decisiones propias de esta pieza (el spec no las fija):
@@ -275,17 +275,27 @@ class UserHub:
         fija la base. Si la lectura falla, el suscriptor no se añade."""
         self._joining += 1
         try:
-            async with self._reading_lock:
-                previous = self._sent
-                reading = await self._read()
-                if previous is not None and reading.version > previous.version:
-                    self._deliver(_changed_event(previous, reading))
-                self._subscribers.append(subscriber)
-                _deliver_to(subscriber, _snapshot_event(reading))
-                if previous is None or reading.version >= previous.version:
-                    self._remember(reading)
+            await self._read_and_announce(subscriber, joining=True)
         finally:
             self._joining -= 1
+
+    async def resend_snapshot(self, subscriber: Subscriber) -> None:
+        """Una foto nueva para un suscriptor que ya está dado de alta y perdió
+        eventos (su cola desbordó, S9a). Misma lectura atómica que `subscribe`,
+        sin volver a añadirlo."""
+        await self._read_and_announce(subscriber, joining=False)
+
+    async def _read_and_announce(self, subscriber: Subscriber, *, joining: bool) -> None:
+        async with self._reading_lock:
+            previous = self._sent
+            reading = await self._read()
+            if previous is not None and reading.version > previous.version:
+                self._deliver(_changed_event(previous, reading))
+            if joining:
+                self._subscribers.append(subscriber)
+            _deliver_to(subscriber, _snapshot_event(reading))
+            if previous is None or reading.version >= previous.version:
+                self._remember(reading)
 
     def remove_subscriber(self, subscriber: Subscriber) -> bool:
         """Idempotente (R11-B5): devuelve si estaba."""
@@ -466,6 +476,13 @@ class HubRegistry:
             self._close_if_idle(user_id, hub)
             raise
         return hub
+
+    async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
+        """Nueva `downloads.snapshot` para un stream ya suscrito. Si su hub ya
+        no existe (el stream se está cerrando) no hace nada."""
+        hub = self._hubs.get(user_id)
+        if hub is not None:
+            await hub.resend_snapshot(subscriber)
 
     def unsubscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
         """Al irse el último suscriptor se descartan el hub y su último estado.
