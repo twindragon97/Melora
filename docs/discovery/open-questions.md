@@ -4006,3 +4006,11 @@ Decidido:
 Quedan como **propuesta a confirmar en el paquete de M15** los demás valores de arranque de
 ADR-0005 §5 (reserva del admin ≤ 50 %, envejecimiento a las 6 h, reparto por número de
 descargas) y la cuota de solicitudes activas por usuario (hoy sin límite).
+
+### D-231 · Valores de arranque del reparto justo aprobados (2026-10-21, decidida)
+
+M15, resto de Q4. El owner aprueba tal cual los valores de ADR-0005 §5: **reserva del admin
+≤ 50 %** de la capacidad, **envejecimiento a las 6 h** de espera, reparto justo por **número de
+descargas** (`job_count`), y **sin cuota** de solicitudes activas por usuario (como hoy; se
+puede fijar después con su ajuste de entorno). Junto con D-230, ya no queda ningún valor de M15
+en `Pending approval`.
