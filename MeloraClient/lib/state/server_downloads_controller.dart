@@ -32,6 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/layout_resolver.dart';
 import '../data/api/downloads_repository.dart';
 import '../data/api/downloads_responses.dart';
+import 'download_sync_store.dart';
 import 'polling_lifecycle.dart';
 import 'server_catalog_controller.dart'
     show
@@ -41,6 +42,7 @@ import 'server_catalog_controller.dart'
         kAlbumPollRampUp,
         realAlbumPollScheduler;
 import 'session_controller.dart';
+import 'sync_fallback_policy.dart';
 
 /// Intervalo con descargas vivas: el segundo escalón de la rampa del álbum
 /// (4 s), ya calibrado contra descargas reales.
@@ -57,6 +59,7 @@ class ServerDownloadsState {
     this.rows = const <DownloadListRow>[],
     this.isLoaded = false,
     this.hasError = false,
+    this.version,
   });
 
   final List<DownloadListRow> rows;
@@ -66,6 +69,9 @@ class ServerDownloadsState {
 
   /// La última lectura falló; [rows] conserva la última lista buena.
   final bool hasError;
+
+  /// `version` de la lectura (M19); `null` si el servidor no la manda.
+  final int? version;
 
   List<DownloadListRow> rowsIn(DownloadRowState rowState) => <DownloadListRow>[
     for (final DownloadListRow row in rows)
@@ -89,6 +95,7 @@ class ServerDownloadsState {
     rows: rows ?? this.rows,
     isLoaded: isLoaded ?? this.isLoaded,
     hasError: hasError ?? this.hasError,
+    version: version,
   );
 }
 
@@ -185,6 +192,7 @@ abstract class _PollingController<S> extends Notifier<S> {
       WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
       ref.read(meloraShellProvider),
     );
+    listenToCadence();
     final int generation = _generation;
     if (!_isPaused) {
       // No se escribe `state` durante `build`.
@@ -255,6 +263,7 @@ abstract class _PollingController<S> extends Notifier<S> {
         state = withError(state);
       } else {
         _consecutiveErrors = 0;
+        onReadAccepted(next);
         state = next;
       }
       _scheduleNext(generation);
@@ -266,23 +275,41 @@ abstract class _PollingController<S> extends Notifier<S> {
     }
   }
 
-  Duration get _nextDelay {
+  /// Tras errores seguidos, espera creciente hasta [kAlbumPollMaxBackoff].
+  Duration get _backoffDelay {
+    final int factor = 1 << math.min(_consecutiveErrors, 4);
+    final Duration backoff = kDownloadsIdlePollInterval * factor;
+    return backoff > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : backoff;
+  }
+
+  /// Cuándo sondear de nuevo; `null` si no hay que programar nada.
+  Duration? get nextDelay {
     if (_consecutiveErrors > 0) {
-      final int factor = 1 << math.min(_consecutiveErrors, 4);
-      final Duration backoff = kDownloadsIdlePollInterval * factor;
-      return backoff > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : backoff;
+      return _backoffDelay;
     }
     return hasLiveRows
         ? kDownloadsActivePollInterval
         : kDownloadsIdlePollInterval;
   }
 
+  /// Se llama en [build] con sesión, para quien deba escuchar algo más.
+  void listenToCadence() {}
+
+  /// Se llama con cada lectura que se aplica, antes de guardarla en `state`.
+  void onReadAccepted(S next) {}
+
   void _scheduleNext(int generation) {
     if (_isPaused) {
       return;
     }
+    // Antes de tomar el número: leer la política puede disparar su oyente, que
+    // reprograma por su cuenta y no debe dejar este temporizador como viejo.
+    final Duration? delay = nextDelay;
     final int token = ++_pollToken;
-    ref.read(serverDownloadsPollSchedulerProvider)(_nextDelay, () {
+    if (delay == null) {
+      return;
+    }
+    ref.read(serverDownloadsPollSchedulerProvider)(delay, () {
       if (token == _pollToken && ref.mounted) {
         unawaited(_poll(generation));
       }
@@ -336,6 +363,55 @@ class ServerDownloadsController
   ServerDownloadsState withError(ServerDownloadsState current) =>
       current.copyWith(hasError: true);
 
+  /// La cadencia la manda [syncFallbackPolicyProvider] (M19 C4a): sin sondeo
+  /// (`null`) ni se programa ni se deja un temporizador viejo vivo; al pasar a
+  /// tener intervalo se lee ya, y un cambio de intervalo reprograma.
+  @override
+  Duration? get nextDelay {
+    final Duration? interval = ref.read(syncFallbackPolicyProvider).interval;
+    if (interval == null) {
+      return null;
+    }
+    return _consecutiveErrors > 0 ? _backoffDelay : interval;
+  }
+
+  @override
+  void listenToCadence() {
+    ref.listen<Duration?>(
+      syncFallbackPolicyProvider.select((SyncFallbackDecision d) => d.interval),
+      (Duration? previous, Duration? next) {
+        if (next == null) {
+          _pollToken++;
+        } else if (previous == null) {
+          unawaited(refreshUnlessReading());
+        } else if (!_isPaused && !_isReading) {
+          _scheduleNext(_generation);
+        }
+      },
+    );
+  }
+
+  /// El almacén recibe la misma lectura que la pantalla. El resumen se deriva
+  /// de las filas (ya deduplicadas por el servidor) porque `view=rows` no lo
+  /// trae; los lotes no vienen aquí y los pone el canal.
+  @override
+  void onReadAccepted(ServerDownloadsState next) {
+    ref
+        .read(downloadSyncStoreProvider.notifier)
+        .applySnapshot(
+          version: next.version,
+          rows: next.rows,
+          bulks: const <Map<String, Object?>>[],
+          summary: DownloadRowsSummary(
+            downloading: next.downloading.length,
+            queued: next.queued.length,
+            matching: next.matching.length,
+            needsPick: next.needsPick.length,
+            failed: next.failed.length,
+          ),
+        );
+  }
+
   @override
   Future<ServerDownloadsState?> fetch(String baseUrl) async {
     final DownloadListResult result = await ref
@@ -345,6 +421,7 @@ class ServerDownloadsController
       DownloadListSuccess(:final response) => ServerDownloadsState(
         rows: response.rows,
         isLoaded: true,
+        version: response.version,
       ),
       DownloadListFailure() => null,
     };

@@ -15,6 +15,8 @@
 /// hace red.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -115,10 +117,23 @@ final NotifierProvider<DownloadsVisibility, bool> downloadsVisibleProvider =
     NotifierProvider<DownloadsVisibility, bool>(DownloadsVisibility.new);
 
 class DownloadsVisibility extends Notifier<bool> {
-  @override
-  bool build() => false;
+  /// Pantallas de Descargas a la vista. Es un contador y no un booleano porque
+  /// al alternar móvil/escritorio el `false` del `dispose` de una pantalla puede
+  /// llegar después del `true` de la otra.
+  int _visibleScreens = 0;
 
-  void setVisible(bool visible) => state = visible;
+  @override
+  bool build() {
+    _visibleScreens = 0;
+    return false;
+  }
+
+  void setVisible(bool visible) {
+    _visibleScreens = visible
+        ? _visibleScreens + 1
+        : math.max(0, _visibleScreens - 1);
+    state = _visibleScreens > 0;
+  }
 
   /// `false` cuando el contenedor ya se descartó: una escritura diferida desde
   /// la UI (el desmontaje de la pantalla) ya no debe tocar el estado.

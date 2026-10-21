@@ -10,7 +10,11 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/state/download_sync_store.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
+import 'package:melora_client/state/sync_fallback_policy.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_signed_in_session.dart';
@@ -47,6 +51,7 @@ class _FakeDownloads
         DownloadRetryRepository {
   List<DownloadListRow> rows = <DownloadListRow>[];
   DownloadListResult? forced;
+  int? version;
 
   /// Si no es null, cada lectura de filas espera a que la prueba la complete.
   List<Completer<DownloadListResult>>? held;
@@ -71,6 +76,7 @@ class _FakeDownloads
           DownloadListResponse(
             items: const <DownloadInfoResponse>[],
             rows: rows,
+            version: version,
           ),
         );
   }
@@ -130,7 +136,10 @@ void main() {
   late _FakeDownloads repo;
   late ManualPollScheduler scheduler;
 
-  ProviderContainer build({MeloraShell shell = MeloraShell.desktop}) {
+  ProviderContainer build({
+    MeloraShell shell = MeloraShell.desktop,
+    bool visible = true,
+  }) {
     FakeSignedInSession.userId = 'user-a';
     final ProviderContainer container = ProviderContainer(
       overrides: [
@@ -140,9 +149,14 @@ void main() {
         downloadRetryRepositoryProvider.overrideWithValue(repo),
         serverDownloadsPollSchedulerProvider.overrideWithValue(scheduler.call),
         platformOverrideProvider.overrideWithValue(shell),
+        realtimeChannelControllerProvider.overrideWith(_FakeChannel.new),
       ],
     );
     addTearDown(container.dispose);
+    container.listen(syncFallbackPolicyProvider, (_, _) {});
+    if (visible) {
+      container.read(downloadsVisibleProvider.notifier).setVisible(true);
+    }
     return container;
   }
 
@@ -247,13 +261,13 @@ void main() {
       final ProviderContainer container = build();
       showRows(container);
       await pumpEventQueue();
-      expect(scheduler.scheduled.last.delay, kDownloadsActivePollInterval);
+      expect(scheduler.scheduled.last.delay, kFallbackIntervalInFlight);
 
       repo.rows = <DownloadListRow>[];
       scheduler.fireLast();
       await pumpEventQueue();
       expect(repo.rowReads, hasLength(2));
-      expect(scheduler.scheduled.last.delay, kDownloadsIdlePollInterval);
+      expect(scheduler.scheduled.last.delay, kFallbackIntervalIdle);
     },
   );
 
@@ -358,37 +372,37 @@ void main() {
     });
   });
 
-  test(
-    'refresh con una lectura en vuelo: la lectura vieja que termina despues '
-    'no pisa la nueva (R1d-L1)',
-    () async {
-      repo.held = <Completer<DownloadListResult>>[];
-      final ProviderContainer container = build();
-      showRows(container);
-      await pumpEventQueue();
-      expect(repo.held, hasLength(1), reason: 'sondeo A en vuelo');
+  test('refresh con una lectura en vuelo: la lectura vieja que termina despues '
+      'no pisa la nueva (R1d-L1)', () async {
+    repo.held = <Completer<DownloadListResult>>[];
+    final ProviderContainer container = build();
+    showRows(container);
+    await pumpEventQueue();
+    expect(repo.held, hasLength(1), reason: 'sondeo A en vuelo');
 
-      final Future<void> refreshed = container
-          .read(serverDownloadsProvider.notifier)
-          .refresh();
-      await pumpEventQueue();
-      expect(repo.held, hasLength(2), reason: 'lectura B tras refresh');
+    final Future<void> refreshed = container
+        .read(serverDownloadsProvider.notifier)
+        .refresh();
+    await pumpEventQueue();
+    expect(repo.held, hasLength(2), reason: 'lectura B tras refresh');
 
-      DownloadListSuccess listing(List<DownloadListRow> rows) =>
-          DownloadListSuccess(
-            DownloadListResponse(items: const <DownloadInfoResponse>[], rows: rows),
-          );
-      // B (la nueva) ve la fila cancelada ausente; A (la vieja) aun la trae.
-      repo.held![1].complete(listing(<DownloadListRow>[]));
-      await refreshed;
-      repo.held![0].complete(
-        listing(<DownloadListRow>[_row('j1', DownloadRowState.downloading)]),
-      );
-      await pumpEventQueue();
+    DownloadListSuccess listing(List<DownloadListRow> rows) =>
+        DownloadListSuccess(
+          DownloadListResponse(
+            items: const <DownloadInfoResponse>[],
+            rows: rows,
+          ),
+        );
+    // B (la nueva) ve la fila cancelada ausente; A (la vieja) aun la trae.
+    repo.held![1].complete(listing(<DownloadListRow>[]));
+    await refreshed;
+    repo.held![0].complete(
+      listing(<DownloadListRow>[_row('j1', DownloadRowState.downloading)]),
+    );
+    await pumpEventQueue();
 
-      expect(container.read(serverDownloadsProvider).rows, isEmpty);
-    },
-  );
+    expect(container.read(serverDownloadsProvider).rows, isEmpty);
+  });
 
   test(
     'cambio de sesion: el segundo usuario no ve las filas del primero',
@@ -466,4 +480,84 @@ void main() {
       <String, String>{'track': 't1', 'variant': 'v1'},
     ]);
   });
+
+  group('M19 C4a: almacen y cadencia', () {
+    test(
+      'una lectura con version 7 deja el suelo en 7 y las filas en orden',
+      () async {
+        repo.version = 7;
+        repo.rows = <DownloadListRow>[
+          _row('j2', DownloadRowState.queued, trackId: 't2'),
+          _row('j1', DownloadRowState.downloading),
+          _row('j3', DownloadRowState.failed, trackId: 't3'),
+        ];
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+
+        final DownloadSyncState store = container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.floor, 7);
+        expect(store.rows.values.map((DownloadListRow r) => r.jobId), <String?>[
+          'j2',
+          'j1',
+          'j3',
+        ]);
+        expect(store.summary.downloading, 1);
+        expect(store.summary.queued, 1);
+        expect(store.summary.failed, 1);
+      },
+    );
+
+    test(
+      'canal abierto: el siguiente sondeo es a 30 s aunque haya algo en vuelo',
+      () async {
+        repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.downloading)];
+        final ProviderContainer container = build();
+        (container.read(realtimeChannelControllerProvider.notifier)
+                as _FakeChannel)
+            .set(const RealtimeOpen());
+        showRows(container);
+        await pumpEventQueue();
+        expect(scheduler.scheduled.last.delay, kFallbackIntervalChannelOpen);
+      },
+    );
+
+    test('sin intervalo no se programa; al tenerlo, lee ya', () async {
+      final ProviderContainer container = build(visible: false);
+      showRows(container);
+      await pumpEventQueue();
+      expect(repo.rowReads, hasLength(1), reason: 'la lectura inicial');
+      expect(scheduler.scheduled, isEmpty);
+
+      container.read(downloadsVisibleProvider.notifier).setVisible(true);
+      await pumpEventQueue();
+      expect(repo.rowReads, hasLength(2), reason: 'null a intervalo lee ya');
+      expect(scheduler.scheduled, isNotEmpty);
+    });
+
+    test('tras un cancel correcto la version nueva llega al almacen', () async {
+      repo.version = 3;
+      final ProviderContainer container = build();
+      container.read(downloadSyncStoreProvider);
+      showRows(container);
+      await pumpEventQueue();
+      expect(container.read(downloadSyncStoreProvider).floor, 3);
+
+      repo.version = 4;
+      await container
+          .read(serverDownloadsProvider.notifier)
+          .cancel(_row('j9', DownloadRowState.downloading));
+      expect(container.read(downloadSyncStoreProvider).floor, 4);
+    });
+  });
+}
+
+class _FakeChannel extends RealtimeChannelController {
+  @override
+  RealtimeConnectionState build() => const RealtimeStopped();
+
+  void set(RealtimeConnectionState next) => state = next;
 }

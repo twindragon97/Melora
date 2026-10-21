@@ -261,6 +261,26 @@ void main() {
       },
     );
 
+    test('visibilidad por contador: true,true,false sigue visible', () {
+      final ProviderContainer c = build();
+      final DownloadsVisibility v = c.read(downloadsVisibleProvider.notifier);
+      v.setVisible(true);
+      v.setVisible(true);
+      v.setVisible(false);
+      expect(c.read(downloadsVisibleProvider), isTrue);
+    });
+
+    test('visibilidad por contador: true,false,false no baja de cero', () {
+      final ProviderContainer c = build();
+      final DownloadsVisibility v = c.read(downloadsVisibleProvider.notifier);
+      v.setVisible(true);
+      v.setVisible(false);
+      v.setVisible(false);
+      expect(c.read(downloadsVisibleProvider), isFalse);
+      v.setVisible(true);
+      expect(c.read(downloadsVisibleProvider), isTrue);
+    });
+
     test('intervalo: sin vista ninguno; con vista 4 s; lote activo 2 s; '
         'en segundo plano ninguno', () async {
       final ProviderContainer c = build();
