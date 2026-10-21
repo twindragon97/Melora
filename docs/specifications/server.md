@@ -84,3 +84,13 @@ filas de proveedor del álbum externo con `download_state`; `GET /me/downloads` 
 antes por defecto, con `?view=rows` (filas de M14) y `?view=summary` (recuento). Ajustes
 nuevos `MELORA_BULK_DRAIN_*`. Detalle: `docs/specifications/m14-download-all.md` §4, §15,
 §19 y ADR-0011 §10.7-10.8.
+
+Último cambio de contrato: **M19 (2026-10-21)** — `version` (entero) en la raíz de
+`GET /me/downloads` (las tres vistas; `view=rows` gana `summary` y, por fila, `attempt` y
+`progress_seq`), `GET /me/bulk-downloads[/{id}]`, los `GET` de playlist, álbum, Liked,
+álbum y artista externos, `POST /catalog/track-rows/lookup`, búsqueda e historial, y las
+respuestas de descargar, cancelar, crear y cancelar lote, elegir pick y pedir
+identificación; `download_progress` de las filas gana `phase` y `state`; las filas de
+descarga llevan `external_video_id` también con `track_id`; nuevo `GET /api/v1/events`
+(SSE). Ajuste nuevo `MELORA_REALTIME_ENABLED`. Detalle: `docs/specifications/m19-realtime.md`
+§1–§2 y ADR-0027.
